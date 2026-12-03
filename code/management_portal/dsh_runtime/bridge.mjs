@@ -440,6 +440,7 @@ export function apply(ctx, config) {
       return current.promise;
     }
     await load(params);
+    const reattachTurn = params.reattach_turn || params.continue_prompt;
     const signature = operationFingerprint(params);
     const prefix = `portal_${fingerprint(id).slice(0, 24)}_`;
     const messageId = `${prefix}${signature}_${fingerprint(params.system_prompt_append || prompt)}`;
@@ -453,7 +454,7 @@ export function apply(ctx, config) {
       if (end?.data.reason.kind === 'completed') {
         // The operation completed while no Worker followed it: return its result.
         const original = attempts[0].data.inserted.find(m => m.id.startsWith(prefix));
-        if (!params.continue_prompt && (!original.id.startsWith(`${prefix}${signature}_`)
+        if (!reattachTurn && (!original.id.startsWith(`${prefix}${signature}_`)
           || (params.system_prompt_append && original.id !== messageId))) throw new Error('Operation ID reused with different input');
         const result = resultFrom(start, id);
         const emit = admission.emit;
@@ -469,7 +470,7 @@ export function apply(ctx, config) {
       // input already, so the turn is continued; the input is never sent twice.
       return {turn_ended: {reason: 'turn_interrupted', input_received: true}};
     }
-    if (params.continue_prompt) return {turn_ended: {reason: 'turn_interrupted', input_received: false}};
+    if (reattachTurn) return {turn_ended: {reason: 'turn_interrupted', input_received: false}};
     if (params.system_prompt_append) prompt = params.system_prompt_append;
     // Options are Agent-owned mutable runtime settings in the pinned public API.
     Object.assign(handle.agent.options, {model: params.model, reasoningEffort: params.effort || 'high'});

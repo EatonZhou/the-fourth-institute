@@ -8,45 +8,16 @@ from __future__ import annotations
 
 import copy
 import logging
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from typing import Any
 
 from management_common.terminal_status import TERMINAL_STATUS_SQL
 from management_common.location_records import located_record
-from management_common.clock import utc_now_iso_millis
-from management_common.portal.database import portal_database
 
-from ..agent_data.operations import put_operation
 from ..usage.normalization import merge_normalized_usage, normalize_token_usage
 
 
 LOGGER = logging.getLogger(__name__)
-
-
-def record_completion_details(execution_id: str, *, provider_response: Mapping | None,
-                              input_variant: Mapping | None, requested_model: str = "") -> None:
-    """Save the completion receipt independently of any one trace occurrence."""
-    details = {}
-    if provider_response:
-        details["provider_response"] = dict(provider_response)
-    if input_variant is not None:
-        details["input_variant"] = dict(input_variant)
-    if requested_model:
-        details["requested_model"] = requested_model
-    if not details:
-        return
-
-    def write(connection):
-        execution = connection.execute(
-            "SELECT agent_id FROM executions WHERE execution_id=%s FOR UPDATE", (execution_id,),
-        ).fetchone()
-        if execution is None:
-            raise KeyError(execution_id)
-        put_operation(connection, operation_id="execution_completion:" + execution_id,
-                      kind="execution_completion", agent_id=execution["agent_id"],
-                      created_at=utc_now_iso_millis(), data=details)
-
-    portal_database(schema="agent").write(write)
 
 
 def annotate_messages(connection: Any, messages: Sequence[dict[str, Any]]) -> None:

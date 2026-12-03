@@ -115,7 +115,7 @@ def test_missing_session_on_reattach_preserves_accepted_prompt(tmp_path):
     client._open_event_stream = Mock(side_effect=KimiSessionNotFound("gone"))
     client._request = Mock()
     with pytest.raises(KimiCodeObservationLost):
-        client.run_turn(session_id="lost", prompt="original", turn_id="accepted", continue_prompt="continue")
+        client.run_turn(session_id="lost", prompt="original", turn_id="accepted", reattach_turn=True)
     client._request.assert_not_called()
 
 

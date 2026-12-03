@@ -1,7 +1,6 @@
 """Resident domain responsibilities: execution."""
 from __future__ import annotations
 
-from management_portal.execution.chat.execution_annotations import record_completion_details
 
 from .input_constraints import fresh_text_constraints
 from management_common.terminal_status import canonical_status_spelling
@@ -1692,14 +1691,14 @@ def _send_resident_execution(
     final_id = execution.get("final_message_id")
     if not final_id:
         raise RuntimeError("Completed Execution has no model reply in the Resident trace")
-    record_completion_details(
+    conversation_repository.agent_data.record_completion_details(
         execution_id,
         requested_model=str(request.runtime_options.get("model") or "") if not raw_usage.get("model") else "",
         provider_response=output.get("response") if isinstance(output.get("response"), dict) else None,
         input_variant=output.get("input_variant") if isinstance(output.get("input_variant"), dict) else None,
     )
     assistant_item = conversation_repository.public_message(exact_resident_id, final_id)
-    if assistant_item["role"] != "agent" and not (backend == "antigravity" and assistant_item["role"] == "system"):
+    if assistant_item["role"] != "agent":
         raise RuntimeError("Completed Execution has no model reply in the Resident trace")
     if persist_messages:
         current = resident_execution_engine_domain.read_resident_execution_control(exact_resident_id)

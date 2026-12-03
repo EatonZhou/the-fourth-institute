@@ -624,8 +624,7 @@ async def _turn_delivery(
 ) -> TurnDelivery | dict[str, Any]:
     prompt_uuid = _turn_prompt_uuid(str(params.get("session_key") or ""), turn_id)
     content = blocks if blocks is not None else prompt
-    continue_prompt = str(params.get("continue_prompt") or "")
-    if not continue_prompt:
+    if not (params.get("reattach_turn") or params.get("continue_prompt")):
         return TurnDelivery(content, prompt_uuid)
     # This daemon no longer has the turn. Report its delivery state so the
     # execution engine can choose the input for a successor.

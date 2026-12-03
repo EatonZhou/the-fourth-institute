@@ -86,7 +86,7 @@ async def _run(cli: _Cli, steer_text: str = "The fruit is BANANA.", *, adopt_suc
             boundary = result["turn_ended"]
             assert boundary["reason"] == "provider_successor"
             assert boundary["input_received"] is True
-            successor = {**params, "turn_id": boundary["successor_turn_id"], "continue_prompt": "continue"}
+            successor = {**params, "turn_id": boundary["successor_turn_id"], "reattach_turn": True}
             result = await asyncio.wait_for(daemon.run_turn(successor, emit), 5)
             assert len(cli.written) == 2
     after = await daemon.steer({"session_key": "resident:test", "turn_id": "turn-1", "text": "late"})

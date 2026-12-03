@@ -522,6 +522,15 @@ def test_ambiguous_opencode_submission_cannot_start_another_turn():
     bridge._start.assert_not_called()
 
 
+def test_reattaching_a_missing_turn_reports_undelivered_input(opencode):
+    invocation = _invocation(opencode, "original input")
+    invocation.recovery_checkpoint = {"turn_id": "missing"}
+    with pytest.raises(ProviderTurnEnded) as ended:
+        OpenCodeBackend().execute(invocation, _context())
+    assert ended.value.error_details["input_received"] is False
+    assert opencode.prompts() == []
+
+
 def test_a_finished_turn_is_answered_again_without_sending_its_input_twice(opencode) -> None:
     """OpenCode 已完成的一轮再次接入时不重发输入
 

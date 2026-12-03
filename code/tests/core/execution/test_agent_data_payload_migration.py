@@ -15,7 +15,15 @@ def test_review_reads_payload_body_and_following_input():
     for eid, start in (("review-first", "2026-10-11T18:00:00Z"), ("review-next", "2026-10-11T18:01:00Z")):
         data.begin_execution(execution_id=eid, agent_id="review-agent", actor_ref="resident", provider="codex", started_at=start)
     data.put_segment(segment_type="input", content="<user-message>request</user-message>", execution_id="review-first")
-    data.put_segment(segment_type="model", content="answer " * 3000, metadata={"kind": "final_answer"}, execution_id="review-first")
+    def model(identity, phase, text):
+        return data.put_segment(segment_type="model", content=text, execution_id="review-first",
+                                metadata={"kind": phase, "message": {"role": "agent", "message_id": identity,
+                                          "reply_to_message_id": "request", "parts": [{"type": "text"}]}})
+
+    answer = model("answer", "commentary", "answer " * 3000)
+    earlier = model("earlier", "final_answer", "intermediate answer")
+    data.append_agent_segments("review-agent", [earlier, answer], actor_ref="resident")
+    model("orphan", "final_answer", "uncirculated answer")
     data.put_segment(segment_type="input", content="<user-message>follow up</user-message>", execution_id="review-next")
     data.finish_execution("review-first", status="completed", finished_at="2026-10-11T18:00:30Z")
     turn = TurnOutcome(execution_id="review-first", provider="codex", cell="codex/general", arm="champion", version=1,

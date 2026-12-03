@@ -305,6 +305,39 @@ def create_instruction_operation_schema(connection: Any) -> None:
     """)
 
 
+def install_input_binding_fence(connection, schema):
+    """Mirror admission, retry and terminal state into Execution's transactional binding port."""
+    from management_common.terminal_status import TERMINAL_STATUS_SQL
+    from .execution_client import install_input_binding_port
+
+    port = install_input_binding_port(connection)
+    inputs = f'"{schema}".conversation_input_states'
+    connection.execute(f'''CREATE OR REPLACE FUNCTION "{schema}".update_input_binding()
+        RETURNS trigger LANGUAGE plpgsql AS $body$
+        BEGIN
+            IF TG_OP='DELETE' THEN
+                PERFORM {port}.end_input_binding(OLD.resident_id, OLD.message_id);
+            ELSIF NEW.state IN {TERMINAL_STATUS_SQL} THEN
+                PERFORM {port}.end_input_binding(NEW.resident_id, NEW.message_id);
+            ELSE
+                PERFORM {port}.open_input_binding(NEW.resident_id, NEW.message_id);
+            END IF;
+            RETURN NULL;
+        END $body$''')
+    trigger = "conversation_input_binding"
+    if connection.execute(
+        "SELECT 1 FROM pg_trigger WHERE tgrelid=%s::regclass AND tgname=%s", (inputs, trigger),
+    ).fetchone():
+        return
+    # Installing the trigger locks out input writers until the existing grants are seeded.
+    connection.execute(f"CREATE TRIGGER {trigger} AFTER INSERT OR UPDATE OF state OR DELETE ON {inputs} "
+                       f'FOR EACH ROW EXECUTE FUNCTION "{schema}".update_input_binding()')
+    connection.execute(f"""DO $seed$ BEGIN
+        PERFORM {port}.open_input_binding(resident_id, message_id) FROM {inputs}
+        WHERE state NOT IN {TERMINAL_STATUS_SQL};
+    END $seed$""")
+
+
 def install_resident_deletion_view(connection: Any) -> None:
     # A subquery keeps the view read-only while allowing index lookups
     # and FOR SHARE NOWAIT to reach the selected owner row.
@@ -361,6 +394,7 @@ class LineageDataStore:
             install_receipts(connection)
             lineage_release_snapshot.install(connection, self.database.schema)
             install_resident_deletion_view(connection)
+            install_input_binding_fence(connection, self.database.schema)
 
     def transaction(self, operation: Callable[[], Any]) -> Any:
         return self.database.write(lambda _connection: operation())

@@ -139,7 +139,7 @@ def record_session_input_acceptance(
     return True
 
 
-def _final_reply_rows(connection: Any, executions: Sequence[str]) -> list[Any]:
+def final_reply_rows(connection: Any, executions: Sequence[str]) -> list[Any]:
     """The final reply of each terminal Execution, which its writes record (executions.final_message_id).
 
     It reads the trace itself, not its message projection: the write that
@@ -156,7 +156,7 @@ def _final_reply_rows(connection: Any, executions: Sequence[str]) -> list[Any]:
             "SELECT execution_id,usage_json,status,trace_sequence_id FROM executions "
             f"JOIN agents USING(agent_id) WHERE execution_id=ANY(%s) AND status IN {TERMINAL_STATUS_SQL}), "
             "replies AS ("
-            "SELECT execution.*,segment.metadata_json,member.ordinal FROM selected_executions execution "
+            "SELECT execution.*,segment.segment_id,segment.metadata_json,member.ordinal FROM selected_executions execution "
             "JOIN LATERAL (SELECT segment_id,metadata_json AS metadata_json FROM segments segment "
             f"WHERE segment.execution_id=execution.execution_id AND segment.execution_id<>'' AND {CHAT_SEGMENT} OFFSET 0) segment ON TRUE "
             "JOIN LATERAL (SELECT ordinal FROM sequence_segments member "
@@ -166,12 +166,12 @@ def _final_reply_rows(connection: Any, executions: Sequence[str]) -> list[Any]:
             f"WHERE {CHAT_PREDICATE} AND metadata_json#>>'{{message,message_id}}'=segment.metadata_json#>>'{{message,message_id}}' "
             "OFFSET 0) previous JOIN sequence_segments earlier ON earlier.segment_id=previous.segment_id "
             "AND earlier.sequence_id=execution.trace_sequence_id AND earlier.ordinal<member.ordinal) "
-            "UNION ALL SELECT execution.*, operation.data_json->'metadata',position.ordinal "
+            "UNION ALL SELECT execution.*, NULL AS segment_id,operation.data_json->'metadata',position.ordinal "
             "FROM selected_executions execution JOIN operation_positions position "
             "ON position.sequence_id=execution.trace_sequence_id "
             "JOIN agent_operations operation USING(operation_id) "
             "WHERE operation.kind='notice' AND operation.data_json->>'execution_id'=execution.execution_id) "
-            "SELECT DISTINCT ON (execution_id) execution_id,usage_json, "
+            "SELECT DISTINCT ON (execution_id) execution_id,usage_json,segment_id, "
             "segment.metadata_json#>>'{message,message_id}' AS message_id FROM replies segment "
             f"WHERE {REPLY_SEGMENT} "
             "AND (segment.metadata_json#>>'{message,role}'='agent' OR "
@@ -194,7 +194,7 @@ def refresh_final_reply(connection: Any, execution_id: str) -> None:
     ).fetchone()
     if execution is None or execution["status"] not in TERMINAL_STATUSES:
         return
-    rows = _final_reply_rows(connection, [execution_id])
+    rows = final_reply_rows(connection, [execution_id])
     if not rows:
         # Running Executions have no final reply. A terminal Execution may
         # legitimately have no displayed answer; the empty string records
@@ -217,6 +217,31 @@ class ExecutionRecords:
 
     def __init__(self, database: Any) -> None:
         self.database = database
+
+    def record_completion_details(self, execution_id: str, *, provider_response: Mapping | None,
+                                  input_variant: Mapping | None, requested_model: str = "") -> None:
+        """Save the completion receipt independently of any one trace occurrence."""
+        details = {}
+        if provider_response:
+            details["provider_response"] = dict(provider_response)
+        if input_variant is not None:
+            details["input_variant"] = dict(input_variant)
+        if requested_model:
+            details["requested_model"] = requested_model
+        if not details:
+            return
+
+        def write(connection):
+            execution = connection.execute(
+                "SELECT agent_id FROM executions WHERE execution_id=%s FOR UPDATE", (execution_id,),
+            ).fetchone()
+            if execution is None:
+                raise KeyError(execution_id)
+            put_operation(connection, operation_id="execution_completion:" + execution_id,
+                          kind="execution_completion", agent_id=execution["agent_id"],
+                          created_at=utc_now(), data=details)
+
+        self.database.write(write)
 
     def record_subscription_native_link(
         self, *, execution_id: str, provider: str, account_id: str,

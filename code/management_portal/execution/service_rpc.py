@@ -164,6 +164,11 @@ def validate_codex_start_history(server, params):
                              commit_state="not_committed", details=exc.error_details) from exc
 
 
+def continuation_readiness(server, params):
+    from .continuation_policy import continuation_readiness
+    return continuation_readiness(**params)
+
+
 def prepare_context_preservation(server, params):
     from .context.preservation import prepare_context_preservation
     return prepare_context_preservation(store=server.agent_data, **params)
@@ -744,6 +749,7 @@ RPC_HANDLERS: dict[str, RpcHandler] = {
     "agent_data.reset_context": agent_data_reset_context,
     "agent_data.schema_marker": agent_data_schema_marker,
     **{"agent_data." + method: partial(_agent_command, method) for method in COMMANDS},
+    "execution.continuation_readiness": continuation_readiness,
     "agent_data.validate_codex_start_history": validate_codex_start_history,
     "agent_data.prepare_context_preservation": prepare_context_preservation,
     "agent_data.commit_context_preservation": commit_context_preservation,

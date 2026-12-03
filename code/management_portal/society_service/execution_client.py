@@ -10,6 +10,16 @@ from management_portal.execution.session.manager import SessionManager
 from management_portal.execution.transport import ExecutionServiceUnavailable
 
 
+from management_portal.execution.transaction_facts import install_input_binding_port as install_input_binding_port
+from management_portal.execution.continuation_policy import successor_request as successor_request
+
+
+def continuation_readiness(provider, route, facts, ended_at, *, process_only=False):
+    return service().client.request("execution.continuation_readiness", {
+        "provider": provider, "route": route, "facts": facts, "ended_at": ended_at, "process_only": process_only,
+    })
+
+
 def is_unavailable(error: BaseException) -> bool:
     return isinstance(error, ExecutionServiceUnavailable)
 

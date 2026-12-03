@@ -101,18 +101,18 @@ def _context():
 
 
 @pytest.mark.parametrize("provider, backend", [("claude", claude_backend.ClaudeBackend), ("dsh", dsh_backend.DshBackend)])
-@pytest.mark.parametrize("checkpoint, turn_id, prompt, continue_prompt", [
+@pytest.mark.parametrize("checkpoint, turn_id, prompt, reattach_turn", [
     ({}, TURN_ID, "the original task", None),
     # A Worker that died: no handover marker, the turn had started.
-    ({"turn_id": TURN_ID}, TURN_ID, "the original task", "continue"),
+    ({"turn_id": TURN_ID}, TURN_ID, "the original task", True),
     # An obsolete retry counter does not change turn identity or input.
     ({"turn_id": TURN_ID, "provider_recovery_state": {"provider_error_continue_count": 1}},
-     TURN_ID, "the original task", "continue"),
+     TURN_ID, "the original task", True),
 ])
-def test_a_recovered_native_turn_is_attached_to_or_continued(provider, backend, checkpoint, turn_id, prompt, continue_prompt):
+def test_a_recovered_native_turn_is_attached_to_or_continued(provider, backend, checkpoint, turn_id, prompt, reattach_turn):
     """恢复的原生轮次接回或续接
 
-    Claude 和 DSH 恢复已开始的一轮时以同一 turn_id 接回并附带 continue_prompt。
+    Claude 和 DSH 恢复已开始的一轮时以同一 turn_id 接回并附带 reattach_turn。
     """
     client = mock.Mock()
     client.run_turn.return_value = SimpleNamespace(response="done", session_id="native", turn_id=turn_id, usage={})
@@ -123,7 +123,7 @@ def test_a_recovered_native_turn_is_attached_to_or_continued(provider, backend, 
             mock.patch('management_portal.execution.native.harness_tools.prepare_tools', return_value=([], None)):
         backend().execute(_invocation(provider, checkpoint), _context())
     call = client.run_turn.call_args.kwargs
-    assert (call["turn_id"], call["prompt"], call.get("continue_prompt")) == (turn_id, prompt, continue_prompt)
+    assert (call["turn_id"], call["prompt"], call.get("reattach_turn")) == (turn_id, prompt, reattach_turn)
 
 
 @pytest.mark.parametrize("delivery, prompt", [("continued", "continue"), ("first_delivery", "the original task")])
@@ -161,11 +161,11 @@ def test_the_claude_client_never_lets_a_daemon_send_a_started_turns_input_again(
         client.run_turn(
             session_key="resident:test", session_id="native", prompt="the original task", cwd="/workspace",
             config_dir="/config", provider_profile="claude_one", model="m", is_owner=True,
-            turn_id=TURN_ID, continue_prompt="continue",
+            turn_id=TURN_ID, reattach_turn=True,
         )
     # The daemon uses the recovery marker to look up delivery of the original input.
     params = request.call_args.args[1]
-    assert (params["prompt"], params["continue_prompt"]) == ("the original task", "continue")
+    assert (params["prompt"], params["reattach_turn"]) == ("the original task", True)
 
 
 # --- A tool call that reaches a leaving Worker goes to the next one ---------

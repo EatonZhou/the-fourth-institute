@@ -849,7 +849,7 @@ class Bridge:
                     return self._replay(turn_id, record, emit)
                 if record and record.get("status") == "submitting":
                     raise BridgeError("OpenCode prompt submission outcome is unknown", error_code="provider_observation_lost")
-                if record or params.get("continue_prompt"):
+                if record or params.get("reattach_turn") or params.get("continue_prompt"):
                     return {"turn_ended": {"reason": "turn_interrupted", "input_received": bool(record)}}
                 turn = self._start(params, emit, owner)
                 starter = True

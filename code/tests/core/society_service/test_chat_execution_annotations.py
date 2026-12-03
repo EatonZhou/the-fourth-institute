@@ -11,7 +11,8 @@ from psycopg import OperationalError
 
 from management_common.postgres.database import PostgresConnection
 from management_portal.execution.agent_data.data_store import AgentDataStore
-from management_portal.execution.chat.execution_annotations import record_completion_details
+from management_portal.society_service import execution_client
+from tests.support.execution_layer_test_support import bind_test_execution_owner
 from management_portal.society_service.resident.conversation_records import immutable_message_fields, message_for_storage, message_from_storage, protocol_message
 
 
@@ -196,16 +197,17 @@ def test_input_variant_survives_durable_chat_annotation_and_protocol():
         assert protocol_message(answer)["usage"]["input_variant"] == receipt
 
 
-def test_completion_details_read_on_last_model_item_across_pages_and_replays():
+def test_completion_details_read_on_last_model_item_across_pages_and_replays(tmp_path, monkeypatch, request):
+    bind_test_execution_owner(tmp_path, monkeypatch, request)
     store = AgentDataStore()
     agent = _conversation(store, "details", earlier_final=True)
     response = {"id": "native-result"}
     receipt = {"selected": "full"}
     assert "provider_response" not in store.read_chat_messages(agent)[-1]
     for _ in range(2):
-        record_completion_details("execution_details", provider_response=response, input_variant=receipt)
+        execution_client.agent_data.record_completion_details("execution_details", provider_response=response, input_variant=receipt)
     with pytest.raises(ValueError, match="different facts"):
-        record_completion_details("execution_details", provider_response={"id": "changed"}, input_variant=receipt)
+        execution_client.agent_data.record_completion_details("execution_details", provider_response={"id": "changed"}, input_variant=receipt)
 
     page = store.read_chat_message_page(agent, limit=1)
     last = page["messages"][0]
@@ -249,7 +251,7 @@ def test_input_usage_includes_predecessor_without_reply_and_excludes_independent
 def test_model_falls_back_to_request_when_provider_reports_no_model():
     store = AgentDataStore()
     agent = _conversation(store, "requestmodel", model="")
-    record_completion_details("execution_requestmodel", provider_response=None, input_variant=None,
+    store.record_completion_details("execution_requestmodel", provider_response=None, input_variant=None,
                               requested_model="requested-model")
     source = store.read_chat_messages(agent)[-1]["generation_source"]
     assert (source["model"], source["model_evidence"]) == ("requested-model", "execution_request")

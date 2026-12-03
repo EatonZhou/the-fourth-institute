@@ -111,7 +111,6 @@ def build_message(
     reply_to_message_id: str = "",
     content_parts: list[dict[str, Any]] | None = None,
     usage: Mapping[str, Any] | None = None,
-    provider_response: Mapping[str, Any] | None = None,
     execution_id: str = "",
 ) -> dict[str, Any]:
     if role not in {"user", "agent", "system"}:
@@ -141,8 +140,6 @@ def build_message(
         item["reply_to_message_id"] = str(reply_to_message_id).strip()
     if isinstance(usage, Mapping) and usage:
         item["usage"] = copy.deepcopy(dict(usage))
-    if isinstance(provider_response, Mapping) and provider_response:
-        item["provider_response"] = copy.deepcopy(dict(provider_response))
     if execution_id:
         item["execution_id"] = str(execution_id)
     return item

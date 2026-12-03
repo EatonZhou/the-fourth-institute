@@ -75,16 +75,12 @@ def prompt(identifier, params):
             update(sid, sessionUpdate="agent_message_chunk", content={"type": "text", "text": text})
             send({"id": identifier, "result": {"stopReason": "end_turn"}})
             return
-    if text in {"tool-only-end", "twice-empty"}:
-        (root / "empty-mode").write_text(text)
-        update(sid, sessionUpdate="tool_call", toolCallId="first-tool", title="view_file", kind="read", status="completed")
+    if text in {"tool-only-end", "empty-end"}:
+        if text == "tool-only-end":
+            update(sid, sessionUpdate="agent_message_chunk", content={"type": "text", "text": "Checking."})
+            update(sid, sessionUpdate="tool_call", toolCallId="first-tool", title="view_file", kind="read", status="completed")
         send({"id": identifier, "result": {"stopReason": "end_turn", "usage": {"inputTokens": 3}}})
         return
-    if (root / "empty-mode").exists():
-        if (root / "empty-mode").read_text() == "twice-empty":
-            send({"id": identifier, "result": {"stopReason": "end_turn"}})
-            return
-        text = "Work complete."
     if text == "multi-step":
         update(sid, sessionUpdate="agent_message_chunk", content={"type": "text", "text": "Checking a file."})
         text = "Final answer."

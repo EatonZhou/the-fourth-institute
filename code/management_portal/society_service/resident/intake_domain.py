@@ -1222,7 +1222,10 @@ def _bootstrap_session(request: ResidentInput, record: dict[str, Any], prepared:
 
 
 def _check_start_history(request, record, prompt, settings):
-    if request.isolated or resident_backend.execution_backend(record) != "codex":
+    if request.isolated:
+        return
+    provider = AGENT_PROVIDERS.declaration(resident_backend.execution_backend(record))
+    if not provider or provider.canonical_history_import != "validated_codex_history":
         return
     if request.lineage_id:
         from ..lineage import program_resident_inputs

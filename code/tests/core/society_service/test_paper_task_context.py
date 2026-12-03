@@ -140,7 +140,11 @@ def test_fresh_task_does_not_consume_shared_mailbox_infos(resident_record, monke
         })
 
 
-def test_fresh_binding_lasts_until_input_terminal(resident_record):
+def test_fresh_binding_lasts_until_input_terminal(resident_record, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from psycopg.errors import LockNotAvailable
+
+    from management_portal import permission_system
     from management_portal.execution.session.manager import SessionManager
     from management_portal.execution.session.input_binding import input_binding_id
     from management_portal.society_service.resident.conversation_stream import get_repository
@@ -154,7 +158,55 @@ def test_fresh_binding_lasts_until_input_terminal(resident_record):
     session = dict(provider="codex", backend_session_id="isolated-thread", backend_route_id="zero")
     manager.bind_session(binding, **session)
     assert manager.provider_binding(binding)["backend_session_id"] == "isolated-thread"
+
+    def worker_tries_to_bind():
+        with manager.agent_data.database.transaction() as connection:
+            connection.execute("SET LOCAL lock_timeout='250ms'")
+            manager.bind_session(binding, **session)
+
+    def fail_after_binding_release(*args):
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            with pytest.raises(LockNotAvailable):
+                pool.submit(worker_tries_to_bind).result(timeout=5)
+
+        raise RuntimeError("injected terminal transaction failure")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(permission_system, "end_task_credentials", fail_after_binding_release)
+        with pytest.raises(RuntimeError, match="injected terminal transaction failure"):
+            repo.set_input_state(resident_id, message_id, "cancelled")
+    assert manager.provider_binding(binding)["backend_session_id"] == "isolated-thread"
     repo.set_input_state(resident_id, message_id, "cancelled")
     assert manager.provider_binding(binding) == {}
     manager.bind_session(binding, **session)
     assert manager.provider_binding(binding) == {}
+    repo.reopen_input(resident_id, message_id)
+    assert manager.bind_session(binding, **session)["backend_session_id"] == "isolated-thread"
+
+
+def test_binding_port_seeds_existing_inputs_once(resident_record):
+    from management_portal.execution.session.manager import SessionManager
+    from management_portal.execution.session.input_binding import input_binding_id
+    from management_portal.society_service.resident.conversation_stream import get_repository
+
+    resident = resident_record["resident_id"]
+    repo = get_repository()
+    owner = repo.state_store
+    manager = SessionManager()
+    params = dict(provider="codex", backend_session_id="pre-upgrade-session", backend_route_id="zero")
+
+    owner.database.write(lambda connection: connection.execute(
+        "DROP TRIGGER conversation_input_binding ON conversation_input_states"))
+    try:
+        repo.set_input_state(resident, "before_upgrade_open", "running")
+        repo.set_input_state(resident, "before_upgrade_closed", "cancelled")
+    finally:
+        owner.install()
+
+    active = input_binding_id(resident, "before_upgrade_open")
+    closed = input_binding_id(resident, "before_upgrade_closed")
+    assert manager.bind_session(active, **params)
+    assert not manager.bind_session(closed, **params)
+    repo.set_input_state(resident, "before_upgrade_open", "completed")
+    owner.install()
+    assert not manager.bind_session(active, **params)

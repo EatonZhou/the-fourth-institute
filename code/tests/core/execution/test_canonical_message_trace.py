@@ -494,9 +494,13 @@ def test_completed_capture_replaces_the_earlier_ui_notice():
     from management_portal.execution.message_projection import model_message_id
     store, projector, request, _ = _turn('codex')
     mid = model_message_id(request.execution_id, 'live-item')
-    store.display_chat_message(request.agent_id, {**message(mid, 'completed text'),
-        'role': 'agent', 'author_id': request.agent_id, 'execution_id': request.execution_id,
-        'provider_response': {'attachments': [{'name': 'report.txt'}]}})
+    from tests.support.database_test_support import seed_legacy_provider_response
+    store.display_chat_message(request.agent_id, {
+        **message(mid, 'completed text'), 'role': 'agent', 'author_id': request.agent_id,
+        'execution_id': request.execution_id, 'provider_response': {'stale': True},
+    })
+    assert 'provider_response' not in store.read_chat_messages(request.agent_id)[-1]
+    seed_legacy_provider_response(request.agent_id, mid, {'attachments': [{'name': 'report.txt'}]})
     _emit(projector, request, {'id': 'live-item', 'type': 'agentMessage', 'phase': 'commentary', 'text': 'completed text'})
     shown = [m for m in store.read_chat_messages(request.agent_id) if m['message_id'] == mid]
     assert len(shown) == 1

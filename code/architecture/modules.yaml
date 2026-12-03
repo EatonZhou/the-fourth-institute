@@ -2905,6 +2905,7 @@ modules:
   - management_portal/execution/chat/completion_service.py
   - management_portal/execution/context/seed.py
   - management_portal/execution/turn_continuation.py
+  - management_portal/execution/continuation_policy.py
   - management_portal/execution/contracts.py
   - management_portal/execution/injection_plan.py
   - management_portal/execution/native/options.py

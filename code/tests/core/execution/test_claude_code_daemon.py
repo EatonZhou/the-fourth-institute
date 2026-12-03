@@ -42,7 +42,7 @@ async def _adopt_cli_successors(daemon, params, emit):
     while boundary := outcome.get("turn_ended"):
         assert boundary["reason"] == "provider_successor"
         outcome = await daemon.run_turn({**params, "turn_id": boundary["successor_turn_id"],
-                                         "continue_prompt": "continue"}, emit)
+                                         "reattach_turn": True}, emit)
     return outcome
 
 
@@ -585,7 +585,7 @@ class ClaudeCodeDaemonTest(unittest.IsolatedAsyncioTestCase):
                 with mock.patch.object(daemon, "session_handle_resolver", mock.AsyncMock(return_value=handle)):
                     result = await daemon.run_turn({
                         "session_key": "resident:main", "turn_id": "turn-lost", "prompt": "the original prompt",
-                        "continue_prompt": "continue", "config_dir": config_dir,
+                        "reattach_turn": True, "config_dir": config_dir,
                     }, emit)
 
                 self.assertEqual(result["turn_ended"], {"reason": "turn_interrupted", "input_received": committed})

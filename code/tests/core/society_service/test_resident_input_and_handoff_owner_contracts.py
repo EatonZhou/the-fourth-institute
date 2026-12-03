@@ -30,9 +30,10 @@ def test_artifact_isa_reads_exact_response_and_enforces_resident_scope(team):
     response = {"output": [{"text": "synthetic structured response"}], "usage": {"tokens": 7}}
     message = resident_input_queue_domain.build_message(
         "agent", "Visible answer", resident_id, message_id=message_id,
-        provider_response=response,
     )
     resident_lifecycle_domain.append_conversation_message(resident_id, message)
+    from tests.support.database_test_support import seed_legacy_provider_response
+    seed_legacy_provider_response(resident_id, message_id, response)
     artifact_id = message_id + ":provider_response"
     arguments = {"resident_id": resident_id, "artifact_id": artifact_id}
     result = instruction(team, "GetMessageArtifact", arguments)

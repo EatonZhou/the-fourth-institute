@@ -93,12 +93,6 @@ def _append_chat_message(
             "AND created_by_agent_id=%s AND NOT (metadata_json ? 'subagent')",
             (canonical["execution_id"], message_id, agent_id),
         ).fetchone()
-    extras_id = str(existing["segment_id"]) if existing else (
-        str(captured["segment_id"]) if captured else chat_segment_id(agent_id, message_id)
-    )
-    if canonical.get("provider_response") and captured is None:
-        put_operation(connection, operation_id="message_artifact:" + extras_id, kind="message_artifact", agent_id=agent_id,
-            created_at=canonical["created_at"], data={"provider_response": canonical["provider_response"]})
     if existing is not None:
         stored = chat_payload(existing["segment_id"], existing["metadata_json"], message_contents(connection, [existing["segment_id"]])[existing["segment_id"]])
         if role == "user" and chat_message_text(stored) != chat_message_text(canonical):

@@ -244,7 +244,7 @@ DEFAULT_DECLARATIONS = {
                       adapter='management_portal.execution.providers.antigravity.cli_backend.AntigravityCliBackend',
                       options_adapter='management_portal.execution.providers.antigravity.backend.AntigravityOptions',
                       initial_instructions_transport="system_instructions", system_context_every_turn=True,
-                      harness=frozenset({PORTAL_TOOLS, NATIVE_TOOL_EVENTS, CONTEXT_USAGE_EVENTS}),
+                      harness=frozenset({PORTAL_TOOLS, NATIVE_TOOL_EVENTS, CONTEXT_USAGE_EVENTS, ERROR_CONTINUATION}),
                       upstream="google",
                       account_operations={"login": AccountOperation(
                           NATIVE_LOGIN, authorization_kind="callback_url",

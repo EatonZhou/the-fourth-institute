@@ -23,7 +23,7 @@ from collections.abc import Callable, Iterable
 from typing import Any
 
 # Includes the evidence projection contract, not only the instructions.
-PROMPT_VERSION = "resident-discovery-summary.v4"
+PROMPT_VERSION = "resident-discovery-summary.v5"
 # The Portal duty whose holder writes the summaries, and the business_ref of
 # the messages that hand it a run (decision_8fe87d812a4c).  Those runs are the
 # duty itself, not work of the holder's to summarize.
@@ -240,13 +240,6 @@ def message_fingerprint(messages: list[dict[str, Any]]) -> str:
 
 # -- completed-turn evidence ----------------------------------------------------
 
-_TERMINAL_ASSISTANT_KINDS = {
-    "final_answer",
-    "resident_fork_reply",
-    "resident_main_reply",
-    "resident_reply",
-}
-_NON_TERMINAL_ASSISTANT_KINDS = {"commentary"}
 _FAILED_STATUSES = {"error", "failed", "failure"}
 _CANCELLED_STATUSES = {"cancelled", "stopped"}
 
@@ -267,10 +260,7 @@ def _terminal_status(message: dict[str, Any]) -> str:
         return "cancelled"
     if role == "error" or runtime_status in _FAILED_STATUSES or kind.endswith("_runtime_error"):
         return "failed"
-    if role == "assistant" and (
-        kind in _TERMINAL_ASSISTANT_KINDS
-        or (not kind or kind not in _NON_TERMINAL_ASSISTANT_KINDS)
-    ):
+    if role == "assistant" and runtime_status == "completed":
         return "completed"
     return ""
 
@@ -311,8 +301,7 @@ def _conversation_groups(messages: list[dict[str, Any]]) -> list[dict[str, Any]]
         terminal_status = _terminal_status(message)
         if terminal_status:
             group["status"] = terminal_status
-            if not expected_execution_id and not turn_id:
-                fallback_key = ""
+
     return list(groups.values())
 
 
@@ -346,9 +335,9 @@ def project_summary_evidence(
                 if stripped_text(message.get("id"))
             )
             if include_all_completed or is_new:
+                reply = next(message for message in reversed(group_messages) if _role(message) == "assistant")
                 stable_messages.extend(
-                    message for message in group_messages
-                    if _role(message) in {"user", "assistant"}
+                    message for message in group_messages if _role(message) == "user" or message is reply
                 )
             continue
 
@@ -386,7 +375,7 @@ def project_conversation_messages(
     """Adapt the canonical conversation contract to completed-turn evidence.
 
     Input states, not the presence of an agent message, establish completion.
-    In particular, commentary and failed/unfinished replies are not outcomes.
+    Only the last model reply to a completed input supplies outcome evidence.
     ``stateless_message_ids`` are inputs or standalone messages confirmed to
     have no input state in this Resident: history from before input states
     existed, or history a branch inherited from its parent.  Their completion
@@ -423,6 +412,7 @@ def project_conversation_messages(
                 owners.append(input_id)
 
     output = []
+    last_reply = {}
     inherited_inputs = {
         str(message.get("reply_to_message_id") or "")
         for message in messages
@@ -446,7 +436,7 @@ def project_conversation_messages(
                     raise ValueError("Conversation text part requires text")
                 text_parts.append(part["text"])
         content = "\n".join(text_parts).strip()
-        if role == "system" or not content:
+        if role == "system" or (role == "user" and not content):
             continue
         current_id = str(message["message_id"])
         if _foreign_reply(message, resident_id) or (
@@ -461,6 +451,8 @@ def project_conversation_messages(
             else _reply_owner(replies.get(current_id) or [], states)
         )
         if role == "agent":
+            if not content and not input_id:
+                continue
             related_input = input_id or str(message.get("reply_to_message_id") or "")
             if related_input not in states:
                 if current_id in stateless or (related_input and related_input in stateless):
@@ -468,17 +460,22 @@ def project_conversation_messages(
                 raise ValueError("Agent message has no authoritative conversation input state")
             if not input_id or states[input_id]["state"] != "completed":
                 continue
+            last_reply[input_id] = current_id
         state = states.get(input_id) or {}
         output.append({
             "id": current_id,
             "role": "assistant" if role == "agent" else "user",
-            "kind": "final_answer" if role == "agent" else "user_request",
+            "kind": "resident_reply" if role == "agent" else "user_request",
             "turn_id": input_id,
             "runtime_status": state.get("state", "pending"),
             "content": content,
             "created_at": str(message.get("created_at") or ""),
         })
-    return output
+    return [
+        item for item in output if item["content"] and (
+            item["role"] == "user" or item["id"] == last_reply[item["turn_id"]]
+        )
+    ]
 
 
 def _reply_owner(owners: list[str], states: dict[str, dict[str, Any]]) -> str:

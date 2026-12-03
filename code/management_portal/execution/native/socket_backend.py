@@ -27,7 +27,7 @@ from ..harness.capabilities import SUBAGENTS
 from .session_compaction import NativeCompaction
 from .tool_events import NativeToolEventTranslator, provider_activity
 from ..providers.catalog import AGENT_PROVIDERS
-from ..providers.continuation import INTERRUPTED_TURN_CONTINUATION, raise_provider_turn_failure, report_recovery_input
+from ..providers.continuation import raise_provider_turn_failure, report_recovery_input
 from ..turn_continuation import ProviderTurnEnded
 from ..providers.default_efforts import mark_provider_default
 from ..providers.turn_usage import ObservedTurnUsage
@@ -558,18 +558,18 @@ class NativeTurnRun:
         # In recovery the bridge can attach or replay, but may not submit input.
         recovery_checkpoint = getattr(invocation, "recovery_checkpoint", None) or {}
         reattaching = self._reattaching(recovery_checkpoint)
-        continue_prompt = INTERRUPTED_TURN_CONTINUATION if self.successor_turn_id or recovery_checkpoint.get("turn_id") else ""
+        reattach_turn = bool(self.successor_turn_id or recovery_checkpoint.get("turn_id"))
         observed_usage: ObservedTurnUsage | None = None
         detached = False
         try:
             with self.input_pump, backend.turn_scope(session.backend_session_id, self.tool_catalog, self.tool_callback):
-                if continue_prompt and context.is_cancelled():
+                if reattach_turn and context.is_cancelled():
                     raise InterruptedError("execution cancelled before attaching to its turn")
                 if reattaching:
                     self._attach_kept_turn()
                 try:
                     result = self._run_provider_turn(
-                        invocation.user_prompt, self.turn_id, session.backend_session_id, self.media_options, continue_prompt,
+                        invocation.user_prompt, self.turn_id, session.backend_session_id, self.media_options, reattach_turn,
                     )
                 except (NativeAgentDetached, ExecutionClaimOwnershipLost, *_EXECUTION_SERVICE_FAILURES):
                     raise
@@ -680,7 +680,7 @@ class NativeTurnRun:
         return observed_usage
 
     def _run_provider_turn(
-        self, prompt: str, run_turn_id: str, session_id: str, media: dict[str, Any], continue_prompt: str = "",
+        self, prompt: str, run_turn_id: str, session_id: str, media: dict[str, Any], reattach_turn: bool = False,
     ) -> Any:
         backend, invocation, request, options = self.backend, self.invocation, self.request, self.options
         return backend.client_factory().run_turn(
@@ -717,7 +717,7 @@ class NativeTurnRun:
             **backend.compaction_options(options, self.session.backend_session_id),
             **self.client_options,
             **backend.handover_options(self.context),
-            **({"continue_prompt": continue_prompt} if continue_prompt else {}),
+            **({"reattach_turn": reattach_turn} if reattach_turn else {}),
         )
 
     def _flush_pending(self, phase: str) -> None:

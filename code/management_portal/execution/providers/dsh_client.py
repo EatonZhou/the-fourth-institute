@@ -338,7 +338,7 @@ class DshClient:
         """Run a turn, or attach to the running turn with this ``turn_id``.
 
         ``detach_requested`` lets a leaving Worker leave the turn running;
-        ``continue_prompt`` marks an earlier attempt. If its turn ended, the
+        ``reattach_turn`` marks an earlier attempt. If its turn ended, the
         bridge reports whether the Provider received the input.
         """
         params["model"], params["effort"] = self._settings(params)

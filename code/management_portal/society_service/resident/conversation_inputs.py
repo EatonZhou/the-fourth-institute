@@ -245,9 +245,6 @@ class ConversationInputs:
                 # Temporary credentials lent with this message last as long as its input (decision_b820faf42218 §5.6).
                 from management_portal import permission_system
 
-                from management_portal.execution.session.input_binding import end_input_binding
-
-                end_input_binding(connection, stream_id, target)
                 permission_system.end_task_credentials(connection, stream_id, target)
             return value
 

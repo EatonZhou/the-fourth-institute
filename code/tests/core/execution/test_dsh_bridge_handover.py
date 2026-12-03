@@ -135,7 +135,7 @@ def test_a_leaving_worker_leaves_the_turn_and_its_tool_call_to_the_next_worker(b
     events: list[dict] = []
     calls: list[dict] = []
     result = client._request(
-        "turn/run", _turn(tmp_path, "use tool", description="Look something up (v2)", continue_prompt="continue"),
+        "turn/run", _turn(tmp_path, "use tool", description="Look something up (v2)", reattach_turn=True),
         event_callback=events.append, response_timeout=30,
         tool_callback=lambda call: calls.append(call) or {"content": [{"type": "text", "text": "42"}]},
     )
@@ -149,15 +149,15 @@ def test_a_leaving_worker_leaves_the_turn_and_its_tool_call_to_the_next_worker(b
     assert any(item.get("output") == [{"type": "text", "text": "42"}] for item in completed)
 
 
-@pytest.mark.parametrize(("end", "continue_prompt"), [("aborted", "continue"), ("none", "continue"), ("aborted", "")])
-def test_a_turn_that_stopped_is_continued_instead_of_asked_again(bridge, tmp_path, end, continue_prompt) -> None:
+@pytest.mark.parametrize(("end", "reattach_turn"), [("aborted", True), ("none", True), ("aborted", False)])
+def test_a_turn_that_stopped_is_continued_instead_of_asked_again(bridge, tmp_path, end, reattach_turn) -> None:
     """DSH 报告已中断轮次的输入送达事实，由执行引擎决定是否续跑。"""
     client = bridge(earlier={"turn_id": "turn-1", "end": end})
     events: list[dict] = []
 
     with pytest.raises(ProviderTurnEnded) as ended:
         client._request(
-            "turn/run", _turn(tmp_path, "the original prompt", **({"continue_prompt": continue_prompt} if continue_prompt else {})),
+            "turn/run", _turn(tmp_path, "the original prompt", **({"reattach_turn": reattach_turn} if reattach_turn else {})),
             event_callback=events.append, response_timeout=30,
         )
     assert ended.value.error_details["input_received"] is True
@@ -174,7 +174,7 @@ def test_a_started_turn_this_process_never_took_is_delivered_for_the_first_time(
 
     with pytest.raises(ProviderTurnEnded) as ended:
         client._request(
-            "turn/run", _turn(tmp_path, "the original prompt", continue_prompt="continue"),
+            "turn/run", _turn(tmp_path, "the original prompt", reattach_turn=True),
             event_callback=events.append, response_timeout=30,
         )
     assert ended.value.error_details["input_received"] is False
@@ -189,7 +189,7 @@ def test_a_turn_that_completed_without_a_worker_returns_its_answer(bridge, tmp_p
     client = bridge(earlier={"turn_id": "turn-1", "end": "completed"})
 
     result = client._request(
-        "turn/run", _turn(tmp_path, "the original prompt", description="newer", continue_prompt="continue"),
+        "turn/run", _turn(tmp_path, "the original prompt", description="newer", reattach_turn=True),
         response_timeout=30,
     )
 

@@ -852,21 +852,13 @@ def sample_for_review(
 def _review_packet(turn: TurnOutcome) -> dict[str, Any] | None:
     from management_portal.execution.agent_data.data_store import get_agent_data_store
 
-    segments, execution, following = get_agent_data_store().harness_review_evidence(turn.execution_id)
+    inputs, reply, execution, following = get_agent_data_store().harness_review_evidence(turn.execution_id)
     request = ""
-    answers: list[str] = []
-    for segment in segments:
-        text = _text(segment["content"])
-        if segment["segment_type"] == "input" and not request:
-            match = _USER_MESSAGE_RE.search(text)
-            request = match.group(1) if match else ""
-        elif segment["segment_type"] == "model":
-            try:
-                metadata = located_record(segment["metadata_json"] or {})
-            except (TypeError, ValueError):
-                metadata = {}
-            if isinstance(metadata, dict) and metadata.get("kind") == "final_answer" and text:
-                answers.append(text)
+    for segment in inputs:
+        match = _USER_MESSAGE_RE.search(_text(segment["content"]))
+        if match and match.group(1):
+            request = match.group(1)
+            break
     if not request:
         return None
     next_message = ""
@@ -875,7 +867,7 @@ def _review_packet(turn: TurnOutcome) -> dict[str, Any] | None:
         match = _USER_MESSAGE_RE.search(_text(following["content"]))
         next_message = match.group(1) if match else ""
         next_gap_seconds = _seconds_between(str(execution["finished_at"]), str(following["started_at"]))
-    answer = "\n\n".join(answers)
+    answer = _text(reply["content"]) if reply else ""
     return {
         "schema": REVIEW_SAMPLE_SCHEMA,
         "execution_id": turn.execution_id,

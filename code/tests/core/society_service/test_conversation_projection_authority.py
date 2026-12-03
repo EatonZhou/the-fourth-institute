@@ -530,11 +530,10 @@ def test_repository_accepts_stopping_as_a_work_state_contracts(conversation_repo
         repository = conversation_repository(tmp_path)
         repository.append_message(
             RESIDENT,
-            {
-                **_message("message_2", "answer", "2026-08-23T00:00:01Z", "assistant"),
-                "provider_response": {"value": 42},
-            },
+            _message("message_2", "answer", "2026-08-23T00:00:01Z", "assistant"),
         )
+        from tests.support.database_test_support import seed_legacy_provider_response
+        seed_legacy_provider_response(RESIDENT, "message_2", {"value": 42})
 
         message = repository.public_message(RESIDENT, "message_2")
         reference = next(

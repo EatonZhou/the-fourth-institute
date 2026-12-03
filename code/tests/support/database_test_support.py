@@ -100,3 +100,17 @@ __all__ = (
     "guard_queries",
     "register_owned_workspace",
 )
+
+
+def seed_legacy_provider_response(agent_id: str, message_id: str, response: dict) -> None:
+    """Insert the message-scoped receipt written by older Portal versions."""
+    from management_common.clock import utc_now_iso_millis
+    from management_common.portal.database import portal_database
+    from management_portal.execution.agent_data.operations import put_operation
+    from management_portal.execution.agent_data_contract import chat_segment_id
+
+    operation_id = "message_artifact:" + chat_segment_id(agent_id, message_id)
+    portal_database(schema="agent").write(lambda connection: put_operation(
+        connection, operation_id=operation_id, kind="message_artifact", agent_id=agent_id,
+        created_at=utc_now_iso_millis(), data={"provider_response": response},
+    ))

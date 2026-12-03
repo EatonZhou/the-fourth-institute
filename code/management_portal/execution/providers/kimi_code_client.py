@@ -529,7 +529,7 @@ class KimiCodeClient:
 
     def run_turn(
         self, *, session_id: str, prompt: str, tools=None, native_tools=None,
-        continue_prompt: str = "", turn_id: str = "", detach_requested=None,
+        reattach_turn: bool = False, turn_id: str = "", detach_requested=None,
         cancelled=None, event_callback=None, system_prompt_append="", prepend_system_prompt=False,
         permission_mode="yolo", model="", disabled_tools=None, deny_all_tools=False,
         checkpoint_final=None, observed_final=None, **options,
@@ -551,7 +551,7 @@ class KimiCodeClient:
             if allowed or permission_mode != "manual":
                 raise KimiCodeTurnFailed("Restricted Kimi turn requires no tools and manual mode")
             self.require_deny_all_tools(session_id)
-        if continue_prompt:
+        if reattach_turn:
             if deny_all_tools:
                 raise KimiCodeTurnFailed('Restricted turn recovery requires the original native policy receipt; no resubmission allowed')
             if cancelled is not None and cancelled():

@@ -20,10 +20,6 @@ EGRESS_BLOCK_WAIT_SECONDS = 1800.0
 EGRESS_PROBE_INTERVAL_SECONDS = 10.0
 EGRESS_BLOCK_CONTINUE_ATTEMPTS = 5
 
-# What continues a turn that is no longer running (its Provider process
-# restarted, or a Worker left it): the Provider gets no input twice.
-INTERRUPTED_TURN_CONTINUATION = "continue"
-
 
 def report_recovery_input(
     context: BackendContext,

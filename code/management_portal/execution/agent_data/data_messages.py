@@ -76,7 +76,6 @@ def canonical_chat_message(message: Mapping[str, Any]) -> dict[str, Any]:
         from management_portal.execution.prompt.business_context import message_metadata
         result['metadata'] = message_metadata(message['metadata'])
     for key in (
-        "provider_response",
         "generation_source",
         "execution_id",
         "provider_turn_id",

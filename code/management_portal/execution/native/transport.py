@@ -48,6 +48,9 @@ class NativeAgentClient:
         turn for the next Worker.  It leaves only between messages, never
         during a tool call, so every call it took is answered.
         """
+        # Account daemons and per-session bridges may outlive their Worker.
+        if method == "turn/run" and params and params.get("reattach_turn"):
+            params = {**params, "continue_prompt": "continue"}
         request_id = secrets.token_hex(16)
         try:
             from management_portal.execution.accounts.observation import cancel_resource, interrupt_socket, check_cancelled

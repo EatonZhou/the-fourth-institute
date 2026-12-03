@@ -254,7 +254,7 @@ def test_a_kimi_turn_aborted_by_a_service_restart_is_continued_not_asked_again(c
             request = client.run_turn.call_args.kwargs
             assert request["turn_id"] == "prompt-7"
             assert request["prompt"] == invocation.user_prompt
-            assert request["continue_prompt"] == "continue"
+            assert request["reattach_turn"] is True
 
 
 def test_restarted_session_is_created_where_the_residents_turns_look_for_it(monkeypatch, tmp_path) -> None:

@@ -42,7 +42,9 @@ def append(repository, message_id, role='user', **extra):
 
 def test_artifact_read_uses_authorized_resident_and_real_repository(repository, monkeypatch):
     """产物读取先校验 Resident 权限且拒绝跨节点产物"""
-    append(repository, 'message_fixture_artifact', 'agent', provider_response={'safe': 42})
+    from tests.support.database_test_support import seed_legacy_provider_response
+    append(repository, 'message_fixture_artifact', 'agent')
+    seed_legacy_provider_response(RESIDENT, 'message_fixture_artifact', {'safe': 42})
     public = repository.public_message(RESIDENT, 'message_fixture_artifact')
     artifact_id = next(part['artifact_id'] for part in public['content_parts'] if part['type'] == 'artifact_reference')
 

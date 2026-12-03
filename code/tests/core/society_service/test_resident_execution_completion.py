@@ -587,23 +587,19 @@ def test_completed_resident_turn_reuses_its_stable_final_message(
         lambda *_args: execution_id,
     )
     before_cursor = repository.current_projection(resident_id)["cursor"]
-    if reply_kind == "no-items":
+    if reply_kind in {"no-items", "antigravity-notice"}:
         with pytest.raises(RuntimeError, match="no model reply in the Resident trace"):
             _deliver_session(resident_record, job)
-        assert [item["message_id"] for item in repository.read_messages(resident_id)] == [user_message["message_id"]]
+        expected = [user_message["message_id"]]
+        if reply_kind == "antigravity-notice":
+            expected.append("msg_" + "c" * 32)
+        assert [item["message_id"] for item in repository.read_messages(resident_id)] == expected
         return
 
     first_outcome = _deliver_session(
         resident_record,
         job,
     )
-    if reply_kind == "antigravity-notice":
-        notice = first_outcome.assistant_message
-        assert notice["role"] == "system" and _message_text(notice) == "工具操作已结束"
-        assert [item["message_id"] for item in repository.read_messages(resident_id)] == [
-            user_message["message_id"], notice["message_id"],
-        ]
-        return
     bootstrapped = resident_execution_domain.complete_bootstrap_codex_session(resident_record, job)
     assert bootstrapped["session_state"] == "active"
     first = dict(first_outcome.assistant_message or {})

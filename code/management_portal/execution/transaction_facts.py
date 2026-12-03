@@ -84,3 +84,29 @@ def appended_input_sources(connection, caller, execution_id):
         "AND relation.operation_type='provider_input.append' "
         "AND source.created_by_agent_id=%s", (execution_id, caller, caller),
     ).fetchall()
+
+
+def install_input_binding_port(connection):
+    """Publish Execution's SQL commands for use inside the input owner's transaction.
+
+    Only open inputs have a grant. A Worker holds its row lock through the binding
+    write, so revoking the grant and deleting the binding also fence late writers.
+    """
+    schema = '"' + _database_schema("agent") + '"'
+    connection.execute(f"CREATE SCHEMA IF NOT EXISTS {schema}")
+    connection.execute(f'''CREATE OR REPLACE FUNCTION {schema}.open_input_binding(resident text, message text)
+        RETURNS void LANGUAGE plpgsql AS $body$
+        BEGIN
+            INSERT INTO {schema}.agent_operations(operation_id,kind,agent_id,created_at,data_json)
+            VALUES ('open_binding:input:' || resident || ':' || message, 'open_input_binding', resident, now(), '{{}}')
+            ON CONFLICT (operation_id) DO NOTHING;
+        END $body$''')
+    connection.execute(f'''CREATE OR REPLACE FUNCTION {schema}.end_input_binding(resident text, message text)
+        RETURNS void LANGUAGE plpgsql AS $body$
+        DECLARE binding text := 'input:' || resident || ':' || message;
+        BEGIN
+            DELETE FROM {schema}.agent_operations WHERE operation_id='open_binding:' || binding
+                AND kind='open_input_binding';
+            DELETE FROM {schema}.provider_bindings WHERE binding_id=binding;
+        END $body$''')
+    return schema

@@ -49,9 +49,18 @@ def test_conversation_evidence_still_requires_completed_input_and_known_reply(la
         {"message_id": "msg_b", "role": "agent", "reply_to_message_id": "msg_a",
          "content_parts": [{"type": "text", "text": "result"}]},
     ], "input_states": [{"message_id": "msg_a", "state": "completed", "reply_message_ids": ["msg_b"]}]}
+    payload["messages"].insert(1, {"message_id": "earlier", "role": "agent", "reply_to_message_id": "msg_a",
+                                   "kind": "final_answer", "content_parts": [{"type": "text", "text": "early"}]})
+    payload["messages"][-1]["kind"] = "commentary"
+    payload["input_states"][0]["reply_message_ids"].append("earlier")
     before = deepcopy(payload)
     output = project_conversation_messages(payload)
     assert [item["content"] for item in output] == ["request", "result"]
+    from management_portal.society_service.resident_context.evidence import project_summary_evidence
+    early = {**output[-1], "id": "earlier", "kind": "final_answer", "content": "early"}
+    late = {**output[-1], "kind": "commentary"}
+    evidence = project_summary_evidence([output[0], early, late])
+    assert evidence["stable_messages"] == [output[0], late]
     assert payload == before
     with pytest.raises(ValueError, match="arrays"):
         project_conversation_messages({**payload, "input_states": {}})

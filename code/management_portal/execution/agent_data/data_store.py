@@ -276,6 +276,11 @@ class AgentDataStore:
             native_turn_id=native_turn_id, accepted_turn=accepted_turn,
         )
 
+    def record_completion_details(self, execution_id, *, provider_response, input_variant, requested_model=""):
+        self.executions.record_completion_details(
+            execution_id, provider_response=provider_response, input_variant=input_variant, requested_model=requested_model,
+        )
+
     def finish_execution(self, execution_id: str, *, status: str, finished_at: str = "",
                          usage: Mapping[str, Any] | None = None, provider_turn_id: str = "",
                          only_if_running: bool = False) -> bool:
@@ -833,18 +838,26 @@ class AgentDataStore:
 
     def harness_review_evidence(self, execution_id: str):
         """Read messages, execution timestamps and the following input for one review."""
+        from .data_executions import final_reply_rows
+
         with self.database.read() as connection:
-            segments = connection.execute(
-                "SELECT s.segment_type, s.content_type, p.body AS content, s.metadata_json,"
-                " COALESCE(s.finished_at,s.started_at) AS created_at"
-                " FROM segments s JOIN payloads p ON p.payload_ref=s.content_ref"
-                " WHERE s.execution_id=%s AND s.segment_type IN ('input', 'model') ORDER BY s.finished_at NULLS LAST",
+            inputs = connection.execute(
+                "SELECT p.body AS content FROM segments s JOIN payloads p ON p.payload_ref=s.content_ref"
+                " WHERE s.execution_id=%s AND s.segment_type='input' ORDER BY s.finished_at NULLS LAST",
                 (execution_id,),
             ).fetchall()
             execution = connection.execute(
                 "SELECT agent_id, started_at, finished_at FROM executions WHERE execution_id=%s",
                 (execution_id,),
             ).fetchone()
+            answer = None
+            replies = final_reply_rows(connection, [execution_id])
+            if replies and replies[0]["segment_id"]:
+                answer = connection.execute(
+                    "SELECT p.body AS content FROM segments s JOIN payloads p ON p.payload_ref=s.content_ref"
+                    " WHERE s.segment_id=%s AND s.segment_type='model'",
+                    (replies[0]["segment_id"],),
+                ).fetchone()
             following = None
             if execution is not None and str(execution["finished_at"] or ""):
                 following = connection.execute(
@@ -854,7 +867,7 @@ class AgentDataStore:
                     " WHERE e.agent_id=%s AND e.started_at > %s ORDER BY e.started_at LIMIT 1",
                     (str(execution["agent_id"]), str(execution["started_at"])),
                 ).fetchone()
-        return segments, execution, following
+        return inputs, answer, execution, following
 
 
 _STORE: AgentDataStore | None = None

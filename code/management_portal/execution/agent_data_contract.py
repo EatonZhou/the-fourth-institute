@@ -31,7 +31,7 @@ CHAT_READS = MESSAGE_PAIR_READS | {
 
 COMMANDS = frozenset({
     "append_conversation_message", "update_chat_message", "put_operation_record",
-    "record_context_reset", "ensure_agent", "display_chat_message", "attach_execution_inputs",
+    "record_completion_details", "record_context_reset", "ensure_agent", "display_chat_message", "attach_execution_inputs",
 })
 
 

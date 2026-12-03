@@ -115,14 +115,14 @@ class ClaudeCodeClient(NativeAgentClient):
         input_media: list[dict[str, str]] | None = None,
         auto_compact_window_tokens: int = 0,
         detach_requested: Callable[[], bool] | None = None,
-        continue_prompt: str = "",
+        reattach_turn: bool = False,
         allow_subagents: bool = True,
     ) -> ClaudeCodeTurnResult:
         """Run a turn, or attach to the running turn with this ``turn_id``.
 
         ``detach_requested`` lets a leaving Worker leave the turn running
         (``NativeAgentDetached``); the next Worker's call with the same
-        session key and turn id attaches to it.  ``continue_prompt`` marks a
+        session key and turn id attaches to it.  ``reattach_turn`` marks a
         turn an earlier attempt started: a daemon that no longer has it
         reports whether the CLI received its input.
         """
@@ -157,7 +157,7 @@ class ClaudeCodeClient(NativeAgentClient):
                 "input_media": input_media or [],
                 "auto_compact_window_tokens": int(auto_compact_window_tokens or 0),
                 "allow_subagents": bool(allow_subagents),
-                **({"continue_prompt": continue_prompt} if continue_prompt else {}),
+                **({"reattach_turn": reattach_turn} if reattach_turn else {}),
             },
             event_callback=on_event,
             tool_callback=tool_callback,

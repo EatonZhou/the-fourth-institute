@@ -24,6 +24,7 @@ from ..turn_usage import TOKEN_USAGE_KEYS, _CAMEL_KEYS, usage_payload
 from ...resident.capability_assembly import require_offered_tools
 from ...native.socket_backend import _report_tool_events, _observe_tool_edit_artifacts, record_native_compaction
 from ...native.tool_events import tool_started, tool_completed
+from ...turn_continuation import ProviderTurnEnded
 from ..failures import ProviderOutcomeUnknown
 
 
@@ -113,7 +114,6 @@ class _CliTurn:
         self.tools = {}
         self.completed_tools = set()
         self.tool_edits = ToolEditArtifacts(self.request.cwd)
-        self.prior_prompt_usage = {}
         self.context_usage = {}
         self.context_window = 0
         self.start_idx = -1
@@ -215,8 +215,6 @@ class _CliTurn:
         if self.compact:
             output.update(message="已保存上下文摘要，可以继续当前会话。", compacted=True)
         turn_usage = _raw_turn_usage(result.get("usage"))
-        for key, value in self.prior_prompt_usage.items():
-            turn_usage[key] = turn_usage.get(key, 0) + value
         _, steps = _read_steps(self.env, self.sid, self.start_idx)
         if steps:
             summed = {
@@ -443,22 +441,11 @@ class AntigravityCliBackend:
                         event_processor=getattr(turn.invocation, "provider_event_processor", None), deliver=steer))
                 result = client.call("session/prompt", {"sessionId": turn.sid, "prompt": content},
                                      timeout=None, cancelled=turn.context.is_cancelled, session_id=turn.sid)
-                if (turn.request.operation == "turn" and result.get("stopReason") == "end_turn"
-                        and (turn.after_tool or not "".join(turn.text_parts).strip())
-                        and not turn.context.is_cancelled()):
-                    # Some ACP turns settle after tool work or reasoning alone.
-                    # Keep the session and input binding; never replay the user's request.
-                    turn.prior_prompt_usage = _raw_turn_usage(result.get("usage"))
-                    followup = [{"type": "text", "text": (
-                        "Continue from the work already performed in this conversation. "
-                        "Do not repeat completed actions. Provide the final reply to the user."
-                    )}]
-                    result = client.call("session/prompt", {"sessionId": turn.sid, "prompt": followup},
-                                         timeout=None, cancelled=turn.context.is_cancelled, session_id=turn.sid)
             if canonical_status_spelling(str(result.get("stopReason") or "")) == "cancelled" or turn.context.is_cancelled():
                 raise InterruptedError("Antigravity turn cancelled")
             if turn.request.operation == "turn" and (turn.after_tool or not "".join(turn.text_parts).strip()):
-                raise RuntimeError(f"Antigravity ended the turn without a final reply (stopReason={result.get('stopReason')})")
+                turn.accept()
+                raise ProviderTurnEnded("missing_final_response", input_received=True)
             return result
         except AcpTransportError as exc:
             if turn.context.is_cancelled():

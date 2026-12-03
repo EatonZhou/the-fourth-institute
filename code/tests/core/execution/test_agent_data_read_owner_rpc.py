@@ -198,3 +198,30 @@ def test_start_history_budget_survives_signed_admission_check(resident_record, m
     assert error.value.error_details == {
         "provider": "codex", "estimated_tokens": 128, "available_tokens": 64, "retryable": False,
     }
+
+
+def test_start_history_admission_uses_declared_import_strategy(monkeypatch):
+    from dataclasses import replace
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    from management_portal.society_service.resident import intake_domain as intake
+
+    catalog = intake.AGENT_PROVIDERS
+    provider = catalog.declaration("antigravity")
+    record = {"backend": "antigravity", "resident_id": "resident_123456789abc"}
+    request = SimpleNamespace(isolated=False, lineage_id="", resident_id=record["resident_id"])
+    validate = Mock()
+    monkeypatch.setattr(intake.execution_port, "validate_codex_start_history", validate)
+    monkeypatch.setattr(intake.resident_backend, "record_session_id", lambda record: "thread")
+    intake._check_start_history(request, record, "question", {})
+    validate.assert_not_called()
+
+    strategy = catalog.declaration("codex").canonical_history_import
+    monkeypatch.setitem(catalog.data, "antigravity", replace(provider, canonical_history_import=strategy))
+    intake._check_start_history(request, record, "question", {})
+    validate.assert_called_once_with(record["resident_id"], binding_id="resident:" + record["resident_id"],
+                                     thread_id="thread", route_id="", settings={}, prompt="question")
+    request.isolated = True
+    intake._check_start_history(request, record, "isolated", {})
+    validate.assert_called_once()

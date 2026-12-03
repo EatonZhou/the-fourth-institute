@@ -3,6 +3,7 @@ from dataclasses import replace
 
 import pytest
 
+from management_portal.execution import continuation_policy
 from management_portal.execution.contracts import ExecutionRequest, SessionOptions
 from management_portal.society_service.resident import turn_continuation as continuation
 
@@ -21,33 +22,36 @@ def facts(reason="provider_system_error", received=True, successor=""):
 def test_continuation_preserves_request_and_reconnect_budget(received, prompt):
     original = replace(initial_request(), metadata={"resident_carried_infos": ["info-1"],
                                                    "fork_context_input": {"prompt": "original"}})
-    result = continuation.successor_request(original, facts(received=received))
+    result = continuation.execution_port.successor_request(original, facts(received=received))
     for field in ("resident_carried_infos", "fork_context_input"):
         assert result.metadata.get(field) == (None if received else original.metadata[field])
     assert result.prompt == prompt and result.session == original.session
     assert result.execution_id != original.execution_id
-    assert result == continuation.successor_request(original, facts(received=received))
+    assert result == continuation.execution_port.successor_request(original, facts(received=received))
     reloaded = ExecutionRequest.from_payload(result.to_payload())
     assert reloaded.metadata["execution_continuation"]["predecessor_execution_id"] == original.execution_id
-    assert continuation.successor_request(reloaded, facts()) is None
+    assert continuation.execution_port.successor_request(reloaded, facts()) is None
 
 
 def test_adopt_provider_turn_does_not_consume_harness_retry():
     original = initial_request()
-    adopted = continuation.successor_request(original, facts("provider_successor", successor="turn-2"))
+    adopted = continuation.execution_port.successor_request(original, facts("provider_successor", successor="turn-2"))
     assert adopted.runtime_options["execution_continuation"]["successor_turn_id"] == "turn-2"
-    assert continuation.successor_request(adopted, facts("provider_successor", successor="turn-2")) is None
-    assert continuation.successor_request(adopted, facts())
-    assert not continuation.successor_request(replace(original, session=SessionOptions()), facts())
+    assert continuation.execution_port.successor_request(adopted, facts("provider_successor", successor="turn-2")) is None
+    assert continuation.execution_port.successor_request(adopted, facts())
+    assert not continuation.execution_port.successor_request(replace(original, session=SessionOptions()), facts())
 
 
 def test_egress_timeout_and_stop(monkeypatch):
+    monkeypatch.setattr(continuation.execution_port, "continuation_readiness", continuation_policy.continuation_readiness)
+    monkeypatch.setattr(continuation_policy.AGENT_PROVIDERS["codex"].runtime_adapter().__class__,
+                        "continuation_process_ready", lambda self, route: True)
     decision = {**facts("egress_blocked"), "upstream": "anthropic"}
-    monkeypatch.setattr(continuation, "egress_state", lambda upstream: "blocked")
-    assert not continuation.wait_until_ready(decision, 0, lambda: True)
-    monkeypatch.setattr(continuation, "egress_state", lambda upstream: "allowed")
-    assert continuation.wait_until_ready(decision, continuation.time.time(), lambda: True)
-    assert not continuation.wait_until_ready(decision, continuation.time.time(), lambda: False)
+    monkeypatch.setattr(continuation_policy, "egress_state", lambda upstream: "blocked")
+    assert not continuation.wait_until_ready(initial_request(), decision, 0, lambda: True, continuation.time.time)
+    monkeypatch.setattr(continuation_policy, "egress_state", lambda upstream: "allowed")
+    assert continuation.wait_until_ready(initial_request(), decision, continuation.time.time(), lambda: True, continuation.time.time)
+    assert not continuation.wait_until_ready(initial_request(), decision, continuation.time.time(), lambda: False, continuation.time.time)
 
 
 @pytest.mark.usefixtures("registered_execution_defaults")
@@ -75,7 +79,7 @@ def test_reserved_chain_survives_reconnect_and_stop(tmp_path, request, monkeypat
     ended = ProviderTurnEnded("missing_final_response", input_received=True)
     scheduler.finish(_failed_result(first.execution_id, ended), **owner)
 
-    second = continuation.successor_request(first, ended.error_details)
+    second = continuation.execution_port.successor_request(first, ended.error_details)
     from contextlib import nullcontext
     from management_portal.society_service.resident.domain_common import ResidentExecutionFailed, ResidentTurnCancelled
     from management_portal.execution.native.options import CodexOptions
@@ -85,6 +89,8 @@ def test_reserved_chain_survives_reconnect_and_stop(tmp_path, request, monkeypat
     monkeypatch.setattr(continuation.execution_work, "write", lambda record, job: store.put_resident_execution_record(RESIDENT, job))
     monkeypatch.setattr(continuation.record_domain, "find_resident", lambda resident: {"resident_id": resident})
     monkeypatch.setattr(continuation.record_domain, "state_lock", lambda resident: nullcontext())
+    from tests.support.execution_layer_test_support import bind_test_execution_owner
+    bind_test_execution_owner(tmp_path, monkeypatch, request)
     monkeypatch.setattr(CodexOptions, "continuation_process_ready", lambda self, route: True)
 
     failure = ResidentExecutionFailed({"result": {"error_code": ended.error_code,
@@ -103,19 +109,21 @@ def test_reserved_chain_survives_reconnect_and_stop(tmp_path, request, monkeypat
 
 def test_process_restart_wait_uses_persisted_deadline(monkeypatch):
     monkeypatch.setattr(continuation.time, "time", lambda: 600)
-    assert not continuation.wait_until_ready(facts(), 0, lambda: True, lambda: False, lambda: 1)
+    monkeypatch.setattr(continuation.execution_port, "continuation_readiness",
+                        lambda *a, **kw: {"state": "waiting_process", "delay": 5, "timeout": 540})
+    assert not continuation.wait_until_ready(initial_request(), facts(), 0, lambda: True, lambda: 1)
 
 
 def test_harness_disabled_and_egress_limit():
     original = initial_request()
     settings = {"features": {"provider_error_continue": {"enabled": False}}}
-    assert continuation.successor_request(replace(original, runtime_options={"agent_harness": settings}), facts()) is None
+    assert continuation.execution_port.successor_request(replace(original, runtime_options={"agent_harness": settings}), facts()) is None
     current = original
-    for _ in range(continuation.EGRESS_BLOCK_CONTINUE_ATTEMPTS):
-        current = continuation.successor_request(current, facts("egress_blocked"))
+    for _ in range(continuation_policy.EGRESS_BLOCK_CONTINUE_ATTEMPTS):
+        current = continuation.execution_port.successor_request(current, facts("egress_blocked"))
         assert current
-    assert continuation.successor_request(current, facts("egress_unreachable")) is None
-    assert continuation.successor_request(current, facts("provider_system_error"))
+    assert continuation.execution_port.successor_request(current, facts("egress_unreachable")) is None
+    assert continuation.execution_port.successor_request(current, facts("provider_system_error"))
 
 
 def test_stale_waiter_cannot_bind_to_successor_of_same_input():

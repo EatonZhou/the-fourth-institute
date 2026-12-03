@@ -22,6 +22,7 @@ import pytest
 from management_portal.execution.providers import antigravity_accounts as accounts, antigravity_runtime as runtime
 from management_portal.execution.providers.antigravity_client import AcpClient, AcpError, AuthenticationRequired
 from management_portal.execution.providers.antigravity.cli_backend import AntigravityCliBackend as AntigravityBackend
+from management_portal.execution.turn_continuation import ProviderTurnEnded
 from management_portal.execution.providers.failures import ProviderOutcomeUnknown
 from management_portal.execution.harness.core import HarnessTool
 from tests.core.execution import capability_contracts
@@ -974,18 +975,26 @@ def test_quota_summary_uses_reported_buckets_when_usage_is_absent(agent, monkeyp
     assert sample["rate_limits"][1]["resets_at"] is None
     assert all(call["method"] != "session/prompt" for call in requests(agent))
 
-@pytest.mark.parametrize("mode", ["tool-only-end", "twice-empty"])
-def test_tool_only_end_requests_final_reply_once_in_same_session(agent, mode):
+@pytest.mark.parametrize("mode", ["tool-only-end", "empty-end"])
+def test_missing_reply_ends_execution_before_same_session_continuation(agent, mode):
+    from management_portal.execution.contracts import ExecutionRequest, SessionOptions
+    from management_portal.execution.continuation_policy import successor_request
+
+    request = ExecutionRequest.new(actor="sample_admin", provider="antigravity", service_type="agent_session",
+                                   operation="turn", prompt=mode,
+                                   session=SessionOptions(mode="persistent", binding_id="resident:one"))
     backend = AntigravityBackend()
-    ctx = context()[0]
-    if mode == "twice-empty":
-        with pytest.raises(RuntimeError, match="without a final reply"):
-            backend.execute(invocation(agent, mode), ctx)
-    else:
-        result = backend.execute(invocation(agent, mode), ctx)
-        assert result.output["message"] == "Work complete."
-        assert result.usage["last"]["inputTokens"] == 83
+    with pytest.raises(ProviderTurnEnded) as ended:
+        backend.execute(invocation(agent, mode, execution=request.execution_id), context()[0])
+    assert ended.value.error_details["reason"] == "missing_final_response"
+    assert ended.value.error_details["input_received"] is True
     prompts = [r["params"] for r in requests(agent) if r["method"] == "session/prompt"]
-    assert len(prompts) == 2
-    assert prompts[0]["sessionId"] == prompts[1]["sessionId"]
-    assert prompts[0]["prompt"] != prompts[1]["prompt"]
+    assert len(prompts) == 1
+    successor = successor_request(request, ended.value.error_details)
+    assert successor.execution_id != request.execution_id
+    assert successor.session == request.session
+    assert successor.prompt == "continue"
+    sid = prompts[0]["sessionId"]
+    result = backend.execute(invocation(agent, successor.prompt, sid=sid, execution=successor.execution_id), context()[0])
+    assert result.backend_session_id == sid
+    assert result.output["message"] == "continue"
