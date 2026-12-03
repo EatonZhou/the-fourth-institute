@@ -663,7 +663,8 @@ export default (() => {
         });
         await completeResidentFork(response, lineageId, { draftText: options.draftText });
       } catch (err) {
-        window.PortalUI.toast(window.PortalI18n.text`创建分支 Resident 失败：${err.message || err}`, "error");
+        if (err.committedMutation) window.PortalUI.toast(err.message, "warning");
+        else window.PortalUI.toast(window.PortalI18n.text`创建分支 Resident 失败：${err.message || err}`, "error");
         renderAgentList();
         renderFavoriteList();
       } finally {
@@ -867,6 +868,12 @@ export default (() => {
         resetCrossLineageForkState();
         renderCrossLineageForkModal();
       } catch (err) {
+        if (err.committedMutation) {
+          resetCrossLineageForkState();
+          renderCrossLineageForkModal();
+          window.PortalUI.toast(err.message, "warning");
+          return;
+        }
         state.crossLineageFork.busy = false;
         state.crossLineageFork.error = `跨 Lineage 创建分支失败：${err.message || err}`;
         renderCrossLineageForkModal();

@@ -1200,6 +1200,8 @@ def recent_rounds(
         family_facade.relayed_rounds(target.record, [str(item.get("message_id") or "") for item in requests])
         if family_facade.is_facade(target.record) else None
     )
+    retries = (repository.routing_retry_times(target.resident_id, [item["message_id"] for item in requests])
+               if requests and relays is not None else {})
     own = {"resident_id": target.resident_id, "title": str(target.record.get("title") or "")}
     rounds = []
     for request in picked:
@@ -1228,6 +1230,7 @@ def recent_rounds(
             "created_at": str(request.get("created_at") or ""),
             "request": _opening(request),
             "answered_by": answered_by,
+            **({"routing_retry_at": retries[message_id]} if message_id in retries else {}),
             "state": result,
             "reply": _opening(next((reply for reply in reversed(replies) if reply), None)),
         })

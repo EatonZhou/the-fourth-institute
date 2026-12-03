@@ -106,6 +106,12 @@ def projects() -> list[dict[str, Any]]:
     return [item for item in load()["projects"] if isinstance(item, dict)]
 
 
+def require_name_available(project_id: str) -> None:
+    from management_common.feature_contributions import contributions
+    for _feature, check in contributions("project.name_available"):
+        check(project_id)
+
+
 @contextmanager
 def deleting_project(project_id, *, connection):
     """Lock the registration and commit its removal with the domain deletion receipt."""

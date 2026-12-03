@@ -564,10 +564,12 @@ def _run_resident_execution_scoped(resident_id: str, continuation_id: str) -> No
             except Exception as exc:
                 from management_portal.execution.transport import ExecutionResponseUnknown, ExecutionServiceUnavailable
 
-                if isinstance(exc, (ExecutionServiceUnavailable, ExecutionResponseUnknown)) and claimed.job.get("execution_id"):
-                    # A local observer lost contact, not the accepted Provider
-                    # turn. Leave the durable binding intact; finalization wakes
-                    # another observer of this same execution without new input.
+                from psycopg.errors import LockNotAvailable
+
+                if isinstance(exc, (ExecutionServiceUnavailable, ExecutionResponseUnknown, LockNotAvailable)) and claimed.job.get("execution_id"):
+                    # A transient lock or transport failure can occur on either side
+                    # of submit. Wake the same reserved execution for an
+                    # idempotent submit or observation of the existing turn.
                     logging.getLogger(__name__).warning(
                         "Resident %s observation deferred for Execution %s: %s",
                         resident_id, claimed.job["execution_id"], type(exc).__name__,

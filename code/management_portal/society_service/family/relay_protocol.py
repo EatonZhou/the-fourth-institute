@@ -105,6 +105,18 @@ def relay_sender(source: tuple[str, str] | None, message: Mapping[str, Any] | No
         if mark is None:
             break
         parent = relay_source_of(*current)
+        if parent is None:
+            # A steward can author a new assignment and use the outer request
+            # as its business reference. Only a verified copy can carry the
+            # outer author's authority. A separately signed assignment keeps
+            # its own sender, even when the referenced request went elsewhere.
+            origin = stored.get("origin") or {}
+            sender = origin.get("sender") or {}
+            initiator = origin.get("initiated_by") or sender
+            upstream = repository.message(*mark)
+            if (sender == initiator and sender.get("id") == stored.get("author_id")
+                    and upstream and upstream.get("author_id") != stored.get("author_id")):
+                break
         if parent != mark or not relay_delegates(parent, current[0]):
             raise PermissionError("Family 附件转交来源关联已失效")
         original = repository.message(*parent)

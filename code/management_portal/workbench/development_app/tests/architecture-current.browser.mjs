@@ -29,7 +29,7 @@ try {
    else throw Error('Unexpected source: '+ref);
    return {readable:true,data:format==='yaml'?data:JSON.stringify(data),metadata:{}};
   }};
-  window.view=await window.mountArchitecture(document.querySelector('#app'),{resources,sdk:{createWorker:async()=>{throw Error('no worker');},cancelFeedback:async()=>{},focus:async()=>{},hatg:async()=>({instructions:[]})}});
+  window.view=await window.mountArchitecture(document.querySelector('#app'),{resources,sdk:{createWorker:async()=>{throw Error('no worker');},cancelFeedback:async()=>{},focus:async()=>{},feedback:async()=>({cancelled:true}),hatg:async()=>({instructions:[]})}});
  },{mapRef:MAP_REF,evolution:EVOLUTION_REF});
  await page.locator('[data-testid="architecture-state"]').filter({hasText:'当前'}).waitFor({state:'attached'});
  await page.getByText('图层与导航',{exact:true}).click();
@@ -49,6 +49,14 @@ try {
  await page.locator('.arch-search-result').filter({hasText:'当前协议'}).click();
  await page.getByRole('button',{name:'来源位置',exact:true}).click();
  await page.locator('.arch-source').waitFor({state:'visible'});
+ await page.getByRole('button',{name:'返回对象',exact:true}).click();
+ await page.getByRole('button',{name:'讨论协议解释',exact:true}).click();
+ const draft=page.getByLabel('反馈内容',{exact:true});
+ await draft.fill('保留协议草稿');
+ await page.getByRole('button',{name:'交宿主确认',exact:true}).click();
+ await page.locator('.arch-feedback [role="status"]').filter({hasText:'已取消'}).waitFor();
+ assert.equal(await draft.inputValue(),'保留协议草稿');
+ assert.equal(await draft.evaluate(node=>node===document.activeElement),true);
  assert(!await page.evaluate(()=>window.reads.some(ref=>ref.includes('/commit/')||ref.startsWith('archive:'))));
  assert.deepEqual(errors,[]);
  console.log(JSON.stringify({currentGraph:true,currentProtocol:true,currentSource:true,refresh:true,historyControls:false,archivedReads:false,pageErrors:errors}));

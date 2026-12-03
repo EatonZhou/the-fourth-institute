@@ -6,6 +6,7 @@ import { createExplorationViewHost, instructionWorkbenchFactory } from './explor
 import { createExplorationSession } from './exploration-session.js';
 import { createExplorationFocus, readExplorationSemanticObject, readExecutionCapabilityFocus } from './exploration-focus.js';
 import { currentFeedbackEligible } from './exploration-current-source.js';
+import { confirmFeedback } from '../shared/feedback.js';
 import { createExplorationGraph } from './exploration-graph.js';
 import { createInstructionWorkbench } from './instruction-workbench.js';
 import { mechanismFactory, mechanismFactories, mechanismIdFactories, objectEntries, objectModes, objectWorkbenchFactory } from './exploration-renderers.js';
@@ -201,12 +202,27 @@ export async function mountExploration(root, context, { delivery, candidate = nu
         await loader.revalidate(bundle); const object = await semanticObject(bundle, target, valid);
         if (!valid()) throw new Error('对象或时点已改变，草稿保留');
         if (!object) throw new Error('当前地图已无该对象，无法提交当前对象反馈');
+        // Submitting republishes this selection. Its earlier, slower focus
+        // request may now be superseded by the host.
+        session.invalidatePendingSelection();
         await focus.send(object); if (!valid()) throw new Error('所选对象已改变');
-        const receipt = await context.sdk.feedback({ ref: object.ref, subject: target.title, anchor: target.id,
+        const sent = await confirmFeedback(context.sdk, { ref: object.ref, subject: target.title, anchor: target.id,
           scene: { region: 'architecture', mode: bundle.mode, exploration: before.scene }, text: draft.text.trim() });
-        draft.result = receipt?.cancelled ? '已取消，草稿保留。' : '回执已交原生对话；请在对话区查看后续回复。';
+        draft.result = sent ? '回执已交原生对话；请在对话区查看后续回复。' : '已取消，草稿保留。';
+        if (!sent && valid() && !sourcePanel.hidden) input.focus({ preventScroll: true });
       } catch (error) { draft.result = (error.message || '反馈未完成') + '；草稿保留，不自动重发。'; }
-      finally { draft.sending = false; submit.disabled = false; result.textContent = draft.result; }
+      finally {
+        draft.sending = false;
+        // A visibility transition can recreate this same draft while the
+        // host reply is in flight. Update the currently mounted form.
+        if (activeDraft?.key === key && !sourcePanel.hidden) {
+          const current = sourcePanel.querySelector('form');
+          if (current) {
+            current.querySelector('[type="submit"]').disabled = false;
+            current.querySelector('[role="status"]').textContent = draft.result;
+          }
+        }
+      }
     }); input.focus();
   }
   function restoreDraft() {

@@ -331,6 +331,7 @@ def create_project(
         document = _load_registry()
         if any(item.get('id') == project_id for item in document['projects']):
             raise FileExistsError('Project identity is already registered: ' + project_id)
+        project_registry.require_name_available(project_id)
         status_vocab = document['status_vocab']
         if status_vocab and status not in {str(item) for item in status_vocab}:
             raise ValueError(f"Unknown project status: {status}")

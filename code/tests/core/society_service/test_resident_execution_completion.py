@@ -1169,3 +1169,36 @@ def test_session_result_finalization_reuses_backend_result(resident_record, monk
     produce.assert_called_once()
     assert finish.call_count == 2
     assert finish.call_args_list[0].kwargs == finish.call_args_list[1].kwargs
+
+
+def test_lock_timeout_before_submit_retries_reserved_execution(resident_record, monkeypatch):
+    import psycopg
+    from management_common.portal.database import portal_database_url
+
+    rid = resident_record["resident_id"]
+    job = {"execution_id": "execution-" + "7" * 24, "actor": "CASE-A", "queue": [],
+           **resident_execution_work.continuation_fields(resident_record)}
+    resident_execution_work.write(resident_record, job)
+    submissions = []
+    def deliver(record, current):
+        submissions.append(current["execution_id"])
+        return {"execution_id": current["execution_id"], "created_at": "2026-12-03T09:05:20Z"}, record
+
+    def wait_on_held_lock(record, current):
+        with psycopg.connect(portal_database_url()) as waiter:
+            waiter.execute("SET LOCAL lock_timeout = '40ms'")
+            waiter.execute("SELECT pg_advisory_xact_lock(715837)")
+
+    with psycopg.connect(portal_database_url()) as blocker, monkeypatch.context() as patch:
+        blocker.execute("SELECT pg_advisory_xact_lock(715837)")
+        patch.setattr(resident_execution_domain, "send_to_resident_backend", wait_on_held_lock)
+        resident_execution_domain.run_resident_execution(rid, job["continuation_id"])
+    pending = resident_execution_work.read(resident_record)
+    assert resident_execution_work.is_active(pending)
+    assert pending["execution_id"] == job["execution_id"]
+    assert not pending.get("failure_message_id")
+    monkeypatch.setattr(resident_execution_domain, "send_to_resident_backend", deliver)
+    resident_execution_domain.run_resident_execution(rid, job["continuation_id"])
+    resident_execution_domain.run_resident_execution(rid, job["continuation_id"])
+    assert submissions == [job["execution_id"]]
+    assert not resident_execution_work.is_active(resident_execution_work.read(resident_record))

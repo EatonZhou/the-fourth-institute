@@ -34,7 +34,7 @@ async function moduleFixture(file,globalName,values,globals={}) {
   name,Object.hasOwn(values,name)?values[name]:(()=>{throw Error('unexpected '+name);})
  ])));
 }
-function fixture(execute,getRevision){let key=0;const context={PortalUIPrimitives:{randomUUID:()=>String(++key)},PortalI18n:{t:String}};context.window=context;vm.runInNewContext(source,context);return context.PortalSocietyService.createClient({execute,getRevision});}
+function fixture(execute,getRevision){let key=0;const context={setTimeout,PortalUIPrimitives:{randomUUID:()=>String(++key)},PortalI18n:{t:String}};context.window=context;vm.runInNewContext(source,context);return context.PortalSocietyService.createClient({execute,getRevision});}
 
 test('committed receipt returns before a blocked graph read; concurrent observers share that read',async()=>{
  const read=deferred(),calls=[];
@@ -224,4 +224,50 @@ test('canvas busy state ends at receipt; graph converges later without clearing 
  const stale=deferred();await edits.applyProgramMutation(async()=>({refresh:stale.promise}),'');
  state.lineage={lineage_id:'other',revision:1};stale.resolve({lineage:{lineage_id:'L',revision:3}});await turn();
  assert.equal(commits,1);assert.equal(state.lineage.lineage_id,'other');
+});
+
+test('committed Fork opens the child identified in the pending receipt and its inheritance edge', async () => {
+ const parent = 'resident_parent', child = 'resident_child', calls = [];
+ const selected = [], state = {lineage:{lineage_id:'L', revision:10, nodes:[{id:parent,title:'Parent'}]},
+  selectedNodeId:parent, graphController:{getPlacementGeometry:()=>({})}};
+ const client = fixture(async (name) => {
+  calls.push(name);
+  if (name === 'ForkResident') throw Object.assign(Error('projection pending'), {
+   code:'instruction.projection_pending', commit_state:'committed',
+   details:{projection_failures:[{projection:'resident.resource_bundle', lineage_id:'L',resident_id:child}]}
+  });
+  if (calls.length === 2) return {lineage:state.lineage};
+  return {lineage:{lineage_id:'L', nodes:[{id:parent},{id:child}],
+    edges:[{id:'e',type:'inheritance',source:parent,target:child}]}};
+ });
+ const dialogs = await moduleFixture('hatg_resident_dialogs.js','PortalHatgResidentDialogs',{
+  state,nodeById:id=>state.lineage.nodes.find(node=>node.id===id),familyForFacade:()=>null,familyForNewResident:()=>null,
+  flushLineageLayoutSave:async()=>{},societyService:client,bindResidentStateCollection(){},setSyncStatus(){},toast(){},renderGraph(){},
+  commitLineage:lineage=>{state.lineage=lineage;},separateGraphObject:async()=>{},selectNode:async id=>selected.push(id),
+ });
+ const receipt = await dialogs.createQuickFork(state.lineage.nodes[0],'full');
+ assert.equal(receipt.resident_id, child);
+ assert.equal((await receipt.refresh).lineage.edges[0].id, 'e');
+ await turn();
+ assert.deepEqual(selected,[child]);
+ assert.deepEqual(calls, ['ForkResident','GetLineage','GetLineage']);
+});
+
+test('uncommitted Fork version conflict revalidates the source and preserves the selected options', async () => {
+ for (const choice of [{fork_mode:'recent',recent_rounds:5},{fork_mode:'message',context_source_resident_id:'source',message:{message_id:'cutoff'}}]) {
+  const writes = [];
+  const client = fixture(async (name, args, controls) => {
+   if (name === 'GetLineage') return {lineage:{lineage_id:'L', revision:12,nodes:[{id:'parent'}]}};
+   writes.push({args,controls});
+   if (writes.length === 1) throw Object.assign(Error('conflict'), {code:'instruction.conflict',commit_state:'not_committed',
+    details:{object_id:'L',expected_version:11,current_version:12}});
+   return {resident_id:'child'};
+  });
+  const result = await client.branchNode({lineage_id:'L',source_resident_id:'parent',provider:'codex',account_id:'seven',expected_version:11,...choice});
+  assert.equal(result.resident_id,'child');
+  assert.equal(writes.length,2);
+  assert.equal(writes[1].controls.expectedVersion,12);
+  assert.notEqual(writes[1].controls.idempotencyKey,writes[0].controls.idempotencyKey);
+  assert.deepEqual(writes[1].args,writes[0].args);
+ }
 });

@@ -1,4 +1,5 @@
 import './style.css';
+import { confirmFeedback } from '../shared/feedback.js';
 import { EvolutionSession } from './session.js';
 import { baselineKey, semanticObject, linkedDirections, feedbackPayload, REFS } from './data.js';
 import { el, btn, input, disclosure, narrative, foundations, moduleFocusView, replacePreservingFocus } from './view.js';
@@ -181,15 +182,23 @@ export async function mount(root, context) {
     if (!session.writable || feedbackBusy || !session.drafts[selected]?.trim()) return;
     pause(); const id = selected, pinned = baselineKey(session.facts), token = ++epoch;
     const payload = feedbackPayload(session.facts, current(), local(), session.drafts[id].trim()); feedbackBusy = true; render();
+    let cancelled = false;
     try {
       if (!await refresh(false) || token !== epoch || pinned !== baselineKey(session.facts) || selected !== id || hidden) return;
       incoming = payload.object; await sdk.focus(payload.object);
       if (token !== epoch || !session.writable || hidden || selected !== id) return;
-      await sdk.feedback(payload.value);
+      const sent = await confirmFeedback(sdk, payload.value);
       if (token !== epoch || hidden) return;
+      if (!sent) { cancelled = true; message = '已取消发送，草稿保留。'; return; }
       session.drafts[id] = ''; message = '反馈已交给团队门面，请在对话中查看回复。'; persist();
     } catch (error) { if (token === epoch) message = String(error.code || error.message).includes('cancel') ? '已取消发送，草稿保留。' : '反馈暂未发送，请重新核对后重试。'; }
-    finally { if (token === epoch) { feedbackBusy = false; render(); } }
+    finally {
+      if (token === epoch) {
+        feedbackBusy = false; render();
+        if (cancelled && feedbackOpen && selected === id && !hidden && !destroyed)
+          app.querySelector('[data-key="feedback-text"]')?.focus({ preventScroll: true });
+      }
+    }
   }
   let saved;
   try { const value = await sdk.state(); saved = (value?.value || value)?.evolution; const ctx = await sdk.context(); incoming = ctx.focus?.object; } catch { /* Optional resume state. */ }

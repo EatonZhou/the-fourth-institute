@@ -62,3 +62,12 @@ def test_default_status_filter_hides_obsolete_but_keeps_history_discoverable():
 def test_board_scripts_pass_their_node_checks(script):
     """Knowledge 页面脚本的删除刷新、详情关系图布局和搜索卡片导航检查通过"""
     subprocess.run(["node", str(Path(__file__).resolve().parents[1] / "javascript" / script)], cwd=ROOT, check=True, timeout=60)
+
+
+def test_fixed_index_collection_return(tmp_path):
+    from management_portal.web.script_groups import expand_document
+
+    document = tmp_path / "knowledge.html"
+    document.write_text(expand_document(render_knowledge_html().decode()), encoding="utf-8")
+    script = ROOT / "tests/core/javascript/knowledge_fixed_index_return.browser.cjs"
+    subprocess.run(["node", str(script), str(document)], cwd=ROOT, check=True, timeout=60)

@@ -184,6 +184,53 @@ def test_nested_facade_retries_transfer_without_account_service(relay_family, mo
     assert delivered["content_parts"] == original["content_parts"]
     assert delivered["author_id"] == original["author_id"]
     assert relay_domain.relay_message(f.facade, f.message, f.member, ACTOR) == result
+
+
+def test_stewards_new_assignment_keeps_its_author_across_a_correlated_facade(relay_family):
+    from tests.support.cross_owner_storage_test_support import ACTOR
+    from management_portal.society_service.resident import protocol
+
+    f = relay_family
+    f.nest()
+    repo = resident_conversation_stream.get_repository()
+    outer = relay_domain.relay_message(f.facade, f.message, f.steward, ACTOR)
+    request = _message("user", "Compile the separate materials branch", f.steward)
+    request["business_ref"] = family_facade.relay_mark(f.facade, f.message)
+    receipt = run("DeliverMessage", {
+        "resident_id": f.member, "business_ref": request["business_ref"],
+        "message": {"message_id": request["message_id"], "content_parts": request["content_parts"]},
+    }, actor=f.steward).raise_for_error()
+    mid = receipt["message_id"]
+    assert repo.message(f.member, mid)["author_id"] == f.steward
+    repo.set_input_state(f.member, mid, "failed", error={"message": "previous routing failure"})
+    repo.reopen_input(f.member, mid, routing_retry=True)
+    assert family_facade.relay_sender((f.member, mid), request) == f.steward
+    target = relay_domain.relay_message(f.member, mid, f.spare, ACTOR)
+    assert target["status"] == "relayed"
+    assert relay_domain.relay_message(f.member, mid, f.spare, ACTOR) == target
+    copy = repo.message(f.spare, target["message_id"])
+    assert copy["content_parts"] == request["content_parts"]
+    round_ = protocol.recent_rounds(f.member, ACTOR)["rounds"][-1]
+    assert round_["message_id"] == mid
+    assert round_["routing_retry_at"] == repo.routing_retry_at(f.member, mid)
+    assert round_["answered_by"]["resident_id"] == f.spare
+    view = family_facade.project_messages(_find_resident(f.member), [repo.message(f.member, mid)])
+    assert view[0]["relay"]["routing_retry_at"] == round_["routing_retry_at"]
+    assert family_facade.relay_sender((f.spare, copy["message_id"]), copy) == f.steward
+    assert family_facade.relay_holder(f.facade, f.message)[1] == (f.steward, outer["message_id"])
+    assert family_facade.relay_holder(f.member, mid)[1] == (f.spare, copy["message_id"])
+
+    # A copy claiming the outer author's identity still requires the exact
+    # parent link. A business reference to a different holder cannot grant it.
+    original = repo.message(f.facade, f.message)
+    invalid = _message("user", "changed content", original["author_id"])
+    invalid["business_ref"] = request["business_ref"]
+    repo.append_message(f.member, invalid)
+    repo.set_input_state(f.member, invalid["message_id"], "queued")
+    with pytest.raises(PermissionError, match="来源关联已失效"):
+        family_facade.relay_sender((f.member, invalid["message_id"]), invalid)
+
+
 def test_nested_reply_resolves_outward_writer_through_saved_relay_not_quote_excerpt(relay_family):
     from tests.support.cross_owner_storage_test_support import ACTOR
     from management_portal.society_service import relay_domain

@@ -226,6 +226,8 @@ def delete_project(project_id: str, actor: str) -> dict[str, Any]:
         from management_common.feature_contributions import contributions
         project_deletion_owners = [prepare() for _feature, prepare in contributions("project.deletion_transaction")]
         with ExitStack() as preparation:
+            for _feature, guard in contributions("project.deletion_guard"):
+                preparation.enter_context(guard(registry_id))
             from . import invariant_locks
             preparation.enter_context(lineage_aggregate.execution_authorities([*ordinary, *principals]))
             preparation.enter_context(invariant_locks.lineage_scopes([*ordinary, *principals], operation='project.delete'))

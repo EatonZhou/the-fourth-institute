@@ -40,6 +40,8 @@ export const PortalHatgGraphEdges = (() => {
     }
 
     function labelMode(edge) {
+      // A program Route opens the wire editor even when its only caption is "Route".
+      if (isProgramWire(edge) && edge.type === "route" && !edge.visual_only) return "action";
       const text = String(edge.display_label || edge.label || edge.type).trim().toLowerCase();
       const kind = String(edge.type || "").toLowerCase();
       const title = PortalLineageProgram.manifest.wire_types[kind]?.title?.toLowerCase();
@@ -112,7 +114,7 @@ export const PortalHatgGraphEdges = (() => {
 
     function renderEdgeLabelLeaders(edges) {
       const leaders = layers.edges.selectAll("line.hatgEdgeLabelLeader")
-        .data(edges.filter(edge => labelMode(edge) === "purpose" && edgeGeometry(edge)?.labelAnchor), edge => edge.id)
+        .data(edges.filter(edge => labelMode(edge) !== "type" && edgeGeometry(edge)?.labelAnchor), edge => edge.id)
         .join("line")
         .attr("class", "hatgEdgeLabelLeader")
         .attr("data-edge-id", edge => edge.id)

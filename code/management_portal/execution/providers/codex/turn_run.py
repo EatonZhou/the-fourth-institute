@@ -139,6 +139,7 @@ class CodexTurnRun:
         self.dynamic_tool_handler = self.turn_options.get("dynamic_tool_handler")
         checkpointed = self.invocation.recovery_checkpoint.get("provider_recovery_state")
         self.provider_recovery_state = dict(checkpointed if isinstance(checkpointed, dict) else {})
+        self.cancelled_approval_turn = self.provider_recovery_state.get("cancelled_approval_turn")
         self.overflow_attempt = self.provider_recovery_state.get("overflow_attempt") or {}
         self.recovery_budget = CodexRecoveryBudget(self.provider_recovery_state)
         self.original_input_recorded = self.provider_recovery_state.get("original_input_recorded") is True
@@ -342,6 +343,8 @@ class CodexTurnRun:
 
     def persist_recovery_state(self, state: Mapping[str, Any] | None) -> None:
         self.provider_recovery_state = dict(state or {})
+        if self.cancelled_approval_turn:
+            self.provider_recovery_state["cancelled_approval_turn"] = self.cancelled_approval_turn
         if self.overflow_attempt:
             self.provider_recovery_state["overflow_attempt"] = self.overflow_attempt
         self.provider_recovery_state["recovery_budget"] = self.recovery_budget.snapshot()
@@ -378,6 +381,13 @@ class CodexTurnRun:
             self.compaction_event_observed = True
         turn = params.get("turn") if isinstance(params.get("turn"), dict) else {}
         turn_id = str(turn.get("id") or params.get("turnId") or "")
+        if (turn_id and params.get("threadId") == session.thread_id
+                and method == "item/completed" and item.get("type") == "userInputResponse"):
+            decision = item.get("user_input") or {}
+            if (decision.get("status") == "cancelled"
+                    and decision.get("response") == {"decision": "cancel"}):
+                self.cancelled_approval_turn = turn_id
+                self.persist_recovery_state(self.provider_recovery_state)
         if turn_id:
             self.context.set_interrupt_target(
                 session.thread_id,
@@ -526,6 +536,9 @@ class CodexTurnRun:
     ) -> NoReturn:
         """Resolve the terminal error and report exact-turn delivery evidence."""
 
+        if (continuation.turn_id and continuation.turn_id == self.cancelled_approval_turn
+                and continuation.reason in {"provider_system_error", "turn_interrupted"}):
+            raise InterruptedError("Codex turn ended after the user cancelled its approval") from continuation
         rollout_path = self.backend.account_registry.find_thread_rollout(
             self.session.route.account_id, continuation.thread_id, include_archived=True,
         )
@@ -635,6 +648,9 @@ class CodexTurnRun:
     ) -> CodexTurnContinuationRequired:
         """The continuation of a turn the Provider interrupted or failed, or raise."""
 
+        if (isinstance(failure, CodexTurnInterrupted) and failure.turn_id
+                and failure.turn_id == self.cancelled_approval_turn):
+            raise InterruptedError("Codex turn interrupted by approval cancellation") from failure
         if self.session.provider_cancelled():
             raise InterruptedError(
                 f"Codex execution cancelled for {self.session.thread_id}"

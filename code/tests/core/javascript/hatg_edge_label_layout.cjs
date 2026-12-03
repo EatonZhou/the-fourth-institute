@@ -223,6 +223,41 @@ const root=path.resolve(__dirname,'../../../management_portal/static');
    await page.locator('#canvas').evaluate(n=>Object.assign(n.style,{width:'1000px',height:'760px'}));
   }
   if(process.env.TAU_EDGE_LABEL_SCREENSHOT)await page.screenshot({path:process.env.TAU_EDGE_LABEL_SCREENSHOT});
+  // The three panes share the screen. A default Route must open at its
+  // painted center without first hovering the SVG stroke or fitting the graph.
+  await page.mouse.move(1199, 899);
+  await page.evaluate(()=>{
+   const host=document.querySelector('.portalHatgPanelComponent');
+   const split=document.createElement('main');
+   split.style.cssText='display:grid;grid-template-columns:2fr 1fr 1fr;height:256px';
+   host.before(split);
+   const inspector=document.createElement('aside'),chat=document.createElement('section');
+   inspector.textContent='Inspector';
+   chat.textContent='Chat';
+   split.append(host,inspector,chat);
+   document.querySelector('.hatgPane').style.cssText='width:100%;height:100%';
+   const canvas=document.querySelector('#canvas');
+   canvas.style.cssText='width:100%;height:100%';
+   graph.render({nodes:[
+    {id:'left',kind:'agent',x:36,y:50,title:'A'},
+    {id:'right',kind:'agent',x:64,y:50,title:'B'},
+   ],edges:[{id:'split-route',source:'left',target:'right',type:'route',wire_type:'route',_program_wire:true,label:'Route'}]});
+   graph.setTransform({k:1,x:(canvas.clientWidth-Number(canvas.dataset.worldWidth))/2,
+    y:(canvas.clientHeight-Number(canvas.dataset.worldHeight))/2});
+  });
+  const route=page.locator('button[data-edge-id="split-route"]');
+  await route.waitFor();
+  await page.locator('.hatgNode[data-node-id^="return-"]').first().waitFor({state:'detached'});
+  await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+  const hit=await route.evaluate(label=>{
+   const rect=label.getBoundingClientRect(), x=rect.x+rect.width/2, y=rect.y+rect.height/2;
+   const target=document.elementFromPoint(x,y);
+   return {x,y,id:target?.closest('button')?.dataset.edgeId,tag:target?.tagName,opacity:getComputedStyle(label).opacity};
+  });
+  assert.equal(hit.id,'split-route','center target '+JSON.stringify(hit));
+  assert.equal(hit.opacity,'1');
+  await page.mouse.click(hit.x,hit.y);
+  assert.equal(await page.evaluate(()=>window.clickedEdgeId),'split-route');
   assert.deepEqual(errors,[]);console.log('Route labels and paths avoid cards through geometry changes');
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

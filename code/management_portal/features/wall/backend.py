@@ -24,6 +24,7 @@ from ...society_service.errors import SocietyServiceBusy, SocietyServiceUnavaila
 from ...permission_system.access.portal_access_control import get_portal_access_store
 from ...runtime.shared_state import atomic_replace_text, exclusive_file_lock
 from .workflows import PROJECT_ACTIONS
+from ...resources.project_deletion_effects import exclusive as project_lifecycle_lock
 from .store import WallState
 from .documents import KINDS, POINT_FORMAT_HINT, RESOURCE_ID, Source, apply_importance, digest, importance, index_sources, inside, parse_points, source_diagnostics, index_file, frontmatter, point_markdown, public_point, read_source, read_resource_source_with_version, replace_point, write_source, metadata_comment, source_version, document_markdown, remove_index_reference, update_frontmatter, has_point_annotations
 from management_common.knowledge.metadata import validate_metaness
@@ -127,20 +128,31 @@ def register(payload: dict[str, Any], actor: str) -> dict[str, Any]:
     if not any(index_file(root, name).is_file() for name in ("SPEC.md", "IMPROVE.md")):
         raise ValueError("工程内尚未找到 SPEC.md 或 IMPROVE.md")
     access_project = str(payload.get("project_id") or "").strip()
-    if access_project not in get_portal_access_store().project_ids():
-        raise ValueError("请选择已登记的 Portal Project")
-    _require_project_change(actor, access_project)
     item = {"id": "portal" if root == PORTAL_ROOT.resolve() else "project-" + digest(str(root)),
             "title": str(payload.get("title") or root.name).strip(), "root": str(root),
             "project_id": access_project, "automation": {"enabled": False, "interval_minutes": 60, "auto_fix": True}}
     def put(data):
-        if item["id"] in data["projects"]:
-            return data["projects"][item["id"]]
+        if not _parent_registered(access_project):
+            raise ValueError("请选择已登记的 Portal Project")
+        existing = data["projects"].get(item["id"])
+        if existing:
+            if existing["project_id"] != access_project:
+                raise ValueError("该目录已登记在其他 Project 下")
+            if existing.get("deleting"):
+                raise ValueError("工程正在取消登记")
+            return existing
         from management_common.resource.lifecycle import record_allocation
         record_allocation(item['id'])
         data["projects"][item["id"]] = item
         return item
-    return {"project": _change(put)}
+    with project_lifecycle_lock(access_project):
+        _require_project_change(actor, access_project)
+        return {"project": _change(put)}
+
+
+def _parent_registered(project_id: str) -> bool:
+    from management_portal.resources import project_registry
+    return any(row["id"] == project_id for row in project_registry.projects_readonly())
 
 
 def invalidate(key: str, *, removed_id: str = "") -> None:
@@ -177,8 +189,31 @@ def _unregister(payload: dict[str, Any], actor: str) -> dict[str, Any]:
     if key == "portal":
         raise ValueError("Portal 是 WALL 的初始工程")
     record = project(key, actor)
-    _require_project_change(actor, str(record.get("project_id") or ""))
+    parent = str(record.get("project_id") or "")
+    orphan = payload.get("orphaned_project_id")
+    if orphan is not None and (not parent or orphan != parent):
+        raise ValueError("存量清理必须指定该 WALL 登记的原 Project ID")
+    with project_lifecycle_lock(parent):
+        if orphan is None:
+            if not _parent_registered(parent):
+                raise PermissionError("父 Project 已不存在；共享域管理员可指定原 orphaned_project_id 清理此登记")
+            _require_project_change(actor, parent)
+        else:
+            from management_portal import permission_system
+            if not permission_system.allows_roles(actor, [("@admin", "@shared")]):
+                raise PermissionError("清理父项目已不存在的 WALL 登记需要 Portal 管理权限")
+        return _release_registration(record, actor, orphan=orphan is not None)
+
+
+def _release_registration(record, actor, *, orphan):
+    key, parent = record["id"], record["project_id"]
     def prepare(data):
+        if data["projects"][key]["project_id"] != parent:
+            raise ValueError("工程的 Project 归属已变化，请重新读取")
+        if _parent_registered(parent) == orphan:
+            if orphan:
+                raise ValueError("父 Project 仍存在，请按该项目的权限注销")
+            raise ValueError("父 Project 已不存在，请指定 orphaned_project_id 清理存量登记")
         if any(j["project"] == key and j["status"] in ACTIVE for j in data["jobs"].values()):
             raise ValueError("请先等待或停止这个工程的工作")
         data['projects'][key]['deleting'] = True
@@ -188,14 +223,19 @@ def _unregister(payload: dict[str, Any], actor: str) -> dict[str, Any]:
         data["projects"].pop(key, None)
         data["jobs"] = {k: j for k, j in data["jobs"].items() if j["project"] != key}
         data['discussions'] = {k: v for k, v in data['discussions'].items()
-                               if v.get('project') != key and v.get('resident_id') not in deleted}
+                               if v.get('project') != key}
         data['resident_cleanup'] = {k: v for k, v in data['resident_cleanup'].items() if v['project'] != key}
         for name in ('reads', 'reviews'):
             for values in data[name].values():
                 values.pop(key, None)
     try:
-        deleted = release(record, actor, _read_state(), blocks=None)
-        _change(remove)
+        release(record, actor, _read_state(), blocks=None)
+        with _state_store().transaction() as connection:
+            _change(remove)
+            connection.execute(
+                "INSERT INTO wall_unregister_audit (wall_id, project_id, actor, authority) VALUES (%s,%s,%s,%s)",
+                (key, parent, actor, "orphan_shared_admin" if orphan else "UpdateProject"),
+            )
     except Exception as exc:
         # Preparing deletion is already durable, and some identities may have
         # been released. The same project can resume through release_roles.

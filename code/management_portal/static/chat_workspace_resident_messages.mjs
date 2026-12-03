@@ -376,7 +376,12 @@ export default (() => {
           assistantName: String(status.title || "成员"),
           emptyLiveHtml: window.PortalI18n.html`<div class="paneNote">${escapeHtml(member)} 已开始处理，等待活动事件。</div>`,
         });
+      } else if (state === "completed" && status.routing_retry_at) {
+        label = window.PortalI18n.t("已恢复并完成");
       } else return "";
+      if (status.routing_retry_at && ["queued", "running", "routing", "delivering"].includes(state)) {
+        label = [window.PortalI18n.t("已恢复转交"), label].join(" · ");
+      }
       const keyAttrs = context.key ? ` data-message-key="${escapeHtml(context.key)}" data-message-after-of="${escapeHtml(context.anchorKey || "")}"` : "";
       const residentAttr = status.resident_id ? ` data-request-resident="${escapeHtml(String(status.resident_id))}"` : "";
       const labelHtml = status.resident_id

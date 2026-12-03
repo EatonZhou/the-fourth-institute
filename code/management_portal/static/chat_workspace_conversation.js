@@ -141,7 +141,8 @@ window.PortalChatWorkspaceConversation ??= (() => {
         const relay = stored && work?.state && work.state !== "unknown"
           ? { ...stored, work, state: work.state } : stored;
         if (item?.role !== "user" || !relay) return;
-        if (relay.work_state !== "finalization_failed" && !FAMILY_VISIBLE_REQUEST_STATES.has(String(relay.state || ""))) return;
+        const recovered = relay.state === "completed" && relay.routing_retry_at;
+        if (!recovered && relay.work_state !== "finalization_failed" && !FAMILY_VISIBLE_REQUEST_STATES.has(String(relay.state || ""))) return;
         const input = work?.execution_id || relay.grouped_into_message_id || relay.message_id || item.id;
         const key = JSON.stringify([relay.resident_id || "", input]);
         if (!groups.has(key)) groups.set(key, []);

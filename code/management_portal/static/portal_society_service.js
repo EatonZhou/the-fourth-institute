@@ -77,6 +77,50 @@
     const loadLineage = lineageId => lineageRead(lineageId).complete;
     const loadLineageProjection = lineageId => lineageRead(lineageId).projection;
 
+    async function executeFork(args, initialControls, allowRebase) {
+      let controls = initialControls;
+      for (;;) {
+        try {
+          return await execute("ForkResident", args, controls);
+        } catch (error) {
+          const details = error.details || {};
+          if (allowRebase && controls === initialControls && error.commit_state === "not_committed"
+              && ["instruction.version_conflict", "instruction.conflict"].includes(error.code)
+              && details.object_id === args.lineage_id && details.expected_version === controls.expectedVersion
+              && details.current_version !== undefined) {
+            const lineage = await loadLineage(args.lineage_id);
+            if (lineage.lineage_id === args.lineage_id && lineage.revision >= details.current_version
+                && lineage.nodes?.some(node => node.id === args.source_resident_id && !node.hierarchy_reference && node.accessible !== false)) {
+              controls = {expectedVersion: lineage.revision, idempotencyKey: newKey("resident-fork")};
+              continue;
+            }
+          }
+          if (error.code !== "instruction.projection_pending" || error.commit_state !== "committed") throw error;
+          const candidates = new Set((details.projection_failures || [])
+            .filter(item => item.projection === "resident.resource_bundle" && item.lineage_id === args.lineage_id)
+            .map(item => item.resident_id));
+          // The receipt identifies the affected object. Confirm its inheritance
+          // edge before opening it, even if several users forked this source.
+          if (candidates.size === 1) {
+            const [child] = candidates;
+            for (const delay of [0, 500, 1500]) {
+              if (delay) await new Promise(resolve => window.setTimeout(resolve, delay));
+              let lineage;
+              try { lineage = await loadLineage(args.lineage_id); }
+              catch { continue; }
+              const edge = lineage.edges?.find(item => item.type === "inheritance" && item.source === args.source_resident_id && item.target === child);
+              if (edge && lineage.nodes?.some(node => node.id === child)) {
+                return {resident_id: child, lineage_id: args.lineage_id, inheritance_edge_id: edge.id, lineage};
+              }
+            }
+          }
+          error.committedMutation = {instruction: "ForkResident"};
+          error.message = window.PortalI18n.t("分支已创建，但页面尚未确认新节点。请刷新 Lineage，勿重复提交。");
+          throw error;
+        }
+      }
+    }
+
     // Capture the precondition before dispatch. A conflict only refreshes reads;
     // it must never replay a config assembled from an older definition.
     async function mutate(lineageId, name, args, payload = {}, prefix = "lineage", { definition = true, reload = true } = {}) {
@@ -115,7 +159,9 @@
         ? (args.operations || []).filter(op => op.op === "delete" && op.kind === "resident").map(op => op.id)
         : [];
       try {
-        const operation = () => execute(name, args, instructionControls);
+        const operation = () => name === "ForkResident"
+          ? executeFork(args, instructionControls, !payload.idempotency_key)
+          : execute(name, args, instructionControls);
         result = residentDeletes.length === 1 && args.operations.length === 1 && window.PortalResidentService?.withResidentDeletion
           ? await window.PortalResidentService.withResidentDeletion(residentDeletes[0], operation)
           : await operation();
@@ -145,7 +191,7 @@
           if (deletedResidents.length) await options.onResidentsDeleted?.(deletedResidents);
           // A read started before the commit cannot acknowledge this write.
           if (previousRead) await previousRead.complete.catch(() => {});
-          const lineage = reload && lineageId ? await loadLineage(lineageId) : undefined;
+          const lineage = reload && lineageId ? (name === "ForkResident" && result?.lineage || await loadLineage(lineageId)) : undefined;
           return lineage ? { ...(result || {}), lineage } : (result || {});
         } catch (error) {
           // The write already committed. Keep its receipt distinct from this

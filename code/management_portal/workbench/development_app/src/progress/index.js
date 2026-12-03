@@ -8,6 +8,7 @@ import {
 } from "./model.js";
 import { observeView } from "./view-state.js";
 import { renderMarkdown } from "../shared/markdown.js";
+import { confirmFeedback } from "../shared/feedback.js";
 const stamp = (value) =>
   new Date(value).toLocaleString("zh-HK", {
     month: "short",
@@ -311,10 +312,11 @@ export async function mount(root, context) {
       return;
     const token = generation;
     sending = true;
+    let cancelled = false;
     try {
       await sdk.focus(object(row));
       if (!alive() || token !== generation || selected !== row.key) return;
-      await sdk.feedback({
+      const sent = await confirmFeedback(sdk, {
         subject:
           row.title.length <= 240
             ? row.title
@@ -336,9 +338,14 @@ export async function mount(root, context) {
         },
         text: drafts.get(row.key),
       });
+      if (!sent) {
+        cancelled = true;
+        messages.set(row.key, "已取消，草稿仍保留。");
+        return;
+      }
       messages.set(row.key, "反馈已交给团队。");
       drafts.delete(row.key);
-      feedbackKey = "";
+      if (feedbackKey === row.key) feedbackKey = "";
     } catch (e) {
       messages.set(
         row.key,
@@ -348,7 +355,11 @@ export async function mount(root, context) {
       );
     } finally {
       sending = false;
-      if (alive()) render();
+      if (alive() && visible) {
+        render();
+        if (cancelled && token === generation && feedbackKey === row.key && selected === row.key)
+          root.querySelector(".pFeedback textarea")?.focus({ preventScroll: true });
+      }
     }
   }
   async function acceptFocus(value, meta = {}) {

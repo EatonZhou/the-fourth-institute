@@ -1,4 +1,5 @@
 import { createEvidenceLoader, limitedMap } from './data.js';
+import { confirmFeedback } from '../shared/feedback.js';
 import { createGraph } from './graph.js';
 import { createProtocolPlayer } from './player.js';
 import { createProtocolWorkbench, supportsProtocolWorkbench } from './protocol-workbench.js';
@@ -512,9 +513,10 @@ async function mountLegacy(root, context, initial = {}) {
         if (data !== original || selected !== item || locating !== null) throw new Error('正在定位其他对象，请等待定位完成');
         const object = semanticObject(data, item); await sdk.focus(object);
         if (data !== original || selected !== item || simulation || locating !== null) throw new Error('对象版本已变化，请重新打开实际对象');
-        const receipt = await sdk.feedback({ ref: object.ref, subject: item.label, anchor: item.localId || item.data?.path || '',
+        const sent = await confirmFeedback(sdk, { ref: object.ref, subject: item.label, anchor: item.localId || item.data?.path || '',
           scene: { region: 'architecture', mode: 'current', map_sha256: data.mapHash, ...(scene ? { simulation: scene } : {}) }, text: input.value.trim() });
-        result.textContent = receipt?.cancelled ? '已取消，草稿保留。' : '回执已交原生对话。回执不等于正式答复，请在对话区查看后续。';
+        result.textContent = sent ? '回执已交原生对话。回执不等于正式答复，请在对话区查看后续。' : '已取消，草稿保留。';
+        if (!sent && !disposed && !hidden && data === original && selected === item && !form.hidden && form.isConnected) input.focus({ preventScroll: true });
       } catch (error) { result.textContent = error.code === 'projection.cancelled' ? '已取消，草稿保留。' : error.message + '；草稿保留，结果不明时请先核实，不自动重发。'; }
       finally { submit.disabled = false; }
     });

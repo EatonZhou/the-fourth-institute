@@ -29,6 +29,11 @@ def wall_project(tmp_path, monkeypatch):
     (root / "design.md").write_text("# Design\n## 设计点\n- **Existing**. The feature.\n", encoding="utf-8")
     (root / "plan.md").write_text("# Improve\n\nMake it useful.\n\n## 完整方案\n- Keep the context with this improvement.\n", encoding="utf-8")
     (root / "keep.md").write_text("# Keep\n\nAnother significant change.\n", encoding="utf-8")
+    from management_portal.resources import project_registry
+    with project_registry.mutate() as registry:
+        if not any(row["id"] == "AI员工" for row in registry["projects"]):
+            registry["projects"].append({"id": "AI员工", "directory": {"owner_id": "AI员工"}, "path": str(root)})
+    monkeypatch.setattr(wall, "portal_project_ids", lambda: ["AI员工"])
     monkeypatch.setattr(wall, "PORTAL_ROOT", root)
     monkeypatch.setattr(wall, "WALL_LOCK_ROOT", tmp_path / "wall-locks")
     wall._CACHE.clear()
@@ -37,8 +42,6 @@ def wall_project(tmp_path, monkeypatch):
             return {"portal_admin": actor == "owner"}
         def is_active(self, actor):
             return bool(actor and actor != "outsider")
-        def project_ids(self):
-            return ["AI员工"]
     monkeypatch.setattr(wall, "get_portal_access_store", lambda: Access())
     monkeypatch.setattr(wall, "_start_job", lambda *_: None)
     monkeypatch.setattr(society_service, "get_society_service", lambda: SimpleNamespace(resident=SimpleNamespace(

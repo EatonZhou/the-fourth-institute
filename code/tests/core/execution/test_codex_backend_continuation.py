@@ -490,3 +490,36 @@ def test_codex_backend_does_not_require_new_compaction_for_replayed_item() -> No
 
     assert result.output["message"] == "recovered result"
     assert backend._record_new_compaction.call_args.kwargs["required"] is False
+
+
+@pytest.mark.parametrize("handover", [False, True])
+def test_cancelled_approval_ends_original_execution_without_successor(handover):
+    from dataclasses import replace
+    from tests.support.codex_recovery_budget_test_support import _invocation
+
+    invocation = _invocation()
+    turn_id = "original"
+    thread = invocation.session.backend_session_id
+    client = mock.Mock()
+    if handover:
+        invocation = replace(invocation, recovery_checkpoint={
+            "turn_id": turn_id, "provider_recovery_state": {
+                "cancelled_approval_turn": turn_id, "turn_id": turn_id, "kind": "terminal_turn",
+                "turn": {"id": turn_id, "status": "interrupted"},
+            },
+        })
+    else:
+        def run(*args, **kwargs):
+            kwargs["turn_started_callback"](turn_id)
+            kwargs["event_callback"]({"method": "item/completed", "params": {
+                "threadId": thread, "turnId": turn_id, "item": {"type": "userInputResponse",
+                    "user_input": {"status": "cancelled", "response": {"decision": "cancel"}}},
+            }})
+            raise CodexTurnContinuationRequired(thread, turn_id, "provider_system_error")
+        client.run_turn.side_effect = run
+    with pytest.raises(InterruptedError):
+        codex_backend.CodexBackend(client_factory=lambda _socket: client).execute(
+            invocation, backend_contracts.BackendContext(emit_event=lambda *_: None,
+                cancellation_requested=lambda: False, set_interrupt_target=lambda *_: None))
+    assert client.run_turn.call_count == int(not handover)
+    client.resume_turn.assert_not_called()

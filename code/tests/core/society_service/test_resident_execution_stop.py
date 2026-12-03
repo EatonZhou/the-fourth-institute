@@ -638,8 +638,9 @@ def test_stop_intent_is_durable_without_waiting_for_execution_service(
     )["state"]["work_state"] == "stopping"
 
 
+@pytest.mark.parametrize("operator_stop", [True, False])
 def test_confirmed_cancellation_terminalizes_message_and_clears_job(
-    resident_record: dict[str, object],
+    resident_record: dict[str, object], operator_stop: bool,
 ) -> None:
     """确认取消后终结输入、保存用量并清空任务"""
     resident_id = str(resident_record["resident_id"])
@@ -664,8 +665,8 @@ def test_confirmed_cancellation_terminalizes_message_and_clears_job(
         "actor": "sample_admin",
         "continuation_id": continuation_id,
         "continuation_started_at": "2026-08-28T00:00:01Z",
-        "stop_requested_by": "CASE-A",
-        "stop_requested_at": "2026-08-28T00:00:02Z",
+        **({"stop_requested_by": "CASE-A", "stop_requested_at": "2026-08-28T00:00:02Z"}
+           if operator_stop else {}),
         "queue": [],
      "submitted_at": "2026-10-14T00:00:00Z"}
     resident_execution_work.write(resident_record, job)

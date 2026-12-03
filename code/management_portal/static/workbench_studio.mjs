@@ -27,6 +27,7 @@ export default (() => {
   let app, frame, directory, polling, previewAbort, disposed = false, generating = false, writing = false;
   const viewAbort = new AbortController();
   let observationRevision = 0;
+  let deleteCheckId = "", deletedId = "", deleteContext = 0;
   function showError(error) { errorBox.hidden = !error; errorBox.textContent = error?.message || ""; }
   // Changing a workbench asks for UpdateResource (detail allows); others see its settings read-only.
   // Write results carry no allows, and whoever just wrote may keep writing.
@@ -36,7 +37,9 @@ export default (() => {
     element("navigation").disabled = locked;
     element("save").disabled = locked;
     element("publish").disabled = locked || (!app.html && !app.manifest && !app.builtin);
-    element("delete").disabled = locked || !!app.builtin;
+    const checkingDelete = !!app && deleteCheckId === app.workbench_id;
+    element("delete").disabled = locked || !!app.builtin || deletedId === app.workbench_id;
+    element("delete").textContent = checkingDelete ? window.PortalI18n.t("复核删除状态") : window.PortalI18n.t("删除页面（保留团队）");
     element("activationAudit").disabled = locked;
     element("activateBuiltin").disabled = locked || app.published_revision !== app.revision;
     for (const id of ["appTitle", "bindings", "source", "requirements"]) element(id).readOnly = readOnly();
@@ -55,6 +58,54 @@ export default (() => {
       if (sharedWrite) { writing = false; refreshWriteControls(); }
       else button.disabled = button.id === "generate" && generating;
     }
+  }
+
+  async function confirmWorkbenchAbsent(id) {
+    let remaining;
+    try {
+      remaining = await read("GetWorkbenchDefinition", {workbench_id: id});
+    } catch (error) {
+      // Only the definition owner's missing-row result establishes deletion.
+      if (error.status === 404 && error.code === "instruction.not_found" && error.details?.reason === "projection.not_found") return;
+      throw new Error(window.PortalI18n.text`删除状态待复核：${error.message}`);
+    }
+    throw new Error(remaining?.workbench_id === id
+      ? window.PortalI18n.t("工作台仍存在，尚未确认删除。可再次复核删除状态。")
+      : window.PortalI18n.t("复核未返回当前工作台，尚未确认删除。"));
+  }
+
+  async function deleteWorkbench() {
+    const id = app.workbench_id, context = deleteContext, url = location.href;
+    const current = () => !disposed && deleteContext === context && app?.workbench_id === id && location.href === url;
+    if (deleteCheckId !== id) {
+      const confirmed = await window.PortalUI.confirmAction("delete", app.title, { consequence: "只删除页面；关联的 Lineage 和 Resident 会完整保留。" });
+      if (!confirmed || !current()) return;
+      try {
+        const receipt = await write("DeleteWorkbenchDefinition", {workbench_id: id});
+        if (!current()) return;
+        if (receipt?.deleted !== id) deleteCheckId = id;
+      } catch (error) {
+        if (!current()) return;
+        const ambiguous = error.commit_state === "committed" || error.details?.domain_committed === true
+          || (error.commit_state !== "not_committed" && (
+            [502, 503, 504].includes(error.status) || error.name === "TimeoutError" || error.name === "TypeError"
+          ));
+        if (!ambiguous) throw error;
+        deleteCheckId = id;
+      }
+    }
+    if (deleteCheckId === id) {
+      try {
+        await confirmWorkbenchAbsent(id);
+      } catch (error) {
+        if (current()) throw error;
+        return;
+      }
+      if (!current()) return;
+    }
+    deleteCheckId = "";
+    deletedId = id;
+    location.replace("/workbenches");
   }
   // Team name, size and current activity for each bound Lineage: one Lineage
   // list read plus the Leaders' states and avatars, after the cards are shown.
@@ -535,10 +586,7 @@ export default (() => {
       dispatchEvent(new Event("portal:workbenches-changed"));
       refreshEditor();
     }, true);
-    element("delete").onclick = event => busy(event.currentTarget, async () => {
-      if (!await window.PortalUI.confirmAction("delete", app.title, { consequence: "只删除页面；关联的 Lineage 和 Resident 会完整保留。" })) return;
-      await write("DeleteWorkbenchDefinition", { workbench_id: app.workbench_id }); location.href = "/workbenches";
-    }, true);
+    element("delete").onclick = event => busy(event.currentTarget, deleteWorkbench, true);
     if (params.get("id")) {
       app = await read("GetWorkbenchDefinition", {workbench_id: params.get("id")});
       if (disposed) return;
@@ -581,6 +629,9 @@ export default (() => {
     window.PortalSite.setTitle(() => app.title, " · ");
   }
   content.setAttribute("data-portal-studio-mounted", "");
+  for (const event of ["portal:identity-changed", "portal:permissions-changed", "pagehide"]) {
+    window.addEventListener(event, () => { deleteContext++; }, {signal: viewAbort.signal});
+  }
   addEventListener("pagehide", event => {
     if (event.persisted) return;
     disposed = true;

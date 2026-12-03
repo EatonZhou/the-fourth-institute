@@ -1,6 +1,7 @@
 """WALL projects, work items and reading state have separate domain tables."""
 from management_common.portal.database import portal_database_url
 from management_common.runtime_configuration import configuration
+from contextlib import contextmanager
 from functools import lru_cache
 from hashlib import sha256
 from psycopg.types.json import Jsonb
@@ -25,10 +26,15 @@ TABLES = {
  'wall_resident_cleanup': {'cleanup_key':'TEXT PRIMARY KEY','project':'TEXT','block':'TEXT','actor':'TEXT','resident_ids':'TEXT[]','removed':'BOOLEAN','attempt':'BIGINT','retry_at':'TIMESTAMPTZ','error':'TEXT'},
 }
 DDL = '\n'.join('CREATE TABLE IF NOT EXISTS '+table+' ('+','.join(identifier(k)+' '+v for k,v in fields.items())+');' for table,fields in TABLES.items()) + """
+CREATE INDEX IF NOT EXISTS wall_projects_parent_idx ON wall_projects(project_id);
 CREATE INDEX IF NOT EXISTS wall_job_project_status_idx ON wall_jobs(project,status);
 CREATE TABLE IF NOT EXISTS wall_readers (actor TEXT NOT NULL,project TEXT NOT NULL,PRIMARY KEY(actor,project));
 CREATE TABLE IF NOT EXISTS wall_reads (actor TEXT NOT NULL,project TEXT NOT NULL,block TEXT NOT NULL,revision TEXT NOT NULL,PRIMARY KEY(actor,project,block));
 CREATE TABLE IF NOT EXISTS wall_reviews (actor TEXT NOT NULL,project TEXT NOT NULL,block TEXT NOT NULL,revision TEXT NOT NULL,PRIMARY KEY(actor,project,block));
+CREATE TABLE IF NOT EXISTS wall_unregister_audit (
+    wall_id TEXT NOT NULL, project_id TEXT NOT NULL, actor TEXT NOT NULL,
+    authority TEXT NOT NULL, removed_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
+);
 CREATE TABLE IF NOT EXISTS wall_settings (name TEXT PRIMARY KEY, enabled BOOLEAN NOT NULL);
 """
 # Older instances already have wall_jobs. Add the nullable receipt fields without
@@ -58,6 +64,35 @@ def database():
 def install():
     """Install current owner tables explicitly before serving requests."""
     database().install()
+
+
+def require_no_registrations(project_id):
+    """A successor with the same name must never inherit old WALL registrations."""
+    with database().read() as connection:
+        rows = connection.execute(
+            "SELECT id FROM wall_projects WHERE project_id=%s AND id<>'portal' ORDER BY id", (project_id,),
+        ).fetchall()
+    if rows:
+        keys = ", ".join(row["id"] for row in rows)
+        raise ValueError(f"请先注销该 Project 的 WALL 工程：{keys}")
+
+
+@contextmanager
+def guard_project_deletion(project_id):
+    """Fence new registrations until the authorized parent deletion commits."""
+    from management_common.site.config import portal_project_ids
+    from management_portal.resources.project_deletion_effects import exclusive
+
+    with exclusive(project_id):
+        with database().read() as connection:
+            portal = connection.execute(
+                "SELECT project_id FROM wall_projects WHERE id='portal'",
+            ).fetchone()
+        portal_parent = portal["project_id"] if portal else next(iter(portal_project_ids()), "")
+        if project_id == portal_parent:
+            raise ValueError("该 Project 是内置 WALL 工程的归属，不能删除")
+        require_no_registrations(project_id)
+        yield
 
 
 def write(c,value):

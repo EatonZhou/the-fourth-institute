@@ -197,6 +197,12 @@ function requestProgress() {
   assert.deepEqual(actions(unconfirmed), ['family-request-inject:disabled', 'family-request-correct', 'family-request-withdraw'],
     'inject waits until the member\'s queued message is known');
   assert.deepEqual(actions(progress({ state: 'routing' })), ['family-request-withdraw']);
+  for (const [state, label] of [['routing', '已恢复转交'], ['completed', '已恢复并完成'], ['failed', '失败']]) {
+    const message = { message_id: 'restored', role: 'user', content_parts: [text('resume')],
+      relay: { state, routing_retry_at: '2026-12-03T08:54:17Z' } };
+    const item = chat.projectResidentConversation({}, { family_facade: {}, messages: [message] }).messages[0];
+    assert.ok(words(progress(item.family_status)).includes(label));
+  }
   const stopping = progress({ state: 'running', work_state: 'stopping' });
   assert.equal(stopping.dataset.familyRequestState, 'stopping');
   assert.equal(words(stopping.querySelector('.familyRequestLabel')), 'Member · 正在停止当前任务');

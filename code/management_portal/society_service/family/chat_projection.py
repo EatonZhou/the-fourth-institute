@@ -254,6 +254,7 @@ def project_messages(
             if key[1]:
                 shared_replies[key] = shown
     if message_ids:
+        retries = repository.routing_retry_times(facade_id, message_ids)
         with get_lineage_data_store().database.read() as c:
             solos = {row['message_id']: row['solo_member_id'] for row in c.execute(
                 "SELECT message_id,solo_member_id FROM family_chat_inputs i "
@@ -261,6 +262,8 @@ def project_messages(
                 "(SELECT 1 FROM family_residents r WHERE r.role='facade' AND r.resident_id=i.solo_member_id)", (facade_id, message_ids)
             ).fetchall()}
         for message in result:
+            if isinstance(message, dict) and message.get("relay") and message.get("message_id") in retries:
+                message["relay"]["routing_retry_at"] = retries[message["message_id"]]
             if (isinstance(message, dict) and message.get('relay') and message.get('message_id') in solos
                     and not answered_set(message) and not selected_card(message)
                     and not resident_domain_port.is_personal_mobile_message(facade, message)):

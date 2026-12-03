@@ -29,7 +29,7 @@ async function until(predicate, label) {
   while (!predicate()) { assert.ok(Date.now() < deadline, label); await pause(5); }
 }
 
-async function fixture() {
+async function fixture({ beforeResolveObject } = {}) {
   const sourceReview = await reviewPromise;
   // An explicitly reviewed candidate is supplied to this controlled fixture.
   // Frozen historical input bytes remain unchanged.
@@ -53,7 +53,11 @@ async function fixture() {
         return result;
       })`)(packet);
     },
-    objectResponse(payload) { state.objects.push(payload.object); return Response.json({status: 'committed', result: payload.object}); },
+    async objectResponse(payload) {
+      state.objects.push(payload.object);
+      await beforeResolveObject?.(payload.object);
+      return Response.json({status: 'committed', result: payload.object});
+    },
     apiResponse(url, payload, instruction) {
       if (instruction === 'ResolveWorkbenchObject' || instruction === 'ObserveWorkbenchReferences') return undefined;
       if (instruction === 'GetWorkbenchFacade') {
@@ -240,6 +244,42 @@ test('a newer host focus supersedes a hidden graph selection still reading its m
     await selecting;
     assert.deepEqual(h.state.objects.map(object => object.kind), ['module:router']);
     assert.equal((await progressSdk.context()).focus.object.kind, 'module:router');
+  } finally { release?.(); await h.close(); }
+});
+
+test('cancelling feedback while an older graph selection is settling retains the visible ResourceService draft', async () => {
+  let release;
+  const h = await fixture({ beforeResolveObject: object => {
+    if (!release && object.kind === 'module:resources') return new Promise(resolve => { release = resolve; });
+  }});
+  try {
+    h.state.mapText = fs.readFileSync(path.resolve(development, '../../../architecture/modules.yaml'), 'utf8');
+    const node = () => h.root.querySelector('[data-object-id="resources"]');
+    node().dispatchEvent(new h.child.MouseEvent('click', { bubbles: true, detail: 1 }));
+    await until(() => release, 'ordinary selection awaiting host validation');
+    h.open();
+    const originalRoute = h.app.session.snapshot().route;
+    const text = 'ResourceService 的读取边界\n保留第二行原文';
+    h.textarea().value = text;
+    h.textarea().dispatchEvent(new h.child.Event('input', { bubbles: true }));
+    h.submit();
+    await until(() => h.window.document.querySelector('dialog[open]'), 'feedback confirmation supersedes the ordinary selection');
+    h.window.document.querySelector('dialog').close('cancel');
+    await until(h.settled, 'dismissed');
+    release();
+    await until(() => h.messages.some(m => m.code === 'projection.cancelled' && /焦点/.test(m.error)), 'older host focus rejected');
+    // A subsequent SDK round trip drains the queued focus reply and verifies the host selection.
+    assert.equal((await h.sdk.context()).focus.object.kind, 'module:resources');
+    assert.deepEqual(h.app.session.snapshot().route, originalRoute);
+    assert.equal(h.app.session.snapshot().status, 'ready');
+    assert.equal(h.app.session.snapshot().selectionId, 'resources');
+    assert.ok(node());
+    assert.ok(!h.textarea().closest('[hidden]'));
+    assert.equal(h.textarea().value, text);
+    assert.equal(h.child.document.activeElement, h.textarea());
+    assert.match(h.result(), /草稿保留/);
+    assert.equal(h.state.facadeCalls, 1);
+    assert.equal(h.window.document.querySelector('dialog'), null);
   } finally { release?.(); await h.close(); }
 });
 

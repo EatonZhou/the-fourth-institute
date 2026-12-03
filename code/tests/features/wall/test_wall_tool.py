@@ -152,6 +152,29 @@ def test_wall_page_tool_route(request, registered_portal_tools, permission_syste
         assert len(starts) == 1
 
 
+def test_wall_tool_orphan_recovery_replay(run, permissions, wall_project):
+    """The explicit parent reaches the owner, and an authenticated retry returns one removal."""
+    from management_portal.features.wall import store
+
+    key, parent = "legacy-wall", "absent-project"
+    permissions.administrator("owner")
+    permissions.users("viewer", category="intern")
+    record = {"id": key, "project_id": parent, "root": str(wall_project), "title": "legacy"}
+    backend._change(lambda state: state["projects"].update({key: record}))
+    args = {"project": key, "orphaned_project_id": parent}
+    permission = instruction_catalog(scope="tool")["UnregisterWallProject"]
+    from management_portal import permission_system
+    permission_system.authorize_instruction(permission, args, InstructionContext("owner", "web"))
+    refusal = run("UnregisterWallProject", args, actor="viewer", key="denied-orphan")
+    assert refusal.error["code"] == "instruction.forbidden"
+    assert run("UnregisterWallProject", args, key="one-orphan").result == {"removed": True}
+    assert run("UnregisterWallProject", args, key="one-orphan").replayed
+    with store.database().read() as db:
+        rows = db.execute("SELECT actor, project_id FROM wall_unregister_audit WHERE wall_id=%s", (key,)).fetchall()
+    assert [dict(row) for row in rows] == [{"actor": "owner", "project_id": parent}]
+    assert (wall_project / "SPEC.md").is_file()
+
+
 def test_wall_search_filters_before_observing_and_checks_project(run, monkeypatch):
     from management_portal import permission_system
     from management_portal.resources import semantic_search_jobs as jobs
