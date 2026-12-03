@@ -42,6 +42,7 @@ const report = {scope:'Native HATG template, program/primitive Inspector, manife
       const deps=Object.fromEntries(module.dependencies.map(n=>[n,()=>{throw new Error('Unexpected dependency '+n);} ]));
       Object.assign(deps,{$id:id=>document.getElementById(id),state,esc:PortalUIPrimitives.escapeHtml,definitionRevisions:new WeakMap(),
         displayProgramComponentById:id=>id===E?component:null,programComponentById:id=>id===E?component:null,
+        displayNodeById:id=>state.lineage.nodes.find(node=>node.id===id),
         displayProgramWireById:()=>null,displayedProgram:()=>program,refreshFunctionBlockMenu:()=>{},
         normalizeOptionalLimit:PortalLineageProgram.normalizeOptionalLimit,
         programComponentSwitchHtml:()=>'',programResourceAddressHtml:()=>'',programExecutionExplanationHtml:()=>'',

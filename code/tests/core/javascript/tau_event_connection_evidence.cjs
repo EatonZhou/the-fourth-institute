@@ -45,9 +45,15 @@ const report={scope:'Native graph, program ports and CSS; graph data, header and
       report.ready=await read();assert.equal(report.ready.ready,true,JSON.stringify(report.ready));
       assert.equal(report.ready.candidates[0].ports.find(p=>p.node_id===E&&p.port==='output').visible,false,'Native ended-draft port is hidden, not missing');
       const wirePath=root.locator('path.hatgEdge');
+      assert.equal(await edge.getAttribute('data-label-mode'),'action');
       await wirePath.evaluate(n=>n.style.stroke='none');
+      assert.equal((await read()).edge_ready,true,'the visible Route action identifies this wire');
+      // Exercise the observer's type-only label contract separately from the editable Route.
+      await edge.evaluate(n=>n.dataset.labelMode='type');
+      await page.waitForFunction(() => getComputedStyle(document.querySelector('button.edgeLabelBtn')).opacity === '0');
       assert.equal((await read()).edge_ready,false,'a transparent type label alone is insufficient');
       await wirePath.evaluate(n=>n.style.removeProperty('stroke'));
+      assert.equal((await read()).edge_ready,true,'a matching painted wire identifies a type-only edge');
       await page.evaluate(()=>renderLocal(true));
       report.pending=await read();assert.equal(report.pending.edge_ready,true);assert.equal(report.pending.draft_finished,false);
       await page.evaluate(()=>renderLocal());

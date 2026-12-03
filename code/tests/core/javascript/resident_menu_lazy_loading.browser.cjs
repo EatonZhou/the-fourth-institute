@@ -44,7 +44,11 @@ const groups = JSON.parse(fs.readFileSync(path.join(root, '../script_groups.json
       // or any Resident Menu factory. The group adapter avoids business writes.
       window.PortalAPI = {get: async () => ({})};
       window.PortalIdentity = {peek: () => ({username: ''}), load: async () => ({username: 'fixture', access: {allows: {CreateUser: true}}})};
-      window.PortalConversationStore = {};
+      window.PortalConversationStore = {
+        subscribe: () => () => {},
+        loadPin: async () => ({pinned: false}),
+        entry: () => null,
+      };
       window.PortalAgentInbox = {mount() {}};
       window.PortalMailboxAlerts = {mount() {}};
     });

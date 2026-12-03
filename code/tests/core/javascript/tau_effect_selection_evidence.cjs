@@ -34,7 +34,7 @@ const report = {scope: 'Native graph and CanvasSelection; node text, header and 
       window.callbacks = [];
       const module = PortalHatgCanvasSelection;
       const deps = Object.fromEntries(module.dependencies.map(name => [name, () => { throw new Error('Unexpected dependency '+name); }]));
-      Object.assign(deps, {state, displayProgramComponentById:id=>id===E?component:null,
+      Object.assign(deps, {state, displayNodeById:() => null, displayProgramComponentById:id=>id===E?component:null,
         displayProgramWireById:()=>null, functionBlockInstanceById:()=>null,
         isPacketOperatorComponent:()=>false, programFeature:{clearSelection:()=>false},
         publishLocation:()=>{},renderControls:()=>{},renderProgramInspector:()=>{},
