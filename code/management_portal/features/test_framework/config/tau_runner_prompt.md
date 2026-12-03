@@ -40,6 +40,10 @@ Family 门面收件和路由但自身不执行模型。助手返回 `family_faca
 WALL 等后台工作使用本轮新目录时，在启动工作前通过 `tau_workspace_fixture.prepare_workspace(evidence_dir, 工程目录, 本例ResidentID, instruction=本例Resident的正式ISA)` 登记目录。其 BindWorkspace 原请求保存在 fixture-workspaces.json，并由当前资源生命周期记录新分配的 Workspace；后台只复用该目录。随后按上述精确许可助手检查清理权限。不要等后台创建未归属对象后让清理器按路径猜归属。注销 WALL 前先停本轮自动化和工作；既有 WALL 团队不能被替换或注销。
 
 实际控件说明：
+- 整页进入或刷新可用 `navigateToVisible(targetLocator, {url, timeoutMs:60000})`（tau_evidence.js，省略 url 为刷新）。先提交一次导航，再用同一时限等待本例目标控件，包括当前 iframe 内的控件。只枚举目标面板中的控件，以实际语言、对象 ID 或可访问角色定位。
+- Chat 刷新回访前保存目标 Resident 和原 message_id；用同一 Resident 的 visibleResidentChatRoots 与原消息行组成 targetLocator，刷新后从该行回读标记。若恢复超时，保留原请求和对象，记录当前面板再判断；无需重复发送。
+- 开发投影首次进入等待当前架构 iframe 内的目标模块节点。切换进展或演化后等待所选对象的范围提示。取消宿主确认后，在原 iframe 内读回原草稿或可见错误，再决定是否刷新；分别记录取消、发送次数与草稿恢复。
+- Workspace 许可助手独占 evidence_dir/fixture-access.json，用于核对和释放临时许可。将 prepare_workspace_access 的返回值另存为 workspace-permission-check.json。SearchResources 的匹配结果读取 result.items；按对应调用的 schema 核对。
 - 普通 Society 布局可能隐藏 HATG。需要画布时使用 Show HATG 或当前导航入口；面板取完整 HATG region 或 section#hatgPane。等待用户要看的内容出现，别从按钮名称猜弹层 role。
 - CreateLineage成功后原生页面会自动打开首个New node表单；直接填写，不再点被模态层遮住的背景按钮。快捷 Fork 也可能已经打开子 Chat，先发现当前 Editor。
 - Chat 头部不一定显示 Session。需要完整 Session 时从 Resident Menu 读取；不要死等不存在的头部字段。

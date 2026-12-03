@@ -177,6 +177,30 @@ def test_prompt_first_refresh_waits_for_the_original_view_to_remount(tmp_path, p
     assert ends[0]['duration_ms'] >= 200
 
 
+def test_navigation_uses_new_document_target_before_domcontentloaded(tmp_path, portal):
+    result = _open(tmp_path, portal, 'test-actor',
+        "const assert = require('node:assert/strict');"
+        f"const {{ navigateToVisible }} = require({json.dumps(str(BOOTSTRAP.with_name('tau_evidence.js')))});"
+        """
+        const page = p.page;
+        let revision = 0;
+        await page.route('**/reader', route => route.fulfill({
+          contentType: 'text/html',
+          body: '<script defer src="/slow.js"></script><main>Revision ' + (++revision) + '</main>'
+        }));
+        await page.route('**/slow.js', () => {});
+        const target = text => page.getByText(text, {exact:true});
+        await navigateToVisible(target('Revision 1'), {url:'/reader'});
+        await navigateToVisible(target('Revision 2'));
+        assert.equal(revision, 2);
+        assert.equal(await page.evaluate(() =>
+          performance.getEntriesByType('navigation')[0].domContentLoadedEventEnd), 0);
+        await assert.rejects(navigateToVisible(target('Revision 2'), {timeoutMs:1000}));
+        assert.equal(revision, 3);
+        """)
+    assert result.returncode == 0, result.stderr
+
+
 def test_instruction_has_an_explicit_finite_budget_and_never_replays_transport_timeouts(tmp_path, portal):
     result = _open(tmp_path, portal, 'test-actor',
         "const post = p.context.request.post.bind(p.context.request);"

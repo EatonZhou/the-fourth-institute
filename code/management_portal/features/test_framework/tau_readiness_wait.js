@@ -28,4 +28,20 @@ async function waitForEvidenceReady(read, {record = () => {}, timeoutMs=60000, i
   }
 }
 
-module.exports={waitForEvidenceReady};
+// The target Locator (including a frameLocator chain) is resolved in the
+// committed document. A background script can delay DOMContentLoaded even
+// while the control needed for the reader's next action is already visible.
+async function navigateToVisible(target, {url, timeoutMs = 60000} = {}) {
+  if (!Number.isFinite(timeoutMs) || timeoutMs <= 0 || timeoutMs > 600000)
+    throw new TypeError('A positive bounded navigation timeout is required');
+  const page = target.page();
+  const deadline = Date.now() + timeoutMs;
+  const options = {waitUntil: 'commit', timeout: timeoutMs};
+  const response = url === undefined ? await page.reload(options) : await page.goto(url, options);
+  if (response && !response.ok()) throw new Error('Document returned HTTP ' + response.status());
+  const remaining = deadline - Date.now();
+  if (remaining <= 0) throw new Error('Navigation consumed the readiness deadline');
+  await target.waitFor({state: 'visible', timeout: remaining});
+}
+
+module.exports={waitForEvidenceReady, navigateToVisible};
