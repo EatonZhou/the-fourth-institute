@@ -874,17 +874,25 @@ class _TauCaseRun:
     def _record_material_gaps(self, parsed: dict[str, Any]) -> None:
         """Keep available material and describe missing observations without a verdict."""
         evidence_root = self.run_dir.resolve()
+        case_prefix = (self.run_id, self.run_dir.parent.name, self.planned["case_id"])
         available = []
         for item in parsed["evidence"]:
             try:
-                candidate = (self.run_dir / item).resolve(strict=False)
+                material = item
+                parts = Path(item).parts
+                if (len(parts) >= 3 and parts[0].startswith("testrun_")
+                        and parts[1].startswith("module-") and parts[2].startswith("test_")):
+                    if parts[:3] != case_prefix or ".." in parts[3:]:
+                        raise ValueError("Evidence reference does not name a file in this case")
+                    material = Path(*parts[3:]).as_posix()
+                candidate = (evidence_root / material).resolve(strict=False)
                 readable = evidence_root in candidate.parents and candidate.is_file()
             except (OSError, ValueError, RuntimeError):
                 readable = False
             if not readable:
                 parsed.setdefault("evidence_gaps", []).append(f"材料未记录或不可读取：{item}")
             else:
-                available.append(item)
+                available.append(material)
         parsed["evidence"] = available
 
     def _postflight(self, parsed: dict[str, Any]) -> dict[str, Any]:

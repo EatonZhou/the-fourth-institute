@@ -3,6 +3,7 @@
 :module: workflow.repository
 """
 import json
+import os
 import pytest
 
 from management_portal.features.test_framework.tau import parse_result
@@ -51,6 +52,8 @@ def test_missing_material_is_recorded_without_changing_process_or_issues(tmp_pat
 
     execution = object.__new__(_TauCaseRun)
     execution.run_dir = tmp_path
+    execution.run_id = 'testrun_local'
+    execution.planned = {'case_id': 'test_local'}
     (tmp_path / "notes.json").write_text("{}")
     report = {"status": "reported", "process": {"status": "completed"},
               "issues": [], "evidence": ["missing.png", "notes.json", "../outside", "bad\u0000path"]}
@@ -59,6 +62,40 @@ def test_missing_material_is_recorded_without_changing_process_or_issues(tmp_pat
     assert report["issues"] == []
     assert report["evidence"] == ["notes.json"]
     assert len(report["evidence_gaps"]) == 3
+
+
+def test_material_references_resolve_only_in_the_reporting_case(tmp_path):
+    from management_portal.features.test_framework.runner_adapters import _TauCaseRun
+
+    run = 'testrun_cb90f89a3583fa32'
+    module = 'module-resident.conversation'
+    case = 'test_94b17916d4ba'
+    prefix = f'{run}/{module}/{case}'
+    execution = object.__new__(_TauCaseRun)
+    execution.run_dir = tmp_path / prefix
+    execution.run_id = run
+    execution.planned = {'case_id': case}
+    (execution.run_dir / 'details').mkdir(parents=True)
+    (execution.run_dir / 'run-context.json').write_text('{}')
+    (execution.run_dir / 'details' / 'trace.txt').write_text('observed')
+    other = f'{run}/{module}/test_d5ec8734bc10/run-context.json'
+    # A sibling file and an identically named local copy cannot back another case's citation.
+    for root in (tmp_path, execution.run_dir):
+        sibling = root / other
+        sibling.parent.mkdir(parents=True)
+        sibling.write_text('{}')
+    invalid = [prefix, f'{prefix}/details', f'{prefix}/missing.json', other,
+               f'testrun_other/{module}/{case}/run-context.json',
+               f'{run}/module-other/{case}/run-context.json',
+               f'{prefix}/../test_d5ec8734bc10/run-context.json']
+    if os.name == 'posix':
+        (execution.run_dir / 'linked.json').symlink_to(tmp_path / other)
+        invalid.append(f'{prefix}/linked.json')
+    report = {'evidence': [f'{prefix}/run-context.json', f'{prefix}/details/trace.txt', *invalid],
+              'evidence_gaps': ['未采样']}
+    execution._record_material_gaps(report)
+    assert report['evidence'] == ['run-context.json', 'details/trace.txt']
+    assert report['evidence_gaps'] == ['未采样', *[f'材料未记录或不可读取：{item}' for item in invalid]]
 
 
 def test_uncited_material_remains_available_for_usage_report(tmp_path):
