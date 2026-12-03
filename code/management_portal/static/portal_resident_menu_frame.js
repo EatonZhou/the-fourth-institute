@@ -21,6 +21,7 @@ window.PortalResidentMenuFrame ??= (() => {
       </div>`).join("");
     host.innerHTML = menu.frame({
       titleId: "nodeSettingsTitle", overlayId: "nodeSettingsModal", surfaceClass: "nodeSettingsSurface",
+      headerActions: window.PortalI18n.html`<button id="nodeMenuPin" class="portalButton is-icon" type="button" data-portal-icon="pin" aria-label="置顶" aria-pressed="false" disabled></button>`,
       identity: menu.identity({
         portrait: '<div class="residentMenuPortrait" id="nodeMenuPortrait"></div>',
         name: window.PortalI18n.html`<strong id="nodeMenuName"></strong><button class="portalButton is-icon is-quiet" id="nodeMenuRename" type="button" aria-label="重命名" data-portal-icon="edit"></button>`,

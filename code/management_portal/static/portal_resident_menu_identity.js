@@ -20,6 +20,55 @@ window.PortalResidentMenuIdentity ??= (() => {
       $id, menuState, nodeMenuNotice, renderNodeSettingsIntake,
     } = dependencies;
 
+    function bindConversationPin(context) {
+      const store = window.PortalConversationStore;
+      const button = $id("nodeMenuPin");
+      const key = `resident:${context.residentId}`;
+      let ready = false;
+      let saving = false;
+      function render() {
+        const pinned = ready && Boolean(store?.entry(key)?.pinned);
+        button.disabled = !ready || saving;
+        button.setAttribute("aria-pressed", String(pinned));
+        button.title = window.PortalI18n.t(pinned ? "取消置顶" : "置顶");
+        button.setAttribute("aria-label", button.title);
+      }
+      async function toggle() {
+        if (!ready || saving || context.busy || menuState.nodeTransferInFlight) return;
+        saving = true;
+        render();
+        try {
+          await store.setPinned(key, !store.entry(key)?.pinned);
+        } catch (error) {
+          if (menuState.nodeMenuContext === context) nodeMenuNotice(error.message);
+        } finally {
+          saving = false;
+          if (menuState.nodeMenuContext === context) render();
+        }
+      }
+      async function load() {
+        try {
+          const result = await store.loadPin(context.residentId);
+          if (menuState.nodeMenuContext !== context) return;
+          ready = Boolean(result);
+          render();
+        } catch (error) {
+          if (menuState.nodeMenuContext === context) nodeMenuNotice(error.message, load);
+        }
+      }
+      render();
+      if (!store) return;
+      const unsubscribe = store.subscribe(render, {immediate: false});
+      button.addEventListener("click", toggle);
+      context.disposePin = () => {
+        unsubscribe();
+        button.removeEventListener("click", toggle);
+        ready = false;
+        render();
+      };
+      void load();
+    }
+
     function summarizeIdentity(markdown) {
       const lines = String(markdown || "").trim().split(/\r?\n/);
       const duties = lines.findIndex(line => /^#{1,6}\s+职责/.test(line));
@@ -51,6 +100,7 @@ window.PortalResidentMenuIdentity ??= (() => {
     }
 
     async function loadNodeMenuIdentity(context) {
+      if (!context.disposePin) bindConversationPin(context);
       try {
         const projection = await window.PortalResidentProjection.load(context.residentId);
         if (menuState.nodeMenuContext !== context) return;

@@ -170,14 +170,14 @@ export default (function (global) {
   function menuFrame({
     title = global.PortalI18n.t("Menu"), titleId, overlayId = "", overlayClass = "", overlayAttributes = "", surfaceClass = "", surfaceAttributes = "",
     headerClass = "", bodyClass = "", titleAttributes = "", closeAttributes = "",
-    headerExtras = "", identity = "", body, footer = "",
+    headerExtras = "", headerActions = "", identity = "", body, footer = "",
   }) {
     return global.PortalI18n.html`<div class="portalDetailOverlay portalMenuOverlay ${overlayClass}" ${overlayId ? `id="${escape(overlayId)}"` : ""} ${overlayAttributes} data-portal-detail-overlay hidden aria-hidden="true">
       <section class="portalDetailSurface portalMenuSurface ${surfaceClass}" ${surfaceAttributes} data-portal-detail-surface role="dialog" aria-modal="true" aria-labelledby="${escape(titleId)}" tabindex="-1">
         <header class="portalDetailHeader residentMenuHeader ${headerClass}" data-portal-detail-header>
           <div class="residentMenuHeading">
             <div class="portalMenuHeadingCopy"><h2 id="${escape(titleId)}" ${titleAttributes}>${escape(title)}</h2>${headerExtras}</div>
-            <div class="residentMenuHeaderActions"><button class="portalDetailClose" type="button" data-portal-detail-close data-portal-icon="close" aria-label="关闭" ${closeAttributes}></button></div>
+            <div class="residentMenuHeaderActions">${headerActions}<button class="portalDetailClose" type="button" data-portal-detail-close data-portal-icon="close" aria-label="关闭" ${closeAttributes}></button></div>
           </div>
           ${identity}
         </header>

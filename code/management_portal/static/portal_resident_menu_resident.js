@@ -118,6 +118,7 @@ window.PortalResidentMenuResident ??= (() => {
 
     function disposeNodeMenu(keepFamilyView = false) {
       if (!keepFamilyView) disposeFamilySettings();
+      menuState.nodeMenuContext?.disposePin?.();
       menuState.nodeMenuContext?.unobserveSession?.();
       menuState.nodeMenuContext?.avatarEditor?.destroy();
       menuState.nodeMenuContext?.runtimeController?.destroy();

@@ -44,6 +44,7 @@ export default (() => {
 
     function setGroupPanelMode(panel) {
       $id("nodeMenuGroupPanel").hidden = !panel;
+      $id("nodeMenuPin").hidden = panel;
       modal.querySelector(".nodeSettingsResidentTabs").hidden = panel;
       if (panel) modal.querySelectorAll(".nodeSettingsPanels > section").forEach(section => { section.hidden = true; });
       modal.querySelector(".residentMenuIdentity").hidden = panel;
