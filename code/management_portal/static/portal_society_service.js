@@ -88,6 +88,9 @@
               && ["instruction.version_conflict", "instruction.conflict"].includes(error.code)
               && details.object_id === args.lineage_id && details.expected_version === controls.expectedVersion
               && details.current_version !== undefined) {
+            // An observer already in flight may still return the rejected revision.
+            const pending = reads.get(args.lineage_id);
+            if (pending) await pending.complete.catch(() => {});
             const lineage = await loadLineage(args.lineage_id);
             if (lineage.lineage_id === args.lineage_id && lineage.revision >= details.current_version
                 && lineage.nodes?.some(node => node.id === args.source_resident_id && !node.hierarchy_reference && node.accessible !== false)) {

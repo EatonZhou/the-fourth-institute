@@ -17,7 +17,7 @@ import re
 import subprocess
 import time
 from collections.abc import Iterable, Iterator
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -488,7 +488,14 @@ def rename_project(
                 for feature, relate_project in contributions("project.relations")}
 
     control = execution_control
-    with _rename_lock():
+    from .project_deletion_effects import exclusive
+
+    with _rename_lock(), ExitStack() as names:
+        if not dry_run:
+            # A WALL registration, deletion or creation can use either name.
+            # Hold both from validation through the committed rename.
+            for name in sorted({str(project_id).strip(), _clean_new_id(new_project_id)}):
+                names.enter_context(exclusive(name))
         change = plan(project_id, new_project_id)
         rewriter = Rewriter(change)
         resident_ids = control.affected_residents(change)

@@ -140,3 +140,49 @@ def test_register_waits_for_parent_deletion_and_cannot_recreate_orphan(monkeypat
         with pytest.raises(ValueError, match="已登记"):
             registration.result(timeout=15)
     assert all(r.get("project_id") != "Example" for r in wall._read_projects().values())
+
+
+def test_wall_registrations_observe_committed_parent_rename(monkeypatch, tmp_path, permissions):
+    from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+    from contextlib import contextmanager
+    from threading import Event
+
+    from management_portal.resources import project_rename
+    root = _setup(monkeypatch, tmp_path, permissions)
+    monkeypatch.setattr(project_rename, "PROJECTS_ROOT", root.parent)
+    monkeypatch.setattr(project_rename, "SYSTEMD_UNIT_DIRS", ())
+    monkeypatch.setattr(project_rename, "SERVICE_SCRIPT_ROOTS", ())
+
+    entered, finish = Event(), Event()
+    registrations = {"Example": Event(), "New": Event()}
+    lifecycle_lock = wall.project_lifecycle_lock
+
+    @contextmanager
+    def register_lock(parent):
+        registrations[parent].set()
+        with lifecycle_lock(parent):
+            yield
+
+    class PausedRename(project_domain.ProjectExecutionControl):
+        def affected_residents(self, change):
+            entered.set()
+            assert finish.wait(10)
+            return super().affected_residents(change)
+
+    monkeypatch.setattr(wall, "project_lifecycle_lock", register_lock)
+    with ThreadPoolExecutor(3) as pool:
+        rename = pool.submit(project_rename.rename_project, "Example", "New", "alice", execution_control=PausedRename("alice"))
+        try:
+            assert entered.wait(10)
+            attempts = {parent: pool.submit(_register, tmp_path / parent, parent, "alice")
+                        for parent in registrations}
+            assert all(event.wait(10) for event in registrations.values())
+            completed, _ = wait(attempts.values(), timeout=0.25, return_when=FIRST_COMPLETED)
+            assert not completed
+        finally:
+            finish.set()
+        assert rename.result()["project_id"] == "New"
+        with pytest.raises((PermissionError, ValueError)):
+            attempts["Example"].result()
+        key = attempts["New"].result()
+    assert wall.project(key, "alice")["project_id"] == "New"

@@ -271,3 +271,28 @@ test('uncommitted Fork version conflict revalidates the source and preserves the
   assert.deepEqual(writes[1].args,writes[0].args);
  }
 });
+
+test('Fork conflict refresh waits past a graph read started before the conflict', async () => {
+  const oldRead = deferred(), conflict = deferred();
+  const graph = revision => ({lineage:{lineage_id:'L', revision, nodes:[{id:'parent'}]}});
+  let reads = 0;
+  const writes = [];
+  const client = fixture(async (name, args, controls) => {
+    if (name === 'GetLineage') return ++reads === 1 ? oldRead.promise : graph(12);
+    writes.push(controls.expectedVersion);
+    if (writes.length === 1) {
+      conflict.resolve();
+      throw Object.assign(Error('conflict'), {code:'instruction.version_conflict', commit_state:'not_committed',
+        details:{object_id:'L', expected_version:11, current_version:12}});
+    }
+    return {resident_id:'child'};
+  });
+  const observed = client.loadLineage('L');
+  const fork = client.branchNode({lineage_id:'L', source_resident_id:'parent', expected_version:11});
+  await conflict.promise;
+  await turn();
+  oldRead.resolve(graph(11));
+  await observed;
+  assert.equal((await fork).resident_id, 'child');
+  assert.deepEqual(writes, [11, 12]);
+});
