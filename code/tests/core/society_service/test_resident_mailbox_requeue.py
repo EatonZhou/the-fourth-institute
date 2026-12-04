@@ -267,13 +267,16 @@ def test_grouped_then_exact_retry_preserves_ancestry_and_late_graph_source(team)
             resident_id=resident_id, message_id=failed) == predecessor
     event = {"id":"late-source-" + uuid.uuid4().hex, "type":"manual.triggered", "occurred_at":now, "payload":{}}
     source = "event_late_retry_source"
+    receipt = resident_conversation_stream.get_repository().input_state(resident_id, failed)
+    assert receipt["state"] == "running"
     path = trigger_paths.begin_event(record["lineage_id"], source, event, cause_kind="external", cause_id=event["id"])
     trigger_paths.admit_resident(lineage_id=record["lineage_id"], trigger_path_id=path,
         resident_id=resident_id, message_id=failed, source_wire_id="wire_late", event=event)
     trigger_paths.event_settled(path, source, event["id"])
     actual = trigger_paths.get(record["lineage_id"], path)
     assert actual["status"] == "active"
-    assert actual["steps"][0]["status"] == "pending"
+    step, = actual["steps"]
+    assert step["status"] == receipt["state"]
     assert {item["execution_id"] for item in actual["executions"]} == {predecessor, previous_group, group["execution_id"]}
     with pytest.raises(resident_mailbox.MailboxConflict, match="整组重试"):
         resident_mailbox.expand([group], [group["user_message_id"]])
