@@ -11,6 +11,7 @@ from tests.support.resident_conversation_performance_test_support import A, B, E
 import json
 import threading
 import time
+from unittest.mock import Mock
 
 import pytest
 
@@ -29,6 +30,12 @@ def test_snapshot_input_query_visits_page_and_active_inputs_only(history_reposit
 
     :design-point:"""
     repository = history_repository
+    final_replies = Mock(wraps=repository.agent_data.chat_final_replies_many)
+    work_states = Mock(wraps=repository.agent_data.input_work_states)
+    mailbox = Mock(wraps=repository.state_store.mailbox_entries)
+    monkeypatch.setattr(repository.agent_data, "chat_final_replies_many", final_replies)
+    monkeypatch.setattr(repository.agent_data, "input_work_states", work_states)
+    monkeypatch.setattr(repository.state_store, "mailbox_entries", mailbox)
     with query_work(repository, monkeypatch) as work:
         with repository.state_store.database.read() as connection:
             inputs = repository.inputs.input_states_for_snapshot(connection, A, visible_ids)
@@ -42,16 +49,27 @@ def test_snapshot_input_query_visits_page_and_active_inputs_only(history_reposit
         assert visible["error"] == {"message": "test failure"}
         assert visible["reply_message_ids"] == ["reply_final"]
     input_queries = work["conversation_input_queries"]
-    observations = [query for query in input_queries if "from conversation_input_states where" in query]
-    outcomes = [query for query in input_queries if "join conversation_input_states input" in query]
-    assert len(observations) <= 2
-    assert all("resident_id = %s" in query and "state in (" in query for query in observations)
-    # Terminal reconciliation visits only the requested pending input identities.
-    assert len(outcomes) == 1
-    assert "unnest(%s::text[],%s::text[])" in outcomes[0].replace(" ", "")
-    assert "using(resident_id,message_id)" in outcomes[0]
-    assert "input.state in ('queued','running')" in outcomes[0]
-    assert len(input_queries) == len(observations) + len(outcomes)
+    # Active inputs are fetched once. Terminal rows are sought only for IDs on the page.
+    assert len(input_queries) == 1 + bool(visible_ids)
+    for query in input_queries:
+        assert "from conversation_input_states where resident_id = %s" in query
+        assert "and state in (" in query
+    assert "message_id in (" not in input_queries[0]
+    if visible_ids:
+        page_placeholders = ",".join("%s" for _ in set(visible_ids))
+        assert f"message_id in ({page_placeholders})" in input_queries[1]
+
+    # Read the real trace and mailbox through their owners, with bounded batches.
+    terminal = expected_ids - {"queued", "running"}
+    final_replies.assert_called_once()
+    (requested,) = final_replies.call_args.args
+    assert set(requested) == ({A} if terminal else set())
+    assert sorted(requested.get(A, [])) == sorted(terminal)
+    work_states.assert_called_once()
+    assert work_states.call_args.args == (A, [item["message_id"] for item in inputs])
+    mailbox.assert_called_once_with(
+        [A], message_ids=[item["message_id"] for item in inputs], places=("pending", "queue", "group"),
+    )
 
 
 def test_batch_state_query_seeks_latest_input_without_scanning_history(history_repository, monkeypatch):
