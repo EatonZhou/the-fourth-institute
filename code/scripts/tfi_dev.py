@@ -161,25 +161,16 @@ def publish(message, check=None, push=True, *, paths=(), all_files=False, activa
                 subprocess.run(check, cwd=dev, check=True)
             stage = "commit"
             selected = tuple(paths) if all_files else release_unit_paths(dev, cfg, paths)
-            from scripts.portal_dev_commit import stage_paths, commit_staged
-            from scripts.portal_frontend_assets import prepared_snapshot, install_generated
-            from scripts.portal_seed_build import has_source, prepared_seed, install_generated as install_seed
-            from scripts.portal_seed_inventory import refresh_staged_inventory, verify_publication_inventory
+            from scripts.portal_dev_commit import stage_paths, prepare_revision
+            from scripts.portal_frontend_assets import install_generated
+            from scripts.portal_seed_build import install_generated as install_seed
 
             staging = bool(selected or all_files)
             if staging:
                 stage_paths(dev, selected, all_files=all_files)
-            tree = git(dev, 'write-tree') if staging else git(dev, 'rev-parse', 'HEAD^{tree}')
-            if not has_source(dev, tree):
-                # Old repositories track the generated inventory itself.
-                if staging and refresh_staged_inventory(dev, base):
-                    tree = git(dev, 'write-tree')
-                verify_publication_inventory(dev, tree, base)
-            snapshot = artifacts.enter_context(prepared_snapshot(dev, tree, cfg['code_directory']))
-            seed = artifacts.enter_context(prepared_seed(dev, tree))
-            source = commit_staged(dev, message) if staging else git(dev, 'rev-parse', 'HEAD')
-            if git(dev, 'rev-parse', source + '^{tree}') != tree:
-                raise RuntimeError('Publication inputs changed during the build; retry from the new tree')
+            source, snapshot, seed = prepare_revision(
+                dev, artifacts, baseline=base, message=message if staging else None,
+                code_directory=cfg['code_directory'])
             result.update(commit=source, source=source, release_unit_paths=sorted(set(selected) - set(paths)))
             stage = "verify"
             from scripts.portal_git import changed_paths
