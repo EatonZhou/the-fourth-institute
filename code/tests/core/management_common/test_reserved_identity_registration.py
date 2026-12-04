@@ -63,8 +63,9 @@ def test_cleanup_cannot_claim_then_final_conflict_rolls_back(future_creation_sto
                 cleanup = creation.queue.enqueue(root.parent if ancestor else root,
                     owner_id='other', operation_id='concurrent-cleanup', actor='test', connection=other)
             # Real worker admission reads the durable reservation, not this TX's index.
-            with creation.queue._claim_pending(cleanup) as selected:
-                assert selected is None
+            status = creation.queue.advance(cleanup)
+            assert status["state"] == "queued" and status["attempts"] == 1
+            assert "overlapping directory reservation" in status["last_error"]
             return cleanup
 
         with pytest.raises(DirectoryPendingCleanup):

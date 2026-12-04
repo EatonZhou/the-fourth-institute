@@ -11,6 +11,7 @@ from threading import Event
 import psycopg
 import pytest
 
+from management_common.directory.cleanup_store import get_directory_cleanup_store
 from management_common.directory.dependencies import prepare_write
 from management_portal.resources.workspace.store import get_workspace_store
 from management_portal.society_service import state_store
@@ -26,6 +27,7 @@ from tests.support.isa_test_support import isolated_instruction_store  # noqa: F
 
 def insert(db, rid, wid):
     with db.transaction() as conn:
+        get_directory_cleanup_store().lock(conn)
         prepare_write(conn)
         conn.execute("INSERT INTO resident_workspace_bindings VALUES (%s,%s,'purpose')", (rid, wid))
 
@@ -62,7 +64,8 @@ def test_writer_first_freezes_committed_relationship_and_move_first_rejects_old_
                     old.execute("UPDATE resident_workspace_bindings SET purpose='late' WHERE workspace_id=%s", (MOVING,))
             with pytest.raises(psycopg.errors.SerializationFailure):
                 pool.submit(edit).result(timeout=5)
-    with pytest.raises(psycopg.errors.CheckViolation, match='reserved'):
+    with pytest.raises(psycopg.errors.CheckViolation, match='reserved'), db.transaction() as conn:
+        get_directory_cleanup_store().lock(conn)
         edit()
     insert(db, rid, OTHER)
 

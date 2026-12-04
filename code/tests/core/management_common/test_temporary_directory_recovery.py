@@ -237,7 +237,8 @@ def test_queued_outer_cleanup_cannot_delete_active_temporary(tmp_path):
         assert Path(name).exists()
         assert files.recover_temporary_directories()['active'] == [name]
     pending = store.queue.status(owner_id='outer')
-    assert len(pending) == 1 and pending[0]['status'] == 'pending'
+    assert len(pending) == 1 and pending[0]['status'] == 'retry'
+    assert pending[0]['last_error'] == 'Waiting for overlapping directory reservation'
     # The blocked lease schedules another observation; make that deadline due.
     store.database.write(lambda conn: conn.execute(
         f"""UPDATE {store.queue.tasks} SET next_attempt_at=clock_timestamp() WHERE task_id IN (SELECT cleanup_id FROM {store.queue.rows}) AND task_id=%s""",
