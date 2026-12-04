@@ -130,8 +130,7 @@ export function openReader({paper, principal, toolClient, anchor, onClose, onRea
   const instanceId = crypto.randomUUID();
   let sourceWindow;
   let fullscreen = !container, layoutTick;
-  const layout = () => {
-    if (closed) return;
+  const applyGeometry = () => {
     // The iframe lives outside the mode's DOM to preserve its document/session.
     // Its old rectangle is not a visible host after navigation removes it.
     const target = container?.();
@@ -151,9 +150,23 @@ export function openReader({paper, principal, toolClient, anchor, onClose, onRea
     for (const [name, value] of Object.entries(geometry)) {
       if (dialog.style[name] !== value) dialog.style[name] = value;
     }
+  };
+  const layout = () => {
+    if (closed) return;
+    applyGeometry();
     layoutTick = requestAnimationFrame(layout);
   };
-  const setFullscreen = value => { const entering=!!value&&!fullscreen;if(entering)inheritChatWidth();fullscreen = !!value; bridge?.setFullscreen(fullscreen); dialog.classList.toggle('is-embedded', !fullscreen); dialog.setAttribute('aria-modal', String(fullscreen));if(entering)dialog.dispatchEvent(new Event('paper-reader-chat-width')); };
+  const setFullscreen = value => {
+    const entering = !!value && !fullscreen;
+    if (entering) inheritChatWidth();
+    fullscreen = !!value;
+    bridge?.setFullscreen(fullscreen);
+    // Apply the new bounds in the same turn as the sidebars. At embedded
+    // width the two fullscreen sidebars can leave PDF.js with a zero-width view.
+    applyGeometry();
+    dialog.setAttribute('aria-modal', String(fullscreen));
+    if (entering) dialog.dispatchEvent(new Event('paper-reader-chat-width'));
+  };
   const escape = event => {
     if(event.key==='Escape'&&event.target.closest?.('.paperResearchTitleMenu'))return;
     if (container && fullscreen && event.key === 'Escape') {event.preventDefault(); event.stopPropagation(); setFullscreen(false);}

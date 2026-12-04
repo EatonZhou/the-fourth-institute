@@ -24,6 +24,11 @@ await outer.waitForFunction(() =>
   document.querySelector('iframe')?.contentWindow.PDFViewerApplication?.pdfViewer.currentPageNumber === 2);
 
 assert.equal(await outer.locator('#pageNumber').inputValue(),'2','navigation completed before layout change');
+await outer.evaluate(() => {
+  const {eventBus} = document.querySelector('iframe').contentWindow.PDFViewerApplication;
+  window.layoutPageChanges = [];
+  eventBus.on('pagechanging', event => window.layoutPageChanges.push(event.pageNumber));
+});
 await p.evaluate(()=>{window.savedFrame=document.querySelector('iframe');window.savedWindow=savedFrame.contentWindow;});
 await p.locator('.paperLayoutExit').click();assert.equal(await p.getByLabel('翻译模式').isVisible(),false);
 assert.equal(await outer.locator('body').evaluate(e=>e.classList.contains('sidebar-open')),false);
@@ -32,6 +37,12 @@ await p.locator('#paperFullscreenBtn').click();await p.getByText('延迟译文',
 assert(await p.evaluate(()=>savedFrame===document.querySelector('iframe')&&savedWindow===savedFrame.contentWindow));
 assert.equal(await outer.getByText('retained layout draft',{exact:true}).first().innerText(),'retained layout draft');
 assert.equal(await outer.locator('#pageNumber').inputValue(),'2');
+const viewport = await outer.evaluate(() => ({
+  page: document.querySelector('iframe').contentWindow.PDFViewerApplication.pdfViewer.currentPageNumber,
+  changes: window.layoutPageChanges,
+}));
+assert.equal(viewport.page, 2);
+assert.ok(viewport.changes.every(page => page === 2), 'layout changed the current PDF page: ' + viewport.changes);
 assert(await outer.locator('body').evaluate(e=>e.classList.contains('sidebar-open')));assert.equal(await p.evaluate(()=>posts),1);
 // Preserve the fullscreen preference when the user closes its sidebar.
 await outer.evaluate(()=>window._reader.toggleSidebar(false));await p.locator('.paperLayoutExit').click();await p.locator('#paperFullscreenBtn').click();
