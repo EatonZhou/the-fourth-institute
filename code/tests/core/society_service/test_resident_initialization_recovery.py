@@ -183,7 +183,7 @@ def test_promotion_rolls_back_binding_and_trace_together(compacted_child, monkey
     assert [c['operation'] for c in calls] == ['create', 'compact']
 
 
-def test_formal_retry_is_idempotent_and_read_is_not_a_retry(isolated_instruction_store, compacted_child, monkeypatch):
+def test_formal_retry_is_idempotent_and_read_is_not_a_retry(compacted_child, monkeypatch):
     record = fail_initialization(compacted_child, monkeypatch)
     monkeypatch.setattr(resident_execution_domain, 'resume_resident_execution', lambda _: {})
     before = run('GetResidentInitialization', {'resident_id': record['resident_id']}).raise_for_error()
@@ -196,7 +196,7 @@ def test_formal_retry_is_idempotent_and_read_is_not_a_retry(isolated_instruction
     assert run('GetResidentInitialization', {'resident_id': record['resident_id']}).raise_for_error()['initialization_id'] == first.result['initialization_id']
 
 
-def test_formal_initialization_authorization(isolated_instruction_store, compacted_child, permissions, monkeypatch):
+def test_formal_initialization_authorization(compacted_child, permissions, monkeypatch):
     record = compacted_child
     permissions.users('viewer_init', category='intern')
     permissions.place(Fact('resident', record['resident_id']))

@@ -3,7 +3,7 @@
 :module: resident.fork-handoff
 """
 from tests.support.resident_fork_resource_ack_test_support import fork_request
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 import threading
 
 import pytest
@@ -23,6 +23,14 @@ def test_fork_waits_for_resource_ack_before_navigation(registration, monkeypatch
     publish = resource_client.sync_resident_resource_bundles
     entered, release = threading.Event(), threading.Event()
     children = []
+    confirming = Future()
+    from management_portal.society_service.resident.resource_projection import ResidentResourcePublisher
+    publish_task = ResidentResourcePublisher.publish
+
+    def observe_publication(publisher, task_id, payload):
+        if payload["resident_id"] != parent["resident_id"] and not confirming.done():
+            confirming.set_result(None)
+        return publish_task(publisher, task_id, payload)
 
     def delayed(records, **kwargs):
         assert not invariant_locks.lock_held()
@@ -32,10 +40,18 @@ def test_fork_waits_for_resource_ack_before_navigation(registration, monkeypatch
             assert release.wait(5)
         return publish(records, **kwargs)
 
+    monkeypatch.setattr(ResidentResourcePublisher, "publish", observe_publication)
     monkeypatch.setattr(resource_client, "sync_resident_resource_bundles", delayed)
     with ThreadPoolExecutor(max_workers=1) as pool:
         future = pool.submit(fork)
         try:
+            # Time the acknowledgement after Fork reaches its confirmation step.
+            # An early return or error must wake the observer as well.
+            done, _ = wait((confirming, future), timeout=30, return_when=FIRST_COMPLETED)
+            assert done, "Fork did not reach Resource confirmation"
+            if future in done:
+                future.result().raise_for_error()
+                pytest.fail("Fork returned before Resource acknowledgement")
             if not entered.wait(3):
                 future.result(timeout=1).raise_for_error()
                 pytest.fail("Fork returned success before Resource publication")
