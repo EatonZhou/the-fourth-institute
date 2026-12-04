@@ -111,6 +111,7 @@ def test_leased_consumer_drains_more_than_a_retention_batch(monkeypatch):
     from management_portal.resources import business_tasks_store as tasks
     from management_portal.resources.business_tasks_runtime import Scanner
     from management_portal.workbench import durable_tasks
+    tasks.install()
     store = get_registry_store()
     with store.database.transaction() as connection:
         for i in range(101):
@@ -120,7 +121,11 @@ def test_leased_consumer_drains_more_than_a_retention_batch(monkeypatch):
     scanner = Scanner({durable_tasks.RELEASE: (durable_tasks.run_release, durable_tasks.expire_release)})
     while True:
         with scanner.database.transaction() as connection:
-            jobs = tasks.claim(connection, scanner.owner, scanner.handlers, expired=False, limit=8, lease_seconds=30)
+            assert tasks.elect(connection, scanner.owner, 30, owner_service=scanner.owner_service)
+            jobs = tasks.claim(connection, scanner.owner, scanner.handlers, expired=False, limit=8,
+                               lease_seconds=30, owner_service=scanner.owner_service)
+            if not jobs:
+                tasks.release_scanner(connection, scanner.owner, owner_service=scanner.owner_service)
         if not jobs:
             break
         for job in jobs:
