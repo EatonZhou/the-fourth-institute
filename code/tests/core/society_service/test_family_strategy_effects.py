@@ -129,16 +129,17 @@ def test_normal_startup_never_runs_explicit_migration(monkeypatch):
     monkeypatch.setattr(system_workflow_switches, "restore", lambda: calls.append("restore"))
     monkeypatch.setattr(server.DrainingStreamServer, "serve_forever", lambda *_: calls.append("serve"))
     monkeypatch.setattr(server, "_start_resident_context_worker", lambda: None)
-    from management_portal.society_service.script_runs import worker as script_worker
-    monkeypatch.setattr(script_worker, "start_worker", lambda: None)
-    monkeypatch.setattr(server.threading.Thread, "start", lambda _: None)
+    from management_portal.resources import business_tasks_runtime
+    monkeypatch.setattr(business_tasks_runtime, "service_lifespan", calls.append)
     service = object.__new__(server.SocietyServiceServer)
     service.projections_enabled = True
     for name in ("instruction_maintenance", "resident_conversation_event_relay",
-                 "resident_resource_projection", "family_resource_projection",
+                 "family_resource_projection",
                  "effect_recovery_worker", "coordinator"):
         setattr(service, name, SimpleNamespace(start=lambda name=name: calls.append(name)))
     for _ in range(3):
         service.serve_forever()
     assert calls.count("restore") == 3
+    assert calls.count("SocietyService") == 3
+    assert calls.index("restore") < calls.index("SocietyService") < calls.index("coordinator")
     assert calls.index("effect_recovery_worker") < calls.index("coordinator") < calls.index("serve")
