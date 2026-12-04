@@ -209,22 +209,23 @@ def test_failed_cancellation_is_not_cleanup_permission(tmp_path, config, monkeyp
     with queue.database().read() as connection:
         row = connection.execute("SELECT payload,state FROM tasks WHERE kind=%s AND task_id=%s",
                                  (tasks.KIND, mid)).fetchone()
-        assert row['payload'] == {} and row['state'] == 'queued'
+        assert row['payload']['resident_id'] == ACCEPTED['resident_id'] and row['state'] == 'queued'
     calls = []
     state = {'message_id': mid, 'state': 'running'}
     monkeypatch.setattr(isa_client, 'call', lambda *_: {'input_state': state})
     monkeypatch.setattr(handoff, 'cancel_resident_invocation', lambda *args: calls.append(args))
-    assert tasks.run(mid, {}) > 0
+    with tasks.store.database().transaction() as connection:
+        job = tasks.store.claim_one(connection, 'test-worker', tasks.KIND, mid,
+                                    owner_service='Web', lease_seconds=30)
+    assert tasks.run(mid, job['payload']) > 0
     assert calls == [(ACCEPTED['resident_id'], runner_adapters.TAU_ACTOR, mid)]
     state['state'] = 'cancelled'
-    assert tasks.run(mid, {}) is None
+    assert tasks.run(mid, job['payload']) is None
+    with tasks.store.database().transaction() as connection:
+        assert tasks.store.finish(connection, job)
     assert adapter.cleanup_ready(run_dir=tmp_path / "evidence")
     monkeypatch.setattr(runner_adapters, '_confirmed_terminal_input', lambda *_: False)
     assert not adapter.cleanup_ready(run_dir=tmp_path / "evidence")
-    tasks.expired(mid, {}, 'late expiry')
-    with tasks.database().read() as connection:
-        assert connection.execute('SELECT status FROM input_cancellations WHERE message_id=%s',
-                                  (mid,)).fetchone()['status'] == 'completed'
 
 
 def test_cancellation_expiry_keeps_first_failure_reason():
@@ -232,13 +233,15 @@ def test_cancellation_expiry_keeps_first_failure_reason():
 
     mid = ACCEPTED['message_id']
     tasks.enqueue('run', PLANNED['case_id'], ACCEPTED['resident_id'], mid)
-    tasks.expired(mid, {}, 'deadline')
-    tasks.expired(mid, {}, 'duplicate')
-    assert tasks.run(mid, {}) is None
-    with tasks.database().read() as connection:
-        row = connection.execute('SELECT status,reason FROM input_cancellations WHERE message_id=%s',
-                                 (mid,)).fetchone()
-    assert (row['status'], row['reason']) == ('failed', 'deadline')
+    with tasks.store.database().transaction() as connection:
+        connection.execute("UPDATE tasks SET deadline_at=now() WHERE kind=%s AND task_id=%s", (tasks.KIND, mid))
+        job = tasks.store.claim_one(connection, 'expiry', tasks.KIND, mid, owner_service='Web',
+                                    expired=True, lease_seconds=30)
+        tasks.expired(mid, job['payload'], 'deadline')
+        assert tasks.store.finish(connection, job, error='deadline')
+        assert not tasks.store.finish(connection, job, error='duplicate')
+        row = tasks.store.read_task(connection, tasks.KIND, mid)
+    assert (row['state'], row['last_error']) == ('failed', 'deadline')
 
 
 @pytest.mark.parametrize("kind", ["ordinary", "delivery_rejected", "incomplete_rejection"])

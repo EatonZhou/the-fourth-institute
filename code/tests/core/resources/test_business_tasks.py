@@ -14,8 +14,14 @@ import pytest
 from management_common.portal.database import portal_database
 from management_portal.resources import business_tasks as tasks
 from management_portal.resources import business_tasks_runtime as runtime
-from management_portal.resources import business_tasks_store as store
+from management_common.tasks import store
+from management_common.tasks.kinds import KINDS, TaskKind
 from tests.support.feature_storage_installation_support import database_environment
+
+
+@pytest.fixture(autouse=True)
+def fixture_kind(monkeypatch):
+    monkeypatch.setitem(KINDS, "fixture", TaskKind("Web", timedelta(minutes=1)))
 
 
 def enqueue(c, task_id, *, ttl=60, payload=None):
@@ -78,22 +84,22 @@ def test_expired_scanner_and_attempt_cannot_complete_reclaimed_job(database_envi
     store.install()
     db = store.database()
     def claim(c, owner):
-        return store.claim(c, owner, ["fixture"], expired=False, limit=1, lease_seconds=30)
+        return store.claim(c, owner, ["fixture"], owner_service="Web", expired=False, limit=1, lease_seconds=30)
     with db.transaction() as c:
         enqueue(c, "replay")
-        assert store.elect(c, "first", 30)
+        assert store.elect(c, "first", 30, owner_service="Web")
         original, = claim(c, "first")
     with db.transaction() as c:
-        assert not store.elect(c, "second", 30)
-        c.execute("UPDATE scanner SET lease_until=now()")
-        assert store.elect(c, "second", 30)
+        assert not store.elect(c, "second", 30, owner_service="Web")
+        c.execute("UPDATE scanner SET lease_until=now() WHERE owner_service='Web'")
+        assert store.elect(c, "second", 30, owner_service="Web")
         assert not claim(c, "second")
         c.execute("UPDATE tasks SET lease_until=now()")
         store.renew(c, [original], 60)
         replacement, = claim(c, "second")
     with db.transaction() as c:
         store.release_scanner(c, "first")
-        assert not store.elect(c, "first", 30)
+        assert not store.elect(c, "first", 30, owner_service="Web")
         store.finish(c, original)
         assert not claim(c, "first")
     assert read_job(db, "replay")["lease_owner"] == "second"
@@ -172,7 +178,7 @@ def test_web_lifespan_runs_retries_and_records_expiry(database_environment, monk
                 release.set()
     asyncio.run(serve())
     with db.read() as c:
-        assert c.execute("SELECT owner FROM scanner").fetchone()[0] is None
+        assert c.execute("SELECT owner FROM scanner WHERE owner_service='Web'").fetchone()[0] is None
 
 
 def test_installed_domains_register_on_cold_and_repeated_web_start(monkeypatch):
@@ -181,11 +187,173 @@ def test_installed_domains_register_on_cold_and_repeated_web_start(monkeypatch):
     monkeypatch.setattr(runtime, "_HANDLERS", {})
     dispatch_tables = []
     monkeypatch.setattr(runtime.Scanner, "start", lambda scanner: dispatch_tables.append(scanner.handlers))
+    monkeypatch.setattr(runtime.Scanner, "stop", lambda scanner: None)
     parts = contributions("business_tasks.handlers")
     for _ in range(2):
-        runtime.web_lifespan(parts)
+        runtime.web_lifespan(parts)()
     first, second = dispatch_tables
     assert first == second
     assert "workbench.generation" in first
-    assert "society.resident_terminal" in first
+    assert "society.resident_terminal" not in first
     assert all(callable(run) and callable(expire) for run, expire in first.values())
+
+
+def test_owner_handles_cancellation_and_uninstalled_kind_at_deadline(database_environment):
+    store.install()
+    db = store.database()
+    scanner = runtime.Scanner({}, "Web")
+    with db.transaction() as c:
+        enqueue(c, "cancelled")
+        enqueue(c, "no-handler", ttl=-1)
+        enqueue(c, "still-waiting")
+        c.execute("UPDATE tasks SET cancel_requested_at=now() WHERE task_id='cancelled'")
+    scanner._scan()
+    for _, thread in scanner.workers:
+        thread.join(5)
+    assert read_job(db, "cancelled")["state"] == "cancelled"
+    unavailable = read_job(db, "no-handler")
+    assert (unavailable["state"], unavailable["last_error"]) == ("failed", "没有处理方")
+    assert read_job(db, "still-waiting")["state"] == "queued"
+
+
+def test_immediate_advance_claims_once(database_environment):
+    store.install()
+    db = store.database()
+    called = []
+    from management_common.tasks.store import current_attempt
+
+    def run(key, facts):
+        attempt = current_attempt()
+        called.append((key, attempt["lease_owner"], attempt["attempts"]))
+
+    scanner = runtime.Scanner({"fixture": (run, None)}, "Web")
+    with db.transaction() as c:
+        enqueue(c, "immediate")
+    assert scanner.advance("fixture", "immediate")
+    assert not scanner.advance("fixture", "immediate")
+    scanner.workers[0][1].join(5)
+    assert called == [("immediate", scanner.owner, 1)]
+    assert current_attempt() is None
+    assert read_job(db, "immediate")["state"] == "succeeded"
+
+
+def test_committed_notification_wakes_owner_before_periodic_scan(database_environment, monkeypatch):
+    from contextlib import contextmanager
+    store.install()
+    db = store.database()
+    subscribed = threading.Event()
+    initial_scan = threading.Event()
+    called = threading.Event()
+    original_listen = runtime.listen
+    scanner = runtime.Scanner({"fixture": (lambda *_: called.set(), None)}, "Web")
+    scan = scanner._scan
+
+    @contextmanager
+    def observed_listen(*args, **kwargs):
+        with original_listen(*args, **kwargs) as connection:
+            subscribed.set()
+            yield connection
+
+    def observed_scan():
+        scan()
+        if subscribed.is_set():
+            initial_scan.set()
+
+    monkeypatch.setattr(runtime, "listen", observed_listen)
+    monkeypatch.setattr(runtime, "POLL_SECONDS", 60)
+    monkeypatch.setattr(scanner, "_scan", observed_scan)
+    scanner.start()
+    try:
+        assert initial_scan.wait(4)
+        with db.transaction() as c:
+            enqueue(c, "wake")
+            assert not called.wait(.1)
+        assert called.wait(4)
+        until(lambda: read_job(db, "wake")["state"] == "succeeded")
+    finally:
+        scanner.stop()
+
+
+def test_all_owners_can_elect_and_only_run_their_rows(database_environment, monkeypatch):
+    store.install()
+    db = store.database()
+    owners = ("Web", "ResourceService", "ExecutionService", "SocietyService")
+    observed = []
+    scanners = []
+    with db.transaction() as c:
+        for owner in owners:
+            kind = "fixture." + owner
+            monkeypatch.setitem(KINDS, kind, TaskKind(owner, timedelta(minutes=1)))
+            tasks.enqueue(c, kind=kind, task_id=owner, payload={})
+            def run(task_id, payload, expected=owner):
+                observed.append((expected, task_id))
+            scanners.append(runtime.Scanner({kind: (run, None)}, owner))
+    for scanner in scanners:
+        scanner._scan()
+        for _, worker in scanner.workers:
+            worker.join(5)
+    assert sorted(observed) == sorted((owner, owner) for owner in owners)
+    with db.read() as c:
+        assert {row["owner_service"]: row["owner"] for row in c.execute(
+            "SELECT owner_service, owner FROM scanner"
+        )} == {scanner.owner_service: scanner.owner for scanner in scanners}
+
+
+@pytest.mark.parametrize("lose_lease", [False, True])
+def test_cancel_callback_waits_for_action_and_retries_until_stopped(database_environment, monkeypatch, lose_lease):
+    store.install()
+    db = store.database()
+    started = threading.Event()
+    release = threading.Event()
+    calls = []
+
+    def run(key, payload):
+        calls.append("run")
+        started.set()
+        assert release.wait(8)
+
+    def cancel(key, payload):
+        assert release.is_set()
+        calls.append("cancel")
+        if calls.count("cancel") == 1:
+            raise OSError("private diagnostic")
+        if calls.count("cancel") == 2:
+            return 10
+        return None
+
+    monkeypatch.setattr(runtime, "_HANDLERS", {})
+    tasks.register("fixture", run, lambda *_: None, on_cancel=cancel)
+    scanner = runtime.Scanner(runtime._HANDLERS)
+    other = runtime.Scanner(runtime._HANDLERS)
+    with db.transaction() as c:
+        enqueue(c, "native")
+    assert scanner.advance("fixture", "native")
+    try:
+        assert started.wait(4)
+        with db.transaction() as c:
+            assert store.request_cancel(c, "fixture", "native")
+            assert not store.request_cancel(c, "fixture", "native")
+            if lose_lease:
+                c.execute("UPDATE tasks SET lease_until=now() WHERE task_id='native'")
+        other._scan()
+        for _, worker in other.workers:
+            worker.join(3)
+        assert calls == ["run"]
+    finally:
+        release.set()
+        scanner.workers[0][1].join(4)
+    for expected in ("OSError", "", None):
+        with db.transaction() as c:
+            c.execute("UPDATE tasks SET next_attempt_at=now() WHERE task_id='native'")
+        other._scan()
+        for _, worker in other.workers:
+            worker.join(4)
+        row = read_job(db, "native")
+        if expected is None:
+            assert row["state"] == "cancelled" and row["ended_at"]
+        else:
+            assert row["state"] == "queued" and row["ended_at"] is None
+            assert row["last_error"] == expected
+            assert row["next_attempt_at"] > row["updated_at"]
+    assert not other.advance("fixture", "native")
+    assert calls == ["run", "cancel", "cancel", "cancel"]

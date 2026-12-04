@@ -222,12 +222,11 @@ def test_owner_missing_tables_do_not_initialize_or_report_clear(tmp_path):
     registry.database = portal_database(schema='absent_preview_registry')
     queue = DirectoryCleanupStore()
     queue.database = portal_database(schema='absent_preview_cleanup')
-    queue.table = f'"{queue.database.schema}".cleanup'
     queue.reservations = f'"{queue.database.schema}".path_reservations'
     assert registry.inspect_article_identity('article', ARTICLE)['status'] == 'indeterminate'
     assert queue.inspect_restore(owner_id=ARTICLE, path=tmp_path)['status'] == 'indeterminate'
     with queue.database.read() as conn:
-        assert conn.execute('SELECT to_regclass(%s)', (queue.table,)).fetchone()[0] is None
+        assert conn.execute('SELECT to_regclass(%s)', (queue.reservations,)).fetchone()[0] is None
     with registry.database.read() as conn:
         table = f'"{registry.database.schema}".registry_documents'
         assert conn.execute('SELECT to_regclass(%s)', (table,)).fetchone()[0] is None
@@ -244,7 +243,6 @@ def test_owner_partial_schema_and_pending_cleanup_do_not_imply_restorable(world)
     from management_common.portal.database import portal_database
     queue = DirectoryCleanupStore()
     queue.database = portal_database(schema='preview_partial_cleanup')
-    queue.table = f'"{queue.database.schema}".cleanup'
     queue.reservations = f'"{queue.database.schema}".path_reservations'
     queue.install()
     with queue.database.transaction() as conn:

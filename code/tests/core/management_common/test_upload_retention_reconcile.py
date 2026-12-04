@@ -3,6 +3,7 @@
 :module: resource.service
 :design: decision_4aa13bc21e8e
 """
+from tests.support.directory_task_support import run_directory_tasks
 from contextlib import contextmanager
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
@@ -77,7 +78,7 @@ def test_direct_deletion_releases_used_and_unused_uploads_and_cleans_sidecars(tm
                       'missing_directories': 1, 'missing_payloads': 2, 'errors': []}
     assert registered(root) == {pending, initial, edited}
     queue = RetentionStore().queue
-    assert all(item['status'] == 'completed' for item in queue.run_pending())
+    assert all(item['status'] == 'completed' for item in run_directory_tasks(queue))
     assert not any(path.exists() for path in (used, unused, gone))
     assert all(path.exists() for path in (pending, initial, edited, unknown, outside, nested, other_category))
     assert uploads.reconcile_missing(root)['released'] == 0
@@ -225,7 +226,7 @@ def test_instance_upload_area_and_cleanup_failure_preserve_transaction(monkeypat
     monkeypatch.setattr(DirectoryCleanupStore, 'enqueue', enqueue)
     assert uploads.reconcile_missing(root)['released'] == 1
     assert registered(root) == set()
-    RetentionStore().queue.run_pending()
+    run_directory_tasks(RetentionStore().queue)
     assert not directory.exists()
 
 

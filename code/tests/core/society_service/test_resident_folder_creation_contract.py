@@ -2,6 +2,8 @@
 :module: resident.identity
 """
 from __future__ import annotations
+from tests.support import society_publication_test_support as pub
+from tests.support.directory_task_support import run_directory_tasks
 from tests.support.resident_creation_test_support import CANONICAL_RESIDENT_TARGETS, _activate_created_resident, _add_created_resident_to_lineage, _append_conversation_turn, _context_user_message_id, _delete_member, _new_session_payload, exercise_workspace_handoff_binding, future_creation_store
 from tests.support.agent_data_test_support import register_session
 from management_portal.society_service.resident import backend as resident_backend
@@ -597,10 +599,10 @@ def test_lineage_project_move_reprojects_resident_and_workspace_resources(
         return sync_bundles(records, **kwargs)
 
     monkeypatch.setattr(resource_client, "sync_resident_resource_bundles", capture_bundles)
-    from management_portal.society_service.resident.resource_projection import ResidentResourceProjectionWorker
+    from management_portal.society_service.resident.resource_projection import ResidentResourcePublisher
 
     store = resident_catalog.get_catalog().state_store
-    worker = ResidentResourceProjectionWorker(store, resource_client)
+    worker = ResidentResourcePublisher(store, resource_client)
     project_root = future_creation_store / "projects" / "OSForAgent"
     second_project_root = future_creation_store / "projects" / "RoboLab"
     project_root.mkdir(parents=True)
@@ -649,7 +651,7 @@ def test_lineage_project_move_reprojects_resident_and_workspace_resources(
         projected["owned_workspace_id"]: str(owned_workspace.resolve()),
     }
     assert store.resident_resource_projection_pending(resident_id)
-    assert worker.drain_once() == 1
+    assert pub.publish_batch(worker) == 1
     queued = next(item for item in reversed(published) if item["resident_id"] == resident_id)
     assert queued["project_id"] == "OSForAgent"
     assert str(owned_workspace.resolve()) in {
@@ -682,7 +684,7 @@ def test_lineage_project_move_reprojects_resident_and_workspace_resources(
     assert resident_catalog.default_cwd_path(remapped_record)
     assert remapped_record["owned_workspace_id"]
     assert store.resident_resource_projection_pending(resident_id)
-    assert worker.drain_once() == 1
+    assert pub.publish_batch(worker) == 1
     queued = next(item for item in reversed(published) if item["resident_id"] == resident_id)
     assert queued["project_id"] == "RoboLab"
     assert str(owned_workspace.resolve()) in {
@@ -918,11 +920,11 @@ def test_lineage_originated_resident_rename_syncs_resource_identity(
     )
 
     assert renamed["lineage_id"] == record["lineage_id"]
-    claims = resident_catalog.get_catalog().state_store.claim_resident_resource_projections()
+    claims = pub.claim_projection(resident_catalog.get_catalog().state_store)
     projected = next(
-        item["payload"]
+        item["payload"]["record"]
         for item in claims
-        if item["resident_id"] == record["resident_id"]
+        if item["subject"] == record["resident_id"]
     )
     assert projected["title"] == "Lineage rename target"
     assert projected["lineage_id"] == record["lineage_id"]
@@ -1181,13 +1183,11 @@ def test_fork_operation_commits_created_resident_and_resource_outbox(
 
     created_resident_id = result["resident_id"]
     persisted = resident_catalog.get_catalog().get(created_resident_id)
-    claims = resident_catalog.get_catalog().state_store.claim_resident_resource_projections()
-    queued = next(item["payload"] for item in claims if item["resident_id"] == created_resident_id)
-    for field in ("resident_id", "lineage_id", "source_resident_id", "context_source_resident_id",
-                  "title", "fork_mode"):
+    claims = pub.claim_projection(resident_catalog.get_catalog().state_store)
+    queued = next(item["payload"]["record"] for item in claims if item["subject"] == created_resident_id)
+    for field in ("resident_id", "lineage_id", "source_resident_id", "title"):
         assert queued[field] == persisted[field]
-    assert queued["execution_settings"]["model"] == persisted["execution_settings"]["model"]
-    assert queued["harness_config"] == persisted["harness_config"]
+    assert "execution_settings" not in queued and "harness_config" not in queued
 
 
 def test_cross_lineage_context_fork_keeps_external_source_as_provenance(
@@ -1580,15 +1580,15 @@ def test_deleted_resident_cleanup_failure_retries_without_resurrecting_identity(
         from management_common.directory import cleanup_store as directory_cleanup_store
         failure.setattr(directory_cleanup_store, "remove_path",
                         lambda *_args, **_kwargs: (_ for _ in ()).throw(OSError("remove failed")))
-        assert all(item['status'] == 'retry' for item in queue.run_pending())
+        assert all(item['status'] == 'retry' for item in run_directory_tasks(queue))
     assert any('remove failed' in item['last_error'] for item in queue.status(owner_id=created_resident_id))
     assert resident_record_domain.find_resident(created_resident_id) is None
     assert folder.is_dir()
     assert get_workspace_store().rows([workspace_id], include_deleted=True)[workspace_id]["deleted_at"]
     queue.database.write(lambda connection: connection.execute(
-        f'UPDATE {queue.table} SET available_at=to_timestamp(0) WHERE completed_at IS NULL',
+        f"""UPDATE {queue.tasks} SET next_attempt_at=to_timestamp(0) WHERE task_id IN (SELECT cleanup_id FROM {queue.rows}) AND ended_at IS NULL""",
     ))
-    queue.run_pending()
+    run_directory_tasks(queue)
     # Deletion removes the folder; nothing is archived (decision_d19b9909a674).
     assert not folder.exists()
     assert not operations.pending(created_resident_id)

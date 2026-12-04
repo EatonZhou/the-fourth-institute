@@ -3,6 +3,7 @@
 :module: resident.workspace-memory
 :design: decision_4aa13bc21e8e
 """
+from tests.support.directory_task_support import run_directory_tasks
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -30,7 +31,7 @@ def test_move_commits_nested_locations_and_old_cleanup_together(workspace):
     assert workspace.store.rows([WID])[WID]['path'] == str(target)
     assert registry.get('repo', rid)['checkouts'][0]['path'] == str(target / 'repo')
     assert mover.cleanup.pending_at(workspace.root)
-    mover.cleanup.run_pending()
+    run_directory_tasks(mover.cleanup)
     assert target.is_dir()
 
 
@@ -67,11 +68,11 @@ def test_source_cannot_be_reused_before_dependency_recovery(workspace):
         mover.move(workspace.root, workspace.root.with_name('moved'), owner_id='owner',
             actor='sample_admin', terminate=lambda _: None, database=get_lineage_data_store().database,
             update=relocate_nested, dependencies=fail)
-    mover.cleanup.run_pending()
+    run_directory_tasks(mover.cleanup)
     with pytest.raises(FileExistsError, match='reserved'):
         mover.database.write(lambda c: mover.cleanup.assert_available(workspace.root, connection=c))
     mover.recover(dependencies=lambda *_: None)
-    mover.cleanup.run_pending()
+    run_directory_tasks(mover.cleanup)
     mover.database.write(lambda c: mover.cleanup.assert_available(workspace.root, connection=c))
 
 

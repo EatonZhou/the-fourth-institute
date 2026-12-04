@@ -116,9 +116,6 @@ def run(job_id: str, *, backend) -> None:
         raise KeyError("paper collection job not found")
     actor = require_actor(str(job.get("created_by") or ""))
     if job.get("status") in {"done", "error", "cancelled", "deleted"} or job.get("deleted"):
-        from management_common.process.observation import process_identity
-        if job.get("process_owner") == process_identity():
-            backend._finish_paper_collection_job(job_id)
         return
     require_job_input(job)
     work_dir = backend.PAPER_COLLECTOR_WORK_ROOT / job_id
@@ -131,7 +128,16 @@ def run(job_id: str, *, backend) -> None:
 
     def cancelled() -> bool:
         latest = backend._paper_collection_job_by_id(job_id) or {}
-        return not latest or latest.get("deleted") or latest.get("status") in {"cancelled", "deleted"}
+        if not latest or latest.get("deleted") or latest.get("status") in {"cancelled", "deleted"}:
+            return True
+        from management_common.tasks.attempts import current_attempt
+        from . import job_records, state_store
+        if current_attempt():
+            with state_store.database().read() as db:
+                row = db.execute(f"SELECT cancel_requested_at FROM {job_records.tasks()} "
+                                 "WHERE kind='paper-collection' AND task_id=%s", (job_id,)).fetchone()
+                return row is None or row[0] is not None
+        return False
 
     def remember(receipt: dict) -> None:
         if not cancelled():

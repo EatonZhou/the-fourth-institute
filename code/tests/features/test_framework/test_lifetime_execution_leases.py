@@ -2,6 +2,7 @@
 
 :module: execution.service
 """
+from tests.support.directory_task_support import run_directory_tasks
 from contextlib import contextmanager
 import errno
 import hashlib
@@ -128,7 +129,7 @@ def test_cache_builder_session_loss(tmp_path):
         assert ready.wait(10)
         evidence['baseline_sweep']=store.sweep(cache_capacities={'article':0})
         assert evidence['baseline_sweep']=={'queued':0}
-        assert store.queue.run_pending()==[] and path.exists()
+        assert run_directory_tasks(store.queue)==[] and path.exists()
         database = retention_coordination_database()
         key=int.from_bytes(hashlib.sha256((database.schema+':cache:'+cleanup_location(path.absolute())).encode()).digest()[:8],'big',signed=True)
         evidence['lock_key']=key
@@ -136,7 +137,7 @@ def test_cache_builder_session_loss(tmp_path):
         evidence['after_pg_death_write']=step(commands,results,'after-pg-death-before-cleanup')
         assert evidence['after_pg_death_write']['written'] and worker.is_alive()
         evidence['sweep_after_death']=store.sweep(cache_capacities={'article':0})
-        evidence['formal_cleanup']=store.queue.run_pending()
+        evidence['formal_cleanup']=run_directory_tasks(store.queue)
         evidence['directory_exists']=path.exists()
         evidence['writer_alive_after_cleanup']=worker.is_alive()
         evidence['write_after_cleanup']=step(commands,results,'after-cleanup')
@@ -151,7 +152,7 @@ def test_cache_builder_session_loss(tmp_path):
     assert not worker.is_alive()
     assert not errors
     assert store.sweep(cache_capacities={'article':0}) == {'queued':1}
-    assert store.queue.run_pending()[0]['status'] == 'completed'
+    assert run_directory_tasks(store.queue)[0]['status'] == 'completed'
     assert not path.exists()
 
 
@@ -452,7 +453,7 @@ def test_actual_process_death_releases_owner_after_pg_loss(tmp_path, kind):
         assert child.poll() is None
         if kind == 'cache':
             assert retention.sweep(cache_capacities={'article':0}) == {'queued':0}
-            assert retention.queue.run_pending() == []
+            assert run_directory_tasks(retention.queue) == []
         else:
             result = finish_run(run_id)
             assert result['status'] == 'error' and 'active requests' in str(result['errors'])
@@ -464,7 +465,7 @@ def test_actual_process_death_releases_owner_after_pg_loss(tmp_path, kind):
         child.wait(timeout=10)
     if kind == 'cache':
         assert retention.sweep(cache_capacities={'article':0}) == {'queued':1}
-        assert retention.queue.run_pending()[0]['status'] == 'completed'
+        assert run_directory_tasks(retention.queue)[0]['status'] == 'completed'
     else:
         result = finish_run(run_id)
         assert result['status'] == 'complete', result

@@ -10,6 +10,7 @@ from unittest.mock import Mock
 import pytest
 
 from management_portal.resources import business_tasks, semantic_search_jobs; from management_portal.society_service.runtime import shared_search_adapter
+from management_portal.society_service.runtime.context_task_handlers import run_search
 from management_portal.resources.semantic_search_runs import SearchRunSuperseded
 
 
@@ -30,7 +31,7 @@ def jobs(request, monkeypatch):
         setter=lambda search_id, patch, **kwargs: semantic_search_jobs.set_search(surface, search_id, patch, **kwargs),
         getter=lambda search_id: semantic_search_jobs.search_by_id(surface, search_id),
         starter=starter,
-        worker=lambda search_id, generation: semantic_search_jobs.run_job(surface, search_id, generation),
+        worker=lambda search_id, generation: run_search(f'{search_id}:{generation}',{'surface':surface,'search_id':search_id,'run_generation':generation}),
         delegate=delegate, launch=launch,
     )
 
@@ -100,15 +101,17 @@ def test_delayed_task_does_not_adopt_new_generation(jobs):
 def test_launch_callback_is_bound_to_original_run(jobs, monkeypatch):
     """启动失败回调绑定原代次，刷新后迟到的失败不改写新运行状态"""
     job = new_job(jobs)
-    launch = Mock()
-    monkeypatch.setattr(business_tasks, 'start', launch)
-    jobs.starter(job)
-    assert launch.call_args.args[2:] == (jobs.surface, job['search_id'], 1)
-    assert launch.call_args.args[0].endswith(':1')
-    callback = launch.call_args.kwargs['on_error']
-    jobs.setter(job['search_id'], {'status': 'done'})
+    from management_portal.resources.semantic_search_storage import KIND,table
+    from management_portal.resources.semantic_search_store import database
+    with database().read() as connection:
+        before = connection.execute(f'SELECT * FROM {table()} WHERE kind=%s AND subject=%s',
+                                    (KIND,job['search_id'])).fetchone()
+    jobs.setter(job['search_id'], {'status':'done'})
     jobs.refresh(job['search_id'])
-    callback(RuntimeError('late launch failure'))
+    from management_common.tasks.store import finish
+    stale = {**dict(before),'lease_owner':'lost-scanner', 'attempts':1}
+    with database().transaction() as connection:
+        finish(connection,stale,delay=2,error="late launch failure")
     assert jobs.getter(job['search_id'])['status'] == 'queued'
     assert jobs.getter(job['search_id'])['error'] == ''
 
@@ -118,3 +121,28 @@ def test_catalog_surface_is_persisted_in_authoritative_job(monkeypatch):
     monkeypatch.setattr(semantic_search_jobs, 'start_task', lambda job: job)
     result = semantic_search_jobs.start_search('repo', {'query': 'fixture', 'resource_scope': 'knowledge'}, actor='alice')
     assert semantic_search_jobs.search_by_id('repo', result['search_id'])['surface'] == 'repo'
+
+
+def test_society_claim_executes_frozen_input_and_fences_late_writes(tmp_path,monkeypatch):
+    from management_common.tasks import store as tasks
+    from management_common.tasks.attempts import attempt_scope
+    from management_portal.resources.semantic_search_store import database
+    from management_portal.resources.semantic_search_storage import KIND,task_id
+    from management_portal.society_service.runtime.context_task_handlers import run_search
+    from tests.support.shared_search_adapter_test_support import make_surface_jobs
+    surface = make_surface_jobs('knowledge',tmp_path,monkeypatch)
+    job = surface.create()
+    search = job['search_id']
+    with database().transaction() as connection:
+        claim = tasks.claim_one(connection,'society-test',KIND,task_id(search,1),
+                                owner_service='SocietyService',lease_seconds=60)
+    with attempt_scope(claim):
+        run_search(claim['task_id'],claim['payload'])
+        with pytest.raises(SearchRunSuperseded):
+            surface.setter(search,{'notes':'late attempt'})
+    with database().read() as connection:
+        row = tasks.read_task(connection,KIND,claim['task_id'])
+    assert row['state'] == 'succeeded' and row['ended_at'] and row['lease_owner'] is None
+    assert row['result_ref'] == {'search_id':search}
+    assert row['payload']['input']['identity']['created_by'] == 'alice'
+    assert surface.getter(search)['results'] and surface.getter(search)['notes'] != 'late attempt'

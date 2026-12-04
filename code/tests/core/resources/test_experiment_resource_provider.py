@@ -2,6 +2,7 @@
 :module: resource.service
 """
 from __future__ import annotations
+from tests.support.directory_task_support import run_directory_tasks
 
 from tests.support.experiment_resource_provider_test_support import experiment_service
 from pathlib import Path
@@ -124,7 +125,7 @@ def test_experiment_unregister_queues_owned_directory(
     assert result['cleanup_ids']
     assert list(project_root.glob('knowledge_base/experiment/*/experiment.md'))
     assert not list(experiment._documents())
-    get_directory_cleanup_store().run_pending()
+    run_directory_tasks(get_directory_cleanup_store())
     assert not list(project_root.glob('knowledge_base/experiment/*/experiment.md'))
 
 
@@ -238,7 +239,7 @@ def test_experiment_registration_is_idempotent_and_updatable(
     from management_common.directory.cleanup_store import get_directory_cleanup_store
     assert deleted['cleanup_ids']
     assert documents[0].exists()
-    get_directory_cleanup_store().run_pending()
+    run_directory_tasks(get_directory_cleanup_store())
     assert not documents[0].exists()
 
     recreated = service.register("experiment", payload, actor="resident_aaaaaaaaaaaa")

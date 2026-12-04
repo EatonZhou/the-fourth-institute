@@ -2,6 +2,7 @@
 
 :module: platform.core
 """
+from tests.support.directory_task_support import run_directory_tasks
 from tests.support.retention_consumers_test_support import artifact
 from datetime import datetime, timezone
 
@@ -35,7 +36,7 @@ def test_delete_user_releases_owned_upload_in_identity_transaction(upload):
     users.delete_user('upload-owner', actor='sample_admin')
     queue = RetentionStore().queue
     assert queue.status(owner_id='upload-owner')
-    queue.run_pending()
+    run_directory_tasks(queue)
     assert not directory.exists()
 
 
@@ -76,7 +77,7 @@ def test_accepted_upload_transaction_first_owner_and_delete(active_repository, u
         raise RuntimeError('abort object deletion')
     assert artifact(directory)['owner_id'] == first
     store.release_owner(first)
-    store.queue.run_pending()
+    run_directory_tasks(store.queue)
     assert not directory.exists()
 
 

@@ -2,6 +2,7 @@
 
 :module: platform.core
 """
+from tests.support.directory_task_support import run_directory_tasks
 
 from tests.support.workspace_rename_test_support import workspace as resource_workspace  # noqa: F401 - fixture dependencies
 from tests.support.workspace_redirected_retirement_test_support import call, prepare, workspace
@@ -41,7 +42,7 @@ def test_formal_retirement_preserves_link_target_and_records_no_cleanup(workspac
     assert workspace.store.rows([WID]) == {}
     assert workspace.call('ResolveResource', {'address': WID}).status == 'failed'
     assert not workspace.store.cleanup.status(owner_id=WID)
-    workspace.store.cleanup.run_pending()
+    run_directory_tasks(workspace.store.cleanup)
     assert link.is_symlink() and (link.lstat().st_ino, target.stat().st_ino) == before
     assert (directory / 'shared.txt').read_text() == 'keep every byte'
     with workspace.store.database.read() as connection:
@@ -53,7 +54,7 @@ def test_formal_retirement_preserves_link_target_and_records_no_cleanup(workspac
     # Restoring the old parent cannot turn this retirement into future deletion.
     link.unlink()
     target.rename(link)
-    workspace.store.cleanup.run_pending()
+    run_directory_tasks(workspace.store.cleanup)
     assert (workspace.root / 'shared.txt').read_text() == 'keep every byte'
 
 

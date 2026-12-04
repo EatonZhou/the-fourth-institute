@@ -603,7 +603,27 @@ TriggerEvent 回执的输入 ID 用 Projection.eventInputIds(receipt) 读取；�
             raise ProjectionError("projection.generation_closed", "生成任务已结束", 409)
 
     def generation(self, job_id: str, actor: str) -> dict:
-        return self.store.job(job_id, actor)
+        return self.generation_view(self.store.job(job_id, actor), actor)
+
+    @staticmethod
+    def generation_view(job, actor):
+        if not job or not job.get("message_id") or not job.get("resident_id"):
+            return job
+        try:
+            found = isa(actor, "GetInputState", {"resident_id": job["resident_id"], "message_id": job["message_id"]})
+            state = found.get("input_state")
+            if not state:
+                return job
+            view = {**job, "input_state": state.get("state"), "input_updated_at": state.get("updated_at")}
+            if state.get("error"):
+                view["input_error"] = state["error"]
+            if state.get("state") == "queued":
+                found = isa(actor, "ListResidentStates", {"resident_ids": [job["resident_id"]], "include_viewer_state": False})
+                view["resident_state"] = next(iter(found.get("states") or []), {})
+            return view
+        except (KeyError, PermissionError, InstructionError, ConnectionError, TimeoutError, RuntimeError):
+            # The generation receipt can outlive its Resident input or its read grant.
+            return job
 
     def advance_generation(self, job_id: str, actor: str) -> dict:
         with self.lock(f"generation:{job_id}"):
@@ -626,14 +646,10 @@ TriggerEvent 回执的输入 ID 用 Projection.eventInputIds(receipt) 读取；�
                     actor=actor, resident_id=job["resident_id"], lineage_id=job["lineage_id"], message_id=job["message_id"])
             except resident_handoff.ResidentInputTerminated as error:
                 failure = error.input_state.get("error")
-                job.update(status=error.status, input_state=error.status,
+                job.update(status=error.status,
                            error=generation_failure_message(failure), input_error=failure)
                 return self.store.job(job_id, actor, job, active_only=True)
-            state, result = observed["input_state"], observed["result"]
-            job.update(input_state=state.get("state"), input_updated_at=state.get("updated_at"))
-            if state.get("state") == "queued":
-                found = isa(actor, "ListResidentStates", {"resident_ids": [job["resident_id"]], "include_viewer_state": False})
-                job["resident_state"] = next(iter(found.get("states") or []), {})
+            result = observed["result"]
             if result is not None:
                 text = result["message"]
                 receipt = job.get("plan_receipt" if job.get("kind") == "reverse" else "save_receipt")

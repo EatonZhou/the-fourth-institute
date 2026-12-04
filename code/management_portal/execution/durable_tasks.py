@@ -14,6 +14,7 @@ def enqueue_login(connection, session, provider):
     started_at = session["started_at"]
     business_tasks.enqueue(
         connection, kind=LOGIN, task_id=f"{account_id}:{started_at}",
+        subject=account_id,
         payload={"account_id": account_id, "started_at": started_at, "provider": provider},
         deadline_at=utc_now() + timedelta(hours=1),
     )
@@ -72,6 +73,7 @@ def enqueue_binding(connection, execution_id, request, checkpoint):
     if reset:
         payload["previous"] = {"backend_session_id": reset["session_id"], "backend_route_id": reset["route"]}
     business_tasks.enqueue(connection, kind=BIND, task_id=execution_id, payload=payload,
+                           subject=execution_id, actor=request["actor"],
                            deadline_at=utc_now() + timedelta(hours=1))
     connection.execute("UPDATE executions SET result_json=result_json || jsonb_build_object("
                        "'session_binding','pending','backend_session_id',%s::text,'backend_route_id',%s::text) "

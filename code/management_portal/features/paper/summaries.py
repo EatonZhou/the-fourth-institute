@@ -227,17 +227,23 @@ def _ensure_paper_summary(paper: dict, *, actor: str = "", force: bool = False, 
         return path
     summary, usage = _generate_paper_summary(paper, actor=actor, **({"job_id": job_id} if job_id else {}))
     with _paper_run_lock(paper["id"], job_id) if job_id else nullcontext():
-        if job_id and _paper_run_record_by_job_id(str(paper["id"]), job_id).get("task_expired"):
-            raise TimeoutError("Summary task expired before publication")
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(summary.strip() + "\n", encoding="utf-8")
-        usage_payload = {
-            **usage,
-            "paper_id": str(paper.get("id") or ""),
-            "generated_by": actor,
-            "generated_at": _now(),
-        }
-        atomic_replace_json(path.with_suffix(".usage.json"), usage_payload, indent=2, sort_keys=False)
+        from . import job_records, state_store
+        from management_common.tasks.attempts import current_attempt
+        attempt = current_attempt()
+        with state_store.database().transaction() if attempt else nullcontext() as db:
+            if attempt:
+                job_records.lock_attempt(db, attempt)
+            if job_id and _paper_run_record_by_job_id(str(paper["id"]), job_id).get("task_expired"):
+                raise TimeoutError("Summary task expired before publication")
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(summary.strip() + "\n", encoding="utf-8")
+            usage_payload = {
+                **usage,
+                "paper_id": str(paper.get("id") or ""),
+                "generated_by": actor,
+                "generated_at": _now(),
+            }
+            atomic_replace_json(path.with_suffix(".usage.json"), usage_payload, indent=2, sort_keys=False)
     return path
 
 

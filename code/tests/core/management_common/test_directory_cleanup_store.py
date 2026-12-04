@@ -3,6 +3,7 @@
 :module: resource.service
 :design: decision_4aa13bc21e8e
 """
+from tests.support.directory_task_support import run_directory_tasks
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
 
@@ -38,9 +39,9 @@ def test_queue_and_owner_commit_or_rollback_together(store, tmp_path):
     assert root.exists()  # The request never touches files.
     assert enqueue(store, root) == identifier
     replacement_process = cleanup.DirectoryCleanupStore()
-    assert replacement_process.run_pending()[0]['status'] == 'completed'
+    assert run_directory_tasks(replacement_process)[0]['status'] == 'completed'
     assert not root.exists()
-    assert replacement_process.run_pending() == []
+    assert run_directory_tasks(replacement_process) == []
 
 
 def test_occupied_directory_keeps_reservation_until_retry(store, tmp_path, monkeypatch):
@@ -51,7 +52,7 @@ def test_occupied_directory_keeps_reservation_until_retry(store, tmp_path, monke
     def occupied(_path):
         raise PermissionError('file is open')
     monkeypatch.setattr(cleanup, 'remove_path', occupied)
-    outcome, = store.run_pending()
+    outcome, = run_directory_tasks(store)
     assert outcome['status'] == 'retry'
     assert outcome['last_error'] == 'file is open'
     assert root.exists()
@@ -61,9 +62,9 @@ def test_occupied_directory_keeps_reservation_until_retry(store, tmp_path, monke
                 store.assert_available(path, connection=connection)
     with store.database.transaction() as connection:
         store.assert_available(tmp_path / 'sibling', connection=connection)
-        connection.execute(f"UPDATE {store.table} SET available_at=clock_timestamp() WHERE cleanup_id=%s", (identifier,))
+        connection.execute(f"""UPDATE {store.tasks} SET next_attempt_at=clock_timestamp() WHERE task_id IN (SELECT cleanup_id FROM {store.rows}) AND task_id=%s""", (identifier,))
     monkeypatch.setattr(cleanup, 'remove_path', remove)
-    assert cleanup.DirectoryCleanupStore().run_pending()[0]['status'] == 'completed'
+    assert run_directory_tasks(cleanup.DirectoryCleanupStore())[0]['status'] == 'completed'
     with store.database.transaction() as connection:
         store.assert_available(root, connection=connection)
 
@@ -81,7 +82,7 @@ def test_symlinks_never_delete_the_target(store, tmp_path, replacement):
     if replacement:
         root.rmdir()
         root.symlink_to(target, target_is_directory=True)
-    assert store.run_pending()[0]['status'] == 'completed'
+    assert run_directory_tasks(store)[0]['status'] == 'completed'
     assert not root.exists() and not root.is_symlink()
     assert (target / 'keep').read_text() == 'user data'
 
@@ -95,7 +96,7 @@ def test_redirected_parent_fails_without_following_it(store, tmp_path):
     original = tmp_path / 'moved'
     parent.rename(original)
     parent.symlink_to(original, target_is_directory=True)
-    result, = store.run_pending()
+    result, = run_directory_tasks(store)
     assert result['status'] == 'retry'
     assert 'symlink' in result['last_error']
     assert (original / 'owned').exists()
@@ -107,7 +108,7 @@ def test_boundary_errors_are_durable_and_do_not_delete(store, boundary):
     path = {'instance': instance.root, 'area': instance.area('projects'), 'ancestor': instance.root.parent}[boundary]
     path.mkdir(parents=True, exist_ok=True)
     enqueue(store, path)
-    result, = store.run_pending()
+    result, = run_directory_tasks(store)
     assert result['status'] == 'retry'
     assert 'root' in result['last_error']
     assert path.exists()
@@ -130,7 +131,7 @@ def test_concurrent_registration_rejects_pending_cleanup_then_allows_reuse(store
             root.mkdir()
     monkeypatch.setattr(cleanup, 'remove_path', paused)
     with ThreadPoolExecutor(max_workers=2) as pool:
-        worker = pool.submit(store.run_pending)
+        worker = pool.submit(run_directory_tasks, store)
         assert removing.wait(10)
         try:
             writer = pool.submit(register)
@@ -152,7 +153,7 @@ def test_owned_readonly_directory_and_child_are_removed(store, tmp_path):
     nested.chmod(0o000)
     root.chmod(0o000)
     enqueue(store, root)
-    assert store.run_pending()[0]['status'] == 'completed'
+    assert run_directory_tasks(store)[0]['status'] == 'completed'
     assert not root.exists()
 def test_cleanup_reserves_case_aliases(tmp_path, monkeypatch):
     from management_common.directory import paths as directory_paths
@@ -180,7 +181,7 @@ def test_slow_cleanup_does_not_hold_unrelated_registration_lock(store, tmp_path,
             sibling.mkdir()
     monkeypatch.setattr(cleanup, 'remove_path', paused)
     with ThreadPoolExecutor(max_workers=2) as pool:
-        worker = pool.submit(store.run_pending)
+        worker = pool.submit(run_directory_tasks, store)
         assert removing.wait(5)
         try:
             pool.submit(register_sibling).result(2)
@@ -199,13 +200,15 @@ def test_interrupted_worker_reservation_is_recoverable(store, tmp_path, monkeypa
         raise RuntimeError('worker interrupted before its outcome committed')
     monkeypatch.setattr(cleanup, 'remove_path', interrupted)
     with pytest.raises(RuntimeError, match='worker interrupted'):
-        store.run_pending()
+        run_directory_tasks(store)
     assert store.status(cleanup_id=identifier)[0]['status'] == 'pending'
     with store.database.transaction() as connection:
         with pytest.raises(cleanup.DirectoryPendingCleanup):
             store.assert_available(root, connection=connection)
+    with store.database.transaction() as conn:
+        conn.execute(f'UPDATE {store.tasks} SET lease_until=now() WHERE task_id=%s', (identifier,))
     monkeypatch.setattr(cleanup, 'remove_path', remove)
-    assert cleanup.DirectoryCleanupStore().run_pending()[0]['status'] == 'completed'
+    assert run_directory_tasks(cleanup.DirectoryCleanupStore())[0]['status'] == 'completed'
     with store.database.read() as connection:
         assert not connection.execute(f'SELECT 1 FROM {store.reservations} WHERE operation_id=%s',
                                       ('cleanup-worker:' + identifier,)).fetchall()
@@ -229,17 +232,17 @@ def test_overlapping_cleanup_is_excluded_without_blocking_a_sibling(store, tmp_p
         remove(path)
     monkeypatch.setattr(cleanup, 'remove_path', paused)
     with ThreadPoolExecutor(max_workers=2) as pool:
-        worker = pool.submit(lambda: store.run_pending(cleanup_id=outer_id, limit=1))
+        worker = pool.submit(lambda: run_directory_tasks(store, cleanup_id=outer_id, limit=1))
         assert removing.wait(5)
         try:
-            assert pool.submit(lambda: store.run_pending(cleanup_id=inner_id)).result(2) == []
-            assert pool.submit(lambda: store.run_pending(cleanup_id=sibling_id)).result(2)[0]['status'] == 'completed'
+            assert pool.submit(lambda: run_directory_tasks(store, cleanup_id=inner_id)).result(2) == []
+            assert pool.submit(lambda: run_directory_tasks(store, cleanup_id=sibling_id)).result(2)[0]['status'] == 'completed'
         finally:
             proceed.set()
         assert worker.result(5)[0]['status'] == 'completed'
     # The refused claim deferred this row. Make only that retry due in this fixture.
     with store.database.transaction() as connection:
-        connection.execute(f'UPDATE {store.table} SET available_at=clock_timestamp() WHERE cleanup_id=%s', (inner_id,))
-    assert store.run_pending(cleanup_id=inner_id)[0]['status'] == 'completed'
+        connection.execute(f"""UPDATE {store.tasks} SET next_attempt_at=clock_timestamp() WHERE task_id IN (SELECT cleanup_id FROM {store.rows}) AND task_id=%s""", (inner_id,))
+    assert run_directory_tasks(store, cleanup_id=inner_id)[0]['status'] == 'completed'
     assert not root.exists() and not sibling.exists()
 

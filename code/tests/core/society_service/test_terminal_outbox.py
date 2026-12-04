@@ -1,4 +1,5 @@
 """Resident terminal facts survive rollback, process loss and partial observer failure."""
+from tests.support import society_publication_test_support as pub
 from datetime import datetime, timezone
 
 import pytest
@@ -26,7 +27,7 @@ def test_terminal_outbox_transaction_replay_and_observer_failure(monkeypatch):
 
     def rows():
         with db.read() as c:
-            return {r["task_id"]: r["fact"] for r in c.execute("SELECT * FROM resident_terminal_outbox").fetchall()}
+            return {r["task_id"]: r["payload"] for r in pub.active(outbox.KIND)}
 
     with pytest.raises(RuntimeError):
         def abort(c):
@@ -49,21 +50,21 @@ def test_terminal_outbox_transaction_replay_and_observer_failure(monkeypatch):
         seen.append(item)
     monkeypatch.setattr(outbox, "_deliver", deliver)
     summary = next(k for k,r in pending.items() if r["observer"] == "summary")
-    assert outbox.consume(failed) == 1
-    outbox.consume(summary)
+    assert pub.terminal(failed) == 1
+    pub.terminal(summary)
     for key in pending:
         if key == failed:
             with pytest.raises(OSError):
-                outbox.consume(key)
+                pub.terminal(key)
         else:
-            outbox.consume(key)
+            pub.terminal(key)
     db.write(produce)
     assert list(rows()) == [failed]
-    outbox.on_expired(failed, {}, "observer unavailable")
-    outbox.on_expired(failed, {}, "other")
-    outbox.consume(failed)
+    pub.terminal(failed, "observer unavailable")
+    pub.terminal(failed, "other")
+    pub.terminal(failed)
     with db.read() as c:
-        assert c.execute("SELECT failure FROM resident_terminal_outbox").fetchone()[0] == "observer unavailable"
+        assert c.execute(f"SELECT last_error FROM {pub.tasks.table()} WHERE kind='society.resident_terminal' AND state='failed'").fetchone()[0] == "observer unavailable"
     assert len(seen) == len(pending)-1
 
 
@@ -90,7 +91,7 @@ def test_failed_confirmation_backfill_uses_committed_chat_and_verified_owner(mon
     assert resource_changes.backfill(apply=True) == 1
     db = get_lineage_data_store().database
     with db.read() as c:
-        task, = c.execute("SELECT task_id FROM resident_terminal_outbox").fetchall()
+        task, = c.execute(f"SELECT task_id FROM {pub.tasks.table()} WHERE kind='society.resident_terminal'").fetchall()
     key = task[0]
     segment = segment_id("e", ACTOR)
     part = {"type": "resource_changes", "segment_id": segment, "execution_id": "e",
@@ -104,23 +105,26 @@ def test_failed_confirmation_backfill_uses_committed_chat_and_verified_owner(mon
         execution_content_changes=lambda eid, actor: receipt_store.for_execution(eid, actor),
         content_changes_committed=service.content_changes_committed))
     with pytest.raises(RuntimeError, match="message_missing"):
-        outbox.consume(key)
+        pub.terminal(key)
     chat["row"] = {"message_id": "msg_" + segment.removeprefix("segment_"), "role": "agent",
                    "author_id": ACTOR, "execution_id": "e", "content_parts": [part]}
     from management_portal.society_service.resident.conversation_records import message_from_storage
     assert "execution_id" not in message_from_storage(chat["row"])
 
-    outbox.consume(key)
-    outbox.consume(key)
+    pub.terminal(key)
+    pub.terminal(key)
     assert resource_changes.backfill() == 0
 
 
 def test_registered_in_cold_business_task_discovery(monkeypatch):
     from management_portal.features.registry import contributions
     registered = []
-    monkeypatch.setattr(outbox.business_tasks, "register", lambda *args: registered.append(args))
-    dict(contributions("business_tasks.handlers"))["society"]()
-    assert registered == [(outbox.KIND, outbox.run, outbox.on_expired)]
+    monkeypatch.setattr(outbox.business_tasks, "register", lambda *args, **kwargs: registered.append(args))
+    dict(contributions("business_tasks.handlers.SocietyService"))["society"]()
+    assert (outbox.KIND, outbox.run, pub.tasks.expired) in registered
+    assert {pub.tasks.PROJECTION, pub.tasks.DELIVERY, pub.tasks.RELEASE, "society.followup"} <= {
+        kind for kind, *_ in registered
+    }
 
 
 def test_completion_marker_rolls_back_when_an_observer_cannot_be_enqueued(resident_record, monkeypatch):
@@ -132,21 +136,21 @@ def test_completion_marker_rolls_back_when_an_observer_cannot_be_enqueued(reside
     execution_work.write(resident_record, job)
     job["completion_applied_execution_id"] = eid
     job["completion_applied_at"] = "2026-12-04T00:01:00Z"
-    enqueue = outbox.business_tasks.enqueue
+    enqueue = pub.tasks.store.enqueue
     def fail_second(connection, **kwargs):
         if kwargs["task_id"] == outbox._task_id(eid, "profiles", {}):
             raise RuntimeError("simulated outbox failure")
         return enqueue(connection, **kwargs)
     with monkeypatch.context() as patch:
-        patch.setattr(outbox.business_tasks, "enqueue", fail_second)
+        patch.setattr(pub.tasks.store, "enqueue", fail_second)
         with pytest.raises(RuntimeError, match="simulated outbox failure"):
             execution_work.write(resident_record, job)
     assert not execution_work.read(resident_record).get("completion_applied_at")
     db = get_lineage_data_store().database
     with db.read() as c:
-        assert not c.execute("SELECT 1 FROM resident_terminal_outbox").fetchone()
+        assert not c.execute(f"SELECT 1 FROM {pub.tasks.table()} WHERE kind='society.resident_terminal'").fetchone()
     execution_work.write(resident_record, job)
     with db.read() as c:
-        fact = c.execute("SELECT fact FROM resident_terminal_outbox WHERE fact->>'observer'='summary'").fetchone()[0]
+        fact = c.execute(f"SELECT payload FROM {pub.tasks.table()} WHERE kind='society.resident_terminal' AND payload->>'observer'='summary'").fetchone()[0]
     assert fact["fact"]["resident_id"] == rid
     assert fact["fact"]["completed_at"] == execution_work.read(resident_record)["completion_applied_at"]

@@ -7,7 +7,6 @@ import json
 from pathlib import Path
 import subprocess
 import sys
-import time
 from types import SimpleNamespace
 
 import pytest
@@ -36,22 +35,20 @@ def recovery(monkeypatch, tmp_path):
         row = store.admit({'script_run_id': identifier, 'lineage_id': 'lineage_aaaaaaaaaaaa',
             'caller_id': 'sample_admin', 'started_at': (datetime.now(timezone.utc)-timedelta(seconds=60)).isoformat(),
             'status': 'running', 'notified': False, 'unit': unit, **values})[0]
-        owner = worker.Worker()
-        owner.lease_until = time.monotonic()+60
-        return owner, row, root
+        return row, root
     return create
 
 
 @pytest.mark.parametrize('platform', ['linux', 'darwin', 'win32'])
 def test_recovery_does_not_finish_when_descendants_outlive_runner(recovery, monkeypatch, platform):
     monkeypatch.setattr(service, 'sys', SimpleNamespace(platform=platform))
-    owner, row, _ = recovery(payload={'state': 'running', 'pid': 702})
+    row, _ = recovery(payload={'state': 'running', 'pid': 702})
     # On Linux the unit owns all descendants, including detached groups.
     if platform == 'linux':
         monkeypatch.setattr(service.portal_background_jobs, 'job_state', lambda *args: 'running')
     monkeypatch.setattr(process_runtime, 'process_tree_alive',
         lambda pid=None, tree_id=None: tree_id == 'portal-script-run-payload' if platform == 'win32' else pid == 702)
-    owner.reconcile('run', row)
+    worker.reconcile('run', {})
     assert store.get('run')['status'] == 'running'
     assert not store.get('run')['notified']
 
@@ -60,32 +57,32 @@ def test_recovery_does_not_finish_when_descendants_outlive_runner(recovery, monk
                                    {'state': 'stopped', 'script_run_id': 'another'}])
 def test_posix_incomplete_or_foreign_receipts_stay_unknown(recovery, monkeypatch, payload):
     monkeypatch.setattr(service, 'sys', SimpleNamespace(platform='darwin'))
-    owner, row, _ = recovery(payload=payload)
+    row, _ = recovery(payload=payload)
     monkeypatch.setattr(process_runtime, 'process_tree_alive', lambda *args, **kwargs: False)
-    owner.reconcile('run', row)
+    worker.reconcile('run', {})
     assert store.get('run')['status'] == 'running'
 
 
 @pytest.mark.parametrize('failure', [PermissionError('denied'), RuntimeError('status unavailable')])
 def test_unavailable_native_status_never_becomes_terminal(recovery, monkeypatch, failure):
-    owner, row, _ = recovery(payload={'state': 'stopped'})
+    row, _ = recovery(payload={'state': 'stopped'})
     def unavailable(*args):
         raise failure
     monkeypatch.setattr(service.portal_background_jobs, 'job_alive', unavailable)
     monkeypatch.setattr(service.portal_background_jobs, 'job_state', unavailable)
-    owner.reconcile('run', row)
+    worker.reconcile('run', {})
     assert store.get('run')['status'] == 'running'
 
 
 @pytest.mark.parametrize('platform', ['linux', 'darwin'])
 def test_restart_recovers_pending_unit_from_original_runner_receipt(recovery, monkeypatch, platform):
     monkeypatch.setattr(service, 'sys', SimpleNamespace(platform=platform))
-    owner, row, _ = recovery(unit='', payload={'state': 'running', 'pid': 702})
+    row, _ = recovery(unit='', payload={'state': 'running', 'pid': 702})
     seen = []
     monkeypatch.setattr(service.portal_background_jobs, 'job_alive', lambda *args: seen.append(args) or True)
     monkeypatch.setattr(service.portal_background_jobs, 'job_state', lambda *args: seen.append(args) or 'running')
     monkeypatch.setattr(service, 'launch_job', lambda *args, **kwargs: pytest.fail('restarted original run'))
-    owner.reconcile('run', row)
+    worker.reconcile('run', {})
     assert seen == [('portal-script-run', 701)]
     assert store.get('run')['status'] == 'running'
 
@@ -94,39 +91,39 @@ def test_restart_recovers_pending_unit_from_original_runner_receipt(recovery, mo
 @pytest.mark.parametrize('platform', ['linux', 'darwin'])
 def test_confirmed_empty_payload_and_runner_allow_missing_result(recovery, monkeypatch, timeout, status, platform):
     monkeypatch.setattr(service, 'sys', SimpleNamespace(platform=platform))
-    owner, row, _ = recovery(payload={'state': 'running', 'pid': 702}, timeout_seconds=timeout)
+    row, _ = recovery(payload={'state': 'running', 'pid': 702}, timeout_seconds=timeout)
     monkeypatch.setattr(service.portal_background_jobs, 'job_state', lambda *args: 'stopped')
     monkeypatch.setattr(process_runtime, 'process_tree_alive', lambda *args, **kwargs: False)
-    owner.reconcile('run', row)
+    worker.reconcile('run', {})
     assert store.get('run')['status'] == status
 
 
 def test_natural_result_wins_race_with_empty_tree_observation(recovery, monkeypatch):
-    owner, row, root = recovery(payload={'state': 'stopped'})
+    row, root = recovery(payload={'state': 'stopped'})
     def stopped(_):
         (root/'result.json').write_text(json.dumps({'status': 'succeeded', 'finished_at': service.now()}))
         return 'stopped'
     monkeypatch.setattr(service, 'running_state', stopped)
-    owner.reconcile('run', row)
+    worker.reconcile('run', {})
     assert store.get('run')['status'] == 'succeeded'
 
 
 def test_restart_honors_persisted_cancellation(recovery, monkeypatch):
-    owner, row, _ = recovery(unit='', cancel_requested=True)
+    row, _ = recovery(unit='', cancel_requested=True)
     stopped = []
     monkeypatch.setattr(service, '_stop_run', lambda record, path: stopped.append(record['script_run_id']) or True)
-    owner.reconcile('run', row)
+    worker.reconcile('run', {})
     assert stopped == ['run']
     assert store.get('run')['status'] == 'cancelled'
 
 
 def test_windows_named_job_state_ignores_recycled_parent_pid(recovery, monkeypatch):
     monkeypatch.setattr(service, 'sys', SimpleNamespace(platform='win32'))
-    owner, row, _ = recovery(payload={'state': 'stopped'})
+    row, _ = recovery(payload={'state': 'stopped'})
     monkeypatch.setattr(service.portal_background_jobs, 'job_alive', lambda *args: True)
     names = []
     monkeypatch.setattr(process_runtime, 'process_tree_alive', lambda pid, tree_id: names.append(tree_id) or False)
-    owner.reconcile('run', row)
+    worker.reconcile('run', {})
     assert names == ['portal-script-run', 'portal-script-run-payload']
     assert store.get('run')['status'] == 'lost'
 
@@ -216,11 +213,11 @@ def test_failed_spawn_only_finishes_when_rollback_is_known(tmp_path, monkeypatch
 
 
 def test_windows_missing_launch_proof_cannot_finish_or_cancel(recovery, monkeypatch):
-    owner, row, root = recovery(payload={'state': 'starting'})
+    row, root = recovery(payload={'state': 'starting'})
     monkeypatch.setattr(service, 'sys', SimpleNamespace(platform='win32'))
     monkeypatch.setattr(process_runtime, 'process_tree_alive', lambda *args, **kwargs: False)
     monkeypatch.setattr(process_runtime, 'terminate_process_tree', lambda *args, **kwargs: None)
-    owner.reconcile('run', row)
+    worker.reconcile('run', {})
     assert store.get('run')['status'] == 'running'
     with pytest.raises(RuntimeError, match='without confirmed payload cleanup'):
         service.cancel('run', 'sample_admin', lineage_id=row['lineage_id'])

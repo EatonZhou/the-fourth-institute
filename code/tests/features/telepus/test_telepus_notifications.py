@@ -7,6 +7,7 @@ from tests.support.telepus_weixin_test_support import bridge  # noqa: F401 - fix
 from tests.support.telepus_notifications_test_support import due, enable, mention, question, reminder
 from types import SimpleNamespace
 
+from management_portal.features.telepus.outbound_tasks import table as task_table
 import pytest
 
 from management_portal.features.telepus.notifications import Notifications, settings
@@ -137,6 +138,8 @@ def test_missing_question_field_delays_baseline_and_never_clears_pending(reminde
     assert not r.server.sent and len(r.notices.pending(ACTOR)) == 1
     assert r.adapter.store.pending(chat_key('bot'))
     r.box['pending_requests'] = [question('new')]
+    from tests.support.telepus_bridge_support import make_weixin_retry_due
+    make_weixin_retry_due(r.adapter.router.store, ACTOR)
     r.adapter.flush(ACTOR)
     assert len(r.server.sent) == 1
 
@@ -346,7 +349,7 @@ def test_network_retry_backoff_and_expired_binding_stops_listening(reminder):
     r.adapter.flush(ACTOR)
     assert len(r.calls) == calls
     with r.notices.router.connect() as c:
-        c.execute("UPDATE outbound_queue SET item=item-'retry_at' WHERE item->>'notification_actor'=?", (ACTOR,))
+        c.execute(f"UPDATE {task_table()} SET next_attempt_at=now() WHERE kind='telepus-weixin-send' AND actor=?", (ACTOR,))
     r.server.reject = -14
     r.adapter.flush(ACTOR)
     assert r.adapter.store.account(ACTOR)['status'] == 'expired'
@@ -400,3 +403,33 @@ def test_real_kernel_default_account_self_mailbox_permissions(permissions, monke
                 'arguments': {'user_id': other, 'timeout_seconds': 1}}), context))
         assert denied.value.code in ('instruction.forbidden', 'instruction.not_found')
     assert reads == ['notify_alice', 'notify_bob']
+
+
+def test_uncertain_summary_is_not_replayed_under_a_new_group_identity(reminder):
+    from tests.support.telepus_bridge_support import make_weixin_retry_due
+    r = reminder
+    enable(r, mention=True)
+    r.box['items'] = [mention(str(i)) for i in range(4)]
+    factory = r.adapter.client_factory
+
+    def ambiguous(account):
+        client = factory(account)
+        send = client.send
+        def lose_receipt(*args, **kwargs):
+            send(*args, **kwargs)
+            raise TimeoutError
+        client.send = lose_receipt
+        return client
+
+    r.adapter.client_factory = ambiguous
+    due(r)
+    assert len(r.server.sent) == 1
+    r.adapter.client_factory = factory
+    r.box['items'].append(mention('new'))
+    due(r, flush=False)
+    make_weixin_retry_due(r.adapter.router.store, ACTOR)
+    r.adapter.flush(ACTOR)
+    assert len(r.server.sent) == 1
+    assert [record['source_message_id'] for record in r.notices.pending(ACTOR)] == ['new']
+    due(r)
+    assert len(r.server.sent) == 2 and 'new' in texts(r)[-1]

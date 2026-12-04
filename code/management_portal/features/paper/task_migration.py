@@ -8,11 +8,9 @@ from pathlib import Path
 from management_common.instance.locations import located_path
 from ...resources.business_tasks_store import database as task_database
 from ...resources.registry_store import get_registry_store
-from . import state_store as store
 from .figures import _figures_json_path, _read_figure_extraction_metadata
 from .store import PAPER_STORE, _manifest_matches_paper_address
 from . import ccf_enrichment
-from .records import _slugify
 from .task_queue import ACTIVE, enqueue
 
 
@@ -44,22 +42,6 @@ def registered_figures(paper_id, registration):
 
 
 def pending():
-    for table, kind in (("deep_read_jobs", "deep-read"), ("exp_jobs", "exp"),
-                        ("review_jobs", "review"), ("collector_jobs", "collection")):
-        where = "status IN ('queued','running')"
-        if table == "exp_jobs":
-            where += " AND NOT COALESCE(usage ? 'adoption', FALSE)"
-        if table == "collector_jobs":
-            where += " AND NOT COALESCE(deleted, FALSE)"
-        with store.database().read() as db:
-            rows = db.execute(f"SELECT job_id,created_at FROM {table} WHERE {where}").fetchall()
-        for row in rows:
-            yield kind, row[0], {}, row[1].timestamp() if row[1] else 0
-    with store.database().read() as db:
-        translations = db.execute("""SELECT t.task_id,d.started_at FROM reader_translation_tasks t
-            LEFT JOIN reader_translation_delivery d USING(task_id) WHERE t.status IN ('running','queued')""").fetchall()
-    for row in translations:
-        yield "translation", row[0], {"legacy": True}, row[1].timestamp() if row[1] else 0
     drafts = PAPER_STORE.root / "_incoming" / "registration-drafts"
     for path in drafts.glob("paper-upload-*/draft.json"):
         if path.is_symlink() or path.parent.is_symlink():
@@ -81,24 +63,6 @@ def pending():
     _, owners = get_registry_store().readonly_snapshot("paper")
     for paper_id, owner in owners.items():
         paper, figures = registered_figures(paper_id, owner)
-        root = Path(paper["_store_root"])
-        for path in (root / "runs").glob("*.json"):
-            if path.is_symlink() or path.parent.is_symlink():
-                raise ValueError(f"Unexpected Paper run link: {paper_id}")
-            job = json.loads(path.read_text(encoding="utf-8"))
-            if not isinstance(job, dict):
-                continue  # As in the Paper run reader, only JSON objects are run records.
-            kind = job.get("kind")
-            if kind not in {"summary", "assets"} or job.get("status") not in ACTIVE or job.get("durable_task"):
-                continue
-            if (job.get("paper_id", paper_id) != paper_id or not job.get("job_id")
-                    or path.name != _slugify(job["job_id"]) + ".json"):
-                raise ValueError(f"Paper run identity mismatch: {paper_id}")
-            payload = {"paper_id": paper_id, "job_id": job["job_id"], "legacy": True}
-            if kind == "assets":
-                payload["attempt_id"] = job.get("attempt_id")
-            identity = hashlib.sha256(json.dumps([paper_id, job["job_id"]]).encode()).hexdigest()
-            yield kind, "legacy-" + identity, payload, job.get("queued_at") or job.get("started_at") or 0
         for figure, item in active_entries(figures):
             entry = item or figure
             if entry.get("task_id"):

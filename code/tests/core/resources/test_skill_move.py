@@ -2,6 +2,7 @@
 
 :module: execution.providers
 """
+from tests.support.directory_task_support import run_directory_tasks
 import hashlib
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -157,7 +158,7 @@ def test_waiting_skill_writer_resolves_location_under_identity_lock(relocation, 
         assert results[0][1]["project_ids"] == ["Destination"]
     else:
         from management_common.directory.cleanup_store import get_directory_cleanup_store
-        get_directory_cleanup_store().run_pending()
+        run_directory_tasks(get_directory_cleanup_store())
         assert not new_primary.exists()
     assert not root.exists()
 
@@ -228,5 +229,5 @@ def test_registered_directory_knowledge_delete_cleans_files(relocation, monkeypa
         "kb_id": rid, "type": "thinking", "path": str(primary), "project_ids": ["AlignMe"]})
     result = knowledge_backend.delete_item(rid, actor=ACTOR)
     assert result["deleted"] and result["cleanup_ids"]
-    get_directory_cleanup_store().run_pending()
+    run_directory_tasks(get_directory_cleanup_store())
     assert not primary.exists() and not (primary.parent / rid).exists()

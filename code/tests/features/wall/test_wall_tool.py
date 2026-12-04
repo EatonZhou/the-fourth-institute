@@ -95,13 +95,12 @@ def test_wall_tool_review_and_action_replay(run, wall_project, monkeypatch):
     assert run("GetWallBlock", {"project": "portal", "block": args["block"]}, actor="viewer").result["block"]["reviewed"] is False
     stale = run("SetWallBlockReviewed", {**args, "read_revision": "outdated"}, key="review-b")
     assert stale.error["code"] == "instruction.invalid_arguments"
-    started = []
-    monkeypatch.setattr(backend, "_start_job", lambda c, key, at: started.append(key))
     action = {"project": "portal", "action": "analyse"}
     first = run("ApplyWallAction", action, key="one-click")
     assert first.status == "committed", first.error
     replay = run("ApplyWallAction", action, key="one-click")
-    assert replay.replayed and started == [first.result["job"]["id"]] == [replay.result["job"]["id"]]
+    assert replay.replayed and first.result["job"]["id"] == replay.result["job"]["id"]
+    assert list(backend._read_state()["jobs"]) == [replay.result["job"]["id"]]
 
 
 def test_wall_page_tool_route(request, registered_portal_tools, permission_system_off, monkeypatch):
@@ -127,14 +126,12 @@ def test_wall_page_tool_route(request, registered_portal_tools, permission_syste
         assert result.json()["result"]["content"] == (wall_project / "plan.md").read_text()
         write = {"tool": "builtin:wall", "operation": "ApplyWallAction", "idempotency_key": "public-click",
                  "arguments": {"project": "portal", "action": "analyse"}}
-        starts = []
-        monkeypatch.setattr(backend, "_start_job", lambda c, key, at: starts.append(key))
         first = client.post(path, json=write)
         assert first.status_code == 200, first.text
         second = client.post(path, json=write)
         assert second.json()["replayed"] is True
-        assert starts == [second.json()["result"]["job"]["id"]]
-        assert second.json()["result"]["job"] == backend._read_state()["jobs"][starts[0]]
+        assert list(backend._read_state()["jobs"]) == [second.json()["result"]["job"]["id"]]
+        assert second.json()["result"]["job"] == backend._read_state()["jobs"][second.json()["result"]["job"]["id"]]
         # The authenticated retry still has a receipt after its project disappears.
         record = backend.project("portal", "owner")
         backend._change(lambda data: data["projects"].update({"removable": {**record, "id": "removable"}}))
@@ -149,7 +146,7 @@ def test_wall_page_tool_route(request, registered_portal_tools, permission_syste
         from types import SimpleNamespace
         monkeypatch.setattr(backend, "get_portal_access_store", lambda: SimpleNamespace(is_active=lambda _: False))
         assert client.post(path, json=write).status_code == 403
-        assert len(starts) == 1
+        assert list(backend._read_state()["jobs"]) == [second.json()["result"]["job"]["id"]]
 
 
 def test_wall_tool_orphan_recovery_replay(run, permissions, wall_project):
@@ -250,17 +247,25 @@ def test_align_design_keeps_terminal_receipt_across_maintenance_and_executor_rel
         inputs.append(options["business_ref"])
         return {"resident_id": resident, "lineage_id": "lineage_0123456789ab", "message_id": "msg_greeting"}
 
+    from management_common.tasks import store as queue
+    from management_common.tasks.attempts import attempt_scope
+
+    def claim(owner):
+        with queue.database().transaction() as c:
+            return queue.claim_one(c, owner, backend.JOB_KIND, job["id"], owner_service="Web", lease_seconds=60)
+
     def wait(**options):
         if role not in roles:
             raise KeyError("Resident mutation locking requires a registered Resident: " + resident)
         waits.append(options["message_id"])
         if len(waits) == 1:
-            backend._run_job(job["id"])  # A second worker observes the running job.
+            assert claim("another-scanner") is None
         return {"message": 'WALL_RESULT: {"status":"completed","summary":"Updated design"}'}
 
     monkeypatch.setattr(backend.resident_handoff, "submit_invocation", submit)
     monkeypatch.setattr(backend, "_observe_result", wait)
-    backend._run_job(job["id"])
+    with attempt_scope(claim("web-scanner")):
+        backend._run_job(job["id"])
     done = backend._read_state()["jobs"][job["id"]]
     assert done["status"] == "completed" and done["summary"] == "Updated design"
     backend._tick()

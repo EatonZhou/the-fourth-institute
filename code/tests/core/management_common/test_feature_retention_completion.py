@@ -6,6 +6,7 @@
 
 :module: platform.core
 """
+from tests.support.directory_task_support import run_directory_tasks
 from datetime import timedelta
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
@@ -123,7 +124,7 @@ def test_presentation_occupied_work_is_durable_and_retryable(tmp_path, monkeypat
     from management_common.file.retention import recover_temporary_directories
     queue = DirectoryCleanupStore()
     with queue.database.transaction() as connection:
-        connection.execute(f'UPDATE {queue.table} SET available_at=clock_timestamp()')
+        connection.execute(f"""UPDATE {queue.tasks} SET next_attempt_at=clock_timestamp() WHERE task_id IN (SELECT cleanup_id FROM {queue.rows})""")
     assert not recover_temporary_directories()['errors']
     assert queue.status()[0]['status'] == 'completed'
     assert not work[0].exists()
@@ -164,7 +165,7 @@ def test_collector_terminal_entry_persists_deadline_atomically(collection, monke
     assert retention.sweep(now=instant(200000) + timedelta(days=7, seconds=-1))['queued'] == 0
     assert path.exists()
     assert retention.sweep(now=instant(200000) + timedelta(days=7))['queued'] == 1
-    retention.queue.run_pending()
+    run_directory_tasks(retention.queue)
     assert not path.exists()
 
 

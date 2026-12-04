@@ -5,6 +5,7 @@
 :feature: workbench
 """
 from __future__ import annotations
+from tests.support.directory_task_support import run_directory_tasks
 
 import json
 import pytest
@@ -37,7 +38,7 @@ def test_project_name_can_be_recreated_after_directory_cleanup(tmp_path, monkeyp
 
     deleted = project_domain.delete_project("SameName", "alice")
     queue = get_directory_cleanup_store()
-    queue.run_pending()
+    run_directory_tasks(queue)
     from management_portal.resources import project_deletion_effects
     from management_portal.workbench.resource_lifecycle import finish_resource_releases
     completion = project_deletion_effects.run('SameName')['effects']
@@ -69,7 +70,7 @@ def test_project_name_can_be_recreated_after_directory_cleanup(tmp_path, monkeyp
         assert not conn.execute("SELECT 1 FROM registry_documents WHERE collection='retired_resource_creations'").fetchone()
     # A second deletion must enqueue a fresh physical operation for this name.
     project_domain.delete_project('SameName', 'alice')
-    queue.run_pending()
+    run_directory_tasks(queue)
     assert not (projects_root / 'SameName').exists()
     assert project_deletion_effects.run('SameName')['effects']['status'] == 'complete'
     assert finish_resource_releases(['SameName']) == []
@@ -101,7 +102,7 @@ def project_cycle(tmp_path, monkeypatch):
         return project.create_project(payload, actor=actor, operation_id=operation)
     def finish(*, omit=None):
         if omit != 'directory':
-            get_directory_cleanup_store().run_pending()
+            run_directory_tasks(get_directory_cleanup_store())
         if omit != 'effects':
             result = effects.run('SameName')['effects']
             assert result['status'] == 'complete', result

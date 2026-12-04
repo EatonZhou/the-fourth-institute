@@ -467,7 +467,7 @@ def extract_figures(payload: dict, actor: str) -> dict:
                 # Deletion failures are recorded by the queue, never swallowed.
                 # A queue outage must not replace the extraction's own error.
                 try:
-                    retention.queue.run_pending()
+                    retention.queue.advance_owner(_figure_artifact_owner(paper_id))
                 except Exception:
                     logging.getLogger(__name__).exception("Figure cleanup remains pending")
         result = {"figures": [_figure_public(item, paper_id) for item in figures], "count": len(figures)}

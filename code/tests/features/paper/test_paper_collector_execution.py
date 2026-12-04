@@ -59,6 +59,7 @@ def collector(monkeypatch, tmp_path):
     def save(_, patch):
         updates.append(deepcopy(patch))
         job.update(deepcopy(patch))
+        job["updated_at"] = paper_collection_jobs._now()
         return deepcopy(job)
 
     monkeypatch.setattr(paper_collection_jobs, "_set_paper_collection_job", save)
@@ -250,6 +251,9 @@ def test_listing_recovers_original_collector_input_after_web_restart(monkeypatch
         job["process_owner"] = {"pid": -1}
     monkeypatch.setattr(business_tasks, "process_is_alive", lambda _: False)
     paper_state_store.append("collector_jobs", deepcopy(job))
+    from management_portal.features.paper.job_records import claim_now
+    with paper_state_store.database().transaction() as db:
+        assert claim_now(db, "paper-collection", job["job_id"], 30)
     native = Mock(side_effect=AssertionError("recovery must not submit another input"))
     monkeypatch.setattr(paper_projection.native, "turn", native)
     entered, release, finished = threading.Event(), threading.Event(), threading.Event()
@@ -301,6 +305,9 @@ def test_listing_does_not_recover_collector_without_trusted_confirmed_input(monk
     elif condition == "invalid_job":
         del job["direction"]
     paper_state_store.append("collector_jobs", deepcopy(job))
+    from management_portal.features.paper.job_records import claim_now
+    with paper_state_store.database().transaction() as db:
+        assert claim_now(db, "paper-collection", job["job_id"], 30)
     start = Mock(side_effect=AssertionError("must not recover this input"))
     monkeypatch.setattr(paper_collection_jobs, "run_task", start)
     with context:
@@ -360,7 +367,6 @@ def test_authenticated_boundary_rejects_conflicting_identity():
 
 def test_start_preserves_direction_and_uses_authenticated_owner(monkeypatch, tmp_path):
     """创建收集任务时完整保存研究方向，owner 取认证身份，超长方向直接拒绝"""
-    monkeypatch.setattr("management_portal.features.paper.task_queue.enqueue", lambda *a, **kw: True)
     direction = "Attention " + "a" * 1200 + " 不联网、不重复登记"
     with paper_collector.authenticated_request({"type": "human", "id": ACTOR}):
         paper_collection_jobs.start_paper_collection({"direction": direction, "max_papers": 1, "created_by": "spoof"}, ACTOR)
@@ -453,15 +459,18 @@ def test_listing_marks_a_collector_job_whose_task_is_gone_as_interrupted(monkeyp
     now = 2_000_000_000
     jobs = {
         "collector-000000000001": {"job_id": "collector-000000000001", "status": "running", "created_by": ACTOR,
-                                   "updated_at": now - paper_collection_jobs.COLLECTOR_STALE_SECONDS - 1},
+                                   "updated_at": now - 18 * 3600 - 1},
         "collector-000000000002": {"job_id": "collector-000000000002", "status": "running", "created_by": ACTOR,
                                    "updated_at": now - 60},
         "collector-000000000003": {"job_id": "collector-000000000003", "status": "queued", "created_by": ACTOR,
-                                   "updated_at": now - paper_collection_jobs.COLLECTOR_STALE_SECONDS - 1},
+                                   "updated_at": now - 18 * 3600 - 1},
     }
 
     for job in jobs.values():
         paper_state_store.append("collector_jobs", job)
+    with paper_state_store.database().transaction() as db:
+        from management_portal.features.paper.job_records import claim_now
+        assert claim_now(db, "paper-collection", "collector-000000000002", 30)
     monkeypatch.setattr(paper_collection_jobs, "_now", lambda: now)
     monkeypatch.setattr(paper_collection_jobs, "_notify_paper_projection", lambda *a, **kw: None)
     # The third job is still running in this process.

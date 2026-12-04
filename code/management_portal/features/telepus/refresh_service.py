@@ -29,8 +29,7 @@ class NotificationScheduler:
             self.stopped.wait(1)
 
     def _flush(self, actor):
-        # The refresh process already owns a sender. Reuse its durable queue and
-        # cross-process user lock, without waiting for the ordinary refresh loop.
+        # New ledger work wakes the Web task owner immediately.
         with self.store.lock(actor, blocking=False) as acquired:
             if acquired:
                 self.adapter.flush(actor)

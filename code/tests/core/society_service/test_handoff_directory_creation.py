@@ -3,6 +3,7 @@
 :module: resident.fork-handoff
 :design: decision_4aa13bc21e8e, decision_7ef392b5f60d
 """
+from tests.support.directory_task_support import run_directory_tasks
 from tests.support.handoff_directory_creation_test_support import copy_item, draft
 from tests.support.directory_fixture_support import directory_owners  # noqa: F401
 from pathlib import Path
@@ -109,7 +110,7 @@ def test_official_copy_binding_and_standalone_unregistration(lineage_store, tmp_
     assert wid in [root['workspace_id'] for root in roots]
     with store.database.transaction() as conn:
         unregister_tree(workspace_ids=[wid], connection=conn, actor='sample_admin')
-    get_directory_cleanup_store().run_pending()
+    run_directory_tasks(get_directory_cleanup_store())
     assert not Path(row['path']).exists()
     assert Path(source['path']).is_dir()
 
@@ -141,7 +142,7 @@ def test_lineage_deletion_removes_copy(lineage_store, tmp_path, method):
     result = lineage_handoffs.execute_handoff(lid, handoff['id'], 'sample_admin')['handoff']
     copied = result['items'][0]['result']
     lineage_lifecycle.delete_lineage(lid, 'sample_admin')
-    get_directory_cleanup_store().run_pending()
+    run_directory_tasks(get_directory_cleanup_store())
     assert not Path(copied['target_path']).exists(), cleanup_evidence()
     assert not get_workspace_store().rows([copied['target_workspace_id']])
 
@@ -423,7 +424,7 @@ def test_failed_cleanup_never_removes_foreign_directory(lineage_store, tmp_path,
         with pytest.raises(RuntimeError, match='cleanup pending'):
             lineage_handoffs.execute_handoff(lid, handoff['id'], 'sample_admin')
     assert finish_deleted_creations()
-    get_directory_cleanup_store().run_pending()
+    run_directory_tasks(get_directory_cleanup_store())
     assert (foreign / 'foreign').read_text() == 'keep'
     with pytest.raises(FileExistsError, match='reserved'):
         WorkspaceCreationStore().create(path=Path(handoff['items'][0]['target']['path']), actor='other',

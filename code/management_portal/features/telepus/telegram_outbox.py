@@ -1,27 +1,13 @@
-"""Telegram reply chunks and their durable send requests share the claim transaction."""
-from datetime import datetime, timedelta, timezone
+"""Accept Telegram chunks atomically with their conversation cursor."""
+from urllib.error import HTTPError
 from uuid import uuid4
 
-from management_portal.resources import business_tasks
-from .router_store import document, redact_sensitive
+from management_common.tasks.attempts import current_attempt
+from management_portal.resources import business_tasks, business_tasks_runtime
+from . import outbound_tasks as outbound
 from .telegram_format import split_telegram_text
 
-KIND = "telepus-telegram-reply"
-DDL = """
-CREATE TABLE IF NOT EXISTS telegram_reply_outbox (
-    id text PRIMARY KEY,
-    sequence bigint GENERATED ALWAYS AS IDENTITY,
-    chat_id text NOT NULL,
-    telegram_user_id text NOT NULL,
-    portal_actor text NOT NULL,
-    item jsonb NOT NULL,
-    deadline_at timestamptz NOT NULL,
-    failed_reason text
-);
-CREATE INDEX IF NOT EXISTS telegram_reply_pending ON telegram_reply_outbox(chat_id, sequence)
-WHERE failed_reason IS NULL;
-CREATE INDEX IF NOT EXISTS attachment_expiry ON attachment_deliveries(expires_at, token);
-"""
+KIND = outbound.TELEGRAM
 
 
 def collect(router, state, *, force=False):
@@ -40,22 +26,28 @@ def collect(router, state, *, force=False):
         if not row or row["version"] != snapshot["version"]:
             return []
         items = router.apply_chat_observation(state, observation)
+        batch = uuid4().hex
         task_ids = []
         for item in items:
             pieces = split_telegram_text(item["text"])
             for index, piece in enumerate(pieces):
-                chunk = {"text": piece, "link": item.get("link")}
+                chunk = {"link": item.get("link"), "piece": index}
+                if item.get("question_session") and "question_step" in item:
+                    chunk.update(question_session=item["question_session"], question_step=item["question_step"],
+                                 first=index == 0, last=index == len(pieces) - 1)
+                elif item.get("source_reply"):
+                    chunk.update(source_reply=True, proactive=item.get("proactive"))
+                else:
+                    chunk["text"] = piece
                 if index == 0:
                     chunk["reply_to_telegram_message_id"] = item.get("reply_to_telegram_message_id")
                 if index == len(pieces) - 1:
                     chunk.update(reply_markup=item.get("reply_markup"), question_session=item.get("question_session"))
-                task_id = uuid4().hex
-                deadline = datetime.now(timezone.utc) + timedelta(days=1)
-                conn.execute("INSERT INTO telegram_reply_outbox(id, chat_id, telegram_user_id, portal_actor, item, deadline_at) "
-                             "VALUES(?,?,?,?,?,?)", (task_id, row["chat_id"], row["telegram_user_id"],
-                                                   row["portal_actor"], document(redact_sensitive(chunk)), deadline))
-                business_tasks.enqueue(conn.raw, kind=KIND, task_id=task_id, payload={},
-                                       deadline_at=deadline)
+                task_id = f"{batch}.{len(task_ids):06d}"
+                payload = {"chat_id": chat, "telegram_user_id": row["telegram_user_id"],
+                           "item": outbound.transport_item(chunk)}
+                outbound.tasks.enqueue(conn.raw, kind=KIND, task_id=task_id, payload=payload,
+                                       subject=(item.get("link") or {}).get("resident_id", ""), actor=row["portal_actor"])
                 task_ids.append(task_id)
     router.record_chat_check(state, observation)
     return task_ids
@@ -65,95 +57,85 @@ def deliver(task_id, payload):
     from .cli import router_core
     from .telegram_adapter import TelegramAdapter
     from .telegram_client import TelegramClient
-    return send_pending(TelegramAdapter(router_core()), task_id, TelegramClient)
+    router = router_core()
+    job = current_attempt()
+    if job:
+        return _send(TelegramAdapter(router, client=TelegramClient()), job)
 
 
-def send_pending(adapter, task_id, client_factory=None):
-    store = adapter.router.store
-    store.init_schema()
-    # This session lock spans HTTP, but its acquiring transaction has already
-    # committed. PostgreSQL releases it on process/connection loss.
-    with store.connect() as conn:
-        with conn.raw.transaction():
-            record = conn.execute("SELECT chat_id FROM telegram_reply_outbox WHERE id=?", (task_id,)).fetchone()
-            if not record:
-                return
-            chat = record["chat_id"]
-            key = f"telepus.telegram.send:{store.schema}:{chat}"
-            if not conn.execute("SELECT pg_try_advisory_lock(hashtextextended(?, 0))", (key,)).fetchone()[0]:
-                return 1
-        try:
-            return _send_locked(adapter, conn, task_id, chat, client_factory)
-        finally:
-            try:
-                with conn.raw.transaction():
-                    conn.execute("SELECT pg_advisory_unlock(hashtextextended(?, 0))", (key,))
-            except BaseException:
-                conn.raw.close()
-                raise
+def send_pending(adapter, task_id):
+    return business_tasks_runtime.advance(KIND, task_id)
 
 
-def _pending(conn, task_id):
-    row = conn.execute("SELECT * FROM telegram_reply_outbox WHERE id=? AND failed_reason IS NULL FOR UPDATE",
-                       (task_id,)).fetchone()
-    if not row:
-        return None
-    reason = None
-    if row["deadline_at"] <= datetime.now(timezone.utc):
-        reason = "deadline_exceeded"
-    else:
-        binding = conn.execute(
-            "SELECT contacts.portal_actor FROM chat_state AS chat "
-            "JOIN telegram_contacts AS contacts USING (telegram_user_id) "
-            "WHERE chat.chat_id=? AND chat.channel='telegram' AND chat.telegram_user_id=? "
-            "AND chat.portal_actor=? FOR SHARE OF chat, contacts",
-            (row["chat_id"], row["telegram_user_id"], row["portal_actor"])).fetchone()
-        if not binding or binding["portal_actor"].casefold() != row["portal_actor"].casefold():
-            reason = "binding_changed"
-    if reason:
-        conn.execute("UPDATE telegram_reply_outbox SET failed_reason=? WHERE id=?", (reason, task_id))
-        return None
-    return row
+def _invalid(conn, job):
+    payload = job['payload']
+    found = conn.execute(
+        "SELECT 1 FROM chat_state AS chat JOIN telegram_contacts AS contacts USING (telegram_user_id) "
+        "WHERE chat.chat_id=? AND chat.channel='telegram' AND chat.telegram_user_id=? "
+        "AND chat.portal_actor=? AND lower(contacts.portal_actor)=lower(chat.portal_actor) FOR SHARE OF chat, contacts",
+        (payload['chat_id'], payload['telegram_user_id'], job['actor'])).fetchone()
+    return not found
 
 
-def _send_locked(adapter, conn, task_id, chat, client_factory):
+def _send(adapter, job):
     router = adapter.router
-    with router.store.transaction(connection=conn):
-        row = _pending(conn, task_id)
-        if not row:
+    with router.store.transaction() as conn:
+        if _invalid(conn, job):
+            outbound.transition(conn, job, state="failed", error="binding_changed")
             return
-        earlier = conn.execute("SELECT 1 FROM telegram_reply_outbox WHERE chat_id=? AND sequence<? "
-                               "AND failed_reason IS NULL LIMIT 1", (chat, row["sequence"])).fetchone()
-        if earlier:
+        if job['progress'].get('dispatch_started'):
+            # Telegram has no client idempotency key or query for a lost receipt.
+            outbound.transition(conn, job, state="failed", error="Telegram send receipt unavailable")
+            return
+    payload = job['payload']
+    item = outbound.restore_item(router, job['actor'], payload['item'], payload['chat_id'])
+    text = split_telegram_text(item['text'])[item['piece']] if item.get('source_reply') or 'question_step' in item else item['text']
+    with router.store.transaction() as conn:
+        if _invalid(conn, job):
+            outbound.transition(conn, job, state="failed", error="binding_changed")
+            return
+        marked = conn.execute(f"""UPDATE {outbound.table()} SET progress=jsonb_set(progress,'{{dispatch_started}}','true'),
+                    updated_at=clock_timestamp() WHERE kind=? AND task_id=? AND lease_owner=? AND attempts=?
+                    AND lease_until>clock_timestamp() AND cancel_requested_at IS NULL
+                    AND NOT progress @> '{{"dispatch_started":true}}'""",
+                              (KIND, job['task_id'], job['lease_owner'], job['attempts'])).rowcount
+        if not marked:
             return 1
-    item = row["item"]
-    if not adapter.client:
-        adapter.client = client_factory()
+    chat = payload['chat_id']
     try:
-        result = adapter._send_chunk(chat_id=chat, text=item["text"], reply_markup=item.get("reply_markup"),
+        result = adapter._send_chunk(chat_id=chat, text=text, reply_markup=item.get("reply_markup") if item.get("last", True) else None,
                                      reply_to_message_id=item.get("reply_to_telegram_message_id") or 0)
+        message_id = int(result['result']['message_id'])
     except Exception as exc:
-        # HTTP exceptions can carry a bot URL. Only the failure class belongs in a task row.
-        raise RuntimeError(f"Telegram reply delivery failed ({type(exc).__name__})") from None
-    message_id = int(result["result"]["message_id"])
-    with router.store.transaction(connection=conn):
-        if not _pending(conn, task_id):
+        # Retry only a definite refusal. The server might have accepted a send
+        # whose response was lost. Reporting that uncertainty prevents a duplicate.
+        cause = exc.__cause__
+        with router.store.transaction() as conn:
+            if isinstance(cause, HTTPError) and 400 <= cause.code < 500:
+                outbound.transition(conn, job, state="queued", delay=30, error=f"Telegram HTTP {cause.code}",
+                                    progress={"dispatch_started": False})
+            else:
+                outbound.transition(conn, job, state="failed", error="Telegram send receipt unavailable")
+        return
+    with router.store.transaction() as conn:
+        if _invalid(conn, job):
+            outbound.transition(conn, job, state="failed", error="binding_changed", result={"message_id": message_id})
             return
-        link = item.get("link")
+        link = item.get('link')
         if link:
-            router.store.link_message(chat, message_id, link["resident_id"], link["message_id"], excerpt=item["text"])
-        if item.get("question_session"):
-            router.store.update_question_session(item["question_session"], telegram_message_id=message_id)
+            router.store.link_message(chat, message_id, link['resident_id'], link['message_id'], excerpt=text)
+        if item.get('question_session') and item.get('last', True):
+            router.store.update_question_session(item['question_session'], telegram_message_id=message_id)
         router.waiting.replied(chat)
-        conn.execute("DELETE FROM telegram_reply_outbox WHERE id=?", (task_id,))
+        outbound.transition(conn, job, state="succeeded", result={"message_id": message_id})
 
 
 def expire(task_id, payload, reason):
-    from .router_store import RouterStore
-    with RouterStore().transaction() as conn:
-        conn.execute("UPDATE telegram_reply_outbox SET failed_reason='deadline_exceeded' "
-                     "WHERE id=? AND failed_reason IS NULL", (task_id,))
+    # Only the task owns lifecycle. There is no domain outbox to mark.
+    pass
 
 
 def register_handlers():
+    from . import weixin_adapter
     business_tasks.register(KIND, deliver, expire)
+    business_tasks.register(outbound.WEIXIN, weixin_adapter.deliver, weixin_adapter.expire)

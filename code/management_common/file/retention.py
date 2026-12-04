@@ -72,8 +72,7 @@ def remove_generated(path, *, owner_id):
     with queue.database.transaction() as connection:
         identifier = enqueue_directory_cleanup(path.absolute(), owner_id=owner_id, operation_id='runtime-end:' + uuid4().hex,
                                    actor='directory-retention', connection=connection)
-    queue.run_pending()
-    return queue.status(cleanup_id=identifier)[0]
+    return queue.advance(identifier)
 
 
 _TEMPORARY_PURPOSE = 'temporary-directory-v1:'
@@ -119,7 +118,8 @@ def _cleanup_temporary(store, row):
         return None
     with store.database.transaction() as connection:
         identifier = store.enqueue_cleanup(path, owner_id=metadata['owner_id'],
-            operation_id=row['operation_id'], actor='temporary-directory', connection=connection)
+            operation_id=row['operation_id'], actor='temporary-directory', connection=connection,
+            allocation_identity=metadata['identity'])
     return store.queue.run_reserved(cleanup_id=identifier, operation_id=row['operation_id'],
                                    identity=metadata['identity'])
 

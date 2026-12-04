@@ -2,6 +2,7 @@
 
 :module: platform.core
 """
+from tests.support.directory_task_support import run_directory_tasks
 import os
 from contextlib import nullcontext
 from types import SimpleNamespace
@@ -137,7 +138,7 @@ def test_deletion_does_not_unregister_or_remove_case_distinct_neighbor(sensitive
     registrations.register_owned('knowledge', 'skill_222222222222', [lower])
     registrations.unregister_owned('knowledge', 'skill_111111111111', actor='owner')
     queue = get_directory_cleanup_store()
-    queue.run_pending()
+    run_directory_tasks(queue)
     assert get_registry_store().get('knowledge', 'skill_222222222222') is not None
     assert (lower / 'keep').read_text() == 'neighbor'
     assert not upper.exists()

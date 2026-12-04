@@ -444,10 +444,8 @@ class ConversationInputs:
                 return observed
             if observed["state"] not in TERMINAL_INPUT_STATES:
                 raise ValueError(f"Input {target} is {current['state']}, not finished")
-            connection.execute(
-                "UPDATE resident_delivery_work SET terminal_pending=false,revision=nextval('resident_execution_revision') "
-                "WHERE resident_id=%s AND message_id=%s AND terminal_pending", (stream_id, target),
-            )
+            from . import delivery_storage
+            delivery_storage.reopen(connection, stream_id, target)
             # A requeue supersedes the receipt even within the same clock tick.
             reopened_at = max(datetime.fromisoformat(utc_now().replace("Z", "+00:00")),
                               datetime.fromisoformat(observed["updated_at"].replace("Z", "+00:00")) + timedelta(milliseconds=1))

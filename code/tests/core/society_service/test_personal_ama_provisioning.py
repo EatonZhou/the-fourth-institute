@@ -4,6 +4,7 @@
 :importance: P1
 """
 from __future__ import annotations
+from tests.support.directory_task_support import run_directory_tasks
 
 from tests.support.security_http_support import session_request
 from management_portal.society_service.resident import prompt_domain as resident_prompt_domain
@@ -305,7 +306,7 @@ def test_orphaned_running_ama_is_terminated_then_unregistered_with_durable_clean
     cleanup = DirectoryCleanupStore()
     pending = cleanup.status(owner_id=mine["lineage_id"])
     assert pending and all(job["status"] == "pending" for job in pending)
-    cleanup.run_pending()
+    run_directory_tasks(cleanup)
     assert not root.exists()
     assert neighbour_root.is_dir()
     assert all(job["status"] == "completed" for job in cleanup.status(owner_id=mine["lineage_id"]))

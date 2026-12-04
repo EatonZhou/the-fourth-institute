@@ -11,18 +11,13 @@ import json
 from copy import deepcopy
 
 from psycopg.types.json import Jsonb
-from management_common.domain_database import DomainDatabase
+from management_common.tasks.attempts import current_attempt
+from . import job_records
 from management_portal.features.paper.translation_cache import TranslationCache
 from management_portal.features.paper.translation_google import GoogleTransport, GoogleTimeout
 from management_portal.features.paper.translation_kimi_api import RECIPE as KIMI_RECIPE, TranslationConfigurationUnavailable, configuration as kimi_api_configuration
 
 
-DDL = '''CREATE TABLE IF NOT EXISTS reader_translation_delivery (
- task_id TEXT PRIMARY KEY, phase TEXT NOT NULL DEFAULT 'new',
- request JSONB, submitted BOOLEAN NOT NULL DEFAULT FALSE,
- cancel_requested BOOLEAN NOT NULL DEFAULT FALSE, google_request_ms DOUBLE PRECISION,
- started_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
- previous_request JSONB, fallback_reason TEXT);'''
 RECIPE = 'reader-translation-google-flash-v2'
 AUTO_RECIPE = 'reader-translation-google-deepseek-kimi-v5'
 DIRECTION_RECIPE = 'reader-translation-flash-direction-v3'
@@ -57,11 +52,6 @@ def direction_instruction(source, target):
             'mathematical symbols and formulas; do not add explanations.')
 
 
-def install():
-    """Install this owner before any Reader request or recovery work."""
-    DomainDatabase('paper', 'reader_translation_delivery', DDL).install()
-
-
 class ReaderTranslationService:
     def __init__(self, *, authenticate, authorize_document, configuration, execution,
                  google=None, google_timeout=3.0, deepseek_timeout=60.0, before_google=None, kimi_configuration=None):
@@ -73,9 +63,9 @@ class ReaderTranslationService:
             raise ValueError('invalid translation request budget')
         self.google_timeout, self.deepseek_timeout = google_timeout, deepseek_timeout
         self.before_google = before_google
-        self.database = DomainDatabase('paper', 'reader_translation_delivery', DDL)
         self.cache = TranslationCache(authenticate=authenticate, prepare=self.prepare,
                                       authorize_access=self.authorize)
+        self.database = self.cache.database
 
     def prepare(self, context, request):
         allowed = {'text', 'source_language', 'target_language', 'mode', 'document'}
@@ -134,26 +124,33 @@ class ReaderTranslationService:
         self.authorize_document(context, payload['context']['document'])
 
     def request(self, context, *, operation_id, request, refresh=False):
-        from .task_queue import enqueue
-        def admit(connection, task_id, actor):
-            connection.execute("INSERT INTO reader_translation_delivery(task_id) VALUES (%s) ON CONFLICT DO NOTHING", (task_id,))
-            payload = {"actor": actor}
-            if isinstance(context, dict) and context.get("lineage_id"):
-                payload["lineage_id"] = context["lineage_id"]
-            enqueue("translation", task_id, payload, connection=connection)
+        lineage = context.get("lineage_id", "") if isinstance(context, dict) else ""
         value = self.cache.request(context, operation_id=operation_id, request=request, refresh=refresh,
-                                   on_admitted=admit)
+                                   lineage_id=lineage)
         result = self._drive(context, value['task_id'], cache=value['cache'], allow_start=True)
         return {**result, 'cache': value['cache']}
 
     def _state(self, task):
         with self.database.read() as db:
-            row = db.execute('SELECT phase,request,submitted,cancel_requested,google_request_ms FROM reader_translation_delivery WHERE task_id=%s', (task,)).fetchone()
-        if not row: raise KeyError('translation delivery missing')
-        return dict(zip(('phase', 'request', 'submitted', 'cancel', 'google_request_ms'), row))
+            row = db.execute(f"""SELECT progress,payload,cancel_requested_at FROM {job_records.tasks()}
+                WHERE kind='paper-translation' AND task_id=%s""", (task,)).fetchone()
+        if not row:
+            raise KeyError("translation task missing")
+        progress, facts, cancel = row
+        return {"phase": progress.get("phase", "new"), "submitted": progress.get("submitted", False),
+                "cancel": bool(cancel), "google_request_ms": progress.get("google_request_ms"),
+                "request": facts.get("request"), "previous_request": facts.get("previous_request"),
+                "fallback_reason": facts.get("fallback_reason")}
+
+    def _save(self, task, token, *, progress=None, facts=None):
+        with self.database.transaction() as db:
+            job_records.lock_attempt(db, token)
+            db.execute(f"""UPDATE {job_records.tasks()} SET progress=progress || %s,payload=payload || %s,
+                updated_at=clock_timestamp() WHERE kind='paper-translation' AND task_id=%s""",
+                (Jsonb(progress or {}), Jsonb(facts or {}), task))
 
     def _cancelled(self, context, task):
-        if self.cache.get(context, task)["status"] in {"succeeded", "failed"}:
+        if self.cache.get(context, task)["status"] in {"succeeded", "failed", "cancelled"}:
             return True
         return self._state(task)['cancel']
 
@@ -161,30 +158,34 @@ class ReaderTranslationService:
         # Serialize cancel acceptance with terminal publication; lock stays local
         # to this owner and surrounds only its own short database operation.
         with self.database.transaction() as db:
-            state = db.execute('SELECT cancel_requested,google_request_ms,EXTRACT(EPOCH FROM clock_timestamp()-started_at)*1000 FROM reader_translation_delivery WHERE task_id=%s FOR UPDATE', (task,)).fetchone()
+            job_records.lock_attempt(db, token)
+            state = self._state(task)
+            elapsed = db.execute(f"""SELECT EXTRACT(EPOCH FROM clock_timestamp()-created_at)*1000
+                FROM {job_records.tasks()} WHERE kind='paper-translation' AND task_id=%s""", (task,)).fetchone()[0]
             outcome = dict(outcome or {})
-            prior = db.execute('SELECT previous_request,fallback_reason FROM reader_translation_delivery WHERE task_id=%s', (task,)).fetchone()
-            if prior and prior[0]:
-                outcome['fallback'] = {'from':'deepseek', 'to':'kimi', 'reason':self._failure_chain(prior[1])[-1]['reason'], 'previous_execution_id':prior[0]['execution_id']}
-            outcome.update(google_request_ms=state[1], total_ms=float(state[2]))
-            if state[0]: error = {'code': 'cancelled', 'message': 'Translation cancelled'}
+            if state["previous_request"]:
+                outcome['fallback'] = {'from':'deepseek', 'to':'kimi',
+                    'reason':self._failure_chain(state["fallback_reason"])[-1]['reason'],
+                    'previous_execution_id':state["previous_request"]['execution_id']}
+            outcome.update(google_request_ms=state["google_request_ms"], total_ms=float(elapsed))
+            if state["cancel"]: error = {'code': 'cancelled', 'message': 'Translation cancelled'}
             outcome['error'] = error
             self.cache.finish(context, task, token, result=text, error=True if error else None, outcome=outcome)
         return self.view(context, task)
 
     def _drive(self, context, task, *, cache='operation', allow_start=False):
         current = self.cache.get(context, task)
-        if current['status'] in ('succeeded', 'failed'): return self.view(context, task, cache=cache)
+        if current['status'] in ('succeeded', 'failed', 'cancelled'): return self.view(context, task, cache=cache)
         state = self._state(task)
         if state['phase'] == 'new' and not allow_start and not state['cancel']:
             return self.view(context, task, cache=cache)
-        claimed = self.cache.claim(context, task)
+        claimed = self.cache.claim(context, task, lease_seconds=360)
         if not claimed: return self.view(context, task, cache=cache)
         token, payload = claimed
         try:
             state = self._state(task)
             if state['cancel']:
-                if state['request'] and state['submitted']:
+                if state['request']:
                     self.execution.cancel(state['request']['execution_id'], actor=self.authenticate(context), reason='Reader translation cancelled')
                 return self._complete(context, task, token, error={'code':'cancelled', 'message':'翻译已取消。'})
             mode = payload['model']['model']
@@ -193,8 +194,7 @@ class ReaderTranslationService:
                 # timeout or charge the fallback on recovery.
                 return self._complete(context, task, token, error={'code':'request_interrupted', 'message':'Google请求中断，结果尚未确认；请显式重试翻译。'})
             if state['phase'] == 'new' and mode not in ('deepseek', 'kimi'):
-                with self.database.transaction() as db:
-                    db.execute("UPDATE reader_translation_delivery SET phase='google' WHERE task_id=%s", (task,))
+                self._save(task, token, progress={"phase": "google"})
                 if self.before_google: self.before_google()
                 try:
                     result = self.google.translate(payload, timeout=self.google_timeout,
@@ -202,16 +202,14 @@ class ReaderTranslationService:
                 except Exception as exc:
                     reason = self._google_rejection(exc)
                     if isinstance(exc, GoogleTimeout):
-                        with self.database.transaction() as db:
-                            db.execute('UPDATE reader_translation_delivery SET google_request_ms=%s WHERE task_id=%s', (exc.elapsed_ms, task))
+                        self._save(task, token, progress={"google_request_ms": exc.elapsed_ms})
                     if mode != 'auto' or not reason:
                         if isinstance(exc, GoogleTimeout):
                             return self._complete(context, task, token, error={'code':'google_timeout', 'message':'Google请求超时，请稍后重试翻译。'})
                         raise
-                    self._record_failure(task, 'google', reason)
+                    self._record_failure(task, token, 'google', reason)
                 else:
-                    with self.database.transaction() as db:
-                        db.execute('UPDATE reader_translation_delivery SET google_request_ms=%s WHERE task_id=%s', (result['google_request_ms'], task))
+                    self._save(task, token, progress={"google_request_ms": result["google_request_ms"]})
                     return self._complete(context, task, token, text=result['text'], outcome=result)
             if self._cancelled(context, task): raise InterruptedError('cancelled')
             for _stage in range(2):
@@ -219,8 +217,7 @@ class ReaderTranslationService:
                 state = self._state(task)
                 if not state['request']:
                     request = self._plan(context, task, payload)
-                    with self.database.transaction() as db:
-                        db.execute("UPDATE reader_translation_delivery SET phase=%s,request=%s WHERE task_id=%s", ('kimi' if mode == 'kimi' else 'deepseek', Jsonb(request), task))
+                    self._save(task, token, progress={"phase": "kimi" if mode == "kimi" else "deepseek"}, facts={"request": request})
                     state = self._state(task)
                 from management_portal.execution.contracts import ExecutionRequest
                 request = ExecutionRequest.from_payload(state['request'])
@@ -229,8 +226,7 @@ class ReaderTranslationService:
                     # ExecutionService owns persistent idempotence on this exact
                     # saved execution_id, including accepted-before-receipt crashes.
                     self.execution.submit(request)
-                    with self.database.transaction() as db:
-                        db.execute('UPDATE reader_translation_delivery SET submitted=TRUE WHERE task_id=%s', (task,))
+                    self._save(task, token, progress={"submitted": True})
                 snapshot = self.execution.status(request.execution_id, actor=request.actor, include_events=False)
                 status = snapshot.get('status')
                 if status == 'completed':
@@ -254,7 +250,7 @@ class ReaderTranslationService:
                             and state['phase'] == 'deepseek' and reason):
                         if not allow_start: break
                         if self._cancelled(context, task): raise InterruptedError('cancelled')
-                        self._record_failure(task, 'deepseek', reason)
+                        self._record_failure(task, token, 'deepseek', reason)
                         config = payload['model']['settings'].get('kimi_fallback')
                         if config is None:
                             return self._complete(context, task, token, error={'code':'kimi_unavailable', 'message':self._failure_message(task, 'kimi', 'configuration_unavailable')})
@@ -262,8 +258,8 @@ class ReaderTranslationService:
                         next_payload['model'] = {'model':'kimi', 'settings':config}
                         next_payload['prompt']['version'] = DIRECTION_KIMI_RECIPE
                         following = self._plan(context, task + ':kimi-fallback', next_payload)
-                        with self.database.transaction() as db:
-                            db.execute("UPDATE reader_translation_delivery SET previous_request=request,phase='kimi',request=%s,submitted=FALSE WHERE task_id=%s AND phase='deepseek'", (Jsonb(following), task))
+                        self._save(task, token, progress={"phase": "kimi", "submitted": False},
+                                       facts={"previous_request": state["request"], "request": following})
                         continue
                     return self._complete(context, task, token, error={'code':('kimi_failed' if state['phase'] == 'kimi' else 'deepseek_failed'), 'message':self._failure_message(task, state['phase'], self._terminal_reason(snapshot))})
                 break
@@ -274,6 +270,8 @@ class ReaderTranslationService:
             return self._complete(context, task, token, error={'code':'cancelled', 'message':'翻译已取消。'})
         except Exception as exc:
             state = self._state(task)
+            if state["cancel"]:
+                raise
             if mode == 'kimi' and not state['request']:
                 return self._complete(context, task, token, error={'code':'kimi_failed', 'message':'Kimi翻译尚未准备好，请稍后重试。'})
             if state['phase'] not in ('deepseek', 'kimi'):
@@ -283,8 +281,9 @@ class ReaderTranslationService:
                 return self._complete(context, task, token, error={'code':'google_failed', 'message':message})
             # Unknown acceptance/control-plane errors retain exact binding.
         finally:
-            with self.cache.database.transaction() as db:
-                db.execute("UPDATE reader_translation_tasks SET lease_until=clock_timestamp() WHERE task_id=%s AND status='running' AND lease_token=%s", (task, token))
+            if current_attempt() is None:
+                with self.cache.database.transaction() as db:
+                    job_records.release(db, token)
         return self.view(context, task, cache=cache)
 
     @staticmethod
@@ -296,16 +295,12 @@ class ReaderTranslationService:
         except (ValueError, TypeError): pass
         return [{'source':'deepseek', 'reason':str(value)}]
 
-    def _record_failure(self, task, source, reason):
-        with self.database.transaction() as db:
-            row = db.execute('SELECT fallback_reason FROM reader_translation_delivery WHERE task_id=%s FOR UPDATE', (task,)).fetchone()
-            chain = self._failure_chain(row[0]) + [{'source':source, 'reason':reason}]
-            db.execute('UPDATE reader_translation_delivery SET fallback_reason=%s WHERE task_id=%s', (json.dumps(chain),task))
+    def _record_failure(self, task, token, source, reason):
+        chain = self._failure_chain(self._state(task)["fallback_reason"]) + [{"source": source, "reason": reason}]
+        self._save(task, token, facts={"fallback_reason": json.dumps(chain)})
 
     def _failure_message(self, task, source, reason):
-        with self.database.read() as db:
-            row = db.execute('SELECT fallback_reason FROM reader_translation_delivery WHERE task_id=%s', (task,)).fetchone()
-        chain = self._failure_chain(row[0] if row else None) + [{'source':source,'reason':reason}]
+        chain = self._failure_chain(self._state(task)["fallback_reason"]) + [{'source':source,'reason':reason}]
         labels = {'google':'Google','deepseek':'DeepSeek','kimi':'Kimi'}
         reasons = {'timeout':'请求超时','read_timeout':'响应等待超时，是否已生成尚不明确',
                    'connection_refused':'连接被拒绝，未开始生成','configuration_unavailable':'翻译配置不可用',
@@ -389,12 +384,9 @@ class ReaderTranslationService:
 
     def cancel(self, context, task):
         value = self.cache.get(context, task)
-        if value['status'] in ('succeeded', 'failed'): return self.view(context, task)
+        if value['status'] in ('succeeded', 'failed', 'cancelled'): return self.view(context, task)
         with self.database.transaction() as db:
-            db.execute('UPDATE reader_translation_delivery SET cancel_requested=TRUE WHERE task_id=%s', (task,))
-        state = self._state(task)
-        if state['request']:
-            self.execution.cancel(state['request']['execution_id'], actor=self.authenticate(context), reason='Reader translation cancelled')
+            db.execute(f"UPDATE {job_records.tasks()} SET cancel_requested_at=coalesce(cancel_requested_at,clock_timestamp()) WHERE kind='paper-translation' AND task_id=%s AND state IN ('queued','running')", (task,))
         return self._drive(context, task)
 
 
@@ -409,6 +401,16 @@ def run_task(task_id, payload):
     return 1 if result["status"] in {"queued", "running"} else None
 
 
+def cancel_task(task_id, payload):
+    if payload.get("actor") and not payload.get("legacy"):
+        return run_task(task_id, payload)
+    # Legacy work without a verified requester is never dispatched.
+    from .state_store import database
+    with database().transaction() as db:
+        job_records.lock_attempt(db, current_attempt())
+        db.execute("UPDATE reader_translation_keys SET active_task=NULL WHERE active_task=%s", (task_id,))
+
+
 def expire_task(task_id, payload, reason):
     from .state_store import database
     with database().transaction() as db:
@@ -417,9 +419,10 @@ def expire_task(task_id, payload, reason):
             return
         db.execute("SELECT cache_key FROM reader_translation_keys WHERE cache_key=%s FOR UPDATE", (row[0],))
         outcome = {"error": {"code": "deadline", "message": str(reason)}}
-        db.execute("""UPDATE reader_translation_tasks SET status='failed',error=%s,outcome=%s,
-                      lease_token=NULL,lease_until=NULL WHERE task_id=%s AND status IN ('queued','running')""",
-                   (str(reason), Jsonb(outcome), task_id))
+        if current_attempt() is not None:
+            job_records.lock_attempt(db, current_attempt())
+        job_records.change(db, "translation", task_id, {"status": "error", "error": str(reason)})
+        db.execute("UPDATE reader_translation_tasks SET outcome=%s WHERE task_id=%s", (Jsonb(outcome), task_id))
         db.execute("UPDATE reader_translation_keys SET active_task=NULL WHERE active_task=%s AND cache_key=%s",
                    (task_id, row[0]))
 

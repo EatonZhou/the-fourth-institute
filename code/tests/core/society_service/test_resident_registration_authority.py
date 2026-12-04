@@ -3,6 +3,7 @@
 :module: resident.identity
 :importance: P1
 """
+from tests.support import society_publication_test_support as pub
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
 from time import monotonic, sleep
@@ -44,20 +45,20 @@ def test_existing_registration_state_is_not_authored_by_snapshot(current, suppli
     assert after['registration_state'] == current
     assert after['last_error'] == 'new observation'
     assert catalog.registration_ready(after) is (current == 'ready')
-    claims = store.claim_resident_resource_projections(resident_id=RID)
-    assert claims[0]['payload']['registration_state'] == current
+    claims = pub.claim_projection(store, resident_id=RID)
+    assert claims[0]['subject'] == RID
 
 
 @pytest.mark.usefixtures('directory_owners')
 def test_ack_is_only_promotion_and_old_claim_cannot_complete_new_work():
     store, pending = seed()
-    old = store.claim_resident_resource_projections(resident_id=RID)
+    old = pub.claim_projection(store, resident_id=RID)
     store.put_resident_record(RID, {**pending, 'registration_state': 'ready', 'title': 'new'})
-    assert store.complete_resident_resource_projections(old)['completed'] == 0
+    assert pub.complete_projection(store, old)['ready_resident_ids'] == []
     assert store.resident_record(RID)['registration_state'] == 'resource_pending'
-    fresh = store.claim_resident_resource_projections(resident_id=RID)
-    assert store.complete_resident_resource_projections(fresh)['ready_resident_ids'] == [RID]
-    assert store.complete_resident_resource_projections(fresh)['completed'] == 0
+    fresh = pub.claim_projection(store, resident_id=RID)
+    assert pub.complete_projection(store, fresh)['ready_resident_ids'] == [RID]
+    assert pub.complete_projection(store, fresh)['completed'] == 0
     store.put_resident_record(RID, {**pending, 'registration_state': 'initializing'})
     assert store.resident_record(RID)['registration_state'] == 'ready'
     assert not store.resident_resource_projection_pending(RID)
@@ -66,10 +67,10 @@ def test_ack_is_only_promotion_and_old_claim_cannot_complete_new_work():
 @pytest.mark.usefixtures('directory_owners')
 def test_ack_commit_serializes_late_snapshot_and_rollback_restores_pending(record_property):
     store, pending = seed()
-    claims = store.claim_resident_resource_projections(resident_id=RID)
+    claims = pub.claim_projection(store, resident_id=RID)
     with pytest.raises(RuntimeError, match='rollback'):
         with store.database.transaction():
-            store.complete_resident_resource_projections(claims)
+            pub.complete_projection(store, claims)
             raise RuntimeError('rollback')
     assert store.resident_record(RID)['registration_state'] == 'resource_pending'
     assert store.resident_resource_projection_pending(RID)
@@ -82,7 +83,7 @@ def test_ack_commit_serializes_late_snapshot_and_rollback_restores_pending(recor
             store.put_resident_record(RID, {**pending, 'registration_state': 'initializing', 'last_error': 'late'})
     with ThreadPoolExecutor(max_workers=1) as pool:
         with store.database.transaction():
-            store.complete_resident_resource_projections(claims)
+            pub.complete_projection(store, claims)
             future = pool.submit(late_save)
             assert started.wait(2)
             deadline = monotonic() + 3
@@ -109,8 +110,8 @@ def test_invalid_state_and_deleted_identity_still_rejected():
         store.put_resident_record(RID, {**pending, 'registration_state': 'unknown'})
     assert store.resident_record(RID)['registration_state'] == 'resource_pending'
     store.remove_residents([{'resident_id': RID, 'deleted_at': '2026-11-30T10:00:00Z', 'deleted_by': 'fixture'}])
-    claims = store.claim_resident_resource_projections(resident_id=RID)
-    assert store.complete_resident_resource_projections(claims)['ready_resident_ids'] == []
+    claims = pub.claim_projection(store, resident_id=RID)
+    assert pub.complete_projection(store, claims)['ready_resident_ids'] == []
     with pytest.raises(PermissionError, match='deleted identity'):
         store.put_resident_record(RID, {**pending, 'registration_state': 'ready'})
     assert store.resident_record(RID, include_deleted=True)['deleted_at']
@@ -127,8 +128,8 @@ def test_save_notifications_use_committed_registration_owner(monkeypatch):
     record_domain.save_resident_record(incoming)
     assert incoming['registration_state'] == 'resource_pending'
     assert events == []
-    claim = store.claim_resident_resource_projections(resident_id=RID)
-    store.complete_resident_resource_projections(claim)
+    claim = pub.claim_projection(store, resident_id=RID)
+    pub.complete_projection(store, claim)
     old = {**pending, 'registration_state': 'initializing', 'last_error': 'now ready'}
     record_domain.save_resident_record(old)
     assert old['registration_state'] == 'ready'

@@ -3,6 +3,7 @@
 :module: workflow.knowledge
 """
 from __future__ import annotations
+from tests.support.directory_task_support import run_directory_tasks
 
 from pathlib import Path
 from unittest import mock
@@ -381,7 +382,7 @@ def test_knowledge_mutations_sync_canonical_project_and_creator_permissions(
     from management_common.directory.cleanup_store import get_directory_cleanup_store
     assert path.exists()
     assert deleted['cleanup_ids']
-    get_directory_cleanup_store().run_pending()
+    run_directory_tasks(get_directory_cleanup_store())
     assert not path.exists()
     assert placed(resource_id) is None
     # Only the everyone-viewer on 共享 is left; the Project's admin left with the element.

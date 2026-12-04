@@ -75,7 +75,7 @@ def test_health_keeps_subsystem_diagnostics_when_degraded(monkeypatch, fault):
     lifecycle = {'last_error': 'bad' if fault == 'lifecycle' else ''}
     instance.coordinator = SimpleNamespace(snapshot=lambda: coordinator)
     instance.resident_conversation_event_relay = SimpleNamespace(health=lambda: relay)
-    instance.resident_resource_projection = SimpleNamespace(health=lambda: projection)
+    monkeypatch.setattr(server.get_lineage_data_store(), "resident_resource_projection_health", lambda: projection)
     instance.read_pool = SimpleNamespace(health=lambda: {'workers': 0})
     instance.conversation_index_pool = SimpleNamespace(health=lambda: {'workers': 0})
     instance.publisher = SimpleNamespace(health=lambda: {'enabled': False})

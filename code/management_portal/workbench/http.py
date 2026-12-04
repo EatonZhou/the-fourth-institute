@@ -27,7 +27,7 @@ def detail(app_id, actor, *, published=False, panel=""):
     except Exception:  # noqa: BLE001 - the status is advisory; the page still loads
         LOGGER.warning("Workbench binding status unavailable: %s", app_id, exc_info=True)
     if not published:
-        app["latest_generation"] = service.store.latest_generation(app_id, actor)
+        app["latest_generation"] = service.generation_view(service.store.latest_generation(app_id, actor), actor)
     manage = service.store.authorized(app, actor, "manage")
     return {**app, "url": service.summary(app)["url"], "allows": {"UpdateResource": manage}}
 

@@ -37,12 +37,10 @@ OWNERS = {
     'paper_reader_attachments': 'features.paper.reader_attachments',
     'paper_reader_service': 'features.paper.reader_documents',
     'paper_translation_cache': 'features.paper.translation_cache',
-    'paper_translation_service': 'features.paper.translation_service',
 }
 PAPER_OWNERS = {
     'paper_reader_annotations': 'reader_annotations', 'paper_reader_attachments': 'reader_attachments',
     'paper_reader_service': 'reader_service', 'paper_translation_cache': 'reader_translation',
-    'paper_translation_service': 'reader_translation_delivery',
 }
 
 def domain(name, module):

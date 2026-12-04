@@ -66,7 +66,6 @@ def create_schema(connection):
         execution_id TEXT NOT NULL UNIQUE, input_message_id TEXT NOT NULL,
         event_cursor BIGINT NOT NULL, preparation_json JSONB NOT NULL, progress_json JSONB NOT NULL)""")
 
-    connection.execute("CREATE TABLE resident_execution_release_work (execution_id TEXT PRIMARY KEY, resident_id TEXT NOT NULL, actor TEXT NOT NULL)")
     for name, definition in RECOVERY_INDEXES.items():
         connection.execute(f"CREATE INDEX {name} {definition}")
 

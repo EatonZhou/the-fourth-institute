@@ -1068,8 +1068,9 @@ def test_catalog_uses_published_manifest_and_resumes_durable_job(store):
     runtime = service.ProjectionService(store)
     assert runtime.catalog("alice")["workbenches"][0]["title"] == "试验台"
     job = {"id": "job-one", "workbench_id": APP, "status": "running"}
-    store.job(job["id"], "alice", job)
-    assert store.latest_generation(APP, "alice") == {**job, "created_by": "alice"}
+    accepted = store.job(job["id"], "alice", job)
+    assert store.latest_generation(APP, "alice") == accepted
+    assert accepted["created_by"] == "alice" and accepted["status"] == "running"
 
 
 def test_navigation_changes_without_publishing_source(store):
@@ -1458,9 +1459,9 @@ def test_release_role_recovers_interrupted_publication(store, resources, monkeyp
     assert not store.get(APP, 'alice', published=True)['bindings']['main']['residents']
 
 
-def test_generation_queue_expiry_migration_and_deletion(store, monkeypatch):
-    from management_portal.resources import business_tasks_store as tasks
-    from management_portal.workbench import durable_tasks as handlers, generation_storage
+def test_generation_queue_expiry_and_deletion(store, monkeypatch):
+    from management_common.tasks import store as tasks
+    from management_portal.workbench import durable_tasks as handlers
     from management_portal.features.registry import contributions
     from datetime import datetime, timezone
 
@@ -1468,21 +1469,117 @@ def test_generation_queue_expiry_migration_and_deletion(store, monkeypatch):
     handlers.register()
     runtime = service.ProjectionService(store)
     job = dict(id='lost', status='submitting', workbench_id=APP, created_at='2020-01-01T00:00:00Z')
-    with store.database.transaction() as connection:
-        generation_storage.save(connection, job['id'], 'alice', job)
-    handlers.migrate()
-    handlers.migrate()
+    store.job(job['id'], 'alice', job)
     with tasks.database().read() as connection:
         row = connection.execute("SELECT payload,deadline_at FROM tasks WHERE kind=%s AND task_id='lost'",
                                  (handlers.GENERATION,)).fetchone()
     assert row['payload'] == {} and row['deadline_at'] == datetime(2020, 1, 2, tzinfo=timezone.utc)
-    handlers.expire_generation('lost', {}, 'deadline')
-    handlers.expire_generation('lost', {}, 'another reason')
+    with tasks.database().transaction() as connection:
+        claim = tasks.claim_one(connection, 'worker', handlers.GENERATION, 'lost',
+                                owner_service='Web', lease_seconds=60, expired=True)
+        handlers.expire_generation('lost', {}, 'deadline')
+        assert tasks.finish(connection, claim, error='deadline')
+        assert not tasks.finish(connection, claim, error='another reason')
     assert store.job('lost', 'alice', {**job, 'status': 'completed'}, active_only=True)['status'] == 'failed'
     assert runtime.generation('lost', 'alice')['error'] == 'deadline'
     assert handlers.run_generation('lost', {}) is None
     second = store.job('pending', 'alice', {**job, 'id': 'pending'})
+    from management_common.tasks.attempts import attempt_scope
+    with attempt_scope({"kind": handlers.GENERATION, "task_id": "pending", "lease_owner": "stale", "attempts": 1}):
+        with pytest.raises(RuntimeError, match="expired or cancelled"):
+            store.job('pending', 'alice', {**second, 'status': 'completed'}, active_only=True)
     store.delete(APP, 'alice')
     assert store.job('pending', 'alice', second)['status'] == 'cancelled'
     handlers.expire_generation('pending', {}, 'deadline')
     assert runtime.generation('pending', 'alice')['status'] == 'cancelled'
+
+def test_offline_generation_migration_preserves_original_outcome(store):
+    import psycopg
+    from psycopg.rows import dict_row
+    from management_common.portal.database import _database_schema, portal_database_url
+    from scripts.migrations.unified_tasks_workbench import migrate
+
+    gens = f'"{store.database.schema}".generations'
+    tasks = f'"{_database_schema("business_tasks")}".tasks'
+    with psycopg.connect(portal_database_url(), row_factory=dict_row) as conn:
+        conn.execute(f"""ALTER TABLE {gens} ADD actor text, ADD status text, ADD error text,
+            ADD created_at timestamptz, ADD input_state text, ADD input_updated_at timestamptz,
+            ADD input_error_json jsonb, ADD resident_state_json jsonb""")
+        conn.execute(f"""INSERT INTO {gens}(id,actor,status,error,workbench_id,created_at,receipt_json)
+            VALUES ('old','alice','conflict','baseline changed',%s,'2020-01-01T00:00:00Z','{{"request_id":"old"}}'),
+                   ('orphan','resident_123','running','','removed','2020-01-02T00:00:00Z',NULL)""", (APP,))
+        conn.execute(f"UPDATE {gens} SET status='unknown' WHERE id='old'")
+        with pytest.raises(ValueError, match="Unknown generation status"):
+            migrate(conn)
+        conn.execute(f"UPDATE {gens} SET status='conflict' WHERE id='old'")
+        assert migrate(conn) == 2
+        assert migrate(conn) == 0
+        orphan = conn.execute(f"SELECT state,actor FROM {tasks} WHERE kind='workbench.generation' AND task_id='orphan'").fetchone()
+        assert orphan == {"state": "cancelled", "actor": "resident_123"}
+    job = store.job("old", "alice")
+    assert (job["created_by"], job["status"], job["error"]) == ("alice", "conflict", "baseline changed")
+    assert job["receipt"] == {"request_id": "old"} and job["created_at"] == "2020-01-01T00:00:00Z"
+
+
+def test_generation_view_reads_current_input_as_viewer(monkeypatch):
+    job = {"id": "gen", "resident_id": RESIDENT, "message_id": "m", "status": "running", "created_by": "owner"}
+    states = ["queued", "running"]
+    def read(actor, instruction, args):
+        assert actor == "viewer"
+        if instruction == "GetInputState":
+            assert args == {"resident_id": RESIDENT, "message_id": "m"}
+            return {"input_state": {"state": states.pop(0), "updated_at": "2026-12-04T00:00:00Z"}}
+        assert instruction == "ListResidentStates"
+        return {"states": [{"intake_state": "closed"}]}
+
+    monkeypatch.setattr(service, "isa", read)
+    waiting = service.ProjectionService.generation_view(job, "viewer")
+    assert waiting["input_state"] == "queued" and waiting["resident_state"]["intake_state"] == "closed"
+    running = service.ProjectionService.generation_view(job, "viewer")
+    assert running["input_state"] == "running" and "resident_state" not in running
+    assert "input_state" not in job
+
+
+@pytest.mark.parametrize("interruption", ["expired_lease", "same_owner_takeover", "deadline"])
+def test_generation_worker_cannot_publish_after_losing_claim(store, monkeypatch, interruption):
+    from management_common.tasks import store as tasks
+    from management_common.tasks.attempts import attempt_scope
+    from management_portal.workbench import durable_tasks as handlers
+
+    identity = "leased-generation"
+    runtime = service.ProjectionService(store)
+    monkeypatch.setattr(service, "get_service", lambda: runtime)
+    accepted = store.job(identity, "alice", {"status": "running", "workbench_id": APP,
+                         "resident_id": RESIDENT, "lineage_id": LINEAGE, "message_id": "m",
+                         "save_receipt": {"revision": 2}})
+    def claim(conn):
+        return tasks.claim_one(conn, "web-worker", handlers.GENERATION, identity,
+                               owner_service="Web", lease_seconds=60)
+
+    with tasks.database().transaction() as conn:
+        old = claim(conn)
+    replacement = None
+
+    def interrupted(**kwargs):
+        nonlocal replacement
+        assert kwargs["actor"] == "alice"
+        with tasks.database().transaction() as conn:
+            field = "deadline_at" if interruption == "deadline" else "lease_until"
+            conn.execute(f"UPDATE tasks SET {field}=clock_timestamp()-interval '1 second' "
+                         "WHERE kind=%s AND task_id=%s", (handlers.GENERATION, identity))
+            if interruption == "same_owner_takeover":
+                replacement = claim(conn)
+                assert replacement["attempts"] > old["attempts"]
+        return {"result": {"message": "obsolete reply"}}
+
+    monkeypatch.setattr(service.resident_handoff, "observe_invocation", interrupted)
+    with attempt_scope(old), pytest.raises(RuntimeError, match="attempt expired or cancelled"):
+        handlers.run_generation(identity, {})
+    assert store.job(identity, "alice") == accepted
+    if replacement:
+        monkeypatch.setattr(service.resident_handoff, "observe_invocation",
+                            lambda **kwargs: {"result": {"message": "fresh reply"}})
+        with attempt_scope(replacement):
+            assert handlers.run_generation(identity, {}) is None
+        saved = store.job(identity, "alice")
+        assert (saved["status"], saved["response"], saved["revision"]) == ("completed", "fresh reply", 2)

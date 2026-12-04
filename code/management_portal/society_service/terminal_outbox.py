@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from datetime import datetime, timedelta, timezone
+from . import publication_tasks as tasks
 
 from management_portal.resources import business_tasks
 from .family.relay_reference import MAX_RELAY_HOPS
@@ -15,11 +15,6 @@ EVENTS = {"completed": "resident.work_finished", "failed": "resident.work_failed
           "cancelled": "resident.work_cancelled"}
 
 
-def install(connection):
-    connection.execute("""CREATE TABLE IF NOT EXISTS resident_terminal_outbox (
-        task_id text PRIMARY KEY, fact jsonb NOT NULL, last_error text, failure text)""")
-
-
 def _task_id(execution_id, observer, target):
     identity = json.dumps([execution_id, observer, target], sort_keys=True)
     return hashlib.sha256(identity.encode()).hexdigest()
@@ -28,10 +23,8 @@ def _task_id(execution_id, observer, target):
 def _put(connection, execution_id, observer, fact, **target):
     task_id = _task_id(execution_id, observer, target)
     payload = dict(execution_id=execution_id, observer=observer, fact=fact, **target)
-    if business_tasks.enqueue(connection, kind=KIND, task_id=task_id, payload={},
-                              deadline_at=datetime.now(timezone.utc) + timedelta(days=7)):
-        connection.execute("INSERT INTO resident_terminal_outbox(task_id,fact) VALUES (%s,%s::jsonb)",
-                           (task_id, json.dumps(payload)))
+    tasks.stage(connection, KIND, task_id, payload, fact["resident_id"], fact.get("actor", ""),
+                immediate=True)
 
 
 def enqueue_confirmation(connection, resident_id, execution_id):
@@ -136,49 +129,18 @@ def _deliver(item):
         raise ValueError(f"Unknown terminal observer {observer}")
 
 
-def consume(task_id):
-    from .state_store import get_lineage_data_store
-    db = get_lineage_data_store().database
-    with db.read() as connection:
-        row = connection.execute("SELECT fact FROM resident_terminal_outbox WHERE task_id=%s "
-                                 "AND failure IS NULL", (task_id,)).fetchone()
-        if not row:
-            return None
-        item = row["fact"]
-        if item["observer"] in {"event", "lineage"} and item["fact"]["terminal_status"] == "completed":
-            # Effects may read summary gaps as soon as a completion is delivered.
-            predecessor = _task_id(item["execution_id"], "summary", {})
-            if connection.execute("SELECT 1 FROM resident_terminal_outbox WHERE task_id=%s AND failure IS NULL",
-                                  (predecessor,)).fetchone():
-                return 1
-    from .resident.resource_changes import ConfirmationPending
-    try:
-        delay = _deliver(item)
-    except Exception as exc:
-        # Arbitrary exception messages can contain caller material. Only this
-        # domain exception carries a controlled reason code.
-        reason = str(exc) if isinstance(exc, ConfirmationPending) else type(exc).__name__
-        db.write(lambda c: c.execute("UPDATE resident_terminal_outbox SET last_error=%s "
-                                     "WHERE task_id=%s AND failure IS NULL", (reason, task_id)))
-        raise
-    if delay is not None:
-        return delay
-    db.write(lambda c: c.execute("DELETE FROM resident_terminal_outbox WHERE task_id=%s AND failure IS NULL",
-                                 (task_id,)))
-
-
 def run(task_id, payload):
-    from management_common.society_rpc_client import request_society, society_service_socket
-    return request_society(society_service_socket(), "runtime.terminal.consume", {"task_id": task_id},
-                    timeout=360, restart_wait=0)
-
-
-def on_expired(task_id, payload, reason):
-    from management_common.portal.database import portal_database
-    db = portal_database(schema="society")
-    db.write(lambda c: c.execute("UPDATE resident_terminal_outbox SET failure=%s "
-                                 "WHERE task_id=%s AND failure IS NULL", (reason, task_id)))
+    from .state_store import get_lineage_data_store
+    if payload["observer"] in {"event", "lineage"} and payload["fact"]["terminal_status"] == "completed":
+        predecessor = _task_id(payload["execution_id"], "summary", {})
+        with get_lineage_data_store().database.read() as connection:
+            if connection.execute(
+                f"SELECT 1 FROM {tasks.table()} WHERE kind=%s AND task_id=%s AND state IN {tasks.ACTIVE}",
+                (KIND, predecessor),
+            ).fetchone():
+                return 1
+    return _deliver(payload)
 
 
 def register():
-    business_tasks.register(KIND, run, on_expired)
+    business_tasks.register(KIND, run, tasks.expired)

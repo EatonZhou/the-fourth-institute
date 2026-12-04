@@ -5,14 +5,16 @@ import secrets
 
 from psycopg.types.json import Jsonb
 from management_common.domain_database import DomainDatabase
+from management_common.tasks.attempts import current_attempt
+from . import job_records
+from .task_queue import enqueue
 from management_portal.features.paper.reader_annotations import _canonical, Conflict
 
 DDL = '''
 CREATE TABLE IF NOT EXISTS reader_translation_keys (
  cache_key TEXT PRIMARY KEY, successful_task TEXT, active_task TEXT);
 CREATE TABLE IF NOT EXISTS reader_translation_tasks (
- task_id TEXT PRIMARY KEY, cache_key TEXT NOT NULL, payload JSONB NOT NULL, requested_actor TEXT NOT NULL,
- status TEXT NOT NULL, result TEXT, error TEXT, lease_token TEXT, lease_until TIMESTAMPTZ,
+ task_id TEXT PRIMARY KEY, cache_key TEXT NOT NULL, result TEXT,
  publication_mode TEXT NOT NULL DEFAULT 'legacy', outcome JSONB);
 CREATE TABLE IF NOT EXISTS reader_translation_operations (
  actor TEXT NOT NULL, operation_id TEXT NOT NULL, digest TEXT NOT NULL,
@@ -47,7 +49,7 @@ class TranslationCache:
     def request_verified(self, context, *, operation_id, request, refresh=False):
         raise ValueError('Verified subscription translation experiment is permanently cancelled')
 
-    def request(self, context, *, operation_id, request, refresh=False, on_admitted=None):
+    def request(self, context, *, operation_id, request, refresh=False, lineage_id=""):
         actor = self._actor(context)
         if not isinstance(operation_id, str) or not 1 <= len(operation_id) <= 128 or type(refresh) is not bool:
             raise ValueError('invalid operation or refresh')
@@ -78,41 +80,63 @@ class TranslationCache:
             else:
                 db.execute('INSERT INTO reader_translation_keys(cache_key) VALUES (%s) ON CONFLICT DO NOTHING', (key,))
                 success, active = db.execute('SELECT successful_task,active_task FROM reader_translation_keys WHERE cache_key=%s FOR UPDATE', (key,)).fetchone()
+                if active:
+                    active_row = db.execute(f"SELECT state FROM {job_records.tasks()} WHERE kind='paper-translation' AND task_id=%s",
+                                            (active,)).fetchone()
+                    if not active_row:
+                        raise RuntimeError("Translation cache points to a missing task")
+                    if active_row[0] in {"failed", "cancelled", "succeeded"}:
+                        db.execute("UPDATE reader_translation_keys SET active_task=NULL WHERE cache_key=%s", (key,))
+                        active = None
                 if success and not refresh:
                     task_id, cache = success, 'hit'
                 elif active:
                     task_id, cache = active, 'inflight'
                 else:
                     task_id, cache = secrets.token_hex(16), 'miss'
-                    db.execute("INSERT INTO reader_translation_tasks(task_id,cache_key,payload,requested_actor,status,publication_mode) VALUES (%s,%s,%s,%s,'queued','legacy')", (task_id, key, Jsonb(payload), actor))
+                    facts = {"actor": actor, "descriptor": payload}
+                    if lineage_id:
+                        facts["lineage_id"] = lineage_id
+                    document = payload["context"].get("document") or {}
+                    enqueue("translation", task_id, facts, connection=db,
+                            subject=document.get("paper_id", ""), actor=actor)
+                    db.execute("INSERT INTO reader_translation_tasks(task_id,cache_key,publication_mode) VALUES (%s,%s,'legacy')",
+                               (task_id, key))
                     db.execute('UPDATE reader_translation_keys SET active_task=%s WHERE cache_key=%s', (task_id, key))
                 db.execute('INSERT INTO reader_translation_operations VALUES (%s,%s,%s,%s)', (actor, operation_id, digest, task_id))
-            if on_admitted is not None and cache != "hit":
-                on_admitted(db, task_id, actor)
         return {**self.get(context, task_id), 'cache': cache}
 
     def get(self, context, task_id):
         actor = self._actor(context)
         with self.database.read() as db:
-            row = db.execute('SELECT payload,status,result,error,outcome FROM reader_translation_tasks WHERE task_id=%s', (task_id,)).fetchone()
+            row = db.execute(f"""SELECT t.payload->'descriptor',t.state,r.result,t.last_error,r.outcome
+                FROM reader_translation_tasks r JOIN {job_records.tasks()} t
+                ON t.kind='paper-translation' AND t.task_id=r.task_id WHERE r.task_id=%s""", (task_id,)).fetchone()
         if not row: raise KeyError('translation task missing')
         self._authorize(context, actor, row[0])
-        value = dict(task_id=task_id, status=row[1], text=row[2], error=row[3])
+        value = dict(task_id=task_id, status=('running' if row[1] == 'expiring' else row[1]), text=row[2], error=row[3] or None)
         if row[4] is not None: value['outcome'] = row[4]
         return value
 
     def descriptor(self, context, task_id):
         self.get(context, task_id)
         with self.database.read() as db:
-            return db.execute('SELECT payload FROM reader_translation_tasks WHERE task_id=%s', (task_id,)).fetchone()[0]
+            return db.execute(f"SELECT payload->'descriptor' FROM {job_records.tasks()} WHERE kind='paper-translation' AND task_id=%s", (task_id,)).fetchone()[0]
 
     def claim(self, context, task_id, *, lease_seconds=60):
         self._execution_owner(context, task_id)
         if type(lease_seconds) is not int or not 1 <= lease_seconds <= 3600: raise ValueError('invalid lease')
-        token = secrets.token_hex(16)
+        attempt = current_attempt()
         with self.database.transaction() as db:
-            row = db.execute("UPDATE reader_translation_tasks SET status='running',lease_token=%s,lease_until=clock_timestamp()+(%s * interval '1 second') WHERE task_id=%s AND (status='queued' OR (status='running' AND lease_until<=clock_timestamp())) RETURNING payload", (token, lease_seconds, task_id)).fetchone()
-        return (token, row[0]) if row else None
+            if attempt is None:
+                attempt = job_records.claim_now(db, "paper-translation", task_id, lease_seconds)
+            elif (attempt["kind"], attempt["task_id"]) != ("paper-translation", task_id):
+                raise Conflict("Wrong translation attempt")
+            if attempt:
+                job_records.lock_attempt(db, attempt)
+                descriptor = self.descriptor(context, task_id)
+                return attempt, descriptor
+        return None
 
     def finish(self, context, task_id, token, *, result=None, error=None, outcome=None):
         self._execution_owner(context, task_id)
@@ -124,8 +148,21 @@ class TranslationCache:
                 raise ValueError('Verified subscription translation experiment is permanently cancelled')
             # Use the same lock order as request: key before task.
             db.execute('SELECT cache_key FROM reader_translation_keys WHERE cache_key=%s FOR UPDATE', (key,))
-            row = db.execute("UPDATE reader_translation_tasks SET status=%s,result=%s,error=%s,outcome=%s,lease_token=NULL,lease_until=NULL WHERE task_id=%s AND status='running' AND lease_token=%s AND lease_until>clock_timestamp() RETURNING task_id", ('failed' if error is not None else 'succeeded', None if error is not None else result, 'translation execution failed' if error is not None else None, Jsonb(outcome) if outcome is not None else None, task_id, token)).fetchone()
-            if not row: raise Conflict('expired or superseded lease')
+            from .job_ownership import OwnershipLost
+            try:
+                job_records.lock_attempt(db, token)
+            except OwnershipLost as exc:
+                raise Conflict('expired or superseded lease') from exc
+            if token["kind"] != "paper-translation" or token["task_id"] != task_id:
+                raise Conflict("wrong translation lease")
+            cancelled = ((outcome or {}).get("error") or {}).get("code") == "cancelled"
+            job_records.change(db, "translation", task_id, {
+                "status": "cancelled" if cancelled else "error" if error is not None else "done",
+                "error": (outcome or {}).get("error", {}).get("message", "translation execution failed") if error else ""})
+            db.execute(f"UPDATE {job_records.tasks()} SET result_ref=%s WHERE kind='paper-translation' AND task_id=%s",
+                       (Jsonb({"translation_id":task_id}), task_id))
+            db.execute("UPDATE reader_translation_tasks SET result=%s,outcome=%s WHERE task_id=%s",
+                       (None if error is not None else result, Jsonb(outcome) if outcome is not None else None, task_id))
             db.execute('UPDATE reader_translation_keys SET active_task=NULL WHERE cache_key=%s AND active_task=%s', (key, task_id))
             if error is None:
                 db.execute('UPDATE reader_translation_keys SET successful_task=%s WHERE cache_key=%s', (task_id, key))
@@ -134,6 +171,6 @@ class TranslationCache:
     def _execution_owner(self, context, task_id):
         self.get(context, task_id)
         with self.database.read() as db:
-            actor = db.execute('SELECT requested_actor FROM reader_translation_tasks WHERE task_id=%s', (task_id,)).fetchone()[0]
+            actor = db.execute(f"SELECT actor FROM {job_records.tasks()} WHERE kind='paper-translation' AND task_id=%s", (task_id,)).fetchone()[0]
         if actor != self._actor(context):
             raise PermissionError('task execution must use its original authenticated requester')

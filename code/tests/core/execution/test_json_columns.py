@@ -189,7 +189,6 @@ RESIDENT_CONTEXT_COLUMNS = {
     "work_summaries": ("source_versions",),
     "work_summary_layers": ("layers", "maintenance"),
     "snapshots": ("message_ids_json",),
-    "summary_jobs": ("evidence_json",),
     "routing_eval_cases": ("ground_truth_json", "tags_json"),
     "routing_eval_submissions": ("predicted_json",),
     "service_state": ("value_json",),
@@ -215,9 +214,11 @@ def test_resident_context_documents_read_and_write_native_json():
         assert "summary_json" not in column_types(connection, "work_summaries", ("summary_json",))
 
     store.enqueue(RESIDENT, mode="full", reason="test")
-    [job] = store.take_jobs_to_prepare(5, lease_seconds=60)
+    from tests.support.resident_context_test_support import claim_tasks
+    from management_portal.society_service.resident_context import tasks as work
+    [job] = map(work.project,claim_tasks(store,work.SUMMARY,5))
     assert job["evidence_json"] == {}
-    assert store.mark_ready(RESIDENT, {"source": {"message_ids": ["m1"], "cursor": 3}})
+    assert store.mark_ready(job, {"source": {"message_ids": ["m1"], "cursor": 3}})
     [claim] = store.claim_ready_jobs("writer", limit=None, lease_seconds=60, evidence_budget=1)
     assert claim["evidence_chars"] > 0
     assert store.claimed_job(claim["claim_id"], "writer")["evidence"]["source"]["cursor"] == 3
@@ -229,9 +230,8 @@ def test_resident_context_documents_read_and_write_native_json():
     assert (resident["summary"], resident["summary_revision"], resident["message_ids"]) == ({**expected_summary, "current_focus": "c"}, 2, ["m1"])
 
     store.enqueue(RESIDENT, mode="full", reason="again")
-    store.take_jobs_to_prepare(5, lease_seconds=60)
-    store.mark_ready(RESIDENT, {"source": {"cursor": 4}})
-    store.fail_job(RESIDENT, "failed", retry_at="2026-10-16T00:00:00Z")
+    [job] = map(work.project,claim_tasks(store,work.SUMMARY,5))
+    store.fail_job(job, "failed", retry_at="2026-10-16T00:00:00Z")
     assert store.summary_job(RESIDENT)["evidence_json"] == {}
 
     case = {"case_id": "case_a", "query": "q", "ground_truth": {"resident_id": RESIDENT}, "tags": ["t"]}

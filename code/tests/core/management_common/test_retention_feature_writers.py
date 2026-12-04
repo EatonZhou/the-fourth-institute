@@ -2,6 +2,7 @@
 
 :module: platform.core
 """
+from tests.support.directory_task_support import run_directory_tasks
 from types import SimpleNamespace
 import json
 
@@ -39,7 +40,7 @@ def test_article_compile_cache_and_pdf_keep_article_owner(tmp_path, monkeypatch)
     assert artifact(build.output)['bytes'] == build.output.stat().st_size
     retention = RetentionStore()
     assert retention.sweep(cache_capacities={'article': 0})['queued'] == 2
-    retention.queue.run_pending()
+    run_directory_tasks(retention.queue)
     assert not build.cache_root.exists() and not build.output.exists()
 
 
@@ -62,7 +63,7 @@ def test_paper_pdf_and_text_cache_writes_are_measured_and_evictable(tmp_path, mo
     assert artifact(text)['owner_id'] == 'paper_111111111111'
     retention = RetentionStore()
     assert retention.sweep(cache_capacities={'paper_pdf': 0, 'paper_text': 0})['queued'] == 2
-    retention.queue.run_pending()
+    run_directory_tasks(retention.queue)
     assert not text.exists() and not pdf.exists()
 
 
@@ -79,7 +80,7 @@ def test_ccf_result_cache_tracks_reads_and_capacity(tmp_path, monkeypatch):
     retention = RetentionStore()
     assert retention.sweep(cache_capacities={'paper_ccf': 0})['queued'] == 1
     assert ccf._read_ccf_enrichment(paper) is None  # Pending means a cache miss.
-    retention.queue.run_pending()
+    run_directory_tasks(retention.queue)
     assert not path.exists()
 
 
@@ -95,6 +96,6 @@ def test_ccf_interrupted_runtime_requests_require_process_evidence(tmp_path, mon
     report = ccf.cleanup_interrupted_requests()
     assert report['queued'] == [str(tmp_path / 'dead.request.json')]
     assert report['unresolved'] == [str(tmp_path / 'unknown.request.json')]
-    retention.queue.run_pending()
+    run_directory_tasks(retention.queue)
     assert not (tmp_path / 'dead.request.json').exists()
     assert (tmp_path / 'live.request.json').exists()

@@ -3,6 +3,7 @@
 :module: resident.identity
 """
 
+from tests.support.resident_context_test_support import prepare_due, process_one_embedding
 from tests.support.family_work_summaries_test_support import SUMMARY, setup_work
 import pytest
 
@@ -182,7 +183,7 @@ def test_global_summary_jobs_delete_on_familize_but_internal_work_stays_readable
     context.source.converse(A, _turn(1, "登录", "修正登录"), 1)
     context.sync_catalog()
     context.reconcile()
-    context.prepare_due()
+    prepare_due(context)
     claim = next(j for j in context.claim_summary_jobs("writer")["jobs"] if j["resident_id"] == A)
     context.source.records[0]["discovery_visible"] = False
     context.sync_catalog()

@@ -1138,15 +1138,6 @@ def resume_resident_execution(
 
 def _resume_resident_execution_scoped(resident_id: str) -> dict[str, int | float]:
     """Resume one Resident while its aggregate scope is bound."""
-    from . import delivery_work as resident_delivery_work
-
-    try:
-        resident_delivery_work.drain(resident_id)
-    except Exception as exc:
-        # Publication failure must not prevent an accepted turn from starting.
-        # The committed outbox remains available to the recovery scan.
-        print(f"Resident delivery publication pending for {resident_id}: {type(exc).__name__}", file=sys.stderr)
-
     target_id = str(resident_id or "").strip()
     started = {"residents": 0, "active": _active_resident_continuations()}
     job: tuple[str, str] | None = None
@@ -1196,8 +1187,6 @@ def resume_pending_resident_executions() -> dict[str, Any]:
     from .deferred_restart import reconcile as reconcile_deferred_restarts
     reconcile_deferred_restarts()
     from .work_recovery import reconcile_failed_work
-    from .released_executions import reconcile as reconcile_released_executions
-    started["released_executions"] = reconcile_released_executions()
     started["failed_work_recoveries"] = reconcile_failed_work()
     from . import delivery_work as resident_delivery_work
     resident_delivery_work.recover()

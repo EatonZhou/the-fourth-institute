@@ -13,7 +13,6 @@ from management_portal.execution.providers.codex_app_server_client import CodexA
 from management_portal.execution.scheduler.service import SchedulerClient
 from management_portal.execution.resident.configuration import normalize_backend_options
 from management_portal.execution.transport import ExecutionServiceClient
-from management_portal.society_service.script_runs import store
 
 
 class TimeoutDefaultsTests(unittest.TestCase):
@@ -68,16 +67,6 @@ class TimeoutDefaultsTests(unittest.TestCase):
         self.assertEqual(
             normalize_backend_options({"timeout_seconds": 23}, "provider_api")["timeout_seconds"], 23,
         )
-
-    def test_script_lease_claim_and_renewal_share_duration(self):
-        connection = MagicMock()
-        connection.execute.return_value.fetchone.return_value = {"holder": "test"}
-        with patch.object(store, "domain") as domain:
-            domain.return_value.transaction.return_value.__enter__.return_value = connection
-            self.assertTrue(store.acquire_lease("test"))
-            self.assertEqual(connection.execute.call_args.args[1], ("test", 30))
-            self.assertTrue(store.renew_lease("test"))
-            self.assertEqual(connection.execute.call_args.args[1], (30, "test"))
 
 
 def test_browser_timeout_defaults_and_explicit_cancellation():

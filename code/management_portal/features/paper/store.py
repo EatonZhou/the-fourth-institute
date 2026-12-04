@@ -8,9 +8,7 @@ import logging
 import os
 from pathlib import Path
 import re
-import secrets
 import shutil
-import stat
 import threading
 import time
 from urllib.parse import urlparse
@@ -18,7 +16,6 @@ import urllib.request
 
 from management_common.backoff import linear_delay
 from management_common.instance.manifest import AREAS
-from management_common import secure_paths
 from management_common.instance.locations import current_instance
 from management_common.portal.paths import path as portal_path
 from management_common.scan_cancellation import check_scan_cancelled
@@ -762,45 +759,9 @@ class PaperStore:
         job_id = str(job.get("job_id") or "").strip()
         if not paper_id or not job_id:
             return
-        found = self.manifest_for_paper_id(paper_id)
-        if not found:
-            return
-        paper_dir = self.paper_dir_from_manifest(found[1], found[0])
-        # A late task may outlive its bundle. Only create the child directory;
-        # pin the existing root so deletion/move cannot redirect or recreate it.
-        with secure_paths.open_directory(paper_dir, ("runs",), create=True) as directory:
-            name = f"{_slugify(job_id)}.json"
-            mode = 0o664
-            try:
-                previous = secure_paths.stat_child(directory, name)
-                if not stat.S_ISREG(previous.st_mode):
-                    raise ValueError("Paper run record is not a regular file")
-                mode = previous.st_mode & 0o7777
-            except FileNotFoundError:
-                pass
-            temporary = f".paper-run-{secrets.token_hex(16)}.tmp"
-            descriptor = secure_paths.open_child(directory, temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, mode)
-            try:
-                with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
-                    secure_paths.prepare_child_permissions(directory, temporary, name, mode)
-                    if os.name != "nt":
-                        os.fchmod(stream.fileno(), mode)
-                        if mode & 0o077 == 0:
-                            from management_common.file.permissions import assert_private_posix_acl
-                            assert_private_posix_acl(stream.fileno())
-                    json.dump(job, stream, ensure_ascii=False, indent=2, sort_keys=False)
-                    stream.write("\n")
-                    stream.flush()
-                    os.fsync(stream.fileno())
-                if not secure_paths.directory_unchanged(directory, paper_dir / "runs"):
-                    raise FileNotFoundError("Paper run directory changed during write")
-                secure_paths.replace_child(directory, temporary, name)
-                secure_paths.sync_directory(directory)
-            finally:
-                try:
-                    secure_paths.unlink_child(directory, temporary)
-                except FileNotFoundError:
-                    pass
+        if job.get("kind") in {"summary", "assets"}:
+            from .run_records import save
+            save(paper_id, job)
 
 
 PAPER_STORE = PaperStore()
@@ -812,34 +773,8 @@ def project_relations(project_id: str, new_project_id: str = "", *, write: bool 
 
 
 def _iter_paper_run_records(paper_id: str, *, kind: str = "", newest_first: bool = False):
-    """Read durable runs without retaining the history when order is unneeded."""
-    paper_id = str(paper_id or "").strip()
-    if not paper_id:
-        return
-    found = PAPER_STORE.manifest_for_paper_id(paper_id)
-    if not found:
-        return
-    manifest_path, manifest = found
-    runs_dir = PAPER_STORE.paper_dir_from_manifest(manifest, manifest_path) / "runs"
-    if not runs_dir.is_dir():
-        return
-    paths = runs_dir.glob("*.json")
-    if newest_first:
-        stamped = []
-        for path in paths:
-            try:
-                modified = path.stat().st_mtime
-            except FileNotFoundError:
-                continue  # Bundle cleanup can remove a run after enumeration.
-            stamped.append((modified, path))
-        paths = (path for _, path in sorted(stamped, key=lambda item: item[0], reverse=True))
-    for path in paths:
-        item = _load_json(path, {})
-        if not isinstance(item, dict):
-            continue
-        if kind and str(item.get("kind") or "") != kind:
-            continue
-        yield item
+    from .run_records import records
+    yield from records(paper_id, kind, newest_first=newest_first)
 
 
 def _paper_run_records(paper_id: str, *, kind: str = "", limit: int = 20) -> list[dict]:
@@ -873,14 +808,8 @@ def _paper_run_record_by_job_id(paper_id: str, job_id: str) -> dict:
     job_id = str(job_id or "").strip()
     if not paper_id or not job_id:
         return {}
-    found = PAPER_STORE.manifest_for_paper_id(paper_id)
-    if not found:
-        return {}
-    manifest_path, manifest = found
-    runs_dir = PAPER_STORE.paper_dir_from_manifest(manifest, manifest_path) / "runs"
-    path = runs_dir / f"{_slugify(job_id)}.json"
-    item = _load_json(path, {})
-    return item if isinstance(item, dict) else {}
+    from .run_records import records
+    return next(records(paper_id, identity=job_id), {})
 
 
 def _paper_run_lock(paper_id, job_id):
@@ -905,7 +834,7 @@ def _update_paper_run_record(paper_id: str, job: dict) -> None:
             return
         if job.get("attempt_id") and existing.get("attempt_id") != job["attempt_id"]:
             return
-        merged = {**existing, **job}
+        merged = {**existing, **job, "updated_at": job.get("updated_at", _now())}
         _write_paper_run_record(paper_id, merged)
 
 

@@ -7,6 +7,7 @@ from __future__ import annotations
 from tests.support.telepus_bridge_support import telepus_schema  # noqa: F401 - fixture dependencies
 
 from tests.support.telepus_bridge_test_support import chat
+from management_portal.features.telepus.outbound_tasks import table as task_table
 import pytest
 
 from management_portal.features.telepus.router_core import BOT_COMMANDS, HELP_TEXT, RouterCore, conversation_rounds
@@ -262,7 +263,8 @@ def test_a_reply_whose_send_failed_is_sent_after_restart(chat, monkeypatch):
         def send_message(self, **kwargs):
             if self.fail:
                 self.fail = False
-                raise RuntimeError("Telegram unavailable")
+                from urllib.error import HTTPError
+                raise RuntimeError("Telegram rejected") from HTTPError("http://test",429,"retry",{},None)
             self.sent.append(kwargs["text"])
             return {"result": {"message_id": 800 + len(self.sent)}}
 
@@ -273,19 +275,22 @@ def test_a_reply_whose_send_failed_is_sent_after_restart(chat, monkeypatch):
         "message_id": "notice_f", "role": "agent", "recipients": [{"kind": "user", "id": ACTOR}],
         "content_parts": [{"type": "text", "text": "通知"}]}}})
     adapter = TelegramAdapter(chat.core, client=Flaky())
-    assert adapter.refresh_routes()["errors"] == 1
+    assert adapter.refresh_routes()["errors"] == 0
     assert chat.store.open_inputs("c1") == []
     monkeypatch.setattr(cli, "router_core", lambda: RouterCore(schema=chat.store.schema, portal=chat.portal))
     monkeypatch.setattr(telegram_client, "TelegramClient", lambda: adapter.client)
     with chat.store.connect() as conn:
-        ids = [row[0] for row in conn.execute("SELECT id FROM telegram_reply_outbox ORDER BY sequence")]
+        ids = [row[0] for row in conn.execute(f"SELECT task_id FROM {task_table()} WHERE kind=? ORDER BY created_at,task_id", (telegram_outbox.KIND,))]
     assert len(ids) == 2
-    assert telegram_outbox.deliver(ids[1], {}) == 1
+    telegram_outbox.send_pending(adapter, ids[1])
+    assert not adapter.client.sent
+    with chat.store.connect() as conn:
+        conn.execute(f"UPDATE {task_table()} SET next_attempt_at=now() WHERE task_id=?", (ids[0],))
     for task_id in ids:
-        telegram_outbox.deliver(task_id, {})
-        telegram_outbox.deliver(task_id, {})
+        telegram_outbox.send_pending(adapter, task_id)
+        telegram_outbox.send_pending(adapter, task_id)
     assert adapter.refresh_routes()["errors"] == 0
-    assert sorted(adapter.client.sent) == sorted(["📨 通知", "<b>写作助手</b>\n答案"])
+    assert adapter.client.sent == ["📨 通知", "<b>写作助手</b>\n答案"]
     chat.core._last_input_check.clear()
     adapter.refresh_routes()
     assert len(adapter.client.sent) == 2
@@ -368,40 +373,40 @@ def test_manual_refresh_claim_outbox_rollback_and_expiry(chat, monkeypatch):
         raise RuntimeError("insert failed")
 
     with monkeypatch.context() as m:
-        m.setattr(business_tasks, "enqueue", fail)
+        m.setattr(telegram_outbox.outbound.tasks, "enqueue", fail)
         with pytest.raises(RuntimeError, match="insert failed"):
             refresh()
     assert chat.store.open_inputs("c1")
     assert refresh()["queued_replies"]
     with chat.store.connect() as conn:
-        task_id = conn.execute("SELECT id FROM telegram_reply_outbox").fetchone()[0]
+        task_id = conn.execute(f"SELECT task_id FROM {task_table()} WHERE kind=?", (telegram_outbox.KIND,)).fetchone()[0]
     with business_tasks_store.database().read() as conn:
         row = conn.execute("SELECT payload, deadline_at FROM tasks WHERE task_id=%s", (task_id,)).fetchone()
-        assert row["payload"] == {} and row["deadline_at"].utcoffset() is not None
-    monkeypatch.setattr(router_store, "RouterStore", lambda: chat.store)
-    for _ in range(2):
-        telegram_outbox.expire(task_id, {}, "deadline")
-    with chat.store.connect() as conn:
-        assert conn.execute("SELECT failed_reason FROM telegram_reply_outbox").fetchone()[0] == "deadline_exceeded"
+        assert row["payload"]["item"]["link"]["message_id"] == "reply_retry"
+        assert "text" not in row["payload"]["item"] and row["deadline_at"].utcoffset() is not None
 
 
-@pytest.mark.parametrize("changed,reason", [("binding", "binding_changed"), ("deadline", "deadline_exceeded")])
-def test_pending_reply_checks_recipient_and_deadline_before_send(chat, changed, reason):
+@pytest.mark.parametrize("changed", ["binding", "deadline"])
+def test_pending_reply_checks_recipient_and_deadline_before_send(chat, changed):
     from management_portal.features.telepus import telegram_outbox
-    from management_portal.resources import business_tasks_store
-    business_tasks_store.install()
-    chat.send("question")
-    chat.portal.answer(FACADE, chat.portal.delivered[0][2]["message_id"], "reply_stale", "private")
-    ids = telegram_outbox.collect(chat.core, chat.store.get_chat_state("c1"), force=True)
+    from management_common.tasks import store as tasks
+    _answered_input(chat)
+    task_id, = telegram_outbox.collect(chat.core, chat.store.get_chat_state("c1"), force=True)
     with chat.store.connect() as conn:
         if changed == "binding":
             conn.execute("UPDATE telegram_contacts SET portal_actor='other'")
         else:
-            conn.execute("UPDATE telegram_reply_outbox SET deadline_at=now()")
-    assert len(ids) == 1
-    assert telegram_outbox.send_pending(TelegramAdapter(chat.core), ids[0]) is None
-    with chat.store.connect() as conn:
-        assert conn.execute("SELECT failed_reason FROM telegram_reply_outbox").fetchone()[0] == reason
+            conn.execute(f"UPDATE {task_table()} SET deadline_at=now() WHERE task_id=?", (task_id,))
+    telegram_outbox.send_pending(TelegramAdapter(chat.core), task_id)
+    with tasks.database().transaction() as conn:
+        if changed == "deadline":
+            job = tasks.claim_one(conn, 'web', telegram_outbox.KIND, task_id, owner_service='Web',
+                                  lease_seconds=60, expired=True)
+            telegram_outbox.expire(task_id, job['payload'], "deadline")
+            tasks.finish(conn, job)
+        row = tasks.read_task(conn, telegram_outbox.KIND, task_id)
+        assert row['state'] == 'failed'
+        assert row['last_error'] == ('binding_changed' if changed == 'binding' else 'Business task deadline exceeded')
 
 
 def _answered_input(chat):
@@ -449,85 +454,53 @@ def test_collect_discards_superseded_observation(chat, monkeypatch, race):
     assert set(observed) == {"events", "input_state", "conversation", "attachments"}
     assert chat.store.input(request)["open"] == (race != "collector")
     with chat.store.connect() as conn:
-        assert conn.execute("SELECT count(*) FROM telegram_reply_outbox").fetchone()[0] == int(race == "collector")
+        assert conn.execute(f"SELECT count(*) FROM {task_table()} WHERE kind=?", (telegram_outbox.KIND,)).fetchone()[0] == int(race == "collector")
 
 
-def _send_until_killed(schema, task_id, test_dsn, signal):
-    from management_portal.features.telepus import postgres, telegram_outbox
-    from unittest.mock import patch
-
-    with patch.object(postgres, "database_url", return_value=test_dsn):
-        core = RouterCore(schema=schema)
-
-    class Telegram:
-        def send_message(self, **kwargs):
-            signal.send(True)
-            signal.recv()  # Simulate an accepted request waiting for its receipt.
-
-    telegram_outbox.send_pending(TelegramAdapter(core, client=Telegram()), task_id)
-
-
-def test_send_process_loss_after_acceptance_releases_idle_session(chat):
-    import multiprocessing
+def test_lost_send_receipt_prevents_duplicate_after_reclaim(chat):
     from management_portal.features.telepus import telegram_outbox
-
+    from management_common.tasks import store as tasks
     _answered_input(chat)
     task_id, = telegram_outbox.collect(chat.core, chat.store.get_chat_state("c1"), force=True)
-    adapter = TelegramAdapter(chat.core)
-    context = multiprocessing.get_context("spawn")
-    parent, worker = context.Pipe()
-    child = context.Process(target=_send_until_killed,
-                            args=(chat.store.schema, task_id, chat.store._dsn, worker))
-    with parent, worker:
-        child.start()
-        try:
-            assert parent.poll(20) and parent.recv()
-            with chat.store.connect() as conn:
-                # Identify the sending session by its chat-specific advisory lock.
-                key = f"telepus.telegram.send:{chat.store.schema}:c1"
-                rows = conn.execute(
-                    "SELECT state, xact_start FROM pg_stat_activity JOIN pg_locks USING (pid) "
-                    "WHERE locktype='advisory' AND granted AND objsubid=1 "
-                    "AND (classid::bigint << 32 | objid::bigint) = hashtextextended(?, 0)", (key,)).fetchall()
-                assert [(row["state"], row["xact_start"]) for row in rows] == [("idle", None)]
-            assert telegram_outbox.send_pending(adapter, task_id) == 1
-        finally:
-            child.kill()
-            child.join(10)
-            assert child.exitcode is not None
-
     calls = []
 
-    class Telegram:
+    class LostReceipt:
         def send_message(self, **kwargs):
             calls.append(kwargs)
-            return {"result": {"message_id": 991}}
+            # Process stops after dispatch, before storing the Telegram message id.
+            raise SystemExit
 
-    adapter.client = Telegram()
-    for _ in range(2):
+    adapter = TelegramAdapter(chat.core, client=LostReceipt())
+    with pytest.raises(SystemExit):
         telegram_outbox.send_pending(adapter, task_id)
-    assert len(calls) == 1
-    assert chat.store.linked_message("c1", 991)["message_id"] == "reply"
+    with chat.store.connect() as conn:
+        conn.execute(f"UPDATE {task_table()} SET lease_until=now() WHERE task_id=?", (task_id,))
+    telegram_outbox.send_pending(adapter, task_id)
+    with tasks.database().read() as conn:
+        row = tasks.read_task(conn, telegram_outbox.KIND, task_id)
+    assert len(calls) == 1 and row['state'] == 'failed'
+    assert 'receipt unavailable' in row['last_error']
 
 
-@pytest.mark.parametrize("change", ["binding_changed", "deadline_exceeded"])
-def test_send_late_ack_respects_binding_and_expiry(chat, monkeypatch, change):
-    from management_portal.features.telepus import router_store, telegram_outbox
+@pytest.mark.parametrize('change', ['binding_changed','deadline_exceeded'])
+def test_send_late_ack_respects_binding_and_expiry(chat, change):
+    from management_portal.features.telepus import telegram_outbox
     _answered_input(chat)
     task_id, = telegram_outbox.collect(chat.core, chat.store.get_chat_state("c1"), force=True)
-    monkeypatch.setattr(router_store, "RouterStore", lambda: chat.store)
-
     class Telegram:
         def send_message(self, **kwargs):
             assert chat.store._transaction.get() is None
-            if change == "deadline_exceeded":
-                telegram_outbox.expire(task_id, {}, "deadline")
-            else:
-                with chat.store.connect() as conn:
+            with chat.store.connect() as conn:
+                if change == 'binding_changed':
                     conn.execute("UPDATE telegram_contacts SET portal_actor='other'")
+                else:
+                    conn.execute(f"UPDATE {task_table()} SET lease_until=now(),deadline_at=now() WHERE task_id=?",
+                                 (task_id,))
             return {"result": {"message_id": 992}}
-
-    telegram_outbox.send_pending(TelegramAdapter(chat.core, client=Telegram()), task_id)
+    adapter = TelegramAdapter(chat.core, client=Telegram())
+    if change == 'deadline_exceeded':
+        with pytest.raises(RuntimeError, match='lease expired'):
+            telegram_outbox.send_pending(adapter, task_id)
+    else:
+        telegram_outbox.send_pending(adapter, task_id)
     assert not chat.store.linked_message("c1", 992)
-    with chat.store.connect() as conn:
-        assert conn.execute("SELECT failed_reason FROM telegram_reply_outbox").fetchone()[0] == change

@@ -3,6 +3,7 @@
 :module: workflow.paper
 """
 import json
+from management_portal.features.paper import job_records
 import multiprocessing
 import time
 from pathlib import Path
@@ -67,8 +68,10 @@ def seed(kind, root):
     if kind in {"exp_jobs", "review_jobs"}:
         store.append(kind, {"job_id": "job", "paper_id": "paper", "status": "queued", "created_at": time.time()})
     else:
-        (Path(root) / "figures.json").write_text(json.dumps([{"figure_id": "fig", "explanation_status": "queued",
-            "generated": [{"generated_id": "gen", "status": "queued"}]}]))
+        from management_portal.features.paper.task_queue import enqueue
+        enqueue("figure", "figure-attempt", {"paper_id": "paper"})
+        (Path(root) / "figures.json").write_text(json.dumps([{"figure_id": "fig", "explanation_status": "queued", "task_id":"figure-attempt",
+            "generated": [{"generated_id": "gen", "status": "queued", "task_id":"figure-attempt"}]}]))
 
 
 @pytest.mark.parametrize("kind", ["exp_jobs", "review_jobs", "figure_explanation", "figure_generation"])
@@ -111,10 +114,8 @@ def test_expired_writer_cannot_publish_or_overwrite_done(kind, isolated_portal_c
         try:
             ready.get(timeout=20)
             adapter, identity = adapter_for(kind, str(root))
-            with adapter.locked():
-                handoff = adapter.get(identity)["resident_handoff"]
-                handoff[owner.CLAIM_KEY]["expires_at"] = 0
-                adapter.merge(identity, {"resident_handoff": handoff})
+            with store.database().transaction() as db:
+                db.execute(f"UPDATE {job_records.tasks()} SET lease_until=clock_timestamp() WHERE state='running'")
             new = ctx.Process(target=_finish, args=(kind, str(root))); new.start(); new.join(20)
             assert new.exitcode == 0
             release.set(); old.join(20); assert old.exitcode == 0
@@ -122,7 +123,8 @@ def test_expired_writer_cannot_publish_or_overwrite_done(kind, isolated_portal_c
             with adapter.locked():
                 row = adapter.get(identity)
                 assert row["status"] == "done" and not row.get("error")
-                assert row["resident_handoff"][owner.CLAIM_KEY]["generation"] == 2
+                with store.database().read() as db:
+                    assert db.execute(f"SELECT max(attempts) FROM {job_records.tasks()}").fetchone()[0] == 2
         finally:
             release.set()
             if old.is_alive(): old.terminate()
@@ -194,7 +196,7 @@ def test_validated_save_failure_stays_save_only_and_legacy_never_resubmits(isola
             assert not owner.public_state(patch)["can_retry"]
             owner.worker_write(identity, patch)
         owner.run("job", work, adapter=owner.TableAdapter("exp_jobs"))
-        store.append("exp_jobs", {"job_id": "legacy", "paper_id": "paper", "status": "running", "created_at": 1})
+        store.append("exp_jobs", {"job_id": "legacy", "paper_id": "paper", "status": "queued", "created_at": 1, "usage":{"_job_execution":{"legacy_unconfirmed":True}}})
         monkeypatch.setattr(paper_projection, "turn", lambda **kw: pytest.fail("Legacy input was redelivered"))
         def recover(identity):
             with pytest.raises(paper_projection.InputConfirmationPending):
@@ -219,17 +221,15 @@ def test_native_image_only_promotes_from_staging_under_live_fence(expire, isolat
             assert destination.name.startswith(".gen-")
             Image.new("RGB", (3, 3)).save(destination)
             if expire:
-                with adapter.locked():
-                    metadata = adapter.get(identity)["resident_handoff"]
-                    metadata[owner.CLAIM_KEY]["expires_at"] = 0
-                    adapter.merge(identity, {"resident_handoff": metadata})
+                with store.database().transaction() as db:
+                    db.execute(f"UPDATE {job_records.tasks()} SET lease_until=clock_timestamp() WHERE state='running'")
             return "synthetic image", {}
         monkeypatch.setattr(jobs, "_run_figure_resident", native)
         results = []
         def work(identity):
             figure = paper_figures._load_figures({"id": "paper"})[0]
             relative, note, usage = jobs._generate_figure_image({"id": "paper"}, figure, "synthetic", "gen")
-            assert owner._owner.get()[1]["token"] in relative
+            assert owner.attempt_token() in relative
             results.append(relative)
             owner.worker_write(identity, {"status": "done", "image_rel_path": relative})
         owner.run(identity, work, adapter=adapter)
@@ -241,7 +241,9 @@ def test_losing_figure_claim_does_not_rewrite_metadata(isolated_portal_case):
     with isolated_portal_case() as root:
         seed("figure_explanation", root)
         adapter, identity = adapter_for("figure_explanation", str(root))
-        assert owner.claim(identity, adapter)
+        with store.database().transaction() as db:
+            assert job_records.claim_now(db, "paper-figure", "figure-attempt", 30)
         path = root / "figures.json"; content, modified = path.read_bytes(), path.stat().st_mtime_ns
-        assert owner.claim(identity, adapter) is None
+        with store.database().transaction() as db:
+            assert not owner.run(identity, lambda _: pytest.fail("duplicate execution"), adapter=adapter)
         assert path.read_bytes() == content and path.stat().st_mtime_ns == modified

@@ -11,11 +11,17 @@ from .templates import persistence as templates
 
 
 def register_business_tasks():
-    from . import creation_intents, followup_tasks, terminal_outbox
+    from . import creation_intents, followup_tasks, publication_tasks, service_invocation_tasks, terminal_outbox
+    from .runtime import context_task_handlers
+    from .script_runs import worker
 
     creation_intents.register_handlers()
     followup_tasks.register()
     terminal_outbox.register()
+    publication_tasks.register()
+    service_invocation_tasks.register_handlers()
+    context_task_handlers.register()
+    worker.register_handlers()
 
 
 def install():

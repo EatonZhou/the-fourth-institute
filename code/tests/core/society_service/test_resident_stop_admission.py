@@ -5,13 +5,14 @@
 
 :module: resident.identity
 """
+from tests.support import society_publication_test_support as pub
 from concurrent.futures import ThreadPoolExecutor
 import threading
 from unittest import mock
 
 import pytest
 
-from management_portal.society_service import invariant_locks, lifecycle; from management_portal.society_service.lineage import data_residents as lineage_data_residents, message_events as lineage_message_events; from management_portal.society_service.resident import catalog as resident_catalog, conversation_stream as resident_conversation_stream, delivery_storage as resident_delivery_storage, delivery_work as resident_delivery_work, execution_domain as resident_execution_domain, execution_work as resident_execution_work, protocol as resident_protocol, lifecycle_domain as resident_lifecycle_domain, record_domain as resident_record_domain, input_queue_domain as resident_input_queue_domain
+from management_portal.society_service import invariant_locks, lifecycle; from management_portal.society_service.lineage import data_residents as lineage_data_residents, message_events as lineage_message_events; from management_portal.society_service.resident import catalog as resident_catalog, conversation_stream as resident_conversation_stream, delivery_storage as resident_delivery_storage, execution_domain as resident_execution_domain, execution_work as resident_execution_work, protocol as resident_protocol, lifecycle_domain as resident_lifecycle_domain, record_domain as resident_record_domain, input_queue_domain as resident_input_queue_domain
 from tests.support.resident_execution_test_support import resident_record  # noqa: F401
 
 MID = 'msg_' + 'a' * 32
@@ -54,7 +55,7 @@ def test_stop_commit_does_not_wait_for_conversation_or_workspace(running, monkey
             assert receipt['input_state']['state'] == 'running'
             assert 'state' not in receipt and 'cursor' not in receipt
             assert resident_execution_work.read_control(rid)['state']['stop_requested_at']
-            assert resident_delivery_work.pending_ids() == [rid]
+            assert pub.pending_ids() == [rid]
             lifecycle.notify_execution_cancellation.assert_called_once_with(EID, 'CASE-A')
         finally:
             release.set()
@@ -125,11 +126,11 @@ def test_lost_wake_recovers_state_without_redelivery_and_keeps_newer_revision(ru
         publish(*args, **kwargs)
         resident_protocol.cancel_resident_input(rid, 'CASE-A', MID)
     monkeypatch.setattr(resident_execution_work, 'project_latest_conversation_state', publish_and_repeat)
-    resident_delivery_work.drain(rid)
-    assert resident_delivery_work.pending_ids() == [rid]
+    pub.drain(rid)
+    assert pub.pending_ids() == [rid]
     monkeypatch.setattr(resident_execution_work, 'project_latest_conversation_state', publish)
-    resident_delivery_work.recover()
-    assert resident_delivery_work.pending_ids() == []
+    pub.recover()
+    assert pub.pending_ids() == []
     assert repo.current_projection(rid)['state']['work_state'] == 'stopping'
     assert repo.input_state(rid, MID)['state'] == 'running'
     watch.assert_not_called()
@@ -243,7 +244,7 @@ def test_failed_stop_publication_rolls_back_intent_and_emits_no_control(running,
     with pytest.raises(RuntimeError, match='outbox write failed'):
         resident_protocol.cancel_resident_input(rid, 'CASE-A', MID)
     assert not resident_execution_work.read(record).get('stop_requested_at')
-    assert resident_delivery_work.pending_ids() == []
+    assert pub.pending_ids() == []
     assert repo.input_state(rid, MID)['state'] == 'running'
     lifecycle.notify_execution_cancellation.assert_not_called()
     lifecycle.notify_execution_binding.assert_not_called()

@@ -4,6 +4,7 @@
 
 :module: platform.core
 """
+from tests.support.directory_task_support import run_directory_tasks
 from pathlib import Path
 import os
 
@@ -26,7 +27,7 @@ def test_registered_area_symlink_deletes_only_link(workspace):
     owned.rmdir()
     owned.symlink_to(foreign, target_is_directory=True)
     workspace.service.unregister(WID, actor='alice')
-    get_directory_cleanup_store().run_pending()
+    run_directory_tasks(get_directory_cleanup_store())
     assert (foreign / 'keep.txt').exists()
     assert not owned.is_symlink()
 
@@ -85,7 +86,7 @@ def test_cleanup_waits_for_move_and_does_not_starve_other_locations(workspace, d
     other.mkdir()
     with mover.cleanup.database.transaction() as connection:
         mover.cleanup.enqueue(other, owner_id='other', operation_id='other-delete', actor='alice', connection=connection)
-    completed = mover.cleanup.run_pending(limit=1)
+    completed = run_directory_tasks(mover.cleanup, limit=1)
     assert len(completed) == 1 and completed[0]['owner_id'] == 'other'
     assert not other.exists()
     mover.database.write(lambda connection: mover.commit(operation, connection=connection, update=relocate_nested))
@@ -93,7 +94,6 @@ def test_cleanup_waits_for_move_and_does_not_starve_other_locations(workspace, d
     # Move-blocked cleanup was explicitly deferred; make only the relocated
     # expiry task due, rather than racing the owner's one-second retry clock.
     with mover.cleanup.database.transaction() as connection:
-        connection.execute(f'UPDATE {mover.cleanup.table} SET available_at=clock_timestamp() '
-                           'WHERE owner_id=%s AND completed_at IS NULL', ('job',))
-    mover.cleanup.run_pending()
+        connection.execute(f"""UPDATE {mover.cleanup.tasks} SET next_attempt_at=clock_timestamp() WHERE task_id IN (SELECT cleanup_id FROM {mover.cleanup.rows}) AND subject=%s AND ended_at IS NULL""", ('job',))
+    run_directory_tasks(mover.cleanup)
     assert not (target / 'expired').exists()

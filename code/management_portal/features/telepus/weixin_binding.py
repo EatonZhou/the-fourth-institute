@@ -190,8 +190,13 @@ class WeixinBinding:
         from .weixin_store import chat_key
         with self.store.router.connect() as c:
             for table in ('chat_state', 'inputs', 'delivered_messages', 'message_links', 'question_sessions',
-                          'callback_tokens', 'attachment_deliveries', 'outbound_queue', 'weixin_messages'):
+                          'callback_tokens', 'attachment_deliveries', 'weixin_messages'):
                 c.execute(f'UPDATE {table} SET chat_id=? WHERE chat_id=?', (chat_key(new), chat_key(old)))
+            from . import outbound_tasks as outbound
+            c.execute(f"UPDATE {outbound.table()} SET order_key=?,updated_at=clock_timestamp() "
+                      f"WHERE kind=? AND order_key=? AND (state IN {outbound.OPEN} OR "
+                      "(jsonb_exists(result_ref,'next_part') AND NOT jsonb_exists(progress,'more_claimed')))",
+                      (chat_key(new), outbound.WEIXIN, chat_key(old)))
             for prefix in ('weixin-control:', 'weixin-counter:'):
                 old_prefix = prefix + chat_key(old) + ':'
                 for row in c.execute('SELECT key,value FROM meta WHERE starts_with(key, ?)', (old_prefix,)).fetchall():

@@ -4,6 +4,7 @@
 
 :feature: workbench
 """
+from tests.support.directory_task_support import run_directory_tasks
 from pathlib import Path
 import os
 import subprocess
@@ -68,7 +69,7 @@ def test_busy_delete_persists_retry(tmp_path, monkeypatch):
     assert path.exists() and queue.status()[0]['status'] == 'retry'
     assert declaration(path) is None
     monkeypatch.setattr(OwnedPathDeletionStore, 'remove', original)
-    queue.database.write(lambda conn: conn.execute(f'UPDATE {queue.table} SET available_at=clock_timestamp()'))
+    queue.database.write(lambda conn: conn.execute(f"""UPDATE {queue.tasks} SET next_attempt_at=clock_timestamp() WHERE task_id IN (SELECT cleanup_id FROM {queue.rows})"""))
     report = files.recover_temporary_directories()
     assert not report['errors'] and not path.exists()
     assert queue.status()[0]['status'] == 'completed'
@@ -232,16 +233,16 @@ def test_queued_outer_cleanup_cannot_delete_active_temporary(tmp_path):
     with files.temporary_directory(prefix='active-', dir=root) as name:
         with store.database.transaction() as conn:
             store.enqueue_cleanup(root, owner_id='outer', operation_id='outer-delete', actor='test', connection=conn)
-        assert store.queue.run_pending() == []
+        assert run_directory_tasks(store.queue) == []
         assert Path(name).exists()
         assert files.recover_temporary_directories()['active'] == [name]
     pending = store.queue.status(owner_id='outer')
     assert len(pending) == 1 and pending[0]['status'] == 'pending'
     # The blocked lease schedules another observation; make that deadline due.
     store.database.write(lambda conn: conn.execute(
-        f'UPDATE {store.queue.table} SET available_at=clock_timestamp() WHERE cleanup_id=%s',
+        f"""UPDATE {store.queue.tasks} SET next_attempt_at=clock_timestamp() WHERE task_id IN (SELECT cleanup_id FROM {store.queue.rows}) AND task_id=%s""",
         (pending[0]['cleanup_id'],)))
-    outcomes = store.queue.run_pending(cleanup_id=pending[0]['cleanup_id'])
+    outcomes = run_directory_tasks(store.queue, cleanup_id=pending[0]['cleanup_id'])
     assert len(outcomes) == 1 and outcomes[0]['status'] == 'completed'
     assert not root.exists()
 

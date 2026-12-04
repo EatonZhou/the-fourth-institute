@@ -71,7 +71,8 @@ def _release(store, row):
         raise RuntimeError('Control cleanup requires confirmed ownership and container cleanup')
     with store.database.transaction() as conn:
         identifier = store.enqueue_cleanup(cleanup_path(row['location']), owner_id=row['operation_id'],
-            operation_id=row['operation_id'], actor='application-container-owner', connection=conn)
+            operation_id=row['operation_id'], actor='application-container-owner', connection=conn,
+            allocation_identity=metadata['identity'])
     return store.queue.run_reserved(cleanup_id=identifier, operation_id=row['operation_id'],
                                    identity=metadata['identity'])
 

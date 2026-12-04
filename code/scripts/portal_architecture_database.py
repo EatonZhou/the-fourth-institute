@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from management_common.portal.database import _database_schema, portal_database
+from management_common.tasks.kinds import KINDS, SERVICES
 from management_common.terminal_status import TERMINAL_STATUS_SQL
 from scripts.portal_partial_index_audit import (
     compare_read_paths,
@@ -14,17 +15,8 @@ from scripts.portal_partial_index_audit import (
 # Use schema-qualified relations throughout: domain stores can share a connection
 # and test installations may prefix every schema.
 def work_queries():
-    society, agent, paper, wb, wall, dist, directory = (
-        f'"{_database_schema(schema)}"'
-        for schema in (
-            "society",
-            "agent",
-            "paper",
-            "workbenches",
-            "portal_wall",
-            "distribution",
-            "directory_lifecycle",
-        )
+    society, agent, directory = (
+        f'"{_database_schema(schema)}"' for schema in ("society", "agent", "directory_lifecycle")
     )
     cutoff = "(CURRENT_TIMESTAMP - INTERVAL '1 day')"
     queries = {
@@ -70,25 +62,7 @@ def work_queries():
         "agent.excess_open_input_bindings": f"""
             SELECT greatest(0,(SELECT count(*) FROM {agent}.agent_operations WHERE kind='open_input_binding')
               - (SELECT count(*) FROM {society}.conversation_input_states WHERE state IN ('queued','running')))""",
-        "workbenches.generations": f"""
-            SELECT count(*) FROM {wb}.generations WHERE status IN ('running','submitting')
-            AND greatest(created_at,input_updated_at,applied_at) < {cutoff}""",
-        "portal_wall.wall_jobs": f"""
-            SELECT count(*) FROM {wall}.wall_jobs WHERE status IN ('queued','routing','preparing','running')
-            AND coalesce(updated_at,created_at) < {cutoff}""",
-        "portal_wall.blocked_jobs": f"""
-            SELECT count(*) FROM {wall}.wall_jobs WHERE status='blocked'
-            AND coalesce(updated_at,created_at) < {cutoff}""",
-        "distribution.waiting_runs": f"""
-            SELECT count(*) FROM {dist}.runs WHERE state IN ('awaiting_supervisor','needs_configuration')
-            AND updated_at < {cutoff}""",
-        "distribution.runs": f"""
-            SELECT count(*) FROM {dist}.runs WHERE state IN ('resolving','generating','installing','checking')
-            AND updated_at < {cutoff}""",
     }
-    for table in ("deep_read_jobs", "exp_jobs", "collector_jobs", "review_jobs"):
-        queries["paper." + table] = f"""SELECT count(*) FROM {paper}.{table}
-            WHERE status='running' AND coalesce(updated_at,created_at) < {cutoff}"""
     # A legacy creation can acquire its new timestamp during schema installation.
     # An older path reservation still proves that creation was already pending.
     open_creations = f"FROM {directory}.resource_creations c WHERE NOT c.completed AND NOT c.aborted"
@@ -108,14 +82,33 @@ def followup_queries():
     registry = f'"{_database_schema("resource_registry")}"'
     receipts = f'"{_database_schema("instruction_receipts")}".instruction_executions'
     tasks = f'"{_database_schema("business_tasks")}".tasks'
+    scanner = f'"{_database_schema("business_tasks")}".scanner'
+    # Only compile-time declaration names enter these VALUES clauses.
+    kinds = ",".join("('" + k.replace("'", "''") + "')" for k in sorted(KINDS))
+    owners = ",".join("('" + o + "')" for o in SERVICES)
     return {
+        "business_tasks.undeclared_kinds": f"""
+            SELECT coalesce(jsonb_agg(x ORDER BY x.kind),'[]') FROM (
+                SELECT kind,count(*) AS affected FROM {tasks}
+                WHERE kind NOT IN (VALUES {kinds}) GROUP BY kind
+            ) x""",
+        "business_tasks.scanners": f"""
+            SELECT jsonb_agg(to_jsonb(x) ORDER BY x.owner_service) FROM (
+                SELECT o.owner_service,coalesce(s.lease_until>now(),false) AS leased,
+                       s.lease_until,extract(epoch FROM now()-oldest.created_at) AS oldest_wait_seconds
+                FROM (VALUES {owners}) o(owner_service)
+                LEFT JOIN {scanner} s USING (owner_service)
+                LEFT JOIN LATERAL (SELECT min(created_at) AS created_at FROM {tasks} t
+                    WHERE t.owner_service=o.owner_service AND t.state IN ('queued','running','expiring')
+                ) oldest ON true
+            ) x""",
         "business_tasks.expired_by_kind": f"""
-            SELECT coalesce(jsonb_agg(to_jsonb(t) ORDER BY kind), '[]') FROM (
-                SELECT kind, count(*) AS affected,
+            SELECT coalesce(jsonb_agg(to_jsonb(t) ORDER BY owner_service,kind), '[]') FROM (
+                SELECT owner_service,kind, count(*) AS affected,
                     count(*) FILTER (WHERE lease_until <= now()) AS expired_lease,
                     count(*) FILTER (WHERE deadline_at <= now()) AS past_deadline
                 FROM {tasks} WHERE state IN ('queued','running','expiring')
-                    AND (lease_until <= now() OR deadline_at <= now()) GROUP BY kind
+                    AND (lease_until <= now() OR deadline_at <= now()) GROUP BY owner_service,kind
             ) t""",
         "resource_registry.unconfirmed_changes": f"""
             SELECT count(*) FROM {registry}.content_changes c

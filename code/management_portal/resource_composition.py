@@ -152,27 +152,12 @@ def install_resource_and_permission_ports():
 
     from management_portal.resources.semantic_search_runtime import SearchRuntime, install as install_search
 
-    def resume_search(job, starter):
-        from management_portal.society_service.runtime.shared_search_adapter import resume_pending_observation
-
-        return resume_pending_observation(job, starter)
-
-    def start_search(previous, current, starter):
-        from management_portal.society_service.runtime.shared_search_adapter import start_refreshed_run
-
-        return start_refreshed_run(previous, current, starter)
-
     def cancel_search(job, *, deleted=False):
         from management_portal.society_service.runtime.shared_search_adapter import cancel_run
 
         return cancel_run(job, deleted=deleted)
 
-    def run_search(search_id, surface, generation):
-        from management_portal.society_service.runtime.shared_search_adapter import run_search_job
-
-        return run_search_job(search_id, surface, generation)
-
-    install_search(SearchRuntime(resume_search, start_search, cancel_search, run_search))
+    install_search(SearchRuntime(cancel_search))
     bind_permission_switch(permission_enabled)
     install_permission_resource_facts()
     install_society_resource_ports()

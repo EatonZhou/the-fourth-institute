@@ -8,7 +8,7 @@ from contextlib import contextmanager
 from management_common.terminal_status import TERMINAL_STATUSES
 from management_common.portal.database import portal_database
 from management_portal.runtime.service_invocation_contract import PLAN_SCHEMA, ServiceInvocationConflict
-from . import service_invocation_storage as storage
+from . import service_invocation_storage as storage, service_invocation_tasks as tasks
 
 
 
@@ -29,18 +29,15 @@ class ServiceInvocationStore:
                 "SELECT pg_advisory_xact_lock(hashtextextended(current_schema() || %s, 0))",
                 (":" + json.dumps(key[:3], ensure_ascii=False),),
             )
+            tasks.require_current_attempt(connection, key)
             yield connection
 
     @staticmethod
     def key(job, surface):
         return (job["created_by"], surface, job["search_id"], job["run_generation"])
 
-    @staticmethod
-    def decode(row):
-        return storage.decode(row)
-
     def _read(self, connection, key):
-        record = self.decode(connection.execute('SELECT * FROM service_invocations WHERE actor=%s AND surface=%s AND search_id=%s AND generation=%s', key).fetchone())
+        record = storage.decode(connection, connection.execute('SELECT * FROM service_invocations WHERE actor=%s AND surface=%s AND search_id=%s AND generation=%s', key).fetchone())
         if record and (
             not isinstance(record.get("batches"), list)
             or not record["batches"]
@@ -69,11 +66,14 @@ class ServiceInvocationStore:
             return reason
         return ""
 
-    def _set_fence_reason(self, connection, key, record, reason):
+    def _set_fence_reason(self, connection, key, record, reason, *, error=""):
         # First termination wins.
         previous = self._fence(connection, key, record or {})
         reason = previous or reason
         connection.execute('INSERT INTO service_run_fences(actor,surface,search_id,generation,reason) VALUES(%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING', (*key, reason))
+        if record:
+            tasks.update(connection, key, reason, reason in {"deleted", "cancelled", "superseded"}, reason=error, fenced=True)
+            tasks.enqueue_cancellations(connection, key, record)
         return reason
 
     def _projection_fields(self, connection, key, record):
@@ -218,7 +218,7 @@ class ServiceInvocationStore:
             return {"receipt": self._project(connection, key, record) if record else None,
                     "fenced": True, "fence_reason": reason}
 
-    def fail(self, job, surface, fingerprint=""):
+    def fail(self, job, surface, fingerprint="", *, reason=""):
         if not isinstance(fingerprint, str):
             raise ValueError("plan_fingerprint must be a string")
         key = self.key(job, surface)
@@ -228,7 +228,7 @@ class ServiceInvocationStore:
                 raise KeyError("service invocation not found")
             if fingerprint and record["plan_fingerprint"] != fingerprint:
                 raise ServiceInvocationConflict("search batch plan fingerprint changed")
-            reason = self._set_fence_reason(connection, key, record, "failed")
+            reason = self._set_fence_reason(connection, key, record, "failed", error=reason)
             return {"receipt": self._project(connection, key, record) if record else None,
                     "fenced": True, "fence_reason": reason}
 

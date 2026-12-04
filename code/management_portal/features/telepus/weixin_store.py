@@ -3,6 +3,9 @@ from __future__ import annotations
 
 from functools import cached_property
 import hashlib
+from uuid import uuid4
+
+from . import outbound_tasks as outbound
 
 from management_common.postgres.database import PostgresDatabase
 
@@ -20,12 +23,6 @@ CREATE TABLE IF NOT EXISTS weixin_accounts (
 CREATE TABLE IF NOT EXISTS weixin_bindings (
  portal_actor TEXT PRIMARY KEY, session_id TEXT NOT NULL, data JSONB NOT NULL,
  expires_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP + INTERVAL '10 minutes'
-);
-CREATE TABLE IF NOT EXISTS outbound_queue (
- id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
- chat_id TEXT NOT NULL, channel TEXT NOT NULL DEFAULT 'weixin',
- item JSONB NOT NULL, manual BOOLEAN NOT NULL DEFAULT FALSE,
- created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE TABLE IF NOT EXISTS platform_message_ids (
  id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -141,27 +138,83 @@ class WeixinStore:
                             (chat, int(local_id))).fetchone()
         return row[0] if row else ''
 
-    def enqueue(self, chat, item, *, manual=False):
-        with self.router.connect() as c:
-            # Refresh may re-read an input that was reopened by the budget gate.
-            delivery = item.get('delivery')
-            key = delivery + ':' + str(item.get('question_session') or 'text') if delivery else ''
+    def enqueue(self, chat, item, *, task_id=None):
+        item = outbound.transport_item(item)
+        with self.router.transaction() as c:
+            account = c.execute("SELECT portal_actor FROM weixin_accounts WHERE ilink_bot_id=?", (chat[7:],)).fetchone()
+            if not account:
+                raise ValueError("Weixin binding unavailable")
             if item.get('notification_actor'):
-                key = 'notifications:' + item['notification_actor']
-            if key and c.execute("SELECT 1 FROM outbound_queue WHERE chat_id=? AND item->>'queue_key'=?", (chat, key)).fetchone():
-                return
-            if key:
-                item = {**item, 'queue_key': key}
-            c.execute('INSERT INTO outbound_queue(chat_id,item,manual) VALUES(?,?,?)', (chat, document(item), manual))
+                # A notification task renders the current ledger at send time.
+                # One outstanding task covers all events received before dispatch.
+                c.execute("SELECT pg_advisory_xact_lock(hashtextextended(?,0))", ('weixin-notice:' + chat,))
+                if c.execute(f"SELECT 1 FROM {outbound.table()} WHERE kind=? AND actor=? AND state IN {outbound.OPEN} "
+                             "AND cancel_requested_at IS NULL AND payload->'item'->>'notification_actor'=?",
+                             (outbound.WEIXIN, account[0], account[0])).fetchone():
+                    return
+            if item.get('delivery') and not task_id:
+                parts = [chat, item['delivery'], item.get('question_session') or 'text']
+                task_id = hashlib.sha256(document(parts).encode()).hexdigest()
+                if c.execute(f"SELECT 1 FROM {outbound.table()} WHERE kind=? AND task_id=?",
+                             (outbound.WEIXIN, task_id)).fetchone():
+                    return
+            task_id = task_id or uuid4().hex
+            outbound.tasks.enqueue(c.raw, kind=outbound.WEIXIN, task_id=task_id,
+                                   actor=account[0], subject=(item.get('link') or {}).get('resident_id', ''),
+                                   payload={'chat_id': chat, 'item': item})
+            if not item.get('notification_actor'):
+                # A reminder requests a fresh rendering of the notification ledger.
+                # A reply to the user takes precedence over that rendering (a
+                # question card may itself satisfy the outstanding reminder).
+                # Retire the obsolete request and accept a new one after the reply.
+                superseded = c.execute(f"""UPDATE {outbound.table()} SET
+                        state=CASE WHEN state='queued' THEN 'cancelled' ELSE state END,
+                        ended_at=CASE WHEN state='queued' THEN now() END,
+                        cancel_requested_at=now(), updated_at=now(), next_attempt_at=now(),
+                        last_error='Reminder superseded by a chat reply'
+                        WHERE kind=? AND order_key=? AND state IN ('queued','running')
+                        AND cancel_requested_at IS NULL AND NOT jsonb_exists(progress,'sending_keys')
+                        AND jsonb_exists(payload->'item','notification_actor')""",
+                        (outbound.WEIXIN, chat)).rowcount
+                if superseded:
+                    self.enqueue(chat, {'notification_actor': account[0]})
+            return task_id
 
     def pending(self, chat, *, manual=False):
         with self.router.connect() as c:
-            return [dict(r) for r in c.execute("SELECT * FROM outbound_queue WHERE chat_id=? AND manual=? "
-                "ORDER BY (item->>'notification_actor' IS NOT NULL),id", (chat, manual)).fetchall()]
+            if manual:
+                return c.execute(f"SELECT task_id AS id,payload->'item' AS item,result_ref FROM {outbound.table()} "
+                                 "WHERE kind=? AND order_key=? AND state='succeeded' "
+                                 "AND actor=(SELECT portal_actor FROM weixin_accounts WHERE ilink_bot_id=?) "
+                                 "AND jsonb_exists(result_ref, 'next_part') AND NOT jsonb_exists(progress,'more_claimed') "
+                                 "AND deadline_at>now() ORDER BY created_at,task_id LIMIT 1", (outbound.WEIXIN, chat, chat[7:])).fetchall()
+            return c.execute(f"SELECT task_id AS id, payload->'item' AS item FROM {outbound.table()} "
+                             f"WHERE kind=? AND order_key=? AND state IN {outbound.OPEN} "
+                             "ORDER BY created_at,task_id", (outbound.WEIXIN, chat)).fetchall()
 
-    def finish(self, row_id):
+    def continue_next(self, chat):
+        with self.router.transaction() as c:
+            rows = self.pending(chat, manual=True)
+            if not rows:
+                return
+            row = rows[0]
+            updated = c.execute(f"UPDATE {outbound.table()} SET progress=progress || jsonb_build_object('more_claimed', true) "
+                                "WHERE kind=? AND task_id=? AND NOT jsonb_exists(progress,'more_claimed')",
+                                (outbound.WEIXIN, row['id'])).rowcount
+            if updated:
+                ref = row['result_ref']
+                self.enqueue(chat, {**row['item'], 'part': ref['next_part'],
+                                    'send_id': ref['send_id']}, task_id=f"{ref['send_id']}.{ref['next_part']}")
+
+    def wake(self, chat):
+        with self.router.transaction() as c:
+            c.execute(f"UPDATE {outbound.table()} SET next_attempt_at=now() WHERE kind=? AND order_key=? "
+                      "AND state='queued' AND last_error='Waiting for a Weixin message'", (outbound.WEIXIN, chat))
+
+    def processed(self, local_id):
         with self.router.connect() as c:
-            c.execute('DELETE FROM outbound_queue WHERE id=?', (row_id,))
+            c.execute("INSERT INTO processed_updates(update_id,processed_at,channel) VALUES(?,?,'weixin') "
+                      "ON CONFLICT DO NOTHING", (-local_id, now_iso()))
 
     def budget(self, chat, *, reset=False, spent=False, blocked=False):
         with self.router.connect() as c:

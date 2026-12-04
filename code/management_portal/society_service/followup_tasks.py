@@ -1,6 +1,6 @@
 """Post-commit Society operations, dispatched using only the durable task identity."""
 from contextvars import ContextVar
-from datetime import datetime, timedelta, timezone
+from . import publication_tasks as tasks
 import hashlib
 import json
 import logging
@@ -18,27 +18,28 @@ def task_key(operation, identity):
     return hashlib.sha256(json.dumps([operation, identity], ensure_ascii=True).encode()).hexdigest()
 
 
-def install(c):
-    c.execute("""CREATE TABLE IF NOT EXISTS society_followups (
-        task_id text PRIMARY KEY, operation text NOT NULL, facts jsonb NOT NULL, failure text)""")
-
-
 def stage(c, operation, identity, **facts):
     key = task_key(operation, identity)
-    if business_tasks.enqueue(c, kind=KIND, task_id=key, payload={}, deadline_at=datetime.now(timezone.utc) + timedelta(days=7)):
-        c.execute("INSERT INTO society_followups(task_id,operation,facts) VALUES (%s,%s,%s::jsonb)",
-                  (key, operation, json.dumps(facts)))
+    subject = facts.get("resident_id") or facts.get("member_id") or facts.get("lineage_id") or ""
+    tasks.stage(c, KIND, key, {"operation": operation, "facts": facts}, subject, facts.get("actor", ""))
     return key
 
 
 def wake(task_id):
-    """Offer the committed row to the local owner before slower scanner discovery."""
-    def notify():
+    def attempt():
         try:
-            consume(task_id)
-        except Exception:
-            logging.getLogger(__name__).exception("Society follow-up remains pending: %s", task_id)
-    get_lineage_data_store().database.after_commit(lambda: invariant_locks.defer_until_state_unlock(notify))
+            tasks.run_inline(KIND, task_id, run)
+        except Exception as exc:
+            logging.getLogger(__name__).warning("Society follow-up %s deferred (%s)", task_id, type(exc).__name__)
+    tasks.after_commit(attempt)
+
+
+def settle_attachment(c, resident_id):
+    # Both the attachment and its compensation hold the same edge lock. The
+    # receipt commits with the effective action, including on crash and replay.
+    c.execute(f"UPDATE {tasks.table()} SET result_ref=result_ref || '{{\"settled\":true}}'::jsonb "
+              f"WHERE kind=%s AND task_id=%s AND state IN {tasks.ACTIVE}",
+              (KIND, task_key("branch_attachment", resident_id)))
 
 
 def send_notice_once(recipient, sender, message_id, send):
@@ -49,13 +50,13 @@ def send_notice_once(recipient, sender, message_id, send):
     from .resident.conversation_stream import get_repository
     db = get_lineage_data_store().database
     claimed = db.write(lambda c: c.execute(
-        "UPDATE society_followups SET facts=facts || jsonb_build_object('notice_recipient',%s::text,"
-        "'notice_id',%s::text) WHERE task_id=%s AND NOT (facts ? 'notice_recipient') AND failure IS NULL",
-        (recipient, message_id, task_id)).rowcount)
+        f"UPDATE {tasks.table()} SET result_ref=result_ref || jsonb_build_object('notice_recipient',%s::text,"
+        "'notice_id',%s::text) WHERE kind=%s AND task_id=%s AND state='running' AND NOT (result_ref ? 'notice_recipient')",
+        (recipient, message_id, KIND, task_id)).rowcount)
     if not claimed:
         with db.read() as c:
-            row = c.execute("SELECT facts FROM society_followups WHERE task_id=%s", (task_id,)).fetchone()
-        if row and (row["facts"].get("notice_recipient"), row["facts"].get("notice_id")) == (recipient, message_id):
+            row = tasks.store.read_task(c, KIND, task_id)
+        if row and (row["result_ref"].get("notice_recipient"), row["result_ref"].get("notice_id")) == (recipient, message_id):
             msg = get_repository().message(recipient, message_id)
             if msg and msg.get("author_id") == sender:
                 return None
@@ -66,7 +67,7 @@ def send_notice_once(recipient, sender, message_id, send):
     except Exception as exc:
         if getattr(exc, "commit_state", None) == "not_committed":
             db.write(lambda c: c.execute(
-                "UPDATE society_followups SET facts=facts-'notice_recipient'-'notice_id' WHERE task_id=%s", (task_id,)))
+                f"UPDATE {tasks.table()} SET result_ref=result_ref-'notice_recipient'-'notice_id' WHERE kind=%s AND task_id=%s", (KIND, task_id)))
         raise
     finally:
         _notice_task.reset(token)
@@ -90,13 +91,15 @@ def _apply(key, operation, facts):
                 return 5
             db = get_lineage_data_store().database
             with db.transaction() as c:
-                if not c.execute("SELECT 1 FROM society_followups WHERE task_id=%s FOR UPDATE", (key,)).fetchone():
+                if not c.execute(f"SELECT 1 FROM {tasks.table()} WHERE kind=%s AND task_id=%s "
+                                 "AND NOT (result_ref ? 'settled') AND state='running' FOR UPDATE",
+                                 (KIND, key)).fetchone():
                     return
                 record_domain.lifecycle_operations().enqueue_cleanup(rid, [{
                     "kind": "discard_unattached_branch", "lineage_id": lid, "resident_id": rid, "actor": facts["actor"],
                     "edge_id": facts["edge_id"], "source": facts["source"],
                 }])
-                c.execute("DELETE FROM society_followups WHERE task_id=%s", (key,))
+                settle_attachment(c, rid)
     elif operation == "workflow":
         from . import system_workflow_switches
         system_workflow_switches.sync_lineage(facts["lineage_id"], known_keys=tuple(facts["known_keys"]))
@@ -136,44 +139,18 @@ def _apply(key, operation, facts):
         raise ValueError("Unknown Society follow-up operation")
 
 
-def consume(task_id, failure=None):
-    db = get_lineage_data_store().database
+def run(task_id, payload):
     with invariant_locks.resident_lifecycle_lock("society-followup-" + task_id) as owned:
         if not owned:
-            raise RuntimeError("Follow-up is already running")
-        with db.read() as c:
-            row = c.execute("SELECT operation,facts FROM society_followups WHERE task_id=%s AND failure IS NULL",
-                            (task_id,)).fetchone()
-        if row is None:
-            return
-        if failure:
-            db.write(lambda c: c.execute("UPDATE society_followups SET failure=%s WHERE task_id=%s AND failure IS NULL",
-                                         (failure, task_id)))
-        else:
-            op, facts = row["operation"], row["facts"]
-            notice = op in {"retitle", "moved"} or (op == "facade" and facts.get("info"))
-            token = _notice_task.set(task_id if notice else None)
-            try:
-                delay = _apply(task_id, op, {k: v for k, v in facts.items() if k not in {"notice_recipient", "notice_id"}})
-            finally:
-                _notice_task.reset(token)
-            if delay is None:
-                db.write(lambda c: c.execute("DELETE FROM society_followups WHERE task_id=%s", (task_id,)))
-            return delay
-
-
-def _rpc(params):
-    from management_common.society_rpc_client import request_society, society_service_socket
-    return request_society(society_service_socket(), "runtime.followup.consume", params, timeout=120, restart_wait=0)
-
-
-def run(task_id, payload):
-    return _rpc({"task_id": task_id})["delay"]
-
-
-def expired(task_id, payload, reason):
-    _rpc({"task_id": task_id, "expiry_reason": reason})
+            return 1
+        op, facts = payload["operation"], payload["facts"]
+        notice = op in {"retitle", "moved"} or (op == "facade" and facts.get("info"))
+        token = _notice_task.set(task_id if notice else None)
+        try:
+            return _apply(task_id, op, facts)
+        finally:
+            _notice_task.reset(token)
 
 
 def register():
-    business_tasks.register(KIND, run, expired)
+    business_tasks.register(KIND, run, tasks.expired)

@@ -23,7 +23,6 @@ PAPER_COLLECTOR_WORK_ROOT = PAPER_STORE_ROOT / "_work" / "collector"
 
 
 # Legacy or unconfirmed jobs cannot be resumed from a canonical input receipt.
-COLLECTOR_STALE_SECONDS = 18 * 60 * 60
 _TERMINAL_STATUSES = {"done", "error", "cancelled", "deleted"}
 
 
@@ -37,10 +36,14 @@ def _set_paper_collection_job(job_id: str, patch: dict) -> dict:
         # Late progress/result callbacks cannot resurrect a deleted or ended job.
         # Only deletion and the writer's explicit release can change it further.
         if current and (current.get("deleted") or current.get("status") in _TERMINAL_STATUSES):
-            if not patch.get("deleted") and "process_owner" not in patch:
-                return _reconcile_paper_collection_retention(current, connection=connection)
             if not patch.get("deleted"):
-                patch = {"process_owner": patch["process_owner"]}
+                return _reconcile_paper_collection_retention(current, connection=connection)
+        if current and patch.get("status") in _TERMINAL_STATUSES and not patch.get("deleted"):
+            from .job_records import tasks
+            pending = connection.execute(f"SELECT cancel_requested_at FROM {tasks()} "
+                                         "WHERE kind='paper-collection' AND task_id=%s FOR UPDATE", (job_id,)).fetchone()
+            if pending and pending[0]:
+                return current
         found = paper_state_store.merge("collector_jobs", job_id, {**patch, "updated_at": _now()})
         found = _reconcile_paper_collection_retention(found, connection=connection)
     _notify_paper_projection(job_id, fields=["collector"])
@@ -49,19 +52,10 @@ def _set_paper_collection_job(job_id: str, patch: dict) -> dict:
 
 def _reconcile_paper_collection_retention(job: dict, *, connection) -> dict:
     """Finish only terminal work with no remaining writer, using its stored clock."""
-    from management_common.process.observation import process_is_alive
-
     if not job.get("deleted") and job.get("status") not in _TERMINAL_STATUSES:
         return job
-    if job.get("process_owner"):
-        if process_is_alive(job["process_owner"]):
-            return job
-        # The terminal update may precede a deleted writer's last file access.
-        # Its death is confirmed now; persist that conservative upper bound,
-        # rather than pretending the earlier delete timestamp ended the work.
-        job = paper_state_store.merge("collector_jobs", job['job_id'], {
-            "process_owner": {}, "updated_at": _now(),
-        })
+    if job.get("status") not in _TERMINAL_STATUSES:
+        return job
     ended_at = job.get("updated_at")
     if not ended_at or ended_at <= 0:
         raise ValueError(f"Collector {job['job_id']} has no confirmed terminal time")
@@ -79,13 +73,10 @@ def _finish_paper_collection_job(job_id: str) -> None:
         found = _paper_collection_job_by_id(job_id)
         if found is None:
             raise KeyError("paper collection job not found")
-        if not found.get('deleted') and found.get('status') not in _TERMINAL_STATUSES:
+        if found.get('status') not in _TERMINAL_STATUSES:
             # A failed terminal-state commit is not an end receipt. The task
             # host must persist its outcome before retention can release files.
             return
-        if not (found.get("process_owner") == {} and (found.get("updated_at") or 0) > 0
-                and (found.get("deleted") or found.get("status") in _TERMINAL_STATUSES)):
-            found = _set_paper_collection_job(job_id, {"process_owner": {}, "updated_at": _now()})
         RetentionStore().finish(
             job_id, at=instant(found['updated_at']), connection=connection)
 
@@ -179,7 +170,6 @@ def list_paper_collection_jobs(actor: str = "") -> dict:
 
 
 def start_paper_collection(payload: dict, actor: str = "") -> dict:
-    from .task_queue import enqueue
     from management_portal.features.paper.collector import CONTRACT, MAX_DIRECTION_CHARS, require_actor
 
     actor = require_actor(actor)
@@ -199,7 +189,6 @@ def start_paper_collection(payload: dict, actor: str = "") -> dict:
         "direction": direction,
         "collector_contract": CONTRACT,
         "requested_message_id": f"msg_{secrets.token_hex(16)}",
-        "process_owner": {},
         "max_papers": max_papers,
         "status": "queued",
         "step": "queued",
@@ -213,7 +202,6 @@ def start_paper_collection(payload: dict, actor: str = "") -> dict:
     }
     with LOCK, paper_state_store.locked("collector_jobs") as connection:
         paper_state_store.append("collector_jobs", job)
-        enqueue("collection", job_id, {"actor": actor}, connection=connection)
     return _public_paper_collection_job(job)
 
 
@@ -221,18 +209,25 @@ def delete_paper_collection_job(payload: dict, actor: str = "") -> dict:
     job_id = str(payload.get("job_id") or "").strip()
     if not job_id:
         raise ValueError("paper collection job id required")
-    with LOCK, paper_state_store.locked("collector_jobs"):
+    with LOCK, paper_state_store.locked("collector_jobs") as connection:
         job = _paper_collection_job_by_id(job_id)
         if not job or job.get("deleted"):
             raise KeyError("paper collection job not found")
-        _set_paper_collection_job(job_id, {"deleted": True, "status": "deleted", "step": "deleted", "progress": 100})
+        from .job_records import tasks
+        row = connection.execute(f"""SELECT state FROM {tasks()} WHERE kind='paper-collection'
+            AND task_id=%s FOR UPDATE""", (job_id,)).fetchone()
+        if row["state"] in {"running", "expiring"}:
+            from management_common.tasks.store import request_cancel
+            request_cancel(connection, "paper-collection", job_id)
+            _set_paper_collection_job(job_id, {"deleted": True})
+        else:
+            _set_paper_collection_job(job_id, {"deleted": True, "status": "deleted", "step": "deleted", "progress": 100})
     return {"ok": True, "job_id": job_id}
 
 
 def run_task(job_id, payload):
     from management_common.operation.identity import operation_identity_scope
     from management_common.principal.principal_core import OperationIdentity
-    from management_common.process.observation import process_identity
     from .collector import require_job_input
     job = _paper_collection_job_by_id(job_id)
     if not job or job.get("deleted") or job.get("status") in _TERMINAL_STATUSES:
@@ -249,20 +244,18 @@ def run_task(job_id, payload):
         expire_task(job_id, payload, str(exc))
         return
     with operation_identity_scope(OperationIdentity.for_actor(actor)):
-        with LOCK, paper_state_store.locked("collector_jobs"):
-            current = _paper_collection_job_by_id(job_id)
-            if not current or current.get("deleted") or current.get("status") in _TERMINAL_STATUSES:
-                return
-            _set_paper_collection_job(job_id, {"process_owner": process_identity()})
-        try:
-            _run_paper_collection_job(job_id)
-        finally:
-            # Admission/IO can fail before the writer enters its own cleanup.
-            # Clear the writer receipt when this invocation stops.
-            with LOCK, paper_state_store.locked("collector_jobs"):
-                current = _paper_collection_job_by_id(job_id)
-                if current and current.get("process_owner") == process_identity():
-                    _set_paper_collection_job(job_id, {"process_owner": {}})
+        _run_paper_collection_job(job_id)
+
+
+def cancel_task(job_id, payload):
+    """The scanner serializes cancellation with the writer's last file access."""
+    with LOCK, paper_state_store.locked("collector_jobs") as connection:
+        job = _paper_collection_job_by_id(job_id)
+        if not job or job["status"] in _TERMINAL_STATUSES:
+            return
+        stopped = paper_state_store.merge("collector_jobs", job_id, {
+            "status": "cancelled", "step": "cancelled", "updated_at": _now()})
+        _reconcile_paper_collection_retention(stopped, connection=connection)
 
 
 def expire_task(job_id, payload, reason):

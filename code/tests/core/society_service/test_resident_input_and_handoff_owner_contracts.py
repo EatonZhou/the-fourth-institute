@@ -1,6 +1,7 @@
 """
 :module: workflow.wall
 """
+from tests.support import society_publication_test_support as pub
 from tests.support.cross_owner_storage_test_support import owners  # noqa: F401 - fixture dependency
 from tests.support.team_workflow_test_support import LOCAL_POPEN, instruction, team
 from copy import deepcopy
@@ -14,7 +15,7 @@ import pytest
 
 from management_portal.execution.contracts import ExecutionRequest
 from management_portal.society_service.shared import agent_context_selection
-from management_portal.society_service import invariant_locks, state_store; from management_portal.society_service.lineage import handoffs as lineage_handoffs, lifecycle as lineage_lifecycle, state as lineage_state; from management_portal.society_service.resident import catalog as resident_catalog, conversation_stream as resident_conversation_stream, delivery_work as resident_delivery_work, execution_work as resident_execution_work, input_queue_domain as resident_input_queue_domain, protocol as resident_protocol, record_domain as resident_record_domain
+from management_portal.society_service import invariant_locks, state_store; from management_portal.society_service.lineage import handoffs as lineage_handoffs, lifecycle as lineage_lifecycle, state as lineage_state; from management_portal.society_service.resident import catalog as resident_catalog, conversation_stream as resident_conversation_stream, execution_work as resident_execution_work, input_queue_domain as resident_input_queue_domain, protocol as resident_protocol, record_domain as resident_record_domain
 from management_portal.society_service.resident import lifecycle_domain as resident_lifecycle_domain
 from management_portal.society_service.resident import workspace_domain as resident_workspace_domain
 from management_portal.society_service.lineage import aggregate as lineage_aggregate
@@ -164,7 +165,7 @@ def test_queued_input_ack_requires_readable_immutable_message_and_state(input_te
         stored = resident_protocol.get_resident_message(resident_id, ACTOR, message_id)
         assert receipt["accepted"] and receipt["message_id"] == message_id
         assert "message" not in receipt and "input_state" not in receipt
-        resident_delivery_work.drain(resident_id)
+        pub.drain(resident_id)
         stored = resident_protocol.get_resident_message(resident_id, ACTOR, message_id)
         assert stored["content_parts"] == payload["message"]["content_parts"]
         started = not closed and index == 0
@@ -275,7 +276,7 @@ def test_bootstrap_admission_starts_unless_intake_is_closed(input_team, closed):
     message_id = payload["message"]["message_id"]
     assert receipt["accepted"] and receipt["message_id"] == message_id
     assert resident_protocol.get_resident_message(resident_id, ACTOR, message_id)["content_parts"] == payload["message"]["content_parts"]
-    resident_delivery_work.drain(resident_id)
+    pub.drain(resident_id)
     assert resident_protocol.get_resident_input_state(resident_id, ACTOR, message_id)["state"] == (
         "queued" if closed else "running"
     )

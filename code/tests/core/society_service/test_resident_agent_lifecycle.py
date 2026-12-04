@@ -5,6 +5,7 @@
 
 :module: resident.identity
 """
+from tests.support import society_publication_test_support as pub
 from types import SimpleNamespace
 
 import pytest
@@ -12,7 +13,7 @@ import pytest
 from management_common.projection_receipts import CommittedProjectionError
 from management_portal.execution.agent_data.data_store import get_agent_data_store
 from management_portal.society_service.lineage import resident_nodes as lineage_resident_nodes; from management_portal.society_service import principal_hierarchy_domain; from management_portal.society_service.resident import catalog as resident_catalog, domain as resident_domain, execution_domain as resident_execution_domain, domain_common as resident_domain_common, registration_domain as resident_registration_domain, record_domain as resident_record_domain, execution_engine_domain as resident_execution_engine_domain
-from management_portal.society_service.resident.resource_projection import ResidentResourceProjectionWorker
+from management_portal.society_service.resident.resource_projection import ResidentResourcePublisher
 from tests.support.resident_creation_test_support import _new_session_payload, future_creation_store
 
 
@@ -161,12 +162,13 @@ def test_background_publication_cannot_mark_ready_when_agent_creation_fails(futu
     record = resident_domain.register_resident(_new_session_payload("Worker failure"), "sample_admin")
     store = resident_catalog.get_catalog().state_store
     store.enqueue_resident_resource_projection(record["resident_id"], {**record, "registration_state": "resource_pending"})
-    claims = store.claim_resident_resource_projections(resident_id=record["resident_id"])
+    claims = pub.claim_projection(store, resident_id=record["resident_id"])
     published = []
     monkeypatch.setattr(resident_catalog, "ensure_resident_agent", lambda *a, **k: (_ for _ in ()).throw(OSError("Agent offline")))
-    worker = ResidentResourceProjectionWorker(store, SimpleNamespace(sync_resident_resource_bundles=lambda *a, **k: published.append(a)))
+    worker = ResidentResourcePublisher(store, SimpleNamespace(sync_resident_resource_bundles=lambda *a, **k: published.append(a)))
     with pytest.raises(OSError, match="Agent offline"):
-        worker._publish(claims)
+        with pub.attempt_scope(claims[0]):
+            worker.publish(claims[0]["task_id"], claims[0]["payload"])
     assert published == []
     assert store.resident_resource_projection_pending(record["resident_id"])
 

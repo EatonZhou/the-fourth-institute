@@ -192,7 +192,7 @@ class ResourceRegistrationStore:
                     (operation_id, fingerprint, resource_type, actor, resource_id, current_lifecycle()),
                 ).fetchone()
                 from .lifecycle_tasks import enqueue_deadline, REGISTRATION
-                enqueue_deadline(connection, REGISTRATION, operation_id)
+                enqueue_deadline(connection, REGISTRATION, operation_id, subject=resource_id, actor=actor)
             connection.commit()
             return str(row[0]), created
 

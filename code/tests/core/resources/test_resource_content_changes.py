@@ -112,11 +112,12 @@ def test_failed_receipt_publication_recovers_once_from_prepared_inode(receipt_st
         assert capture["errors"] == 1
     assert path.read_text() == "committed"
     assert receipt_store.for_execution("execution-resource-test", ACTOR) == []
-    with receipt_store.database.read() as conn:
-        key = conn.execute(f'SELECT change_id FROM {receipt_store.pending} WHERE resource_id=%s',
-                           (KNOWLEDGE_ID,)).fetchone()[0]
-    assert reconcile_file(key, {}) is None
-    assert reconcile_file(key, {}) is None
+    with content_changes.tasks.database().read() as conn:
+        job = conn.execute("SELECT task_id,payload FROM tasks WHERE kind=%s AND subject=%s",
+                           (content_changes.FILE_TASK, KNOWLEDGE_ID)).fetchone()
+    key = job['task_id']
+    assert reconcile_file(key, job['payload']) is None
+    assert reconcile_file(key, job['payload']) is None
     changes = receipt_store.for_execution("execution-resource-test", ACTOR)
     assert [(c["change_id"], c["after"]["text"]) for c in changes] == [(key, "committed")]
 
@@ -299,16 +300,16 @@ def test_skill_and_experiment_writers_capture_exact_content(receipt_store, tmp_p
 
 
 def test_receipt_intent_failure_precedes_file_publication(receipt_store, monkeypatch, tmp_path):
-    from management_portal.resources import lifecycle_tasks
     from management_portal.resources.content_changes import file_change_batch
     path = tmp_path / 'source.md'
     path.write_text('original')
-    monkeypatch.setattr(lifecycle_tasks, 'enqueue_deadline', Mock(side_effect=RuntimeError('queue unavailable')))
+    monkeypatch.setattr(content_changes.tasks, 'enqueue', Mock(side_effect=RuntimeError('queue unavailable')))
     with execution_scope('execution-resource-test'), capture_content_changes(actor=ACTOR, resource_id=KNOWLEDGE_ID):
         with pytest.raises(RuntimeError, match='queue unavailable'), file_change_batch(KNOWLEDGE_ID):
             record_text_change(KNOWLEDGE_ID, path, 'original', 'next')
             knowledge_backend._write_text_atomic(path, 'next')
     assert path.read_text() == 'original'
     assert not receipt_store.for_execution('execution-resource-test', ACTOR)
-    with receipt_store.database.read() as conn:
-        assert not conn.execute(f'SELECT 1 FROM {receipt_store.pending}').fetchone()
+    with content_changes.tasks.database().read() as conn:
+        assert not conn.execute("SELECT 1 FROM tasks WHERE kind=%s",
+                                (content_changes.FILE_TASK,)).fetchone()

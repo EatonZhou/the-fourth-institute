@@ -141,6 +141,8 @@ DOMAIN_OPERATIONS = {
         """),
     ),
     "lineage": _catalog(
+        (Operation("write", "lineage", implementation='management_portal.society_service.script_runs.service'),
+         "delete_scoped_script_run"),
         (Operation("write", "lineage", implementation='management_portal.society_service.lineage.domain'),
          "register_provider_validation"),
         (Operation("write", "lineage", implementation='management_common.provider.validation_timeouts'),

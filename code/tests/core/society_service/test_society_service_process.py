@@ -3,6 +3,7 @@
 :module: platform.core
 """
 from __future__ import annotations
+from tests.support import society_publication_test_support as pub
 from tests.support.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
 from management_common.runtime_configuration import configuration
 from pathlib import Path
@@ -799,28 +800,15 @@ def test_read_pools_split_the_cores_between_dev_and_release(monkeypatch):
     assert lineage_server.CONVERSATION_INDEX_WORKERS == 3
 
 
-def test_business_task_lease_delivers_terminal_through_society_socket(lineage_process, monkeypatch):
-    from management_common import society_rpc_client
-    from management_portal.resources import business_tasks_runtime as runtime, business_tasks_store as store
+def test_owner_task_delivers_resident_terminal(monkeypatch):
     from management_portal.society_service import terminal_outbox
     from management_portal.society_service.state_store import get_lineage_data_store
-
-    client, _ = lineage_process
-    monkeypatch.setattr(society_rpc_client, "society_service_socket", lambda: client.socket_path)
-    monkeypatch.setattr(_RuntimePort, "consume_terminal", staticmethod(terminal_outbox.consume))
     seen = []
     monkeypatch.setattr(terminal_outbox, "_deliver", lambda item: seen.append(item["execution_id"]))
     db = get_lineage_data_store().database
-    db.write(lambda c: terminal_outbox.enqueue_confirmation(c, "resident_0123456789ab", "test-eid"))
-    handlers = {terminal_outbox.KIND: (terminal_outbox.run, terminal_outbox.on_expired)}
-    scanner = runtime.Scanner(handlers)
-    with store.database().transaction() as c:
-        job, = store.claim(c, scanner.owner, handlers, expired=False, limit=1, lease_seconds=60)
-    scanner._work(job)
-    with store.database().read() as c:
-        assert c.execute("SELECT state FROM tasks WHERE kind=%s AND task_id=%s",
-                         (job["kind"], job["task_id"])).fetchone()[0] == "succeeded"
+    db.write(lambda c: terminal_outbox.enqueue_confirmation(c,"resident_0123456789ab","test-eid"))
+    job, = pub.active(terminal_outbox.KIND)
+    assert job["owner_service"] == "SocietyService"
+    pub.terminal(job["task_id"])
+    pub.terminal(job["task_id"])
     assert seen == ["test-eid"]
-    with db.read() as c:
-        assert not c.execute("SELECT 1 FROM resident_terminal_outbox WHERE task_id=%s",
-                             (job["task_id"],)).fetchone()

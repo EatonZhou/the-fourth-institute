@@ -37,7 +37,7 @@ def world(tmp_path, permissions, monkeypatch):
     old.mkdir()
     with queue.database.transaction() as conn:
         cleanup = queue.enqueue(old, owner_id=ARTICLE, operation_id='original-delete', actor=ACTOR, connection=conn)
-        conn.execute(f'UPDATE {queue.table} SET completed_at=clock_timestamp() WHERE cleanup_id=%s', (cleanup,))
+        conn.execute(f"""UPDATE {queue.tasks} SET state='succeeded',ended_at=clock_timestamp() WHERE task_id IN (SELECT cleanup_id FROM {queue.rows}) AND task_id=%s""", (cleanup,))
     page = history_page()
     monkeypatch.setattr(resident_deleted_history, 'read_history', lambda *a, **kw: deepcopy(page))
     listing = json.dumps({'entries': [{'name': 'latest.pdf'}], 'truncated': False}).encode()

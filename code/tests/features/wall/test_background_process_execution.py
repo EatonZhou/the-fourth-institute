@@ -53,18 +53,18 @@ def test_board_search_starts_portal_business_task(monkeypatch, runtime) -> None:
     catalog = [{"item_id": "wall_0123456789ab", "title": "Migration"}]
     monkeypatch.setattr(board_semantic_search_backend, "search_catalog", Mock(return_value=catalog))
     _set_execution_response(runtime, monkeypatch, {"results": [{"item_id": catalog[0]["item_id"], "score": 91}]})
-    schedule = Mock(return_value=True)
-    monkeypatch.setattr(business_tasks, "start", schedule)
 
     search = semantic_search_jobs.start_search("wall", {"project": "portal", "query": "migration"}, "alice")
     job = getter(search["search_id"])
     assert job["execution_contract"] == shared_search_adapter.CONTRACT
     assert job["run_generation"] == 1
-    assert schedule.call_count == 1
-    _, target, surface, search_id, generation = schedule.call_args.args
-    assert target is semantic_search_jobs.run_job
-    assert (surface, search_id, generation) == ("wall", job["search_id"], job["run_generation"])
-    target(surface, search_id, generation)
+    search_id = job['search_id']
+    from management_portal.resources.semantic_search_storage import KIND,table
+    from management_portal.resources.semantic_search_store import database
+    with database().read() as connection:
+        row = connection.execute(f'SELECT * FROM {table()} WHERE kind=%s AND subject=%s', (KIND,search_id)).fetchone()
+    assert (row['owner_service'],row['state']) == ('SocietyService','queued')
+    shared_search_adapter.run_search_job(search_id,job['surface'],job['run_generation'])
 
     saved = getter(search_id)
     assert saved["status"] == "done"
@@ -79,7 +79,7 @@ def test_board_search_starts_portal_business_task(monkeypatch, runtime) -> None:
     assert "service_invocation" not in saved
     assert runtime.owner.get_invocation(job=saved, surface="wall")["receipt"]["status"] == "completed"
     semantic_search_jobs.start_task(saved)
-    assert schedule.call_count == 1
+    assert getter(search_id)["status"] == "done"
 
 
 def test_knowledge_search_starts_portal_business_task(monkeypatch, runtime) -> None:
@@ -89,18 +89,18 @@ def test_knowledge_search_starts_portal_business_task(monkeypatch, runtime) -> N
     candidates = Mock(return_value={"items": [candidate]})
     monkeypatch.setattr(knowledge_backend, "resource_index_snapshot", candidates)
     _set_execution_response(runtime, monkeypatch, {"results": [{"kb_id": candidate["kb_id"], "score": 92}]})
-    schedule = Mock(return_value=True)
-    monkeypatch.setattr(business_tasks, "start", schedule)
 
     search = semantic_search_jobs.start_search("knowledge", {"query": "migration"}, "alice")
     job = getter(search["search_id"])
     assert job["execution_contract"] == shared_search_adapter.CONTRACT
     assert job["run_generation"] == 1
-    assert schedule.call_count == 1
-    _, target, surface, search_id, generation = schedule.call_args.args
-    assert target is semantic_search_jobs.run_job
-    assert (surface, search_id, generation) == ("knowledge", job["search_id"], job["run_generation"])
-    target(surface, search_id, generation)
+    search_id = job['search_id']
+    from management_portal.resources.semantic_search_storage import KIND,table
+    from management_portal.resources.semantic_search_store import database
+    with database().read() as connection:
+        row = connection.execute(f'SELECT * FROM {table()} WHERE kind=%s AND subject=%s', (KIND,search_id)).fetchone()
+    assert (row['owner_service'],row['state']) == ('SocietyService','queued')
+    shared_search_adapter.run_search_job(search_id,job['surface'],job['run_generation'])
 
     saved = getter(search_id)
     assert saved["status"] == "done"
@@ -117,4 +117,4 @@ def test_knowledge_search_starts_portal_business_task(monkeypatch, runtime) -> N
     assert runtime.owner.get_invocation(job=saved, surface="knowledge")["receipt"]["status"] == "completed"
     assert all(call.kwargs == {"active_only": False, "actor": "alice"} for call in candidates.call_args_list)
     semantic_search_jobs.start_task(saved)
-    assert schedule.call_count == 1
+    assert getter(search_id)["status"] == "done"

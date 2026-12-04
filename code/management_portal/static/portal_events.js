@@ -116,7 +116,7 @@
         for (const residentId of interest.residentIds) residents.add(residentId);
       }
     }
-    const params = new URLSearchParams({ domains: "execution,resource,resident,lineage,projection" });
+    const params = new URLSearchParams({ domains: "execution,resource,resident,lineage,projection,task" });
     if (residents.size) params.set("resident_ids", [...residents].sort().join(","));
     return `/api/events?${params}`;
   }

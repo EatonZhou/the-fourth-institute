@@ -16,6 +16,7 @@ KINDS = ('resource_projection_releases',)
 def enqueue_release(connection, document):
     task_id = uuid4().hex
     business_tasks.enqueue(connection, kind=TASK_KIND, task_id=task_id,
+                           subject=document["resource_id"], actor=document.get("actor") or "",
                            payload={"resource_id": document["resource_id"]},
                            deadline_at=datetime.now(timezone.utc) + timedelta(days=7))
     return {**document, "task_id": task_id}

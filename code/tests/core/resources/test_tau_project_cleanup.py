@@ -2,6 +2,7 @@
 
 :module: workflow.project
 """
+from tests.support.directory_task_support import run_directory_tasks
 import json
 
 import pytest
@@ -209,7 +210,7 @@ def test_named_project_cleanup_reaches_real_owner(tmp_path, monkeypatch):
     monkeypatch.setattr(project_registry, '_cache', None)
     assert registration_release_complete('Example')
     assert project_registry.project('Example') is None
-    get_directory_cleanup_store().run_pending()
+    run_directory_tasks(get_directory_cleanup_store())
     assert not project_root.exists()
 
 

@@ -3,6 +3,7 @@
 :module: resident.workspace-memory
 :design: decision_4aa13bc21e8e
 """
+from tests.support.directory_task_support import run_directory_tasks
 import pytest
 
 from management_common.directory.cleanup_store import get_directory_cleanup_store
@@ -67,7 +68,7 @@ def test_owner_tree_deletes_bound_workspaces_without_stopping_reader(future_crea
     current_reader = resident_catalog.get_catalog().get(reader['resident_id'])
     assert current_reader['intake_open'] is True
     assert owner['owned_workspace_id'] not in {b['workspace_id'] for b in current_reader['workspace_bindings']}
-    get_directory_cleanup_store().run_pending()
+    run_directory_tasks(get_directory_cleanup_store())
     assert not path.exists()
 
 
@@ -81,7 +82,7 @@ def test_external_workspace_follows_its_owner(future_creation_store, tmp_path):
     get_workspace_store().ensure(wid, str(external), owner_id=owner['resident_id'])
     lineage_lifecycle.delete_lineage(owner['lineage_id'], 'sample_admin')
     assert not get_workspace_store().rows([wid])
-    get_directory_cleanup_store().run_pending()
+    run_directory_tasks(get_directory_cleanup_store())
     assert not external.exists()
 
 
@@ -137,7 +138,7 @@ def test_deletion_cancels_execution_before_identity_commit(future_creation_store
 
 def test_project_queue_failure_rolls_back_children_without_publishing_tombstones(future_creation_store, monkeypatch):
     from management_portal.society_service import project_domain, project_folders; from management_portal.society_service.resident import catalog as resident_catalog
-    from management_portal.society_service.resident.resource_projection import ResidentResourceProjectionWorker
+    from management_portal.society_service.resident.resource_projection import ResidentResourcePublisher
     from tests.support.registry_support import write_projects
     from management_portal.hatg.contracts import InstructionError
     owner = resident_domain.register_resident(_new_session_payload('Project child'), 'sample_admin')
@@ -146,7 +147,7 @@ def test_project_queue_failure_rolls_back_children_without_publishing_tombstones
         'id': 'project_test', 'path': str(project_root),
         'directory': {'owner_id': 'project_test'}}]})
     published = []
-    monkeypatch.setattr(ResidentResourceProjectionWorker, 'confirm_tombstone', lambda self, rid: published.append(rid))
+    monkeypatch.setattr(ResidentResourcePublisher, 'confirm_tombstone', lambda self, rid: published.append(rid))
     from management_common.directory.cleanup_store import DirectoryCleanupStore
     enqueue = DirectoryCleanupStore.enqueue
     def fail_project(self, path, **kwargs):

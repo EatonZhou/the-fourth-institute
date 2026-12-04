@@ -2,6 +2,7 @@
 
 :module: platform.core
 """
+from tests.support.directory_task_support import run_directory_tasks
 import pytest
 from concurrent.futures import ThreadPoolExecutor
 from psycopg.errors import LockNotAvailable, RaiseException
@@ -53,7 +54,7 @@ def test_identity_retirement_preserves_independent_and_borrowed_roots(tmp_path):
     assert set(result['preserved_paths']) == {str(independent), str(article)}
     assert store.rows([bid]) and not store.rows([wid])
     for cleanup_id in result['cleanup_ids']:
-        get_directory_cleanup_store().run_pending(cleanup_id=cleanup_id)
+        run_directory_tasks(get_directory_cleanup_store(), cleanup_id=cleanup_id)
     assert not owned.exists()
     assert (independent / 'content').is_file() and (article / 'content').is_file()
     with store.database.transaction() as connection:
@@ -123,12 +124,12 @@ def test_cleanup_retry_uses_frozen_cuts_and_no_follow(tmp_path, monkeypatch):
         result = retire_identity_directory(rid, root, connection=connection, actor='test', deleted_at='2026-11-18T00:00:00Z')
     original = cleanup.remove_path
     monkeypatch.setattr(cleanup, 'remove_path', lambda *a: (_ for _ in ()).throw(OSError('injected')))
-    outcome = store.cleanup.run_pending(cleanup_id=result['cleanup_ids'][0])
+    outcome = run_directory_tasks(store.cleanup, cleanup_id=result['cleanup_ids'][0])
     assert outcome[0]['status'] == 'retry'
     monkeypatch.setattr(cleanup, 'remove_path', original)
     with store.database.transaction() as connection:
-        connection.execute(f'UPDATE {store.cleanup.table} SET available_at=clock_timestamp() WHERE cleanup_id=%s', (result['cleanup_ids'][0],))
-    assert store.cleanup.run_pending(cleanup_id=result['cleanup_ids'][0])[0]['status'] == 'completed'
+        connection.execute(f"""UPDATE {store.cleanup.tasks} SET next_attempt_at=clock_timestamp() WHERE task_id IN (SELECT cleanup_id FROM {store.cleanup.rows}) AND task_id=%s""", (result['cleanup_ids'][0],))
+    assert run_directory_tasks(store.cleanup, cleanup_id=result['cleanup_ids'][0])[0]['status'] == 'completed'
     assert (paper / 'content').read_text() == 'independent'
     assert (secret / 'content').read_text() == 'outside'
     assert not (root / 'link').exists()
@@ -209,7 +210,7 @@ def test_indexed_work_does_not_visit_unrelated_objects_or_reservations(tmp_path,
     monkeypatch.setattr(PostgresConnection, 'execute', checked)
     with store.database.transaction() as connection:
         result = retire_identity_directory(rid, root, connection=connection, actor='test', deleted_at='2026-11-18T00:00:00Z')
-    store.cleanup.run_pending(cleanup_id=result['cleanup_ids'][0])
+    run_directory_tasks(store.cleanup, cleanup_id=result['cleanup_ids'][0])
     assert not any('/unrelated/' in right for _, right in calls)
     assert len(calls) < 12
     record_property('unrelated_objects', 1200)
@@ -243,7 +244,7 @@ def test_retention_type_policy_and_committed_move_cancellation(tmp_path, monkeyp
         result = retire_identity_directory(rid, root, connection=connection, actor='test', deleted_at='2026-11-18T00:00:00Z')
     assert str(session) in result['preserved_paths']
     for row in store.cleanup.status(owner_id=rid):
-        store.cleanup.run_pending(cleanup_id=row['cleanup_id'])
+        run_directory_tasks(store.cleanup, cleanup_id=row['cleanup_id'])
     assert not old.exists() and not tmp.exists() and session.exists()
     with store.database.read() as connection:
         assert connection.execute(f'SELECT category FROM {retention.table} WHERE owner_id=%s', (rid,)).fetchone()['category'] == 'provider_session'
@@ -298,17 +299,17 @@ def test_migration_preserves_existing_mixed_pending_cleanup(tmp_path):
     with store.database.transaction() as connection:
         cleanup_id = store.cleanup.enqueue(root, owner_id='old-owner', actor='test', operation_id='legacy', connection=connection)
         completed = store.cleanup.enqueue(tmp_path / 'completed', owner_id='historical', actor='before', operation_id='done', connection=connection)
-        connection.execute(f'UPDATE {store.cleanup.table} SET completed_at=clock_timestamp() WHERE cleanup_id=%s', (completed,))
-        before = dict(connection.execute(f'SELECT * FROM {store.cleanup.table} WHERE cleanup_id=%s', (completed,)).fetchone())
-        pending_before = dict(connection.execute(f'SELECT * FROM {store.cleanup.table} WHERE cleanup_id=%s', (cleanup_id,)).fetchone())
+        connection.execute(f"""UPDATE {store.cleanup.tasks} SET state='succeeded',ended_at=clock_timestamp() WHERE task_id IN (SELECT cleanup_id FROM {store.cleanup.rows}) AND task_id=%s""", (completed,))
+        before = dict(connection.execute(f'SELECT * FROM {store.cleanup.rows} WHERE cleanup_id=%s', (completed,)).fetchone())
+        pending_before = dict(connection.execute(f'SELECT * FROM {store.cleanup.rows} WHERE cleanup_id=%s', (cleanup_id,)).fetchone())
         report = migrate_dependencies(connection, identities=[(rid, root)])
         assert report['pending_tasks_examined'] == report['pending_tasks_augmented'] == 1
         assert report['preserved_locations_added'] >= 1
         assert report['completed_tasks_modified'] == 0
-        assert dict(connection.execute(f'SELECT * FROM {store.cleanup.table} WHERE cleanup_id=%s', (completed,)).fetchone()) == before
-        pending_after = dict(connection.execute(f'SELECT * FROM {store.cleanup.table} WHERE cleanup_id=%s', (cleanup_id,)).fetchone())
+        assert dict(connection.execute(f'SELECT * FROM {store.cleanup.rows} WHERE cleanup_id=%s', (completed,)).fetchone()) == before
+        pending_after = dict(connection.execute(f'SELECT * FROM {store.cleanup.rows} WHERE cleanup_id=%s', (cleanup_id,)).fetchone())
         assert {k: v for k, v in pending_after.items() if k != 'preserved_locations'} == {k: v for k, v in pending_before.items() if k != 'preserved_locations'}
-    store.cleanup.run_pending(cleanup_id=cleanup_id)
+    run_directory_tasks(store.cleanup, cleanup_id=cleanup_id)
     assert (article / 'main.tex').read_text() == 'kept'
 
 
@@ -337,7 +338,7 @@ def test_independent_resource_types_survive_and_block_late_allocation(tmp_path):
     with pytest.raises(FileExistsError):
         store.ensure('workspace_000000009999', str(root / 'late'))
     for cleanup in plan['cleanup_ids']:
-        store.cleanup.run_pending(cleanup_id=cleanup)
+        run_directory_tasks(store.cleanup, cleanup_id=cleanup)
     for kind, (identifier, document) in resources.items():
         assert (root / kind / 'contents').read_text() == kind
         assert registry.get(kind, identifier) == document

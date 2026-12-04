@@ -3,6 +3,7 @@
 :module: resident.workspace-memory
 :design: decision_4aa13bc21e8e
 """
+from tests.support.directory_task_support import run_directory_tasks
 from tests.support.directory_move_safety_test_support import cross_device
 from tests.support.directory_fixture_support import directory_owners  # noqa: F401
 from pathlib import Path
@@ -134,10 +135,10 @@ def test_copy_dependencies_complete_before_old_directory_cleanup(workspace, monk
         raise OSError('dependency pending')
     with pytest.raises(OperationError):
         mover.finish(operation, dependencies=pending)
-    mover.cleanup.run_pending()
+    run_directory_tasks(mover.cleanup)
     assert workspace.root.is_dir() and target.is_dir()
     DirectoryMoveStore().recover(dependencies=lambda *_: None)
-    mover.cleanup.run_pending()
+    run_directory_tasks(mover.cleanup)
     assert not workspace.root.exists() and target.is_dir()
 
 
@@ -241,7 +242,7 @@ def test_deleted_owner_still_cleans_old_copy_after_dependency_failure(workspace,
                               actor='sample_admin', terminate=lambda _: None)
     mover.database.write(lambda c: mover.commit(operation, connection=c, update=relocate_nested))
     mover.database.write(lambda c: cancel_owner_moves(c, WID))
-    mover.cleanup.run_pending()
+    run_directory_tasks(mover.cleanup)
     assert mover.get(operation)['phase'] == 'cancelled'
     assert not workspace.root.exists() and target.is_dir()
 
@@ -314,7 +315,7 @@ def test_retirement_uses_pending_cleanup_but_not_completed_snapshot(workspace):
         second = mover.cleanup.enqueue(pending, owner_id='pending', operation_id='pending', actor='actor', connection=connection)
         return first, second
     first, _ = mover.database.write(enqueue)
-    mover.cleanup.run_pending(cleanup_id=first)
+    run_directory_tasks(mover.cleanup, cleanup_id=first)
     completed.mkdir()
     (completed / 'host-file').write_text('new owner')
     cleanup_external_owned()

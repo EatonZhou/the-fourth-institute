@@ -11,7 +11,7 @@ from typing import Any
 from management_common.portal.database import portal_database
 from .family import relay_storage
 from .graph import path_storage as trigger_path_storage; from .family import chat_storage, storage as family_storage; from .resident import storage as resident_storage, execution_storage as resident_execution_storage; from . import program_work_storage, domain_work_storage, relation_work_storage
-from .resident import delivery_storage as resident_delivery_storage, prepared_input_storage as resident_prepared_input_storage
+from .resident import prepared_input_storage as resident_prepared_input_storage
 from . import blackboard_storage, workspace_dependencies
 from .graph import graph_storage, duty_storage; from . import definition_collections; from .lineage import metadata_storage as lineage_metadata_storage
 from .graph import delivery_storage as wire_delivery_storage
@@ -84,16 +84,9 @@ LINEAGE_DATA_COLUMNS = {
     **duty_storage.COLUMNS,
     **trigger_path_storage.COLUMNS,
     "resident_execution_work": resident_execution_storage.COLUMNS,
-    "resident_execution_release_work": ("execution_id","resident_id","actor"),
-    "resident_delivery_work": resident_delivery_storage.COLUMNS,
     "resident_mailbox": (
         "resident_id", "message_id", "place", "position", "group_id",
         "author_id", "accepted_at", "updated_at", "message_json", "item_json",
-    ),
-    "resident_resource_projection_outbox": (
-        "resident_id", "revision", "payload_json", "enqueued_at",
-        "attempt_count", "available_at", "lease_token", "lease_until",
-        "last_error",
     ),
     "resident_lifecycle_operations": (
         "operation_id", "resident_id", "payload_json", "available_at",
@@ -145,25 +138,8 @@ def create_lineage_data_schema(connection: Any) -> None:
         "notifications_json JSONB NOT NULL)"
     )
     resident_execution_storage.create_schema(connection)
-    resident_delivery_storage.create_schema(connection)
     connection.executescript(
         """
-        CREATE TABLE resident_resource_projection_outbox (
-            resident_id TEXT PRIMARY KEY,
-            revision BIGINT NOT NULL,
-            payload_json JSONB NOT NULL,
-            enqueued_at TIMESTAMPTZ,
-            attempt_count BIGINT NOT NULL DEFAULT 0,
-            available_at TIMESTAMPTZ NOT NULL DEFAULT 'epoch',
-            lease_token TEXT NOT NULL DEFAULT '',
-            lease_until TIMESTAMPTZ,
-            last_error TEXT NOT NULL DEFAULT ''
-        );
-        CREATE INDEX resident_resource_projection_outbox_available_idx
-            ON resident_resource_projection_outbox(
-                available_at, lease_until, resident_id
-            );
-
         CREATE TABLE conversation_states (
             resident_id TEXT PRIMARY KEY,
             cursor BIGINT NOT NULL DEFAULT 0,
@@ -398,10 +374,6 @@ class LineageDataStore:
 
         with self.database.install_schema() as connection:
             self._initialize(connection)
-            from . import terminal_outbox
-            terminal_outbox.install(connection)
-            from . import followup_tasks
-            followup_tasks.install(connection)
             install_receipts(connection)
             lineage_release_snapshot.install(connection, self.database.schema)
             from .lineage import snapshot_cache
@@ -591,20 +563,11 @@ class LineageDataStore:
     def enqueue_resident_resource_projection(self, resident_id: str, value: Mapping[str, Any]) -> int:
         return self.projection_outbox.enqueue_resident_resource_projection(resident_id, value)
 
-    def claim_resident_resource_projections(self, *, limit: int = 50, lease_seconds: float = 90.0, resident_id: str = "") -> list[dict[str, Any]]:
-        return self.projection_outbox.claim_resident_resource_projections(limit=limit, lease_seconds=lease_seconds, resident_id=resident_id)
-
     def resident_resource_projection_pending(self, resident_id: str) -> bool:
         return self.projection_outbox.resident_resource_projection_pending(resident_id)
 
     def ensure_resident_registration_projection(self, resident_id: str) -> None:
         return self.projection_outbox.ensure_resident_registration_projection(resident_id)
-
-    def complete_resident_resource_projections(self, claims: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
-        return self.projection_outbox.complete_resident_resource_projections(claims)
-
-    def fail_resident_resource_projections(self, claims: Iterable[Mapping[str, Any]], error: object) -> int:
-        return self.projection_outbox.fail_resident_resource_projections(claims, error)
 
     def resident_resource_projection_health(self) -> dict[str, Any]:
         return self.projection_outbox.resident_resource_projection_health()

@@ -2,6 +2,7 @@
 
 :module: platform.core
 """
+from tests.support.directory_task_support import run_directory_tasks
 from contextvars import copy_context
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
@@ -423,7 +424,7 @@ def test_dependency_session_loss_keeps_receipt_until_callback_quiesces(workspace
     completed = []
     row, = mover.recover(dependencies=lambda *_: completed.append('completed'))
     assert completed == ['completed'] and row['phase'] == 'completed'
-    mover.cleanup.run_pending()
+    run_directory_tasks(mover.cleanup)
     assert target.is_dir()
 
 
@@ -469,7 +470,7 @@ def test_cancelled_move_retains_live_dependency_writer_even_after_session_loss(w
             with ThreadPoolExecutor(max_workers=1) as executor:
                 result, = executor.submit(lambda: DirectoryMoveStore().recover(dependencies=lambda *_: None)).result(10)
             assert result['phase'] == 'cancelled'
-            mover.cleanup.run_pending()
+            run_directory_tasks(mover.cleanup)
             assert (workspace.root / 'keep').read_text() == 'source'
             assert writer_receipt(mover, operation)['ended'] is False
         with pytest.raises(MoveWriterUnavailable):
@@ -482,9 +483,9 @@ def test_cancelled_move_retains_live_dependency_writer_even_after_session_loss(w
         # The earlier blocked worker scheduled a retry one second later.
         # Make it due deterministically after proving the writer ended.
         with mover.database.transaction() as c:
-            c.execute(f'UPDATE {mover.cleanup.table} SET available_at=clock_timestamp() WHERE operation_id=%s',
+            c.execute(f"""UPDATE {mover.cleanup.tasks} SET next_attempt_at=clock_timestamp() WHERE task_id IN (SELECT cleanup_id FROM {mover.cleanup.rows}) AND payload->>'operation_id'=%s""",
                       (operation,))
-        mover.cleanup.run_pending()
+        run_directory_tasks(mover.cleanup)
         assert not workspace.root.exists() and (target / 'keep').read_text() == 'source', mover.cleanup.status(owner_id='owner')
 
 

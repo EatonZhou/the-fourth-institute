@@ -141,7 +141,7 @@ def test_ended_receipt_precedes_busy_cleanup_and_same_process_retries(tmp_path, 
     assert before['status'] == 'retry' and path.exists()
     # Autonomous claim recovery cannot steal even an ended owner's retry.
     assert 'reserved' in OwnedPathDeletionStore().recover()[0]
-    store.database.write(lambda conn: conn.execute(f'UPDATE {store.queue.table} SET available_at=clock_timestamp()'))
+    store.database.write(lambda conn: conn.execute(f"""UPDATE {store.queue.tasks} SET next_attempt_at=clock_timestamp() WHERE task_id IN (SELECT cleanup_id FROM {store.queue.rows})"""))
     report = files.recover_temporary_directories()
     assert not report['errors'] and not path.exists()
     after = store.queue.status()[0]

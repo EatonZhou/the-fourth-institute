@@ -135,9 +135,8 @@ def migrate_dependencies(connection, *, identities=None, identity_source=None, c
     connection.execute(f'UPDATE {s}.directory_dependency_state SET ready=false')
     connection.execute(f'DELETE FROM {s}.directory_dependencies')
     connection.execute(f'DELETE FROM {s}.directory_dependency_dirty')
-    deps.install_claim_guard(connection, table=queue.table, kind='cleanup', key='cleanup_id')
     deps.install_claim_guard(connection, table=queue.reservations, kind='reservation', key='operation_id')
-    for row in connection.execute(f'SELECT cleanup_id FROM {queue.table} WHERE completed_at IS NULL').fetchall():
+    for row in connection.execute(f"SELECT cleanup_id FROM {queue.rows} WHERE state IN ('queued','running','expiring')").fetchall():
         check_budget()
         queue.refresh_cleanup(row['cleanup_id'], connection=connection)
     for row in connection.execute(f'SELECT DISTINCT operation_id FROM {queue.reservations}').fetchall():
@@ -188,7 +187,7 @@ def migrate_dependencies(connection, *, identities=None, identity_source=None, c
     initialize_move_schema(connection, queue.database.schema)
     comparison = DirectoryComparison()
     examined = augmented = added = 0
-    for row in connection.execute(f'SELECT cleanup_id,location,preserved_locations FROM {queue.table} WHERE completed_at IS NULL').fetchall():
+    for row in connection.execute(f"SELECT cleanup_id,location,preserved_locations FROM {queue.rows} WHERE state IN ('queued','running','expiring')").fetchall():
         check_budget()
         examined += 1
         path = cleanup_path(row['location'])
@@ -199,8 +198,7 @@ def migrate_dependencies(connection, *, identities=None, identity_source=None, c
         if additions:
             augmented += 1
             added += len(additions)
-            connection.execute(f'UPDATE {queue.table} SET preserved_locations=%s WHERE cleanup_id=%s',
-                               (json.dumps(cuts), row['cleanup_id']))
+            queue.update_paths(connection, row, row['location'], cuts)
     check_budget()
     connection.execute(f'UPDATE {s}.directory_dependency_state SET ready=true')
     connection.execute("SELECT set_config('tfi.directory_dependency_migration',%s,true)", (previous_migration or '',))

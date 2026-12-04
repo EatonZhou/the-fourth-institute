@@ -552,3 +552,21 @@ def messages_missing_state(
             elif input_id not in known:
                 note(input_id)
     return on_page, off_page
+
+
+def embedding_document(item: dict[str, Any]) -> str:
+    summary = item.get("summary") if isinstance(item.get("summary"), dict) else {}
+    parts = [
+        f"Resident: {item.get('title') or item.get('resident_id') or ''}",
+        f"Lineage: {item.get('lineage_title') or ''}",
+        f"Current focus: {summary.get('current_focus') or ''}",
+        f"Branch delta: {summary.get('branch_delta') or ''}",
+    ]
+    for key in (
+        "active_threads", "durable_expertise", "recent_results",
+        "primary_ownership", "supporting_expertise", "route_when", "avoid_when",
+    ):
+        values = summary.get(key) if isinstance(summary.get(key), list) else []
+        if values:
+            parts.append(f"{key}: " + "; ".join(str(value) for value in values[:16]))
+    return "\n".join(part[:2500] for part in parts if part.strip())[:12000]

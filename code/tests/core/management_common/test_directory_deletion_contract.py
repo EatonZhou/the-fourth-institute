@@ -3,6 +3,7 @@
 :module: resident.workspace-memory
 :design: decision_4aa13bc21e8e
 """
+from tests.support.directory_task_support import run_directory_tasks
 from pathlib import Path
 
 import pytest
@@ -45,7 +46,7 @@ def test_unregistration_retention_uses_the_owning_transaction(workspace, monkeyp
                 else:
                     unregister_tree(workspace_ids=[WID], connection=connection, actor='sample_admin')
                 assert connection.execute(f'SELECT count(*) FROM {retention.table} WHERE owner_id=%s', (WID,)).fetchone()[0] == 0
-                assert connection.execute(f'SELECT count(*) FROM {retention.queue.table} WHERE owner_id=%s', (WID,)).fetchone()[0] >= 1
+                assert connection.execute(f'SELECT count(*) FROM {retention.queue.rows} WHERE owner_id=%s', (WID,)).fetchone()[0] >= 1
                 raise RuntimeError('rollback fixture')
     with retention.database.read() as connection:
         assert connection.execute(f'SELECT count(*) FROM {retention.table} WHERE owner_id=%s', (WID,)).fetchone()[0] == 1
@@ -74,7 +75,7 @@ def test_first_retention_use_initializes_in_the_enlisted_schema(workspace, monke
                 patch.setattr(PostgresDatabase, 'install_schema', no_borrow)
                 assert RetentionStore().release_owner(WID, connection=connection) == 1
             assert connection.execute(f'SELECT count(*) FROM {retention.table} WHERE owner_id=%s', (WID,)).fetchone()[0] == 0
-            assert connection.execute(f'SELECT count(*) FROM {retention.queue.table} WHERE owner_id=%s', (WID,)).fetchone()[0] == 1
+            assert connection.execute(f'SELECT count(*) FROM {retention.queue.rows} WHERE owner_id=%s', (WID,)).fetchone()[0] == 1
             raise RuntimeError('rollback fixture')
 
     with retention.database.read() as connection:
@@ -129,7 +130,7 @@ def test_registered_ownership_decides_cleanup_regardless_of_area(workspace, inte
     cleanup = get_directory_cleanup_store()
     jobs = cleanup.status(owner_id=wid)
     assert jobs
-    cleanup.run_pending()
+    run_directory_tasks(cleanup)
     assert not root.exists()
     from management_portal.hatg.catalog import instruction_catalog
     description = instruction_catalog()['UnregisterResource'].description
@@ -158,7 +159,7 @@ def test_outer_directory_removes_nested_registrations_and_preserves_siblings(wor
     workspace.store.ensure(child_id, str(child))
     call(workspace, parent_id).raise_for_error()
     assert not workspace.store.rows([parent_id, child_id])
-    get_directory_cleanup_store().run_pending()
+    run_directory_tasks(get_directory_cleanup_store())
     assert not parent.exists()
     assert sibling.read_text() == 'keep outside owned root'
 
@@ -169,7 +170,7 @@ def test_cleanup_failure_does_not_restore_registration(workspace, monkeypatch):
         raise PermissionError('file is occupied')
     monkeypatch.setattr(directory_cleanup_store, 'remove_path', busy)
     call(workspace).raise_for_error()
-    outcome, = get_directory_cleanup_store().run_pending()
+    outcome, = run_directory_tasks(get_directory_cleanup_store())
     assert outcome['status'] == 'retry'
     assert workspace.store.rows([WID]) == {}
     assert workspace.root.exists()
@@ -233,5 +234,5 @@ def test_resource_outer_directory_uses_the_same_workspace_cascade(future_creatio
     with get_lineage_data_store().database.read() as connection:
         bindings = connection.execute('SELECT 1 FROM resident_workspace_bindings WHERE workspace_id=%s', (wid,)).fetchall()
         assert not bindings
-    get_directory_cleanup_store().run_pending()
+    run_directory_tasks(get_directory_cleanup_store())
     assert not outer.exists()

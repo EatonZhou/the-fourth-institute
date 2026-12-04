@@ -4,6 +4,7 @@
 :design: decision_8fe87d812a4c
 """
 import pytest
+from management_portal.society_service.resident_context import tasks as work
 
 from management_portal.society_service.resident_context.store import ResidentContextStore
 
@@ -32,15 +33,13 @@ def test_identical_refresh_preserves_real_pg_tuple_and_job_versions(managed):
     assert store.upsert_catalog([record])['created'] == 1
     before = physical(store, A)
     with store.read() as connection:
-        jobs = {table: [tuple(row) for row in connection.execute(
-            f'SELECT ctid::text, xmin::text FROM {table} ORDER BY resident_id')]
-            for table in ('summary_jobs', 'embedding_jobs')}
-    assert store.upsert_catalog([dict(record)]) == {'seen': 1, 'created': 0, 'changed': 0}
-    assert physical(store, A) == before
+        query = f"SELECT ctid::text,xmin::text FROM {work.table()} WHERE subject=%s ORDER BY kind,task_id"
+        jobs = connection.execute(query,(A,)).fetchall()
+    assert store.upsert_catalog([dict(record)]) == {'seen':1, 'created':0, 'changed':0}
+    assert physical(store,A) == before
     with store.read() as connection:
-        assert {table: [tuple(row) for row in connection.execute(
-            f'SELECT ctid::text, xmin::text FROM {table} ORDER BY resident_id')]
-            for table in jobs} == jobs
+        assert connection.execute(query,(A,)).fetchall() == jobs
+
 
 
 def test_visibility_reactivation_and_family_responsibility_are_not_skipped_by_digest():
@@ -85,6 +84,7 @@ def test_metadata_changes_still_write_once_and_trigger_summary_and_embedding():
     :profiles: local.fixture
     """
     store = ResidentContextStore()
+    store.embedding_model = lambda: "test-model"
     record = {'resident_id': A, 'title': 'before', 'lineage_id': 'lineage_aaaaaaaaaaaa'}
     store.upsert_catalog([record])
     before = physical(store, A)
@@ -96,8 +96,8 @@ def test_metadata_changes_still_write_once_and_trigger_summary_and_embedding():
         row = connection.execute('SELECT title,lineage_id,lineage_title,lineage_description,project_id,status '
                                  'FROM residents WHERE resident_id=%s', (A,)).fetchone()
         assert tuple(row) == ('after', 'lineage_bbbbbbbbbbbb', 'new team', 'new responsibility', 'new-project', 'idle')
-        for table in ('summary_jobs', 'embedding_jobs'):
-            assert connection.execute(f'SELECT reason FROM {table} WHERE resident_id=%s', (A,)).fetchone()[0] == 'metadata_changed'
+        for kind in (work.SUMMARY,work.EMBEDDING):
+            assert work.latest(connection,kind,A)['payload']['reason'] == 'metadata_changed'
     stable = physical(store, A)
     store.upsert_catalog([record])
     assert physical(store, A) == stable

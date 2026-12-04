@@ -44,5 +44,5 @@ def test_lexical_search_and_summary_worker_continue_without_embeddings(monkeypat
     result = context.search(actor="test", query="Alpha")
     assert result["retrieval"] == "lexical"
     assert result["results"][0]["resident_id"] == "resident_aaaaaaaaaaaa"
-    assert context.process_one_embedding() is None
+    assert context.embed({"resident_id":"resident_aaaaaaaaaaaa"})["result"] == "disabled"
     ResidentContextWorker(context, holder="test:optional")._take_over()

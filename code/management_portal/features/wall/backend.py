@@ -6,7 +6,7 @@ from management_common.backoff import delay_at
 from management_common.portal.paths import path as portal_path
 SOURCE_ROOT = Path(__file__).resolve().parents[3]
 
-from datetime import datetime, timedelta, timezone
+from .job_tasks import ACTIVE, KIND as JOB_KIND, LIFETIME as JOB_LIFETIME
 
 import copy
 import json
@@ -36,10 +36,7 @@ from management_common.operation.errors import OperationError, failure_payload
 LOG = logging.getLogger(__name__)
 PORTAL_ROOT = Path(os.getenv("WALL_PORTAL_ROOT", str(SOURCE_ROOT)))
 WALL_LOCK_ROOT = portal_path("runtime") / "locks" / "wall"
-JOB_LIFETIME = timedelta(hours=24)
-JOB_KIND = "wall-job"
 SCAN_TTL = 60
-ACTIVE = frozenset({"queued", "routing", "preparing", "running"})
 _CACHE: dict[tuple[str, str], dict[str, Any]] = {}
 _CACHE_LOCK = threading.RLock()
 _RUNTIME_LOCK = threading.Lock()
@@ -92,8 +89,9 @@ def _read_projects() -> dict[str, dict[str, Any]]:
 def _change(fn: Callable[[dict[str, Any]], Any]) -> Any:
     with _state_store().transaction():
         data = _read_state()
+        original_jobs = copy.deepcopy(data["jobs"])
         result = fn(data)
-        _state_store().replace(data)
+        _state_store().replace(data, original_jobs)
         return copy.deepcopy(result)
 
 
@@ -756,6 +754,17 @@ def _remove_point(record: dict[str, Any], block_id: str, actor: str) -> None:
     _change(lambda data: data['resident_cleanup'][cleanup_key].update(removed=True))
 
 
+def _check_document_attempt():
+    # Document locks and source reads can outlast the lease held on entry.
+    from management_common.tasks.store import current_attempt
+    from .job_tasks import lock_attempt
+
+    attempt = current_attempt()
+    if attempt is not None:
+        with _state_store().transaction() as connection:
+            lock_attempt(connection, attempt["task_id"])
+
+
 def _remove_point_document(record: dict[str, Any], block_id: str, actor: str) -> None:
     with _markdown_lock(record, block_id.rpartition("#")[0]):
         try:
@@ -763,6 +772,7 @@ def _remove_point_document(record: dict[str, Any], block_id: str, actor: str) ->
         except KeyError:
             invalidate(record["id"], removed_id=block_id)
             return  # A Resident may already have removed it while updating the Plan.
+        _check_document_attempt()
         root = Path(record["root"])
         if point["_syntax"] == "document":
             write_source(root, point["source_id"], update_frontmatter(text, {"status": "obsolete"}), actor, expected_version=point.get("_source_version"))
@@ -772,6 +782,7 @@ def _remove_point_document(record: dict[str, Any], block_id: str, actor: str) ->
                     original = index.read_text(encoding="utf-8")
                     updated = remove_index_reference(original, point["source_id"])
                     if updated != original:
+                        _check_document_attempt()
                         atomic_replace_text(index, updated)
         else:
             write_source(root, point["source_id"], replace_point(text, point, ""), actor, expected_version=point.get("_source_version"))
@@ -818,12 +829,7 @@ def _discuss(key: str, block_id: str, actor: str, *, backend_route_id: str = "")
 
 
 def _patch_job(job_id: str, **changes: Any) -> dict[str, Any]:
-    def patch(data):
-        job = data["jobs"][job_id]
-        if job["status"] in ACTIVE:
-            job.update(changes, updated_at=time.time())
-        return job
-    return _change(patch)
+    return _state_store().patch_job(job_id, changes, time.time())
 
 
 def action(payload: dict[str, Any], actor: str) -> dict[str, Any]:
@@ -889,10 +895,7 @@ def _action(payload: dict[str, Any], actor: str) -> dict[str, Any]:
             return existing
         data["jobs"][job["id"]] = job
         return job
-    with _state_store().transaction() as connection:
-        accepted = _change(enqueue)
-        if accepted["id"] == job["id"]:
-            _start_job(connection, job["id"], datetime.fromtimestamp(job["created_at"], timezone.utc))
+    accepted = _change(enqueue)
     return {"accepted": True, "job": accepted}
 
 
@@ -994,9 +997,13 @@ def _unrecognized_outputs(record: dict[str, Any], job: dict[str, Any]) -> list[s
 
 def _finish(record: dict[str, Any], job: dict[str, Any], result: dict[str, Any]) -> None:
     with exclusive_file_lock(WALL_LOCK_ROOT / f"project-{digest(record['id'])}.lock"):
-        current = _state_store().read_job(job["id"])
-        if current and current["status"] in ACTIVE:
-            _finish_locked(record, job, result)
+        from .job_tasks import lock_attempt
+
+        with _state_store().transaction() as connection:
+            lock_attempt(connection, job["id"])
+            current = _state_store().read_job(job["id"])
+            if current and current["status"] in ACTIVE:
+                _finish_locked(record, job, result)
 
 
 def _finish_locked(record: dict[str, Any], job: dict[str, Any], result: dict[str, Any]) -> None:
@@ -1039,6 +1046,7 @@ def _finish_locked(record: dict[str, Any], job: dict[str, Any], result: dict[str
             text = path.read_text(encoding="utf-8") if path.exists() else "# Dev 中的工作成果\n\n## 待发布\n\n"
             existing = parse_points(Source(".wall/dev.md", "Dev", "WALL", "improvement"), text)
             if not any(p["id"] == f'.wall/dev.md#{job["id"]}' for p in existing):
+                _check_document_attempt()
                 atomic_replace_text(path, text.rstrip() + "\n\n" + point_markdown(job["title"], str(result.get("summary") or ""), meta))
             _ensure_local_index(Path(record["root"]), ".wall/dev.md", "direction")
         existing_dev = f'.wall/dev.md#{job["id"]}'
@@ -1074,17 +1082,34 @@ def _save_job_submission(job_id: str, handle: dict) -> dict:
         'summary': '任务未受理' if state == 'not_submitted' else '提交待确认：' + reason})
 
 
+def _cancel_claimed_input(job_id, resident_id, actor, message_id):
+    from .job_tasks import lock_attempt
+
+    with _state_store().transaction() as connection:
+        lock_attempt(connection, job_id)
+        resident_handoff.cancel_resident_invocation(resident_id, actor, message_id)
+
+
 def _run_job(job_id: str, payload=None) -> int | None:
-    store = _state_store()
-    with store.job_worker_lease(job_id) as acquired:
-        if not acquired:
-            return 5
-        job = store.read_job(job_id)
-        if job and job["status"] in ACTIVE:
-            _run_active_job(job)
-            latest = store.read_job(job_id)
-            if latest and latest["status"] in ACTIVE:
+    if payload and payload.get("action") == "stop":
+        handle = payload["handle"]
+        actor = payload["actor"]
+        if not handle.get("message_id"):
+            handle = resident_handoff.resolve_invocation_submission(actor=actor, handle=handle)
+            if handle.get("submission_state") == "not_submitted":
+                return None
+            if not handle.get("message_id"):
                 return 5
+            _state_store().record_stop_receipt(job_id, payload["job_id"], handle)
+        _cancel_claimed_input(job_id, handle["resident_id"], actor, handle["message_id"])
+        return None
+    store = _state_store()
+    job = store.read_job(job_id)
+    if job and job["status"] in ACTIVE:
+        _run_active_job(job)
+        latest = store.read_job(job_id)
+        if latest and latest["status"] in ACTIVE:
+            return 5
     return None
 
 
@@ -1106,7 +1131,7 @@ def _run_active_job(job: dict[str, Any]) -> None:
                 return
         if job.get("cancel_requested"):
             if job.get('resident_id') and job.get('message_id'):
-                resident_handoff.cancel_resident_invocation(job['resident_id'], job['actor'], job['message_id'])
+                _cancel_claimed_input(job_id, job['resident_id'], job['actor'], job['message_id'])
             _patch_job(job_id, status="cancelled")
             return
         if not job.get("message_id"):
@@ -1197,35 +1222,17 @@ def _run_active_job(job: dict[str, Any]) -> None:
         LOG.warning("WALL task %s: %s", job_id, json.dumps(receipt, ensure_ascii=False))
 
 
-def _start_job(connection, job_id: str, created_at: datetime) -> None:
-    business_tasks.enqueue(connection, kind=JOB_KIND, task_id=job_id, payload={},
-                           deadline_at=created_at + JOB_LIFETIME)
-
-
 def _expire_job(job_id, payload, reason):
     store = _state_store()
     job = store.read_job(job_id)
     if not job or job["status"] not in ACTIVE:
         return
     with exclusive_file_lock(WALL_LOCK_ROOT / f"project-{digest(job['project'])}.lock"):
-        with store.transaction() as connection:
-            connection.execute(
-                """UPDATE wall_jobs SET status = CASE WHEN cancel_requested THEN 'cancelled' ELSE 'failed' END,
-                       error=%s, completed_at=now(), updated_at=now()
-                   WHERE id=%s AND status=ANY(%s)""",
-                (str(reason), job_id, sorted(ACTIVE)),
-            )
+        _patch_job(job_id, status="cancelled" if job.get("cancel_requested") else "failed", error=str(reason))
 
 
 def register_handlers():
     business_tasks.register(JOB_KIND, _run_job, _expire_job)
-
-
-def migrate_active_jobs(connection):
-    """Caller holds the WALL transaction lock during the offline upgrade."""
-    for row in connection.execute("SELECT id,created_at FROM wall_jobs WHERE status=ANY(%s)", (sorted(ACTIVE),)):
-        # Undated historical jobs are already due, never renew their lifetime.
-        _start_job(connection, row["id"], row["created_at"] or datetime.fromtimestamp(0, timezone.utc))
 
 
 def automation(payload: dict[str, Any], actor: str) -> dict[str, Any]:

@@ -2,6 +2,7 @@
 
 :module: platform.core
 """
+from tests.support.directory_task_support import run_directory_tasks
 from tests.support.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
 from management_common.runtime_configuration import configuration
 from pathlib import Path
@@ -293,7 +294,7 @@ def test_native_context_survives_parent_death(tmp_path, native_writer, kind, clo
             with cache_file(path, group='article'):
                 pass
             assert store.sweep(cache_capacities={'article': 0}) == {'queued': 1}
-            assert store.queue.run_pending()[0]['status'] == 'completed'
+            assert run_directory_tasks(store.queue)[0]['status'] == 'completed'
         elif kind == 'temporary':
             report = recover_temporary_directories()
             assert not report['errors'] and report['cleanup']

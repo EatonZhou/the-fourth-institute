@@ -3,6 +3,7 @@
 :module: spec.design-governance
 :design: decision_4aa13bc21e8e
 """
+from tests.support.directory_task_support import run_directory_tasks
 import json
 from types import SimpleNamespace
 
@@ -173,7 +174,7 @@ def test_delete_project_reads_package_manifests_and_reports_inflight_attempt(tmp
     queue = get_directory_cleanup_store()
     item, = queue.status(owner_id='Example')
     assert item['operation_id'] == receipt['deletion_id']
-    queue.run_pending(cleanup_id=item['cleanup_id'])
+    run_directory_tasks(queue, cleanup_id=item['cleanup_id'])
     assert queue.status(cleanup_id=item['cleanup_id'])[0]['status'] == 'completed'
     assert not root.exists()
     record_property('deletion_id', receipt['deletion_id'])

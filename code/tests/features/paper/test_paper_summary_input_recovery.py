@@ -34,7 +34,6 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setattr(summaries, 'PAPER_STORE_ROOT', tmp_path)
     monkeypatch.setattr(summaries, '_paper_by_id', lambda _: {'id': PAPER, 'title': 'Example', 'abstract': 'Evidence with limitations'})
     monkeypatch.setattr(summaries, '_paper_store_file', lambda *_: bundle / 'summary.md')
-    monkeypatch.setattr('management_portal.features.paper.task_queue.enqueue', Mock())
     summaries._start_summary_task(PAPER, actor=ACTOR, job_id=JOB)
     sent = Mock(side_effect=lambda **options: send_result(options))
     monkeypatch.setattr(projection, 'turn', sent)
@@ -79,6 +78,7 @@ def test_legacy_running_never_delivers(env):
     job.pop('summary_input', None)
     job['status'] = 'running'
     summaries._write_paper_run_record(PAPER, job)
+    job = read_job()
     with pytest.raises(projection.InputConfirmationPending, match='no verified input locator'):
         run()
     assert read_job() == job
@@ -92,6 +92,7 @@ def test_legacy_without_locator_preserves_other_states(env, status):
     job.pop('summary_input')
     job['status'] = status
     summaries._write_paper_run_record(PAPER, job)
+    job = read_job()
     with pytest.raises(projection.InputConfirmationPending):
         run()
     assert read_job() == job
@@ -106,7 +107,7 @@ def test_assignment_timeout_confirms_then_resumes_original(env, monkeypatch):
     sent.side_effect = interrupted
     with pytest.raises(TimeoutError):
         run()
-    assert read_job()['status'] == 'running'
+    assert read_job()['status'] == 'queued'
     assert read_job()['summary_input']['recheck_at'] < read_job()['summary_input']['confirmation_deadline']
     due = read_job()['summary_input']['recheck_at']
     monkeypatch.setattr(summaries, '_now', lambda: due)
@@ -131,7 +132,7 @@ def test_lost_pre_receipt_reply_never_replays(env):
         run()
     with pytest.raises(projection.InputConfirmationPending):
         run()
-    assert sent.call_count == 1 and read_job()['status'] == 'running'
+    assert sent.call_count == 1 and read_job()['status'] == 'queued'
     projection.resume.assert_not_called()
 
 
@@ -174,7 +175,7 @@ def test_result_save_failure_uses_cached_output_and_repairs_usage(env, monkeypat
     with pytest.raises(OSError):
         run()
     assert read_job()['summary_input']['phase'] == 'generated'
-    assert read_job()['status'] == 'running'
+    assert read_job()['status'] == 'queued'
     assert (bundle / 'summary.md').is_file()
     monkeypatch.setattr(summaries, 'atomic_replace_json', original)
     run()
@@ -208,7 +209,7 @@ def test_changed_canonical_identity_rejected(env):
     with pytest.raises(projection.PaperInputIdentityError):
         run()
     assert read_job()['summary_input']['receipt']['input_message_id'] == 'input-original'
-    assert read_job()['status'] == 'running'
+    assert read_job()['status'] == 'queued'
 
 
 def test_assignment_after_receipt_cannot_erase_identity(env):

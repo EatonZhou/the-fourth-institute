@@ -1,6 +1,7 @@
 """
 :module: execution.providers
 """
+from tests.support.directory_task_support import run_directory_tasks
 from unittest import mock
 
 import pytest
@@ -34,7 +35,7 @@ def test_skill_unregister_cleans_exact_registered_scope(tmp_path, monkeypatch, s
     assert get_registry_store().get('knowledge', SKILL) is None
     assert target.exists()
     assert result['cleanup_ids']
-    get_directory_cleanup_store().run_pending()
+    run_directory_tasks(get_directory_cleanup_store())
     assert not target.exists()
     assert companion.exists() == single_file
 

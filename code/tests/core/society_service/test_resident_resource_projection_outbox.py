@@ -2,6 +2,7 @@
 :module: resident.identity
 """
 from __future__ import annotations
+from tests.support import society_publication_test_support as pub
 
 from tests.support.execution_layer_test_support import bind_test_execution_owner
 from tests.support.directory_fixture_support import directory_owners  # noqa: F401
@@ -10,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from management_portal.society_service import resource_client
-from management_portal.society_service.resident.resource_projection import ResidentResourceProjectionWorker
+from management_portal.society_service.resident.resource_projection import ResidentResourcePublisher
 from management_portal.society_service.state_store import LineageDataStore
 
 
@@ -40,14 +41,15 @@ def test_outbox_write_rolls_back_with_owning_transaction_contracts(tmp_path, sub
         tmp_path = case_path
         store = LineageDataStore()
         resident_id = 'resident_111111111111'
-        assert store.enqueue_resident_resource_projection(resident_id, _record('v1')) == 1
-        stale = store.claim_resident_resource_projections()
-        assert store.enqueue_resident_resource_projection(resident_id, _record('v2')) == 2
-        assert store.complete_resident_resource_projections(stale)["completed"] == 0
-        latest = store.claim_resident_resource_projections()
-        assert latest[0]['revision'] == 2
-        assert latest[0]['payload']['title'] == 'v2'
-        assert store.complete_resident_resource_projections(latest)["completed"] == 1
+        rev = store.enqueue_resident_resource_projection(resident_id, _record('v1'))
+        stale = pub.claim_projection(store)
+        updated = store.enqueue_resident_resource_projection(resident_id, _record('v2'))
+        assert updated > rev
+        assert pub.complete_projection(store, stale)["ready_resident_ids"] == []
+        latest = pub.claim_projection(store)
+        assert latest[0]['payload']['revision'] == updated
+        assert latest[0]['payload']['record']['title'] == 'v2'
+        assert pub.complete_projection(store, latest)["completed"] == 1
 
 
 def test_projection_worker_retries_failure_and_completes_success(
@@ -66,10 +68,10 @@ def test_projection_worker_retries_failure_and_completes_success(
         def sync_resident_resource_bundles(*_args, **_kwargs):
             raise RuntimeError("resource unavailable")
 
-    worker = ResidentResourceProjectionWorker(store, FailingProjector())
-    assert worker.drain_once() == 0
+    worker = ResidentResourcePublisher(store, FailingProjector())
+    assert pub.publish_batch(worker) == 0
     assert store.resident_resource_projection_health()["pending_count"] == 1
-    assert "resource unavailable" in worker.health()["last_error"]
+    assert worker.store.resident_resource_projection_health()["last_error"] == "RuntimeError"
 
     store.enqueue_resident_resource_projection(
         "resident_111111111111",
@@ -83,32 +85,10 @@ def test_projection_worker_retries_failure_and_completes_success(
             projected.extend(records)
             return len(records)
 
-    worker = ResidentResourceProjectionWorker(store, Projector())
-    assert worker.drain_once() == 1
-    assert projected[0]["title"] == "retry"
+    worker = ResidentResourcePublisher(store, Projector())
+    assert pub.publish_batch(worker) == 2
+    assert projected[-1]["title"] == "retry"
     assert store.resident_resource_projection_health()["pending_count"] == 0
-
-    class FlakyStore:
-        attempts = 0
-
-        @classmethod
-        def claim_resident_resource_projections(cls, **_kwargs):
-            cls.attempts += 1
-            if cls.attempts == 1:
-                raise RuntimeError("projection storage unavailable")
-            return []
-
-        @staticmethod
-        def resident_resource_projection_health():
-            return {"pending_count": 0, "last_error": ""}
-
-    worker = ResidentResourceProjectionWorker(FlakyStore(), object())
-
-    assert worker.drain_once() == 0
-    assert "projection storage unavailable" in worker.health()["last_error"]
-    assert worker.drain_once() == 0
-    assert worker.health()["last_error"] == ""
-
 
 def test_pending_publication_tracks_metadata_changes_and_fences_old_receipts():
     """待发布 Resident 合并元数据变更并拒绝旧确认
@@ -123,16 +103,16 @@ def test_pending_publication_tracks_metadata_changes_and_fences_old_receipts():
     store = get_lineage_data_store()
     record = store.resident_record(resident_id)
     store.enqueue_resident_resource_projection(resident_id, record)
-    old = store.claim_resident_resource_projections(resident_id=resident_id)
+    old = pub.claim_projection(store, resident_id=resident_id)
     store.put_resident_record(resident_id, {**record, 'updated_at': '2026-10-11T00:00:00Z'})
-    assert store.complete_resident_resource_projections(old)['completed'] == 0
-    latest = store.claim_resident_resource_projections(resident_id=resident_id)
-    assert latest[0]['revision'] > old[0]['revision']
-    assert latest[0]['payload']['updated_at'] == '2026-10-11T00:00:00Z'
-    assert store.complete_resident_resource_projections(latest)['completed'] == 1
+    assert pub.complete_projection(store, old)['ready_resident_ids'] == []
+    latest = pub.claim_projection(store, resident_id=resident_id)
+    assert latest[0]['payload']['revision'] > old[0]['payload']['revision']
+    assert latest[0]['payload']['record']['updated_at'] == '2026-10-11T00:00:00Z'
+    assert pub.complete_projection(store, latest)['completed'] == 1
 
 
-def test_retry_rebuilds_an_older_pending_snapshot_from_current_canonical_facts():
+def test_retry_rebuilds_an_older_pending_snapshot_from_current_canonical_facts(tmp_path, monkeypatch, request):
     """Resident 发布重试从当前事实重建快照
 
     遗留待发快照按当前身份事实重新生成，发布当前标题和时间；不恢复旧内容。
@@ -143,16 +123,19 @@ def test_retry_rebuilds_an_older_pending_snapshot_from_current_canonical_facts()
     resident_id = 'resident_111111111111'
     canonical_projection(resident_id)
     store = get_lineage_data_store()
+    bind_test_execution_owner(tmp_path, monkeypatch, request)
     old = store.resident_record(resident_id)
     store.put_resident_record(resident_id, {**old, 'title': 'Current', 'updated_at': '2026-10-11T00:00:00Z'})
     # An intent persisted before the publisher recovered must not retry its
     # obsolete snapshot forever or restore the obsolete title.
     store.enqueue_resident_resource_projection(resident_id, old)
-    claims = store.claim_resident_resource_projections(resident_id=resident_id)
-    assert claims[0]['payload']['title'] == 'Current'
-    assert claims[0]['payload']['updated_at'] == '2026-10-11T00:00:00Z'
-    resource_client.sync_resident(claims[0]['payload'])
-    assert store.complete_resident_resource_projections(claims)['completed'] == 1
+    published = []
+    class Client:
+        def sync_resident_resource_bundles(self, records, **kwargs):
+            published.extend(records)
+    ResidentResourcePublisher(store,Client()).confirm(resident_id)
+    assert published[0]["title"] == "Current"
+    assert published[0]["updated_at"] == "2026-10-11T00:00:00Z"
 
 
 @pytest.mark.usefixtures("directory_owners")
@@ -176,7 +159,7 @@ def test_tombstone_confirmation_publishes_only_the_selected_deletion() -> None:
         def sync_resident_resource_bundles(records, **_kwargs):
             published.extend(records)
 
-    worker = ResidentResourceProjectionWorker(store, Projector())
+    worker = ResidentResourcePublisher(store, Projector())
     worker.confirm_tombstone(resident_id)
 
     assert len(published) == 1
@@ -191,7 +174,7 @@ def test_tombstone_confirmation_rejects_an_active_projection() -> None:
     store = LineageDataStore()
     resident_id = "resident_111111111111"
     store.enqueue_resident_resource_projection(resident_id, _record())
-    worker = ResidentResourceProjectionWorker(store, object())
+    worker = ResidentResourcePublisher(store, object())
 
     with pytest.raises(RuntimeError, match="non-tombstone"):
         worker.confirm_tombstone(resident_id)
@@ -233,7 +216,7 @@ def test_committed_tombstones_recover_credentials_without_after_commit(
     import time
     from types import SimpleNamespace
     from management_portal.identity import agent_token_auth
-    from management_portal.society_service.lineage import data_projection_outbox as lineage_data_projection_outbox; from management_portal.society_service.resident import hatg_credentials as resident_hatg_credentials, workspace_domain as resident_workspace_domain
+    from management_portal.society_service.resident import hatg_credentials as resident_hatg_credentials, workspace_domain as resident_workspace_domain
     from management_portal.society_service.state_store import get_lineage_data_store
     from tests.support.canonical_domain_fixture import canonical_projection
     from tests.support.resident_hatg_credentials_test_support import _deleted_record, LINEAGE_ID
@@ -289,32 +272,31 @@ def test_committed_tombstones_recover_credentials_without_after_commit(
             fault.setattr(agent_token_auth.AgentTokenStore, "put", put)
         elif failure == "unlink":
             fault.setattr(Path, "unlink", unlink)
-        worker = ResidentResourceProjectionWorker(LineageDataStore(), Projector())
-        completed = worker.drain_once()
+        worker = ResidentResourcePublisher(LineageDataStore(), Projector())
+        completed = pub.publish_batch(worker)
         assert all(agent_token_auth.authenticate_bearer_token(tokens[rid]) is None for rid in ids[1:])
         assert agent_token_auth.authenticate_bearer_token(tokens[live_id]) is not None
         assert completed == (4 if failure == "none" else 3)
         if failure != "none":
             assert ids[0] not in published
-            assert "injected" in worker.health()["last_error"]
+            assert worker.store.resident_resource_projection_health()["last_error"] in {"RuntimeError","PermissionError"}
             assert store.resident_resource_projection_pending(ids[0])
             assert (agent_token_auth.authenticate_bearer_token(tokens[ids[0]]) is not None) == (failure == "token_store")
             with store.database.read() as connection:
                 row = connection.execute(
-                    "SELECT attempt_count, last_error, lease_token FROM resident_resource_projection_outbox WHERE resident_id=%s",
+                    f"SELECT attempts AS attempt_count,last_error,lease_owner AS lease_token FROM {pub.tasks.table()} WHERE kind='{pub.tasks.PROJECTION}' AND subject=%s ORDER BY created_at DESC LIMIT 1",
                     (ids[0],),
                 ).fetchone()
-            assert row["attempt_count"] == 1 and "injected" in row["last_error"]
-            assert row["lease_token"] == ""
+            assert row["attempt_count"] == 1 and row["last_error"] in {"RuntimeError","PermissionError"}
+            assert row["lease_token"] is None
         assert all(not store.resident_resource_projection_pending(rid) for rid in [*ids[1:], live_id])
 
     # Rebuild both stores and worker; advance only the outbox clock past backoff.
     recovered_tokens = agent_token_auth.AgentTokenStore()
     monkeypatch.setattr(agent_token_auth, "_STORE", recovered_tokens)
     recovered_store = LineageDataStore()
-    monkeypatch.setattr(lineage_data_projection_outbox, "time", SimpleNamespace(time=lambda: time.time() + 120))
-    recovered = ResidentResourceProjectionWorker(recovered_store, resource_client)
-    assert recovered.drain_once() == (0 if failure == "none" else 1)
+    recovered = ResidentResourcePublisher(recovered_store, resource_client)
+    assert pub.publish_batch(recovered) == (0 if failure == "none" else 1)
     assert recovered_store.resident_resource_projection_health()["pending_count"] == 0
     for rid in ids:
         assert agent_token_auth.authenticate_bearer_token(tokens[rid]) is None
@@ -325,7 +307,7 @@ def test_committed_tombstones_recover_credentials_without_after_commit(
         with pytest.raises(KeyError):
             recovered_store.resident_record(rid)
     assert agent_token_auth.authenticate_bearer_token(tokens[live_id]) is not None
-    assert recovered.drain_once() == 0
+    assert pub.publish_batch(recovered) == 0
 
 
 @pytest.mark.usefixtures("directory_owners")
@@ -340,7 +322,7 @@ def test_tombstone_confirmation_retains_claim_when_revocation_fails(tmp_path, mo
     _deleted_record(get_lineage_data_store())
     path = resident_hatg_credentials.ensure_resident_credential(RESIDENT_ID, LINEAGE_ID)
     token = path.read_text().strip()
-    worker = ResidentResourceProjectionWorker(LineageDataStore(), resource_client)
+    worker = ResidentResourcePublisher(LineageDataStore(), resource_client)
 
     def unavailable(*args):
         raise OSError("credential store unavailable")
@@ -349,8 +331,8 @@ def test_tombstone_confirmation_retains_claim_when_revocation_fails(tmp_path, mo
         fault.setattr(resident_hatg_credentials, "revoke_resident_credential", unavailable)
         with pytest.raises(OSError, match="credential store unavailable"):
             worker.confirm_tombstone(RESIDENT_ID)
-    assert worker.health()["pending_count"] == 1
+    assert worker.store.resident_resource_projection_health()["pending_count"] == 1
     assert agent_token_auth.authenticate_bearer_token(token) is not None
-    ResidentResourceProjectionWorker(LineageDataStore(), resource_client).confirm_tombstone(RESIDENT_ID)
+    ResidentResourcePublisher(LineageDataStore(), resource_client).confirm_tombstone(RESIDENT_ID)
     assert agent_token_auth.authenticate_bearer_token(token) is None
-    assert worker.health()["pending_count"] == 0
+    assert worker.store.resident_resource_projection_health()["pending_count"] == 0

@@ -157,6 +157,7 @@ class PersistentMedia:
                 record.setdefault('media_jobs', {})[key] = {**state, 'actor': actor, 'task_id': task_id}
                 writer.put(COLLECTION, identifier, record)
                 business_tasks.enqueue(writer.connection, kind=KIND, task_id=task_id,
+                    subject=identifier, actor=actor,
                     payload={'report_id': identifier, 'revision': number, 'quality': quality},
                     deadline_at=datetime.now(timezone.utc) + timedelta(hours=2))
         return {**state, 'report_id': identifier, 'revision': number}

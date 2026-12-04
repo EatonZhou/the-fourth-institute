@@ -1,8 +1,7 @@
 """Mechanical Resident discovery work inside SocietyService.
 
 Dev and Release share this data, so a lease in it lets one SocietyService at
-a time sync the catalog, detect conversation changes, prepare summary
-evidence and compute embeddings; another takes over when it stops.  No AI
+a time sync the catalog, detect changes and submit tasks; another takes over when it stops.  No AI
 runs here: summaries are written by the ``resident-summary`` duty holder.
 """
 from __future__ import annotations
@@ -28,6 +27,7 @@ class ResidentContextWorker:
             from management_common.instance.manifest import load
             holder = f"{load().name}:{socket.gethostname()}:{os.getpid()}"
         self.holder = holder
+        self._indexed_model = None
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
 
@@ -80,21 +80,18 @@ class ResidentContextWorker:
                     last_catalog = now
                 if busy.get("reconcile"):
                     last_reconcile = now
-                self._stop.wait(0.2 if busy.get("work") else 2.0)
+                self._stop.wait(2.0)
             except Exception:  # noqa: BLE001 - the worker keeps running; PostgreSQL may come back
                 _LOG.warning("Resident discovery worker step failed", exc_info=True)
                 self._stop.wait(10.0)
 
     def _take_over(self) -> None:
         store = self.context.store
-        store.recover_running_embeddings()
-        store.recover_expired_leases()
         store.discard_inactive_jobs()
-        if self.context.embeddings_available:
-            store.enqueue_embedding_backfill(self.context.embedder.model_version)
+        self._indexed_model = None
 
     def run_once(self, *, sync_catalog: bool = False, reconcile: bool = False) -> dict[str, Any]:
-        """One pass; returns which periodic steps ran and whether queued work was done."""
+        """Reconcile discovery inputs and admit changed work."""
 
         context = self.context
         ran: dict[str, Any] = {}
@@ -106,11 +103,11 @@ class ResidentContextWorker:
             ran["catalog"] = True
         if reconcile:
             context.reconcile()
-            context.store.recover_expired_leases()
+            model = context.store.embedding_model()
+            if model and model != self._indexed_model:
+                context.store.enqueue_embedding_backfill()
+            self._indexed_model = model
             ran["reconcile"] = True
-        prepared = context.prepare_due()
-        embedded = context.process_one_embedding()
-        ran["work"] = bool(prepared or embedded)
         return ran
 
 

@@ -3,7 +3,7 @@ from __future__ import annotations
 from management_common.portal.database import portal_database_url
 from management_common.runtime_configuration import configuration
 
-import json
+from psycopg.types.json import Jsonb
 import threading
 import logging
 from collections.abc import Iterable, Mapping
@@ -69,7 +69,7 @@ class SearchStore:
 
     def load(self):
         with self._read() as connection:
-            rows = connection.execute('SELECT * FROM jobs WHERE surface=ANY(%s) ORDER BY created_at,search_id', (list(self.surfaces),))
+            rows = connection.execute(storage.select_rows()+" WHERE j.surface=ANY(%s) ORDER BY (t.payload->>'search_created_at')::timestamptz,j.search_id", (list(self.surfaces),))
             return [storage.decode(row) for row in rows]
 
     def _read(self):
@@ -78,7 +78,7 @@ class SearchStore:
 
     def get(self, search_id):
         with self._read() as connection:
-            return storage.decode(connection.execute('SELECT * FROM jobs WHERE search_id=%s AND surface=ANY(%s)',
+            return storage.decode(connection.execute(storage.select_rows()+' WHERE j.search_id=%s AND j.surface=ANY(%s)',
                                                      (search_id, list(self.surfaces))).fetchone())
 
     def _record(self, job):
@@ -92,7 +92,12 @@ class SearchStore:
         targets = {row[0] for row in removed}
         connection = self._local.connection
         if targets:
-            connection.execute('DELETE FROM run_inputs WHERE search_id=ANY(%s)', (sorted(targets),))
+            connection.execute(f"""UPDATE {storage.table()} SET payload=payload-'input',
+                cancel_requested_at=CASE WHEN ended_at IS NULL THEN coalesce(cancel_requested_at,now()) ELSE cancel_requested_at END,
+                next_attempt_at=CASE WHEN ended_at IS NULL THEN least(next_attempt_at,now()) ELSE next_attempt_at END,
+                updated_at=now()
+                WHERE kind=%s AND subject=ANY(%s) AND (ended_at IS NULL OR payload ? 'input')""",
+                (storage.KIND, sorted(targets)))
         self._local.changed.update([*identifiers, *targets])
 
     def save(self, job):
@@ -102,9 +107,9 @@ class SearchStore:
             raise RuntimeError(f'{self.surface} must be locked before it is written')
         record = self._record(job)
         storage.save(connection, record)
-        removed = [] if self.limit is None else connection.execute('''DELETE FROM jobs WHERE search_id IN
-            (SELECT search_id FROM jobs WHERE surface=ANY(%s)
-             ORDER BY created_at DESC NULLS LAST,search_id DESC OFFSET %s) RETURNING search_id''',
+        removed = [] if self.limit is None else connection.execute(f"""DELETE FROM jobs WHERE search_id IN
+            (SELECT j.search_id FROM jobs j JOIN {storage.table()} t ON t.task_id=j.current_task_id AND t.kind='semantic-search'
+             WHERE j.surface=ANY(%s) ORDER BY (t.payload->>'search_created_at')::timestamptz DESC NULLS LAST,j.search_id DESC OFFSET %s) RETURNING search_id""",
             (list(self.surfaces), self.limit)).fetchall()
         self._changed([record['search_id']], removed)
 
@@ -148,17 +153,32 @@ def identity_lock():
 
 def run_input(search_id, identity, create):
     with database().transaction('input:' + search_id) as connection:
-        row = connection.execute('SELECT input_json FROM run_inputs WHERE search_id=%s', (search_id,)).fetchone()
-        if row is not None and row[0].get('identity') == identity:
-            return row[0]
+        row = connection.execute(f"""SELECT t.task_id,t.payload->'input' AS input FROM jobs j JOIN {storage.table()} t
+            ON t.kind=%s AND t.task_id=j.current_task_id WHERE j.search_id=%s AND NOT coalesce(j.deleted,FALSE)
+            FOR UPDATE OF t""", (storage.KIND,search_id)).fetchone()
+        if not row or ('run_generation' in identity and row['task_id'] != storage.task_id(search_id,identity['run_generation'])):
+            from .semantic_search_runs import SearchRunSuperseded
+            raise SearchRunSuperseded("semantic search run is no longer current")
+        if row['input'] is not None:
+            if row['input']['identity'] != identity:
+                raise ValueError("Search input identity changed")
+            return row['input']
         payload = create()
-        connection.execute('INSERT INTO run_inputs VALUES (%s,%s::jsonb) ON CONFLICT(search_id) DO UPDATE SET input_json=excluded.input_json', (search_id, json.dumps(payload)))
+        connection.execute(f"UPDATE {storage.table()} SET payload=jsonb_set(payload,'{{input}}',%s),updated_at=now() WHERE kind=%s AND task_id=%s",
+                           (Jsonb(payload),storage.KIND,row['task_id']))
         return payload
 
 
-def stored_run_input(search_id):
+def stored_run_input(search_id, generation=None):
     with database().read() as connection:
-        row = connection.execute('SELECT input_json FROM run_inputs WHERE search_id=%s', (search_id,)).fetchone()
+        if generation is None:
+            row = connection.execute(f"""SELECT t.payload->'input' FROM jobs j JOIN {storage.table()} t
+                ON t.kind=%s AND t.task_id=j.current_task_id WHERE j.search_id=%s AND NOT coalesce(j.deleted,FALSE)""",
+                (storage.KIND,search_id)).fetchone()
+        else:
+            row = connection.execute(f"""SELECT payload->'input' FROM {storage.table()} WHERE kind=%s AND task_id=%s
+                AND EXISTS (SELECT 1 FROM jobs WHERE search_id=%s AND NOT coalesce(deleted,FALSE))""",
+                (storage.KIND,storage.task_id(search_id,generation),search_id)).fetchone()
         return row[0] if row else None
 
 
@@ -170,7 +190,9 @@ def search_ids():
 
 def fingerprint():
     with database().read() as connection:
-        return connection.execute("SELECT md5(COALESCE(string_agg(jobs::text, '' ORDER BY surface,search_id),'')) FROM jobs").fetchone()[0]
+        return connection.execute(f"""SELECT md5(coalesce(string_agg(j::text || t.updated_at::text || t.state,''
+            ORDER BY j.surface,j.search_id),'')) FROM jobs j JOIN {storage.table()} t
+            ON t.kind=%s AND t.task_id=j.current_task_id""",(storage.KIND,)).fetchone()[0]
 
 
 def delete_run_inputs(search_ids: Iterable[str]) -> int:
@@ -178,7 +200,9 @@ def delete_run_inputs(search_ids: Iterable[str]) -> int:
     if not targets:
         return 0
     with database().transaction() as connection:
-        return connection.execute('DELETE FROM run_inputs WHERE search_id=ANY(%s)', (targets,)).rowcount
+        return connection.execute(f"UPDATE {storage.table()} SET payload=payload-'input',updated_at=now() "
+                                  "WHERE kind=%s AND subject=ANY(%s) AND payload ? 'input'",
+                                  (storage.KIND,targets)).rowcount
 
 
 def dropped_search_ids(before: Iterable[Mapping], after: Iterable[Mapping]) -> set[str]:

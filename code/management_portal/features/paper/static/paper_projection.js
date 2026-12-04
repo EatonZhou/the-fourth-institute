@@ -157,10 +157,24 @@
       }
     }
 
+    const taskFields = new Map([
+      ["paper-collection", "collector"], ["paper-deep-read", "deep_read"],
+      ["paper-exp", "exp"], ["paper-review", "review"], ["paper-figure", "figures"],
+      ["paper-assets", "run:assets"], ["paper-summary", "summary"],
+    ]);
+
     function bindPaperProjectionEvents() {
       if (paperProjectionEventsBound) return;
       paperProjectionEventsBound = true;
       window.addEventListener("portal:change", event => {
+        if (event.detail?.snapshot_required) schedulePaperProjectionSync({ snapshot: true });
+        for (const task of event.detail?.task_changes || []) {
+          const field = taskFields.get(task.kind);
+          const target = task.subject || task.task_id;
+          if (field && (field === "collector" || target === state.selectedId)) {
+            schedulePaperProjectionSync({ changes: new Map([[target, [field]]]) });
+          }
+        }
         const changes = event?.detail?.projection_changes?.paper;
         if (changes && typeof changes === "object") {
           schedulePaperProjectionSync({ changes });

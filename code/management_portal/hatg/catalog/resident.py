@@ -186,8 +186,10 @@ def declarations(native_providers: tuple[str, ...]) -> tuple[D, ...]:
         )),
         _d("ClaimResidentSummaryJobs", FIXED, "认领待写的独立 Resident 累计摘要（仅限 Portal 职责 resident-summary 的承担者）；Family 内部和门面不入队。"
            "每份认领有 30 分钟租约，到期未提交会退回队列。认领结果直接带上写作说明和每份的证据。", (
+            P("renew_claim_ids", "array", "延长自己仍持有的这些认领的租约，本次只做续期", items={"type":"string"}),
             P("limit", "integer", "最多认领几份；省略时认领全部可认领的份数。证据总量过大时会少给", minimum=1),
         ), (
+            R("renewed", "array", "续期时返回的 claim_id、resident_id 和 lease_until"),
             R("instructions", description="摘要写作规则，照此写作"),
             R("output_fields", "array", "提交的 summary 必须包含的字段"),
             R("summary_policy", "object", "total_chars 为各层各字段合计字符上限（默认 5000）；归纳重写，不累积细碎过程"),

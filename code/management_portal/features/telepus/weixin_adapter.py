@@ -9,10 +9,12 @@ import sys
 import time
 from pathlib import Path
 
-from management_common.backoff import delay_at
+from management_common.tasks.attempts import current_attempt
+from management_portal.resources import business_tasks_runtime
+from . import outbound_tasks as outbound
 from management_common.portal.paths import path as portal_path
 from .router_core import RouterCore
-from .router_store import document, now_iso
+from .router_store import now_iso
 from .runtime import setting
 from .weixin_client import WeixinClient, WeixinError
 from .weixin_format import WeixinPresentation, segment_text, split_text
@@ -107,6 +109,7 @@ class WeixinAdapter:
         self.router.store.upsert_chat_state(chat, telegram_user_id=account['ilink_user_id'], portal_actor=actor, chat_type='private')
         self.store.update(actor, context_token=str(message.get('context_token') or account['context_token']), context_at=now_iso())
         self.store.budget(chat, reset=True)
+        self.store.wake(chat)
         self.router.waiting.received(chat, f'message:{local_id}')
         from .weixin_quote import message_text
         # Quotes may identify this message only by its time, and carry no text.
@@ -123,11 +126,9 @@ class WeixinAdapter:
                     # Quoting the rejected text itself also brings its question along.
                     self.quotes.remember(chat, local_id, message_text(message.get('item_list')), carry['text'])
                 self._private_receipt(actor, message['message_id'], text, carried=carry.get('text'))
+                self.store.processed(local_id)
             else:
-                self.respond(actor, {'messages': [{'text': reply(self, account, message, match)}]})
-            with self.router.store.connect() as c:
-                c.execute("INSERT INTO processed_updates(update_id,processed_at,channel) VALUES(?,?,'weixin') ON CONFLICT DO NOTHING",
-                          (-local_id, now_iso()))
+                self.respond(actor, {'messages': [{'text': reply(self, account, message, match)}]}, received_id=local_id)
             return
         text, reference, quote_block = self._content(account, message)
         local = text.strip().split(' ', 1)[0] in {'/help', '/start', '/where', '/home', '/notify'}
@@ -136,25 +137,22 @@ class WeixinAdapter:
             text = quote_block + '\n\n' + text
         else:
             quote_block = ''
-        # respond() drains the durable queue in order, including the new local
-        # reply. Avoid a redundant pre-flush and typing roundtrip for local commands.
-        if not local:
-            self.flush(actor, reminders=False)
         dispatch_started = time.time()
         send_started = dispatch_started
         if text.strip() == '/more':
-            self.flush(actor, manual=True, one=True)
+            with self.router.store.transaction():
+                self.store.continue_next(chat)
+                self.store.processed(local_id)
+            self.flush(actor)
         elif text:
             response = self.router.dispatch_message(chat_id=chat, telegram_user_id=account['ilink_user_id'], portal_actor=actor,
                 text=text, telegram_message_id=local_id, reply_to_telegram_message_id=reference,
                 quote_text=bool(quote_block))
             send_started = time.time()
-            self.respond(actor, response)
+            self.respond(actor, response, received_id=local_id)
         else:
             send_started = time.time()
-        with self.router.store.connect() as c:
-            c.execute("INSERT INTO processed_updates(update_id,processed_at,channel) VALUES(?,?,'weixin') ON CONFLICT DO NOTHING",
-                      (-local_id, now_iso()))
+            self.store.processed(local_id)
         # Timing only, no content: how long Weixin held the message before getupdates
         # returned it, and how long Telepus took to handle it and send the replies.
         created = message.get('create_time_ms')
@@ -202,21 +200,13 @@ class WeixinAdapter:
         if server_id:
             self.quotes.remember(chat, self.store.local_id(chat, server_id), visible, carried)
 
-    def _reopen_pending(self, chat):
-        for row in self.store.pending(chat):
-            item = row['item']
-            if item.get('delivery'):
-                self.router.store.release_delivery(chat, item['delivery'])
-            if item.get('input'):
-                self.router.store.reopen_input(item['input'])
-
     def _content(self, account, message):
         """Return (text, quoted local id, quote block for an unmatched quote)."""
         from .weixin_quote import UNREADABLE, block, quote_excerpt, quote_id, quote_shape, quote_time
         text, reference, quote_block = [], 0, ''
         chat = chat_key(account['ilink_bot_id'])
         current = self.store.local_id(chat, message['message_id']) if message.get('message_id') else 0
-        for item in message.get('item_list') or []:
+        for index, item in enumerate(message.get('item_list') or []):
             quote = item.get('ref_msg') or {}
             if quote:
                 external_id = quote_id(quote)
@@ -257,7 +247,8 @@ class WeixinAdapter:
                 if transcript:
                     text.append(str(transcript))
                 else:
-                    self.respond(account['portal_actor'], {'messages': [{'text': '没能识别这条语音'}]})
+                    self.store.enqueue(chat, {'text': '没能识别这条语音'}, task_id=f'voice-{current}-{index}')
+                    self.flush(account['portal_actor'])
             elif kind in (2, 4, 5):
                 media = item.get({2: 'image_item', 4: 'file_item', 5: 'video_item'}[kind]) or {}
                 try:
@@ -299,11 +290,12 @@ class WeixinAdapter:
                         attachments.append({'attachment_token': callback[4:], 'retry_command': retry_command})
         if controls:
             # The button replacements form one list after the text, apart from it.
-            text = text.rstrip() + '\n\n' + '\n'.join(controls)
+            item['controls'] = '\n\n' + '\n'.join(controls)
+            text = text.rstrip() + item['controls']
         item['text'] = text
         return item, attachments
 
-    def respond(self, actor, response):
+    def respond(self, actor, response, *, received_id=None):
         account = self.store.account(actor)
         if not account:
             return
@@ -314,70 +306,99 @@ class WeixinAdapter:
         if response.get('attachment_delivery'):
             # Persist only the authorized delivery reference, never attachment bytes.
             items.append({'attachment_token': response['attachment_delivery']['token']})
-        self.enqueue(chat, items)
+        with self.router.store.transaction():
+            self.enqueue(chat, items)
+            if received_id is not None:
+                self.store.processed(received_id)
         self.flush(actor)
-        self._reopen_pending(chat)
 
     def enqueue(self, chat, items):
+        ids = []
         for item in items:
             item, attachments = self._render_controls(chat, item)
-            self.store.enqueue(chat, item)
+            ids.append(self.store.enqueue(chat, item))
             for attachment in attachments:
-                self.store.enqueue(chat, attachment)
+                ids.append(self.store.enqueue(chat, attachment))
+        return [task_id for task_id in ids if task_id]
 
-    def flush(self, actor, *, manual=False, one=False, reminders=True):
-        account = self.store.account(actor)
-        if not account or account['status'] != 'active':
+    def flush(self, actor, *, manual=False):
+        """Signal the Web scanner after an inbound or ledger change."""
+        if manual:
+            account = self.store.account(actor)
+            if account and account['status'] == 'active':
+                self.store.continue_next(chat_key(account['ilink_bot_id']))
+        outbound.wake_web(self.router.store)
+
+    def _schedule(self, task_id):
+        business_tasks_runtime.advance(outbound.WEIXIN, task_id)
+
+    def _advance(self, job):
+        with self.router.store.connect() as c:
+            live = outbound.tasks.owned_attempt(c.raw, job)
+        if live is None:
             return
-        chat = chat_key(account['ilink_bot_id'])
+        job = live
+        actor, chat = job['actor'], job['order_key']
+        account = self.store.account(actor)
+
+        def settle(state, **kwargs):
+            with self.router.store.transaction() as c:
+                outbound.transition(c, job, state=state, **kwargs)
+                if state == 'queued' and (input_id := job['payload']['item'].get('input')):
+                    self.router.store.reopen_input(input_id)
+        if job['cancel_requested_at']:
+            settle('cancelled')
+            return
+        if not account or chat_key(account['ilink_bot_id']) != chat:
+            settle('failed', error='binding_changed')
+            return
+        if account['status'] != 'active':
+            settle('queued', error='Waiting for a Weixin message', delay=86400)
+            return
         client = self.client_factory(account)
-        rows = self.store.pending(chat, manual=manual)
-        for row in rows:
-            if row['item'].get('notification_actor'):
-                if reminders:
-                    self._send_reminder(account, row, client)
-                continue
+        item = job['payload']['item']
+        row = {'id': job['task_id'], 'item': item}
+        try:
+            if item.get('notification_actor'):
+                self._send_reminder(account, job, client)
+                return
             count, blocked = self.store.budget(chat)
-            if blocked or not account['context_token']:
+            if count >= self.budget - 1 or blocked or not account['context_token']:
+                if count == self.budget - 1 and not blocked and account['context_token']:
+                    remaining = sum(not row['item'].get('notification_actor') for row in self.store.pending(chat))
+                    client.send([{'type': 1, 'text_item': {'text': f'还有 {remaining} 条回复，回复任意消息继续接收'}}],
+                                account['context_token'], client_id=f'telepus-notice-{row["id"]}')
+                    self.store.budget(chat, spent=True)
+                settle('queued', error='Waiting for a Weixin message', delay=86400)
                 return
-            if count >= self.budget - 1:
-                if count < self.budget:
-                    try:
-                        remaining = sum(not row['item'].get('notification_actor') for row in self.store.pending(chat, manual=manual))
-                        client.send([{'type': 1, 'text_item': {'text': f'还有 {remaining} 条回复，回复任意消息继续接收'}}],
-                                    account['context_token'], client_id=f'telepus-notice-{row["id"]}')
-                        self.store.budget(chat, spent=True)
-                    except WeixinError as exc:
-                        if exc.code == -2:
-                            self.store.budget(chat, blocked=True)
-                        self._failure(actor, exc)
-                return
-            item = row['item']
+            item = outbound.restore_item(self.router, actor, item, chat)
             attachment = None
-            try:
-                if item.get('attachment_token'):
-                    state = self.router.store.get_chat_state(chat)
-                    response = self.router._attachment(state, item['attachment_token'])
-                    attachment = response.get('attachment_delivery')
-                    if not attachment:
-                        parts = [{'type': 1, 'text_item': {'text': '\n'.join(x['text'] for x in response['messages'])}}]
-                    else:
-                        try:
-                            parts = [client.upload(attachment['data'], attachment['filename'], attachment['content_type'])]
-                        except WeixinError as exc:
-                            if exc.code == -14:
-                                raise
-                            self.router.store.mark_attachment_failed(item['attachment_token'], str(exc))
-                            attachment = None
-                            retry = item.get('retry_command')
-                            hint = f'请发送 {retry} 重试。' if retry else '请重新发送刚才的 /file 命令重试。'
-                            parts = [{'type': 1, 'text_item': {'text': '文件发送失败，' + hint}}]
-                    segments = []
+            if item.get('attachment_token'):
+                state = self.router.store.get_chat_state(chat)
+                response = self.router._attachment(state, item['attachment_token'])
+                attachment = response.get('attachment_delivery')
+                if not attachment:
+                    parts = [{'type': 1, 'text_item': {'text': '\n'.join(x['text'] for x in response['messages'])}}]
                 else:
-                    segments = item.get('segments') or split_text(item.get('text') or '（无文字）')
-                    total = int(item.get('segment_total') or len(segments))
-                    parts = [{'type': 1, 'text_item': {'text': segment_text(segments, total)}}]
-                result = client.send(parts, account['context_token'], client_id=f'telepus-{row["id"]}-{item.get("part", 0)}')
+                    try:
+                        parts = [client.upload(attachment['data'], attachment['filename'], attachment['content_type'])]
+                    except WeixinError as exc:
+                        if exc.code == -14:
+                            raise
+                        self.router.store.mark_attachment_failed(item['attachment_token'], str(exc))
+                        attachment = None
+                        retry = item.get('retry_command')
+                        hint = f'请发送 {retry} 重试。' if retry else '请重新发送刚才的 /file 命令重试。'
+                        parts = [{'type': 1, 'text_item': {'text': '文件发送失败，' + hint}}]
+                segments = []
+            else:
+                all_segments = item.get('segments') or split_text(item.get('text') or '（无文字）')
+                offset = int(item.get('part', 0)) - int(item.get('base_part', 0))
+                segments = all_segments[offset:]
+                total = int(item.get('segment_total') or len(all_segments))
+                parts = [{'type': 1, 'text_item': {'text': segment_text(segments, total)}}]
+            result = client.send(parts, account['context_token'], client_id=f'telepus-{item.get("send_id", row["id"])}-{item.get("part", 0)}')
+            with self.router.store.transaction() as conn:
                 self.store.budget(chat, spent=True)
                 if item.get('question_session'):
                     self.notifications.card_sent(actor, item.get('question_source') or item.get('link') or {})
@@ -397,108 +418,91 @@ class WeixinAdapter:
                         self.router.store.update_question_session(item['question_session'], telegram_message_id=local)
                 if item.get('attachment_token') and attachment:
                     self.router.store.mark_attachment_sent(item['attachment_token'], str(server_id or ''))
+                receipt = {"message_id": str(server_id or "")}
                 if len(segments) > 1:
-                    item.update(segments=segments[1:], part=item.get('part', 0) + 1, segment_total=total)
-                    with self.router.store.connect() as c:
-                        c.execute('UPDATE outbound_queue SET item=?,manual=TRUE WHERE id=?', (document(item), row['id']))
-                else:
-                    self.store.finish(row['id'])
+                    receipt.update(next_part=item.get('part', 0) + 1, send_id=item.get('send_id', row['id']))
+                outbound.transition(conn, job, state='succeeded', result=receipt)
                 if item.get('delivery'):
                     self.router.store.claim_delivery(chat, item['delivery'])
                 if item.get('input'):
                     self.router.store.close_input(item['input'])
                 self.store.update(actor, last_error='')
-            except WeixinError as exc:
-                self._failure(actor, exc)
-                if exc.code == -2:
-                    self.store.budget(chat, blocked=True)
-                return
-            if one:
-                return
-
-    def _send_reminder(self, account, row, client):
-        actor = account['portal_actor']
-        chat = chat_key(account['ilink_bot_id'])
-        count, blocked = self.store.budget(chat)
-        if blocked or count >= self.budget or not account['context_token']:
-            return
-        item = row['item']
-        if time.time() < item.get('retry_at', 0):
-            return
-        if count == self.budget - 1:
-            self._pause_notice(account, row, client)
-            return
-        try:
-            prepared = self.notifications.prepare(actor, self.budget - 1 - count)
-        except Exception as exc:
-            if not item.get('failures'):
-                self.notifications.diagnostic(actor, exc)
-            self._retry_reminder(row, item)
-            return
-        if prepared is None:
-            return
-        if not prepared:
-            self.store.finish(row['id'])
-            return
-        try:
-            for group in prepared:
-                identity = hashlib.sha256('\n'.join(group['keys']).encode()).hexdigest()[:24]
-                result = client.send([{'type': 1, 'text_item': {'text': group['text']}}], account['context_token'],
-                                     client_id=f'telepus-reminder-{identity}')
-                self.store.budget(chat, spent=True)
-                self.notifications.sent(group, result.get('message_id') or result.get('msg_id'))
-            self.store.finish(row['id'])
-            if account.get('last_error'):
-                self.store.update(actor, last_error='')
-            if self.notifications.pending(actor):
-                self.store.enqueue(chat, {'notification_actor': actor})
-        except Exception as exc:
+        except WeixinError as exc:
             self._failure(actor, exc)
-            if isinstance(exc, WeixinError) and exc.code == -2:
+            if exc.code == -2:
                 self.store.budget(chat, blocked=True)
+                settle('queued', error='Waiting for a Weixin message', delay=86400)
+            elif exc.code == -14:
+                settle('failed', error='Weixin binding expired')
             else:
-                self._retry_reminder(row, item)
+                settle('queued', error=failure_label(exc), delay=min(300, 2 ** min(job['attempts'], 8)))
 
     PAUSE_NOTICE = '⏸ 微信提醒已暂停：机器人连续发送已达上限。回复任意消息即可继续接收，期间的提醒会合并补发。'
 
-    def _pause_notice(self, account, row, client):
-        """Spend the last slot of this inbound on one pause notice.
-
-        Replies and reminders share that slot: whichever notice is sent first
-        exhausts the budget, so a second notice cannot follow before the next
-        inbound resets it. The reminder row stays queued for that reset.
-        """
+    def _send_reminder(self, account, job, client):
         actor = account['portal_actor']
-        chat = chat_key(account['ilink_bot_id'])
-        item = row['item']
+        chat = job['order_key']
+        count, blocked = self.store.budget(chat)
         try:
-            ready = self.notifications.has_ready(actor)
-        except Exception as exc:
-            if not item.get('failures'):
-                self.notifications.diagnostic(actor, exc)
-            self._retry_reminder(row, item)
-            return
-        if not ready:
-            if not self.notifications.pending(actor):
-                self.store.finish(row['id'])
-            return
-        try:
-            client.send([{'type': 1, 'text_item': {'text': self.PAUSE_NOTICE}}], account['context_token'],
-                        client_id=f'telepus-pause-{row["id"]}')
-        except Exception as exc:
-            self._failure(actor, exc)
-            if isinstance(exc, WeixinError) and exc.code == -2:
-                self.store.budget(chat, blocked=True)
+            available = self.budget - count - 1
+            if blocked or not account['context_token'] or available <= 0:
+                if available == 0 and not blocked and account['context_token'] and self.notifications.has_ready(actor):
+                    client.send([{'type': 1, 'text_item': {'text': self.PAUSE_NOTICE}}], account['context_token'],
+                                client_id=f"telepus-pause-{job['task_id']}")
+                    self.store.budget(chat, spent=True)
+                prepared = None if self.notifications.pending(actor) else []
             else:
-                self._retry_reminder(row, item)
+                prepared = self.notifications.prepare(actor, available)
+            pending_receipt = job['progress'].get('sending_keys')
+            if pending_receipt and prepared is not None:
+                matching = next((group for group in prepared if group['keys'] == pending_receipt), None)
+                if matching is None:
+                    # A lost receipt and a changed grouping cannot share a client_id.
+                    # Retire precisely the uncertain keys, leaving new events eligible.
+                    reason = 'Weixin reminder receipt unavailable after group changed'
+                    with self.router.store.transaction() as c:
+                        c.execute("UPDATE notification_deliveries SET status='invalid',invalid_reason='receipt_unknown' "
+                                  "WHERE portal_actor=? AND key=ANY(?) AND status='pending'", (actor, pending_receipt))
+                        outbound.transition(c, job, state='failed', error=reason)
+                    return
+                prepared = [matching] + [group for group in prepared if group is not matching]
+            for group in prepared or ():
+                with self.router.store.transaction() as c:
+                    if not outbound.tasks.owned_attempt(c.raw, job):
+                        return
+                    outbound.tasks.update_progress(c.raw, job, {'sending_keys': group['keys']}, force=True)
+                identity = hashlib.sha256('\n'.join(group['keys']).encode()).hexdigest()[:24]
+                result = client.send([{'type': 1, 'text_item': {'text': group['text']}}], account['context_token'],
+                                     client_id=f'telepus-reminder-{identity}')
+                with self.router.store.transaction():
+                    self.store.budget(chat, spent=True)
+                    self.notifications.sent(group, result.get('message_id') or result.get('msg_id'))
+                    if not outbound.tasks.update_progress(c.raw, job, {}, force=True):
+                        raise RuntimeError("Weixin reminder receipt lease expired")
+        except WeixinError as exc:
+            if isinstance(exc.code, int):
+                # A negative API receipt confirms that iLink rejected this request.
+                with self.router.store.transaction() as c:
+                    outbound.tasks.update_progress(c.raw, job, {}, force=True)
+            raise
+        except Exception as exc:
+            if job['attempts'] == 1:
+                self.notifications.diagnostic(actor, exc)
+            with self.router.store.transaction() as c:
+                outbound.transition(c, job, state='queued', error=type(exc).__name__,
+                                    delay=min(300, 2 ** min(job['attempts'], 8)))
             return
-        self.store.budget(chat, spent=True)
-
-    def _retry_reminder(self, row, item):
-        item['failures'] = min(item.get('failures', 0) + 1, 9)
-        item['retry_at'] = time.time() + delay_at(1, 300, item['failures'])
-        with self.router.store.connect() as c:
-            c.execute('UPDATE outbound_queue SET item=? WHERE id=?', (document(item), row['id']))
+        with self.router.store.transaction() as c:
+            if prepared is None:
+                waiting = blocked or not account['context_token'] or available <= 0
+                outbound.transition(c, job, state='queued', delay=86400 if waiting else 5,
+                                    error='Waiting for a Weixin message' if waiting else 'Waiting for reminder digest')
+                return
+            outbound.transition(c, job, state='succeeded')
+            if account.get('last_error'):
+                self.store.update(actor, last_error='')
+            if prepared and self.notifications.pending(actor):
+                self.store.enqueue(chat, {'notification_actor': actor})
 
     def refresh(self, actor):
         with self.store.lock(actor, blocking=False) as acquired:
@@ -509,16 +513,18 @@ class WeixinAdapter:
                 return
             chat = chat_key(account['ilink_bot_id'])
             try:
-                self.flush(actor, reminders=False)
-                if not any(not row['item'].get('notification_actor') for row in self.store.pending(chat)):
-                    state = self.router.store.get_chat_state(chat)
-                    outgoing = self.router.refresh_chat(state)
-                    self.enqueue(chat, outgoing)
-                    self.flush(actor)
-                    # Pending queue owns recovery; release the optimistic delivery
-                    # claim and reopen inputs while the budget prevents sending.
-                    self._reopen_pending(chat)
-                self.flush(actor)
+                state = self.router.store.get_chat_state(chat)
+                if any(r['item'].get('input') for r in self.store.pending(chat)):
+                    # The durable send owns these open input markers. Observing
+                    # them again would close them before the recipient saw a reply.
+                    self.typing(actor)
+                    return
+                observation = self.router.observe_chat(state)
+                with self.router.store.transaction():
+                    ids = self.enqueue(chat, self.router.apply_chat_observation(state, observation))
+                self.router.record_chat_check(state, observation)
+                for task_id in ids:
+                    self._schedule(task_id)
                 self.router.waiting.send_if_due(chat, lambda text, generation: self._waiting_notice(actor, text, generation))
                 self.typing(actor)
             except Exception as exc:
@@ -557,3 +563,30 @@ class WeixinAdapter:
                 'status': 1 if self.router.store.open_inputs(chat_key(account['ilink_bot_id'])) else 2})
         except WeixinError as exc:
             self._failure(actor, exc)
+
+
+def deliver(task_id, payload):
+    adapter = WeixinAdapter()
+    job = current_attempt()
+    if job:
+        with adapter.store.lock(job['actor'], blocking=False) as acquired:
+            if not acquired:
+                return 1
+            return adapter._advance(job)
+
+
+def expire(task_id, payload, reason):
+    adapter = WeixinAdapter()
+    job = current_attempt()
+    if not job:
+        return
+    with adapter.store.lock(job['actor'], blocking=False) as acquired:
+        if not acquired:
+            raise RuntimeError("Weixin send is completing")
+        with adapter.router.store.transaction() as c:
+            if payload.get('item', {}).get('notification_actor'):
+                c.execute("UPDATE notification_deliveries SET status='invalid',invalid_reason=CASE "
+                          "WHEN key=ANY(?) THEN 'receipt_unknown' ELSE 'send_deadline' END "
+                          "WHERE portal_actor=? AND status='pending' AND discovered_at<=?",
+                          (job['progress'].get('sending_keys', []), job['actor'], job['deadline_at'].timestamp()))
+            outbound.transition(c, job, state='failed', error=job['last_error'] or 'Weixin send deadline exceeded')

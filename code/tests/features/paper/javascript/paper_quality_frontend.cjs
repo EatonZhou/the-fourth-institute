@@ -53,6 +53,7 @@ function fixture() {
   const projection = window.PortalPaperProjection.createProjection(deps);
   projection.bindPaperProjectionEvents();
   return { state, document, timers, calls, errors, hooks, api, detail, reviews, realRefresh, projection,
+    taskChanges(task_changes) { handlers.get('portal:change')({ detail: { task_changes } }); },
     event(changes) { handlers.get('portal:change')({ detail: { projection_changes: { paper: changes } } }); },
     snapshot() { handlers.get('portal:events-ready')({ detail: { snapshot_required: true } }); },
     async fire(delay) {
@@ -240,4 +241,12 @@ test('readonly: snapshots and failed batch replays do not invoke CCF business PO
   g.state.ccfSelectedPaper = { id: 'fixture' };
   g.event({ A: ['collector', 'ccf_enrichment'] }); await g.fire(100); await g.fire(1000);
   assert.equal(g.calls.filter(c => c[0] === 'ensureCcfPaperEnrichment').length, 0);
+});
+
+test('committed task hints refresh the selected paper and collector', async () => {
+  const f = fixture();
+  f.taskChanges([{kind: 'paper-deep-read', subject: 'A'}, {kind: 'paper-exp', subject: 'B'},
+    {kind: 'paper-collection', task_id: 'collection'}]);
+  await f.fire(100);
+  assert.deepEqual(f.calls, [['loadCollectorJobs'], ['refreshDeepReadProjection']]);
 });

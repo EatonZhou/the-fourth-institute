@@ -1,4 +1,5 @@
 """Shared test fixtures for paper reader fullscreen."""
+from tests.support.directory_task_support import run_directory_tasks
 
 import json
 import os
@@ -133,7 +134,7 @@ window.signals=[];window.openDocument=(embedded=false)=>{window.host=openReader(
         assert production_service().recover_pending_deletions() == [{'paper_id': paper, 'state': 'done'}]
         ids = {r['cleanup_id'] for r in queue.status()} - before
         assert ids
-        for cleanup_id in ids: queue.run_pending(cleanup_id=cleanup_id)
+        for cleanup_id in ids: run_directory_tasks(queue, cleanup_id=cleanup_id)
         assert not bundle.exists()
     finally:
         server.shutdown()

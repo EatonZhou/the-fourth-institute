@@ -2,6 +2,7 @@
 
 :module: platform.core
 """
+from management_portal.features.telepus.outbound_tasks import table as task_table
 import json
 from copy import deepcopy
 from types import SimpleNamespace
@@ -64,7 +65,7 @@ def test_question_kinds_render_titles_options_from_visible_conversation(requests
     assert r.reads == [(ACTOR, 'GetMessage' if kind == 'question_set' else 'GetResidentRequest',
                         {'resident_id': FACADE, 'message_id': 'projected-source'})]
     with r.notices.router.connect() as c:
-        for table in ('notification_deliveries', 'outbound_queue', 'audit_events', 'meta'):
+        for table in ('notification_deliveries', task_table(), 'audit_events', 'meta'):
             rows = [dict(row) for row in c.execute('SELECT * FROM ' + table).fetchall()]
             assert PRIVATE not in json.dumps(rows, default=str)
     assert PRIVATE not in str(capsys.readouterr())
@@ -115,11 +116,14 @@ def test_question_read_failure_retains_pending_and_no_private_diagnostics(reques
     rows = r.notices.pending(ACTOR)
     assert len(rows) == 1 and rows[0]['status'] == 'pending' and rows[0]['invalid_reason'] == ''
     queued = r.adapter.store.pending(chat_key('bot'))
-    assert queued[0]['item']['retry_at'] > 0
+    with r.notices.router.connect() as c:
+        task = c.execute(f"SELECT last_error,next_attempt_at>now() AS delayed FROM {task_table()} WHERE task_id=?",
+                         (queued[0]['id'],)).fetchone()
+    assert task['last_error'] and task['delayed']
     assert PRIVATE not in str(capsys.readouterr())
     r.error, r.questions = None, [{'title': '恢复后可读的问题'}]
     with r.notices.router.connect() as c:
-        c.execute("UPDATE outbound_queue SET item=item-'retry_at' WHERE item->>'notification_actor'=?", (ACTOR,))
+        c.execute(f"UPDATE {task_table()} SET next_attempt_at=now() WHERE kind='telepus-weixin-send' AND actor=?", (ACTOR,))
     r.adapter.flush(ACTOR)
     assert len(r.server.sent) == 1 and not r.notices.pending(ACTOR)
 

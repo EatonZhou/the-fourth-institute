@@ -32,7 +32,7 @@ from management_portal.hatg.kernel import InstructionKernel, Invocation, OwnerBi
 from management_portal.hatg.maintenance import recover_projections
 
 from .society_ports import society
-from . import upload_records
+from . import task_reads, upload_records
 from .upload_records import read_upload, upload_directory as _upload_dir, upload_root
 
 
@@ -1164,6 +1164,8 @@ HANDLERS = {
     "SearchResources": search_resources,
     "ResolveResource": resolve_resource,
     "ReadResource": read_resource,
+    "GetBusinessTask": lambda inv: task_reads.get(inv, _service()),
+    "ListBusinessTasks": lambda inv: task_reads.list_tasks(inv, _service()),
     "ListResourceFiles": list_resource_files,
     "GetResourceType": get_resource_type,
     "ListResourceTypes": list_resource_types,

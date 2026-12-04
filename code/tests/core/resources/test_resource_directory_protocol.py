@@ -1,6 +1,7 @@
 """
 :module: resource.service
 """
+from tests.support.directory_task_support import run_directory_tasks
 from pathlib import Path
 
 import pytest
@@ -23,7 +24,7 @@ def test_repo_scan_records_owner_and_delete_is_durable(tmp_path):
     queue = get_directory_cleanup_store()
     assert queue.pending_at(root)
     assert repos.scan_and_sync_repo_registry([root], apply=True)['created_count'] == 0
-    queue.run_pending()
+    run_directory_tasks(queue)
     assert not root.exists()
 
 
@@ -39,7 +40,7 @@ def test_repo_registration_retains_owner_on_scan_and_deletes_owned_checkout(tmp_
     assert root.exists()
     assert get_directory_cleanup_store().pending_at(root)
     assert repos.scan_and_sync_repo_registry([root], apply=True)['created_count'] == 0
-    get_directory_cleanup_store().run_pending()
+    run_directory_tasks(get_directory_cleanup_store())
     assert not root.exists()
 
 
@@ -79,7 +80,7 @@ def test_outer_owner_removes_nested_registration(tmp_path):
     unregister_owned('knowledge', 'experiment_111111111111')
     assert is_deleted('skill_111111111111')
     assert get_registry_store().get('knowledge', 'skill_111111111111') is None
-    get_directory_cleanup_store().run_pending()
+    run_directory_tasks(get_directory_cleanup_store())
     assert not outer.exists()
 
 
@@ -93,7 +94,7 @@ def test_repo_deletion_cleans_all_owned_checkouts(tmp_path):
     assert {Path(item['path']).name for item in record['checkouts']} == {'registered', 'scanned'}
     assert all(item['owner_id'] == record['id'] and 'origin' not in item for item in record['checkouts'])
     repos.unregister_repo(record['id'])
-    get_directory_cleanup_store().run_pending()
+    run_directory_tasks(get_directory_cleanup_store())
     assert not first.exists() and not second.exists()
 
 
@@ -107,7 +108,7 @@ def test_paper_deletion_cleans_created_and_registered_files(tmp_path):
     assert result['cleanup_ids'] and path.exists()
     assert store.paper_by_id(paper['id']) is None
     assert not store.all_papers()
-    get_directory_cleanup_store().run_pending()
+    run_directory_tasks(get_directory_cleanup_store())
     assert not path.exists()
     registered = tmp_path / 'papers' / 'items' / '2026' / 'registered'
     register_owned('paper', 'paper_222222222222', [registered])
@@ -115,7 +116,7 @@ def test_paper_deletion_cleans_created_and_registered_files(tmp_path):
     assert store.delete_paper('paper_222222222222')['cleanup_ids']
     assert registered.exists()
     assert not store.all_papers()
-    get_directory_cleanup_store().run_pending()
+    run_directory_tasks(get_directory_cleanup_store())
     assert not registered.exists()
 
 
@@ -135,7 +136,7 @@ def test_article_deletion_cleans_registered_roots(tmp_path, entrypoint):
     with pytest.raises(KeyError):
         article_registry.get_article_record(record['id'])
     assert article_registration.scan_and_sync_article_registry([path], apply=True)['created_count'] == 0
-    get_directory_cleanup_store().run_pending()
+    run_directory_tasks(get_directory_cleanup_store())
     assert not path.exists()
 
 
@@ -152,7 +153,7 @@ def test_file_ownership_preserves_unregistered_sibling_content(tmp_path):
     register_owned('knowledge', 'decision_111111111111', [primary, companions])
     unregister_owned('knowledge', 'decision_111111111111')
     assert get_registry_store().get('knowledge', 'decision_111111111111') is None
-    get_directory_cleanup_store().run_pending()
+    run_directory_tasks(get_directory_cleanup_store())
     assert not primary.exists() and not companions.exists()
     assert sibling.read_text() == 'unregistered sibling'
 
@@ -167,7 +168,7 @@ def test_file_owner_cleanup_failure_does_not_restore_registration(tmp_path, monk
     def occupied(path):
         raise PermissionError('open file')
     monkeypatch.setattr(cleanup, 'remove_path', occupied)
-    outcome, = get_directory_cleanup_store().run_pending()
+    outcome, = run_directory_tasks(get_directory_cleanup_store())
     assert outcome['status'] == 'retry'
     assert get_registry_store().get('knowledge', 'skill_111111111111') is None
     assert is_deleted('skill_111111111111')

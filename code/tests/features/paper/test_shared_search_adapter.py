@@ -131,22 +131,19 @@ def test_same_generation_reuses_frozen_input_when_catalog_gains_items(surface_jo
     """同代次重跑在目录新增候选后仍复用冻结输入"""
     jobs = surface_jobs
     job = jobs.create()
-    adapter.run_search_job(job['search_id'], jobs.surface, 1)
-    jobs.setter(job['search_id'], {'status': 'running'})
-    added_id = jobs.identifier.replace('0123456789ab', '1123456789ab')
-    jobs.candidates['alice'].append({jobs.key: added_id,
-                                     'resource_type': jobs.surface, 'title': 'new visible candidate'})
-    adapter.run_search_job(job['search_id'], jobs.surface, 1)
-    first, second = [call.kwargs for call in jobs.invoke.call_args_list]
-    assert first['prompt'] == second['prompt']
-    assert first['job']['run_generation'] == second['job']['run_generation'] == 1
+    frozen = adapter._input_snapshot(job,adapter.authorized_catalog(job))
+    added_id = jobs.identifier.replace('0123456789ab','1123456789ab')
+    jobs.candidates['alice'].append({jobs.key:added_id,'title':'new visible candidate'})
+    assert adapter._input_snapshot(job,adapter.authorized_catalog(job)) == frozen
+    adapter.run_search_job(job['search_id'],jobs.surface,1)
+    assert added_id not in jobs.invoke.call_args.kwargs['prompt']
 
 
 def test_page_worker_routes_new_runs_through_system_contract(surface_jobs):
     """页面工作线程通过系统契约执行新检索"""
     jobs = surface_jobs
     job = jobs.create()
-    semantic_search_jobs.run_job(jobs.surface, job['search_id'], 1)
+    adapter.run_search_job(job['search_id'],jobs.surface,1)
     jobs.invoke.assert_called_once()
     assert jobs.getter(job['search_id'])['execution_contract'] == adapter.CONTRACT
     assert jobs.getter(job['search_id'])['status'] == 'done'
@@ -159,7 +156,7 @@ def test_missing_duty_holder_errors_without_legacy_fallback(surface_jobs):
     job = jobs.create()
     jobs.invoke.side_effect = ApplicationUnconfigured('Portal 职责 search.knowledge 尚未登记承担者 (not configured)')
     with pytest.raises(ApplicationUnconfigured):
-        semantic_search_jobs.run_job(jobs.surface, job['search_id'], 1)
+        adapter.run_search_job(job['search_id'],jobs.surface,1)
     current = jobs.getter(job['search_id'])
     assert current['status'] == 'error'
     assert 'not configured' in current['error']
@@ -297,11 +294,14 @@ def test_searches_trimmed_from_their_list_lose_their_frozen_input():
     def freeze(search_id):
         semantic_search_store.run_input(search_id, {'search_id': search_id}, lambda: {'identity': {'search_id': search_id}})
     ids = [f'search_{index:012x}' for index in range(5)]
-    for search_id in ids:
-        freeze(search_id)
-    searches = semantic_search_store.SearchStore('trim_probe_semantic_search', limit=3)
+    searches = semantic_search_store.SearchStore('trim_probe_semantic_search',limit=3)
     with searches.locked():
-        searches.write([{'search_id': search_id} for search_id in ids])
+        searches.write([{'search_id':sid} for sid in ids[-3:]])
+    for sid in ids[-3:]:
+        freeze(sid)
+    for sid in ids[:2]:
+        with pytest.raises(SearchRunSuperseded):
+            freeze(sid)
     assert [job['search_id'] for job in searches.load()] == ids[2:]
     assert [semantic_search_store.stored_run_input(search_id) is not None for search_id in ids] == [False, False, True, True, True]
 

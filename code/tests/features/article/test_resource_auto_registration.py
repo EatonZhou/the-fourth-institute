@@ -2,6 +2,7 @@
 :module: resource.service
 """
 from __future__ import annotations
+from tests.support.directory_task_support import run_directory_tasks
 
 import shutil
 import subprocess
@@ -117,7 +118,7 @@ def test_existing_projects_are_reconciled_without_treating_articles_as_repos(
     assert report["removed"] == [misclassified_article_repo]
     assert article_registry.load_article_records() == []
     assert (article / "main.tex").is_file()
-    cleanup.run_pending()
+    run_directory_tasks(cleanup)
     assert not article.exists()
     _make_git(article, article=True)
     new_article = registrar.reconcile()
@@ -150,7 +151,7 @@ def test_existing_projects_are_reconciled_without_treating_articles_as_repos(
         service.register("repo", {"path": str(code)}, actor="resource-auto-registration")
     with pytest.raises(DirectoryPendingCleanup):
         service.register('repo', {'path': str(code), 'project_ids': ['@public']}, actor='resource-auto-registration')
-    get_directory_cleanup_store().run_pending()
+    run_directory_tasks(get_directory_cleanup_store())
     assert not code.exists()
     _make_git(code)
     restored = service.register(
@@ -200,7 +201,7 @@ def test_suppression_ends_when_its_directory_is_removed(tmp_path: Path) -> None:
     kept = registrar.reconcile()
     assert kept["registered"] == [] and kept["pruned_suppressions"] == []
     from management_common.directory.cleanup_store import get_directory_cleanup_store
-    get_directory_cleanup_store().run_pending()
+    run_directory_tasks(get_directory_cleanup_store())
     assert not article.exists()
     pruned = registrar.reconcile()
 
@@ -249,7 +250,7 @@ def test_unavailable_repo_cleanup_reserves_path_until_files_are_removed(
     assert cleanup.pending_at(checkout)
     with pytest.raises(DirectoryPendingCleanup):
         resource_identity_backend.register_repo_checkout(checkout)
-    cleanup.run_pending()
+    run_directory_tasks(cleanup)
     assert not checkout.exists()
     assert not cleanup.pending_at(checkout)
     _make_git(checkout)

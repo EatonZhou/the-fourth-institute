@@ -180,7 +180,10 @@ class Notifications:
             c.execute('DELETE FROM meta WHERE key=?', ('notification-digest:' + actor,))
             c.execute('DELETE FROM notification_deliveries WHERE portal_actor=?', (actor,))
             c.execute('DELETE FROM meta WHERE key=?', ('notification-watch:' + actor,))
-            c.execute("DELETE FROM outbound_queue WHERE item->>'notification_actor'=?", (actor,))
+            from . import outbound_tasks as outbound
+            c.execute(f"UPDATE {outbound.table()} SET cancel_requested_at=clock_timestamp(), next_attempt_at=now() "
+                      f"WHERE kind=? AND actor=? AND state IN {outbound.OPEN} "
+                      "AND payload->'item'->>'notification_actor'=?", (outbound.WEIXIN, actor, actor))
 
     def card_sent(self, actor, source):
         resident, message = source.get('resident_id'), source.get('message_id')

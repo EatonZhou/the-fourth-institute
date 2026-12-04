@@ -3,6 +3,7 @@
 :module: resource.service
 :design: decision_4aa13bc21e8e
 """
+from tests.support.directory_task_support import run_directory_tasks
 from pathlib import Path
 import pytest
 from management_common.directory import dependencies as deps
@@ -77,7 +78,7 @@ def test_user_retirement_preserves_all_independent_registered_content(tmp_path):
             writer.put(collection,rid,records[collection][1])
     users=PortalAccessStore();users.upsert_user('descriptor-owner',actor='sample_admin')
     users.delete_user('descriptor-owner',actor='sample_admin')
-    store.queue.run_pending()
+    run_directory_tasks(store.queue)
     assert users.user('descriptor-owner')['status']=='deleted'
     assert not (root/'private').exists()
     for collection,(rid,doc) in records.items():
@@ -85,7 +86,7 @@ def test_user_retirement_preserves_all_independent_registered_content(tmp_path):
         assert (root/collection/'keep').read_text()==collection
     article_id=records['article'][0]
     unregister_registry('article',article_id,actor='sample_admin')
-    store.queue.run_pending()
+    run_directory_tasks(store.queue)
     assert registry.get('article',article_id) is None
     assert not (root/'article').exists()
     for collection in COLLECTIONS[1:]:

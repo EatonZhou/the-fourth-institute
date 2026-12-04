@@ -285,9 +285,9 @@ class RetentionStore:
         return connection.execute(f'DELETE FROM {self.table} WHERE location=ANY(%s::text[])',
                                   (locations,)).rowcount
 
-    def enqueue_cleanup(self, path, *, owner_id, operation_id, actor, connection):
+    def enqueue_cleanup(self, path, *, owner_id, operation_id, actor, connection, allocation_identity=None):
         cleanup_id = self.queue.enqueue(path, owner_id=owner_id, operation_id=operation_id,
-                                        actor=actor, connection=connection)
+                                        actor=actor, connection=connection, allocation_identity=allocation_identity)
         # A completed operation may be retried after the location was reused.
         # Its receipt must not invalidate declarations from the new lifetime.
         if self.queue.status(cleanup_id=cleanup_id, connection=connection)[0]['status'] != 'completed':

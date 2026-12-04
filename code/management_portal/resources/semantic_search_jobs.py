@@ -15,7 +15,7 @@ from dataclasses import dataclass
 
 from management_portal.resources import search_identity_backend, semantic_search_store
 from management_portal.notifications import publish_local_projection_change
-from management_portal.resources.semantic_search_runs import SearchRunSuperseded, require_current_run, run_generation
+from management_portal.resources.semantic_search_runs import SearchRunSuperseded, run_generation
 from management_portal.resources.semantic_search_store import SearchStore
 from management_portal.tools.semantic_search_surfaces import RESOURCE_SCOPES, canonical_surface
 
@@ -110,6 +110,9 @@ def set_search(surface_name: str, search_id: str, patch: dict, *,
                 raise SearchRunSuperseded("semantic search run is no longer current")
             if job.get("deleted"):
                 return dict(job)
+            if "run_generation" in patch and patch["run_generation"] != run_generation(job):
+                job = {key:value for key,value in job.items() if key not in (
+                    'observation_pending','batch_count','completed_batch_count','input_failure','message_id')}
             found = {**job, **patch, "updated_at": _now()}
         else:
             if expected_generation is not None:
@@ -171,10 +174,6 @@ def list_searches(surface_name: str, actor: str = "", *, project: str = "") -> d
             if not job.get("deleted") and job.get("surface") == declared.name
             and (declared.project != "required" or str(job.get("project") or "") == project_id)]
     jobs.sort(key=lambda item: int(item.get("updated_at") or item.get("created_at") or 0), reverse=True)
-    if actor:
-        from management_portal.resources.semantic_search_runtime import CONTRACT, runtime
-
-        jobs = [runtime().resume_pending_observation(job, start_task) for job in jobs[:80]]
     return {"searches": [public_search(job) for job in jobs[:80]]}
 
 
@@ -182,15 +181,11 @@ def get_search(surface_name: str, search_id: str, actor: str = "") -> dict:
     job = search_by_id(surface_name, search_id)
     if not job or job.get("deleted") or job.get("surface") != surface(surface_name).name:
         raise KeyError("semantic search not found")
-    if actor:
-        from management_portal.resources.semantic_search_runtime import CONTRACT, runtime
-
-        job = runtime().resume_pending_observation(job, start_task)
     return public_search(job)
 
 
 def start_search(surface_name: str, payload: dict, actor: str = "") -> dict:
-    from management_portal.resources.semantic_search_runtime import CONTRACT, runtime
+    from management_portal.resources.semantic_search_runtime import CONTRACT
 
     declared = surface(surface_name)
     actor = str(actor or "").strip()
@@ -226,7 +221,7 @@ def start_search(surface_name: str, payload: dict, actor: str = "") -> dict:
 
 def refresh_search(surface_name: str, payload: dict, actor: str = "") -> dict:
     """Rank again under the same Search ID; an active run is only reported."""
-    from management_portal.resources.semantic_search_runtime import CONTRACT, runtime
+    from management_portal.resources.semantic_search_runtime import CONTRACT
 
     declared, job = _named_search(surface_name, payload, actor)
     if str(job.get("status") or "") in ACTIVE:
@@ -235,6 +230,7 @@ def refresh_search(surface_name: str, payload: dict, actor: str = "") -> dict:
     generation = run_generation(job)
     patch = {
         "run_generation": generation + 1,
+        "task_actor": actor or job.get("created_by",""),
         "execution_contract": CONTRACT,
         "message_id": "",
         "status": "queued",
@@ -261,11 +257,11 @@ def refresh_search(surface_name: str, payload: dict, actor: str = "") -> dict:
         if not current or current.get("deleted"):
             raise KeyError("semantic search not found")
         return public_search(current)
-    return public_search(runtime().start_refreshed_run(job, queued, start_task))
+    return public_search(start_task(queued))
 
 
 def delete_search(surface_name: str, payload: dict, actor: str = "") -> dict:
-    from management_portal.resources.semantic_search_runtime import CONTRACT, runtime
+    from management_portal.resources.semantic_search_runtime import runtime
 
     declared, job = _named_search(surface_name, payload, actor)
     search_id = str(job["search_id"])
@@ -276,8 +272,6 @@ def delete_search(surface_name: str, payload: dict, actor: str = "") -> dict:
 
 def search_view(search_id: str, *, actor: str, surfaces: tuple[str, ...]) -> dict:
     """A search of one of ``surfaces`` as a filter of a list: rank, score and reason per result."""
-    from management_portal.resources.semantic_search_runtime import CONTRACT, runtime
-
     stores: dict[str, SearchStore] = {}
     for name in surfaces:
         selected = surface(name).store
@@ -286,7 +280,6 @@ def search_view(search_id: str, *, actor: str, surfaces: tuple[str, ...]) -> dic
     if not str(actor or "").strip() or not job or job.get("deleted") or job.get("surface") not in surfaces:
         raise KeyError("semantic search not found")
     declared = surface(job["surface"])
-    job = runtime().resume_pending_observation(job, start_task)
     result_map = {}
     for index, item in enumerate(job.get("results") if isinstance(job.get("results"), list) else []):
         result_id = str(item.get(declared.result_key) or "").strip() if isinstance(item, dict) else ""
@@ -341,48 +334,9 @@ def merge_results(surface_name: str, previous: list[dict], new: list[dict]) -> l
     return merged
 
 
-def run_job(surface_name: str, search_id: str, expected_generation: int | None = None) -> None:
-    """The business task of one run: hand the current run to the shared search service."""
-    from management_portal.resources.semantic_search_runtime import CONTRACT, runtime
-
-    job = search_by_id(surface_name, search_id)
-    if not job:
-        raise KeyError("semantic search not found")
-    generation = run_generation(job) if expected_generation is None else expected_generation
-    try:
-        require_current_run(job, generation)
-    except SearchRunSuperseded:
-        return
-    if job.get("execution_contract") != CONTRACT:
-        raise ValueError("unsupported semantic search execution contract")
-    runtime().run_search_job(search_id, str(job["surface"]), generation)
-
-
-def start_task(job: dict) -> dict:
-    """Start the business task of the search's current run (one per search and generation)."""
-    from management_portal.resources import business_tasks
-
-    surface_name = str(job.get("surface") or "")
-    search_id = str(job.get("search_id") or "")
-    generation = run_generation(job)
-
-    def update(patch: dict) -> dict:
-        try:
-            return set_search(surface_name, search_id, patch, expected_generation=generation, expected_status=ACTIVE)
-        except SearchRunSuperseded:
-            return search_by_id(surface_name, search_id) or {}
-
-    try:
-        require_current_run(search_by_id(surface_name, search_id), generation)
-    except SearchRunSuperseded:
-        return search_by_id(surface_name, search_id) or {}
-    try:
-        business_tasks.start(
-            f"semantic-search:{search_id}:{generation}", run_job, surface_name, search_id, generation,
-            on_error=lambda exc: update({"status": "error", "step": "error", "progress": 100,
-                                         "error": str(exc)[:2000]}),
-        )
-    except Exception as exc:
-        return update({"status": "error", "step": "launch error", "progress": 100,
-                       "error": f"Failed to run semantic search business task: {exc}"})
-    return search_by_id(surface_name, search_id) or job
+def start_task(job):
+    """Prompt local execution after admission when called by the owning service."""
+    from management_portal.resources.business_tasks_runtime import advance
+    from .semantic_search_storage import KIND, task_id
+    advance(KIND, task_id(job['search_id'], run_generation(job)))
+    return job

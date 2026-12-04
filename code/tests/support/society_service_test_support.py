@@ -1,4 +1,5 @@
 from __future__ import annotations
+from tests.support import society_publication_test_support as pub
 
 import copy
 import json
@@ -592,5 +593,5 @@ def pending_terminal_facts(observer="profiles"):
     from management_portal.society_service.state_store import get_lineage_data_store
     with get_lineage_data_store().database.read() as connection:
         return [row[0] for row in connection.execute(
-            """SELECT fact->'fact' FROM resident_terminal_outbox WHERE fact->>'observer'=%s
-               ORDER BY fact->'fact'->>'completed_at', task_id""", (observer,)).fetchall()]
+            f"""SELECT payload->'fact' FROM {pub.tasks.table()} WHERE kind='society.resident_terminal' AND state IN {pub.tasks.ACTIVE} AND payload->>'observer'=%s
+               ORDER BY payload->'fact'->>'completed_at', task_id""", (observer,)).fetchall()]

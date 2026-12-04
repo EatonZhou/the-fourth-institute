@@ -1688,6 +1688,7 @@ modules:
   instruction_owners:
   - resource
   code_paths:
+  - management_portal/resources/task_reads.py
   - management_portal/resources/society_facts.py
   - scripts/maintain_resident_tombstone.py
   - management_portal/resources/catalog_search.py
@@ -1757,6 +1758,11 @@ modules:
   instruction_owners:
   - lineage
   code_paths:
+  - management_portal/society_service/publication_tasks.py
+  - management_portal/society_service/resident_context/tasks.py
+  - management_portal/society_service/runtime/context_task_handlers.py
+  - management_portal/society_service/script_runs/tasks.py
+  - management_portal/society_service/service_invocation_tasks.py
   - management_portal/society_service/resident/workspace_registration.py
   - management_portal/society_service/resident/creation.py
   - management_portal/society_service/local_dispatch.py
@@ -2005,6 +2011,7 @@ modules:
   title: Core NATS 通知服务
   layer: service
   code_paths:
+  - management_portal/notifications/task_changes.py
   - management_portal/notifications/__init__.py
   responsibility: 转发轻量变化通知，帮助订阅者失效缓存并重新读真值；不保存业务状态或代替可靠事件账本。
   runtime: nats-server
@@ -2074,6 +2081,7 @@ modules:
   responsibility: 把 Dev 的提交按文件发布到 Release，重启受影响组件，检查健康并记录发布事实；运行容量维护脚本通过 Lineage 定时或手动触发。
   instruction_owners: []
   code_paths:
+  - management_portal/distribution/tasks.py
   - management_portal/distribution/__init__.py
   - management_portal/distribution/projection_evidence.py
   designs: []
@@ -2089,6 +2097,18 @@ modules:
   responsibility: 按需运行确定性架构核对和测试调度，保存与提交版本绑定的证据；维护可供投影消费的工程事实。
   instruction_owners: []
   code_paths:
+  - scripts/migrations/unified_business_tasks.py
+  - scripts/migrations/unified_tasks_context.py
+  - scripts/migrations/unified_tasks_core.py
+  - scripts/migrations/unified_tasks_directory.py
+  - scripts/migrations/unified_tasks_notice.py
+  - scripts/migrations/unified_tasks_paper.py
+  - scripts/migrations/unified_tasks_scripts.py
+  - scripts/migrations/unified_tasks_society.py
+  - scripts/migrations/unified_tasks_telepus.py
+  - scripts/migrations/unified_tasks_wall.py
+  - scripts/migrations/unified_tasks_web.py
+  - scripts/migrations/unified_tasks_workbench.py
   - IMPROVE.md
   - SPEC.md
   - architecture/evolution.yaml
@@ -2117,6 +2137,11 @@ modules:
   responsibility: 提供时钟格式、规范 JSON 与摘要、文本值、退避间隔和执行终态等公共机制；各业务 owner 保留字段、重试预算与状态机语义。
   instruction_owners: []
   code_paths:
+  - management_common/tasks/__init__.py
+  - management_common/tasks/attempts.py
+  - management_common/tasks/kinds.py
+  - management_common/tasks/schema.py
+  - management_common/tasks/store.py
   - management_common/backoff.py
   - management_common/canonical_json.py
   - management_common/clock.py
@@ -3097,6 +3122,7 @@ modules:
   responsibility: 管理 Project、公共讨论、聊天室、动态和外部消息接入；Project 功能拥有权威记录读取与索引摘要的共同格式化。
   instruction_owners: []
   code_paths:
+  - management_portal/features/telepus/outbound_tasks.py
   - management_portal/features/telepus/feature.py
   - management_portal/features/projects/feature.py
   - management_portal/features/project_resources/feature.py
@@ -3210,6 +3236,9 @@ modules:
   responsibility: 协调 WALL、论文研究、知识归档和资源内对话等用户业务。
   instruction_owners: []
   code_paths:
+  - management_portal/features/paper/job_records.py
+  - management_portal/features/paper/run_records.py
+  - management_portal/features/wall/job_tasks.py
   - management_portal/features/paper/feature.py
   - management_portal/features/paper/agent_materials.py
   - management_portal/features/paper/analysis_view.py
@@ -4250,6 +4279,18 @@ modules:
   responsibility: 管理测试目录、计划、接收冻结和测试执行记录，按应用配置把新任务送入目标 Lineage。
   instruction_owners: []
   code_paths:
+  - tests/core/management_common/test_unified_directory_tasks.py
+  - tests/core/management_common/test_unified_tasks_store.py
+  - tests/core/notifications/test_task_changes.py
+  - tests/core/resources/test_task_reads.py
+  - tests/core/society_service/test_context_task_migration.py
+  - tests/core/society_service/test_unified_script_task_migration.py
+  - tests/core/society_service/test_unified_task_migration.py
+  - tests/features/paper/test_unified_task_migration.py
+  - tests/features/telepus/test_outbound_task_owner.py
+  - tests/features/telepus/test_unified_outbound_migration.py
+  - tests/support/directory_task_support.py
+  - tests/support/society_publication_test_support.py
   - tests/features/wall/test_wall_tool.py
   - tests/features/paper/test_page_tool_parity.py
   - tests/features/paper/javascript/paper_business_calls.browser.cjs
@@ -8120,12 +8161,14 @@ protocols:
   - decision_86aed2f0e8c7
   - decision_71aa039e3211
   related_designs:
+  - decision_86721bb4e8c8
   - decision_b1ab45c4b3ec
   - decision_25eb93d803a4
   - decision_cf27d39e39cd
   description: PostgreSQL 是业务与运行真值；领域拥有独立 schema 和事务边界，跨领域靠接口、关联 ID 与待发件箱协作。预览读取各领域现行事实时使用独立
     readonly_snapshot，只读且可重复读，不继承写事务、不初始化 schema 或后台任务，缺失已安装结构时明确拒绝；权限领域只装配 owner
     返回的事实。
+    负责者在受理业务操作的同一事务内写 business_tasks.tasks；Web、ResourceService、SocietyService 和 ExecutionService 各自认领、续租和处理到期。任务历史永久保留，业务结果仍由所属领域提供。
   example: Lineage 保存输入和待执行工作，Execution 保存执行请求与租约；双方用关联 ID 对账，各自修改自己的表。
 - id: object-directory-lifecycle
   title: 对象目录登记、引用与生命周期协议

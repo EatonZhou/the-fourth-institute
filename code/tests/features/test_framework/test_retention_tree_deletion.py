@@ -3,6 +3,7 @@
 :module: operations.test-framework
 :design: decision_4aa13bc21e8e
 """
+from tests.support.directory_task_support import run_directory_tasks
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -26,7 +27,7 @@ def test_completed_cleanup_replay_keeps_new_artifact_registration(tmp_path):
         original = enqueue_directory_cleanup(
             root, owner_id='old', operation_id='delete-old', actor='test', connection=connection,
         )
-    store.queue.run_pending()
+    run_directory_tasks(store.queue)
     replacement = root / 'new-file'
     replacement.parent.mkdir()
     replacement.write_text('new generation')
@@ -38,7 +39,7 @@ def test_completed_cleanup_replay_keeps_new_artifact_registration(tmp_path):
         )
     assert replay == original
     assert locations(store) == {cleanup_location(replacement)}
-    assert store.queue.run_pending() == []
+    assert run_directory_tasks(store.queue) == []
     assert replacement.read_text() == 'new generation'
 
 
@@ -76,7 +77,7 @@ def test_workspace_tree_clears_nested_artifacts_and_releases_owner_outside(tmp_p
         unregister_tree(workspace_ids=[WID], connection=connection, actor='test')
         expected = {cleanup_location(sibling)}
         assert locations(store, connection) == expected
-    store.queue.run_pending()
+    run_directory_tasks(store.queue)
     assert not root.exists()
     assert not outside.exists()
 
@@ -108,12 +109,12 @@ def test_late_sweep_cannot_delete_reused_workspace_contents(tmp_path):
     old = declare_children(store, root)[0]
     with workspace.database.transaction() as connection:
         unregister_tree(workspace_ids=[WID], connection=connection, actor='test')
-    store.queue.run_pending()
+    run_directory_tasks(store.queue)
     old.parent.mkdir(parents=True)
     old.write_text('new generation')
     workspace.ensure('workspace_222222222222', str(root))
     store.sweep(now=datetime.now(timezone.utc) + timedelta(days=40))
-    store.queue.run_pending()
+    run_directory_tasks(store.queue)
     assert old.exists() and old.read_text() == 'new generation'
 
 
@@ -139,13 +140,13 @@ def test_retention_outer_release_invalidates_other_owners(tmp_path, release):
     else:
         store.sweep(cache_capacities={'test': 0})
     assert not locations(store)
-    store.queue.run_pending()
+    run_directory_tasks(store.queue)
     assert not root.exists()
     for path in children:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text('new')
     store.sweep(now=datetime.now(timezone.utc) + timedelta(days=40))
-    store.queue.run_pending()
+    run_directory_tasks(store.queue)
     assert all(path.exists() and path.read_text() == 'new' for path in children)
 
 
@@ -157,7 +158,7 @@ def test_retention_outer_removes_live_nested_registration(tmp_path):
     children = declare_children(store, root)
     store.release_path(root)
     assert not locations(store)
-    store.queue.run_pending()
+    run_directory_tasks(store.queue)
     assert not root.exists()
 
 
@@ -207,7 +208,7 @@ def test_nested_cache_eviction_does_not_overevict_surviving_sibling(tmp_path):
                       cache_group='nested', created_at=now + timedelta(seconds=seconds))
     assert store.sweep(cache_capacities={'nested': 5})['queued'] == 1
     assert locations(store) == {cleanup_location(sibling)}
-    store.queue.run_pending()
+    run_directory_tasks(store.queue)
     assert sibling.exists() and not root.exists()
 
 
@@ -259,7 +260,13 @@ def test_script_run_cleanup_invalidates_nested_artifact(tmp_path, monkeypatch, o
     from management_portal.features.test_framework.run_cleanup import delete_script_run
     monkeypatch.setattr(runtime, 'RUN_ROOT', tmp_path)
     identifier = 'script_run_retention_nested'
-    scripts.admit({'script_run_id': identifier, 'status': 'succeeded', 'notified': False,
+    from management_common.resource.lifecycle import LifecycleStore, record_allocation, lifecycle_scope
+    lifecycle = LifecycleStore()
+    scope_id = lifecycle.open(str(tmp_path), actor="test", run_id="fixture", case_id="cleanup")
+    with lifecycle_scope(scope_id, actor="test"):
+        record_allocation(identifier)
+    lifecycle.request_close(scope_id)
+    scripts.admit({'script_run_id': identifier, 'identity':{'resource_lifecycle_id':scope_id}, 'status': 'succeeded', 'notified': False,
                    'caller_id': 'test', 'lineage_id': 'lineage_111111111111',
                    'started_at': '2020-01-01T00:00:00Z', 'finished_at': '2020-01-02T00:00:00Z'})
     store = RetentionStore()
@@ -269,5 +276,5 @@ def test_script_run_cleanup_invalidates_nested_artifact(tmp_path, monkeypatch, o
         assert scripts.get(identifier) is not None  # Delivery record stays live.
     else:
         monkeypatch.setattr(service, 'cancel', lambda *a, **kw: None)
-        delete_script_run(identifier)
+        delete_script_run(identifier, scope_id)
     assert not locations(store)

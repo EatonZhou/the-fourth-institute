@@ -13,7 +13,8 @@ from datetime import datetime, timezone
 
 from management_common.filesystem_paths import filesystem_path
 from management_common.execution.association import current_execution_id
-from management_common.portal.database import portal_database
+from management_common.portal.database import _database_schema, portal_database
+from management_common.tasks import store as tasks
 from .service_ports import service_ports
 from .content_change_storage import LAYOUT, install
 
@@ -32,16 +33,6 @@ class ContentChangeStore:
         install(self.database)
         from .content_retention import install as install_retention
         install_retention(self.database)
-        with self.database.install_schema() as conn:
-            conn.execute(f"""CREATE TABLE IF NOT EXISTS {self.pending} (
-                change_id text PRIMARY KEY, resource_id text NOT NULL, change jsonb NOT NULL,
-                file_identity jsonb NOT NULL, admitted_at timestamptz NOT NULL DEFAULT clock_timestamp(), error text)""")
-            conn.execute(f'CREATE INDEX IF NOT EXISTS file_changes_pending_resource ON {self.pending}'
-                         '(resource_id) WHERE error IS NULL')
-
-    @property
-    def pending(self):
-        return f'"{self.database.schema}".file_change_intents'
 
     def append(self, execution_id, actor, change, *, connection=None):
         with nullcontext(connection) if connection is not None else self.database.transaction() as conn:
@@ -185,13 +176,15 @@ def _settle_files(store, resource_id, *, expired_change=None):
     """Caller excludes every publisher for this identity. Recovery never writes a file."""
     recorded = 0
     with store.database.transaction() as conn:
-        rows = conn.execute(f'SELECT change,file_identity FROM {store.pending} '
-                            'WHERE resource_id=%s AND error IS NULL ORDER BY admitted_at,change_id FOR UPDATE',
-                            (resource_id,)).fetchall()
+        table = f'"{_database_schema("business_tasks")}".tasks'
+        rows = conn.execute(f"""SELECT payload FROM {table} WHERE subject=%s AND kind=%s
+                                AND state IN ('queued','running','expiring')
+                                ORDER BY created_at,task_id FOR UPDATE""", (resource_id, FILE_TASK)).fetchall()
         for row in rows:
-            change = row['change']
+            intent = row['payload']
+            change = intent['change']
             try:
-                published = _published(change, row['file_identity'])
+                published = _published(change, intent['file_identity'])
             except OSError:
                 if change['change_id'] != expired_change:
                     raise
@@ -199,10 +192,16 @@ def _settle_files(store, resource_id, *, expired_change=None):
             if published:
                 store.append(change['execution_id'], change['actor'], change, connection=conn)
                 recorded += 1
-                conn.execute(f'DELETE FROM {store.pending} WHERE change_id=%s', (change['change_id'],))
-            else:
-                conn.execute(f'UPDATE {store.pending} SET error=%s WHERE change_id=%s',
-                             ('Prepared file publication not established', change['change_id']))
+            # The inode lock excludes all publishers and reconcilers, including
+            # recovery after a process died between rename and acknowledgement.
+            # Commit the receipt and task terminal together before allowing reuse.
+            conn.execute(f"""UPDATE {table} SET state=%s,last_error=%s,ended_at=now(),updated_at=now(),
+                             result_ref=%s::jsonb, lease_owner=NULL,lease_until=NULL
+                             WHERE kind=%s AND task_id=%s""",
+                         ('succeeded' if published else 'failed',
+                          '' if published else 'Prepared file publication not established',
+                          json.dumps({'change_id': change['change_id']} if published else {}),
+                          FILE_TASK, change['change_id']))
     return recorded
 
 
@@ -240,14 +239,12 @@ def publish_staged_file(temporary, path, *, exclusive=False):
     change = batch.get(str(path)) if batch is not None else None
     stage = filesystem_path(temporary)
     if change is not None:
-        from .lifecycle_tasks import enqueue_deadline
         store = _CAPTURE.get()['store']
         st = stage.stat()
         with store.database.transaction() as conn:
-            conn.execute(f'INSERT INTO {store.pending}(change_id,resource_id,change,file_identity) '
-                         'VALUES (%s,%s,%s,%s)', (change['change_id'], change['resource_id'],
-                         json.dumps(change), json.dumps([st.st_dev, st.st_ino, st.st_size])))
-            enqueue_deadline(conn, FILE_TASK, change['change_id'])
+            tasks.enqueue(conn, kind=FILE_TASK, task_id=change['change_id'],
+                          subject=change['resource_id'], actor=change['actor'],
+                          payload={'change': change, 'file_identity': [st.st_dev, st.st_ino, st.st_size]})
     if exclusive:
         from management_common.directory.paths import rename_directory_no_replace
         rename_directory_no_replace(temporary, path)
@@ -255,25 +252,22 @@ def publish_staged_file(temporary, path, *, exclusive=False):
         os.replace(stage, filesystem_path(path))
 
 
-def _reconcile(change_id, *, expired=False):
+def _reconcile(change_id, payload, *, expired=False):
+    resource_id = payload['change']['resource_id']
     store = ContentChangeStore()
-    with store.database.read() as conn:
-        row = conn.execute(f'SELECT resource_id FROM {store.pending} WHERE change_id=%s AND error IS NULL',
-                           (change_id,)).fetchone()
-    if row:
-        with _file_lock(store, row[0], blocking=False) as held:
-            if not held:
-                return 5
-            _settle_files(store, row[0], expired_change=change_id if expired else None)
+    with _file_lock(store, resource_id, blocking=False) as held:
+        if not held:
+            return 5
+        _settle_files(store, resource_id, expired_change=change_id if expired else None)
     return None
 
 
 def reconcile_file(change_id, payload):
-    return _reconcile(change_id)
+    return _reconcile(change_id, payload)
 
 
 def expire_file(change_id, payload, reason):
-    if _reconcile(change_id, expired=True):
+    if _reconcile(change_id, payload, expired=True):
         raise RuntimeError('File publisher is still active')
 
 

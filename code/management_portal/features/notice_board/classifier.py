@@ -3,12 +3,8 @@ from management_common.runtime_configuration import configuration
 
 import json
 import re
-import time
-from datetime import datetime, timezone
 from typing import Any
 
-from management_common.backoff import delay_at
-from management_common.database.time import iso_time
 
 from ...society_service.workflow import system_application_flows
 from .backend import NOTICE_BOARD_CATEGORIES, NoticeBoardBackend, notice_board
@@ -30,10 +26,6 @@ def poll_interval():
         float(configuration().option('PORTAL_NOTICE_BOARD_CLASSIFIER_POLL_SECONDS')),
     )
 MAX_ATTEMPTS = 5
-
-
-def _now_iso() -> str:
-    return iso_time(datetime.now(timezone.utc))
 
 
 def _workflow_locator(error):
@@ -60,12 +52,10 @@ class NoticeBoardClassifier:
         self.poll_seconds = max(0.05, float(poll_interval() if poll_seconds is None else poll_seconds))
 
     def run(self, task_id, payload):
-        item = classification_store.get(task_id)
+        with classification_store.writer() as writer:
+            item = writer.get(task_id)
         if not item or item["status"] not in classification_store.ACTIVE:
             return None
-        delay = float(item.get("retry_after") or 0) - time.time()
-        if delay > 0:
-            return delay
         if item["status"] == "submitted":
             self._reconcile(item)
         elif item["status"] == "workflow_pending":
@@ -74,7 +64,9 @@ class NoticeBoardClassifier:
             self._submit(item)
         current = classification_store.get(task_id)
         if current and current["status"] in classification_store.ACTIVE:
-            return max(self.poll_seconds, float(current.get("retry_after") or 0) - time.time())
+            if current.get("last_error"):
+                raise RuntimeError(current["last_error"])
+            return self.poll_seconds
         return None
 
     def expire(self, task_id, payload, reason):
@@ -108,8 +100,7 @@ class NoticeBoardClassifier:
         except system_application_flows.ApplicationFlowUnavailable as exc:
             # Closing a graph component retains the durable request without
             # spending its model-attempt budget. Reopening resumes this item.
-            self._update_item(item["post_id"], expected=item, status="pending", lease_until=0,
-                              retry_after=time.time() + self.poll_seconds, last_error=str(exc)[:1000])
+            self._update_item(item["post_id"], expected=item, status="pending", last_error=str(exc)[:1000])
         except WorkflowPending as exc:
             self._update_item(item["post_id"], expected=item, status="workflow_pending", workflow_handle=_workflow_locator(exc),
                               last_error="")
@@ -172,7 +163,7 @@ class NoticeBoardClassifier:
             )
             status = "stale" if applied["status"] == "stale" else "completed"
             writer.put(item["post_id"], {**current, "status": status, "category": category,
-                                         "updated_at": _now_iso(), "last_error": ""})
+                                         "last_error": ""})
 
     @staticmethod
     def _prompt(source: dict[str, str]) -> str:
@@ -212,7 +203,6 @@ class NoticeBoardClassifier:
             item["post_id"], expected=item, attempts=attempts,
             status="failed" if attempts >= MAX_ATTEMPTS else "pending",
             resident_id="", lineage_id="", message_id="",
-            retry_after=time.time() + delay_at(5.0, 300.0, attempts - 1),
             last_error=str(exc)[:1000],
         )
 
@@ -227,9 +217,7 @@ class NoticeBoardClassifier:
             updated = {**item, **updates}
             if updated == item:
                 return
-            item = updated
-            item["updated_at"] = _now_iso()
-            writer.put(post_id, item)
+            writer.put(post_id, updated)
 
     def items(self) -> dict[str, dict[str, Any]]:
         """Every post's classification request, keyed by post ID."""

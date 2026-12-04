@@ -154,6 +154,9 @@ class PortalClient:
             arguments["temporary_credentials"] = temporary_credentials
         return self.call(actor, "DeliverMessage", arguments, key=f"telepus-deliver:{message['message_id']}")
 
+    def message(self, actor, resident_id, message_id):
+        return self.call(actor, "GetMessage", {"resident_id": resident_id, "message_id": message_id})["message"]
+
     def conversation(self, actor: str, resident_id: str, *, history_limit: int = 0,
                      input_message_id: str = "") -> dict[str, Any]:
         arguments: dict[str, Any] = {"resident_id": resident_id}

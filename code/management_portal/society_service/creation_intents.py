@@ -81,6 +81,7 @@ class CreationIntent:
         self.source_operation_id = operation_id or invocation_operation
         self.instruction_id = invocation_operation if invocation_operation.startswith('inst_') else ''
         self.key = kind + ':' + hashlib.sha256((actor + '\0' + self.source_operation_id).encode()).hexdigest()
+        self.actor = actor
         self.request = request
 
     @contextmanager
@@ -112,7 +113,10 @@ class CreationIntent:
                     kind = self.key.partition(':')[0]
                     if kind in FORK_KINDS or (kind == 'lineage' and not current_lifecycle()):
                         from management_portal.resources.lifecycle_tasks import enqueue_deadline
-                        enqueue_deadline(connection, LINEAGE_TASK if kind == 'lineage' else FORK_TASK, self.key)
+                        task_kind, subject_field = ((LINEAGE_TASK, 'lineage_id') if kind == 'lineage'
+                                                    else (FORK_TASK, 'resident_id'))
+                        enqueue_deadline(connection, task_kind, self.key,
+                                         subject=self.snapshot.get(subject_field) or "", actor=self.actor)
                 self.db.write(insert)
             try:
                 # A plain Resident has its own registration_abort outbox. A

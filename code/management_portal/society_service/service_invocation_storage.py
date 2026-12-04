@@ -1,15 +1,15 @@
 """Typed invocation identity and bounded batch execution data."""
 from copy import deepcopy
+from . import service_invocation_tasks as tasks
 from psycopg.types.json import Jsonb
 from management_portal.runtime.service_invocation_contract import PLAN_SCHEMA
 
 KEY_FIELDS = ("actor", "surface", "search_id", "generation")
-TEXT = ("resident_id", "lineage_id", "message_id", "status", "plan_fingerprint",
+TEXT = ("resident_id", "lineage_id", "message_id", "plan_fingerprint",
         "binding_fingerprint", "input_fingerprint", "agent_id", "execution_id")
 JSON = ("binding", "authorization", "route_constraint", "result_ref")
 PROJECTIONS = {"schema", "batch_count", "fenced", "fence_reason", "is_current_generation"}
 COLUMNS = {**{key: "TEXT" for key in TEXT},
-           "cancel_requested": "BOOLEAN",
            **{key + "_json": "JSONB" for key in JSON}, "batches_json": "JSONB NOT NULL"}
 SHARED = ("created_by", "surface", "search_id", "run_generation", "resident_id", "lineage_id",
           "plan_fingerprint", "binding_fingerprint", "binding", "authorization")
@@ -23,7 +23,7 @@ DDL = ("CREATE TABLE IF NOT EXISTS service_invocations (actor TEXT NOT NULL,surf
 
 
 def encode(record):
-    allowed = set(TEXT) | set(JSON) | {"created_by", "surface", "search_id", "run_generation", "batches", "cancel_requested"} | PROJECTIONS
+    allowed = set(TEXT) | set(JSON) | {"status", "created_by", "surface", "search_id", "run_generation", "batches", "cancel_requested"} | PROJECTIONS
     if set(record) - allowed:
         raise ValueError("Unknown service invocation fields: " + ", ".join(sorted(set(record) - allowed)))
     batches = []
@@ -43,18 +43,18 @@ def encode(record):
     return {"actor": record["created_by"], "surface": record["surface"],
             "search_id": record["search_id"], "generation": record["run_generation"],
             **{key: record.get(key) for key in TEXT},
-            "cancel_requested": record.get("cancel_requested"),
             **{key + "_json": record.get(key) for key in JSON}, "batches_json": batches}
 
 
-def decode(row):
+def decode(connection, row):
     if row is None:
         return None
-    record = {"schema": PLAN_SCHEMA, "created_by": row["actor"], "surface": row["surface"],
+    status, cancel = tasks.read(connection, tuple(row[field] for field in KEY_FIELDS))
+    record = {"status": status, "cancel_requested": cancel, "schema": PLAN_SCHEMA, "created_by": row["actor"], "surface": row["surface"],
               "search_id": row["search_id"], "run_generation": row["generation"],
               **{key: row[key] for key in TEXT if row[key] is not None},
               **{key: row[key + "_json"] for key in JSON if row[key + "_json"] is not None},
-              **({"cancel_requested": row["cancel_requested"]} if row["cancel_requested"] is not None else {}), "fenced": False,
+              "fenced": False,
               "batch_count": len(row["batches_json"])}
     inherited = {key: record[key] for key in SHARED if key in record}
     inherited.update(schema=PLAN_SCHEMA, batch_count=record["batch_count"], fenced=False)
@@ -70,6 +70,7 @@ def write(connection, key, record, *, insert=False):
     values = tuple(Jsonb(row[field]) if field.endswith("_json") and row[field] is not None
                    else row[field] for field in fields)
     if insert:
+        tasks.admit(connection, key)
         connection.execute("INSERT INTO service_invocations (" + ",".join(fields)
                            + ") VALUES (" + ",".join(["%s"] * len(fields)) + ")", values)
     else:
@@ -78,3 +79,5 @@ def write(connection, key, record, *, insert=False):
                            + " WHERE actor=%s AND surface=%s AND search_id=%s AND generation=%s",
                            (*values, *key))
 
+
+    tasks.update(connection, key, record["status"], bool(record.get("cancel_requested")))

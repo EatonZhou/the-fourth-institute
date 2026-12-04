@@ -8,7 +8,7 @@ import pytest
 from management_common.projection_receipts import CommittedProjectionError
 from management_portal.society_service import resource_client
 from management_portal.society_service.resident import catalog, domain
-from management_portal.society_service.resident.resource_projection import ResidentResourceProjectionWorker
+from management_portal.society_service.resident.resource_projection import ResidentResourcePublisher
 from management_portal.society_service.server import LineageReadProcessPool
 from management_portal.society_service.transport import SocietyServiceClient
 from tests.core.society_service.test_execution_society_rpc_boundary import _society_socket
@@ -40,7 +40,7 @@ def test_signed_rpc_cannot_admit_a_snapshot_promoted_pending_resident(registrati
             client.resident.get_resident(rid, 'sample_admin')
         assert remote.value.details['projection_failures'][0]['resident_id'] == rid
         monkeypatch.setattr(resource_client, 'sync_resident_resource_bundles', publish)
-        ResidentResourceProjectionWorker(store, resource_client).confirm(rid)
+        ResidentResourcePublisher(store, resource_client).confirm(rid)
         store.put_resident_record(rid, {**pending, 'registration_state': 'initializing'})
         result = client.resident.get_resident(rid, 'sample_admin')
         assert result['resident_id'] == rid

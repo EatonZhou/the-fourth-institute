@@ -10,8 +10,8 @@ CREATION = "resource-creation"
 LIFETIME = timedelta(days=1)
 
 
-def enqueue_deadline(connection, kind, operation_id, created_at=None):
-    business_tasks.enqueue(connection, kind=kind, task_id=operation_id, payload={},
+def enqueue_deadline(connection, kind, operation_id, created_at=None, *, subject="", actor=""):
+    business_tasks.enqueue(connection, kind=kind, task_id=operation_id, payload={}, subject=subject, actor=actor,
                            deadline_at=(created_at or datetime.now(timezone.utc)) + LIFETIME)
 
 

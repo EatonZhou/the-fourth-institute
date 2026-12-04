@@ -3,6 +3,7 @@
 :module: lineage.team
 :design: decision_0f57656a2acd
 """
+from tests.support import society_publication_test_support as pub
 from unittest.mock import Mock
 
 import pytest
@@ -61,7 +62,7 @@ def test_delete_resident_skips_unused_view_but_keeps_committed_effects(deletion_
     assert agent_data.agent(target) == agent
     assert agent_data.sequence_segment_ids(agent['trace_sequence_id']) == trace
     with store.database.read() as connection:
-        assert connection.execute('SELECT count(*) FROM resident_resource_projection_outbox WHERE resident_id=%s', (target,)).fetchone()[0] == 0
+        assert connection.execute(f"SELECT count(*) FROM {pub.tasks.table()} WHERE kind='{pub.tasks.PROJECTION}' AND state IN {pub.tasks.ACTIVE} AND subject=%s", (target,)).fetchone()[0] == 0
         operation = connection.execute('SELECT payload_json FROM resident_lifecycle_operations WHERE resident_id=%s', (target,)).fetchone()
     assert operation is not None
     steps = json_value(operation['payload_json'])['steps']

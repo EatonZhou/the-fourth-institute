@@ -2,6 +2,7 @@
 
 :module: platform.core
 """
+from tests.support import society_publication_test_support as pub
 from management_portal.society_service import relay_domain
 from unittest.mock import Mock
 
@@ -97,10 +98,10 @@ def test_restart_uses_original_facade_delivery_evidence(family_chat, monkeypatch
         assert attempts.call_count == 1
     key = followup_tasks.task_key("facade", [rid, mid])
     if known_rollback:
-        assert followup_tasks.consume(key) is None
-        assert followup_tasks.consume(key) is None
+        assert pub.followup(key) is None
+        assert pub.followup(key) is None
         assert family_facade.relay_links(facade)[mid]["resident_id"] == member
     else:
         monkeypatch.setattr(outward_messages, "deliver_to_resident", lambda *a, **kw: pytest.fail("unknown replayed"))
-        assert followup_tasks.consume(key) > 0
+        assert pub.followup(key) > 0
         assert not family_facade.relay_links(facade, [mid])

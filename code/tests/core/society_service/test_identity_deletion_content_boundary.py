@@ -5,6 +5,7 @@ Registry and retention owners remain real; no live instance is used.
 
 :module: platform.core
 """
+from tests.support.directory_task_support import run_directory_tasks
 from management_common.directory.cleanup_store import get_directory_cleanup_store
 from management_common.directory.retention import RetentionStore
 from management_portal.permission_system.access.portal_access_control import PortalAccessStore
@@ -43,7 +44,7 @@ def test_society_member_delete_preserves_project_manuscript(future_creation_stor
     _delete_member(rid)
     assert resident_catalog.get_catalog().get_historical(rid)['deleted_at']
     # Run the real cleanup worker to test bytes, not only a surviving registry row.
-    get_directory_cleanup_store().run_pending()
+    run_directory_tasks(get_directory_cleanup_store())
     assert_preserved(path, before)
 
 
@@ -60,7 +61,7 @@ def test_user_identity_delete_releases_private_artifacts_not_authored_content(tm
     assert deleted['status'] == 'deleted'
     assert deleted['session_version'] > before_user['session_version']
     assert not access.is_active('content_author')
-    get_directory_cleanup_store().run_pending()
+    run_directory_tasks(get_directory_cleanup_store())
     assert not private.exists()
     assert_preserved(path, before)
 
@@ -75,7 +76,7 @@ def test_explicit_project_tree_cleanup_still_unregisters_its_manuscript(tmp_path
         resident_workspace_deletion.remove_deleted_folder(
             project, connection=connection, owner_id='project_test', actor='sample_admin')
     assert registry.get('article', ARTICLE) is None
-    get_directory_cleanup_store().run_pending()
+    run_directory_tasks(get_directory_cleanup_store())
     assert not path.exists()
 
 
@@ -95,7 +96,7 @@ def test_member_delete_preserves_nested_multiroot_article_and_releases_private_f
         writer.put('article', ARTICLE, before)
     before = registry.get('article', ARTICLE)
     _delete_member(rid)
-    get_directory_cleanup_store().run_pending()
+    run_directory_tasks(get_directory_cleanup_store())
     assert_preserved(path, before)
     assert (other / 'evidence').read_text() == 'second root'
     assert not private.exists()
@@ -112,7 +113,7 @@ def test_user_delete_does_not_erase_registered_content_inside_old_identity_reten
     # Historical retention may cover the article's ancestor with a User owner.
     RetentionStore().declare(root, category='object_data', owner_id='nested_author')
     access.delete_user('nested_author', actor='sample_admin')
-    get_directory_cleanup_store().run_pending()
+    run_directory_tasks(get_directory_cleanup_store())
     assert_preserved(path, before)
     assert not private.exists()
     assert not access.is_active('nested_author')

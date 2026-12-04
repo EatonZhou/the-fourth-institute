@@ -454,12 +454,8 @@ class RouterCore:
             return True
         return Notifications(self.store).forwards_lineage_failure(actor)
 
-    def _reply_messages(self, state: dict[str, Any], resident_id: str, message: dict[str, Any], files, *,
-                        reply_to: int = 0, proactive: bool = False) -> list[dict[str, Any]]:
-        """A Portal message as Telegram messages; each Portal message is sent once per chat."""
-        message_id = str(message.get("message_id") or "")
-        if not message_id or not self.store.claim_delivery(state["chat_id"], message_id):
-            return []
+    @staticmethod
+    def reply_text(message, proactive):
         text = message_text(message)
         family = message.get("family_reply") if isinstance(message.get("family_reply"), dict) else {}
         member = str(family.get("title") or "").strip()
@@ -468,11 +464,22 @@ class RouterCore:
             text = (f"📨 **{sender}**\n" if sender else "📨 ") + text
         elif member:
             text = f"**{member}**\n{text}"
+        return text
+
+    def _reply_messages(self, state: dict[str, Any], resident_id: str, message: dict[str, Any], files, *,
+                        reply_to: int = 0, proactive: bool = False) -> list[dict[str, Any]]:
+        """A Portal message as Telegram messages; each Portal message is sent once per chat."""
+        message_id = str(message.get("message_id") or "")
+        if not message_id or not self.store.claim_delivery(state["chat_id"], message_id):
+            return []
+        text = self.reply_text(message, proactive)
+        family = message.get("family_reply")
         outgoing: list[dict[str, Any]] = []
         markup = self.presentation.attachment_keyboard(self, state, message, files)
         if text.strip() or markup:
             outgoing.append({"text": text if text.strip() else "（附件）", "reply_markup": markup,
                              "link": {"resident_id": resident_id, "message_id": message_id},
+                             "source_reply": True, "proactive": proactive,
                              "reply_to_telegram_message_id": reply_to})
         questions = question_part(message)
         if questions and str(questions.get("state") or "open") == "open":
@@ -502,7 +509,7 @@ class RouterCore:
         return [self._question_prompt(session)]
 
     def _question_prompt(self, session: dict[str, Any]) -> dict[str, Any]:
-        return {**self.presentation._question_prompt(self, session),
+        return {**self.presentation._question_prompt(self, session), 'question_step': session['step'],
                 'question_source': json.loads(self.store.get_meta('question-source:' + session['session_id'], '{}')),
                 'link': {'resident_id': session['resident_id'], 'message_id': session['source_message_id']}}
 

@@ -3,6 +3,7 @@
 :module: resident.workspace-memory
 :design: decision_4aa13bc21e8e
 """
+from tests.support.directory_task_support import run_directory_tasks
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -33,12 +34,12 @@ def test_move_retention_must_not_delete_reused_source(workspace):
     mover.move(workspace.root, target, owner_id=WID, actor='alice',
                terminate=lambda _: None, database=workspace.store.database,
                update=relocate_nested, dependencies=lambda *_: None)
-    mover.cleanup.run_pending()
+    run_directory_tasks(mover.cleanup)
     WorkspaceCreationStore().create(path=workspace.root, owner_id='', actor='alice',
                                     operation_id='new-source')
     old_file.write_text('NEW unrelated artifact')
     retention.sweep(now=now + timedelta(days=8))
-    mover.cleanup.run_pending()
+    run_directory_tasks(mover.cleanup)
     assert old_file.exists(), 'old retention record deleted NEW file at reused source'
     assert not (target / 'output.txt').exists(), 'moved expired artifact was not removed'
 
@@ -91,7 +92,7 @@ def test_unproven_stage_aborts_preserving_files_and_binding_scope(workspace, mon
         mover.move(workspace.root, target, owner_id=WID, actor='alice',
                    terminate=lambda _: None, database=workspace.store.database,
                    update=relocate_nested, dependencies=lambda *_: None, operation_id='next-move')
-    mover.cleanup.run_pending()
+    run_directory_tasks(mover.cleanup)
     assert (stage / 'unknown-file').read_text() == 'must keep'
     assert workspace.root.is_dir() and not target.exists()
     assert DirectoryMoveStore().recover(dependencies=lambda *_: None) == []
@@ -148,7 +149,7 @@ def test_retention_metadata_and_link_location_follow_move(workspace, monkeypatch
         after = dict(c.execute(f'SELECT * FROM {retention.table}').fetchone())
     assert after == {**before, 'location': cleanup_location(target / link.name)}
     retention.sweep(now=now + timedelta(days=8))
-    mover.cleanup.run_pending()
+    run_directory_tasks(mover.cleanup)
     assert foreign.read_text() == 'must keep'
     assert not (target / link.name).is_symlink()
 
@@ -186,7 +187,7 @@ def test_pending_cleanup_and_retention_share_registration_transaction(workspace,
     assert row['location'] == cleanup_location(expected / second.name)
     pending = [row for row in mover.cleanup.status() if row['owner_id'] == 'expired-job']
     assert pending[0]['location'] == cleanup_location(expected / first.name)
-    mover.cleanup.run_pending()
+    run_directory_tasks(mover.cleanup)
     assert not (expected / first.name).exists()
     assert (expected / second.name).read_text() == 'retain'
 
@@ -219,7 +220,7 @@ def test_completed_creation_receipt_stays_historical_after_move_and_reuse(worksp
     mover.move(workspace.root, target, owner_id=WID, actor='alice',
                terminate=lambda _: None, database=workspace.store.database,
                update=relocate_nested, dependencies=lambda *_: None)
-    mover.cleanup.run_pending()
+    run_directory_tasks(mover.cleanup)
     creator.create(path=workspace.root, owner_id='', actor='alice', operation_id='reused-parent')
     creator.create(**{**arguments, 'operation_id': 'new-nested'})
     (nested / 'new-file').write_text('new owner')
@@ -230,7 +231,7 @@ def test_completed_creation_receipt_stays_historical_after_move_and_reuse(worksp
         after = dict(c.execute(f'SELECT * FROM {table} WHERE resource_id=%s',
                               (created['workspace_id'],)).fetchone())
     assert after == before
-    mover.cleanup.run_pending()
+    run_directory_tasks(mover.cleanup)
     assert (nested / 'new-file').read_text() == 'new owner'
 
 
@@ -240,13 +241,13 @@ def test_move_does_not_rewrite_completed_cleanup_receipts(workspace):
     path.write_text('old')
     cleanup_id = mover.database.write(lambda c: mover.cleanup.enqueue(path, owner_id='old',
         operation_id='old-cleanup', actor='alice', connection=c))
-    mover.cleanup.run_pending()
+    run_directory_tasks(mover.cleanup)
     before, = mover.cleanup.status(cleanup_id=cleanup_id)
     path.write_text('new')
     target = workspace.root.with_name('moved')
     mover.move(workspace.root, target, owner_id=WID, actor='alice',
                terminate=lambda _: None, database=workspace.store.database,
                update=relocate_nested, dependencies=lambda *_: None)
-    mover.cleanup.run_pending()
+    run_directory_tasks(mover.cleanup)
     assert mover.cleanup.status(cleanup_id=cleanup_id) == [before]
     assert (target / path.name).read_text() == 'new'

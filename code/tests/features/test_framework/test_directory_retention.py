@@ -5,6 +5,7 @@
 
 :feature: workbench
 """
+from tests.support.directory_task_support import run_directory_tasks
 from tests.support.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
 from management_common.runtime_configuration import configuration
 from pathlib import Path
@@ -90,12 +91,12 @@ def test_expiry_queues_in_same_transaction_and_retries(tmp_path, monkeypatch):
     def busy(path):
         raise PermissionError('occupied')
     monkeypatch.setattr(cleanup, 'remove_path', busy)
-    assert queue.run_pending()[0]['status'] == 'retry'
+    assert run_directory_tasks(queue)[0]['status'] == 'retry'
     assert path.exists()
     with queue.database.transaction() as connection:
-        connection.execute(f'UPDATE {queue.table} SET available_at=clock_timestamp()')
+        connection.execute(f"""UPDATE {queue.tasks} SET next_attempt_at=clock_timestamp() WHERE task_id IN (SELECT cleanup_id FROM {queue.rows})""")
     monkeypatch.setattr(cleanup, 'remove_path', remove)
-    assert cleanup.DirectoryCleanupStore().run_pending()[0]['status'] == 'completed'
+    assert run_directory_tasks(cleanup.DirectoryCleanupStore())[0]['status'] == 'completed'
     assert not path.exists()
 
 
@@ -111,7 +112,7 @@ def test_category_expiry_requires_confirmed_end(tmp_path, category, days):
     store.finish('operation', at=now)
     assert store.sweep(now=now+timedelta(days=days)-timedelta(seconds=1))['queued'] == 0
     assert store.sweep(now=now+timedelta(days=days))['queued'] == 1
-    store.queue.run_pending()
+    run_directory_tasks(store.queue)
     assert not path.exists()
 
 
@@ -125,11 +126,11 @@ def test_upload_use_and_object_delete(tmp_path):
         store.declare(path, category='unused_upload', owner_id=name, created_at=now-timedelta(days=8))
     store.used(tmp_path / 'used', owner_id='message')
     store.sweep(now=now)
-    store.queue.run_pending()
+    run_directory_tasks(store.queue)
     assert not (tmp_path / 'unused').exists()
     assert (tmp_path / 'used').exists()
     store.release_owner('message')
-    store.queue.run_pending()
+    run_directory_tasks(store.queue)
     assert not (tmp_path / 'used').exists()
 
 
@@ -163,7 +164,7 @@ def test_explicit_retention_install_preserves_rows_and_cleanup(tmp_path, release
         assert store.release_owner('owner') == 2
     else:
         assert store.sweep(cache_capacities={'sample': 0})['queued'] == 2
-    store.queue.run_pending()
+    run_directory_tasks(store.queue)
     assert all(not path.exists() for path in paths)
 
 
@@ -184,7 +185,7 @@ def test_cache_capacity_uses_last_access_not_age(tmp_path):
                       created_at=now+timedelta(seconds=number))
     store.touch(tmp_path / '0', at=now+timedelta(seconds=10))
     assert store.sweep(cache_capacities={'images': 8})['queued'] == 1
-    store.queue.run_pending()
+    run_directory_tasks(store.queue)
     assert (tmp_path / '0').exists() and not (tmp_path / '1').exists() and (tmp_path / '2').exists()
 
 
@@ -204,12 +205,12 @@ def test_test_evidence_expires_from_finished_time_and_retry_survives_index(tmp_p
     remove = cleanup.remove_path
     monkeypatch.setattr(cleanup, 'remove_path', lambda p: (_ for _ in ()).throw(PermissionError('busy')))
     queue = cleanup.get_directory_cleanup_store()
-    assert all(item['status'] == 'retry' for item in queue.run_pending())
+    assert all(item['status'] == 'retry' for item in run_directory_tasks(queue))
     assert evidence.exists()
     with queue.database.transaction() as connection:
-        connection.execute(f'UPDATE {queue.table} SET available_at=clock_timestamp()')
+        connection.execute(f"""UPDATE {queue.tasks} SET next_attempt_at=clock_timestamp() WHERE task_id IN (SELECT cleanup_id FROM {queue.rows})""")
     monkeypatch.setattr(cleanup, 'remove_path', remove)
-    assert all(item['status'] == 'completed' for item in cleanup.DirectoryCleanupStore().run_pending())
+    assert all(item['status'] == 'completed' for item in run_directory_tasks(cleanup.DirectoryCleanupStore()))
     assert not evidence.exists()
 
 
@@ -218,8 +219,8 @@ def test_script_outputs_expire_after_seven_days():
     now = datetime.now(timezone.utc)
     store.admit({'script_run_id': 'script_run_retention', 'status': 'succeeded', 'notified': True,
                  'started_at': (now-timedelta(days=9)).isoformat(), 'finished_at': (now-timedelta(days=8)).isoformat()})
-    assert store.expired_artifacts() == ['script_run_retention']
-    assert not store.expired()
+    assert store.expire_artifacts('script_run_retention')
+    assert not store.delete_expired('script_run_retention')
 
 
 def test_unnotified_script_keeps_delivery_record_but_not_expired_files(tmp_path, monkeypatch):
@@ -231,9 +232,8 @@ def test_unnotified_script_keeps_delivery_record_but_not_expired_files(tmp_path,
     now = datetime.now(timezone.utc)
     store.admit({'script_run_id': directory.name, 'status': 'succeeded', 'notified': False,
                  'started_at': (now-timedelta(days=9)).isoformat(), 'finished_at': (now-timedelta(days=8)).isoformat()})
-    assert store.expired_artifacts() == [directory.name]
-    store.expire_artifacts(directory.name)
-    get_directory_cleanup_store().run_pending()
+    assert store.expire_artifacts(directory.name)
+    run_directory_tasks(get_directory_cleanup_store())
     assert store.get(directory.name) is not None and not directory.exists()
 
 
@@ -262,16 +262,16 @@ def test_workbench_current_previous_replaced_deadline_and_shared_protection(tmp_
         hashes.append(app['application_build']['artifact_hash'])
     retention = RetentionStore()
     retention.sweep(now=datetime.now(timezone.utc)+timedelta(days=8))
-    retention.queue.run_pending()
+    run_directory_tasks(retention.queue)
     assert (tmp_path / 'builds' / hashes[0]).is_dir()  # shared app's current
     assert not (tmp_path / 'builds' / hashes[1]).exists()  # replaced > 7 days
     assert all((tmp_path / 'builds' / digest).is_dir() for digest in hashes[2:])
     apps.delete(shared_id, 'alice')
-    retention.queue.run_pending()
+    run_directory_tasks(retention.queue)
     assert not (tmp_path / 'builds' / hashes[0]).exists()
     assert all((tmp_path / 'builds' / digest).is_dir() for digest in hashes[2:])
     apps.delete(app_id, 'alice')
-    retention.queue.run_pending()
+    run_directory_tasks(retention.queue)
     assert not any((tmp_path / 'builds' / digest).exists() for digest in hashes)
 
 
@@ -350,7 +350,7 @@ def test_provider_release_reopen_and_host_account_protection(tmp_path, monkeypat
     assert retention.sweep(now=now+timedelta(days=31))['queued'] == 0
     released('dsh', 'dsh_test-session')
     assert retention.sweep(now=now+timedelta(days=31))['queued'] == 1
-    retention.queue.run_pending()
+    run_directory_tasks(retention.queue)
     assert not root.exists()
     host = tmp_path / 'account'
     transcript = host / 'projects' / 'project' / 'session.jsonl'
@@ -380,7 +380,7 @@ def test_runtime_temporary_directory_is_owned_and_cleanup_retry_is_durable(monke
     assert path.exists() and queue.pending_at(path)
     monkeypatch.setattr(OwnedPathDeletionStore, 'remove', remove)
     with queue.database.transaction() as connection:
-        connection.execute(f'UPDATE {queue.table} SET available_at=clock_timestamp()')
+        connection.execute(f"""UPDATE {queue.tasks} SET next_attempt_at=clock_timestamp() WHERE task_id IN (SELECT cleanup_id FROM {queue.rows})""")
     recover_temporary_directories()
     assert not path.exists()
 
@@ -397,7 +397,7 @@ def test_effect_recovery_is_immediate_and_output_seven_days(tmp_path):
     assert artifacts.read('lineage_a', 'activation', output) == {'answer': True}
     retention = RetentionStore()
     retention.sweep(now=datetime.now(timezone.utc)+timedelta(days=8))
-    retention.queue.run_pending()
+    run_directory_tasks(retention.queue)
     with pytest.raises(FileNotFoundError):
         artifacts.read('lineage_a', 'activation', output)
 
@@ -462,7 +462,7 @@ def test_upload_writer_hooks_capture_run_and_transfer_directory_ownership(tmp_pa
     retention = RetentionStore()
     assert retention.sweep(now=datetime.now(timezone.utc)+timedelta(days=8))['queued'] == 0
     assert upload_retention.deleted(directory)
-    retention.queue.run_pending()
+    run_directory_tasks(retention.queue)
     assert not directory.exists()
 
 
@@ -478,11 +478,15 @@ def test_mechanical_maintenance_reports_pending_failure_and_retries(tmp_path, mo
     remove = cleanup.remove_path
     monkeypatch.setattr(cleanup, 'remove_path', lambda path: (_ for _ in ()).throw(PermissionError('occupied')))
     first = run(now=now, test_roots=[])
-    assert first['queued'] == 1 and not first['ok']
+    assert first['queued'] == 1 and first['ok']
+    assert retention.queue.advance_owner('task')[0]['status'] == 'retry'
+    first = run(now=now, test_roots=[])
+    assert not first['ok']
     assert first['pending_cleanup'][0]['last_error'] == 'occupied' and path.exists()
     monkeypatch.setattr(cleanup, 'remove_path', remove)
     with retention.queue.database.transaction() as connection:
-        connection.execute(f'UPDATE {retention.queue.table} SET available_at=clock_timestamp()')
+        connection.execute(f"""UPDATE {retention.queue.tasks} SET next_attempt_at=clock_timestamp() WHERE task_id IN (SELECT cleanup_id FROM {retention.queue.rows})""")
+    retention.queue.advance_owner('task')
     second = run(now=now, test_roots=[])
     assert second['ok'] and not second['pending_cleanup'] and not path.exists()
 
@@ -503,14 +507,14 @@ def test_mechanical_maintenance_keeps_normal_waiting_work_without_failure(tmp_pa
                                     connection=connection)
     if waiting == 'not_due':
         with retention.queue.database.transaction() as connection:
-            connection.execute(f"UPDATE {retention.queue.table} SET available_at=clock_timestamp()+interval '1 hour'")
+            connection.execute(f"""UPDATE {retention.queue.tasks} SET next_attempt_at=clock_timestamp()+interval '1 hour' WHERE task_id IN (SELECT cleanup_id FROM {retention.queue.rows})""")
     result = run(test_roots=[])
     assert result['ok'], result['errors']
-    assert len(result['pending_cleanup']) == 1
+    assert len(result['pending_cleanup']) == count
     assert result['pending_cleanup'][0]['status'] == 'pending'
     assert not result['pending_cleanup'][0]['last_error']
-    assert len(result['cleanup']) == count - 1
-    assert sum(path.exists() for path in tmp_path.glob('waiting-*')) == 1
+    assert result['cleanup'] == []
+    assert sum(path.exists() for path in tmp_path.glob('waiting-*')) == count
 
 
 def test_mechanical_maintenance_leaves_projection_release_to_its_leased_owner(monkeypatch):
@@ -530,7 +534,7 @@ def test_cache_eviction_reservation_is_a_cache_miss_and_blocks_recreation(tmp_pa
     assert retention.sweep(cache_capacities={'status': 0})['queued'] == 1
     status_cache_store.write(path, {'disk_status:1': {'payload': 'second'}})
     assert status_cache_store.read(path) == {}
-    retention.queue.run_pending()
+    run_directory_tasks(retention.queue)
     status_cache_store.write(path, {'disk_status:1': {'payload': 'third'}})
     assert status_cache_store.read(path)['disk_status:1']['payload'] == 'third'
 
@@ -554,13 +558,13 @@ def test_active_cache_builder_is_not_evicted_and_does_not_block_other_cleanup(tm
         assert ready.wait(5)
         try:
             assert retention.sweep(cache_capacities={'article': 0})['queued'] == 1
-            retention.queue.run_pending()
+            run_directory_tasks(retention.queue)
             assert active.exists() and not idle.exists()
         finally:
             finish.set()
         future.result()
     assert retention.sweep(cache_capacities={'article': 0})['queued'] == 1
-    retention.queue.run_pending()
+    run_directory_tasks(retention.queue)
     assert not active.exists()
 
 

@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+from management_portal.features.paper import job_records, task_queue
 from unittest import mock
 
 import pytest
@@ -38,6 +39,8 @@ def test_review_settles_dead_owner_without_regenerating(tmp_path, saved_result):
            "review_id": "review_one", "status": "running", "process_owner": owner}
     review = {"review_id": "review_one", "summary": "Already generated", "status": "done"}
     paper_state_store.append("review_jobs", job)
+    with paper_state_store.database().transaction() as db:
+        assert job_records.claim_now(db, "paper-review", job["job_id"], 30)
     if saved_result:
         paper_state_store.append("reviews", review)
     with (mock.patch.object(paper_reviews, "_notify_paper_projection"),
@@ -85,8 +88,8 @@ def test_review_status_recovers_latest_current_actor_job_contracts(subtests, iso
     """评审状态按当前用户选择最新任务且未知任务报错"""
     with subtests.test(contract='test_review_status_recovers_latest_current_actor_job'), isolated_portal_case() as case_path:
         older = {'job_id': 'older', 'paper_id': 'paper_one', 'created_by': 'alice', 'status': 'done', 'created_at': 1}
-        current = {'job_id': 'current', 'paper_id': 'paper_one', 'created_by': 'alice', 'status': 'running', 'created_at': 2}
-        other = {'job_id': 'other', 'paper_id': 'paper_one', 'created_by': 'bob', 'status': 'running', 'created_at': 3}
+        current = {'job_id': 'current', 'paper_id': 'paper_one', 'created_by': 'alice', 'status': 'queued', 'created_at': 2}
+        other = {'job_id': 'other', 'paper_id': 'paper_one', 'created_by': 'bob', 'status': 'queued', 'created_at': 3}
         for job in (older, current, other):
             paper_state_store.append('review_jobs', job)
         public = paper_reviews.get_review_status(paper_id='paper_one', actor='alice')['job']
@@ -201,7 +204,7 @@ def test_paper_review_runs_as_portal_business_task(
         ) as resource_service,
         mock.patch(
             'management_portal.features.paper.task_queue.enqueue',
-            return_value=True,
+            wraps=task_queue.enqueue,
         ) as start,
     ):
         resource_service.return_value.new_id.return_value = review["review_id"]

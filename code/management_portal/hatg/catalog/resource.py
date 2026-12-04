@@ -13,6 +13,14 @@ def _d(name, decides, description, parameters=(), result=(), *, mutates=False, t
 RESOURCE_RECORD = R("resource", "object", "资源记录")
 
 DECLARATIONS = (
+    _d("GetBusinessTask", FIXED, "按种类和 ID 查看本人发起或有权读取其对象的任务。", (
+        R("kind", description="任务种类"), R("task_id", description="该种类中的任务 ID"),
+    ), (R("task", "object", "任务进度、时间、结果引用和错误"),)),
+    _d("ListBusinessTasks", FIXED, "按对象或发起者读取调用者可见的任务历史，最新受理的在前。", (
+        P("subject", description="任务对象资源 ID"), P("actor", description="发起者 ID"),
+        P("unfinished", "boolean", "只查未结束任务"),
+        P("limit", "integer", "每页条数，默认 50", minimum=1, maximum=100), CURSOR(),
+    ), (R("items", "array", "可见的任务"), NEXT_CURSOR())),
     _d("SearchResources", FIXED, "按关键词、类型、项目和状态查找调用者可以看到的资源。", (
         P("q", description="关键词"),
         P("resource_type", description="资源类型"),

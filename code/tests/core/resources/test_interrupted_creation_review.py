@@ -317,15 +317,20 @@ def test_lineage_expiry_and_review_hold_keep_unrelated_files(workspace):
     assert intent.snapshot['expiry_review'] and (root / 'file').read_text() == 'replacement'
 
 
-def test_web_cold_discovery_registers_resource_and_fork_deadlines(monkeypatch):
-    from management_common.feature_contributions import contributions
+def test_owners_discover_resource_and_fork_deadlines(monkeypatch):
     from management_portal.resources import business_tasks_runtime as runtime
-    expected = {'resource-registration', 'resource-creation', 'resource-fork-creation',
-                'resource-lineage-creation', 'resource-file-change'}
+
     handlers = {}
     monkeypatch.setattr(runtime, '_HANDLERS', {})
-    monkeypatch.setattr(runtime.Scanner, 'start', lambda scanner: handlers.update(scanner.handlers))
-    owners = [entry for entry in contributions('business_tasks.handlers') if entry[0] in {'resources', 'society'}]
-    runtime.web_lifespan(owners)
-    assert expected <= handlers.keys()
-    assert all(callable(callback) for kind in expected for callback in handlers[kind])
+    monkeypatch.setattr(runtime, '_SCANNERS', {})
+    monkeypatch.setattr(runtime.Scanner, 'start', lambda scanner: handlers.update({scanner.owner_service: scanner.handlers}))
+    monkeypatch.setattr(runtime.Scanner, 'stop', lambda scanner: None)
+    expected = {
+        'ResourceService': {'resource-registration', 'resource-creation', 'resource-file-change'},
+        'SocietyService': {'resource-fork-creation', 'resource-lineage-creation'},
+    }
+    for owner, kinds in expected.items():
+        runtime.service_lifespan(owner)()
+        assert kinds <= handlers[owner].keys()
+        assert all(callable(callback) for kind in kinds for callback in handlers[owner][kind])
+    assert handlers['SocietyService'].keys().isdisjoint(handlers['ResourceService'])

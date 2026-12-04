@@ -221,6 +221,8 @@ class ExecutionServiceServer(LocalServiceSocketMixin, socketserver.ThreadingTCPS
         self.instruction_maintenance = InstructionMaintenance(kernel)
 
     def serve_forever(self, poll_interval: float = 0.2) -> None:
+        from management_portal.resources.business_tasks_runtime import service_lifespan
+        self._stop_business_tasks = service_lifespan("ExecutionService")
         self.instruction_maintenance.start()
         self.quota_monitor.start()
         self._next_maintenance_at = time.monotonic()
@@ -325,6 +327,9 @@ class ExecutionServiceServer(LocalServiceSocketMixin, socketserver.ThreadingTCPS
         super().shutdown()
 
     def server_close(self) -> None:
+        stop_tasks = getattr(self, "_stop_business_tasks", None)
+        if stop_tasks:
+            stop_tasks()
         self._closing.set()
         self.scheduler.changes.stop_waits()
         from contextlib import nullcontext

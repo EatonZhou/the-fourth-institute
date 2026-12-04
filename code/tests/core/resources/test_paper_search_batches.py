@@ -71,7 +71,7 @@ def test_paper_worker_handles_3417_candidates_and_returns_last_candidate_match(p
         return result
 
     jobs.invoke.side_effect = last_match
-    semantic_search_jobs.run_job('paper', job['search_id'], 1)
+    adapter.run_search_job(job['search_id'],'paper',1)
 
     current = jobs.getter(job['search_id'])
     assert current['status'] == 'done'
@@ -376,15 +376,9 @@ def test_snapshot_atomic_failure_does_not_leave_partial_input(paper_jobs, monkey
     """检索快照写入失败时不留下部分输入"""
     jobs = paper_jobs
     job = jobs.create(ACTOR)
-    from management_common.postgres.database import PostgresConnection
-    execute = PostgresConnection.execute
-    def fail_snapshot(connection, statement, parameters=None):
-        if str(statement).startswith('INSERT INTO run_inputs'):
-            raise OSError('fixture write failure')
-        return execute(connection, statement, parameters)
-    monkeypatch.setattr(PostgresConnection, 'execute', fail_snapshot)
-    with pytest.raises(OSError, match='fixture write failure'):
-        adapter._input_snapshot(job, jobs.candidates[ACTOR])
+    identity = {key:job[key] for key in ('surface','run_generation','created_by','search_id')}
+    with pytest.raises(TypeError):
+        semantic_search_store.run_input(job['search_id'],identity,lambda:{"identity":identity,"prompts":object()})
     assert semantic_search_store.stored_run_input(job['search_id']) is None
 
 
@@ -393,6 +387,6 @@ def test_paper_searches_do_not_trim_at_a_thousand():
     with patch('management_portal.resources.semantic_search_store._notify'):
         with semantic_search_store.PAPER_SEARCHES.locked():
             for i in range(1005):
-                semantic_search_store.PAPER_SEARCHES.save({"search_id": f"search-{i}", "status": "running", "created_at": 1700000000 + i})
+                semantic_search_store.PAPER_SEARCHES.save({"search_id": f"search-{i}", "status": "queued", "created_at": 1700000000 + i})
     assert len(semantic_search_store.PAPER_SEARCHES.load()) == 1005
-    assert semantic_search_store.PAPER_SEARCHES.get("search-0")["status"] == "running"
+    assert semantic_search_store.PAPER_SEARCHES.get("search-0")["status"] == "queued"

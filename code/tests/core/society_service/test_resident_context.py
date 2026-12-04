@@ -11,6 +11,8 @@ are replaced.
 """
 from __future__ import annotations
 
+from tests.support.resident_context_test_support import prepare_due, process_one_embedding
+from management_portal.society_service.resident_context import tasks as work
 from tests.support.resident_context_test_support import A, B, C, FakeEmbedder, FakeSource, WRITER, _record, _summarize, _turn, context
 import threading
 import uuid
@@ -175,7 +177,7 @@ def test_a_periodic_rebuild_needs_incremental_changes_since_the_last_full_summar
     context.sync_catalog()
     _summarize(context, A, "PDF 预览")
     with context.store.transaction() as connection:
-        connection.execute("DELETE FROM summary_jobs")
+        work.cancel(connection,work.SUMMARY,[A,B],"fixture cleanup")
         connection.execute("UPDATE snapshots SET prompt_version='another-prompt', rebuilt_at='2026-01-01T00:00:00Z' WHERE resident_id=%s", (A,))
     context.reconcile(limit=10)
     assert context.store.summary_job(A) is None  # Nothing new to rebuild from.
@@ -194,7 +196,7 @@ def test_the_writer_claims_prepared_evidence_and_submits_a_summary(context: Resi
     """
     context.source.converse(A, _turn(1, "PDF 打开慢", "已把 PDF 预览改为渐进渲染"), cursor=3)
     context.sync_catalog()
-    prepared = {item["resident_id"]: item["result"] for item in context.prepare_due(limit=10)}
+    prepared = {item["resident_id"]: item["result"] for item in prepare_due(context, limit=10)}
     assert prepared == {A: "ready", B: "ready"}
 
     claimed = context.claim_summary_jobs(WRITER, limit=2)
@@ -234,7 +236,7 @@ def test_the_queue_counts_jobs_by_step(context: ResidentContext) -> None:
     """
     context.sync_catalog()
     assert context.summary_queue() == {"ready": 0, "waiting": 2, "claimed": 0, "parked": 0}
-    context.prepare_due(limit=10)
+    prepare_due(context, limit=10)
     assert context.summary_queue()["ready"] == 2
     claimed = context.claim_summary_jobs(WRITER, limit=1)
     assert (claimed["remaining_ready"], claimed["waiting"]) == (1, 0)
@@ -290,7 +292,7 @@ def test_an_empty_summary_is_refused_and_the_claim_kept(context: ResidentContext
     :design: decision_d19b9909a674
     """
     context.sync_catalog()
-    context.prepare_due(limit=10)
+    prepare_due(context, limit=10)
     [claim] = context.claim_summary_jobs(WRITER, limit=1)["jobs"]
     with pytest.raises(ValueError):
         context.submit_summary(WRITER, claim["claim_id"], {"current_focus": ""}, model_version="m", account_id="")
@@ -307,7 +309,7 @@ def test_a_summary_reporting_test_counts_is_refused(context: ResidentContext) ->
     :design: decision_8fe87d812a4c
     """
     context.sync_catalog()
-    context.prepare_due(limit=10)
+    prepare_due(context, limit=10)
     [claim] = context.claim_summary_jobs(WRITER, limit=1)["jobs"]
     for result in ("修复恢复预算，71 项测试通过", "修复恢复预算，181 passed、54 subtests passed"):
         with pytest.raises(ValueError, match="测试数量"):
@@ -336,7 +338,7 @@ def test_new_turns_without_completed_work_only_record_pending_requests(context: 
     # A new request that has not finished: no writer is needed.
     context.source.converse(A, _turn(1, "PDF 打开慢", "已改为渐进渲染") + _turn(2, "再加缩放", "", "running"), cursor=5)
     context.store.enqueue(A, mode="incremental", reason="context_cursor_advanced")
-    [result] = [item for item in context.prepare_due(limit=10) if item["resident_id"] == A]
+    [result] = [item for item in prepare_due(context, limit=10) if item["resident_id"] == A]
     assert result["result"] == "pending_recorded"
     stored = context.store.resident(A)
     assert stored["summary"]["current_focus"] == "PDF 预览"
@@ -354,15 +356,14 @@ def test_a_claim_belongs_to_its_holder_and_expires_back_to_ready(context: Reside
     :design: decision_d19b9909a674
     """
     context.sync_catalog()
-    context.prepare_due(limit=10)
+    prepare_due(context, limit=10)
     [claim] = context.claim_summary_jobs(WRITER, limit=1)["jobs"]
     with pytest.raises(PermissionError):
         context.submit_summary("resident_ffffffffffff", claim["claim_id"], {"current_focus": "x"},
                                model_version="m", account_id="")
     with context.store.transaction() as connection:
-        connection.execute("UPDATE summary_jobs SET lease_until='2000-01-01T00:00:00Z' WHERE claim_id=%s",
+        connection.execute(f"UPDATE {work.table()} SET lease_until='2000-01-01T00:00:00Z' WHERE kind='resident-summary' AND progress->>'claim_id'=%s" ,
                            (claim["claim_id"],))
-    assert context.store.recover_expired_leases()["claimed"] == 1
     with pytest.raises(KeyError):
         context.submit_summary(WRITER, claim["claim_id"], {"current_focus": "x"}, model_version="m", account_id="")
     assert len(context.claim_summary_jobs(WRITER, limit=10)["jobs"]) == 2
@@ -376,7 +377,7 @@ def test_new_messages_replace_unclaimed_evidence_but_not_a_claim(context: Reside
     :design: decision_d19b9909a674
     """
     context.sync_catalog()
-    context.prepare_due(limit=10)
+    prepare_due(context, limit=10)
     [claim] = context.claim_summary_jobs(WRITER, limit=1)["jobs"]
     other = B if claim["resident_id"] == A else A
     context.store.enqueue(other, mode="incremental", reason="conversation_messages_changed")
@@ -398,8 +399,8 @@ def test_a_released_job_backs_off_then_parks_until_its_conversation_changes(cont
     context.sync_catalog()
     for expected in ("retry", "parked"):
         with context.store.transaction() as connection:
-            connection.execute("UPDATE summary_jobs SET available_at='2000-01-01T00:00:00Z' WHERE resident_id=%s", (A,))
-        context.prepare_due()
+            connection.execute(f"UPDATE {work.table()} SET next_attempt_at='2000-01-01T00:00:00Z' WHERE subject=%s AND kind='resident-summary'", (A,))
+        prepare_due(context)
         [claim] = context.claim_summary_jobs(WRITER)["jobs"]
         assert context.release_summary_job(WRITER, claim["claim_id"], "证据不足")["status"] == expected
     assert context.store.summary_job(A)["status"] == "failed"
@@ -425,7 +426,7 @@ def test_a_claim_is_bounded_by_its_evidence_size(context: ResidentContext) -> No
     context.source.converse(A, _turn(1, "PDF 打开慢", long_reply), cursor=3)
     context.source.converse(B, _turn(1, "缩进丢失", long_reply), cursor=3)
     context.sync_catalog()
-    context.prepare_due(limit=10)
+    prepare_due(context, limit=10)
     first = context.claim_summary_jobs(WRITER, limit=10)
     assert len(first["jobs"]) == 1 and first["remaining_ready"] == 1
 
@@ -446,7 +447,7 @@ def test_a_claim_without_a_count_takes_every_ready_job() -> None:
         settings=Settings(debounce_seconds=0, evidence_budget_chars=1_000_000),
     )
     context.sync_catalog()
-    context.prepare_due(limit=20)
+    prepare_due(context, limit=20)
     claimed = context.claim_summary_jobs(WRITER)
     assert len(claimed["jobs"]) == 12 and claimed["remaining_ready"] == 0
 
@@ -458,7 +459,7 @@ def test_search_combines_words_and_vectors_within_the_callers_read_access(contex
     context.source.records.append(_record(C, "Paper reader", "论文阅读"))
     context.sync_catalog()
     _summarize(context, A, "Lineage 页面 Preview 的 PDF 预览")
-    while context.process_one_embedding():
+    while process_one_embedding(context):
         pass
     result = context.search(actor="CASE-A", query="Lineage 页面 Preview PDF 慢", limit=3)
     assert result["results"][0]["resident_id"] == A
@@ -582,7 +583,9 @@ def test_the_worker_pass_syncs_prepares_and_embeds(context: ResidentContext) -> 
     worker = ResidentContextWorker(context, holder="test:1")
     assert context.store.hold_worker_lease(worker.holder, ttl_seconds=90)
     ran = worker.run_once(sync_catalog=True, reconcile=True)
-    assert ran == {"catalog": True, "reconcile": True, "work": True}
+    assert ran == {"catalog": True, "reconcile": True}
+    prepare_due(context)
+    process_one_embedding(context)
     counts = context.store.counts()
     assert counts["ready_jobs"] + counts["queued_jobs"] == 2
     assert counts["embeddings"] == 1
@@ -627,7 +630,7 @@ def test_a_starting_process_does_not_lock_tables_of_an_existing_schema() -> None
     ResidentContextStore(database=database).install()
     with psycopg.connect(portal_database_url()) as writer:
         writer.execute(sql.SQL("SET search_path TO {}").format(sql.Identifier(database.schema)))
-        writer.execute("LOCK TABLE summary_jobs IN ROW EXCLUSIVE MODE")
+        writer.execute("LOCK TABLE residents IN ROW EXCLUSIVE MODE")
         starting = threading.Thread(target=ResidentContextStore(database=database).install)
         starting.start()
         starting.join(5)

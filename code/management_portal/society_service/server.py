@@ -62,7 +62,6 @@ from .lifecycle import (
 from .active_agent_projection import publish_changed as publish_active_agents_changed
 from .application import configure_default_domain_ports
 from .resident.conversation_event_relay import ResidentConversationEventRelay
-from .resident.resource_projection import ResidentResourceProjectionWorker
 from . import execution_client, principal_hierarchy_domain, resource_client
 
 
@@ -463,14 +462,6 @@ class SocietyServiceServer(LocalServiceSocketMixin, DrainingStreamServer):
             get_lineage_data_store(),
             self.publisher,
         )
-        # One bundle per claim: a Resident's own confirmation, which claims
-        # its bundle directly, then waits for at most one bundle the
-        # background worker took, never for a whole batch of new Residents.
-        self.resident_resource_projection = ResidentResourceProjectionWorker(
-            get_lineage_data_store(),
-            resource_client,
-            batch_size=1,
-        )
         from .graph.recovery_worker import EffectRecoveryWorker
         self.effect_recovery_worker = EffectRecoveryWorker()
         from .family.resource_projection import FamilyResourceProjectionWorker
@@ -577,22 +568,24 @@ class SocietyServiceServer(LocalServiceSocketMixin, DrainingStreamServer):
         from .system_workflow_switches import restore
 
         restore()
+        from management_portal.resources.business_tasks_runtime import service_lifespan
+        self._stop_business_tasks = service_lifespan("SocietyService")
         self.instruction_maintenance.start()
         if self.projections_enabled:
             # Establish the durable event-log tail before any coordinator work
             # can commit new Conversation events.
             self.resident_conversation_event_relay.start()
-            self.resident_resource_projection.start()
             self.family_resource_projection.start()
             self.effect_recovery_worker.start()
         self.coordinator.start()
         if self.projections_enabled:
             _start_resident_context_worker()
-            from .script_runs.worker import start_worker as start_script_worker
-            start_script_worker()
         super().serve_forever(poll_interval)
 
     def server_close(self) -> None:
+        stop_tasks = getattr(self, "_stop_business_tasks", None)
+        if stop_tasks:
+            stop_tasks()
         self.begin_shutdown()
         set_execution_cancellation_handler(None)
         set_execution_wake_handler(None)
@@ -607,14 +600,11 @@ class SocietyServiceServer(LocalServiceSocketMixin, DrainingStreamServer):
         }
         if self.projections_enabled:
             from .resident_context.worker import stop_worker
-            from .script_runs.worker import stop_worker as stop_script_worker
             callbacks.update({
-                "resource-projection": self.resident_resource_projection.stop,
                 "family-resource-projection": self.family_resource_projection.stop,
                 "effect-recovery": self.effect_recovery_worker.stop,
                 "conversation-relay": self.resident_conversation_event_relay.stop,
                 "resident-context": stop_worker,
-                "script-runs": stop_script_worker,
             })
         stop_workers(callbacks)
         super().server_close()
@@ -710,7 +700,7 @@ class SocietyServiceServer(LocalServiceSocketMixin, DrainingStreamServer):
         if method == "health":
             coordinator = self.coordinator.snapshot()
             conversation_relay = self.resident_conversation_event_relay.health()
-            resource_projection = self.resident_resource_projection.health()
+            resource_projection = get_lineage_data_store().resident_resource_projection_health()
             lifecycle = _domain_module("resident").resident_lifecycle_health()
             lineage_module = _domain_module("lineage")
             return {
@@ -747,20 +737,6 @@ class SocietyServiceServer(LocalServiceSocketMixin, DrainingStreamServer):
             }
         if method == "domain.call":
             return self._domain_call(params)
-        if method == "runtime.followup.consume":
-            from . import followup_tasks
-            with collect_changes() as changes:
-                try:
-                    delay = followup_tasks.consume(params["task_id"], params.get("expiry_reason"))
-                finally:
-                    self._finish_changes(changes)
-            return {"delay": delay}
-        if method == "runtime.terminal.consume":
-            with collect_changes() as changes:
-                try:
-                    return self.runtime_ports.resident_terminals.consume_terminal(str(params["task_id"]))
-                finally:
-                    self._finish_changes(changes)
         if method == "runtime.resident.wake":
             request = ResidentWakeRequest.from_payload(params)
             self.coordinator.notify_resident(request.resident_id)

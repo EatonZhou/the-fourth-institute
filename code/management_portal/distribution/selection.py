@@ -537,7 +537,6 @@ class _ExportScope:
             'resource_registry', 'content_directory_records', predicates={'document_id': self.ids})
         for _feature, selected_rows in contributions('distribution.resource_rows'):
             self.rows.update(selected_rows(self.source, self.ids))
-        self.rows["portal_notice", "classification_jobs"] = self.source.rows("portal_notice", "classification_jobs", predicates={"post_id": self.ids})
         tool_ids = {rid for rid in self.ids if self.index.get(rid, {}).get("resource_type") == "tool"}
         if tool_ids:
             self.rows["resource_registry", "tool_records"] = self.source.rows("resource_registry", "tool_records", predicates={"resource_id": tool_ids})
@@ -587,8 +586,6 @@ class _ExportScope:
             collections.add('repo')
         if self.rows.get(("resource_registry", "tool_records")):
             collections.add("tool")
-        if self.rows.get(("portal_notice", "classification_jobs")):
-            self.rows["portal_notice", "classification_revision"] = self.source.rows("portal_notice", "classification_revision")
         self.rows[("resource_registry", "registry_collections")] = self.source.rows("resource_registry", "registry_collections", predicates={"collection": collections})
         self.roles = [row for row in self.source.rows("execution_accounts", "backend_roles") if row["role"] != "default"]
         self.rows[("execution_accounts", "backend_roles")] = [{**row, "account_id": None} for row in self.roles]

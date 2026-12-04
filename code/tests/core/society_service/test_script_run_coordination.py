@@ -6,7 +6,6 @@
 :module: platform.core
 """
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone, timedelta
 import json
 from types import SimpleNamespace
 
@@ -20,47 +19,17 @@ def add(identifier, **values):
         'started_at': service.now(), 'status': 'running', 'notified': False, **values})[0]
 
 
-def test_idle_history_is_not_revisited_and_pending_pages_are_fair(monkeypatch):
-    """脚本运行 worker 只处理未通知的运行并按页轮转，不翻看已完成历史，非租约持有者不处理"""
+def test_task_claims_skip_terminal_native_results_and_preserve_notifications():
+    from management_common.tasks import store as work
+    from management_portal.society_service.script_runs import tasks
+    add('live')
+    add('done', status='succeeded', notified=True, finished_at=service.now())
     with store.domain().transaction() as c:
-        c.execute("""INSERT INTO runs(script_run_id,status,notified,finished_at)
-            SELECT 'history_' || n, 'succeeded',true,CURRENT_TIMESTAMP FROM generate_series(1,5000) n""")
-        c.execute("""INSERT INTO runs(script_run_id,status,notified)
-            SELECT 'pending_' || lpad(n::text,3,'0'), 'running',false FROM generate_series(1,205) n""")
-    seen = []
-    one, two = worker.Worker(), worker.Worker()
-    monkeypatch.setattr(one, 'reconcile', lambda identifier, record: seen.append(identifier))
-    monkeypatch.setattr(two, 'reconcile', lambda *_: pytest.fail('non-holder reconciled work'))
-    one.tick(); two.tick()
-    assert len(seen) == 100
-    one.tick(); one.tick()
-    assert len(set(seen)) == 205 and not any(x.startswith('history') for x in seen)
-    one.tick()
-    assert len(seen) == 305
-    one.stop()
-
-
-def test_lease_takeover_fences_old_holder_and_does_not_touch_runs():
-    """worker 租约过期被接管后，旧持有者不能续约也不能释放新租约"""
-    assert store.acquire_lease('one')
-    assert not store.acquire_lease('two')
-    with store.domain().transaction() as c:
-        c.execute("UPDATE worker_lease SET until_at=CURRENT_TIMESTAMP-INTERVAL '1 second'")
-    assert not store.renew_lease('one')
-    assert store.acquire_lease('two')
-    store.release_lease('one')
-    assert not store.renew_lease('one') and store.renew_lease('two')
-
-
-def test_lease_expiry_prevents_publishing_observed_result(monkeypatch, tmp_path):
-    """没有有效租约的 worker 观察到运行结束也不发布结果或回收令牌"""
-    monkeypatch.setattr(runtime, 'RUN_ROOT', tmp_path)
-    row = add('done', status='succeeded', finished_at=service.now())
-    monkeypatch.setattr(events, 'publish', lambda _: pytest.fail('expired worker published'))
-    monkeypatch.setattr(service, 'revoke', lambda _: pytest.fail('expired worker revoked'))
-    owner = worker.Worker()
-    owner.reconcile('done', row)
-    assert not store.get('done')['notified']
+        claim = dict(owner_service="SocietyService", lease_seconds=30)
+        assert work.claim_one(c, "worker", tasks.RUN, "live", **claim)
+        assert not work.claim_one(c, "other", tasks.RUN, "live", **claim)
+        assert not work.claim_one(c, "worker", tasks.RUN, "done", **claim)
+        assert not work.claim_one(c, "worker", tasks.DELIVERY, "done", **claim)
 
 
 def test_failed_notification_retries_but_notified_history_does_not(monkeypatch, tmp_path):
@@ -74,12 +43,12 @@ def test_failed_notification_retries_but_notified_history_does_not(monkeypatch, 
         if len(calls) == 1:
             raise ConnectionError('temporary service outage')
     monkeypatch.setattr(events, 'publish', publish)
-    one = worker.Worker()
-    one.tick()
+    with pytest.raises(ConnectionError):
+        worker.deliver('done', {})
     assert not store.get('done')['notified']
-    one.tick(); one.tick()
+    worker.deliver('done', {})
+    worker.deliver('done', {})
     assert calls == ['done', 'done'] and store.get('done')['notified']
-    one.stop()
 
 
 def test_filtered_list_and_concurrent_idempotent_admission():
@@ -111,17 +80,29 @@ def test_cancel_preserves_completed_result_and_run_row_is_unlocked_during_stop(m
     assert service.cancel('cancel', 'sample_admin', lineage_id='lineage_aaaaaaaaaaaa')['status'] == 'succeeded'
 
 
-def test_retention_is_bounded_and_keeps_undelivered_results(monkeypatch, tmp_path):
-    """六十天历史删除仅限已通知结果；七天产物清理独立保留未送达回执。"""
+def test_cancel_attempt_waits_for_native_launch_and_delivers_only_after_confirmation(monkeypatch,tmp_path):
+    from management_common.tasks import store as queue
+    from management_portal.resources.business_tasks_runtime import Scanner
+    from management_portal.society_service.script_runs import tasks
+
     monkeypatch.setattr(runtime, 'RUN_ROOT', tmp_path)
-    old = (datetime.now(timezone.utc)-timedelta(days=61)).isoformat()
-    add('retained', status='failed', finished_at=old)
-    add('expired', status='succeeded', finished_at=old, notified=True)
-    assert store.expired() == ['expired']
-    assert store.expired_artifacts() == ['expired', 'retained']
-    store.expire_artifacts('retained')
-    assert store.get('retained') is not None
-    assert store.expired_artifacts() == ['expired']
-    assert store.acquire_lease('retention')
-    store.delete_expired('expired', holder='retention')
-    assert store.get('expired') is None
+    add('stop', caller_id='alice', unit='portal-script-stop')
+    attempts = iter([False, True])
+    monkeypatch.setattr(service, '_stop_run', lambda *args: next(attempts))
+    monkeypatch.setattr(service, 'revoke', lambda *args: None)
+    scanner = Scanner({tasks.RUN:(worker.reconcile,worker.expire_run,worker.reconcile)}, "SocietyService")
+    for n in range(2):
+        with store.domain().transaction() as c:
+            if n == 0:
+                queue.request_cancel(c,tasks.RUN,'stop')
+            else:
+                assert queue.read_task(c,tasks.RUN,'stop')['state'] == 'queued'
+                assert queue.read_task(c,tasks.DELIVERY,'stop') is None
+                c.execute(f"UPDATE {tasks.table()} SET next_attempt_at=now() WHERE kind=%s AND task_id=%s",
+                          (tasks.RUN,'stop'))
+            job = queue.claim_one(c,scanner.owner,tasks.RUN,'stop',owner_service='SocietyService',lease_seconds=30)
+        scanner._work(job)
+    with store.domain().read() as c:
+        assert queue.read_task(c,tasks.RUN,'stop')['state'] == 'cancelled'
+        assert queue.read_task(c,tasks.DELIVERY,'stop')['state'] == 'queued'
+    assert store.get('stop')['status'] == 'cancelled'

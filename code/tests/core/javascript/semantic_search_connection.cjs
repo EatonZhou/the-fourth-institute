@@ -188,3 +188,19 @@ test('coordinator identifies subscription errors independently of refresh/apply 
   callbacks.onError(new Error('late stream error'));
   assert.equal(errors.length, 5, 'stale callback cannot report an error');
 });
+
+test('authorized task change rereads the saved search without dispatching it', async t => {
+  const f = fixture();
+  const job = {search_id: 'saved', query: 'original', status: 'done', result_count: 1};
+  f.searches([job]);
+  const search = f.create({initialActiveId: 'saved'});
+  t.after(() => { search.destroy(); f.close(); });
+  await search.load();
+  f.searches([{...job, query: 'after commit'}]);
+  f.window.dispatchEvent(new f.window.CustomEvent('portal:change', {
+    detail: {domains: ['task'], task_changes: [{kind: 'semantic-search', task_id: 'generation', subject: 'saved'}]},
+  }));
+  await f.tick(100);
+  assert.equal(search.jobs()[0].query, 'after commit');
+  assert.ok(f.requests.every(([method]) => method === 'GET'));
+});

@@ -2,6 +2,7 @@
 :module: resident.identity
 """
 from __future__ import annotations
+from tests.support import society_publication_test_support as pub
 from management_portal.society_service.resident import catalog as resident_catalog
 from management_portal.society_service.domain_ports import resource_port
 
@@ -30,15 +31,15 @@ def test_projection_claims_handle_empty_and_targeted_polls(tmp_path):
     """资源投影队列为空时领取返回空，可按 Resident ID 定向领取"""
     store = LineageDataStore()
     first, second = _resident(), _resident("resident_333333333333")
-    assert store.claim_resident_resource_projections() == []
-    assert store.claim_resident_resource_projections(resident_id=first["resident_id"]) == []
+    assert pub.claim_projection(store) == []
+    assert pub.claim_projection(store, resident_id=first["resident_id"]) == []
     for record in (first, second):
         store.enqueue_resident_resource_projection(record["resident_id"], record)
-    targeted = store.claim_resident_resource_projections(resident_id=f" {second['resident_id']} ")
-    assert [item["resident_id"] for item in targeted] == [second["resident_id"]]
-    remaining = store.claim_resident_resource_projections()
-    assert [item["resident_id"] for item in remaining] == [first["resident_id"]]
-    assert store.claim_resident_resource_projections() == []
+    targeted = pub.claim_projection(store, resident_id=f" {second['resident_id']} ")
+    assert [item["subject"] for item in targeted] == [second["resident_id"]]
+    remaining = pub.claim_projection(store)
+    assert [item["subject"] for item in remaining] == [first["resident_id"]]
+    assert pub.claim_projection(store) == []
 
 
 def test_batch_projection_projects_canonical_title_and_lineage_relation(monkeypatch) -> None:

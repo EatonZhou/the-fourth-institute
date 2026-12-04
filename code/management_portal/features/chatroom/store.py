@@ -117,26 +117,27 @@ def _save_relations(connection, chatroom_id, previous, room):
         for delivery_id in after.keys() - before.keys():
             delivery = after[delivery_id]
             if delivery.get('status') in ('queued', 'delivered'):
-                enqueue_delivery(connection, chatroom_id, delivery_id, delivery['created_at'])
+                enqueue_delivery(connection, chatroom_id, delivery_id, delivery['created_at'],
+                                 actor=delivery.get('delivered_by') or '')
 
 
 DELIVERY_TASK = 'chatroom.delivery'
 
 
-def enqueue_delivery(connection, chatroom_id, delivery_id, created_at):
+def enqueue_delivery(connection, chatroom_id, delivery_id, created_at, *, actor=""):
     business_tasks.enqueue(connection, kind=DELIVERY_TASK, task_id=delivery_id,
-                           payload={'chatroom_id': chatroom_id},
+                           subject=chatroom_id, actor=actor, payload={'chatroom_id': chatroom_id},
                            deadline_at=datetime.fromisoformat(created_at) + timedelta(days=7))
 
 
 def migrate_open_deliveries(connection):
     """Run in the chatroom owner's transaction during the cutover."""
     rows = connection.execute(
-        "SELECT chatroom_id,id,delivery_json->>'created_at' AS created_at FROM deliveries "
+        "SELECT chatroom_id,id,delivery_json->>'created_at' AS created_at,delivery_json->>'delivered_by' AS actor FROM deliveries "
         "WHERE delivery_json->>'status' IN ('queued','delivered')"
     ).fetchall()
     for row in rows:
-        enqueue_delivery(connection, row['chatroom_id'], row['id'], row['created_at'])
+        enqueue_delivery(connection, row['chatroom_id'], row['id'], row['created_at'], actor=row['actor'] or '')
     return len(rows)
 
 

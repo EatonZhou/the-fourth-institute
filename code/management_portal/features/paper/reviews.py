@@ -86,7 +86,6 @@ def _review_job_response(job: dict | None) -> dict | None:
 
 
 def start_review(payload: dict, actor: str) -> dict:
-    from .task_queue import enqueue
 
     paper_id = str(payload.get("paper_id") or "").strip()
     if not paper_id:
@@ -129,14 +128,12 @@ def start_review(payload: dict, actor: str) -> dict:
                 "title": str(payload.get("title") or ""),
                 "status": "queued",
                 "step": "queued",
-                "process_owner": {},
                 "created_by": clean_actor,
                 "created_at": _now(),
                 "updated_at": _now(),
                 "error": "",
             }
             paper_state_store.append("review_jobs", job)
-            enqueue("review", job["job_id"], {}, connection=connection)
     return _review_job_response(job)
 
 

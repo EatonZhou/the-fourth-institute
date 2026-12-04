@@ -2,6 +2,7 @@
 
 :module: workflow.project
 """
+from tests.support import society_publication_test_support as pub
 
 from tests.support.team_workflow_test_support import team  # noqa: F401 - fixture dependencies
 from tests.support.family_mailbox_projection_test_support import _messages, _nest, _run_group, grouped_family
@@ -27,14 +28,14 @@ from tests.support.team_workflow_test_support import instruction
 def test_finalization_error_follows_active_member_into_facade(grouped_family, monkeypatch):
     case = grouped_family
     _run_group(case)
-    from management_portal.society_service.resident import delivery_work, execution_work, finalization_retry
+    from management_portal.society_service.resident import execution_work, finalization_retry
 
     record = resident_record_domain.find_resident(case.member_id)
     job = {**execution_work.read(record), **execution_work.continuation_fields(record)}
     execution_work.write(record, job)
     monkeypatch.setattr(finalization_retry, "MAX_IDENTICAL_FAILURES", 1)
     finalization_retry.record_failure(case.member_id, job, ValueError("commit failed"), "cancelled")
-    delivery_work.drain(case.member_id)
+    pub.drain(case.member_id)
     relay = next(item["relay"] for item in _messages(case) if item.get("relay"))
     assert relay["work_state"] == "finalization_failed"
     assert relay["error"] == "ValueError: commit failed"

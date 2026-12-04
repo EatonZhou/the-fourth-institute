@@ -456,7 +456,9 @@ def test_pending_delivery_survives_adapter_restart_and_network_retry(bridge):
     adapter.refresh(ACTOR)
     assert adapter.store.budget(chat_key('bot')) == (0, False)
     restarted = WeixinAdapter(RouterCore(store=RouterStore(adapter.router.store.schema), portal=portal), client_factory=original)
-    restarted.refresh(ACTOR)
+    from tests.support.telepus_bridge_support import make_weixin_retry_due
+    make_weixin_retry_due(restarted.router.store, ACTOR)
+    restarted.flush(ACTOR)
     assert server.sent[0]['item_list'][0]['text_item']['text'] == 'retry content'
     assert not restarted.store.pending(chat_key('bot'))
 

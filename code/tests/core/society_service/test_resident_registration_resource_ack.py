@@ -6,6 +6,7 @@
 :module: resident.identity
 """
 from __future__ import annotations
+from tests.support import society_publication_test_support as pub
 
 from tests.support.isa_test_support import isolated_instruction_store  # noqa: F401 - fixture dependencies
 from tests.support.resident_registration_resource_ack_test_support import mark_deleted, registration
@@ -23,7 +24,7 @@ import pytest
 from management_common.projection_receipts import CommittedProjectionError
 from management_portal.hatg import routing
 from management_portal.society_service import invariant_locks, resource_client; from management_portal.society_service.lineage import reads as lineage_reads, resident_nodes as lineage_resident_nodes; from management_portal.society_service.resident import domain as resident_domain, domain_common as resident_domain_common, registration_domain as resident_registration_domain
-from management_portal.society_service.resident.resource_projection import ResidentResourceProjectionWorker
+from management_portal.society_service.resident.resource_projection import ResidentResourcePublisher
 from management_portal.resources.workspace.store import get_workspace_store
 from tests.support.isa_test_support import run
 from tests.support.resident_creation_test_support import _new_session_payload
@@ -73,7 +74,7 @@ def test_replay_repairs_a_missing_outbox_only_after_a_real_ack(registration, mon
     before_revision = store.lineage_definition(parent["lineage_id"])["revision"]
     # Reproduce a committed pending identity whose publication work is absent.
     store.database.write(lambda connection: connection.execute(
-        'DELETE FROM resident_resource_projection_outbox WHERE resident_id=%s', (resident_id,),
+        f"DELETE FROM {pub.tasks.table()} WHERE kind='{pub.tasks.PROJECTION}' AND subject=%s", (resident_id,),
     ))
     monkeypatch.setattr(resident_domain_common, "new_resident_id", lambda *args: pytest.fail("created replacement identity"))
     retry = create_resident(request)
@@ -125,11 +126,11 @@ def test_registration_projection_repair_preserves_ack_lease_and_deletion(registr
             "UPDATE residents SET registration_state='resource_pending' WHERE resident_id=%s", (resident_id,),
         ))
         store.enqueue_resident_resource_projection(resident_id, parent)
-        claims = store.claim_resident_resource_projections(resident_id=resident_id)
+        claims = pub.claim_projection(store, resident_id=resident_id)
         assert len(claims) == 1
         store.ensure_resident_registration_projection(resident_id)
-        assert store.claim_resident_resource_projections(resident_id=resident_id) == []
-        assert store.complete_resident_resource_projections(claims)["completed"] == 1
+        assert pub.claim_projection(store, resident_id=resident_id) == []
+        assert pub.complete_projection(store, claims)["completed"] == 1
     else:
         store.ensure_resident_registration_projection(resident_id)
     assert not store.resident_resource_projection_pending(resident_id)
@@ -314,18 +315,18 @@ def test_outbox_confirmation_obeys_exact_identity_and_current_publication(regist
             store.enqueue_resident_resource_projection(resident_id, changed)
         return len(records)
 
-    worker = ResidentResourceProjectionWorker(store, SimpleNamespace(sync_resident_resource_bundles=publish))
+    worker = ResidentResourcePublisher(store, SimpleNamespace(sync_resident_resource_bundles=publish))
     if state == "deleted":
         mark_deleted(store, resident_id)
         with pytest.raises(KeyError):
             worker.confirm(resident_id)
         assert published == []
     elif state == "leased":
-        claims = store.claim_resident_resource_projections(resident_id=resident_id)
+        claims = pub.claim_projection(store, resident_id=resident_id)
         with pytest.raises(TimeoutError):
             worker.confirm(resident_id, timeout_seconds=0.02)
         assert published == []
-        store.complete_resident_resource_projections(claims)
+        pub.complete_projection(store, claims)
         assert worker.confirm(resident_id)["resident_id"] == resident_id
         assert published == []
     else:

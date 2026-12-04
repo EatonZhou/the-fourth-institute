@@ -1,23 +1,13 @@
-"""Shared Paper job ownership through existing transactional/file adapters.
-
-The database clock and the same transaction lock as job writes arbitrate leases.
-Every worker write, including artifact publication, must hold fenced_write().
-Deep Read keeps its existing default adapter and wire behavior. No new DDL.
-"""
 from contextlib import contextmanager
 from contextvars import ContextVar
-import secrets
-import threading
 import time
-import logging
+from management_common.tasks.attempts import current_attempt
+from . import job_records
 
 from . import state_store as store
 
-LEASE_SECONDS = 90
 CONFIRMATION_SECONDS = 15 * 60
-CLAIM_KEY = "_execution_lease"
 _owner = ContextVar("paper_deep_read_owner", default=None)
-LOGGER = logging.getLogger(__name__)
 
 
 class OwnershipLost(RuntimeError):
@@ -67,6 +57,11 @@ def current_identity():
     if not owner:
         raise OwnershipLost("Task has no execution owner")
     return owner[0]
+
+
+def attempt_token():
+    attempt = _owner.get()[1]
+    return f"{attempt['lease_owner']}-{attempt['attempts']}"
 
 
 def metadata():
@@ -178,47 +173,17 @@ def is_worker():
     return _owner.get() is not None
 
 
-def _now(connection):
-    return float(connection.execute("SELECT extract(epoch FROM clock_timestamp())").fetchone()[0])
-
-
-def claim(job_id, adapter=None):
-    adapter = adapter or TableAdapter()
-    with _job_lock(adapter, job_id) as connection:
-        job = adapter.get(job_id)
-        if not job or job.get("status") not in {"queued", "running"}:
-            return None
-        handoff = dict(job.get("resident_handoff") or {})
-        previous = handoff.get(CLAIM_KEY) or {}
-        if adapter.kind != "deep_read_jobs" and not previous and job.get("status") == "running":
-            handoff.setdefault("legacy_unconfirmed", True)
-        now = _now(connection)
-        if float(previous.get("expires_at") or 0) > now:
-            return None
-        lease = {"token": secrets.token_hex(16), "generation": int(previous.get("generation") or 0) + 1,
-                 "expires_at": now + LEASE_SECONDS}
-        adapter.merge(job_id, {"resident_handoff": {**handoff, CLAIM_KEY: lease}})
-        return lease
-
-
 @contextmanager
 def fenced_write(job_id):
-    """Lock, validate the live fence, and serialize its complete side effect.
-
-    This also prevents a takeover during artifact publication. Administrative
-    adoption/provenance routes remain explicit, outside worker ownership.
-    """
     owner = _owner.get()
     if owner is None or owner[0] != job_id:
-        raise OwnershipLost("Deep Read worker has no execution claim")
-    adapter = owner[2] if len(owner) > 2 else TableAdapter()
-    with _job_lock(adapter, job_id) as connection:
-        job = adapter.get(job_id) or {}
-        handoff = dict(job.get("resident_handoff") or {})
-        lease = handoff.get(CLAIM_KEY) or {}
-        if (lease.get("token") != owner[1]["token"] or float(lease.get("expires_at") or 0) <= _now(connection)
-                or job.get("status") not in {"queued", "running"}):
-            raise OwnershipLost("Deep Read execution claim expired or superseded")
+        raise OwnershipLost("Paper worker has no task attempt")
+    _, attempt, adapter = owner
+    with store.database().transaction() as connection, _job_lock(adapter, job_id):
+        job_records.lock_attempt(connection, attempt)
+        job = adapter.get(job_id)
+        if not job or job.get("status") not in {"queued", "running"}:
+            raise OwnershipLost("Paper job has ended")
         yield job
 
 
@@ -235,49 +200,27 @@ def worker_write(job_id, patch):
 
 def run(job_id, target, *, adapter=None):
     adapter = adapter or TableAdapter()
-    lease = claim(job_id, adapter)
-    if lease is None:
-        return False
-    stop = threading.Event()
-    token = _owner.set((job_id, lease, adapter))
-
-    def heartbeat():
-        context = _owner.set((job_id, lease, adapter))
-        try:
-            while not stop.wait(LEASE_SECONDS / 3):
-                try:
-                    with fenced_write(job_id) as job:
-                        handoff = dict(job.get("resident_handoff") or {})
-                        with _job_lock(adapter, job_id) as connection:
-                            handoff[CLAIM_KEY] = {**lease, "expires_at": _now(connection) + LEASE_SECONDS}
-                            adapter.merge(job_id, {"resident_handoff": handoff})
-                except Exception as exc:
-                    # An expired/unreachable claim is never revived. The worker
-                    # will fail its next write; a new owner observes the input.
-                    LOGGER.warning('Paper job heartbeat stopped: job=%s error_type=%s',
-                                   job_id, type(exc).__name__)
-                    return
-        finally:
-            _owner.reset(context)
-
-    thread = threading.Thread(target=heartbeat, name="paper-job-lease", daemon=True)
-    thread.start()
+    attempt = current_attempt()
+    inline = attempt is None
+    if inline:
+        kind = "paper-" + job_records.KINDS.get(adapter.kind, adapter.kind)
+        identity = job_id if isinstance(adapter, TableAdapter) else (adapter.get(job_id) or {}).get("task_id")
+        with store.database().transaction() as connection:
+            attempt = job_records.claim_now(connection, kind, identity, 90)
+        if attempt is None:
+            return False
+    token = _owner.set((job_id, attempt, adapter))
     try:
+        with fenced_write(job_id):
+            pass
         target(job_id)
     except OwnershipLost:
         pass
     finally:
-        stop.set()
-        thread.join(timeout=2)
-        try:
-            with fenced_write(job_id) as job:
-                handoff = dict(job.get("resident_handoff") or {})
-                handoff[CLAIM_KEY] = {**lease, "expires_at": 0}
-                adapter.merge(job_id, {"resident_handoff": handoff})
-        except OwnershipLost:
-            pass
-        finally:
-            _owner.reset(token)
+        _owner.reset(token)
+        if inline:
+            with store.database().transaction() as connection:
+                job_records.release(connection, attempt)
     return True
 
 
@@ -303,6 +246,3 @@ def expire_task(job_id, payload, reason, *, adapter):
         if job and job.get("status") in {"queued", "running"}:
             adapter.merge(job_id, {"status": "error", "step": "error", "error": str(reason),
                                    "updated_at": time.time()})
-    if adapter.kind in {"deep_read_jobs", "exp_jobs"} and job and job.get("paper_id"):
-        from .reading_jobs import _publish_run_record
-        _publish_run_record(adapter.kind, job["paper_id"], job_id)

@@ -308,6 +308,19 @@ export default (() => {
     details.append(summary, output);
     status.append(description, target, steps, page, details);
   }
+  let observedGeneration = null;
+  function invalidateGeneration(event) {
+    const job = observedGeneration;
+    if (!job || disposed) return;
+    if (event.detail?.snapshot_required || event.detail?.task_changes?.some(
+      change => change.kind === "workbench.generation" && change.task_id === job.id
+    )) {
+      clearTimeout(polling);
+      polling = setTimeout(() => refreshGeneration(job), 100);
+    }
+  }
+  window.addEventListener("portal:change", invalidateGeneration, {signal: viewAbort.signal});
+  window.addEventListener("portal:events-ready", invalidateGeneration, {signal: viewAbort.signal});
   async function refreshGeneration(job) {
     clearTimeout(polling);
     if (disposed) return;
@@ -318,12 +331,16 @@ export default (() => {
       showError(null);
       await observe(snapshot);
     } catch (error) {
-      if (!disposed && revision === observationRevision) showError(error);
+      if (!disposed && revision === observationRevision) {
+        if ([401, 403, 404].includes(error?.status)) observedGeneration = null;
+        showError(error);
+      }
     }
   }
   async function observe(job) {
     if (disposed) return;
     observationRevision += 1;
+    observedGeneration = ["running", "submitting"].includes(job.status) ? job : null;
     clearTimeout(polling);
     const status = element("generationStatus");
     status.hidden = false;

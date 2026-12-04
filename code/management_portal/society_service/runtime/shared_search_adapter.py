@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 import re
-import time
 
 from management_common.terminal_status import TERMINAL_STATUSES
 from management_common.principal.principal_core import validate_user_id
@@ -48,44 +47,6 @@ def _extract_result(content: str) -> dict:
             return {}
         parsed = json.loads(text[start:end + 1])
     return parsed if isinstance(parsed, dict) else {}
-
-
-def _has_resumable_observation(job: dict) -> bool:
-    from . import shared_search_invocation as invocation
-
-    if job.get('observation_pending'):
-        return True
-    receipt = invocation.read_shared_search_plan(job=job, surface=job['surface'])
-    return (isinstance(receipt, dict)
-            and isinstance(receipt.get('plan_fingerprint'), str) and bool(receipt['plan_fingerprint'])
-            and receipt.get('is_current_generation') is True and not receipt.get('fenced')
-            and receipt.get('status') in {'prepared', 'dispatching', 'running', 'completed'}
-            and all(receipt.get(field) == job.get(field)
-                    for field in ('created_by', 'surface', 'search_id', 'run_generation')))
-
-
-def resume_pending_observation(job: dict, starter) -> dict:
-    """Let authenticated page polling recover a lost business observer, not a new run.
-
-    The existing business-task starter deduplicates workers by search/generation.
-    A frozen current plan also survives process loss before Pending is recorded.
-    Jobs outside the current contract and terminal runs are never restarted here.
-    """
-    if (job.get('execution_contract') != CONTRACT or job.get('status') != 'running'
-            or not _has_resumable_observation(job) or job.get('deleted')):
-        return job
-    current = semantic_search_jobs.search_by_id(job['surface'], job['search_id']) or job
-    if (run_generation(current) != run_generation(job) or current.get('status') != 'running'
-            or current.get('execution_contract') != CONTRACT or current.get('deleted')
-            or not _has_resumable_observation(current)):
-        return current
-    return starter(current)
-
-
-def _wait_for_next_observation() -> None:
-    # A bounded delay avoids busy polling when dispatch has not become visible.
-    # Keep the existing business task alive so Pending cannot strand a running job.
-    time.sleep(1)
 
 
 def minimal_catalog(surface: str, records: list[dict]) -> list[dict]:
@@ -232,24 +193,18 @@ def cancel_run(job: dict, *, deleted: bool = False) -> dict | None:
             semantic_search_store.delete_run_inputs([job['search_id']])
 
 
-def start_refreshed_run(previous: dict, current: dict, starter) -> dict:
-    if previous.get("execution_contract") != CONTRACT:
-        raise ValueError("unsupported semantic search execution contract")
+def reconcile_previous_generation(current):
     from management_portal.society_service.runtime.shared_search_invocation import get_shared_search_invocation
+    generation = run_generation(current)
+    if generation <= 1:
+        return
+    previous = {**current, 'run_generation':generation-1}
     try:
-        try:
-            observed = get_shared_search_invocation(job=previous, surface=previous["surface"])
-        except KeyError:
-            observed = None
-        if observed and (observed.get("receipt") or {}).get("status") not in TERMINAL_STATUSES:
-            cancel_run(previous)
-    except Exception as exc:
-        semantic_search_jobs.set_search(
-            current["surface"], current["search_id"],
-            {"status": "error", "step": "prior run cancellation blocked", "error": str(exc)[:2000]},
-            expected_generation=run_generation(current), expected_status=("queued",))
-        raise
-    return starter(current)
+        observed = get_shared_search_invocation(job=previous, surface=previous["surface"])
+    except KeyError:
+        return
+    if observed and (observed.get("receipt") or {}).get("status") not in TERMINAL_STATUSES:
+        cancel_run(previous)
 
 
 def run_search_job(search_id: str, surface: str, generation: int) -> None:
@@ -280,12 +235,13 @@ def run_search_job(search_id: str, surface: str, generation: int) -> None:
 
     def superseded() -> None:
         current = semantic_search_jobs.search_by_id(surface, search_id) or {}
-        if (run_generation(current) == generation and current.get('status') == 'done'
+        if (run_generation(current) == generation and current.get('status') in ('running','queued','done')
                 and not current.get('deleted')):
             return
         cancel_run(job, deleted=bool(current.get('deleted')))
 
     try:
+        reconcile_previous_generation(job)
         update({'status': 'running', 'step': 'building authorized candidates', 'progress': 10, 'error': ''})
         current_catalog = authorized_catalog(job)
         snapshot = _input_snapshot(job, current_catalog)
@@ -337,29 +293,27 @@ def run_search_job(search_id: str, surface: str, generation: int) -> None:
                         'batch_count': len(batches), 'completed_batch_count': index,
                         'progress': 15 + int(75 * index / len(batches))})
 
-            while True:
+            authoritative_job(search_id, surface, generation)
+            try:
+                result = invocation.run_shared_search_batch(
+                    job=job, surface=surface, batch_id=batch['batch_id'], prompt=prompt,
+                    plan_fingerprint=plan_fingerprint, cancellation_requested=cancelled, on_assigned=assigned,
+                )
+            except invocation.SharedSearchObservationPending as pending:
                 authoritative_job(search_id, surface, generation)
-                try:
-                    result = invocation.run_shared_search_batch(
-                        job=job, surface=surface, batch_id=batch['batch_id'], prompt=prompt,
-                        plan_fingerprint=plan_fingerprint, cancellation_requested=cancelled, on_assigned=assigned,
-                    )
-                    break
-                except invocation.SharedSearchObservationPending as pending:
-                    authoritative_job(search_id, surface, generation)
-                    validate_receipt(pending.receipt)
-                    if (pending.receipt.get('batch_id') != batch['batch_id']
-                            or pending.message_id != batch['message_id']
-                            or pending.receipt.get('input_fingerprint') != batch['input_fingerprint']
-                            or pending.receipt.get('plan_fingerprint') != plan_fingerprint):
-                        raise ValueError('pending observation does not belong to the frozen search batch') from pending
-                    observe_parent()
-                    update({'status': 'running', 'observation_pending': True, 'error': '',
-                            'message_id': pending.message_id,
-                            'step': f'waiting for System search service batch {index + 1}/{len(batches)}',
-                            'batch_count': len(batches), 'completed_batch_count': index,
-                            'progress': 15 + int(75 * index / len(batches))})
-                    _wait_for_next_observation()
+                validate_receipt(pending.receipt)
+                if (pending.receipt.get('batch_id') != batch['batch_id']
+                        or pending.message_id != batch['message_id']
+                        or pending.receipt.get('input_fingerprint') != batch['input_fingerprint']
+                        or pending.receipt.get('plan_fingerprint') != plan_fingerprint):
+                    raise ValueError('pending observation does not belong to the frozen search batch') from pending
+                observe_parent()
+                update({'status': 'running', 'observation_pending': True, 'error': '',
+                        'message_id': pending.message_id,
+                        'step': f'waiting for System search service batch {index + 1}/{len(batches)}',
+                        'batch_count': len(batches), 'completed_batch_count': index,
+                        'progress': 15 + int(75 * index / len(batches))})
+                return 1.0
             authoritative_job(search_id, surface, generation)
             child = result.get('receipt') or {}
             validate_receipt(child)

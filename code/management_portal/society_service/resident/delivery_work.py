@@ -1,50 +1,31 @@
-"""Durable, coalesced publication of accepted inputs and Resident control state.
-
-Admission commits this work with the Job. The coordinator (including its
-restart scan) owns projection, watcher wakeups and exact-turn dispatch.
-"""
-from __future__ import annotations
-
+"""Publish one accepted input or control revision using its fenced task attempt."""
 import logging
 
-from .delivery_storage import TABLE
+from .. import publication_tasks as tasks
+from ..lineage import message_events as lineage_message_events
+from . import catalog as resident_catalog, execution_work as resident_execution_work
+from . import input_queue_domain as resident_input_queue_domain
 
 LOGGER = logging.getLogger(__name__)
 
 
-def pending_ids():
+def run(task_id, payload):
     from ..state_store import get_lineage_data_store
-    with get_lineage_data_store().database.read() as connection:
-        return [row["resident_id"] for row in connection.execute(
-            f"SELECT DISTINCT resident_id FROM {TABLE} ORDER BY resident_id"
-        ).fetchall()]
-
-
-def drain(resident_id):
-    """Retry idempotent effects outside state locks; acknowledge only this revision."""
-    from . import catalog as resident_catalog, execution_work as resident_execution_work; from ..lineage import message_events as lineage_message_events
-    from . import input_queue_domain as resident_input_queue_domain
-    from ..state_store import get_lineage_data_store
-    store = get_lineage_data_store()
-    with store.database.read() as connection:
-        rows = connection.execute(
-            f"SELECT message_id,revision,terminal_pending FROM {TABLE} WHERE resident_id=%s ORDER BY revision,message_id",
-            (resident_id,),
-        ).fetchall()
-    if not rows:
-        return True
     from .conversation_stream import get_repository
-    outstanding = set()
-    for row in rows:
-        if row["terminal_pending"]:
-            repository = get_repository()
-            key = (resident_id, row["message_id"])
-            repository.publish_archived_input_state(*key)
-            state = repository.input_statuses_by_id([key]).get(key, {})
-            if state.get("state") in {"running", "queued"}:
-                # A later pass can see the archived execution. A deliberate
-                # requeue clears the old terminal request in its own transaction.
-                outstanding.add(row["message_id"])
+    resident_id, message_id = payload["resident_id"], payload["message_id"]
+    outstanding = False
+    if payload["terminal_pending"]:
+        repo = get_repository()
+        key = (resident_id, message_id)
+        repo.publish_archived_input_state(*key)
+        state = repo.input_statuses_by_id([key]).get(key, {})
+        if state.get("state") in {"running", "queued"}:
+            with get_lineage_data_store().database.read() as c:
+                # A reopened input supersedes the previous archive observation.
+                newer = c.execute(f"SELECT 1 FROM {tasks.table()} WHERE kind=%s AND subject=%s "
+                                  "AND payload->>'message_id'=%s AND (payload->>'revision')::bigint>%s",
+                                  (tasks.DELIVERY, resident_id, message_id, payload["revision"])).fetchone()
+            outstanding = not newer
     try:
         record = resident_catalog.get_catalog().get(resident_id)
     except KeyError:
@@ -59,21 +40,16 @@ def drain(resident_id):
             settled = resident_input_queue_domain.reconcile_queued_turn_inputs(resident_id, str(job.get("execution_id") or ""))
         resident_execution_work.project_latest_conversation_state(record, job)
         resident_execution_work.notify_changed(record)
-        for row in rows:
-            if row["message_id"]:
-                lineage_message_events.wake_watchers(record, row["message_id"])
+        if message_id:
+            lineage_message_events.wake_watchers(record, message_id)
         # Checkpoint retention runs during admission with identity-only records.
         # Filesystem cleanup belongs to this durable, hydrated publication step;
         # a cleanup failure retains the work without rejecting an accepted input.
         from . import media_domain as resident_media_domain
         resident_media_domain.cleanup_expired_input_images(record)
         if not settled:
-            return False
-    store.database.write(lambda connection: connection.executemany(
-        f"DELETE FROM {TABLE} WHERE resident_id=%s AND message_id=%s AND revision=%s",
-        [(resident_id, row["message_id"], row["revision"]) for row in rows if row["message_id"] not in outstanding],
-    ))
-    return not outstanding
+            return 1
+    return 1 if outstanding else None
 
 
 def recover():
@@ -93,8 +69,3 @@ def recover():
             get_repository().publish_archived_input_state(resident_id, message_id)
         except Exception:
             LOGGER.exception("Could not reconcile archived input %s of %s", message_id, resident_id)
-    for resident_id in pending_ids():
-        try:
-            drain(resident_id)
-        except Exception:
-            LOGGER.exception("Resident delivery publication remains pending for %s", resident_id)

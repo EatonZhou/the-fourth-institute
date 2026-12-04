@@ -34,7 +34,7 @@ Hooks:
     Start the feature's background work when Web starts; the returned
     callable stops it when Web stops.
 ``business_tasks.handlers`` ``() -> None``
-    Register the domain's durable task callbacks before Web elects its scanner.
+    Register Web-owned task callbacks. Other owners load business_tasks.handlers.<owner_service>.
 ``watchboard.application``
     A Watchboard application module (``watchboards/service.py``).
 ``isa.instructions``
@@ -227,15 +227,15 @@ CORE_AREAS = (
 _CORE_CONTRIBUTORS = (*CORE_AREAS,
     PortalFeature(
         key='resources', title='ResourceService', order=15,
-        contributions={'business_tasks.handlers': 'management_portal.resources.lifecycle_tasks:register_handlers'},
+        contributions={'business_tasks.handlers.ResourceService': 'management_portal.resources.lifecycle_tasks:register_handlers'},
     ),
     PortalFeature(
         key='society', title='SocietyService', order=15,
-        contributions={'business_tasks.handlers': 'management_portal.society_service.startup:register_business_tasks'},
+        contributions={'business_tasks.handlers.SocietyService': 'management_portal.society_service.startup:register_business_tasks'},
     ),
     PortalFeature(
         key='execution', title='Execution', order=15,
-        contributions={'business_tasks.handlers': 'management_portal.execution.durable_tasks:register_handlers'},
+        contributions={'business_tasks.handlers.ExecutionService': 'management_portal.execution.durable_tasks:register_handlers'},
     ),
     PortalFeature(
         key='distribution',

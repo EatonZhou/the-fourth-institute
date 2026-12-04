@@ -2,6 +2,7 @@
 
 :module: platform.core
 """
+from management_portal.features.telepus.outbound_tasks import table as task_table
 import json
 from copy import deepcopy
 from types import SimpleNamespace
@@ -72,7 +73,7 @@ def test_native_quote_answer_uses_user_entry_and_never_persists_content(answers,
     deliver(r, reference, text=text)  # same inbound id: no second submission
     assert len(r.submissions) == 1
     with r.notices.router.connect() as c:
-        for table in ('notification_deliveries', 'outbound_queue', 'audit_events', 'meta'):
+        for table in ('notification_deliveries', task_table(), 'audit_events', 'meta'):
             raw = json.dumps([dict(row) for row in c.execute('SELECT * FROM ' + table).fetchall()], default=str)
             assert PRIVATE_ANSWER not in raw and PRIVATE_QUESTION not in raw
         audits = c.execute("SELECT payload_json FROM audit_events WHERE event_type='question_answer'").fetchall()
@@ -220,7 +221,7 @@ def test_question_set_uses_web_answer_slot_and_exact_question_indices(question_s
     deliver(r, reference, text='1', message_id=901)
     assert len(r.submissions) == 1 and '已经处理过' in sent_text(r)
     with r.notices.router.connect() as c:
-        for table in ('outbound_queue', 'notification_deliveries', 'audit_events'):
+        for table in (task_table(), 'notification_deliveries', 'audit_events'):
             raw = json.dumps([dict(row) for row in c.execute('SELECT * FROM ' + table).fetchall()], default=str)
             assert PRIVATE_ANSWER not in raw and PRIVATE_QUESTION not in raw
 
@@ -275,7 +276,7 @@ def test_receipt_failure_does_not_persist_or_log_answer(answers, monkeypatch, ca
     assert len(r.submissions) == 1
     assert (r.adapter.store.account(ACTOR)['status'] == 'expired') == expired
     with r.notices.router.connect() as c:
-        raw = json.dumps([dict(row) for row in c.execute('SELECT * FROM outbound_queue').fetchall()], default=str)
+        raw = json.dumps([dict(row) for row in c.execute(f'SELECT * FROM {task_table()}').fetchall()], default=str)
         assert PRIVATE_ANSWER not in raw
     assert PRIVATE_ANSWER not in str(capsys.readouterr())
 
@@ -364,7 +365,7 @@ def test_format_failure_text_reaches_assistant_when_quoted(answers, quote_receip
     assert text.startswith('> ') and text.endswith('\n\n转给他')
     assert PRIVATE_QUESTION in text and PRIVATE_ANSWER in text
     with r.notices.router.connect() as c:
-        for table in ('notification_deliveries', 'outbound_queue', 'meta'):
+        for table in ('notification_deliveries', task_table(), 'meta'):
             raw = json.dumps([dict(row) for row in c.execute('SELECT * FROM ' + table).fetchall()], default=str)
             assert PRIVATE_ANSWER not in raw
         audits = json.dumps([dict(row) for row in c.execute(

@@ -3,6 +3,7 @@
 :module: resource.service
 :design: decision_b12782e7f490
 """
+from tests.support.directory_task_support import run_directory_tasks
 from tests.support.home_report_persistence_test_support import KEY, RID, TARGET, create, renderer, reports, wait_ready, queued_render
 import hashlib
 import json
@@ -269,7 +270,7 @@ def test_formal_resource_registration_reopen_and_directory_cleanup(workspace,rep
     from management_common.directory.cleanup_store import get_directory_cleanup_store
     queue=get_directory_cleanup_store()
     assert queue.status(owner_id=identifier)
-    queue.run_pending()
+    run_directory_tasks(queue)
     assert not store.directory(identifier).exists()
 
 
@@ -446,13 +447,13 @@ def test_nested_directory_cleanup_retries_after_unregister_and_stale_delete_is_s
     def failed(path): raise OSError('controlled filesystem failure')
     with monkeypatch.context() as patch:
         patch.setattr(directory_cleanup_store,'remove_path',failed)
-        queue.run_pending(cleanup_id=cleanup_id)
+        run_directory_tasks(queue, cleanup_id=cleanup_id)
     assert queue.status(cleanup_id=cleanup_id)[0]['status']=='retry'
     with pytest.raises(FileNotFoundError): store.get(RID,'alice')
     # Advance only this disposable fixture's queue deadline; retry is the normal worker.
     with queue.database.transaction() as connection:
-        connection.execute(f'UPDATE {queue.table} SET available_at=clock_timestamp() WHERE cleanup_id=%s',(cleanup_id,))
-    queue.run_pending()
+        connection.execute(f"""UPDATE {queue.tasks} SET next_attempt_at=clock_timestamp() WHERE task_id IN (SELECT cleanup_id FROM {queue.rows}) AND task_id=%s""",(cleanup_id,))
+    run_directory_tasks(queue)
     assert queue.status(cleanup_id=cleanup_id)[0]['status']=='completed'
     assert not store.directory(RID).exists()
 

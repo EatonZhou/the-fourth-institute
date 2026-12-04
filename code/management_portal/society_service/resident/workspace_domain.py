@@ -350,11 +350,11 @@ def _confirm_deleted_resident_resources(
     """
     from management_common.projection_receipts import CommittedProjectionError, project_committed
     from . import hatg_credentials as resident_hatg_credentials; from .. import resource_client
-    from .resource_projection import ResidentResourceProjectionWorker
+    from .resource_projection import ResidentResourcePublisher
 
     def publish() -> None:
         store = resident_catalog.get_catalog().state_store
-        worker = ResidentResourceProjectionWorker(store, resource_client)
+        worker = ResidentResourcePublisher(store, resource_client)
         for record in records:
             resident_id = record["resident_id"]
             project_committed(
@@ -405,20 +405,19 @@ def confirm_resident_deletion_projection(resident_id: str) -> None:
     """Retry the committed deletion projection without recreating its identity."""
     from management_common.projection_receipts import project_committed
     from .. import resource_client
-    from .resource_projection import ResidentResourceProjectionWorker
+    from .resource_projection import ResidentResourcePublisher
 
     store = resident_catalog.get_catalog().state_store
     with store.database.read() as connection:
-        row = connection.execute(
-            "SELECT revision FROM resident_resource_projection_outbox WHERE resident_id=%s", (resident_id,),
-        ).fetchone()
+        from ..lineage.data_projection_outbox import current
+        row = current(connection, resident_id)
 
     def publish() -> None:
-        ResidentResourceProjectionWorker(store, resource_client).confirm_tombstone(resident_id)
+        ResidentResourcePublisher(store, resource_client).confirm_tombstone(resident_id)
 
     project_committed({
         "projection": "resident.resource_tombstone", "resident_id": resident_id,
-        "committed_revision": int(row["revision"]) if row else 0,
+        "committed_revision": int(row["payload"]["revision"]) if row else 0,
     }, publish)
 
 

@@ -1884,6 +1884,8 @@
       "a": "@viewer",
       "r": "@shared"
     },
+    "GetBusinessTask": {"a": "@free", "r": "@portal"},
+    "ListBusinessTasks": {"a": "@free", "r": "@portal"},
     "SearchResources": {
       "a": "@viewer",
       "r": "@shared"

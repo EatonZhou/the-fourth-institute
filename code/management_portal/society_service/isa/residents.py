@@ -370,6 +370,8 @@ def claim_resident_summary_jobs(inv: Invocation) -> dict[str, Any]:
     holder = _summary_writer(inv)
     limit = inv.argument("limit")
     try:
+        if claims := inv.argument("renew_claim_ids"):
+            return _discovery().renew_summary_claims(holder, claims)
         return _discovery().claim_summary_jobs(holder, limit=int(limit) if limit else None)
     except Exception as exc:  # noqa: BLE001
         raise _summary_service_error(exc) from exc

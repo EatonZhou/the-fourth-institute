@@ -109,3 +109,17 @@ test('Workbench active states poll once; terminal states and permanent read erro
     } finally { f.close(); }
   }
 });
+
+test('Workbench task hint refreshes the original generation', async () => {
+  const f = await fixture();
+  try {
+    const before = f.calls.length;
+    f.w.dispatchEvent(new f.w.CustomEvent('portal:change', {detail: {
+      task_changes: [{kind: 'workbench.generation', task_id: 'job_owned'}],
+    }}));
+    const [id, timer] = [...f.timers][0];
+    assert.equal(timer.delay, 100);
+    f.timers.delete(id); await timer.callback();
+    assert.deepEqual(f.calls.slice(before).map(item => item.name), ['GetWorkbenchGeneration']);
+  } finally { f.close(); }
+});

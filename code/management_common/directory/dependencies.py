@@ -97,7 +97,7 @@ def _installed_queue(connection):
     from .cleanup_store import DirectoryCleanupStore
     queue = DirectoryCleanupStore()
     if any(connection.execute('SELECT to_regclass(%s)', (table,)).fetchone()[0] is None
-           for table in (queue.table, queue.reservations)):
+           for table in (queue.tasks, queue.reservations)):
         raise DirectoryDependenciesMissing('Directory claim storage requires installation')
     return queue
 

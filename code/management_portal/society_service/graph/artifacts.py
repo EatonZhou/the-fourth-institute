@@ -78,7 +78,7 @@ class ArtifactStore:
         # still owned by the durable Effect journal, so they can be queued too.
         if path.exists() and not retention.queue.pending_at(path):
             remove_generated(path, owner_id=owner)
-        retention.queue.run_pending()
+        retention.queue.advance_owner(owner)
 
     @staticmethod
     def _owner(lineage_id, activation_key):

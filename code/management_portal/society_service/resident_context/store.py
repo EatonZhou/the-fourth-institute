@@ -1,13 +1,4 @@
-"""PostgreSQL store of Resident discovery context (schema ``resident_context``).
-
-A summary job moves ``queued``/``retry`` → ``preparing`` (the worker reads the
-Resident's conversation) → ``ready`` (evidence stored, waiting for the
-``resident-summary`` duty holder) → ``claimed`` (held by that Resident under a
-lease) → deleted when its summary is submitted.  Jobs that fail
-``max_attempts`` times park as ``failed`` until their inputs change.  An
-expired lease returns the job to the step before it, so a stopped worker or
-an abandoned claim never strands a job.
-"""
+"""Resident discovery records and their SocietyService task projections."""
 from __future__ import annotations
 
 import re
@@ -21,7 +12,9 @@ from management_common.location_records import located_record
 from management_common.portal.database import portal_database
 from management_common.database.time import instant, iso_time, decode_times
 
-from .evidence import check_budget, fingerprint, project_summary_metadata, summary_text, utc_now
+from . import tasks as work
+from .embedder import MODEL_VERSION, resident_embeddings_available
+from .evidence import embedding_document, check_budget, fingerprint, project_summary_metadata, summary_text, utc_now
 
 SCHEMA = "resident_context"
 RESIDENT_ID = re.compile(r"resident_[0-9a-f]{12}")
@@ -84,24 +77,6 @@ SCHEMA_SQL = (
         rebuilt_at TIMESTAMPTZ,
         updated_at TIMESTAMPTZ
     )""",
-    """CREATE TABLE IF NOT EXISTS summary_jobs (
-        resident_id TEXT PRIMARY KEY REFERENCES residents(resident_id) ON DELETE CASCADE,
-        mode TEXT NOT NULL,
-        reason TEXT NOT NULL DEFAULT '',
-        status TEXT NOT NULL DEFAULT 'queued',
-        attempts BIGINT NOT NULL DEFAULT 0,
-        available_at TIMESTAMPTZ NOT NULL,
-        created_at TIMESTAMPTZ NOT NULL,
-        updated_at TIMESTAMPTZ NOT NULL,
-        last_error TEXT NOT NULL DEFAULT '',
-        failed_source TEXT NOT NULL DEFAULT '',
-        evidence_json JSONB NOT NULL DEFAULT '{}',
-        claim_id TEXT NOT NULL DEFAULT '',
-        claimed_by TEXT NOT NULL DEFAULT '',
-        lease_until TIMESTAMPTZ
-    )""",
-    "CREATE INDEX IF NOT EXISTS summary_jobs_due ON summary_jobs(status, available_at, updated_at)",
-    "CREATE INDEX IF NOT EXISTS summary_jobs_claim ON summary_jobs(claim_id)",
     """CREATE TABLE IF NOT EXISTS resident_embeddings (
         resident_id TEXT PRIMARY KEY REFERENCES residents(resident_id) ON DELETE CASCADE,
         model_version TEXT NOT NULL,
@@ -111,17 +86,6 @@ SCHEMA_SQL = (
         updated_at TIMESTAMPTZ NOT NULL
     )""",
     "CREATE INDEX IF NOT EXISTS resident_embeddings_model ON resident_embeddings(model_version)",
-    """CREATE TABLE IF NOT EXISTS embedding_jobs (
-        resident_id TEXT PRIMARY KEY REFERENCES residents(resident_id) ON DELETE CASCADE,
-        reason TEXT NOT NULL DEFAULT '',
-        status TEXT NOT NULL DEFAULT 'queued',
-        attempts BIGINT NOT NULL DEFAULT 0,
-        available_at TIMESTAMPTZ NOT NULL,
-        created_at TIMESTAMPTZ NOT NULL,
-        updated_at TIMESTAMPTZ NOT NULL,
-        last_error TEXT NOT NULL DEFAULT ''
-    )""",
-    "CREATE INDEX IF NOT EXISTS embedding_jobs_due ON embedding_jobs(status, available_at, updated_at)",
     """CREATE TABLE IF NOT EXISTS routing_eval_cases (
         case_id TEXT PRIMARY KEY,
         query TEXT NOT NULL,
@@ -203,6 +167,7 @@ def _layers(row: Any) -> tuple[dict, dict]:
 class ResidentContextStore:
     def __init__(self, *, database: Any = None) -> None:
         self._database = database
+        self.embedding_model = lambda: MODEL_VERSION if resident_embeddings_available() else None
 
     @property
     def database(self) -> Any:
@@ -256,8 +221,8 @@ class ResidentContextStore:
             if lease_holder is not None:
                 self._fence_worker(connection, lease_holder)
             previous = {
-                row["resident_id"]: row["metadata_fingerprint"]
-                for row in connection.execute("SELECT resident_id, metadata_fingerprint FROM residents")
+                row["resident_id"]: (row["metadata_fingerprint"], row["active"])
+                for row in connection.execute("SELECT resident_id, metadata_fingerprint, active FROM residents")
             }
             connection.execute("""
                 INSERT INTO residents(
@@ -297,10 +262,10 @@ class ResidentContextStore:
             """, (now, now, payload))
             family_managed = [rid for rid, row in rows.items() if not row["global_summary_managed"]]
             if family_managed:
-                connection.execute("DELETE FROM summary_jobs WHERE resident_id=ANY(%s)", (family_managed,))
+                work.cancel(connection, work.SUMMARY, family_managed, "summary now managed by Family")
             for resident_id, row in rows.items():
                 known = previous.get(resident_id)
-                if known == row["metadata_fingerprint"]:
+                if known == (row["metadata_fingerprint"], True):
                     continue
                 if known is None:
                     created += 1
@@ -312,7 +277,7 @@ class ResidentContextStore:
                         connection, resident_id, mode="full" if known is None else "incremental",
                         reason=reason, available_at=now, revive_failed=True,
                     )
-                self._enqueue_embedding(connection, resident_id, reason=reason, available_at=now)
+                self._enqueue_embedding(connection, resident_id, reason=reason)
             connection.execute(
                 "UPDATE residents SET active=FALSE, updated_at=%s WHERE active AND NOT (resident_id = ANY(%s))",
                 (now, sorted(rows)),
@@ -322,13 +287,9 @@ class ResidentContextStore:
 
     @staticmethod
     def _discard_inactive_jobs(connection: Any) -> dict[str, int]:
-        summary = connection.execute(
-            "DELETE FROM summary_jobs WHERE resident_id IN (SELECT resident_id FROM residents WHERE NOT active)"
-        ).rowcount
-        embeddings = connection.execute(
-            "DELETE FROM embedding_jobs WHERE resident_id IN (SELECT resident_id FROM residents WHERE NOT active)"
-        ).rowcount
-        return {"summary_jobs": int(summary or 0), "embedding_jobs": int(embeddings or 0)}
+        residents = [row["resident_id"] for row in connection.execute("SELECT resident_id FROM residents WHERE NOT active")]
+        return {key: work.cancel(connection, kind, residents, "Resident inactive") if residents else 0
+                for kind, key in ((work.SUMMARY, "summary_jobs"), (work.EMBEDDING, "embedding_jobs"))}
 
     def discard_inactive_jobs(self) -> dict[str, int]:
         with self.transaction() as connection:
@@ -487,6 +448,7 @@ class ResidentContextStore:
                 self._write_summary(connection, row, writer, summary, source_versions)
             for mid in message_ids:
                 connection.execute("INSERT INTO work_summary_rounds VALUES (%s,%s,TRUE) ON CONFLICT(resident_id,message_id) DO UPDATE SET covered=TRUE", (resident_id,mid))
+            self._enqueue_embedding(connection, resident_id, reason="summary_updated")
         return self.work_summary(resident_id)
 
     @staticmethod
@@ -523,7 +485,7 @@ class ResidentContextStore:
         if changed and connection.execute("SELECT 1 FROM residents WHERE resident_id=%s", (resident_id,)).fetchone():
             # Lexical search reads the new text immediately; don't rank with the old vector meanwhile.
             connection.execute("DELETE FROM resident_embeddings WHERE resident_id=%s", (resident_id,))
-            ResidentContextStore._enqueue_embedding(connection, resident_id, reason="summary_updated", available_at=utc_now())
+
         return revision
 
     def missing_work_round(self, resident_id: str, message_id: str) -> bool:
@@ -535,7 +497,7 @@ class ResidentContextStore:
 
     def discard_summary_job(self, resident_id: str) -> None:
         with self.transaction() as connection:
-            connection.execute("DELETE FROM summary_jobs WHERE resident_id=%s", (resident_id,))
+            work.cancel(connection, work.SUMMARY, [resident_id], "summary superseded")
 
     def vectors(self, model_version: str, resident_ids: Iterable[str] | None = None) -> dict[str, array]:
         query = (
@@ -563,224 +525,78 @@ class ResidentContextStore:
 
     # -- summary jobs -----------------------------------------------------------
 
-    def enqueue(
-        self, resident_id: str, *, mode: str, reason: str,
-        available_at: str | None = None, revive_failed: bool = False,
-    ) -> None:
+    def enqueue(self, resident_id, *, mode, reason, available_at=None, revive_failed=False, actor=''):
         with self.transaction() as connection:
-            self._enqueue(
-                connection, resident_id, mode=mode, reason=reason,
-                available_at=available_at or utc_now(), revive_failed=revive_failed,
-            )
+            self._enqueue(connection, resident_id, mode=mode, reason=reason,
+                          available_at=available_at or utc_now(), revive_failed=revive_failed, actor=actor)
 
-    @staticmethod
-    def _enqueue(
-        connection: Any, resident_id: str, *, mode: str, reason: str,
-        available_at: str, revive_failed: bool = False,
-    ) -> None:
-        """Queue summary work without letting repeated triggers bypass failure policy.
+    _enqueue = staticmethod(work.enqueue_summary)
 
-        A ``failed`` job stays parked unless its inputs changed
-        (``revive_failed``) or someone asked for it (``manual:`` reason);
-        reviving starts a fresh attempt budget.  A ``retry`` job keeps its
-        backoff deadline.  Prepared evidence that is not yet claimed is
-        discarded, so the writer never receives a superseded conversation; a
-        job already being prepared or written finishes, and reconcile notices
-        what changed meanwhile.
-        """
-
-        now = utc_now()
-        manual = reason.startswith("manual:")
-        inserted = connection.execute("""
-            INSERT INTO summary_jobs(resident_id, mode, reason, status, attempts, available_at, created_at, updated_at)
-            VALUES (%s, %s, %s, 'queued', 0, %s, %s, %s) ON CONFLICT(resident_id) DO NOTHING
-            RETURNING resident_id
-        """, (resident_id, mode, reason[:300], available_at, now, now)).fetchone()
-        if inserted is not None:
-            return
-        existing = connection.execute(
-            "SELECT mode, status, available_at FROM summary_jobs WHERE resident_id=%s FOR UPDATE",
-            (resident_id,),
-        ).fetchone()
-        if existing is None:
-            return
-        status = str(existing["status"] or "")
-        if status == "failed" and not (revive_failed or manual):
-            return
-        next_mode = "full" if mode == "full" or existing["mode"] == "full" else "incremental"
-        if status in {"preparing", "claimed"}:
-            next_status, next_available = status, iso_time(existing["available_at"])
-        elif status == "retry" and not manual:
-            next_status, next_available = "retry", iso_time(max(existing["available_at"], instant(available_at)))
-        else:
-            next_status, next_available = "queued", available_at
-        fresh_budget = status == "failed" or (manual and status not in {"preparing", "claimed"})
-        connection.execute("""
-            UPDATE summary_jobs
-            SET mode=%s, reason=%s, status=%s, available_at=%s, updated_at=%s,
-                evidence_json=CASE WHEN %s='queued' THEN '{}' ELSE evidence_json END,
-                attempts=CASE WHEN %s THEN 0 ELSE attempts END,
-                failed_source=CASE WHEN %s THEN '' ELSE failed_source END
-            WHERE resident_id=%s
-        """, (
-            next_mode, reason[:300], next_status, next_available, now,
-            next_status, fresh_budget, fresh_budget, resident_id,
-        ))
-
-    def summary_job(self, resident_id: str) -> dict[str, Any] | None:
+    def summary_job(self, resident_id):
         with self.read() as connection:
-            row = connection.execute("SELECT * FROM summary_jobs WHERE resident_id=%s", (resident_id,)).fetchone()
-        return dict(zip(row.keys(), row)) if row else None
+            row = work.latest(connection, work.SUMMARY, resident_id)
+            return work.project(row) if row and row["state"] not in {"succeeded", "cancelled"} else None
 
-    def set_failed_source(self, resident_id: str, failed_source: str) -> None:
+    def set_failed_source(self, resident_id, failed_source):
         with self.transaction() as connection:
-            connection.execute(
-                "UPDATE summary_jobs SET failed_source=%s WHERE resident_id=%s AND status='failed'",
-                (failed_source, resident_id),
-            )
+            row = work.latest(connection, work.SUMMARY, resident_id, lock=True)
+            if row and row['state'] == 'failed':
+                connection.execute(f"""UPDATE {work.table()} SET payload=jsonb_set(payload,'{{failed_source}}',to_jsonb(%s::text))
+                    WHERE kind=%s AND task_id=%s""", (failed_source, work.SUMMARY, row['task_id']))
 
-    def take_jobs_to_prepare(self, limit: int, *, lease_seconds: float) -> list[dict[str, Any]]:
-        """Due jobs whose evidence the worker reads next; each counts one attempt."""
-
-        now = utc_now()
+    def mark_ready(self, job, evidence):
         with self.transaction() as connection:
-            rows = connection.execute("""
-                SELECT j.* FROM summary_jobs j JOIN residents r USING(resident_id)
-                WHERE r.active AND r.global_summary_managed AND j.status IN ('queued', 'retry') AND j.available_at <= %s
-                ORDER BY CASE WHEN j.reason LIKE 'manual:%%' THEN 0 ELSE 1 END,
-                         CASE j.mode WHEN 'full' THEN 0 ELSE 1 END, j.updated_at, j.resident_id
-                LIMIT %s FOR UPDATE OF j SKIP LOCKED
-            """, (now, max(1, int(limit)))).fetchall()
-            lease = after(lease_seconds)
-            for row in rows:
-                connection.execute(
-                    "UPDATE summary_jobs SET status='preparing', attempts=attempts+1, lease_until=%s, updated_at=%s "
-                    "WHERE resident_id=%s",
-                    (lease, now, row["resident_id"]),
-                )
-        return [dict(zip(row.keys(), row)) for row in rows]
+            return work.transition(connection, job, state="queued", step_name="ready", evidence=evidence)
 
-    def mark_ready(self, resident_id: str, evidence: dict[str, Any]) -> bool:
+    def claim_ready_jobs(self, holder, *, limit, lease_seconds, evidence_budget):
         with self.transaction() as connection:
-            cursor = connection.execute("""
-                UPDATE summary_jobs SET status='ready', evidence_json=%s, lease_until=NULL, updated_at=%s
-                WHERE resident_id=%s AND status='preparing'
-            """, (_document(evidence), utc_now(), resident_id))
-        return bool(cursor.rowcount)
+            return work.claim_ready(connection, holder, limit, lease_seconds, evidence_budget)
 
-    def claim_ready_jobs(
-        self, holder: str, *, limit: int | None, lease_seconds: float, evidence_budget: int,
-    ) -> list[dict[str, Any]]:
-        """Hand prepared jobs to the summary writer, bounded by evidence size and an optional count."""
-
-        now = utc_now()
-        claimed: list[dict[str, Any]] = []
-        with self.transaction() as connection:
-            rows = connection.execute("""
-                SELECT j.resident_id, j.mode, j.reason, j.attempts, j.evidence_json,
-                       length(j.evidence_json::text) AS evidence_size, r.title, r.lineage_id
-                FROM summary_jobs j JOIN residents r USING(resident_id)
-                WHERE r.active AND r.global_summary_managed AND j.status='ready'
-                ORDER BY CASE WHEN j.reason LIKE 'manual:%%' THEN 0 ELSE 1 END,
-                         CASE j.mode WHEN 'full' THEN 0 ELSE 1 END, j.updated_at, j.resident_id
-                LIMIT %s FOR UPDATE OF j SKIP LOCKED
-            """, (None if limit is None else max(1, int(limit)),)).fetchall()
-            lease = after(lease_seconds)
-            used = 0
-            for row in rows:
-                size = int(row["evidence_size"] or 0)
-                if claimed and used + size > evidence_budget:
-                    break
-                used += size
-                claim_id = f"summary_claim_{secrets.token_hex(12)}"
-                connection.execute("""
-                    UPDATE summary_jobs SET status='claimed', claim_id=%s, claimed_by=%s, lease_until=%s, updated_at=%s
-                    WHERE resident_id=%s
-                """, (claim_id, holder, lease, now, row["resident_id"]))
-                claimed.append({
-                    "claim_id": claim_id,
-                    "resident_id": str(row["resident_id"]),
-                    "title": str(row["title"] or ""),
-                    "lineage_id": str(row["lineage_id"] or ""),
-                    "mode": str(row["mode"] or ""),
-                    "reason": str(row["reason"] or ""),
-                    "attempt": int(row["attempts"] or 0),
-                    "evidence_chars": size,
-                    "lease_until": lease,
-                    "input": located_record(row["evidence_json"] or {}).get("input") or {},
-                })
-        return claimed
-
-    def claimed_job(self, claim_id: str, holder: str) -> dict[str, Any]:
+    def claimed_job(self, claim_id, holder):
         with self.read() as connection:
-            row = connection.execute(
-                "SELECT * FROM summary_jobs WHERE claim_id=%s AND status='claimed'", (claim_id,),
-            ).fetchone()
-        if row is None:
-            raise KeyError("没有这个摘要认领，或认领已过期被收回")
-        if row["claimed_by"] != holder:
-            raise PermissionError("这个摘要认领属于另一个 Resident")
-        job = dict(zip(row.keys(), row))
-        job["evidence"] = located_record(job.pop("evidence_json") or {})
-        return job
+            job = work.held_claim(connection, claim_id, holder)
+            return {**job, "evidence": job["evidence_json"]}
 
-    def complete_claimed(
-        self, claim_id: str, holder: str, *, summary: dict[str, Any], summary_text: str,
-        model_version: str, account_id: str, prompt_version: str,
-    ) -> dict[str, Any]:
-        """Record a written summary for a claim still held by ``holder``."""
-
-        now = utc_now()
+    def replace_stale_claim(self, claim_id, holder):
         with self.transaction() as connection:
-            job = connection.execute(
-                "SELECT * FROM summary_jobs WHERE claim_id=%s AND status='claimed' FOR UPDATE", (claim_id,),
-            ).fetchone()
-            if job is None:
-                raise KeyError("没有这个摘要认领，或认领已过期被收回")
-            if job["claimed_by"] != holder:
-                raise PermissionError("这个摘要认领属于另一个 Resident")
-            evidence = located_record(job["evidence_json"] or {})
-            source = evidence.get("source") or {}
-            result = self._write_snapshot(
-                connection, str(job["resident_id"]), mode=str(job["mode"]), summary=summary,
-                summary_text=summary_text, source=source, model_version=model_version,
-                account_id=account_id, prompt_version=prompt_version, now=now, writer=holder,
-            )
-            connection.execute("DELETE FROM summary_jobs WHERE resident_id=%s", (job["resident_id"],))
-            self._enqueue_embedding(connection, str(job["resident_id"]), reason="summary_updated", available_at=now)
-        return {"resident_id": str(job["resident_id"]), "mode": str(job["mode"]), **result}
+            job = work.held_claim(connection,claim_id,holder,lock=True)
+            resident = job["resident_id"]
+            work.cancel(connection,work.SUMMARY,[resident],"summary revision changed")
+            self._enqueue(connection,resident,mode="incremental",reason="summary_revision_changed",
+                          available_at=utc_now(),revive_failed=True)
 
-    def release_claim(
-        self, claim_id: str, holder: str, error: str, *, retry_at: str, max_attempts: int, failed_source: str,
-    ) -> dict[str, Any]:
+    def complete_claimed(self, claim_id, holder, *, summary, summary_text, model_version, account_id, prompt_version):
         with self.transaction() as connection:
-            job = connection.execute(
-                "SELECT * FROM summary_jobs WHERE claim_id=%s AND status='claimed' FOR UPDATE", (claim_id,),
-            ).fetchone()
-            if job is None:
-                raise KeyError("没有这个摘要认领，或认领已过期被收回")
-            if job["claimed_by"] != holder:
-                raise PermissionError("这个摘要认领属于另一个 Resident")
-            terminal = int(job["attempts"] or 0) >= max_attempts
-            self._fail(connection, str(job["resident_id"]), error, retry_at=retry_at,
-                       terminal=terminal, failed_source=failed_source)
-        return {"resident_id": str(job["resident_id"]), "parked": terminal, "attempts": int(job["attempts"] or 0)}
+            job = work.held_claim(connection, claim_id, holder, lock=True)
+            resident = job["resident_id"]
+            result = self._write_snapshot(connection, resident, mode=job["mode"], summary=summary,
+                summary_text=summary_text, source=job["evidence_json"]["source"], model_version=model_version,
+                account_id=account_id, prompt_version=prompt_version, now=utc_now(), writer=holder)
+            if not work.transition(connection, job, state="succeeded", step_name="recorded",
+                                   result={"resident_id":resident, "revision":result["revision"]}):
+                raise KeyError("摘要认领已过期")
+            self._enqueue_embedding(connection, resident, reason="summary_updated")
+        return {"resident_id":resident, "mode":job["mode"], **result}
 
-    def complete_pending(
-        self, resident_id: str, *, summary: dict[str, Any], summary_text: str,
-        source: dict[str, Any], prompt_version: str,
-    ) -> dict[str, Any]:
-        """Advance the observed conversation without changing stable discovery text."""
-
-        now = utc_now()
+    def release_claim(self, claim_id, holder, error, *, retry_at, max_attempts, failed_source):
         with self.transaction() as connection:
-            result = self._write_snapshot(
-                connection, resident_id, mode="pending", summary=summary, summary_text=summary_text,
-                source=source, model_version="", account_id=None,
-                prompt_version=prompt_version, now=now,
-            )
-            connection.execute("DELETE FROM summary_jobs WHERE resident_id=%s", (resident_id,))
-        return result
+            job = work.held_claim(connection, claim_id, holder, lock=True)
+            terminal = job['attempts'] >= max_attempts
+            if not self._fail(connection, job, error, retry_at=retry_at, terminal=terminal, failed_source=failed_source):
+                raise KeyError("摘要认领已过期")
+        return {"resident_id":job['resident_id'], "parked":terminal, "attempts":job['attempts']}
+
+    def complete_pending(self, job, *, summary, summary_text, source, prompt_version):
+        resident = job['resident_id']
+        with self.transaction() as connection:
+            if not work.transition(connection, job, state='succeeded', step_name='pending_recorded',
+                                   result={'resident_id':resident}):
+                raise ValueError("摘要认领已过期")
+            result = self._write_snapshot(connection, resident, mode="pending", summary=summary,
+                summary_text=summary_text, source=source, model_version="", account_id=None,
+                prompt_version=prompt_version, now=utc_now())
+            self._enqueue_embedding(connection, resident, reason='summary_updated')
+            return result
 
     @staticmethod
     def _write_snapshot(
@@ -833,103 +649,60 @@ class ResidentContextStore:
         ))
         return {"generation": generation, "incremental_generations": incremental_generations, "revision": revision}
 
-    def fail_job(
-        self, resident_id: str, error: str, *, retry_at: str, terminal: bool = False, failed_source: str = "",
-    ) -> None:
+    def fail_job(self, job, error, *, retry_at, terminal=False, failed_source=""):
         with self.transaction() as connection:
-            self._fail(connection, resident_id, error, retry_at=retry_at, terminal=terminal,
-                       failed_source=failed_source)
+            return self._fail(connection, job, error, retry_at=retry_at, terminal=terminal, failed_source=failed_source)
 
     @staticmethod
-    def _fail(
-        connection: Any, resident_id: str, error: str, *, retry_at: str, terminal: bool, failed_source: str,
-    ) -> None:
-        """Back off for another attempt, or park as ``failed`` until ``failed_source`` changes."""
-
-        now = utc_now()
+    def _fail(connection, job, error, *, retry_at, terminal, failed_source):
+        state = 'failed' if terminal else 'queued'
+        if not work.transition(connection, job, state=state, step_name=state, error=error[:1000],
+                               next_at=retry_at, failed_source=failed_source):
+            return False
         connection.execute("""
-            UPDATE summary_jobs
-            SET status=%s, available_at=%s, updated_at=%s, last_error=%s, failed_source=%s,
-                evidence_json='{}', claim_id='', claimed_by='', lease_until=NULL
-            WHERE resident_id=%s
-        """, (
-            "failed" if terminal else "retry", retry_at, now, error[:1000],
-            failed_source if terminal else "", resident_id,
-        ))
-        connection.execute("""
-            INSERT INTO snapshots(resident_id, stale, last_error, updated_at) VALUES (%s, TRUE, %s, %s)
-            ON CONFLICT(resident_id) DO UPDATE SET stale=TRUE, last_error=excluded.last_error,
-                updated_at=excluded.updated_at
-        """, (resident_id, error[:1000], now))
+            INSERT INTO snapshots(resident_id, stale, last_error, updated_at) VALUES (%s, TRUE, %s, now())
+            ON CONFLICT(resident_id) DO UPDATE SET stale=TRUE,last_error=excluded.last_error,updated_at=now()
+        """, (job['resident_id'], error[:1000]))
+        return True
 
-    def recover_expired_leases(self) -> dict[str, int]:
-        """Return abandoned work to the step before it."""
+    def _enqueue_embedding(self, connection, resident_id, *, reason):
+        model = self.embedding_model()
+        if not model:
+            return False
+        row = connection.execute(f"""SELECT {DOCUMENT_COLUMNS}, e.model_version AS vector_model,
+            e.source_fingerprint AS vector_source FROM {DOCUMENT_FROM}
+            LEFT JOIN resident_embeddings e ON e.resident_id=r.resident_id
+            WHERE r.resident_id=%s AND r.active FOR UPDATE OF r""", (resident_id,)).fetchone()
+        if not row:
+            return False
+        source = fingerprint(embedding_document(_decode(row)))
+        if (row['vector_model'],row['vector_source']) == (model,source):
+            return False
+        previous = work.latest(connection, work.EMBEDDING, resident_id, lock=True)
+        if previous and previous['payload'].get('model_version') == model and previous['payload'].get('source_fingerprint') == source:
+            if previous['state'] not in ('cancelled','succeeded'):
+                return False
+        if previous and previous['state'] == 'queued':
+            work.cancel(connection, work.EMBEDDING, [resident_id], 'embedding input changed')
+        return work.tasks.enqueue(connection, kind=work.EMBEDDING, subject=resident_id,
+            task_id=f"{resident_id}:{secrets.token_hex(12)}",
+            payload={"resident_id":resident_id, "reason":reason, "model_version":model, "source_fingerprint":source})
 
-        now = utc_now()
-        with self.transaction() as connection:
-            claimed = connection.execute("""
-                UPDATE summary_jobs SET status='ready', claim_id='', claimed_by='', lease_until=NULL, updated_at=%s
-                WHERE status='claimed' AND lease_until IS NOT NULL AND lease_until<%s
-            """, (now, now)).rowcount
-            preparing = connection.execute("""
-                UPDATE summary_jobs SET status='queued', lease_until=NULL, updated_at=%s,
-                    last_error=CASE WHEN last_error='' THEN 'recovered after worker interruption' ELSE last_error END
-                WHERE status='preparing' AND (lease_until IS NULL OR lease_until<%s)
-            """, (now, now)).rowcount
-        return {"claimed": int(claimed or 0), "preparing": int(preparing or 0)}
-
-    # -- embeddings -------------------------------------------------------------
-
-    @staticmethod
-    def _enqueue_embedding(connection: Any, resident_id: str, *, reason: str, available_at: str) -> None:
-        now = utc_now()
-        connection.execute("""
-            INSERT INTO embedding_jobs(resident_id, reason, status, attempts, available_at, created_at, updated_at)
-            VALUES (%s, %s, 'queued', 0, %s, %s, %s)
-            ON CONFLICT(resident_id) DO UPDATE SET
-                reason=excluded.reason,
-                attempts=CASE WHEN embedding_jobs.status='failed' THEN 0 ELSE embedding_jobs.attempts END,
-                status=CASE WHEN embedding_jobs.status='running' THEN 'running' ELSE 'queued' END,
-                available_at=CASE WHEN embedding_jobs.status='running' THEN embedding_jobs.available_at
-                                  ELSE excluded.available_at END,
-                updated_at=excluded.updated_at
-        """, (resident_id, reason[:300], available_at, now, now))
-
-    def enqueue_embedding_backfill(self, model_version: str) -> int:
-        now = utc_now()
-        with self.transaction() as connection:
-            rows = connection.execute("""
-                SELECT r.resident_id FROM residents r LEFT JOIN resident_embeddings e USING(resident_id)
-                WHERE r.active AND (e.resident_id IS NULL OR e.model_version<>%s)
-                ORDER BY r.resident_id
-            """, (model_version,)).fetchall()
-            for row in rows:
-                self._enqueue_embedding(
-                    connection, str(row["resident_id"]), reason="missing_or_model_changed", available_at=now,
-                )
-        return len(rows)
-
-    def recover_running_embeddings(self) -> int:
-        with self.transaction() as connection:
-            return int(connection.execute(
-                "UPDATE embedding_jobs SET status='queued', updated_at=%s WHERE status='running'", (utc_now(),),
-            ).rowcount or 0)
-
-    def claim_embedding_job(self) -> dict[str, Any] | None:
-        now = utc_now()
-        with self.transaction() as connection:
-            row = connection.execute("""
-                SELECT j.* FROM embedding_jobs j JOIN residents r USING(resident_id)
-                WHERE r.active AND j.status IN ('queued', 'retry') AND j.available_at<=%s
-                ORDER BY j.updated_at, j.resident_id LIMIT 1 FOR UPDATE OF j SKIP LOCKED
-            """, (now,)).fetchone()
-            if row is None:
-                return None
-            connection.execute(
-                "UPDATE embedding_jobs SET status='running', attempts=attempts+1, updated_at=%s WHERE resident_id=%s",
-                (now, row["resident_id"]),
-            )
-        return dict(zip(row.keys(), row))
+    def enqueue_embedding_backfill(self):
+        model = self.embedding_model()
+        if not model:
+            return 0
+        with self.read() as connection:
+            rows = connection.execute(f"""SELECT {DOCUMENT_COLUMNS},e.model_version AS vector_model,
+                e.source_fingerprint AS vector_source FROM {DOCUMENT_FROM}
+                LEFT JOIN resident_embeddings e ON e.resident_id=r.resident_id WHERE r.active""")
+            outdated = [row['resident_id'] for row in rows if row['vector_model'] != model
+                        or row['vector_source'] != fingerprint(embedding_document(_decode(row)))]
+        admitted = 0
+        for resident in sorted(outdated):
+            with self.transaction() as connection:
+                admitted += self._enqueue_embedding(connection, resident, reason='missing_or_changed')
+        return admitted
 
     def complete_embedding(
         self, resident_id: str, *, vector: list[float], model_version: str, source_fingerprint: str,
@@ -942,9 +715,16 @@ class ResidentContextStore:
         with self.transaction() as connection:
             connection.execute("INSERT INTO work_summaries(resident_id) VALUES (%s) ON CONFLICT DO NOTHING", (resident_id,))
             row = connection.execute("SELECT revision FROM work_summaries WHERE resident_id=%s FOR UPDATE", (resident_id,)).fetchone()
-            if row["revision"] != summary_revision:
-                connection.execute("UPDATE embedding_jobs SET status='queued',available_at=%s WHERE resident_id=%s", (now, resident_id))
+            current = connection.execute(f"SELECT {DOCUMENT_COLUMNS} FROM {DOCUMENT_FROM} "
+                "WHERE r.resident_id=%s AND r.active FOR UPDATE OF r", (resident_id,)).fetchone()
+            if (not current or row["revision"] != summary_revision or self.embedding_model() != model_version
+                    or fingerprint(embedding_document(_decode(current))) != source_fingerprint):
                 return False
+            from management_common.tasks.attempts import current_attempt
+            attempt = current_attempt()
+            if attempt and attempt["kind"] == work.EMBEDDING:
+                if not work.tasks.finish(connection, attempt, result_ref={"resident_id":resident_id,"model_version":model_version}):
+                    return False
             connection.execute("""
                 INSERT INTO resident_embeddings(resident_id, model_version, source_fingerprint, dimensions, vector, updated_at)
                 VALUES (%s, %s, %s, %s, %s, %s)
@@ -952,19 +732,7 @@ class ResidentContextStore:
                     model_version=excluded.model_version, source_fingerprint=excluded.source_fingerprint,
                     dimensions=excluded.dimensions, vector=excluded.vector, updated_at=excluded.updated_at
             """, (resident_id, model_version, source_fingerprint, len(values), values.tobytes(), now))
-            connection.execute("DELETE FROM embedding_jobs WHERE resident_id=%s", (resident_id,))
         return True
-
-    def discard_embedding_job(self, resident_id: str) -> None:
-        with self.transaction() as connection:
-            connection.execute("DELETE FROM embedding_jobs WHERE resident_id=%s", (resident_id,))
-
-    def fail_embedding(self, resident_id: str, error: str, *, retry_at: str, terminal: bool = False) -> None:
-        with self.transaction() as connection:
-            connection.execute("""
-                UPDATE embedding_jobs SET status=%s, available_at=%s, updated_at=%s, last_error=%s
-                WHERE resident_id=%s
-            """, ("failed" if terminal else "retry", retry_at, utc_now(), error[:1000], resident_id))
 
     # -- routing evaluation -----------------------------------------------------
 
@@ -1063,35 +831,37 @@ class ResidentContextStore:
     def summary_queue(self) -> dict[str, int]:
         """Summary jobs of active Residents by step: ready to claim, still being read, claimed, parked."""
 
-        with self.read() as connection:
-            rows = connection.execute("""
-                SELECT j.status, COUNT(*) AS n FROM summary_jobs j JOIN residents r USING(resident_id)
-                WHERE r.active GROUP BY j.status
-            """).fetchall()
-        by_status = {str(row["status"]): int(row["n"] or 0) for row in rows}
-        return {
-            "ready": by_status.get("ready", 0),
-            "waiting": sum(by_status.get(status, 0) for status in ("queued", "retry", "preparing")),
-            "claimed": by_status.get("claimed", 0),
-            "parked": by_status.get("failed", 0),
-        }
+        counts = self.counts()
+        return {"ready":counts["ready_jobs"], "waiting":counts["queued_jobs"]+counts["preparing_jobs"],
+                "claimed":counts["claimed_jobs"], "parked":counts["failed_jobs"]}
 
-    def counts(self) -> dict[str, int]:
+    def counts(self):
         with self.read() as connection:
-            row = connection.execute("""
-                SELECT
-                    (SELECT COUNT(*) FROM residents WHERE active) AS residents,
-                    (SELECT COUNT(*) FROM snapshots WHERE generation>0) AS snapshots,
-                    (SELECT COUNT(*) FROM snapshots s JOIN residents r USING(resident_id)
-                     WHERE r.active AND s.stale) AS stale_snapshots,
-                    (SELECT COUNT(*) FROM summary_jobs WHERE status IN ('queued','retry')) AS queued_jobs,
-                    (SELECT COUNT(*) FROM summary_jobs WHERE status='preparing') AS preparing_jobs,
-                    (SELECT COUNT(*) FROM summary_jobs WHERE status='ready') AS ready_jobs,
-                    (SELECT COUNT(*) FROM summary_jobs WHERE status='claimed') AS claimed_jobs,
-                    (SELECT COUNT(*) FROM summary_jobs j JOIN residents r USING(resident_id)
-                     WHERE r.active AND j.status='failed') AS failed_jobs,
-                    (SELECT COUNT(*) FROM resident_embeddings) AS embeddings,
-                    (SELECT COUNT(*) FROM embedding_jobs WHERE status IN ('queued','retry')) AS queued_embedding_jobs,
-                    (SELECT COUNT(*) FROM embedding_jobs WHERE status='failed') AS failed_embedding_jobs
-            """).fetchone()
-        return {key: int(value or 0) for key, value in zip(row.keys(), row)}
+            row = connection.execute("""SELECT
+                (SELECT COUNT(*) FROM residents WHERE active) AS residents,
+                (SELECT COUNT(*) FROM snapshots WHERE generation>0) AS snapshots,
+                (SELECT COUNT(*) FROM snapshots s JOIN residents r USING(resident_id)
+                 WHERE r.active AND s.stale) AS stale_snapshots,
+                (SELECT COUNT(*) FROM resident_embeddings) AS embeddings""").fetchone()
+            counts = dict(row)
+            for field in ("queued_jobs","preparing_jobs","ready_jobs","claimed_jobs","failed_jobs",
+                          "queued_embedding_jobs","failed_embedding_jobs"):
+                counts[field] = 0
+            rows = connection.execute(f"""SELECT t.kind,t.state,
+                    t.last_error, jsonb_build_object('claim_id',t.progress->'claim_id') AS progress,
+                    t.payload ? 'evidence' AS prepared
+                FROM residents r CROSS JOIN unnest(%s::text[]) kinds(kind)
+                CROSS JOIN LATERAL (SELECT kind,state,last_error,progress,payload FROM {work.table()}
+                    WHERE subject=r.resident_id AND kind=kinds.kind ORDER BY created_at DESC,task_id DESC LIMIT 1) t
+                WHERE r.active""",
+                ([work.SUMMARY,work.EMBEDDING],))
+            for item in rows:
+                state = item['state']
+                if item['kind'] == work.SUMMARY:
+                    phase = work.step({**dict(item), "payload":{"evidence":item["prepared"]}})
+                    key = ('queued' if phase == 'retry' else phase) + '_jobs'
+                else:
+                    key = state + '_embedding_jobs'
+                if key in counts:
+                    counts[key] += 1
+        return counts

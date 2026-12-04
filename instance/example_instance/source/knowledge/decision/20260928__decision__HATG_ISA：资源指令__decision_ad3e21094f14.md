@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-28'
 version:
-  number: 82
+  number: 83
   created_at: "2026-09-28T10:45:00Z"
   created_by:
     user: "weihao"
     agent: "resident_2a1fc6cd272d"
-  updated_at: "2026-12-02T21:04:00Z"
+  updated_at: "2026-12-04T15:50:29Z"
   updated_by:
     user: ""
-    agent: "resident_83d75ad3a6c7"
+    agent: "resident_6199a7a36480"
 importance: 8
 metaness: 2
 ai_generated: false
@@ -55,6 +55,8 @@ links:
 | --- | --- | --- | --- |
 | `SearchResources` | 否 | 按关键词、类型、项目和状态查找调用者可以看到的资源。 | 对“共享”有 @viewer |
 | `ResolveResource` | 否 | 把地址解析为资源记录 | 对 `address` 有 @viewer |
+| `GetBusinessTask` | 否 | 按种类和任务 ID 读取任务。 | 免检；核验发起者或对象读取权 |
+| `ListBusinessTasks` | 否 | 分页读取对象或发起者的任务。 | 免检；逐项核验可见性 |
 | `ReadResource` | 否 | 读取资源正文或资源内部文件 | 对 `address` 有 @viewer |
 | `ListResourceFiles` | 否 | 分页列出目录的直接子项 | 对 `address` 有 @viewer |
 | `ListResourceTypes` | 否 | 列出全部资源类型声明、状态、实例数和提供者能力。 | 对“共享”有 @viewer |
@@ -140,6 +142,10 @@ links:
 | `SuggestCatalogResources` | 否 | 在调用者可见的资源中补全输入。 | 免检；核验页面主体与领域权限 |
 | `UpdateArchiveCandidates` | 是 | 更新归档候选条目。 | 免检；核验同源网页登录与领域权限 |
 | `UpdateArticleBuildSettings` | 是 | 修改构建设置并通知资源索引；需协作权限。只填写需要改变的字段。 | 对 `article_id` 有 @contributor |
+
+## 业务任务历史
+
+`GetBusinessTask(kind, task_id)` 返回一次任务的当前状态、进度、时间与结果引用。`ListBusinessTasks` 至少指定对象 `subject` 或发起者 `actor`，可用 `unfinished` 筛选未结束任务，并以返回的 `next_cursor` 继续。两条指令允许发起者读取自己的任务，也允许当前对对象有读取权限的人读取对象的任务。对象删除后发起者仍可读取自己的历史。任务的原始输入只供所属服务处理。
 
 ## 查找与读取
 

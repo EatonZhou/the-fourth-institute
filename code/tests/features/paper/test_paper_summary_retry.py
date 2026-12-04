@@ -22,9 +22,11 @@ def jobs(tmp_path, monkeypatch):
     monkeypatch.setattr(summaries, "PAPER_STORE_ROOT", tmp_path)
     monkeypatch.setattr(summaries, "_paper_by_id", lambda _: {"id": PAPER})
     monkeypatch.setattr(permission_system, "permitted_ids", lambda actor, *_: {PAPER} if actor == "caller" else set())
-    launch = Mock(return_value=True)
+    from management_portal.features.paper import task_queue
+    launch = Mock(wraps=task_queue.enqueue)
     monkeypatch.setattr("management_portal.features.paper.task_queue.enqueue", launch)
     summaries._write_paper_run_record(PAPER, {"job_id": "failed-summary", "kind": "summary", "status": "error", "queued_at": 1, "actor": "old-caller"})
+    launch.reset_mock()
     return launch
 
 
@@ -53,6 +55,7 @@ def test_denied_stale_and_active_jobs_do_not_launch(jobs):
     with pytest.raises(PermissionError):
         retry("other")
     summaries._write_paper_run_record(PAPER, {"job_id": "new-summary", "kind": "summary", "status": "running", "queued_at": 2})
+    jobs.reset_mock()
     with pytest.raises(ValueError, match="changed"):
         retry()
     with pytest.raises(ValueError, match="failed"):

@@ -660,3 +660,38 @@ def test_legacy_archive_repair_only_materializes_top_level_owner_trigger_ddl():
     function = f"CREATE FUNCTION other() RETURNS text AS $body$\n{legacy}\n$body$ LANGUAGE sql;\n"
     unrelated = legacy.replace("society.lineages", "workspace.workspaces") + '\n'
     assert portable_restore_sql(data + function + unrelated + legacy + '\n') == data + function + unrelated + '\n'
+
+
+def test_release_retry_preserves_prior_terminal_task():
+    from management_common.tasks.store import read_task
+    from management_portal.distribution import tasks
+    from management_portal.distribution.store import database
+    store = ReleaseStore()
+    run = store.create_run(actor="viewer", request_key="retry", mode="publish", snapshot={})
+    identifier = run["run_id"]
+    failed = store.report(identifier,state="failed",stage="generation",expected_revision=1,
+                          evidence={"error":"archive failed"})
+    new = store.report(identifier,state="generating",stage="code_repair",
+                       expected_revision=failed["revision"],evidence={"attempt":2})
+    with database().read() as c:
+        previous = read_task(c,tasks.KIND,identifier)
+        assert previous["state"] == "failed" and previous["last_error"] == "archive failed"
+        assert new["task_id"] != previous["task_id"]
+        assert read_task(c,tasks.KIND,new["task_id"])["progress"]["step"] == "generating"
+
+
+def test_recover_dispatch_until_family_accepts(monkeypatch):
+    from management_portal.distribution import service, tasks
+    run = ReleaseStore().create_run(actor="viewer",request_key="dispatch",mode="publish",snapshot={})
+    calls = []
+    def dispatch(record):
+        calls.append(record["run_id"])
+        if len(calls) == 1:
+            raise RuntimeError("No acknowledgement")
+    monkeypatch.setattr(service,"dispatch_run",dispatch)
+    facts = {"run_id":run["run_id"]}
+    with pytest.raises(RuntimeError,match="No acknowledgement"):
+        tasks.advance(run["run_id"],facts)
+    assert tasks.advance(run["run_id"],facts) == 60
+    assert tasks.advance(run["run_id"],facts) == 60
+    assert calls == [run["run_id"],run["run_id"]]

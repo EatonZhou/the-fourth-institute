@@ -1,0 +1,55 @@
+"""Channel transport projections of the Web owner's durable task rows."""
+from __future__ import annotations
+
+from management_common.portal.database import _database_schema
+from management_common.tasks import store as tasks
+
+from .router_store import redact_sensitive
+
+TELEGRAM = "telepus-telegram-reply"
+WEIXIN = "telepus-weixin-send"
+OPEN = "('queued','running','expiring')"
+
+
+def table():
+    return f'"{_database_schema("business_tasks")}".tasks'
+
+
+def wake_web(store):
+    with store.connect() as c:
+        c.execute("SELECT pg_notify('business_tasks_wake', ?)", (_database_schema("business_tasks") + ":Web",))
+
+
+def transport_item(item):
+    """The conversation owns reply bodies. Local command results have no source message."""
+    item = {k: v for k, v in item.items() if k != "watch_from"}
+    if item.get("question_session") and "question_step" in item:
+        item.pop("reply_markup", None)
+        item.pop("text", None)
+    if item.get("source_reply"):
+        item.pop("text", None)
+    return redact_sensitive(item)
+
+
+def restore_item(router, actor, item, chat):
+    if item.get("question_session") and "question_step" in item:
+        session = router.store.question_session(item['question_session'], chat)
+        if not session or session['status'] != 'open' or session['step'] != item['question_step']:
+            raise ValueError("Question is no longer open at this step")
+        return {**item, **router.presentation._question_prompt(router, session)}
+    if not item.get("source_reply"):
+        return dict(item)
+    link = item["link"]
+    message = router.portal.message(actor, link["resident_id"], link["message_id"])
+    if message.get("message_id") != link["message_id"]:
+        raise ValueError("Telepus reply identity changed")
+    text = router.reply_text(message, item.get("proactive")) or "（附件）"
+    return {**item, "text": redact_sensitive(text) + item.get("controls", "")}
+
+
+def transition(c, job, *, state, error="", progress=None, result=None, delay=0):
+    """Fence transport receipts with the exact claim used for this send."""
+    changed = tasks.finish(c.raw, job, state=None if delay else state, error=error,
+                           delay=delay or None, progress=progress, result_ref=result)
+    if not changed:
+        raise RuntimeError("Telepus delivery lease expired")

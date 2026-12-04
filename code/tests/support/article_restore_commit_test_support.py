@@ -39,7 +39,7 @@ def world(tmp_path, permissions, monkeypatch):
     queue = DirectoryCleanupStore()
     with queue.database.transaction() as conn:
         cleanup_id = queue.enqueue(old, owner_id=ARTICLE, operation_id='old-delete', actor=ACTOR, connection=conn)
-        conn.execute(f'UPDATE {queue.table} SET completed_at=clock_timestamp() WHERE cleanup_id=%s', (cleanup_id,))
+        conn.execute(f"""UPDATE {queue.tasks} SET state='succeeded',ended_at=clock_timestamp() WHERE task_id IN (SELECT cleanup_id FROM {queue.rows}) AND task_id=%s""", (cleanup_id,))
     page = history_page()
     item = page['items'][0]
     call = json.loads(item['input_text'])

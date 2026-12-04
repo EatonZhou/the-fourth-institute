@@ -3,6 +3,7 @@
 :module: resident.fork-handoff
 :design: decision_4aa13bc21e8e, decision_7ef392b5f60d
 """
+from tests.support.directory_task_support import run_directory_tasks
 from pathlib import Path
 import pytest
 
@@ -33,7 +34,7 @@ def prepared(lineage_store, tmp_path, *, method='filesystem_copy', moved=True, l
             database=get_lineage_data_store().database,
             update=directory_relocation.relocate_nested,
             dependencies=directory_relocation.reconcile_dependencies)
-        DirectoryMoveStore().cleanup.run_pending()
+        run_directory_tasks(DirectoryMoveStore().cleanup)
         row = store.rows([wid])[wid]
     if legacy:
         with store.database.transaction() as connection:
@@ -84,7 +85,7 @@ def test_relocated_copy_keeps_lineage_owner_and_retirement_boundary(
     bindings = lineage_resident_workspaces.get_node_workspaces(lid, resident, 'sample_admin')['workspaces']
     assert any(x['workspace_id'] == row['workspace_id'] and x['path'] == str(new) for x in bindings)
     lineage_lifecycle.delete_lineage(lid, 'sample_admin')
-    DirectoryMoveStore().cleanup.run_pending()
+    run_directory_tasks(DirectoryMoveStore().cleanup)
     assert not store.rows([row['workspace_id']])
     assert not (new/'local-edit').exists()
     assert (new/'independent/keep').read_text() == 'independent data'

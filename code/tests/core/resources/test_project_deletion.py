@@ -4,6 +4,7 @@
 """
 
 from __future__ import annotations
+from tests.support.directory_task_support import run_directory_tasks
 
 from tests.support.project_deletion_test_support import _configure_project
 from pathlib import Path
@@ -26,7 +27,7 @@ def test_a_project_with_content_is_deleted_with_its_lineages_residents_and_files
     result = project_domain.delete_project("Example", "alice")
     from management_common.directory.cleanup_store import get_directory_cleanup_store
     assert project_root.exists()
-    get_directory_cleanup_store().run_pending()
+    run_directory_tasks(get_directory_cleanup_store())
     # Ordinary Lineages first, the Project-level Lineage last.
     assert deleted == [*ordinary, *principal]
     assert result["lineage_ids"] == [*ordinary, *principal]
@@ -84,6 +85,6 @@ def test_created_project_deletion_cascades_external_bindings_before_file_cleanup
         assert connection.execute(query, (reader_id,)).fetchall() == original_bindings
         assert connection.execute('SELECT deleted_at FROM residents WHERE resident_id=%s',
                                   (reader_id,)).fetchone()['deleted_at'] is None
-    get_directory_cleanup_store().run_pending()
+    run_directory_tasks(get_directory_cleanup_store())
     assert not root.exists()
     assert reader.is_dir()

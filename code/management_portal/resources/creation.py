@@ -497,7 +497,7 @@ class Creation:
                                   json.dumps(self.workspace_dependencies) if self.workspace_dependencies is not None else None))
                     if not self.scope_id and not self.owner_handles_expiry:
                         from .lifecycle_tasks import CREATION, enqueue_deadline
-                        enqueue_deadline(conn, CREATION, self.key)
+                        enqueue_deadline(conn, CREATION, self.key, subject=self.resource_id, actor=self.actor)
                     self.completed = False
                 if not self.completed:
                     if self.workspace_dependencies is not None and not legacy_workspace_replay:

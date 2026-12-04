@@ -5,13 +5,14 @@
 
 :module: resident.identity
 """
+from tests.support import society_publication_test_support as pub
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from unittest import mock
 
 import pytest
 
-from management_portal.society_service import invariant_locks, lifecycle; from management_portal.society_service.lineage import data_residents as lineage_data_residents, message_events as lineage_message_events; from management_portal.society_service.resident import catalog as resident_catalog, conversation_stream as resident_conversation_stream, delivery_work as resident_delivery_work, execution_domain as resident_execution_domain, execution_work as resident_execution_work, protocol as resident_protocol, registration_domain as resident_registration_domain, input_queue_domain as resident_input_queue_domain
+from management_portal.society_service import invariant_locks, lifecycle; from management_portal.society_service.lineage import data_residents as lineage_data_residents, message_events as lineage_message_events; from management_portal.society_service.resident import catalog as resident_catalog, conversation_stream as resident_conversation_stream, execution_domain as resident_execution_domain, execution_work as resident_execution_work, protocol as resident_protocol, registration_domain as resident_registration_domain, input_queue_domain as resident_input_queue_domain
 from management_portal.society_service.domain_ports import execution_port
 from tests.support.resident_execution_test_support import resident_record, input_delivery  # noqa: F401
 
@@ -36,7 +37,7 @@ def test_plain_admission_never_loads_workspace_or_projects_inline(input_delivery
     second = send(input_delivery, "b", "Next input")
     assert first["accepted"] and second["accepted"]
     assert "state" not in first and "cursor" not in first
-    assert resident_delivery_work.pending_ids() == [input_delivery["resident_id"]]
+    assert pub.pending_ids() == [input_delivery["resident_id"]]
     repository = resident_conversation_stream.get_repository()
     assert repository.message(input_delivery["resident_id"], first["message_id"]) is not None
     assert repository.input_state(input_delivery["resident_id"], first["message_id"])["state"] == "queued"
@@ -118,12 +119,12 @@ def test_image_cleanup_failure_retries_without_rejecting_admitted_input(input_de
     assert result["accepted"] and not calls
     rid = input_delivery["resident_id"]
     with pytest.raises(OSError, match="image cleanup unavailable"):
-        resident_delivery_work.drain(rid)
-    assert resident_delivery_work.pending_ids() == [rid]
+        pub.drain(rid)
+    assert pub.pending_ids() == [rid]
     assert resident_conversation_stream.get_repository().input_state(rid, result["message_id"])["state"] in {"queued", "running"}
-    resident_delivery_work.drain(rid)
+    pub.drain(rid)
     assert len(calls) == 2
-    assert resident_delivery_work.pending_ids() == []
+    assert pub.pending_ids() == []
 
 
 def test_admission_rolls_back_input_with_failed_job_commit(input_delivery, monkeypatch):
@@ -135,7 +136,7 @@ def test_admission_rolls_back_input_with_failed_job_commit(input_delivery, monke
     monkeypatch.setattr(store, "put_resident_execution_record", mock.Mock(side_effect=RuntimeError("commit failed")))
     with pytest.raises(RuntimeError, match="commit failed"):
         send(input_delivery)
-    assert resident_delivery_work.pending_ids() == []
+    assert pub.pending_ids() == []
     assert resident_conversation_stream.get_repository().message(input_delivery["resident_id"], "msg_" + "a" * 32) is None
 
 
@@ -149,19 +150,19 @@ def test_projection_failure_recovers_and_ack_cannot_delete_newer_delivery(input_
     projection = resident_execution_work.project_latest_conversation_state
     monkeypatch.setattr(resident_execution_work, "project_latest_conversation_state", mock.Mock(side_effect=RuntimeError("slow storage unavailable")))
     with pytest.raises(RuntimeError, match="storage unavailable"):
-        resident_delivery_work.drain(rid)
-    assert resident_delivery_work.pending_ids() == [rid]
+        pub.drain(rid)
+    assert pub.pending_ids() == [rid]
     events = []
     monkeypatch.setattr(lineage_message_events, "wake_watchers", lambda record, mid: events.append(mid))
     def publish_and_accept_next(*args, **kwargs):
         projection(*args, **kwargs)
         send(input_delivery, "b", "Arrived during projection")
     monkeypatch.setattr(resident_execution_work, "project_latest_conversation_state", publish_and_accept_next)
-    resident_delivery_work.drain(rid)
-    assert resident_delivery_work.pending_ids() == [rid]
+    pub.drain(rid)
+    assert pub.pending_ids() == [rid]
     monkeypatch.setattr(resident_execution_work, "project_latest_conversation_state", projection)
-    resident_delivery_work.recover()
-    assert resident_delivery_work.pending_ids() == []
+    pub.recover()
+    assert pub.pending_ids() == []
     assert events == ["msg_" + "a" * 32, "msg_" + "b" * 32]
 
 
@@ -172,7 +173,7 @@ def test_failed_wake_does_not_turn_committed_send_into_failure(input_delivery, m
     """
     monkeypatch.setattr(lifecycle, "notify_execution_binding", mock.Mock(side_effect=RuntimeError("coordinator unavailable")))
     assert send(input_delivery)["accepted"]
-    assert resident_delivery_work.pending_ids() == [input_delivery["resident_id"]]
+    assert pub.pending_ids() == [input_delivery["resident_id"]]
 
 
 def prepare_injection(record):
@@ -224,7 +225,7 @@ def test_injection_ack_is_durable_and_dispatch_is_unlocked(input_delivery, monke
     assert snapshot['queue']['receiving'] == receipt['queue']['receiving']
     service.append_input.assert_not_called()
     assert resident_protocol.inject_queued_input_into_active_turn(rid, "CASE-A", mid)["already_injected"]
-    resident_delivery_work.drain(rid)
+    pub.drain(rid)
     service.append_input.assert_called_once()
     job = resident_execution_work.read(input_delivery)
     if status == "delivered":
@@ -250,7 +251,7 @@ def test_blocked_projection_does_not_block_next_send(input_delivery, monkeypatch
         return original(*args, **kwargs)
     monkeypatch.setattr(resident_execution_work, "project_latest_conversation_state", slow)
     with ThreadPoolExecutor(max_workers=2) as executor:
-        pending = executor.submit(resident_delivery_work.drain, input_delivery["resident_id"])
+        pending = executor.submit(pub.drain, input_delivery["resident_id"])
         try:
             assert entered.wait(2)
             assert executor.submit(send, input_delivery, "b", "Second input").result(timeout=2)["accepted"]
@@ -288,7 +289,7 @@ def test_injection_preparation_revalidates_turn_without_blocking_state(input_del
                 current["execution_id"] = "execution-" + "2" * 24
             resident_execution_work.write(input_delivery, current)
     with ThreadPoolExecutor(max_workers=2) as executor:
-        pending = executor.submit(resident_delivery_work.drain, rid)
+        pending = executor.submit(pub.drain, rid)
         try:
             assert entered.wait(2)
             executor.submit(change_turn).result(timeout=2)

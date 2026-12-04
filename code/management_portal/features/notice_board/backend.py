@@ -181,12 +181,12 @@ class NoticeBoardBackend:
                 self._write_record(record)
                 changed = True
         if changed:
-            publish_local_projection_change(
+            classification_store.database().after_commit(lambda: publish_local_projection_change(
                 "notice-board",
                 clean_post_id,
                 fields=["category"],
                 details={"source": "automatic-classifier"},
-            )
+            ))
         return {
             "post_id": clean_post_id,
             "status": "updated" if changed else "unchanged",

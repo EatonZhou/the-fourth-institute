@@ -155,8 +155,7 @@ def _install_schema(pid, dsn, schema):
             conn.executescript(QUOTE_DDL)
             conn.execute("INSERT INTO meta(key, value) VALUES(?, ?)", ("schema_version", str(SCHEMA_VERSION)))
 
-        from .telegram_outbox import DDL
-        conn.executescript(DDL)
+        conn.execute("CREATE INDEX IF NOT EXISTS attachment_expiry ON attachment_deliveries(expires_at, token)")
 
 
 class RouterStore:

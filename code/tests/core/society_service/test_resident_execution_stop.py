@@ -5,6 +5,7 @@ the confirmed cancellation.
 :importance: P2
 """
 from __future__ import annotations
+from tests.support import society_publication_test_support as pub
 from management_portal.society_service.resident import conversation_stream as resident_conversation_stream
 from management_portal.society_service.domain_ports import execution_port
 
@@ -75,8 +76,7 @@ def test_stop_job_is_accepted_before_execution_binding(
     stored = resident_execution_work.read(resident_record)
     assert stored["stop_requested_by"] == "CASE-A"
     assert stored["stop_requested_at"]
-    from management_portal.society_service.resident import delivery_work as resident_delivery_work
-    resident_delivery_work.drain(str(resident_record["resident_id"]))
+    pub.drain(str(resident_record["resident_id"]))
     assert repository.current_projection(resident_id)["state"]["work_state"] == "stopping"
     with pytest.raises(backend.ResidentTurnCancelled):
         resident_execution_engine_domain.durable_resident_execution_request(
@@ -339,7 +339,7 @@ def test_stop_job_cancels_its_execution(
     cancel.assert_not_called()
     assert resident_execution_work.read(resident_record)["actor"] == "sample_admin"
     from management_portal.society_service.resident import delivery_work as resident_delivery_work
-    resident_delivery_work.drain(str(resident_record["resident_id"]))
+    pub.drain(str(resident_record["resident_id"]))
     projection = repository.current_projection(
         str(resident_record["resident_id"]),
     )
@@ -633,7 +633,7 @@ def test_stop_intent_is_durable_without_waiting_for_execution_service(
     assert result["cancellation_requested"] is True
     cancel.assert_not_called()
     from management_portal.society_service.resident import delivery_work as resident_delivery_work
-    resident_delivery_work.drain(str(resident_record["resident_id"]))
+    pub.drain(str(resident_record["resident_id"]))
     assert repository.current_projection(
         str(resident_record["resident_id"])
     )["state"]["work_state"] == "stopping"

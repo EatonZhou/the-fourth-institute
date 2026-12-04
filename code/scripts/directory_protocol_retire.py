@@ -87,7 +87,7 @@ def cleanup_external_owned():
             cancel_owner_moves(connection, row['owner_id'])
         directories = external_owned_directories(connection, instance)
         boundaries = [instance.root, *(instance.area(area) for area in AREAS)]
-        for task in queue.status(connection=connection):
+        for task in queue.status(connection=connection, unfinished=True):
             path = cleanup_path(task['location'])
             if (not task['completed_at'] and not program_dependency(path, instance)
                     and not any(path.is_relative_to(root) for root in boundaries)):
@@ -95,7 +95,7 @@ def cleanup_external_owned():
         ids = [enqueue_directory_cleanup(path, owner_id=owner, operation_id='instance-retire:' + instance.instance_id,
                              actor='instance-retirement', connection=connection) for path, owner in directories.items()]
     for cleanup_id in ids:
-        queue.run_pending(cleanup_id=cleanup_id)
+        queue.advance(cleanup_id)
     pending = [task for cleanup_id in ids for task in queue.status(cleanup_id=cleanup_id) if not task['completed_at']]
     if pending:
         raise RuntimeError('External object cleanup remains pending: ' + ', '.join(task['location'] for task in pending))

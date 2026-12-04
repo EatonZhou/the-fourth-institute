@@ -13,6 +13,8 @@ from management_common.database.time import epoch_seconds, instant
 from management_common.domain_database import DomainDatabase
 from management_common.location_records import located_record, stored_record
 
+from . import job_records as jobs
+
 SCHEMA = "paper"
 OWNER = "state"
 CONTENT = {"paper_id": "TEXT", "created_by": "TEXT", "created_at": "TIMESTAMPTZ"}
@@ -52,12 +54,15 @@ KINDS = {
 
 def _record_table(kind):
     identity, fields = KINDS[kind]
+    if kind == "review_jobs":
+        return ""
+    if kind in jobs.KINDS:
+        fields = {k: v for k, v in fields.items() if k not in jobs.LIFECYCLE}
     columns = ",".join(f"{key} {sql_type}" for key, sql_type in fields.items())
     ddl = f"CREATE TABLE IF NOT EXISTS {kind} ({identity} TEXT PRIMARY KEY,{columns});\n"
-    if kind not in ("notes", "reviews"):
-        ddl += f"CREATE INDEX IF NOT EXISTS {kind}_created ON {kind}(created_at,{identity});\n"
     if "paper_id" in fields:
-        ddl += f"CREATE INDEX IF NOT EXISTS {kind}_paper_created ON {kind}(paper_id,created_at,{identity});\n"
+        index_columns = "paper_id,created_at" if "created_at" in fields else "paper_id"
+        ddl += f"CREATE INDEX IF NOT EXISTS {kind}_paper ON {kind}({index_columns},{identity});\n"
     return ddl
 
 
@@ -217,7 +222,7 @@ def records(kind, *, paper_id=None):
     where = " WHERE paper_id=%s" if paper_id is not None else ""
     with database().read() as connection:
         rows = connection.execute(
-            f"SELECT * FROM {kind}{where} ORDER BY created_at NULLS FIRST,{identity}",
+            f"SELECT * FROM {jobs.relation(kind)}{where} ORDER BY created_at NULLS FIRST,{identity}",
             (str(paper_id),) if paper_id is not None else (),
         ).fetchall()
         return decode_many(connection, kind, rows)
@@ -228,7 +233,7 @@ def get(kind, record_id):
     if not record_id:
         return None
     with database().read() as connection:
-        row = connection.execute(f"SELECT * FROM {kind} WHERE {identity}=%s", (str(record_id),)).fetchone()
+        row = connection.execute(f"SELECT * FROM {jobs.relation(kind)} WHERE {identity}=%s", (str(record_id),)).fetchone()
         return decode(kind, row) if row else None
 
 
@@ -239,7 +244,7 @@ def latest(kind, *, paper_id):
         raise ValueError(f"Paper record kind has no paper: {kind}")
     with database().read() as connection:
         row = connection.execute(
-            f"SELECT * FROM {kind} WHERE paper_id=%s "
+            f"SELECT * FROM {jobs.relation(kind)} WHERE paper_id=%s "
             f"ORDER BY created_at DESC NULLS LAST,{identity} DESC LIMIT 1", (str(paper_id),),
         ).fetchone()
         return decode(kind, row) if row else None
@@ -255,7 +260,7 @@ def latest_per_paper(kind, *, paper_ids):
         return []
     with database().read() as connection:
         rows = connection.execute(
-            f"SELECT DISTINCT ON (paper_id) * FROM {kind} WHERE paper_id=ANY(%s) "
+            f"SELECT DISTINCT ON (paper_id) * FROM {jobs.relation(kind)} WHERE paper_id=ANY(%s) "
             f"ORDER BY paper_id,created_at DESC NULLS LAST,{identity} DESC", (ids,),
         ).fetchall()
         return decode_many(connection, kind, rows)
@@ -271,7 +276,7 @@ def count_for_papers(kind, *, paper_ids):
         return 0
     with database().read() as connection:
         row = connection.execute(
-            f"SELECT count(*) AS count FROM {kind} WHERE paper_id=ANY(%s)", (ids,),
+            f"SELECT count(*) AS count FROM {jobs.relation(kind)} WHERE paper_id=ANY(%s)", (ids,),
         ).fetchone()
         return int(row["count"])
 
@@ -318,10 +323,48 @@ def catalog_review_counts(paper_ids):
     return {row["paper_id"]: row["count"] for row in rows}
 
 
+def _write_job(connection, kind, record, *, create):
+    identity = record["job_id"]
+    from management_common.tasks.attempts import current_attempt
+    attempt = current_attempt()
+    owned = attempt and (attempt["kind"], attempt["task_id"]) == ("paper-" + jobs.KINDS[kind], identity)
+    if owned:
+        jobs.lock_attempt(connection, attempt)
+    current = get(kind, identity)
+    if create and current:
+        from psycopg.errors import UniqueViolation
+        raise UniqueViolation("Paper job ID already exists")
+    if not current and not jobs.admit(connection, kind, record):
+        raise ValueError("Paper job ID has already been used")
+    if current:
+        for key in ("created_by", "paper_id"):
+            if key in record and record[key] != current.get(key):
+                raise ValueError(f"Paper job {key} belongs to its original admission")
+        if owned and set(record) <= {"job_id","status","step","progress","error","updated_at"} and (
+                record.get("status", "running") == "running" and record.get("error", current["error"]) == current["error"]):
+            from management_common.tasks.store import update_progress
+            progress = {dest: record.get(src, current.get(src)) for src, dest in
+                        (("step","step"), ("progress","percent")) if src in record or src in current}
+            update_progress(connection, attempt, progress, force=progress.get("step") != current.get("step"))
+            return get(kind, identity)
+    values = encode(kind, record)
+    if kind != "review_jobs":
+        values = {k: v for k, v in values.items() if k not in jobs.LIFECYCLE}
+        changes = [k for k in values if k != "job_id"]
+        action = "DO UPDATE SET " + ",".join(f"{k}=excluded.{k}" for k in changes) if changes else "DO NOTHING"
+        if changes or not current:
+            connection.execute(f"INSERT INTO {kind} ({','.join(values)}) VALUES ({','.join(['%s'] * len(values))}) "
+                               f"ON CONFLICT (job_id) {action}", tuple(values.values()))
+    jobs.change(connection, jobs.KINDS[kind], identity, record)
+    return get(kind, identity)
+
+
 def append(kind, record):
     values = encode(kind, record)
     identity, _fields = _kind(kind)
     with mutation_lock(kind, record[identity]) as connection:
+        if kind in jobs.KINDS:
+            return _write_job(connection, kind, record, create=True)
         row = connection.execute(
             f"INSERT INTO {kind} ({','.join(values)}) VALUES ({','.join(['%s'] * len(values))}) RETURNING *",
             tuple(values.values()),
@@ -335,6 +378,8 @@ def merge(kind, record_id, patch):
     changes = [key for key in values if key != identity]
     update = ",".join(f"{key}=excluded.{key}" for key in changes) or f"{identity}=excluded.{identity}"
     with mutation_lock(kind, record_id) as connection:
+        if kind in jobs.KINDS:
+            return _write_job(connection, kind, {**patch, identity: record_id}, create=False)
         row = connection.execute(
             f"INSERT INTO {kind} ({','.join(values)}) VALUES ({','.join(['%s'] * len(values))}) "
             f"ON CONFLICT ({identity}) DO UPDATE SET {update} RETURNING *", tuple(values.values()),
@@ -345,6 +390,19 @@ def merge(kind, record_id, patch):
 def delete(kind, record_id):
     identity, _fields = _kind(kind)
     with mutation_lock(kind, record_id) as connection:
+        if kind in jobs.KINDS:
+            job = get(kind, record_id)
+            if not job:
+                return None
+            if job["status"] in {"running", "queued"}:
+                jobs.change(connection, jobs.KINDS[kind], str(record_id),
+                            {"status": "cancelled", "error": "Paper job removed"})
+            if kind == "review_jobs":
+                connection.execute(f"UPDATE {jobs.tasks()} SET result_ref=result_ref || %s WHERE kind='paper-review' AND task_id=%s",
+                                   (Jsonb({"removed": True}), record_id))
+            else:
+                connection.execute(f"DELETE FROM {kind} WHERE job_id=%s", (record_id,))
+            return job
         row = connection.execute(f"DELETE FROM {kind} WHERE {identity}=%s RETURNING *", (str(record_id),)).fetchone()
         return decode(kind, row) if row else None
 
@@ -353,6 +411,11 @@ def delete_paper(kind, paper_id):
     if "paper_id" not in _kind(kind)[1]:
         raise ValueError(f"Paper record kind has no paper: {kind}")
     with database().transaction(lock_key(kind)) as connection:
+        if kind in jobs.KINDS:
+            rows = records(kind, paper_id=paper_id)
+            for row in rows:
+                delete(kind, row["job_id"])
+            return len(rows)
         return connection.execute(f"DELETE FROM {kind} WHERE paper_id=%s", (str(paper_id),)).rowcount
 
 
@@ -367,19 +430,13 @@ def admit_deep_read(record):
     Concurrent admissions for the same paper share an exclusive lock.
     This is a registration transaction: no catalog, files, PDF or model IO.
     """
-    values = encode("deep_read_jobs", record)
     with locked_item("deep_read_jobs", "paper", record["paper_id"]) as connection:
         row = connection.execute(
-            "SELECT * FROM deep_read_jobs WHERE paper_id=%s AND status IN ('queued','running') "
+            f"SELECT * FROM {jobs.relation('deep_read_jobs')} WHERE paper_id=%s AND status IN ('queued','running') "
             "ORDER BY created_at DESC,job_id DESC LIMIT 1", (record['paper_id'],)).fetchone()
         if row:
             return decode("deep_read_jobs", row), False
-        row = connection.execute(
-            f"INSERT INTO deep_read_jobs ({','.join(values)}) VALUES ({','.join(['%s'] * len(values))}) RETURNING *",
-            tuple(values.values()),).fetchone()
-        from .task_queue import enqueue
-        enqueue("deep-read", record["job_id"], {}, connection=connection)
-        return decode("deep_read_jobs", row), True
+        return _write_job(connection, "deep_read_jobs", record, create=True), True
 
 
 def collection_job(job_id: str) -> dict | None:

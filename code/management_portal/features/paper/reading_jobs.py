@@ -9,43 +9,27 @@ import re
 import secrets
 import yaml
 
-from .task_queue import enqueue
 from management_portal.features.paper import state_store as paper_state_store, job_ownership as paper_job_ownership
 from management_portal.features.paper.detail import get_paper_detail
 from management_portal.features.paper.records import _now, _slugify
 from management_portal.features.paper.resident import _resident_reply
 from management_portal.features.paper.store import DATA_ROOT, LOCK, PAPER_STORE, _all_papers, _analysis_text, _extract_pdf_text, _local_pdf_for_paper, _notify_paper_projection, _paper_by_id, _paper_public, _paper_store_file, _pdf_text_for_paper, _update_paper_fields
 from management_portal.resources import get_resource_service
-from management_portal.runtime.shared_state import atomic_replace_json, exclusive_file_lock
+from management_portal.runtime.shared_state import atomic_replace_json
 
 
 ANALYSIS_ROOT = DATA_ROOT / "analysis"
 
 
-def _publish_run_record(kind: str, paper_id: str, job_id: str) -> None:
-    # A late callback must publish the latest commit, even when another Web
-    # process has already published a later update for the same file.
-    key = hashlib.sha256(f"{paper_id}\n{job_id}".encode()).hexdigest()
-    with exclusive_file_lock(PAPER_STORE.root / "_work" / "run_locks" / f"{key}.lock"):
-        latest = paper_state_store.get(kind, job_id)
-        if latest and latest.get("paper_id") == paper_id:
-            PAPER_STORE.write_run_record(latest)
-
-
-def _set_job_with_run_record(kind: str, job_id: str, patch: dict) -> dict:
-    with paper_state_store.database().transaction():
-        values = {**patch, "updated_at": _now()}
-        found = (paper_job_ownership.worker_write(job_id, values)
-                 if paper_job_ownership.is_worker()
-                 else paper_state_store.merge(kind, job_id, values))
-        if paper_id := found.get("paper_id"):
-            paper_state_store.database().database.after_commit(
-                lambda: _publish_run_record(kind, paper_id, job_id))
-    return found
+def _set_job(kind, job_id, patch):
+    values = {**patch, "updated_at": _now()}
+    if paper_job_ownership.is_worker():
+        return paper_job_ownership.worker_write(job_id, values)
+    return paper_state_store.merge(kind, job_id, values)
 
 
 def _set_deep_read_job(job_id: str, patch: dict) -> dict:
-    found = _set_job_with_run_record("deep_read_jobs", job_id, patch)
+    found = _set_job("deep_read_jobs", job_id, patch)
     _notify_paper_projection(
         found.get("paper_id") or job_id,
         fields=["deep_read"],
@@ -54,7 +38,7 @@ def _set_deep_read_job(job_id: str, patch: dict) -> dict:
 
 
 def _set_exp_job(job_id: str, patch: dict) -> dict:
-    found = _set_job_with_run_record("exp_jobs", job_id, patch)
+    found = _set_job("exp_jobs", job_id, patch)
     _notify_paper_projection(
         found.get("paper_id") or job_id,
         fields=["exp"],
@@ -324,12 +308,7 @@ def _run_deep_read_job(job_id: str) -> None:
             raise KeyError("Deep Read job not found")
         if str(job.get("status") or "") in {"done", "error"}:
             return
-        handoff_fields = set(job.get("resident_handoff") or {}) - {paper_job_ownership.CLAIM_KEY}
-        generation = ((job.get("resident_handoff") or {}).get(paper_job_ownership.CLAIM_KEY) or {}).get("generation", 1)
-        if job.get("status") == "running" and generation == 1 and not handoff_fields and not job.get("resident_input_message_id"):
-            # Legacy in-flight rows have no durable submission boundary. Do
-            # not infer "never submitted" from an absent receipt after restart.
-            _set_deep_read_job(job_id, {"resident_handoff": {"_submission_started": True}})
+        handoff_fields = set(job.get("resident_handoff") or {})
         paper_id = str(job.get("paper_id") or "")
         paper = get_paper_detail(paper_id, sections=[])["paper"]
         actor = str(job.get("created_by") or "portal")
@@ -449,7 +428,6 @@ def _run_deep_read_job(job_id: str) -> None:
                 patch["resident_handoff"] = {**receipt_from_resident_handle(exc.handle), **patch.get("resident_handoff", {})}
             if "resident_handoff" in patch:
                 patch["resident_handoff"] = {**receipt, **patch["resident_handoff"]}
-                patch["resident_handoff"].pop(paper_job_ownership.CLAIM_KEY, None)
             _set_deep_read_job(job_id, patch)
             return
         rejection = {}
@@ -591,7 +569,6 @@ def start_exp(payload: dict, actor: str) -> dict:
                 "usage": {},
             }
             paper_state_store.append("exp_jobs", job)
-            enqueue("exp", job_id, {}, connection=connection)
     return job
 
 

@@ -323,7 +323,7 @@ def invalidate_sidebar_projection(notification) -> None:
     if subject.endswith(".conversation"):
         _invalidate_agent_conversation_cache()
         return
-    if subject.startswith("portal.execution."):
+    if subject.startswith(("portal.execution.", "portal.task.")):
         return
     resident_sidebar_backend.invalidate_snapshot_cache()
 

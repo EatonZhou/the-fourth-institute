@@ -133,19 +133,13 @@ def relocate_pending_cleanup(connection, relocate):
     from .dependencies import prepare_write
     prepare_write(connection)
     queue.lock(connection)
-    rows = connection.execute(f'SELECT * FROM {queue.table} '
-                              'WHERE completed_at IS NULL FOR UPDATE').fetchall()
+    rows = connection.execute(f"""SELECT * FROM {queue.rows}
+        WHERE state IN ('queued','running','expiring') FOR UPDATE""").fetchall()
     for row in rows:
         location = relocate(row['location'])
-        if location != row['location']:
-            connection.execute(f'UPDATE {queue.table} SET location=%s WHERE cleanup_id=%s',
-                               (location, row['cleanup_id']))
-            queue.refresh_cleanup(row['cleanup_id'], connection=connection)
-        if 'preserved_locations' in dict(row):
-            cuts = [relocate(value) for value in row['preserved_locations']]
-            if cuts != row['preserved_locations']:
-                connection.execute(f'UPDATE {queue.table} SET preserved_locations=%s::jsonb WHERE cleanup_id=%s',
-                                   (json.dumps(cuts), row['cleanup_id']))
+        cuts = [relocate(value) for value in row['preserved_locations']]
+        if location != row['location'] or cuts != row['preserved_locations']:
+            queue.update_paths(connection, row, location, cuts)
 
 
 class DirectoryMoveStore:

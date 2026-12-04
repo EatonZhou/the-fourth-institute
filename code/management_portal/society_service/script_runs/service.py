@@ -387,6 +387,9 @@ def running_state(record):
 def _stop_run(record, result_file):
     _check_platform()
     pid = _runner_pid(record)
+    if (not record['unit'] and pid is None and sys.platform == 'linux'
+            and time.time() - datetime.fromisoformat(record['started_at']).timestamp() > 90):
+        record = {**record, 'unit': 'portal-script-' + record['script_run_id']}
     if not record['unit'] and pid is None:
         # An admission is durable before native launch. start() will perform
         # this cancellation when launch completes, including systemd's None PID.
@@ -450,3 +453,34 @@ def cancel(identifier, caller, *, lineage_id):
                        duration_seconds=row.get('duration_seconds') or time.time()-datetime.fromisoformat(row['started_at']).timestamp())
     revoke(row)
     return public(row)
+
+
+def delete_scoped_script_run(identifier, scope_id):
+    """Retire a closed test allocation and finish its directory effect in Society."""
+    from management_common.resource.lifecycle import LifecycleStore
+    from management_common.directory.cleanup_store import get_directory_cleanup_store
+    from management_common.directory.retention import enqueue_directory_cleanup
+    lifecycle = LifecycleStore()
+    scope = lifecycle.scope(scope_id)
+    if not scope or scope["state"] != "closing" or not lifecycle.owns(scope_id, identifier):
+        raise PermissionError("Script cleanup requires its closing allocation scope")
+    queue = get_directory_cleanup_store()
+    record = store.get(identifier)
+    if record:
+        if (record.get("identity") or {}).get("resource_lifecycle_id") != scope_id:
+            raise ValueError("Script run and test allocation have different scopes")
+        cancel(identifier, record["caller_id"], lineage_id=record["lineage_id"])
+        from .worker import deliver_before_deletion
+        deliver_before_deletion(identifier)
+        with store.domain().transaction() as connection:
+            queue.lock(connection)
+            row = store._read(connection, identifier, lock=True)
+            if row and row["status"] not in TERMINAL:
+                raise RuntimeError("Test ScriptRun has not stopped")
+            connection.execute("DELETE FROM runs WHERE script_run_id=%s", (identifier,))
+            enqueue_directory_cleanup(runtime.RUN_ROOT / identifier, owner_id=identifier,
+                                      operation_id="test-end:"+identifier, actor="directory-retention",
+                                      connection=connection)
+    queue.advance_owner(identifier)
+    if queue.status(owner_id=identifier, unfinished=True):
+        raise RuntimeError("Script cleanup is still pending")

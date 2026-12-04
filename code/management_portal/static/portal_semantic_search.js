@@ -220,6 +220,7 @@
     }
 
     function semanticProjectionMatches(detail) {
+      if (detail?.snapshot_required || detail?.task_changes?.some(change => change.kind === "semantic-search")) return true;
       const changes = detail?.projection_changes?.["semantic-search"];
       if (!changes || typeof changes !== "object") return false;
       return Object.values(changes).some(fields => (

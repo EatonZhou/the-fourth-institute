@@ -14,8 +14,9 @@ from .store import ReleaseStore, canonical
 def start_run(arguments, actor):
     store = ReleaseStore()
     run = store.create_run(actor=actor, **arguments)
-    if run['state'] in {'resolving', 'awaiting_supervisor'}:
-        dispatch_run(run)
+    if run['state'] in {'resolving', 'awaiting_supervisor'} and run['revision'] == 1:
+        from .tasks import dispatch_pending
+        dispatch_pending(run)
     return store.get_run(run["run_id"])
 
 

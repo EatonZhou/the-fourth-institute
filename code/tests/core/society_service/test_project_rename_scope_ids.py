@@ -3,6 +3,7 @@
 :module: workflow.project
 :design: decision_4648f7fa3295
 """
+from tests.support import society_publication_test_support as pub
 import json
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
@@ -113,7 +114,7 @@ def test_scope_writers_follow_typed_projects_and_read_back_through_cached_projec
     assert get_registry_store().get('domain_live_sources',ACTIVE)['attributes']['principal_hierarchy']['scope_ids']==['Old']
     assert preview.tables['society.residents']==3
     with store.database.snapshot() as c:
-        queued=c.execute('SELECT payload_json,revision FROM resident_resource_projection_outbox WHERE resident_id=%s',(ACTIVE,)).fetchone()
+        queued=c.execute(f"SELECT payload->'record' AS payload_json,(payload->>'revision')::bigint AS revision FROM {pub.tasks.table()} WHERE kind='{pub.tasks.PROJECTION}' AND subject=%s ORDER BY created_at DESC LIMIT 1",(ACTIVE,)).fetchone()
         assert queued['payload_json']['principal_hierarchy']['scope_ids']==['New']
         assert queued['payload_json']['project_id']=='New' and queued['revision']>1
 
@@ -179,7 +180,7 @@ def test_existing_resident_writer_cannot_restore_a_pre_rename_project_scope(scop
     assert current['project_id']=='New'
     assert current['principal_hierarchy']['scope_ids']==['New']
     with store.database.snapshot() as c:
-        queued=c.execute('SELECT payload_json FROM resident_resource_projection_outbox WHERE resident_id=%s',(ACTIVE,)).fetchone()[0]
+        queued=c.execute(f"SELECT payload->'record' AS payload_json FROM {pub.tasks.table()} WHERE kind='{pub.tasks.PROJECTION}' AND subject=%s ORDER BY created_at DESC LIMIT 1",(ACTIVE,)).fetchone()[0]
         assert queued['principal_hierarchy']['scope_ids']==['New']
         assert queued['project_id']=='New'
 

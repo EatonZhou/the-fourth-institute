@@ -3,6 +3,7 @@
 :module: resident.workspace-memory
 :design: decision_4aa13bc21e8e
 """
+from tests.support.directory_task_support import run_directory_tasks
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from threading import Event
@@ -145,7 +146,7 @@ def test_registration_abort_only_cleans_committed_ownership(creator, tmp_path, m
     assert content.read_text() == 'preexisting contents'
     creator.abort(actor='alice', operation_ids=['test-register'])
     assert not creator.workspaces.rows([resource_id])
-    get_directory_cleanup_store().run_pending()
+    run_directory_tasks(get_directory_cleanup_store())
     if committed:
         assert not root.exists()
     else:
@@ -242,7 +243,7 @@ def test_official_workspace_directory_entries(resource_workspace, instruction):
     resource_workspace.call('UnregisterResource', {'resource_id': wid}).raise_for_error()
     assert not resource_workspace.store.rows([wid])
     from management_common.directory.cleanup_store import get_directory_cleanup_store
-    get_directory_cleanup_store().run_pending()
+    run_directory_tasks(get_directory_cleanup_store())
     assert not root.exists()
 
 

@@ -15,8 +15,53 @@ MEMBER = "resident_eeee0000000b"
 EXACT = "resident_aaaaaaaaaaaa"
 
 
+def make_weixin_retry_due(router, actor):
+    from management_portal.features.telepus.outbound_tasks import WEIXIN, table
+    with router.connect() as conn:
+        conn.execute(f"UPDATE {table()} SET next_attempt_at=now() WHERE kind=? AND actor=? AND state='queued'",
+                     (WEIXIN,actor))
+
+
+def claim_and_run(kind, task_id, callback):
+    """Drive one attempt as the Web scanner would, using the test transport."""
+    from uuid import uuid4
+    from management_common.tasks import store as tasks
+    from management_common.tasks.attempts import attempt_scope
+    owner = 'telepus-' + uuid4().hex
+    with tasks.database().transaction() as conn:
+        job = tasks.claim_one(conn, owner, kind, task_id, owner_service="Web", lease_seconds=60)
+    if not job:
+        return
+    try:
+        with attempt_scope(job):
+            delay = callback(job)
+    except Exception as exc:
+        with tasks.database().transaction() as conn:
+            tasks.finish(conn, job, delay=min(300, 2 ** min(job["attempts"], 8)), error=type(exc).__name__)
+        raise
+    with tasks.database().transaction() as conn:
+        tasks.finish(conn, job, delay=delay, error="Waiting for channel" if delay else "")
+
+
+
 @pytest.fixture
-def telepus_schema():
+def telepus_schema(monkeypatch):
+    from management_portal.features.telepus import telegram_outbox
+    from management_portal.features.telepus.weixin_adapter import WeixinAdapter
+    signal = WeixinAdapter.flush
+    def drain(adapter, actor, *, manual=False):
+        signal(adapter, actor, manual=manual)
+        account = adapter.store.account(actor)
+        if account and account['status'] == 'active':
+            for row in adapter.store.pending('weixin:' + account['ilink_bot_id']):
+                adapter._schedule(row['id'])
+    monkeypatch.setattr(WeixinAdapter, 'flush', drain)
+    monkeypatch.setattr(WeixinAdapter, '_schedule', lambda self, task_id:
+                        claim_and_run('telepus-weixin-send', task_id, self._advance))
+    monkeypatch.setattr(telegram_outbox, 'send_pending', lambda adapter, task_id:
+                        claim_and_run(telegram_outbox.KIND, task_id, lambda job: telegram_outbox._send(adapter, job)))
+    from management_common.tasks import store as tasks
+    tasks.install()
     schema = "telepus_case_" + uuid.uuid4().hex[:16]
     yield schema
     with psycopg.connect(portal_database_url(), autocommit=True) as connection:
@@ -75,6 +120,15 @@ class FakePortal:
             messages = [item for item in messages if item["message_id"] == input_message_id
                         or item.get("reply_to_message_id") == input_message_id]
         return {"cursor": len(self.event_log[resident_id]), "messages": list(messages)}
+
+    def message(self, actor, resident_id, message_id):
+        assert actor == self.actor
+        messages = list(self.messages[resident_id])
+        for event in self.event_log[resident_id]:
+            value = (event.get('payload') or {}).get('message')
+            if value:
+                messages.append(value)
+        return next(row for row in messages if row['message_id'] == message_id)
 
     def events(self, actor, resident_id, after_cursor, limit=500):
         items = [{"cursor": index + 1, "event": event} for index, event in enumerate(self.event_log[resident_id])]

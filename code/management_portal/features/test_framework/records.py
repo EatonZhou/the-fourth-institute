@@ -704,7 +704,8 @@ class RunCoordinator:
                         enqueue_directory_cleanup(path.absolute(), owner_id=name, operation_id='orphan:' + name,
                                       actor='directory-retention', connection=connection)
                         removed.append(name)
-        queue.run_pending()
+        for name in set(removed):
+            queue.advance_owner(name)
         return removed
 
     def recover(self, run_ids: set[str] | None = None) -> list[str]:
@@ -756,7 +757,8 @@ class RunCoordinator:
             raise PermissionError("需要已认证用户")
         from management_common.directory.cleanup_store import get_directory_cleanup_store
         deleted = self.records.delete_many(run_ids, run_root=self.run_root)
-        outcomes = get_directory_cleanup_store().run_pending()
+        queue = get_directory_cleanup_store()
+        outcomes = [row for run_id in set(run_ids) for row in queue.advance_owner(run_id)]
         artifact_warnings = [f"运行产物清理失败：{row['owner_id']}（{row['last_error']}）"
                              for row in outcomes if row['status'] != 'completed' and row['owner_id'] in run_ids]
         return {

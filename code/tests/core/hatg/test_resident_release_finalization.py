@@ -4,6 +4,7 @@
 :importance: P1
 :design: decision_d19b9909a674
 """
+from tests.support.directory_task_support import run_directory_tasks
 import pytest
 from contextlib import nullcontext
 from types import SimpleNamespace
@@ -119,7 +120,7 @@ def test_unregister_returns_the_authorized_graph_deletion_receipt(team, monkeypa
     assert job["actor"] == ACTOR
     record_property("resource_id", rid)
     record_property("unregister_receipt", receipt.instruction_id)
-    store.run_pending(cleanup_id=job["cleanup_id"])
+    run_directory_tasks(store, cleanup_id=job["cleanup_id"])
     completed, = store.status(owner_id=rid)
     assert completed["status"] == "completed"
     assert completed["cleanup_id"] == job["cleanup_id"]

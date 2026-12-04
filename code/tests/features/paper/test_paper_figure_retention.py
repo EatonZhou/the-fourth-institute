@@ -5,6 +5,7 @@
 
 :module: workflow.paper
 """
+from tests.support.directory_task_support import run_directory_tasks
 from datetime import timedelta
 from hashlib import sha256
 import json
@@ -33,8 +34,8 @@ def declarations():
 def drain():
     queue = cleanup.DirectoryCleanupStore()
     with queue.database.transaction() as connection:
-        connection.execute(f'UPDATE {queue.table} SET available_at=clock_timestamp()')
-    return queue.run_pending()
+        connection.execute(f"""UPDATE {queue.tasks} SET next_attempt_at=clock_timestamp() WHERE task_id IN (SELECT cleanup_id FROM {queue.rows})""")
+    return run_directory_tasks(queue)
 
 
 @pytest.mark.parametrize('stage', ['render', 'metadata'])

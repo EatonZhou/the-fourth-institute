@@ -945,15 +945,20 @@ def test_followup_observations_use_owner_task_schema_and_business_facts(monkeypa
     queries = audit_db.followup_queries()
     with portal_database(schema='society').transaction() as c:
         c.execute(f'''INSERT INTO "{task_schema}".tasks
-            (kind,task_id,payload,state,deadline_at,next_attempt_at,lease_owner,lease_until) VALUES
-            ('paper','both','{{}}','expiring',now(),now(),'worker',now()),
-            ('paper','lease','{{}}','running',now()+interval '1 day',now(),'worker',now()),
-            ('paper','later','{{}}','queued',now()+interval '1 day',now(),null,null),
-            ('wall','deadline','{{}}','queued',now(),now(),null,null),
-            ('wall','done','{{}}','failed',now(),now(),null,null)''')
+            (owner_service,kind,task_id,payload,state,deadline_at,next_attempt_at,lease_owner,lease_until,ended_at) VALUES
+            ('Web','paper','both','{{}}','expiring',now(),now(),'worker',now(),null),
+            ('Web','paper','lease','{{}}','running',now()+interval '1 day',now(),'worker',now(),null),
+            ('Web','paper','later','{{}}','queued',now()+interval '1 day',now(),null,null,null),
+            ('Web','wall','deadline','{{}}','queued',now(),now(),null,null,null),
+            ('Web','wall','done','{{}}','failed',now(),now(),null,null,now())''')
         assert c.execute(queries['business_tasks.expired_by_kind']).fetchone()[0] == [
-            {'kind': 'paper', 'affected': 2, 'expired_lease': 2, 'past_deadline': 1},
-            {'kind': 'wall', 'affected': 1, 'expired_lease': 0, 'past_deadline': 1}]
+            {'owner_service': 'Web', 'kind': 'paper', 'affected': 2, 'expired_lease': 2, 'past_deadline': 1},
+            {'owner_service': 'Web', 'kind': 'wall', 'affected': 1, 'expired_lease': 0, 'past_deadline': 1}]
+        assert c.execute(queries['business_tasks.undeclared_kinds']).fetchone()[0] == [
+            {'kind': 'paper', 'affected': 3}, {'kind': 'wall', 'affected': 2}]
+        scanner_rows = c.execute(queries['business_tasks.scanners']).fetchone()[0]
+        assert {r['owner_service'] for r in scanner_rows} == {'ExecutionService', 'ResourceService', 'SocietyService', 'Web'}
+        assert next(r for r in scanner_rows if r['owner_service'] == 'Web')['oldest_wait_seconds'] is not None
         c.execute('CREATE TEMP TABLE content_changes(change_id text,payload jsonb)')
         c.execute('CREATE TEMP TABLE content_change_retention(change_id text, recorded_at timestamptz, committed_at timestamptz)')
         c.execute("""INSERT INTO content_changes SELECT id,jsonb_build_object('created_at', now()-interval '2 days')

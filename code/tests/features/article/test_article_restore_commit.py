@@ -84,9 +84,9 @@ def test_conflicts_do_not_clear_tombstone_or_publish(world, fault):
             world.queue.lock(conn)
             prepare_write(conn)
             if fault == 'cache_only':
-                conn.execute(f'UPDATE {world.queue.table} SET location=%s', (str(world.project / 'cache'),))
+                conn.execute(f"""UPDATE {world.queue.tasks} SET payload=jsonb_set(payload,'{{location}}',to_jsonb(%s::text)) WHERE task_id IN (SELECT cleanup_id FROM {world.queue.rows})""", (str(world.project / 'cache'),))
             else:
-                conn.execute(f'UPDATE {world.queue.table} SET completed_at=NULL')
+                conn.execute(f"""UPDATE {world.queue.tasks} SET state='queued',ended_at=NULL WHERE task_id IN (SELECT cleanup_id FROM {world.queue.rows})""")
     elif fault == 'source':
         world.files['old-source/main.tex'] = b'changed recursive descendant'
     elif fault == 'shared':
@@ -156,7 +156,7 @@ def test_final_owner_transaction_rechecks_preparation_changes(world, monkeypatch
                 conn.execute('INSERT INTO deleted_identities(resource_id) VALUES (%s)', ('Project',))
         elif fault == 'cleanup':
             with world.queue.database.transaction() as conn:
-                conn.execute(f'UPDATE {world.queue.table} SET completed_at=completed_at + interval \'1 second\'')
+                conn.execute(f"""UPDATE {world.queue.tasks} SET ended_at=ended_at + interval '1 second' WHERE task_id IN (SELECT cleanup_id FROM {world.queue.rows})""")
     monkeypatch.setattr(restore._ArticleRecoveryCreation, 'publish', change)
     with pytest.raises((ValueError, PermissionError, OSError, KeyError)):
         apply(world)

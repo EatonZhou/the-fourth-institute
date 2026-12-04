@@ -101,9 +101,11 @@ def rewrite_project_database(change, rewriter, *, apply):
                 # source receipt. Fence it with the renamed canonical record.
                 from .lineage.data_residents import resident_select, residents_from_rows
                 from .lineage.data_projection_outbox import ResidentProjectionOutbox
+                from . import publication_tasks as tasks
                 rows = connection.execute(resident_select(
-                    'WHERE r.resident_id=ANY(%s) AND EXISTS (SELECT 1 FROM resident_resource_projection_outbox o WHERE o.resident_id=r.resident_id)'),
-                    (scopes,)).fetchall()
+                    f"WHERE r.resident_id=ANY(%s) AND EXISTS (SELECT 1 FROM {tasks.table()} o "
+                    f"WHERE o.kind=%s AND o.state IN {tasks.ACTIVE} AND o.subject=r.resident_id)"),
+                    (scopes, tasks.PROJECTION)).fetchall()
                 for record in residents_from_rows(connection, rows):
                     ResidentProjectionOutbox.enqueue(connection, record['resident_id'], record)
         if apply and (change.renames_id or change.moves):

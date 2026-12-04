@@ -7,7 +7,7 @@
 from tests.support.isa_test_support import installed_instruction_store
 from management_portal.hatg import routing
 from management_portal.permission_system.facts import collect_portal_facts
-from management_portal.society_service.resident.resource_projection import ResidentResourceProjectionWorker
+from management_portal.society_service.resident.resource_projection import ResidentResourcePublisher
 from tests.support.isa_test_support import run
 from tests.support.paper_research_deleted_test_support import ACTOR, owners, prepare
 
@@ -23,7 +23,7 @@ def test_deleted_target_allows_only_exact_committed_projection_recovery(owners, 
     owners.permissions.instance.sync(collect_portal_facts(owners.resource))
     owners.permissions.grant(ACTOR, resident, "@admin")
     confirmations = []
-    confirm = ResidentResourceProjectionWorker.confirm_tombstone
+    confirm = ResidentResourcePublisher.confirm_tombstone
 
     def lose_first_ack(worker, resident_id, *args, **kwargs):
         result = confirm(worker, resident_id, *args, **kwargs)
@@ -33,7 +33,7 @@ def test_deleted_target_allows_only_exact_committed_projection_recovery(owners, 
                 raise OSError("lost confirmation after tombstone publication")
         return result
 
-    monkeypatch.setattr(ResidentResourceProjectionWorker, "confirm_tombstone", lose_first_ack)
+    monkeypatch.setattr(ResidentResourcePublisher, "confirm_tombstone", lose_first_ack)
     initial = run(instruction, arguments, actor=ACTOR, key=key)
     assert initial.error["code"] == "instruction.projection_pending"
     assert initial.error["commit_state"] == "committed"

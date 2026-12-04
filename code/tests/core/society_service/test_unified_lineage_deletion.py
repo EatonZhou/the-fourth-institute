@@ -3,6 +3,7 @@
 :module: lineage.service
 """
 from __future__ import annotations
+from tests.support.directory_task_support import run_directory_tasks
 from tests.support.directory_fixture_support import directory_owners  # noqa: F401
 from management_portal.society_service.resident import backend as resident_backend
 from management_portal.society_service.resident import catalog as resident_catalog
@@ -196,7 +197,7 @@ def test_lineage_page_delete_uses_resident_aggregate_delete(
     for operation_id in resident_domain.ready_resident_lifecycle_operations():
         assert resident_domain.resume_resident_lifecycle_operation(operation_id)
     from management_common.directory.cleanup_store import get_directory_cleanup_store
-    get_directory_cleanup_store().run_pending()
+    run_directory_tasks(get_directory_cleanup_store())
     assert not folder.exists()
     assert "recoverable_path" not in result
     for resident_id, agent in agents.items():
@@ -381,16 +382,16 @@ def test_lineage_cleanup_failure_preserves_deleted_identity_and_retryable_files(
     with monkeypatch.context() as failure:
         failure.setattr(directory_cleanup_store, "remove_path",
                         lambda *_args, **_kwargs: (_ for _ in ()).throw(OSError("remove failed")))
-        attempts = cleanup.run_pending()
+        attempts = run_directory_tasks(cleanup)
         assert attempts and all(item['status'] == 'retry' for item in attempts)
     assert folder.is_dir()
     assert resident_lineage.all() == []
     assert resource_records[LINEAGE_ID]["status"] == "deleted"
     assert all('remove failed' in item['last_error'] for item in cleanup.status())
     cleanup.database.write(lambda connection: connection.execute(
-        f'UPDATE {cleanup.table} SET available_at=to_timestamp(0) WHERE completed_at IS NULL',
+        f"""UPDATE {cleanup.tasks} SET next_attempt_at=to_timestamp(0) WHERE task_id IN (SELECT cleanup_id FROM {cleanup.rows}) AND ended_at IS NULL""",
     ))
-    cleanup.run_pending()
+    run_directory_tasks(cleanup)
     assert not folder.exists()
 
 
@@ -419,7 +420,7 @@ def test_lineage_cleanup_removes_results_an_agent_sealed_read_only(
     operation_id, = resident_domain.ready_resident_lifecycle_operations()
     assert resident_domain.resume_resident_lifecycle_operation(operation_id)
     from management_common.directory.cleanup_store import get_directory_cleanup_store
-    get_directory_cleanup_store().run_pending()
+    run_directory_tasks(get_directory_cleanup_store())
     assert not folder.exists()
     assert resident_record_domain.lifecycle_operations().health() == {"pending": 0, "failed": 0, "last_error": ""}
 

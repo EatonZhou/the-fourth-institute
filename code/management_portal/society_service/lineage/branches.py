@@ -256,8 +256,7 @@ def create_lineage_branch(
                     "kind": "discard_unattached_branch", "lineage_id": lineage_id,
                     "resident_id": created_resident_id, "actor": actor_id, "edge_id": edge_id, "source": source_node_id,
                 }])
-                c.execute("DELETE FROM society_followups WHERE task_id=%s",
-                          (followup_tasks.task_key("branch_attachment", created_resident_id),))
+                followup_tasks.settle_attachment(c, created_resident_id)
             raise
         return _lineage_branch_response(
             lineage,
@@ -381,9 +380,8 @@ def _attach_lineage_branch(
                        **({"family_id": payload["family_id"]} if payload.get("family_id") else {})},
                       connection=connection)
         from .. import followup_tasks
-        lineage_aggregate.lineage_catalog_store().state_store.database.write(lambda c: c.execute(
-            "DELETE FROM society_followups WHERE task_id=%s",
-            (followup_tasks.task_key("branch_attachment", created_resident_id),)))
+        lineage_aggregate.lineage_catalog_store().state_store.database.write(
+            lambda c: followup_tasks.settle_attachment(c, created_resident_id))
         return lineage
 
     lineage = lineage_aggregate.lineage_catalog_store().state_store.transaction(commit_branch)

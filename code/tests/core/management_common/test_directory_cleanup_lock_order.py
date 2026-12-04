@@ -49,7 +49,7 @@ def test_generated_cleanup_and_path_owner_do_not_invert_locks(tmp_path, monkeypa
         if name and 'pg_advisory_xact_lock' in statement:
             pid = execute(connection, 'SELECT pg_backend_pid()').fetchone()[0]
             observations.append({'role': name, 'pid': pid, 'key': parameters[0]})
-            if name == 'cleanup-tail' and parameters == (queue.table + ':paths',):
+            if name == 'cleanup-tail' and parameters == (queue.lock_namespace + ':paths',):
                 tail_requesting.set()
         return execute(connection, statement, parameters, **kwargs)
 
@@ -86,7 +86,9 @@ def test_generated_cleanup_and_path_owner_do_not_invert_locks(tmp_path, monkeypa
     record_property('lock_requests', json.dumps(observations))
     assert not errors, errors
     assert results[1]['status'] == 'completed'
-    assert not root.exists() and not other.exists()
+    assert not root.exists()
+    assert queue.advance(results[0])['status'] == 'completed'
+    assert not other.exists()
     assert all(row['status'] == 'completed' for row in queue.status())
     with queue.database.read() as connection:
         assert not connection.execute(f'SELECT 1 FROM {queue.reservations}').fetchall()
@@ -98,17 +100,15 @@ def test_installed_open_does_not_hold_initializer_lock():
         cleanup.DirectoryCleanupStore()
         with psycopg.connect(queue.database.dsn) as independent:
             assert independent.execute('SELECT pg_try_advisory_xact_lock(hashtextextended(%s,0))',
-                                       (queue.table + ':init',)).fetchone()[0]
+                                       (queue.lock_namespace + ':init',)).fetchone()[0]
 
 
-def test_partial_cleanup_installation_remains_rejected():
+def test_old_cleanup_table_requires_offline_migration():
     queue = cleanup.DirectoryCleanupStore()
     with pytest.raises(RuntimeError, match='offline maintenance'):
         with queue.database.transaction() as connection:
-            connection.execute(f'DROP TABLE {queue.reservations}')
+            connection.execute(f'CREATE TABLE {queue.lock_namespace} (id text)')
             cleanup.initialize_directory_schema(connection, queue.database.schema)
-    with queue.database.read() as connection:
-        assert connection.execute('SELECT to_regclass(%s)', (queue.reservations,)).fetchone()[0]
 
 
 def test_concurrent_fresh_initializers_recheck_under_lock():
@@ -131,7 +131,7 @@ def test_concurrent_fresh_initializers_recheck_under_lock():
         with queue.database.read() as connection:
             row = connection.execute('SELECT to_regclass(%s),to_regclass(%s)',
                 (f'"{schema}".cleanup', f'"{schema}".path_reservations')).fetchone()
-            assert row[0] and row[1]
+            assert row[0] is None and row[1] is not None
     finally:
         with queue.database.transaction() as connection:
             connection.execute(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE')

@@ -1,6 +1,7 @@
 """
 :module: platform.core
 """
+from tests.support.directory_task_support import run_directory_tasks
 import json
 from datetime import timedelta
 
@@ -33,7 +34,7 @@ def test_download_grant_is_removed_without_being_requested_again(tmp_path, legac
     assert store.sweep(now=now, owner_id=owner)['queued'] == 1
     # No download read triggers this removal; the ordinary queue owns it.
     for row in store.queue.status(owner_id=owner):
-        store.queue.run_pending(cleanup_id=row['cleanup_id'])
+        run_directory_tasks(store.queue, cleanup_id=row['cleanup_id'])
     assert not (tmp_path / 'downloads' / (token + '.json')).exists()
     assert grants.read(tmp_path, active, 'fixture', now)['caller'] == 'fixture'
     with pytest.raises(InstructionError):

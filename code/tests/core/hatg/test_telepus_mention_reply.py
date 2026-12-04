@@ -6,6 +6,7 @@ from tests.support.telepus_mention_reply_test_support import deliver, sent_text
 from copy import deepcopy
 from types import SimpleNamespace
 
+from management_portal.features.telepus.outbound_tasks import table as task_table
 import pytest
 
 from management_portal.features.telepus.mention_reply import enrich
@@ -113,7 +114,7 @@ def test_quote_routes_as_bound_user_with_original_quote_and_safe_audit(mentions,
     assert key['key'].startswith('weixin-chatroom:')
     assert '✅ 已发到' in sent_text(r) and not r.portal.delivered
     with r.notices.router.connect() as c:
-        for table in ('notification_deliveries', 'audit_events', 'outbound_queue'):
+        for table in ('notification_deliveries', 'audit_events', task_table()):
             assert 'PRIVATE TEXT' not in str(c.execute('SELECT * FROM ' + table).fetchall())
     assert 'PRIVATE TEXT' not in str(capsys.readouterr())
 
@@ -174,8 +175,7 @@ def test_non_reminder_quote_keeps_original_routing(mentions):
     assert not mentions.posts and mentions.portal.delivered
 
 
-def test_partial_send_only_marks_delivered_items_and_retry_keeps_identity(mentions, monkeypatch):
-    from management_portal.features.telepus import weixin_adapter
+def test_partial_send_only_marks_delivered_items_and_retry_keeps_identity(mentions):
     r = mentions
     enable(r, mention=True)
     for key in ('one', 'two', 'three'):
@@ -197,9 +197,8 @@ def test_partial_send_only_marks_delivered_items_and_retry_keeps_identity(mentio
     due(r)
     assert len(r.server.sent) == 1 and len(r.notices.pending(ACTOR)) == 2
     broken[0] = False
-    original_time = weixin_adapter.time.time
-    stamp = original_time() + 310
-    monkeypatch.setattr(weixin_adapter.time, 'time', lambda: stamp)
+    from tests.support.telepus_bridge_support import make_weixin_retry_due
+    make_weixin_retry_due(r.adapter.router.store, ACTOR)
     r.adapter.flush(ACTOR)
     assert len(r.server.sent) == 3 and not r.notices.pending(ACTOR)
     assert calls[1] == calls[2]

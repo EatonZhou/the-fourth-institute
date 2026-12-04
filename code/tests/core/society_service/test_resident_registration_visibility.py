@@ -6,6 +6,7 @@
 :module: resident.identity
 """
 from __future__ import annotations
+from tests.support import society_publication_test_support as pub
 from tests.support.directory_fixture_support import directory_owners  # noqa: F401
 from management_portal.society_service.resident import catalog as resident_catalog
 
@@ -16,7 +17,7 @@ import pytest
 
 from management_common.projection_receipts import CommittedProjectionError
 from management_portal.society_service import changes, resource_client; from management_portal.society_service.resident import domain as resident_domain
-from management_portal.society_service.resident.resource_projection import ResidentResourceProjectionWorker
+from management_portal.society_service.resident.resource_projection import ResidentResourcePublisher
 from tests.support.resident_creation_test_support import _new_session_payload
 from tests.support.isa_test_support import isolated_instruction_store  # noqa: F401 - fixture
 from tests.support.resident_registration_resource_ack_test_support import mark_deleted, registration
@@ -99,7 +100,7 @@ def test_failed_publication_recovery_marks_ready_once_and_stale_runtime_cannot_r
     if recovery == "worker":
         # Explicitly make the existing failed outbox retry due in this fixture.
         store.enqueue_resident_resource_projection(resident_id, pending)
-        assert ResidentResourceProjectionWorker(store, resource_client).drain_once() == 1
+        assert pub.publish_batch(ResidentResourcePublisher(store, resource_client)) == 2
     else:
         resident_domain.confirm_resident_registration(resident_id, "sample_admin")
     assert store.resident_record(resident_id)["registration_state"] == "ready"
@@ -154,7 +155,7 @@ def test_stale_or_deleted_resource_ack_cannot_publish_registration_ready(registr
     resident_id = failure.value.details["projection_failures"][0]["resident_id"]
     store = resident_catalog.get_catalog().state_store
     pending = store.resident_record(resident_id)
-    stale = store.claim_resident_resource_projections(resident_id=resident_id)
+    stale = pub.claim_projection(store, resident_id=resident_id)
     if race == "newer":
         store.enqueue_resident_resource_projection(resident_id, {**pending, "title": "new projection"})
     elif race == "tombstone":
@@ -163,10 +164,10 @@ def test_stale_or_deleted_resource_ack_cannot_publish_registration_ready(registr
         ])
     else:
         mark_deleted(store, resident_id)
-    receipt = store.complete_resident_resource_projections(stale)
+    receipt = pub.complete_projection(store, stale)
     assert receipt["ready_resident_ids"] == []
     if race == "newer":
-        assert receipt["completed"] == 0
+        assert receipt["ready_resident_ids"] == []
         assert store.resident_record(resident_id)["registration_state"] == "resource_pending"
     else:
         with pytest.raises(KeyError):

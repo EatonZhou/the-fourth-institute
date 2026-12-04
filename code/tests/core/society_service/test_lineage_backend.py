@@ -2,6 +2,7 @@
 :module: lineage.service
 """
 from __future__ import annotations
+from tests.support.directory_task_support import run_directory_tasks
 from tests.support.lineage_backend_test_support import lineage_store, sample_lineage_payload
 from tests.support.directory_fixture_support import directory_owners  # noqa: F401
 from management_portal.society_service import business_fact_views
@@ -567,7 +568,7 @@ def test_empty_lineage_delete_commits_identity_when_cleanup_fails(
 
     lineage_lifecycle.delete_lineage(created["lineage_id"], "sample_admin")
     queue = directory_cleanup_store.get_directory_cleanup_store()
-    assert all(item['status'] == 'retry' for item in queue.run_pending())
+    assert all(item['status'] == 'retry' for item in run_directory_tasks(queue))
 
     assert lineage_state._lineage_dir(created["lineage_id"]).is_dir()
     assert len(synced) == 1

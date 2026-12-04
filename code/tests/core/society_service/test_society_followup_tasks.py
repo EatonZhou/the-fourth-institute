@@ -2,6 +2,7 @@
 
 :module: lineage.team
 """
+from tests.support import society_publication_test_support as pub
 import pytest
 
 from management_portal.society_service import followup_tasks
@@ -17,20 +18,20 @@ def test_rollback_restart_duplicate_and_expiry(future_creation_store, monkeypatc
         with db.transaction() as c:
             key = followup_tasks.stage(c, "test", "one", resident_id="resident_111111111111")
             raise ValueError("rollback")
-    followup_tasks.consume(key)
+    pub.followup(key)
     assert calls == []
     with db.transaction() as c:
         assert key == followup_tasks.stage(c, "test", "one", resident_id="resident_111111111111")
-    followup_tasks.consume(key)
-    followup_tasks.consume(key)
+    pub.followup(key)
+    pub.followup(key)
     assert calls == [("test", {"resident_id": "resident_111111111111"})]
     with db.transaction() as c:
         key = followup_tasks.stage(c, "test", "two")
-    followup_tasks.consume(key, "deadline exceeded")
-    followup_tasks.consume(key, "deadline exceeded")
-    followup_tasks.consume(key)
+    pub.followup(key, "deadline exceeded")
+    pub.followup(key, "deadline exceeded")
+    pub.followup(key)
     with db.read() as c:
-        assert c.execute("SELECT failure FROM society_followups WHERE task_id=%s", (key,)).fetchone()[0] == "deadline exceeded"
+        assert pub.tasks.store.read_task(c,followup_tasks.KIND,key)["last_error"] == "deadline exceeded"
     assert len(calls) == 1
 
 
@@ -54,7 +55,7 @@ def test_failed_branch_compensation_survives_worker_restart(future_creation_stor
     rid, = children
     ops = record_domain.lifecycle_operations()
     if error is SystemExit:
-        followup_tasks.consume(followup_tasks.task_key("branch_attachment", rid))
+        pub.followup(followup_tasks.task_key("branch_attachment", rid))
     assert ops.pending(rid)
     with ops.store.database.read() as c:
         key = c.execute("SELECT operation_id FROM resident_lifecycle_operations WHERE resident_id=%s", (rid,)).fetchone()[0]
@@ -93,25 +94,11 @@ def test_full_quota_sync_removes_only_tombstoned_bindings(monkeypatch):
     port.forget_binding_quota_overrides.assert_called_once_with(["resident:" + dead])
 
 
-def test_web_callbacks_dispatch_to_society_by_task_id(future_creation_store, monkeypatch):
-    from unittest.mock import Mock
-    from management_common import society_rpc_client
-    from management_portal.resources import business_tasks_runtime
-    from management_portal.society_service.server import SocietyServiceServer
-
-    monkeypatch.setattr(business_tasks_runtime, "_HANDLERS", {})
-    followup_tasks.register()
-    run, expire = business_tasks_runtime._HANDLERS[followup_tasks.KIND]
-    server = Mock()
-    def request(socket, method, params, **kwargs):
-        return SocietyServiceServer.dispatch(server, method, params)
-    monkeypatch.setattr(society_rpc_client, "request_society", request)
+def test_owner_callback_defers_external_work(future_creation_store, monkeypatch):
     monkeypatch.setattr(followup_tasks, "_apply", lambda *args: 12)
     db = get_lineage_data_store().database
-    with db.transaction() as c:
-        key = followup_tasks.stage(c, "test", "rpc")
-    assert run(key, {}) == 12
-    expire(key, {}, "deadline expired in isolated test")
-    assert run(key, {}) is None
+    key = db.write(lambda c: followup_tasks.stage(c,"test","retry"))
+    assert pub.followup(key) == 12
     with db.read() as c:
-        assert c.execute("SELECT failure FROM society_followups WHERE task_id=%s", (key,)).fetchone()[0] == "deadline expired in isolated test"
+        row = pub.tasks.store.read_task(c, followup_tasks.KIND, key)
+        assert row["state"] == "queued" and row["attempts"] == 1

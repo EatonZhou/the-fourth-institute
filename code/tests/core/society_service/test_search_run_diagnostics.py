@@ -38,6 +38,8 @@ def observed(runtime, monkeypatch):
               "state": "completed" if index == 0 else "failed", "error": SECRET,
               "reply_message_ids": ["msg_reply"] if index == 0 else [], "updated_at": "2026-09-25T00:00:00Z"}
               for index, batch in enumerate(plan["batches"])}
+    with semantic_search_store.KNOWLEDGE_SEARCHES.locked():
+        semantic_search_store.KNOWLEDGE_SEARCHES.save({**identity,"query":current["query"],"status":"error"})
     semantic_search_store.run_input(SEARCH, identity,
                                    lambda: {"identity": identity, "catalog": [row for rows in catalogs for row in rows], "prompts": prompts})
     resources = Mock()

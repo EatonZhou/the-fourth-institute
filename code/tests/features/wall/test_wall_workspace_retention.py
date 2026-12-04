@@ -6,6 +6,7 @@
 
 :feature: workbench
 """
+from tests.support.directory_task_support import run_directory_tasks
 from pathlib import Path
 
 import pytest
@@ -118,7 +119,7 @@ def test_wall_release_preserves_source_after_last_real_resident_deletion(
         assert jobs and all(job['status'] == 'pending' for job in jobs)
     # A fresh cleanup owner resumes the durable queue independently of the
     # Resident lifecycle operation or a lost WALL reply.
-    outcomes = DirectoryCleanupStore().run_pending()
+    outcomes = run_directory_tasks(DirectoryCleanupStore())
     assert outcomes and all(job['status'] == 'completed' for job in outcomes)
     for resident in (first, second):
         assert not Path(resident['owned_workspace']['path']).exists()

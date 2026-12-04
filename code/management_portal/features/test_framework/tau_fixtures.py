@@ -154,7 +154,7 @@ def _journaled_release(resource_id, key, path):
 def _resume_project(project_id, state):
     from management_portal.resources import get_resource_service
 
-    scope_id = _project_release_scope(project_id, state['key'])
+    scope_id = _release_scope_id(project_id, state['key'])
     effects = get_resource_service().resume_scoped_project_deletion(
         project_id, scope_id=scope_id, actor=TAU_ACTOR, deleted_at=state['project_deleted_at'],
         deletion_id=state.get('project_deletion_id'))
@@ -185,7 +185,7 @@ def _denied_confirmation(error, resource_id, instruction, *, result=None, failur
     )
 
 
-def _project_release_scope(resource_id, key):
+def _release_scope_id(resource_id, key):
     match = re.fullmatch(r'test-release:([0-9a-f]{64}):' + re.escape(resource_id) + r':[0-9a-f]{32}', key)
     return match[1] if match else ''
 
@@ -216,7 +216,7 @@ def _release_resource_once(resource_id: str, key: str) -> dict | None:
         return
     if resource_id.startswith('script_run_'):
         from .run_cleanup import delete_script_run
-        delete_script_run(resource_id)
+        delete_script_run(resource_id, _release_scope_id(resource_id, key))
         return
 
     try:
@@ -224,7 +224,7 @@ def _release_resource_once(resource_id: str, key: str) -> dict | None:
             # Project is a registered identity exception, including names
             # beginning with "project-". Reuse the same deletion request even
             # after the identity is gone: its effects may still be pending.
-            scope_id = _project_release_scope(resource_id, key)
+            scope_id = _release_scope_id(resource_id, key)
             if key.startswith('test-release:'):
                 from management_common.resource.lifecycle import LifecycleStore
                 lifecycle = LifecycleStore()

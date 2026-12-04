@@ -11,6 +11,7 @@ from __future__ import annotations
 from contextlib import contextmanager
 from typing import Any
 
+from .. import publication_tasks as tasks
 from management_common.limit_contract import (
     limit_reached,
     limit_remaining,
@@ -198,7 +199,8 @@ def reservation_outcome(connection, lineage_id, wire_id, message_id, *, quiescen
     waiting = connection.execute(f"""
         SELECT 1 FROM pending_event_deliveries WHERE lineage_id=%s AND wire_id=%s
         UNION ALL SELECT 1 FROM resident_prepared_inputs WHERE message_id=%s
-        UNION ALL SELECT 1 FROM resident_delivery_work WHERE resident_id=%s AND message_id=%s
+        UNION ALL SELECT 1 FROM {tasks.table()} WHERE kind='{tasks.DELIVERY}' AND state IN {tasks.ACTIVE}
+          AND subject=%s AND payload->>'message_id'=%s
         UNION ALL SELECT 1 FROM resident_mailbox WHERE resident_id=%s AND message_id=%s
         UNION ALL SELECT 1 FROM {transaction_facts.input_facts()} i WHERE i.message_id=%s
         UNION ALL SELECT 1 FROM trigger_path_steps WHERE kind='resident' AND node_id=%s AND input_message_id=%s

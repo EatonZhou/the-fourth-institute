@@ -11,10 +11,7 @@ CONTRACT = "system_surface_search.v1"
 
 @dataclass(frozen=True)
 class SearchRuntime:
-    resume_pending_observation: Callable[[dict, Callable], dict]
-    start_refreshed_run: Callable[[dict, dict, Callable], dict]
     cancel_run: Callable[..., dict | None]
-    run_search_job: Callable[[str, str, int], None]
 
 
 _runtime: SearchRuntime | None = None

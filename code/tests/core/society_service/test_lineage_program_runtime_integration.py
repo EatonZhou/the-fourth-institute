@@ -2,6 +2,7 @@
 :module: operations.runtime
 """
 from __future__ import annotations
+from tests.support import society_publication_test_support as pub
 
 from tests.support.lineage_program_runtime_integration_test_support import ACTOR, PRODUCER_A, WORK_A, WORK_B, _component, _packet_reply, _wire, _worker, runtime_store
 from tests.support import society_service_test_support as lineage_test_support
@@ -378,15 +379,15 @@ def test_terminal_fact_reaches_observer_in_another_lineage(
         "execution_id": eid, "user_message_id": mid, "actor": ACTOR, "lineage_id": source["lineage_id"]
     }, "completed", "2026-10-14T00:00:00Z"))
     with db.read() as c:
-        rows = c.execute("""SELECT task_id,fact FROM resident_terminal_outbox WHERE fact->>'observer'='event'
-            AND fact->>'lineage_id'=%s""", (observer["lineage_id"],)).fetchall()
-        summary = c.execute("SELECT task_id FROM resident_terminal_outbox WHERE fact->>'observer'='summary'").fetchone()
-    terminal_outbox.consume(summary[0])
+        rows = c.execute(f"""SELECT task_id,payload AS fact FROM {pub.tasks.table()} WHERE kind='society.resident_terminal' AND payload->>'observer'='event'
+            AND payload->>'lineage_id'=%s""", (observer["lineage_id"],)).fetchall()
+        summary = c.execute(f"SELECT task_id FROM {pub.tasks.table()} WHERE kind='society.resident_terminal' AND payload->>'observer'='summary'").fetchone()
+    pub.terminal(summary[0])
     assert len(rows) == 1
     # A worker can stop after the effect commits but before deleting its delivery.
     terminal_outbox._deliver(rows[0]["fact"])
     for _ in range(2):
-        terminal_outbox.consume(rows[0][0])
+        pub.terminal(rows[0][0])
     assert sent == [WORK_B]
 
 

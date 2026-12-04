@@ -42,7 +42,7 @@ def jobs(tmp_path, monkeypatch):
     figures = Mock(return_value={"count": 2})
     monkeypatch.setattr(assets, "extract_refs", refs)
     monkeypatch.setattr(assets, "extract_figures", figures)
-    launch = Mock(return_value=True)
+    launch = Mock(wraps=assets.enqueue)
     monkeypatch.setattr(assets, "enqueue", launch)
     return SimpleNamespace(bundle=bundle, paper=paper, launch=launch, allowed=allowed, refs=refs, figures=figures)
 
@@ -70,13 +70,17 @@ def test_detail_reports_stored_status_without_replaying(jobs, monkeypatch, statu
     completed = subprocess.run([sys.executable, "-c", 'import json; from management_common.process.observation import process_identity; print(json.dumps(process_identity()))'], capture_output=True, text=True, check=True)
     owner = json.loads(completed.stdout)
     save(status=status, worker=owner)
-    before = list((jobs.bundle / "runs").glob("*.json"))[0].read_bytes()
+    if status == "running":
+        from management_portal.features.paper import job_records, state_store
+        with state_store.database().transaction() as db:
+            assert job_records.claim_now(db, "paper-assets", "assets-fixture", 30)
+    before = assets.assets_job_status(PAPER)
     monkeypatch.setattr(paper_detail, "_paper_by_id", lambda _: jobs.paper)
     monkeypatch.setattr(paper_detail, "_paper_public", lambda _: {"has_pdf": True})
     detail = paper_detail.get_paper_detail(PAPER, sections="none")
     assert detail["assets_job"]["status"] == status
     assert detail["assets_job"]["retryable"] is False
-    assert list((jobs.bundle / "runs").glob("*.json"))[0].read_bytes() == before
+    assert assets.assets_job_status(PAPER) == before
     jobs.launch.assert_not_called()
     jobs.refs.assert_not_called()
 
@@ -106,12 +110,12 @@ def test_live_or_unknown_worker_is_not_replayed(jobs):
 
 def test_stale_job_and_permission_denial_cannot_write(jobs):
     save()
-    before = list((jobs.bundle / "runs").glob("*.json"))[0].read_bytes()
+    before = assets.assets_job_status(PAPER)
     with pytest.raises(PermissionError):
         assets.retry_assets({"paper_id": PAPER, "job_id": "assets-fixture"}, "old-author")
     with pytest.raises(ValueError, match="changed"):
         assets.retry_assets({"paper_id": PAPER, "job_id": "stale"}, "current-caller")
-    assert list((jobs.bundle / "runs").glob("*.json"))[0].read_bytes() == before
+    assert assets.assets_job_status(PAPER) == before
     jobs.launch.assert_not_called()
 
 

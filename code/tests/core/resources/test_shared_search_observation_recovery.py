@@ -38,13 +38,15 @@ def pending(jobs, arguments, *, unknown=False):
     )
 
 
-def worker(jobs, job):
-    adapter.run_search_job(job['search_id'], jobs.surface, job['run_generation'])
+def worker(jobs, job, waiting=lambda: None):
+    from management_portal.society_service.runtime.context_task_handlers import run_search
+    while run_search(f"{job['search_id']}:{job['run_generation']}",job):
+        waiting()
 
 
 @pytest.mark.parametrize('unknown', [False, True])
-def test_pending_continues_in_same_business_call_on_every_surface(surface_jobs, monkeypatch, unknown):
-    """各检索面遇到观察待定时在同一业务调用内继续观察原提交"""
+def test_pending_retries_the_same_submission_on_every_surface(surface_jobs, monkeypatch, unknown):
+    """各检索面遇到观察待定时由下一次任务认领继续观察原提交"""
     jobs = surface_jobs
     job = jobs.create()
     observations = []
@@ -67,18 +69,17 @@ def test_pending_continues_in_same_business_call_on_every_surface(surface_jobs, 
 
     jobs.invoke.side_effect = invoke
     wait = Mock(side_effect=waiting)
-    monkeypatch.setattr(adapter, '_wait_for_next_observation', wait)
-    worker(jobs, job)
+    worker(jobs, job, wait)
 
     assert wait.call_count == 2
     assert len(jobs.submitted) == 1
-    for field in ('job', 'surface', 'prompt', 'batch_id', 'plan_fingerprint'):
+    for field in ('surface', 'prompt', 'batch_id', 'plan_fingerprint'):
         assert all(call[field] == observations[0][field] for call in observations)
     current = jobs.getter(job['search_id'])
     assert current['status'] == 'done' and not current['observation_pending']
     assert current['results'] and client.read_shared_search_plan(job=current, surface=jobs.surface)['status'] == 'completed'
     assert 'service_invocation' not in current
-    jobs.prepare.assert_called_once()
+    assert jobs.prepare.call_count == 3
     jobs.cancel.assert_not_called()
 
 
@@ -104,9 +105,8 @@ def test_pending_second_batch_keeps_prior_success_and_never_publishes_partial_re
         jobs.cancel.assert_not_called()
 
     jobs.invoke.side_effect = invoke
-    monkeypatch.setattr(adapter, '_wait_for_next_observation', waiting)
-    worker(jobs, job)
-    assert attempts == ['batch-0', 'batch-1', 'batch-1', 'batch-2']
+    worker(jobs, job, waiting)
+    assert attempts == ['batch-0','batch-1','batch-0','batch-1','batch-2']
     assert len(jobs.submitted) == len(set(jobs.submitted)) == 3
     assert len(jobs.getter(job['search_id'])['results']) == 6
 
@@ -134,9 +134,8 @@ def test_authoritative_terminal_after_pending_is_not_retried(paper_jobs, monkeyp
         raise client.SharedSearchInvocationFailed('opaque failure', receipt=batch, input_state=input_state)
 
     jobs.invoke.side_effect = invoke
-    monkeypatch.setattr(adapter, '_wait_for_next_observation', lambda: None)
     with pytest.raises(client.SharedSearchInvocationFailed):
-        worker(jobs, job)
+        worker(jobs, job, lambda: None)
     current = jobs.getter(job['search_id'])
     assert current['status'] == ('cancelled' if terminal == 'cancelled' else 'error')
     assert not current['observation_pending'] and current['results'] == []
@@ -152,9 +151,8 @@ def test_arbitrary_timeout_is_not_an_observation_pending_signal(paper_jobs, monk
     job = jobs.create(ACTOR)
     jobs.invoke.side_effect = TimeoutError('provider read timed out')
     wait = Mock()
-    monkeypatch.setattr(adapter, '_wait_for_next_observation', wait)
     with pytest.raises(TimeoutError):
-        worker(jobs, job)
+        worker(jobs, job, wait)
     wait.assert_not_called()
     jobs.invoke.assert_called_once()
     jobs.cancel.assert_not_called()
@@ -175,9 +173,8 @@ def test_pending_from_another_binding_is_rejected(paper_jobs, monkeypatch, field
 
     jobs.invoke.side_effect = wrong
     wait = Mock()
-    monkeypatch.setattr(adapter, '_wait_for_next_observation', wait)
     with pytest.raises(ValueError):
-        worker(jobs, job)
+        worker(jobs, job, wait)
     wait.assert_not_called()
     jobs.fail.assert_called_once()
     assert jobs.fail.call_args.kwargs['job']['search_id'] == job['search_id']
@@ -198,8 +195,7 @@ def test_lifecycle_change_between_observations_never_revives_old_run(paper_jobs,
         }
         jobs.setter(job['search_id'], patch)
 
-    monkeypatch.setattr(adapter, '_wait_for_next_observation', change_lifecycle)
-    worker(jobs, job)
+    worker(jobs, job, change_lifecycle)
     jobs.invoke.assert_called_once()
     current = jobs.getter(job['search_id'])
     assert current['status'] == {'refresh': 'queued', 'delete': 'deleted', 'cancel': 'cancelled'}[change]
@@ -210,162 +206,12 @@ def poll(jobs, actor):
     return semantic_search_jobs.list_searches(jobs.surface, actor=actor, project='fixture')
 
 
-def test_authenticated_polling_recovers_only_marked_inflight_runs(surface_jobs, monkeypatch):
-    """已认证轮询只恢复带观察待定标记的运行中检索"""
+def test_authenticated_reads_leave_recovery_to_society_scanner(surface_jobs, monkeypatch):
     jobs = surface_jobs
     job = jobs.create()
-    monkeypatch.setattr(semantic_search_jobs, 'start_task', REAL_STARTER)
-    start = Mock(return_value=True)
-    monkeypatch.setattr(business_tasks, 'start', start)
-    jobs.setter(job['search_id'], {'status': 'running', 'observation_pending': True})
-    poll(jobs, '')  # internal unauthenticated projection reads must remain read-only
-    start.assert_not_called()
-    for actor in ('bob', 'alice'):
-        poll(jobs, actor)
-        assert start.call_args.args[2:] == (jobs.surface, job['search_id'], 1)
-        start.reset_mock()
-    for patch in ({'status': 'error'}, {'status': 'done'}, {'status': 'cancelled'},
-                  {'status': 'running', 'observation_pending': False},
-                  {'status': 'running', 'observation_pending': True, 'execution_contract': ''}):
-        jobs.setter(job['search_id'], patch)
-        poll(jobs, 'alice')
-    start.assert_not_called()
-
-
-def test_stale_poll_cannot_restart_a_refreshed_generation(paper_jobs):
-    """过时的轮询不能重启已刷新到新一代的检索"""
-    jobs = paper_jobs
-    job = jobs.create(ACTOR)
-    old = jobs.setter(job['search_id'], {'status': 'running', 'observation_pending': True})
-    jobs.setter(job['search_id'], {'status': 'queued', 'run_generation': 2})
-    starter = Mock()
-    current = adapter.resume_pending_observation(old, starter)
-    assert current['run_generation'] == 2
+    jobs.setter(job['search_id'],{'observation_pending':True, 'step':'waiting for search service'})
+    starter = Mock(side_effect=AssertionError('Read attempted to schedule a search'))
+    monkeypatch.setattr(semantic_search_jobs,'start_task',starter)
+    assert poll(jobs,job['created_by'])['searches'][0]['status'] == 'running'
+    assert semantic_search_jobs.get_search(jobs.surface,job['search_id'],actor=job['created_by'])['status'] == 'running'
     starter.assert_not_called()
-
-
-def test_authenticated_polling_recovers_frozen_plan_without_pending_marker(surface_jobs, monkeypatch):
-    """没有待定标记的冻结计划只由已认证用户的轮询恢复"""
-    jobs = surface_jobs
-    job = jobs.create()
-    starter = Mock(side_effect=lambda current: current)
-    monkeypatch.setattr(semantic_search_jobs, 'start_task', starter)
-    receipt = {field: job[field] for field in ('created_by', 'surface', 'search_id', 'run_generation')}
-    receipt.update({'plan_fingerprint': 'frozen-plan', 'is_current_generation': True,
-                    'fenced': False, 'status': 'running'})
-    jobs.plans[tuple(job[field] for field in ('created_by', 'surface', 'search_id', 'run_generation'))] = receipt
-    jobs.setter(job['search_id'], {'status': 'running', 'observation_pending': False})
-    poll(jobs, '')
-    starter.assert_not_called()
-    for actor in ('bob', 'alice'):
-        poll(jobs, actor)
-        assert starter.call_count == 1
-        assert 'service_invocation' not in starter.call_args.args[0]
-        starter.reset_mock()
-
-
-@pytest.mark.parametrize('changed', [
-    {'created_by': 'bob'}, {'surface': 'wall'}, {'search_id': 'search_ffffffffffff'},
-    {'run_generation': 2}, {'is_current_generation': False}, {'fenced': True},
-    {'status': 'cancelled'}, {'status': 'failed'}, {'plan_fingerprint': ''},
-])
-def test_poll_does_not_recover_unbound_or_fenced_plan(paper_jobs, changed):
-    """轮询不恢复绑定不符、fenced 或已终止的检索计划"""
-    jobs = paper_jobs
-    job = jobs.create(ACTOR)
-    receipt = {field: job[field] for field in ('created_by', 'surface', 'search_id', 'run_generation')}
-    receipt.update({'plan_fingerprint': 'frozen-plan', 'is_current_generation': True,
-                    'fenced': False, 'status': 'running', **changed})
-    jobs.plans[tuple(job[field] for field in ('created_by', 'surface', 'search_id', 'run_generation'))] = receipt
-    current = jobs.setter(job['search_id'], {'status': 'running', 'observation_pending': False})
-    starter = Mock()
-    adapter.resume_pending_observation(current, starter)
-    starter.assert_not_called()
-
-
-@pytest.mark.parametrize('marked_pending', [True, False])
-def test_paper_poll_recovers_lost_observer_and_deduplicates_active_business_task(paper_jobs, monkeypatch, marked_pending):
-    """Paper 轮询恢复丢失的观察者，沿用原计划且只启动一个业务任务"""
-    jobs = paper_jobs
-    job = jobs.create(ACTOR)
-
-    def interrupted(**arguments):
-        if arguments['batch_id'] == 'batch-0':
-            return jobs.complete(**arguments)
-        if marked_pending:
-            return pending(jobs, arguments)
-        jobs.complete(**arguments)
-        raise SystemExit('observer lost before recording provider completion')
-
-    jobs.invoke.side_effect = interrupted
-    monkeypatch.setattr(adapter, '_wait_for_next_observation', Mock(side_effect=SystemExit('observer lost')))
-    with pytest.raises(SystemExit):
-        worker(jobs, job)
-    old = jobs.getter(job['search_id'])
-    old_plan = client.read_shared_search_plan(job=old, surface=jobs.surface)
-    assert bool(old.get('observation_pending')) is marked_pending
-    assert old['status'] == 'running'
-    assert old['completed_batch_count'] == 1
-    started, release, finished = threading.Event(), threading.Event(), threading.Event()
-
-    def resumed(**arguments):
-        started.set()
-        assert release.wait(2)
-        _, batch = bound(jobs, arguments)
-        if batch['message_id'] in jobs.submitted:
-            batch['status'] = 'completed'
-        return jobs.complete(**arguments)
-
-    jobs.invoke.side_effect = resumed
-    monkeypatch.setattr(semantic_search_jobs, 'start_task', REAL_STARTER)
-    real_worker = semantic_search_jobs.run_job
-
-    def observe(*args):
-        try:
-            real_worker(*args)
-        finally:
-            finished.set()
-
-    tracked = Mock(side_effect=observe)
-    monkeypatch.setattr(semantic_search_jobs, 'run_job', tracked)
-    try:
-        semantic_search_jobs.get_search('paper', job['search_id'], actor=ACTOR)
-        assert started.wait(2)
-        semantic_search_jobs.get_search('paper', job['search_id'], actor=ACTOR)
-        poll(jobs, ACTOR)
-        assert tracked.call_count == 1
-    finally:
-        release.set()
-        assert finished.wait(3)
-    current = jobs.getter(job['search_id'])
-    assert current['status'] == 'done'
-    assert len(current['results']) == 6
-    assert current['run_generation'] == 1
-    current_plan = client.read_shared_search_plan(job=current, surface=jobs.surface)
-    assert current_plan['plan_fingerprint'] == old_plan['plan_fingerprint']
-    assert [batch['message_id'] for batch in current_plan['batches']] == [
-        batch['message_id'] for batch in old_plan['batches']]
-    assert len(jobs.submitted) == len(set(jobs.submitted)) == 3
-    jobs.cancel.assert_not_called()
-
-
-@pytest.mark.parametrize(
-    'surface_jobs', [surface for surface in SURFACES if surface not in {'paper', 'wall'}], indirect=True)
-def test_knowledge_detail_poll_recovers_for_admitted_actors_without_owner_gate(surface_jobs, monkeypatch):
-    """知识详情轮询为任何已准入用户恢复检索，不限于创建者"""
-    jobs = surface_jobs
-    job = jobs.create()
-    jobs.setter(job['search_id'], {'status': 'running', 'observation_pending': True})
-    starter = Mock(side_effect=lambda job: job)
-    monkeypatch.setattr(semantic_search_jobs, 'start_task', starter)
-    view = lambda actor: semantic_search_jobs.search_view(
-        job['search_id'], actor=actor, surfaces=semantic_search_jobs.RESOURCE_SCOPES)
-    with pytest.raises(KeyError):
-        view('')
-    starter.assert_not_called()
-    for actor in ('bob', 'alice'):
-        view(actor)
-        starter.assert_called_once()
-        assert starter.call_args.args[0]['created_by'] == job['created_by']
-        starter.reset_mock()
-

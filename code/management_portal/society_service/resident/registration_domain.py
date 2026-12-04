@@ -21,12 +21,12 @@ def _confirm_registered_resident_resources(
     record: dict[str, Any], *, committed_revision: int | None = None,
 ) -> None:
     from management_common.projection_receipts import project_committed
-    from .resource_projection import ResidentResourceProjectionWorker
+    from .resource_projection import ResidentResourcePublisher
 
     store = resident_catalog.get_catalog().state_store
     project_committed(
         resident_record_domain.resident_registration_projection_receipt(record, committed_revision=committed_revision),
-        lambda: ResidentResourceProjectionWorker(store, resource_client).confirm(record["resident_id"]),
+        lambda: ResidentResourcePublisher(store, resource_client).confirm(record["resident_id"]),
     )
 
 

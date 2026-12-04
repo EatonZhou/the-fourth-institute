@@ -1,7 +1,7 @@
 """Resident discovery: catalog, summary jobs, embeddings and search.
 
-Mechanical work (catalog sync, change detection, evidence preparation,
-embeddings) runs in SocietyService's worker.  Summaries are written by the
+The discovery worker reconciles the catalog. SocietyService tasks prepare
+evidence and compute changed embeddings.  Summaries are written by the
 Resident holding the Portal duty ``resident-summary``, through
 ``claim_summary_jobs`` (which hands out the evidence) → ``submit_summary`` (or
 ``release_summary_job``), with that Resident's own model and account.
@@ -27,6 +27,7 @@ from .evidence import (
     PROMPT_VERSION,
     SUMMARY_FIELDS,
     SUMMARY_INSTRUCTIONS,
+    embedding_document,
     fingerprint,
     message_fingerprint,
     message_id,
@@ -56,8 +57,6 @@ class Settings:
     full_rebuild_incrementals: int = 20
     full_rebuild_max_age_days: int = 30
     max_job_attempts: int = 6
-    prepare_batch_size: int = 4
-    prepare_lease_seconds: float = 1800.0
     claim_lease_seconds: float = 1800.0
     evidence_budget_chars: int = 160_000
     search_pool: int = 60
@@ -77,6 +76,7 @@ class ResidentContext:
         self._embedder = embedder
         self._explicit_embedder = embedder is not None
         self.settings = settings or Settings()
+        self.store.embedding_model = lambda: self.embedder.model_version if self.embeddings_available else None
 
     @property
     def embedder(self) -> ResidentEmbedder:
@@ -206,12 +206,6 @@ class ResidentContext:
 
     # -- evidence preparation ---------------------------------------------------
 
-    def prepare_due(self, *, limit: int | None = None) -> list[dict[str, Any]]:
-        jobs = self.store.take_jobs_to_prepare(
-            limit or self.settings.prepare_batch_size, lease_seconds=self.settings.prepare_lease_seconds,
-        )
-        return [self.prepare(job) for job in jobs]
-
     def prepare(self, job: dict[str, Any]) -> dict[str, Any]:
         """Read the conversation once; record pending requests directly, or store evidence for the writer."""
 
@@ -254,7 +248,7 @@ class ResidentContext:
             if conversation_change and not stable and mode != "full":
                 summary = summary_with_pending_requests(previous_summary, pending_requests)
                 result = self.store.complete_pending(
-                    resident_id, summary=summary, summary_text=summary_text(summary), source=source,
+                    job, summary=summary, summary_text=summary_text(summary), source=source,
                     prompt_version=PROMPT_VERSION,
                 )
                 return {"resident_id": resident_id, "result": "pending_recorded", **result}
@@ -274,14 +268,14 @@ class ResidentContext:
                 "evidence_refs": [message_id(item) for item in stable if message_id(item)][-40:],
                 "source": source,
             }
-            if not self.store.mark_ready(resident_id, prepared):
+            if not self.store.mark_ready(job, prepared):
                 return {"resident_id": resident_id, "result": "superseded"}
             return {"resident_id": resident_id, "result": "ready", "mode": mode, "messages": len(projected)}
         except Exception as exc:  # noqa: BLE001 - every failure backs off or parks the job
-            attempts = int(job.get("attempts") or 0) + 1
+            attempts = int(job.get("attempts") or 0)
             terminal = attempts >= self.settings.max_job_attempts
             self.store.fail_job(
-                resident_id, f"{type(exc).__name__}: {str(exc)[:800]}",
+                job, f"{type(exc).__name__}: {str(exc)[:800]}",
                 retry_at=after(delay_at(30, 1920, attempts)), terminal=terminal,
                 failed_source=source_key,
             )
@@ -306,6 +300,13 @@ class ResidentContext:
         return {"instructions": SUMMARY_INSTRUCTIONS, "summary_policy": policy(), "output_fields": list(SUMMARY_FIELDS), "jobs": eligible,
                 "remaining_ready": queue["ready"], "waiting": queue["waiting"]}
 
+    def renew_summary_claims(self, holder, claims):
+        from . import tasks
+        with self.store.transaction() as connection:
+            renewed = [tasks.renew_claim(connection,claim,holder,self.settings.claim_lease_seconds)
+                       for claim in sorted(set(claims))]
+        return {"renewed":renewed}
+
     def summary_queue(self) -> dict[str, int]:
         """Job counts only, so a timer's Effect can wake the writer just when ``ready`` > 0."""
 
@@ -323,8 +324,7 @@ class ResidentContext:
         source = evidence.get("source") or {}
         if ("summary_revision" in source and source["summary_revision"] !=
                 self.store.work_summary(job["resident_id"])["revision"]):
-            self.store.discard_summary_job(job["resident_id"])
-            self.store.enqueue(job["resident_id"], mode="incremental", reason="summary_revision_changed", available_at=utc_now())
+            self.store.replace_stale_claim(claim_id, holder)
             raise ValueError("工作摘要版本已变化，已重新排队，请重新认领后提交")
         clean["pending_requests"] = list(evidence.get("pending_requests") or [])
         clean["evidence_refs"] = list(evidence.get("evidence_refs") or [])
@@ -351,38 +351,24 @@ class ResidentContext:
 
     # -- embeddings -------------------------------------------------------------
 
-    def process_one_embedding(self) -> dict[str, Any] | None:
+    def embed(self, payload):
+        resident_id = payload['resident_id']
         with EMBEDDING_RUNTIME_LOCK:
             if not self.embeddings_available:
-                return None
-            return self._process_one_embedding_enabled()
-
-    def _process_one_embedding_enabled(self) -> dict[str, Any] | None:
-        job = self.store.claim_embedding_job()
-        if not job:
-            return None
-        resident_id = str(job.get("resident_id") or "")
-        try:
+                return {"resident_id":resident_id,"result":"disabled"}
             current = self.store.resident(resident_id)
-            if not current or not current.get("active"):
-                self.store.discard_embedding_job(resident_id)
-                return {"resident_id": resident_id, "result": "discarded"}
+            if not current or not current.get('active'):
+                return {"resident_id":resident_id,"result":"discarded"}
             document = embedding_document(current)
+            source = fingerprint(document)
+            if (payload.get("source_fingerprint",source) != source or
+                    payload.get("model_version",self.embedder.model_version) != self.embedder.model_version):
+                return {"resident_id":resident_id,"result":"superseded"}
             vector = self.embedder.embed_document(document)
             recorded = self.store.complete_embedding(
                 resident_id, vector=vector, model_version=self.embedder.model_version,
-                source_fingerprint=fingerprint(document),
-                summary_revision=int(current.get("summary_revision") or 0),
-            )
-            return {"resident_id": resident_id, "result": "embedded" if recorded else "superseded", "dimensions": len(vector)}
-        except Exception as exc:  # noqa: BLE001 - every failure backs off or parks the job
-            attempts = int(job.get("attempts") or 0) + 1
-            self.store.fail_embedding(
-                resident_id, f"{type(exc).__name__}: {str(exc)[:800]}",
-                retry_at=after(delay_at(15, 1920, attempts)),
-                terminal=attempts >= self.settings.max_job_attempts,
-            )
-            return {"resident_id": resident_id, "result": "failed", "error_type": type(exc).__name__}
+                source_fingerprint=source, summary_revision=int(current.get("summary_revision") or 0))
+            return {"resident_id":resident_id,"result":"embedded" if recorded else "superseded","dimensions":len(vector)}
 
     # -- reads ------------------------------------------------------------------
 
@@ -520,7 +506,7 @@ class ResidentContext:
             raise KeyError("Resident not found")
         if not self._global_summary_managed(resident_id):
             raise ValueError("Family 摘要由成员本人或门面的 Steward 维护，无需请求全局重建")
-        self.store.enqueue(resident_id, mode="full", reason=f"manual:{reason}"[:300], available_at=utc_now())
+        self.store.enqueue(resident_id, mode="full", reason=f"manual:{reason}"[:300], available_at=utc_now(), actor=actor)
         return {"schema": "tfi.resident-context.rebuild-requested.v1", "resident_id": resident_id, "queued": True}
 
     def submit_routing_eval_correction(
@@ -739,24 +725,6 @@ def public_candidate(item: dict[str, Any]) -> dict[str, Any]:
         "hybrid_score": float(item.get("hybrid_score") or 0),
         "retrieval_sources": list(item.get("retrieval_sources") or []),
     }
-
-
-def embedding_document(item: dict[str, Any]) -> str:
-    summary = item.get("summary") if isinstance(item.get("summary"), dict) else {}
-    parts = [
-        f"Resident: {item.get('title') or item.get('resident_id') or ''}",
-        f"Lineage: {item.get('lineage_title') or ''}",
-        f"Current focus: {summary.get('current_focus') or ''}",
-        f"Branch delta: {summary.get('branch_delta') or ''}",
-    ]
-    for key in (
-        "active_threads", "durable_expertise", "recent_results",
-        "primary_ownership", "supporting_expertise", "route_when", "avoid_when",
-    ):
-        values = summary.get(key) if isinstance(summary.get(key), list) else []
-        if values:
-            parts.append(f"{key}: " + "; ".join(str(value) for value in values[:16]))
-    return "\n".join(part[:2500] for part in parts if part.strip())[:12000]
 
 
 def _older_than(value: str, *, days: int) -> bool:

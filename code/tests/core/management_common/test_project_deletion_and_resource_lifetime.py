@@ -1,6 +1,7 @@
 """
 :module: workflow.wall
 """
+from tests.support.directory_task_support import run_directory_tasks
 from pathlib import Path
 from contextlib import contextmanager
 import json
@@ -85,7 +86,7 @@ def test_project_deletion_cleans_owned_directory_inside_and_outside_areas(monkey
     jobs = cleanup.status(owner_id='Example')
     assert jobs
     assert all(job['status'] == 'pending' for job in jobs)
-    cleanup.run_pending()
+    run_directory_tasks(cleanup)
     assert not root.exists()
     assert all(job['status'] == 'completed' for job in cleanup.status(owner_id='Example'))
     assert (neighbor / 'keep.md').read_text() == 'neighbor'

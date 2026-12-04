@@ -12,7 +12,7 @@ import pytest
 
 from management_portal.execution.harness import isa_tool as harness_isa_tool
 from management_portal.execution.session.tools import REQUIRED_SESSION_TOOLS, session_lacks_required_tools
-from management_portal.society_service.resident import backend as resident_backend, delivery_work as resident_delivery_work, domain as resident_domain, execution_domain as resident_execution_domain, execution_work as resident_execution_work, restart_domain as resident_restart_domain, state as resident_state, record_domain as resident_record_domain, input_queue_domain as resident_input_queue_domain, execution_engine_domain as resident_execution_engine_domain
+from management_portal.society_service.resident import backend as resident_backend, domain as resident_domain, execution_domain as resident_execution_domain, execution_work as resident_execution_work, restart_domain as resident_restart_domain, state as resident_state, record_domain as resident_record_domain, input_queue_domain as resident_input_queue_domain, execution_engine_domain as resident_execution_engine_domain
 from tests.support.session_restart_test_support import _restart_domain
 
 STALE = {"provider": "codex", "backend_session_id": "thread-old", "backend_route_id": "zero",
@@ -65,7 +65,6 @@ def test_next_input_keeps_original_session_without_automatic_restart(monkeypatch
     monkeypatch.setattr(resident_record_domain, "state_lock", lambda *_a: nullcontext())
     monkeypatch.setattr(resident_record_domain, "lifecycle_operations",
                         lambda: type("Ops", (), {"pending": staticmethod(lambda *_: False)})())
-    monkeypatch.setattr(resident_delivery_work, "drain", lambda *_a: None)
     monkeypatch.setattr(resident_execution_engine_domain, "resident_record_for_execution", lambda *_a: record)
     monkeypatch.setattr(resident_execution_engine_domain, "read_resident_execution_control", lambda *_a: job)
     monkeypatch.setattr(resident_execution_domain, "_active_resident_continuations", lambda: 0)

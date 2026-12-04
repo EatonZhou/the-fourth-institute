@@ -9,6 +9,7 @@ from dataclasses import asdict
 import threading
 import time
 import pytest
+from management_portal.features.paper.job_records import tasks
 
 from management_portal.execution.contracts import SystemInstructions
 from management_portal.features.paper.reader_annotations import Conflict
@@ -155,9 +156,9 @@ def test_accepted_before_receipt_recovers_same_execution_not_new_charge(owner):
     def unknown_receipt(value): original_submit(value); raise TimeoutError('lost response')
     owner.execution.submit = unknown_receipt
     first = ask(owner, mode='deepseek')
-    assert first['status'] == 'running' and owner.execution.submits == 1
+    assert first['status'] == 'queued' and owner.execution.submits == 1
     owner.execution.submit = original_submit; owner.execution.complete = True
-    assert owner.get('a', first['task_id'])['status'] == 'running'
+    assert owner.get('a', first['task_id'])['status'] == 'queued'
     assert owner._drive('a', first['task_id'], allow_start=True)['status'] == 'succeeded'
     assert owner.execution.submits == 1
 
@@ -167,7 +168,7 @@ def test_get_never_submits_prepared_execution_and_post_resumes_same_id(owner):
     plan = owner._plan('a', task, owner.cache.descriptor('a', task))
     from psycopg.types.json import Jsonb
     with owner.database.transaction() as db:
-        db.execute("INSERT INTO reader_translation_delivery(task_id,phase,request) VALUES (%s,'deepseek',%s)", (task, Jsonb(plan)))
+        db.execute(f"UPDATE {tasks()} SET progress=%s,payload=payload || %s WHERE kind='paper-translation' AND task_id=%s", (Jsonb({"phase":"deepseek"}), Jsonb({"request":plan}), task))
     owner.execution.complete=False
     assert owner.get('a', task)['status']=='queued'
     assert owner.execution.submits==0
@@ -220,7 +221,7 @@ def test_truncated_deepseek_output_is_not_success_cached(owner):
 def test_interrupted_google_not_misreported_as_timeout(owner):
     prepared = owner.cache.request('a', operation_id='crash', request=request())
     with owner.database.transaction() as db:
-        db.execute("INSERT INTO reader_translation_delivery(task_id,phase) VALUES (%s,'google')", (prepared['task_id'],))
+        db.execute(f"UPDATE {tasks()} SET progress=jsonb_build_object('phase','google') WHERE kind='paper-translation' AND task_id=%s", (prepared['task_id'],))
     assert owner.get('a', prepared['task_id'])['status'] == 'queued'
     result = owner._drive('a', prepared['task_id'], allow_start=True)
     assert result['error']['code'] == 'request_interrupted' and owner.execution.submits == 0
@@ -267,13 +268,14 @@ def test_durable_translation_dispatch_reauthorizes_before_progress(owner, monkey
     with business_tasks_store.database().read() as db:
         row = db.execute("SELECT payload FROM tasks WHERE kind='paper-translation' AND task_id=%s",
                          (task_id,)).fetchone()
-    assert row["payload"] == {"actor": "a"}
+    assert row["payload"]["actor"] == "a"
+    assert row["payload"]["descriptor"] == owner.cache.descriptor("a", task_id)
     monkeypatch.setattr(translation_service, "production_service", lambda: owner)
     original = owner._drive
     monkeypatch.setattr(owner, "_drive", lambda context, *a, **kw: original(context["id"], *a, **kw))
     handlers = {}
     monkeypatch.setattr("management_portal.resources.business_tasks.register",
-                        lambda kind, run, expire: handlers.update({kind: (run, expire)}))
+                        lambda kind, run, expire, **options: handlers.update({kind: (run, expire)}))
     for component, register in contributions("business_tasks.handlers"):
         if component == "paper":
             register()

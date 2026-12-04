@@ -5,6 +5,7 @@ and persisted plan. No Provider or deployed identity is used.
 
 :module: resident.identity
 """
+from tests.support.directory_task_support import run_directory_tasks
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
 
@@ -59,7 +60,7 @@ def test_nested_self_owned_workspace_is_preserved_and_borrowed_only_unbound(
     assert store.resident_deletion(rid)['workspace_bindings'] == []
     assert set(get_workspace_store().rows([own['workspace_id'], binding['workspace_id']])) == {
         own['workspace_id'], binding['workspace_id']}
-    get_directory_cleanup_store().run_pending()
+    run_directory_tasks(get_directory_cleanup_store())
     assert (nested / 'keep').read_text() == 'independent content'
     assert (borrowed / 'keep').read_text() == 'borrowed content'
     assert not (folder / 'resident.md').exists()
@@ -83,7 +84,7 @@ def test_identity_delete_and_worker_do_not_call_generic_tree_discovery(
     monkeypatch.setattr(directory_registrations, 'unregister_tree', forbidden_scan)
     _delete_member(rid)
     assert not get_workspace_store().rows([workspace['workspace_id']])
-    get_directory_cleanup_store().run_pending()
+    run_directory_tasks(get_directory_cleanup_store())
     assert not external.exists()
 
 
@@ -144,7 +145,7 @@ def test_move_then_delete_uses_new_canonical_directory_plan(teams):
     assert current['lineage_id'] == target['lineage_id']
     assert old != new and (new / 'private-output').exists()
     _delete_member(rid)
-    get_directory_cleanup_store().run_pending()
+    run_directory_tasks(get_directory_cleanup_store())
     assert not (new / 'private-output').exists()
     assert resident_catalog.get_catalog().get(source['resident_id'])
     assert resident_catalog.get_catalog().get(target['resident_id'])
@@ -200,7 +201,7 @@ def test_concurrent_repeat_deletion_keeps_first_plan(future_creation_store):
     store = resident_catalog.get_catalog().state_store
     timestamp = '2026-11-18T10:30:00Z'
     queue = get_directory_cleanup_store()
-    query = (f'SELECT cleanup_id,location,operation_id,preserved_locations FROM {queue.table} '
+    query = (f'SELECT cleanup_id,location,operation_id,preserved_locations FROM {queue.rows} '
              'WHERE owner_id=%s ORDER BY cleanup_id')
     started = Event()
 

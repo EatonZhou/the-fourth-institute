@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import pytest
-from management_portal.society_service.resident import delivery_work, domain as resident_domain, intake_domain, protocol as resident_protocol
+from tests.support import society_publication_test_support as pub
+from management_portal.society_service.resident import domain as resident_domain, intake_domain, protocol as resident_protocol
 from management_portal.society_service import project_folders
 from tests.support.isa_test_support import reset_kernels
 from tests.support.resident_creation_test_support import _new_session_payload, future_creation_store
@@ -15,7 +16,7 @@ REAL_DELIVER_RESIDENT_INPUT = resident_protocol.deliver_resident_input
 def published_delivery(receipt):
     if receipt.get("accepted"):
         resident_id = receipt["resident_id"]
-        delivery_work.drain(resident_id)
+        pub.drain(resident_id)
         result = intake_domain._resident_message_delivery_result(resident_id, receipt["message_id"])
         return {**result, **receipt}
     return receipt

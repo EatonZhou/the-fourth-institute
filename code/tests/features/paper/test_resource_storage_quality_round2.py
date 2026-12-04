@@ -113,7 +113,9 @@ def runs(tmp_path, monkeypatch):
 
 def write_run(runs, name, **fields):
     path = runs / f"{name}.json"
-    path.write_text(json.dumps({"job_id": name, "kind": "assets", **fields}), encoding="utf-8")
+    paper_store.PAPER_STORE.write_run_record({"paper_id":"paper_000000000001", "job_id":name,
+                                           "kind":"assets", **fields})
+    path.touch()
     return path
 
 
@@ -143,7 +145,7 @@ def test_assets_latest_bounds_retained_records_without_stat_sort(runs, monkeypat
     for key, value in metrics.items():
         record_property(key, value)
     assert job["job_id"] == f"asset-{count-1}"
-    assert metrics["loads"] == count
+    assert metrics["loads"] == 0
     assert metrics["peak"] <= 4, metrics
     assert metrics["stats"] == 0, metrics
 

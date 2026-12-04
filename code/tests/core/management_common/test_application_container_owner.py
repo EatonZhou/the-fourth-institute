@@ -260,7 +260,7 @@ def test_same_process_recovery_and_occupied_retry(tmp_path, daemon, monkeypatch)
     assert any(row['status'] == 'retry' for row in store.queue.status())
     owner.recover(control)
     monkeypatch.setattr(OwnedPathDeletionStore, 'remove', original)
-    store.database.write(lambda conn: conn.execute(f'UPDATE {store.queue.table} SET available_at=clock_timestamp()'))
+    store.database.write(lambda conn: conn.execute(f"""UPDATE {store.queue.tasks} SET next_attempt_at=clock_timestamp() WHERE task_id IN (SELECT cleanup_id FROM {store.queue.rows})"""))
     assert not owner.recover_completed_controls()['errors']
     assert not control.exists()
     owner.recover(control)

@@ -445,6 +445,7 @@ class Media:
                                              if k in authored} if authored else None}
                 writer.put(JOBS, key, state)
                 business_tasks.enqueue(writer.connection, kind=TASK_KIND, task_id=state['job_id'],
+                                       subject=ctx['root_id'], actor=actor,
                                        payload={'key': key, **ctx['ref'], 'quality': quality},
                                        deadline_at=datetime.now(timezone.utc) + timedelta(hours=2))
             return self.response(ctx, state)

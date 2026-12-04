@@ -36,13 +36,11 @@ def test_missing_result_releases_exclusive_key_but_unknown_does_not(monkeypatch,
               'unit': 'gone', 'exclusive_key': 'maintenance',
               'started_at': (datetime.now(timezone.utc)-timedelta(days=3)).isoformat()}
     store.admit(record)
-    owner = worker.Worker()
-    monkeypatch.setattr(owner, 'owns_lease', lambda: True)
     monkeypatch.setattr(service, 'running_state', lambda r: 'unknown')
-    owner.reconcile('gone', store.get('gone'))
+    worker.reconcile('gone', {})
     assert store.admit({**record, 'script_run_id': 'new'})[1] == 'already_running'
     monkeypatch.setattr(service, 'running_state', lambda r: 'stopped')
-    owner.reconcile('gone', store.get('gone'))
+    worker.reconcile('gone', {})
     assert store.get('gone')['status'] == 'lost'
     assert store.admit({**record, 'script_run_id': 'new'})[1] == 'created'
 

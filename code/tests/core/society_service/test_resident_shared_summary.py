@@ -4,6 +4,7 @@
 """
 import pytest
 
+from tests.support.resident_context_test_support import prepare_due, process_one_embedding
 from tests.support.resident_context_test_support import context, A, B, C, WRITER, _summarize
 from tests.support.family_work_summaries_test_support import SUMMARY, setup_work
 from tests.support.family_familize_test_support import lineage, charters, future_creation_store, resident
@@ -39,7 +40,7 @@ def test_facade_and_internal_search_use_authored_summary_without_global_rewrite(
                                                source_versions=inputs["source_versions"])
     context.source.conversation_snapshot = lambda rid: pytest.fail("Family must not be re-summarized")
     context.reconcile()
-    assert context.prepare_due() == []
+    assert prepare_due(context) == []
     assert context.claim_summary_jobs(WRITER)["jobs"] == []
     visible = context.search_directory(actor="caller", query="登录")["results"]
     assert [item["resident_id"] for item in visible] == [C]
@@ -49,7 +50,7 @@ def test_facade_and_internal_search_use_authored_summary_without_global_rewrite(
     assert internal[0]["summary"] == authored["summary"]
     assert "登录" in internal[0]["summary_text"]
     for _ in range(10):
-        if context.process_one_embedding() is None:
+        if process_one_embedding(context) is None:
             break
     assert C in context.store.vectors(context.embedder.model_version)
     work.update_facade_summary(roles["steward"][0], C,
@@ -67,7 +68,7 @@ def test_facade_and_internal_search_use_authored_summary_without_global_rewrite(
 def test_familize_during_a_global_claim_cannot_overwrite_facade(context):
     """全局摘要任务领取后 Resident 被 Familize，提交的旧摘要不能覆盖 Family 写入的摘要"""
     context.sync_catalog()
-    context.prepare_due()
+    prepare_due(context)
     claim = next(j for j in context.claim_summary_jobs(WRITER)["jobs"] if j["resident_id"] == A)
     # The live Family roles change before catalog reconciliation catches up.
     context.source.global_summary_resident_ids = lambda ids: set(ids) - {A}
@@ -82,7 +83,7 @@ def test_familize_during_a_global_claim_cannot_overwrite_facade(context):
 def test_global_claim_cannot_overwrite_a_newer_revision(context):
     """全局摘要任务提交时摘要已有更新版本则被拒绝，不覆盖新版本"""
     context.sync_catalog()
-    context.prepare_due()
+    prepare_due(context)
     claim = next(j for j in context.claim_summary_jobs(WRITER)["jobs"] if j["resident_id"] == A)
     context.store.write_work_summary(A, A, SUMMARY, ["input"], {})
     with pytest.raises(ValueError, match="版本"):
@@ -100,7 +101,7 @@ def test_unfamilize_keeps_the_summary_for_the_next_global_writer(context):
     context.source.records[0].update(discovery_visible=True, global_summary_managed=True)
     context.sync_catalog()
     assert context.store.work_summary(A)["summary"] == SUMMARY
-    context.prepare_due()
+    prepare_due(context)
     claim = next(j for j in context.claim_summary_jobs(WRITER)["jobs"] if j["resident_id"] == A)
     assert claim["input"]["previous_summary"] == SUMMARY
     context.submit_summary(WRITER, claim["claim_id"], {**SUMMARY, "current_focus": "独立维护登录"},
@@ -132,10 +133,10 @@ def test_summary_changed_while_embedding_is_reindexed_instead_of_losing_update(c
         context.store.write_work_summary(A, A, {**SUMMARY, "current_focus": "新进展"}, [], {})
         return embed(text)
     monkeypatch.setattr(context.embedder, "embed_document", change_during_embedding)
-    assert context.process_one_embedding()["result"] == "superseded"
+    assert process_one_embedding(context)["result"] == "superseded"
     assert A not in context.store.vectors(context.embedder.model_version)
     monkeypatch.setattr(context.embedder, "embed_document", embed)
-    assert context.process_one_embedding()["result"] == "embedded"
+    assert process_one_embedding(context)["result"] == "embedded"
     assert A in context.store.vectors(context.embedder.model_version)
 
 

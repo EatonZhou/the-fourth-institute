@@ -6,6 +6,9 @@ from management_common.portal.database import portal_database_url
 from management_common.runtime_configuration import configuration
 
 from management_common.canonical_json import canonical_json, canonical_json_digest
+from management_common.tasks.store import enqueue
+from . import tasks
+
 import uuid
 from functools import lru_cache
 
@@ -18,13 +21,12 @@ CREATE TABLE IF NOT EXISTS configurations (
  created_at TIMESTAMPTZ NOT NULL DEFAULT now(), updated_at TIMESTAMPTZ NOT NULL DEFAULT now());
 ALTER TABLE configurations DROP COLUMN IF EXISTS revision;
 CREATE TABLE IF NOT EXISTS runs (
- run_id TEXT PRIMARY KEY, actor TEXT NOT NULL, request_key TEXT NOT NULL,
+ run_id TEXT PRIMARY KEY, task_id TEXT NOT NULL, actor TEXT NOT NULL, request_key TEXT NOT NULL,
  request_hash TEXT NOT NULL, config_id TEXT,
  snapshot JSONB NOT NULL, provenance JSONB NOT NULL, mode TEXT NOT NULL,
  tau_validation BOOLEAN NOT NULL, responsible_resident_id TEXT NOT NULL,
- supervisor_resident_id TEXT NOT NULL, state TEXT NOT NULL, result JSONB NOT NULL,
- revision BIGINT NOT NULL DEFAULT 1, created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
- updated_at TIMESTAMPTZ NOT NULL DEFAULT now(), UNIQUE(actor,request_key));
+ supervisor_resident_id TEXT NOT NULL, result JSONB NOT NULL,
+ revision BIGINT NOT NULL DEFAULT 1, UNIQUE(actor,request_key));
 CREATE TABLE IF NOT EXISTS stages (
  run_id TEXT NOT NULL REFERENCES runs(run_id), sequence BIGINT NOT NULL,
  stage TEXT NOT NULL, evidence JSONB NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -122,7 +124,7 @@ class ReleaseStore:
         request_hash = digest({"config_id": config_id, "snapshot": snapshot, "mode": mode,
                                "tau_validation": tau_validation, "provenance": provenance})
         with database().transaction("request:" + actor + ":" + request_key) as c:
-            old = c.execute("SELECT * FROM runs WHERE actor=%s AND request_key=%s", (actor, request_key)).fetchone()
+            old = c.execute(f"SELECT * FROM {tasks.runs()} run WHERE actor=%s AND request_key=%s", (actor, request_key)).fetchone()
             if old:
                 if old["request_hash"] != request_hash:
                     raise ValueError("Idempotency key reused with different release inputs")
@@ -149,33 +151,51 @@ class ReleaseStore:
             run_id = uuid.uuid4().hex
             source = {"configuration": config_id,
                       "source": selected.get("source"), **(provenance or {}), 'target_origin': target_origin}
-            c.execute("""INSERT INTO runs(run_id,actor,request_key,request_hash,config_id,
-                snapshot,provenance,mode,tau_validation,responsible_resident_id,supervisor_resident_id,state,result)
-                VALUES (%s,%s,%s,%s,%s,%s::jsonb,%s::jsonb,%s,%s,%s,%s,%s,'{}'::jsonb)""",
-                (run_id, actor, request_key, request_hash, config_id,
+            c.execute("""INSERT INTO runs(run_id,task_id,actor,request_key,request_hash,config_id,
+                snapshot,provenance,mode,tau_validation,responsible_resident_id,supervisor_resident_id,result)
+                VALUES (%s,%s,%s,%s,%s,%s,%s::jsonb,%s::jsonb,%s,%s,%s,%s,'{}'::jsonb)""",
+                (run_id, run_id, actor, request_key, request_hash, config_id,
                  canonical(selected), canonical(source), mode, tau_validation, team['responsible'],
-                 team['supervisor'] if mode == "full_test" else "", "awaiting_supervisor" if mode == "full_test" else "resolving"))
-            return {**record(c.execute("SELECT * FROM runs WHERE run_id=%s", (run_id,)).fetchone()), "replayed": False}
+                 team['supervisor'] if mode == "full_test" else ""))
+            enqueue(c, kind=tasks.KIND, task_id=run_id, subject=config_id or run_id, actor=actor, payload={"run_id":run_id})
+            tasks.write_stage(c, run_id, "awaiting_supervisor" if mode == "full_test" else "resolving")
+            return {**record(c.execute(f"SELECT * FROM {tasks.runs()} run WHERE run_id=%s", (run_id,)).fetchone()), "replayed": False}
 
     def get_run(self, run_id):
         with database().read() as c:
-            run = record(c.execute("SELECT * FROM runs WHERE run_id=%s", (run_id,)).fetchone())
+            run = record(c.execute(f"SELECT * FROM {tasks.runs()} run WHERE run_id=%s", (run_id,)).fetchone())
             run["stages"] = [record(row) for row in c.execute("SELECT * FROM stages WHERE run_id=%s ORDER BY sequence", (run_id,)).fetchall()]
             return run
 
     def list_runs(self, config_id=None):
         with database().read() as c:
-            return [record(row) for row in c.execute("SELECT * FROM runs WHERE (%s::text IS NULL OR config_id=%s) ORDER BY created_at DESC LIMIT 100", (config_id, config_id)).fetchall()]
+            return [record(row) for row in c.execute(f"SELECT * FROM {tasks.runs()} run WHERE (%s::text IS NULL OR config_id=%s) ORDER BY created_at DESC LIMIT 100", (config_id, config_id)).fetchall()]
 
     def report(self, run_id, *, state, stage, evidence, expected_revision):
         """Internal worker/supervisor API, deliberately absent from browser API."""
         if state not in STATES or not isinstance(evidence, dict):
             raise ValueError("Invalid release stage report")
         with database().transaction("run:" + run_id) as c:
-            run = record(c.execute("SELECT * FROM runs WHERE run_id=%s", (run_id,)).fetchone())
+            run = record(c.execute(f"SELECT * FROM {tasks.runs()} run WHERE run_id=%s", (run_id,)).fetchone())
             if expected_revision != run["revision"]:
                 raise ValueError("Run revision changed")
-            if run["state"] == "succeeded":
+            task_id = run["task_id"]
+            attempt = evidence.get("attempt")
+            new_attempt = type(attempt) is int and attempt > 1 and state == "generating"
+            if new_attempt and run["state"] != "succeeded":
+                next_task = f"{run_id}.attempt-{attempt}"
+                if next_task != task_id:
+                    if not enqueue(c, kind=tasks.KIND, task_id=next_task,
+                                   subject=run["config_id"] or run_id, actor=run["actor"],
+                                   payload={"run_id":run_id}):
+                        raise ValueError("Cannot resume an earlier release attempt")
+                    c.execute(f"""UPDATE {tasks.tasks()} SET state='cancelled',ended_at=now(),updated_at=now(),
+                              lease_owner=NULL,lease_until=NULL,last_error='Superseded by a new attempt'
+                              WHERE kind=%s AND task_id=%s AND ended_at IS NULL""", (tasks.KIND,task_id))
+                    task_id = next_task
+                elif run["state"] in tasks.TERMINALS:
+                    raise ValueError("Start a new attempt after a terminal result")
+            elif run["state"] in tasks.TERMINALS:
                 raise ValueError("A completed run is immutable; start a new run")
             if state == "succeeded":
                 if not evidence.get("manifest") or not evidence.get("checks_passed"):
@@ -192,6 +212,12 @@ class ReleaseStore:
             revision = run["revision"] + 1
             c.execute("INSERT INTO stages(run_id,sequence,stage,evidence) VALUES (%s,%s,%s,%s::jsonb)",
                       (run_id, revision, stage, canonical(evidence)))
-            c.execute("UPDATE runs SET state=%s,result=%s::jsonb,revision=%s,updated_at=now() WHERE run_id=%s",
-                      (state, canonical(evidence), revision, run_id))
+            c.execute("UPDATE runs SET task_id=%s,result=%s::jsonb,revision=%s WHERE run_id=%s",
+                      (task_id, canonical(evidence), revision, run_id))
+            reason = ""
+            if state == "needs_configuration":
+                reason = "Responsible Resident must correct the release configuration and start a new run"
+            elif state == "failed":
+                reason = str(evidence.get("reason") or evidence.get("error") or stage)
+            tasks.write_stage(c, task_id, state, reason=reason)
         return self.get_run(run_id)

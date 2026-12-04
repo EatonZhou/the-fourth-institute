@@ -741,6 +741,8 @@ async def lifespan(_app: Starlette):
         get_notification_hub(),
         subscriber_queue_size=SSE_SUBSCRIBER_QUEUE_SIZE,
     )
+    from ..notifications.task_changes import start_task_listener
+    feature_stops.append(start_task_listener())
     notification_fanout.start()
     ensure_notification_listener()
 
@@ -771,8 +773,6 @@ async def lifespan(_app: Starlette):
 
     instruction_server = await asyncio.to_thread(start_web_instruction_server)
     try:
-        from ..society_service.followup_tasks import register as register_society_followups
-        register_society_followups()
         stop_tasks = business_tasks_runtime.web_lifespan(contributions("business_tasks.handlers"))
         try:
             yield

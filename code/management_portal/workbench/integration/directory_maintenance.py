@@ -30,7 +30,6 @@ def workflow_operations(script_path):
 
 
 def run(*, now=None, test_roots=None):
-    from management_portal.society_service.script_runs import store as scripts
     retention = RetentionStore()
     report = {'tests': [], 'scripts': [], 'errors': []}
     from management_common.file.retention import recover_temporary_directories
@@ -76,14 +75,6 @@ def run(*, now=None, test_roots=None):
     clean_tests = contribution("maintenance.test_runs")
     if clean_tests is not None:
         clean_tests(report, now=now, test_roots=test_roots)
-    # Seven-day files have their own lifetime. The leased script coordinator
-    # removes delivered business records after sixty days, one batch/minute.
-    for identifier in scripts.expired_artifacts():
-        try:
-            scripts.expire_artifacts(identifier)
-            report['scripts'].append(identifier)
-        except Exception as error:
-            report['errors'].append(f'{identifier}: {error}')
     from management_common.upload.retention import reconcile_missing
     from management_common.portal.paths import path as portal_path
     try:
@@ -113,8 +104,8 @@ def run(*, now=None, test_roots=None):
             report['errors'].extend(f'paper reader: {item}' for item in report['paper_reader'] if item['state'] == 'pending')
         except Exception as error:
             report['errors'].append(f'paper reader: {error}')
-    report['cleanup'] = retention.queue.run_pending()
-    report['pending_cleanup'] = [row for row in retention.queue.status() if row['status'] != 'completed']
+    report['cleanup'] = []
+    report['pending_cleanup'] = retention.queue.status(unfinished=True)
     # A bounded pass can leave unattempted or reserved work for the next pass.
     # Keep that work visible, but only an actual failed attempt is a failure.
     # Retried failures remain unhealthy even while waiting for their backoff.

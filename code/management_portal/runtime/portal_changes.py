@@ -30,7 +30,7 @@ def notification_target(subject: str) -> tuple[str, str]:
 class ChangeSubscription:
     """Select notification candidates before per-subscriber authorization."""
     def __init__(self, domains: set[str], resident_ids: set[str]):
-        supported = {"execution", "resource", "resident", "lineage", "projection"}
+        supported = {"execution", "resource", "resident", "lineage", "projection", "task"}
         self.domains = supported.intersection(domain.lower() for domain in domains) if domains else supported
         self.resident_ids = resident_ids
 
@@ -67,6 +67,8 @@ class PortalChanges:
         self.projection_candidates: dict[str, set[str]] = {}
         self.projection_fields: dict[str, dict[str, set[str]]] = {}
         self.projection_details: dict[str, dict[str, dict[str, object]]] = {}
+        self.task_ids = set()
+        self.visible_tasks = []
         self.unscoped_resource_change = False
         self.resource_projection_candidates: dict[str, set[str]] = {}
         self.resource_projection_snapshots: set[str] = set()
@@ -91,6 +93,11 @@ class PortalChanges:
             self.snapshot_required = True
             return
         if domain not in self.domains:
+            return
+        if domain == "task":
+            key = (notification.payload.get("kind"), notification.payload.get("task_id"))
+            if all(isinstance(value, str) and value for value in key):
+                self.task_ids.add(key)
             return
         handler = self._handlers.get(domain)
         if handler is not None:
@@ -206,6 +213,15 @@ class PortalChanges:
 
         A failed permission lookup discloses nothing and asks for a snapshot.
         """
+        if self.task_ids:
+            from management_portal.notifications.task_changes import visible_changes
+            try:
+                self.visible_tasks = visible_changes(self.actor, self.task_ids)
+            except Exception:
+                LOGGER.warning("Cannot authorize task changes", exc_info=True)
+                self.snapshot_required = True
+            if self.visible_tasks:
+                self.changed_domains.add("task")
         self._authorize_collaboration()
         self._authorize_resident_events()
         self._authorize_resource_projections()
@@ -286,6 +302,7 @@ class PortalChanges:
         domains = self.domains
         return {
             "domains": sorted(self.changed_domains),
+            **({"task_changes": self.visible_tasks} if self.visible_tasks else {}),
             "changed": {
                 domain: sorted(resource_ids)
                 for domain, resource_ids in self.candidates.items()

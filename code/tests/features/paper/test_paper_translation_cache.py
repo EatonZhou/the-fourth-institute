@@ -6,6 +6,7 @@ from copy import deepcopy
 import threading
 
 import pytest
+from management_portal.features.paper.job_records import tasks
 from management_portal.features.paper.translation_cache import TranslationCache
 from management_portal.features.paper.reader_annotations import Conflict
 
@@ -116,7 +117,7 @@ def test_failed_refresh_preserves_success_and_failed_operation(owner):
 def test_expired_task_recovery_and_fencing(owner):
     task = ask(owner)['task_id']; token, _ = owner.claim('a', task)
     with owner.database.transaction() as db:
-        db.execute("UPDATE reader_translation_tasks SET lease_until=clock_timestamp()-interval '1 second' WHERE task_id=%s", (task,))
+        db.execute(f"UPDATE {tasks()} SET lease_until=clock_timestamp()-interval '1 second' WHERE task_id=%s", (task,))
     token2, _ = owner.claim('a', task)
     assert token != token2
     with pytest.raises(Conflict): owner.finish('a', task, token, result='stale')
@@ -139,7 +140,7 @@ def test_resume_binding_uses_same_task_context_and_invalid_result_fails(owner):
     # The cache preserves the operation/task binding across lease recovery.
     # Actual Execution receipt recovery is covered by the service tests.
     with owner.database.transaction() as db:
-        db.execute("UPDATE reader_translation_tasks SET lease_until=clock_timestamp()-interval '1 second' WHERE task_id=%s", (task,))
+        db.execute(f"UPDATE {tasks()} SET lease_until=clock_timestamp()-interval '1 second' WHERE kind='paper-translation' AND task_id=%s", (task,))
     assert ask(owner)['task_id'] == task
     token, payload = owner.claim('a', task)
     assert payload == owner.descriptor('a', task)

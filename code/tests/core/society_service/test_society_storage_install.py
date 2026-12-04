@@ -28,7 +28,7 @@ def test_fresh_install_and_read_only_consumers(namespace):
     db = portal_database(schema='society')
     with db.read() as connection:
         for schema, table in (
-            ('society', 'resident_prepared_inputs'), ('resident_context', 'summary_jobs'),
+            ('society', 'resident_prepared_inputs'), ('resident_context', 'work_summaries'),
             ('directory_lifecycle', 'society_creation_intents'), ('script_runs', 'runs'),
             ('service_invocations', 'service_invocations'), ('templates', 'templates'),
             ('provider_validation', 'pending_checks'), ('portal_release_events', 'publications'),

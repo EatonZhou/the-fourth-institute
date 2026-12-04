@@ -2,6 +2,7 @@
 
 :module: resource.service
 """
+from tests.support.directory_task_support import run_directory_tasks
 from pathlib import Path
 
 import pytest
@@ -46,7 +47,7 @@ def test_identity_preserves_article_and_project_cascade_still_deletes(tmp_path, 
         for path in result['cleanup_roots']:
             retention.enqueue_cleanup(path, owner_id=RESIDENT, operation_id='delete-fixture',
                                       actor='test', connection=connection)
-    get_directory_cleanup_store().run_pending()
+    run_directory_tasks(get_directory_cleanup_store())
     assert not workspaces.rows([WORKSPACE])
     assert not scratch.exists()
     if preserve:

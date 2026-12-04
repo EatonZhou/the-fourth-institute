@@ -5,6 +5,7 @@
 :design: decision_d19b9909a674
 """
 from __future__ import annotations
+from tests.support.directory_task_support import run_directory_tasks
 
 from pathlib import Path
 
@@ -270,7 +271,7 @@ def test_resident_deletion_event_time_reaches_owned_not_independent_workspaces(
     assert all((row["deleted_at"], row["deleted_by"]) == (deleted_at, "sample_admin")
                for row in workspaces.rows(ids, include_deleted=True).values())
     assert owned.exists() and nested.exists() and external.exists()
-    outcomes = get_directory_cleanup_store().run_pending()
+    outcomes = run_directory_tasks(get_directory_cleanup_store())
     assert outcomes and all(job["status"] == "completed" for job in outcomes)
     assert not owned.exists() and nested.exists()
     assert not external.exists()

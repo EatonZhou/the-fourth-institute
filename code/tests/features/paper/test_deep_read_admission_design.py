@@ -2,9 +2,6 @@
 
 :module: platform.core
 """
-from contextlib import contextmanager
-from concurrent.futures import ThreadPoolExecutor
-from threading import RLock
 from types import SimpleNamespace
 from management_portal.features.paper import reading_jobs as jobs, state_store as store
 
@@ -21,28 +18,6 @@ def test_start_reuses_job_without_scan_or_second_launch(monkeypatch):
     a=jobs.start_deep_read({'paper_id':'paper_test'},'actor')
     b=jobs.start_deep_read({'paper_id':'paper_test'},'actor')
     assert a==b and a['status']=='queued' and len(saved)==1
-
-
-def test_admission_transaction_serializes_concurrent_requests_and_allows_retry(monkeypatch):
-    lock=RLock(); rows=[]
-    monkeypatch.setattr("management_portal.features.paper.task_queue.enqueue", lambda *a, **k: None)
-    class Connection:
-        def execute(self,sql,args):
-            if sql.startswith('SELECT'):
-                found=next((r for r in rows if r['paper_id']==args[0] and r['status'] in ('queued','running')),None)
-            else:
-                names=sql.split('(',1)[1].split(')',1)[0].split(',')
-                found=dict(zip(names,args));rows.append(found)
-            return SimpleNamespace(fetchone=lambda:found)
-    @contextmanager
-    def transaction(key, *, shared=False):
-        with lock:yield Connection()
-    monkeypatch.setattr(store,'database',lambda:SimpleNamespace(transaction=transaction))
-    def admit(n):return store.admit_deep_read({'job_id':str(n),'paper_id':'p','status':'queued','created_at':1})
-    with ThreadPoolExecutor(max_workers=8) as pool:results=list(pool.map(admit,range(16)))
-    assert len(rows)==1 and sum(created for _,created in results)==1
-    rows[0]['status']='error'
-    assert admit(20)[1] and len(rows)==2
 
 
 def test_reader_permission_uses_resource_owner_not_contributor(monkeypatch):

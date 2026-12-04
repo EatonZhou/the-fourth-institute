@@ -4,6 +4,7 @@
 """
 import multiprocessing
 from pathlib import Path
+from management_portal.features.paper import job_records
 import time
 
 import pytest
@@ -73,7 +74,8 @@ def test_two_processes_only_one_execution(isolated_portal_case, worker_context):
             for process in processes: process.join(20); assert process.exitcode == 0
             assert events.empty()
             assert store.get("deep_read_jobs", "race")["status"] == "done"
-            assert ownership.claim("race") is None
+            with store.database().transaction() as db:
+                assert job_records.claim_now(db, "paper-deep-read", "race", 30) is None
         finally:
             release.set()
             for process in processes:
@@ -91,11 +93,8 @@ def test_expired_worker_cannot_overwrite_terminal_or_artifact(isolated_portal_ca
         old.start()
         try:
             ready.get(timeout=20)
-            with store.locked("deep_read_jobs"):
-                job = store.get("deep_read_jobs", "fence")
-                handoff = job["resident_handoff"]
-                handoff[ownership.CLAIM_KEY]["expires_at"] = 0
-                store.merge("deep_read_jobs", "fence", {"resident_handoff": handoff})
+            with store.database().transaction() as db:
+                db.execute(f"UPDATE {job_records.tasks()} SET lease_until=clock_timestamp() WHERE kind='paper-deep-read' AND task_id='fence'")
             new = ctx.Process(target=_new_worker, args=("fence",)); new.start(); new.join(20)
             assert new.exitcode == 0
             release.set(); old.join(20)
@@ -103,7 +102,8 @@ def test_expired_worker_cannot_overwrite_terminal_or_artifact(isolated_portal_ca
             assert not artifact.exists()
             job = store.get("deep_read_jobs", "fence")
             assert job["status"] == "done" and not job.get("error")
-            assert job["resident_handoff"][ownership.CLAIM_KEY]["generation"] == 2
+            with store.database().read() as db:
+                assert db.execute(f"SELECT attempts FROM {job_records.tasks()} WHERE kind='paper-deep-read' AND task_id='fence'").fetchone()[0] == 2
         finally:
             release.set()
             if old.is_alive(): old.terminate()
@@ -113,13 +113,12 @@ def test_expired_worker_cannot_overwrite_terminal_or_artifact(isolated_portal_ca
 def test_expired_lease_never_revives(isolated_portal_case):
     with isolated_portal_case():
         _job("expired")
-        lease = ownership.claim("expired")
-        token = ownership._owner.set(("expired", lease))
+        with store.database().transaction() as db:
+            lease = job_records.claim_now(db, "paper-deep-read", "expired", 30)
+        token = ownership._owner.set(("expired", lease, ownership.TableAdapter()))
         try:
-            with store.locked("deep_read_jobs"):
-                job = store.get("deep_read_jobs", "expired")
-                handoff = job["resident_handoff"]; handoff[ownership.CLAIM_KEY]["expires_at"] = 0
-                store.merge("deep_read_jobs", "expired", {"resident_handoff": handoff})
+            with store.database().transaction() as db:
+                db.execute(f"UPDATE {job_records.tasks()} SET lease_until=clock_timestamp() WHERE kind='paper-deep-read' AND task_id='expired'")
             with pytest.raises(ownership.OwnershipLost):
                 ownership.worker_write("expired", {"status": "error"})
         finally:
@@ -185,7 +184,7 @@ def test_pending_job_recovers_original_canonical_input_without_redelivery(monkey
         monkeypatch.setattr(projection, "turn", submit)
         ownership.run("original", jobs._run_deep_read_job)
         job = store.get("deep_read_jobs", "original")
-        assert job["status"] == "running" and job["step"] == "confirming submission" and not job.get("error")
+        assert job["status"] == "queued" and job["step"] == "confirming submission" and not job.get("error")
         visible = False
         def isa(actor, instruction, arguments, **kw):
             calls.append(instruction)
@@ -213,44 +212,6 @@ def test_pending_job_recovers_original_canonical_input_without_redelivery(monkey
         job = store.get("deep_read_jobs", "original")
         assert job["status"] == "done" and job["resident_input_message_id"] == "canonical"
         assert calls.count("submit") == calls.count("resume") == len(saved) == 1
-
-
-def test_heartbeat_keeps_claim_unavailable_to_other_workers(monkeypatch, isolated_portal_case):
-    with isolated_portal_case():
-        _job("renew")
-        monkeypatch.setattr(ownership, "LEASE_SECONDS", .18)
-        def execute(identity):
-            time.sleep(.4)  # several lease periods, no model invocation
-            assert ownership.claim(identity) is None
-            ownership.worker_write(identity, {"status": "done"})
-        ownership.run("renew", execute)
-        assert store.get("deep_read_jobs", "renew")["status"] == "done"
-
-
-def test_heartbeat_failure_is_observable_without_reviving_claim(monkeypatch, isolated_portal_case, caplog):
-    import threading
-    with isolated_portal_case():
-        _job('heartbeat-failure')
-        adapter = ownership.TableAdapter()
-        original = adapter.merge
-        failed = threading.Event()
-        def merge(identity, patch):
-            if threading.current_thread().name == 'paper-job-lease':
-                failed.set()
-                raise RuntimeError('private transport detail')
-            return original(identity, patch)
-        monkeypatch.setattr(adapter, 'merge', merge)
-        monkeypatch.setattr(ownership, 'LEASE_SECONDS', .18)
-        def execute(identity):
-            assert failed.wait(5)
-            time.sleep(.25)
-            with pytest.raises(ownership.OwnershipLost):
-                ownership.worker_write(identity, {'status': 'done'})
-        ownership.run('heartbeat-failure', execute, adapter=adapter)
-        assert store.get('deep_read_jobs', 'heartbeat-failure')['status'] == 'queued'
-        assert 'heartbeat-failure' in caplog.text and 'RuntimeError' in caplog.text
-        assert 'private transport detail' not in caplog.text
-        assert ownership.claim('heartbeat-failure', adapter) is not None
 
 
 def test_confirmation_backoff_and_deadline_use_persisted_receipt(monkeypatch):

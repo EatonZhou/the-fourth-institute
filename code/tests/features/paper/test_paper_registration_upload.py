@@ -2,6 +2,7 @@
 :module: workflow.paper
 """
 from __future__ import annotations
+from tests.support.directory_task_support import run_directory_tasks
 
 import json
 from pathlib import Path
@@ -230,7 +231,7 @@ def test_register_consumes_uploaded_pdf_and_draft_metadata(tmp_path, subtests, i
             assert ownership['owner_id'] == paper['id']
             assert ownership['category'] == 'object_data'
             retention.release_owner(paper['id'])
-            retention.queue.run_pending()
+            run_directory_tasks(retention.queue)
             assert not draft_dir.exists()
             manifest_path, manifest = store.manifest_for_paper_id(paper["id"])
             assert (manifest_path.parent / manifest["files"]["pdf"]).read_bytes().startswith(

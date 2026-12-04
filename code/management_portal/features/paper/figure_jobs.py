@@ -720,7 +720,7 @@ def _generate_figure_image(
         raise ValueError("source image missing")
     generated_dir = figures_dir / "generated"
     generated_dir.mkdir(parents=True, exist_ok=True)
-    token = paper_job_ownership._owner.get()[1]["token"]
+    token = paper_job_ownership.attempt_token()
     legacy_path = generated_dir / f"{_slugify(generated_id)}.png"
     # Old model processes may still write their original path after Web exits.
     # The published image has a new fence-specific name they never received.
@@ -780,7 +780,7 @@ User modification request:
     paper_job_ownership.checkpoint("validated_image", True)
     import shutil
     with paper_job_ownership.fenced_write(paper_job_ownership.current_identity()):
-        temporary = final_path.with_suffix(".pending-" + paper_job_ownership._owner.get()[1]["token"])
+        temporary = final_path.with_suffix(".pending-" + paper_job_ownership.attempt_token())
         try:
             shutil.copyfile(output_path, temporary)
             os.replace(temporary, final_path)

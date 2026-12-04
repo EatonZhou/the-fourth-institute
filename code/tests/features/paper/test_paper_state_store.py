@@ -27,10 +27,10 @@ def test_records_keep_their_first_stored_order_through_updates():
     """
     paper_state_store.append("exp_jobs", {"job_id": "a", "paper_id": "p1", "status": "queued"})
     paper_state_store.append("exp_jobs", {"job_id": "b", "paper_id": "p2", "status": "queued"})
-    assert paper_state_store.merge("exp_jobs", "a", {"status": "done"}) == {
-        "job_id": "a", "paper_id": "p1", "status": "done",
-    }
-    assert paper_state_store.merge("exp_jobs", "c", {"paper_id": "p1"}) == {"job_id": "c", "paper_id": "p1"}
+    job = paper_state_store.merge("exp_jobs", "a", {"status": "done"})
+    assert (job["job_id"], job["paper_id"], job["status"]) == ("a", "p1", "done")
+    added = paper_state_store.merge("exp_jobs", "c", {"paper_id": "p1"})
+    assert (added["job_id"], added["paper_id"], added["status"]) == ("c","p1","queued")
     assert _ids("exp_jobs") == ["a", "b", "c"]
     assert _ids("exp_jobs", paper_id="p1") == ["a", "c"]
     assert paper_state_store.get("exp_jobs", "b")["paper_id"] == "p2"
@@ -54,13 +54,13 @@ def test_all_paper_collections_keep_more_than_one_thousand_records(kind):
         for index in range(1005):
             record = {identity: f"item-{index:04d}", "created_at": 1700000000 + index}
             if kind.endswith("_jobs"):
-                record["status"] = "running" if index == 0 else "done"
+                record["status"] = "queued" if index == 0 else "done"
             paper_state_store.append(kind, record)
     assert len(paper_state_store.records(kind)) == 1005
     first = paper_state_store.get(kind, "item-0000")
     assert first["created_at"] == 1700000000
     if kind.endswith("_jobs"):
-        assert first["status"] == "running"
+        assert first["status"] == "queued"
 
 
 def test_typed_paper_fields_and_unknown_field_rejection():

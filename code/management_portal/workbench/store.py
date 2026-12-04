@@ -452,8 +452,11 @@ class Store:
         builds = [json.loads(row[0]) for row in connection.execute(
             f'SELECT build FROM "{schema}".application_packages WHERE app_id=ANY(%s)', (app_ids,))]
         connection.execute(f'DELETE FROM "{schema}".apps WHERE id=ANY(%s)', (app_ids,))
-        connection.execute(f"""UPDATE "{schema}".generations SET status='cancelled', error='所属工作台已删除'
-                              WHERE workbench_id=ANY(%s) AND status IN ('submitting','running')""", (app_ids,))
+        connection.execute(f"""UPDATE {generation_storage.tasks()} SET state='cancelled', last_error='所属工作台已删除',
+                              updated_at=now(), ended_at=now(), lease_owner=NULL, lease_until=NULL,
+                              cancel_requested_at=coalesce(cancel_requested_at,now())
+                              WHERE kind=%s AND subject=ANY(%s) AND state IN ('queued','running','expiring')""",
+                           (generation_storage.GENERATION, app_ids))
         connection.execute(f'DELETE FROM "{schema}".preferences WHERE app_id=ANY(%s)', (app_ids,))
         connection.execute(f'DELETE FROM "{schema}".role_requests WHERE workbench_id=ANY(%s)', (app_ids,))
         reconcile(connection, deleted_hashes=[build['artifact_hash'] for build in builds if build.get('artifact_hash')])
@@ -477,8 +480,8 @@ class Store:
 
     def job(self, job_id: str, actor: str, data: dict | None = None, *, active_only: bool = False) -> dict:
         with self.database.transaction() as connection:
-            query = 'SELECT * FROM generations WHERE id=%s'
-            row = connection.execute(query + (' FOR UPDATE' if data is not None else ''), (job_id,)).fetchone()
+            query = generation_storage.projection() + " WHERE g.id=%s"
+            row = connection.execute(query + (' FOR UPDATE' if data is not None else ''), (generation_storage.GENERATION, job_id)).fetchone()
             if row:
                 stored = generation_storage.decode(row)
                 workbench_id = str(stored.get("workbench_id") or "")
@@ -487,11 +490,12 @@ class Store:
                 if data is not None and data.get("workbench_id", "") != workbench_id:
                     raise ProjectionError("projection.job_workbench", "生成任务所属工作台不能修改", 409)
             if data is not None:
+                generation_storage.check_attempt(connection, job_id)
                 data = {**data, "created_by": row["actor"] if row else actor}
-                if row and (active_only and row["status"] not in {"submitting", "running"}
-                            or row["status"] == "cancelled" and row["error"] == "所属工作台已删除"):
+                if row and (active_only and stored["status"] not in {"submitting", "running"}
+                            or stored["status"] == "cancelled" and stored.get("error") == "所属工作台已删除"):
                     return stored
-                if row is None and data.get("status") in {"submitting", "running"}:
+                if row is None:
                     from datetime import datetime, timezone
                     from management_common.database.time import instant
                     from .durable_tasks import enqueue_generation
@@ -499,9 +503,14 @@ class Store:
                                              (data.get("workbench_id"),)).fetchone()
                     if not app:
                         raise ProjectionError("projection.job_workbench", "所属工作台已删除", 409)
-                    enqueue_generation(connection, job_id, instant(data.get("created_at")) or datetime.now(timezone.utc))
-                generation_storage.save(connection, job_id, data['created_by'], data)
-                return copy.deepcopy(data)
+                    enqueue_generation(connection, job_id, instant(data.get("created_at")) or datetime.now(timezone.utc),
+                                       data["workbench_id"], actor)
+                if row and data == stored:
+                    return stored
+                generation_storage.save(connection, job_id, data["created_by"], data)
+                if not row or (stored["status"], stored.get("error")) != (data["status"], data.get("error")):
+                    generation_storage.update_task(connection, job_id, data)
+                row = connection.execute(query, (generation_storage.GENERATION, job_id)).fetchone()
             if row is None:
                 raise ProjectionError("projection.job_not_found", "生成任务不存在", 404)
             return generation_storage.decode(row)
@@ -510,7 +519,7 @@ class Store:
         """Return a generation job only to the Resident assigned to execute it."""
         with self.connect() as connection:
             row = connection.execute(
-                'SELECT * FROM generations WHERE id=%s', (job_id,),
+                generation_storage.projection() + " WHERE g.id=%s", (generation_storage.GENERATION, job_id),
             ).fetchone()
         if row is None:
             raise ProjectionError("projection.job_not_found", "生成任务不存在", 404)
@@ -549,7 +558,7 @@ class Store:
         self.get(app_id, actor)
         with self.connect() as connection:
             row = connection.execute(
-                "SELECT * FROM generations WHERE actor=%s AND workbench_id=%s ORDER BY created_at DESC, id DESC LIMIT 1",
-                (actor, app_id),
+                generation_storage.projection() + " WHERE t.actor=%s AND t.subject=%s ORDER BY t.created_at DESC, g.id DESC LIMIT 1",
+                (generation_storage.GENERATION, actor, app_id),
             ).fetchone()
             return generation_storage.decode(row) if row else None

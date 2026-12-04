@@ -189,11 +189,17 @@ def test_web_lifespan_registers_durable_work_on_every_start(monkeypatch):
     expected = {"paper-summary", "paper-assets", "paper-deep-read", "paper-exp", "paper-review",
                 "paper-figure", "wall-job", "home_report.media", "notice_board.classify",
                 "chatroom.delivery", "telepus-telegram-reply", "tau-input-cancellation",
-                "workbench.generation", "workbench.projection_release", "resource-registration",
-                "resource-creation", "resource-file-change", "resource-fork-creation", "society.followup",
-                "society.resident_terminal", "execution.after_login", "execution.failed_session_binding"}
+                "workbench.generation", "workbench.projection_release"}
     assert started[0] == started[1]
     assert expected <= started[0], expected - started[0]
+    from management_common.tasks.kinds import declaration
+    for owner in ("SocietyService", "ResourceService", "ExecutionService"):
+        runtime.service_lifespan(owner)()
+        assert started[-1]
+        assert all(declaration(kind).owner_service == owner for kind in started[-1])
+    assert "resource-registration" in started[-2]
+    assert "society.resident_terminal" in started[-3]
+    assert "execution.after_login" in started[-1]
 
 
 def test_installed_features_serve_their_routes_before_the_shell_fallbacks():

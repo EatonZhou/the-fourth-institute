@@ -1,4 +1,5 @@
 """Shared test fixtures for handoff location owner."""
+from tests.support.directory_task_support import run_directory_tasks
 
 from pathlib import Path
 from management_common.directory.move_store import DirectoryMoveStore
@@ -23,7 +24,7 @@ def existing(lineage_store, tmp_path, method):
     DirectoryMoveStore().move(Path(row['path']), old, owner_id=row['owner_id'], actor='sample_admin',
         terminate=lambda _: None, database=get_lineage_data_store().database,
         update=directory_relocation.relocate_nested, dependencies=directory_relocation.reconcile_dependencies)
-    DirectoryMoveStore().cleanup.run_pending()
+    run_directory_tasks(DirectoryMoveStore().cleanup)
     row = store.rows([wid])[wid]
     args = dict(workspace_id=wid, expected_version=row['updated_at'], expected_owner=lid,
                 expected_path=row['path'], operation_id='test-existing-move')

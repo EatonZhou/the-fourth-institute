@@ -5,6 +5,7 @@ projection intents of job writes.
 :importance: P2
 """
 from __future__ import annotations
+from tests.support import society_publication_test_support as pub
 from tests.support.resident_delivery_test_support import published_delivery as _published_delivery
 from management_portal.society_service.resident import conversation_stream as resident_conversation_stream
 from management_portal.society_service.domain_ports import execution_port
@@ -1059,8 +1060,7 @@ def test_cancelled_finalizer_backoff_circuit_and_restart(resident_record, monkey
     args = {"resident_ids": [rid], "include_viewer_state": False}
     state = list_resident_states(SimpleNamespace(argument=args.get, caller="CASE-A"))["states"][0]["state"]
     assert (state["work_state"], state["error"]) == ("finalization_failed", "ValueError: same failure")
-    from management_portal.society_service.resident import delivery_work
-    delivery_work.drain(rid)
+    pub.drain(rid)
     assert repository.published_state(rid)["error"] == state["error"]
     now[0] += 3600
     assert finalization_retry.retry_wait(pending) is None

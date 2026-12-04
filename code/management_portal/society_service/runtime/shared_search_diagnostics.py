@@ -59,8 +59,7 @@ def _validate_plan(plan: dict, identity: dict) -> list[dict]:
 def _input_statistics(identity: dict, batches: list[dict]) -> list[dict]:
     unknown = [{"source": "unknown", "candidate_count": None, "prompt": None} for _ in batches]
     try:
-        payload = semantic_search_store.stored_run_input(identity["search_id"])
-        # Only the latest run's frozen input is kept; earlier generations are not recorded.
+        payload = semantic_search_store.stored_run_input(identity["search_id"],identity["run_generation"])
         if payload is None or (payload.get("identity") or {}).get("run_generation") != identity["run_generation"]:
             return unknown
         if payload.get("identity") != identity:

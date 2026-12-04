@@ -348,14 +348,10 @@ def test_wall_mutually_linked_indexes_are_not_executable_points(tmp_path, subtes
 def test_wall_instance_dispatches_its_own_jobs(monkeypatch, instance):
     """独立实例按稳定业务键派发自己的 WALL 工作，不依赖旧站标签。"""
     configure_runtime(web_deployment=instance)
-    from datetime import datetime, timezone
-    now = datetime.now(timezone.utc)
-    calls = []
-    monkeypatch.setattr(wall.business_tasks, "enqueue", lambda c, **kw: calls.append((c, kw)), raising=False)
-    connection = object()
-    wall._start_job(connection, "wall-existing", now)
-    assert calls == [(connection, dict(kind="wall-job", task_id="wall-existing", payload={},
-                                      deadline_at=now + wall.JOB_LIFETIME))]
+    handlers = {}
+    monkeypatch.setattr(wall.business_tasks, "register", lambda k, run, expire: handlers.update({k: (run, expire)}))
+    wall.register_handlers()
+    assert handlers == {"wall-job": (wall._run_job, wall._expire_job)}
 
 
 @pytest.mark.parametrize("kind", ["design", "improvement"])
@@ -707,7 +703,7 @@ def test_wall_historical_job_keeps_outcome_but_projects_unavailable_resident(wal
     assert projected["resident_available"] is False
     assert projected["resident_id"] == job["resident_id"]
     assert projected["error"] == "Original failure"
-    assert wall._read_state()["jobs"][job["id"]] == job
+    assert job.items() <= wall._read_state()["jobs"][job["id"]].items()
 
 
 def test_wall_permission_and_no_model_calls_on_board(wall_project, monkeypatch):

@@ -1031,7 +1031,9 @@ def write(
             retain_input_checkpoint(record, committed_state, [])
         if not delivery_message_id:
             from . import delivery_storage
-            delivery_storage.enqueue_state(connection, resident_lineage.resident_id(record), committed_revision)
+            task_id = delivery_storage.enqueue_state(connection, resident_lineage.resident_id(record),
+                committed_revision, str(committed_state.get("actor") or ""), immediate=False)
+            _confirm_state_publication(record, committed_state, committed_revision, snapshot, task_id)
     job.clear()
     job.update(committed_state)
     if delivery_message_id:
@@ -1039,29 +1041,23 @@ def write(
         # by the coordinator scan; the caller only waits for the commit.
         from ..lifecycle import wake_execution_binding
         invariant_locks.defer_until_state_unlock(lambda: wake_execution_binding(resident_lineage.resident_id(record)))
-        return
-    _notify_state_projection(record, job, committed_revision, snapshot)
 
 
-def _notify_state_projection(record, job, revision, snapshot=None):
-    from . import delivery_storage
-    committed_record = copy.deepcopy(record)
-    committed_job = copy.deepcopy(job)
-    committed_snapshot = copy.deepcopy(snapshot)
-    db = get_lineage_data_store().database
-    def publish():
-        with db.read() as c:
-            pending = c.execute(
-                f"SELECT 1 FROM {delivery_storage.TABLE} w JOIN residents r USING(resident_id) "
-                "WHERE w.resident_id=%s AND w.message_id='' AND w.revision=%s AND r.deleted_at IS NULL",
-                (resident_lineage.resident_id(committed_record), revision)).fetchone()
-        if pending is None:
+def _confirm_state_publication(record, job, revision, snapshot, task_id):
+    from .. import publication_tasks as tasks
+    record = copy.deepcopy(record)
+    job = copy.deepcopy(job)
+    snapshot = copy.deepcopy(snapshot)
+
+    def project(key, payload):
+        with get_lineage_data_store().database.read() as connection:
+            live = connection.execute("SELECT 1 FROM residents WHERE resident_id=%s AND deleted_at IS NULL",
+                                      (payload["resident_id"],)).fetchone()
+        if not live:
             return
-        _post_execution_commit(committed_record, committed_job, committed_revision=revision, snapshot=committed_snapshot)
-        db.write(lambda c: c.execute(
-            f"DELETE FROM {delivery_storage.TABLE} WHERE resident_id=%s AND message_id='' AND revision=%s",
-            (resident_lineage.resident_id(committed_record), revision)))
-    db.after_commit(lambda: invariant_locks.defer_until_state_unlock(publish))
+        _post_execution_commit(record, job, committed_revision=revision, snapshot=snapshot)
+
+    tasks.after_commit(lambda: tasks.run_inline(tasks.DELIVERY, task_id, project))
 
 
 def admit(record: Mapping[str, object], job: dict[str, Any], message: Mapping[str, Any]) -> None:
@@ -1104,8 +1100,8 @@ def clear(
     with get_lineage_data_store().database.transaction() as connection:
         get_lineage_data_store().delete_resident_execution_record(rid)
         revision = connection.execute("SELECT nextval('resident_execution_revision')").fetchone()[0]
-        delivery_storage.enqueue_state(connection, rid, revision)
-    _notify_state_projection(record, None, revision)
+        task_id = delivery_storage.enqueue_state(connection, rid, revision, immediate=False)
+        _confirm_state_publication(record, None, revision, None, task_id)
 
 
 def execution_snapshot(

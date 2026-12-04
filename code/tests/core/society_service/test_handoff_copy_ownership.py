@@ -2,6 +2,7 @@
 
 :module: platform.core
 """
+from tests.support.directory_task_support import run_directory_tasks
 from pathlib import Path
 
 import pytest
@@ -57,7 +58,7 @@ def test_lineage_copy_retirement_preserves_independent_nested_workspace(lineage_
     (borrowed / 'keep.txt').write_text('borrowed bytes')
     lineage_resident_workspaces.add_node_reference_workspace(lid, target, 'sample_admin', str(borrowed))
     lineage_lifecycle.delete_lineage(lid, 'sample_admin')
-    get_directory_cleanup_store().run_pending()
+    run_directory_tasks(get_directory_cleanup_store())
     assert not store.rows([wid])
     assert store.rows([foreign])[foreign]['owner_id'] == foreign
     assert (nested / 'keep.txt').read_text() == 'independent registered bytes'

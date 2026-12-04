@@ -72,6 +72,35 @@ class FakeEmbedder:
         return [value / norm for value in vector]
 
 
+def claim_tasks(store, kind, limit):
+    from management_common.tasks import store as tasks
+    with store.transaction() as connection:
+        from management_portal.society_service.resident_context.tasks import table
+        candidates = connection.execute(f"""SELECT task_id FROM {table()} WHERE kind=%s AND state='queued'
+            AND next_attempt_at<=now() ORDER BY created_at,task_id LIMIT %s""",(kind,limit)).fetchall()
+        return [row for item in candidates if (row := tasks.claim_one(connection,'test-scanner',kind,
+                item['task_id'],owner_service='SocietyService',lease_seconds=60))]
+
+
+
+def prepare_due(context, limit=10):
+    from management_portal.society_service.resident_context import tasks as work
+    return [context.prepare(work.project(row)) for row in claim_tasks(context.store,work.SUMMARY,limit)]
+
+
+def process_one_embedding(context):
+    from management_portal.society_service.resident_context import tasks as work
+    if not context.embeddings_available:
+        return None
+    jobs = claim_tasks(context.store,work.EMBEDDING,1)
+    if not jobs:
+        return None
+    result = context.embed(jobs[0]['payload'])
+    with context.store.transaction() as connection:
+        work.tasks.finish(connection,jobs[0])
+    return result
+
+
 @pytest.fixture
 def context() -> ResidentContext:
     return ResidentContext(
@@ -83,7 +112,7 @@ def context() -> ResidentContext:
 def _summarize(context: ResidentContext, resident_id: str, focus: str) -> dict:
     """Write a summary for ``resident_id`` the way the duty holder does."""
 
-    context.prepare_due(limit=10)
+    prepare_due(context, limit=10)
     claimed = context.claim_summary_jobs(WRITER, limit=10)["jobs"]
     claim = next(job for job in claimed if job["resident_id"] == resident_id)
     for other in claimed:

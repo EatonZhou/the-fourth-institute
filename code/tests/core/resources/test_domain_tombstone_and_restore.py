@@ -153,7 +153,7 @@ def test_old_outbox_retry_keeps_revision_lease_and_receipt(projection, monkeypat
     :design-point:
     """
     from management_portal.society_service.state_store import LineageDataStore
-    from management_portal.society_service.resident.resource_projection import ResidentResourceProjectionWorker
+    from management_portal.society_service.resident.resource_projection import ResidentResourcePublisher
     store = LineageDataStore()
     payload = {'resident_id': R, 'lineage_id': L, 'title': 'old committed delete',
                'owner_ids': ['CASE-A'], 'updated_at': T1, 'deleted_at': T1,
@@ -165,25 +165,22 @@ def test_old_outbox_retry_keeps_revision_lease_and_receipt(projection, monkeypat
     workspaces.database.write(lambda conn: workspaces.mark_deleted(W, deleted_at=T1, deleted_by='test', connection=conn))
     deleted_workspace = workspaces.rows([W], include_deleted=True)
     monkeypatch.setattr(resource_client, 'get_resource_service', lambda: projection.service)
-    worker = ResidentResourceProjectionWorker(store, resource_client)
+    worker = ResidentResourcePublisher(store, resource_client)
     from tests.support.canonical_domain_fixture import canonical_projection
     canonical_projection(R, lineage_id=L, updated_at=T0)
     store.remove_residents([{'resident_id': R, 'deleted_at': T1, 'deleted_by': 'CASE-A'}])
     committed = store.resident_record(R, include_deleted=True)
     store.enqueue_resident_resource_projection(R, payload)
-    first = store.claim_resident_resource_projections(resident_id=R)
+    from tests.support import society_publication_test_support as pub
+    job, = pub.active(pub.tasks.PROJECTION,R)
     normal = projection.service.sync_collaboration_resources
     monkeypatch.setattr(projection.service, 'sync_collaboration_resources', lambda *a, **k: (_ for _ in ()).throw(RuntimeError('unavailable')))
     with pytest.raises(RuntimeError, match='unavailable'):
-        worker._publish(first)
-    retry = store.claim_resident_resource_projections(resident_id=R)
-    assert first[0]['payload'] == retry[0]['payload'] == committed
-    assert first[0]['payload']['title'] != payload['title']
-    assert first[0]['revision'] == retry[0]['revision']
-    assert first[0]['lease_token'] != retry[0]['lease_token']
-    assert store.complete_resident_resource_projections(first)['completed'] == 0
+        pub.attempt(pub.tasks.PROJECTION,job["task_id"],worker.publish)
+    pending, = pub.active(pub.tasks.PROJECTION,R)
+    assert pending["task_id"] == job["task_id"] and pending["attempts"] == 1
     monkeypatch.setattr(projection.service, 'sync_collaboration_resources', normal)
-    assert worker._publish(retry) == 1
+    pub.attempt(pub.tasks.PROJECTION,job["task_id"],worker.publish)
     assert told(projection) == [(R, 'deleted')]
     assert projection.descriptors.get(R)['status'] == projection.descriptors.get(W)['status'] == 'deleted'
     assert store.resident_resource_projection_health()['pending_count'] == 0

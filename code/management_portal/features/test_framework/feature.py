@@ -5,7 +5,6 @@ FEATURE = {
     'frontend': {'page_modules': {'test_demo_components': ('test_demo_components_page.mjs',)},
                  'public_static': ('portal_demo_player.js',)},
     'contributions': {
-        'resource.storage': 'management_portal.features.test_framework.cancellation_tasks:install',
         'business_tasks.handlers': 'management_portal.features.test_framework.cancellation_tasks:register_handlers',
         'tools.declarations': 'management_portal.features.test_framework.instructions',
         'tools.handlers': 'management_portal.features.test_framework.web_isa',

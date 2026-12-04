@@ -1,166 +1,119 @@
-"""Notice classification requests and durable invocation progress.
-
-Content and revision facts belong to Notice Board. The stable advisory key
-serializes callers; external maintenance alone manages transitional mirrors.
-"""
-
+"""Notice classification receipts projected from the Web-owned task."""
 from contextlib import contextmanager
-import json
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 
-from management_portal.resources import business_tasks
+from psycopg.types.json import Jsonb
+
+from management_common.database.time import instant, iso_time
 from management_common.portal.database import _database_schema
+from management_common.tasks import store as tasks
 from .store import database as notice_database
-from management_common.location_records import located_record
-from management_common.json_columns import json_text
 
 TASK_KIND = "notice_board.classify"
 ACTIVE = frozenset({"pending", "claiming", "submitted", "workflow_pending"})
 CLASSIFICATION_TIMEOUT = timedelta(days=1)
-
-COLLECTION = "notice_board_classification"
-TABLE = "classification_jobs"
+TERMINAL = {"completed": "succeeded", "stale": "cancelled", "failed": "failed", "cancelled": "cancelled"}
 
 
-def initialize(c, schema):
-    s = '"' + schema.replace('"', '""') + '"'
-    c.execute(f"""CREATE TABLE IF NOT EXISTS {s}.{TABLE}(
-        post_id TEXT PRIMARY KEY,status TEXT NOT NULL,revision BIGINT NOT NULL,document_json JSONB NOT NULL,
-        CHECK(jsonb_typeof(document_json)='object'),
-        CHECK(document_json->>'post_id' IS NOT NULL AND post_id=document_json->>'post_id'),
-        CHECK(document_json->>'status' IS NOT NULL AND jsonb_typeof(document_json->'status')='string' AND status=document_json->>'status'))""")
-
-    c.execute(
-        f"CREATE TABLE IF NOT EXISTS {s}.classification_revision(singleton INTEGER PRIMARY KEY CHECK(singleton=1),revision BIGINT NOT NULL)"
-    )
-    c.execute(
-        f"INSERT INTO {s}.classification_revision VALUES(1,0) ON CONFLICT DO NOTHING"
-    )
+def table():
+    return f'"{_database_schema("business_tasks")}".tasks'
 
 
 def database():
     return notice_database().database
 
 
-def lock(c, source_schema):
-    c.execute(
-        "SELECT pg_advisory_xact_lock(hashtextextended(%s,0))",
-        (source_schema + ":registry:" + COLLECTION,),
-    )
+def parts(document):
+    """Keep submission generation distinct from scanner acquisition count."""
+    payload = {k: document[k] for k in ("source_fingerprint", "source_revision", "selected_category") if k in document}
+    progress = {k: v for k, v in document.items() if k not in {
+        *payload, "category", "post_id", "status", "attempts", "created_at", "updated_at",
+        "last_error", "retry_after", "lease_until", "lease_owner"}}
+    progress["submission_generation"] = int(document.get("attempts") or 0)
+    status = document["status"]
+    result = {}
+    if status in ACTIVE:
+        progress["phase"] = status
+    elif status in TERMINAL:
+        result["post_id"] = document["post_id"]
+        if status == "stale":
+            result["superseded"] = True
+        if document.get("category"):
+            progress["applied_category"] = document["category"]
+    else:
+        raise ValueError(f"Unknown classification state {status}")
+    return payload, progress, result
 
 
-def install():
-    with database().install_schema() as c:
-        initialize(c, database().schema)
+def document(row):
+    if not row:
+        return None
+    progress = dict(row["progress"] or {})
+    phase = progress.pop("phase", "pending")
+    result = row["result_ref"] or {}
+    category = progress.pop("applied_category", None)
+    terminal = {"succeeded": "completed", "cancelled": "stale" if result.get("superseded") else "cancelled",
+                "failed": "failed"}
+    return {**row["payload"], "attempts": progress.pop("submission_generation", 0), **progress,
+            "status": terminal.get(row["state"], phase), "post_id": row["task_id"],
+            "created_at": iso_time(row["created_at"]), "updated_at": iso_time(row["updated_at"]),
+            "last_error": row["last_error"], **({"category": category} if category else {})}
+
+
+def create_job(connection, post, fingerprint):
+    tasks.enqueue(connection, kind=TASK_KIND, task_id=post["post_id"], subject=post["post_id"], actor="portal",
+                  payload={"source_fingerprint": fingerprint, "source_revision": post["notification_revision"],
+                           "selected_category": post["category"]},
+                  deadline_at=instant(post["created_at"]) + CLASSIFICATION_TIMEOUT)
 
 
 class Writer:
     def __init__(self, connection):
         self.connection = connection
-        self.revision = None
 
     def get(self, post_id):
-        r = self.connection.execute(
-            f"SELECT document_json FROM {TABLE} WHERE post_id=%s", (post_id,)
-        ).fetchone()
-        return located_record(r["document_json"]) if r else None
+        attempt = tasks.current_attempt()
+        predicate = ""
+        args = [TASK_KIND, post_id]
+        if attempt:
+            if (attempt["kind"], attempt["task_id"]) != (TASK_KIND, post_id):
+                raise ValueError("Mismatched classification claim")
+            predicate = (" AND state=%s AND lease_owner=%s AND attempts=%s"
+                         " AND lease_until>clock_timestamp() AND cancel_requested_at IS NULL")
+            if attempt["state"] == "running":
+                predicate += " AND deadline_at>clock_timestamp()"
+            args.extend([attempt["state"], attempt["lease_owner"], attempt["attempts"]])
+        return document(self.connection.execute(
+            f"SELECT * FROM {table()} WHERE kind=%s AND task_id=%s{predicate} FOR UPDATE", args).fetchone())
 
-    def documents(self):
-        return {
-            r["post_id"]: located_record(r["document_json"])
-            for r in self.connection.execute(
-                f"SELECT post_id,document_json FROM {TABLE} ORDER BY post_id"
-            )
-        }
-
-    def put(self, post_id, document):
-        if post_id != document["post_id"] or not isinstance(document["status"], str):
-            raise ValueError("Classification identity/status mismatch")
-        encoded = json_text(
-            document, ensure_ascii=False, sort_keys=True, separators=(",", ":")
-        )
-        if self.connection.execute(
-            f"SELECT 1 FROM {TABLE} WHERE post_id=%s AND document_json=%s::jsonb",
-            (post_id, encoded),
-        ).fetchone():
-            return
-        if self.revision is None:
-            self.revision = self.connection.execute(
-                f"""INSERT INTO classification_revision(singleton, revision)
-                    SELECT 1, COALESCE(MAX(revision), 0) + 1 FROM {TABLE}
-                    ON CONFLICT(singleton) DO UPDATE
-                       SET revision = classification_revision.revision + 1
-                    RETURNING revision"""
-            ).fetchone()["revision"]
-        stored = json.loads(encoded)
-        self.connection.execute(
-            f"""INSERT INTO {TABLE}(post_id,status,revision,document_json) VALUES(%s,%s,%s,%s::jsonb)
-            ON CONFLICT(post_id) DO UPDATE SET status=excluded.status,revision=excluded.revision,document_json=excluded.document_json""",
-            (post_id, stored["status"], self.revision, encoded),
-        )
+    def put(self, post_id, item):
+        if item["post_id"] != post_id:
+            raise ValueError("Classification identity mismatch")
+        _, progress, result = parts(item)
+        progress["revision"] = int(item.get("revision") or 0) + 1
+        state = TERMINAL.get(item["status"])
+        self.connection.execute(f"""UPDATE {table()} SET progress=%s, result_ref=%s,
+            last_error=%s, updated_at=clock_timestamp(), state=coalesce(%s,state),
+            ended_at=CASE WHEN %s THEN clock_timestamp() ELSE ended_at END,
+            lease_owner=CASE WHEN %s THEN NULL ELSE lease_owner END,
+            lease_until=CASE WHEN %s THEN NULL ELSE lease_until END
+            WHERE kind=%s AND task_id=%s AND state IN ('queued','running','expiring')""",
+            (Jsonb(progress), Jsonb(result), item.get("last_error", ""), state,
+             bool(state), bool(state), bool(state), TASK_KIND, post_id))
 
 
 @contextmanager
 def writer():
-    source = _database_schema("resource_registry")
-    with database().transaction() as c:
-        lock(c, source)
-        yield Writer(c)
-
-
-def export_readonly():
-    """Owner snapshot for inspection/backup, not an instruction to replay jobs."""
-    with database().readonly_snapshot() as c:
-        rows = [
-            dict(r)
-            for r in c.execute(
-                f"SELECT post_id,status,revision,document_json FROM {TABLE} ORDER BY post_id"
-            )
-        ]
-    return rows
+    with database().transaction() as connection:
+        yield Writer(connection)
 
 
 def documents():
     with database().read_current() as connection:
-        return Writer(connection).documents()
-
-
-def snapshot():
-    with database().readonly_snapshot() as c:
-        r = c.execute(
-            "SELECT revision FROM classification_revision WHERE singleton=1"
-        ).fetchone()
-        return (int(r["revision"]) if r else 0, Writer(c).documents())
-
-def _enqueue(connection, post_id, created_at):
-    business_tasks.enqueue(connection, kind=TASK_KIND, task_id=post_id, payload={},
-                           deadline_at=created_at + CLASSIFICATION_TIMEOUT)
-
-
-def create_job(connection, post, fingerprint):
-    post_id = post["post_id"]
-    Writer(connection).put(post_id, {
-        "post_id": post_id, "source_fingerprint": fingerprint,
-        "selected_category": post["category"], "status": "pending", "attempts": 0,
-        "created_at": post["created_at"], "updated_at": post["created_at"], "last_error": "",
-    })
-    _enqueue(connection, post_id, datetime.fromisoformat(post["created_at"]))
-
-
-def migrate_pending():
-    """Queue only existing classification intents, preserving their original age."""
-    with writer() as w:
-        for post_id, item in w.documents().items():
-            if item["status"] in ACTIVE:
-                try:
-                    created = datetime.fromisoformat(item["created_at"])
-                    if created.tzinfo is None:
-                        raise ValueError("missing timezone")
-                except (KeyError, TypeError, ValueError):
-                    created = datetime(1970, 1, 1, tzinfo=timezone.utc)
-                _enqueue(w.connection, post_id, created)
+        return {row["task_id"]: document(row) for row in connection.execute(
+            f"SELECT * FROM {table()} WHERE kind=%s ORDER BY task_id", (TASK_KIND,))}
 
 
 def get(post_id):
     with database().read_current() as connection:
-        return Writer(connection).get(post_id)
+        return document(tasks.read_task(connection, TASK_KIND, post_id))
