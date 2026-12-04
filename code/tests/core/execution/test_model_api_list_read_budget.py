@@ -33,16 +33,25 @@ def test_api_list_reads_routes_once_and_preserves_public_rows(monkeypatch, count
             return deepcopy(bindings.get(params[0], []))
         yield SimpleNamespace(execute=execute)
     monkeypatch.setattr(store, 'database', lambda: SimpleNamespace(read=read))
+    from management_portal.execution.accounts import backends
+    from management_portal.resources.aibackend_store import api_key
+    invocation = SimpleNamespace(caller='manager')
+    permissions = {'use': True, 'manage': True}
+    def access(actor, keys):
+        assert actor == invocation.caller
+        assert list(keys) == [api_key(row['api_id']) for row in rows]
+        return {api_key(row['api_id']): permissions for row in rows}
+    monkeypatch.setattr(backends, 'access', access)
     # Original single-item projection remains the comparison contract.
-    expected = [isa._public_api(store._decode(row), row['version']) for row in rows]
+    expected = [{**isa._public_api(store._decode(row), row['version']), 'aibackend': permissions} for row in rows]
     reads.clear(); queries.clear()
-    result = isa.list_model_apis(None)['apis']
+    result = isa.list_model_apis(invocation)['apis']
     assert result == expected
     assert len(reads) == (2 if count else 1)
     assert sum('FROM routes' in sql for sql in queries) == (1 if count else 0)
     if count:
         bindings.clear()
-        second = isa.list_model_apis(None)['apis']
+        second = isa.list_model_apis(invocation)['apis']
         assert all('routes' not in item for item in second)  # no cross-request cache
         assert result[0]['routes'] == [{'backend': 'dsh', 'route_id': 'deepseek'}]
 

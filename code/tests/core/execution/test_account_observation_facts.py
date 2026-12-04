@@ -134,7 +134,11 @@ def test_facts_keep_caller_authorization_and_refresh(facts_case, monkeypatch, re
             service_rpc.list_accounts(NS(quota_monitor=case.monitor), params)))
         monkeypatch.setattr(isa, '_SERVER', None)
         monkeypatch.setattr(isa, '_client', lambda: service)
-    monkeypatch.setattr(permission_system, 'allows', lambda actor, action: actor == 'manager')
+    def allows(actor, action, target):
+        assert action == 'UpdateProviderAccount'
+        assert target in [{'account_id': row['account_id']} for row in case.rows]
+        return actor == 'manager'
+    monkeypatch.setattr(permission_system, 'allows', allows)
     monkeypatch.setattr(account_hosting, 'account_home', lambda *a: '/synthetic/home')
     monkeypatch.setattr(account_hosting, 'codex_socket_path', lambda *a: '/synthetic/socket')
     for actor in ('manager', 'viewer'):

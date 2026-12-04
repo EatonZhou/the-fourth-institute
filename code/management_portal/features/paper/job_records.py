@@ -193,7 +193,7 @@ def claimed(kind, identity, *, lease_seconds=90):
             release(db, attempt)
 
 
-def claim_now(connection, kind, identity, lease_seconds):
+def claim_now(connection, kind, identity, lease_seconds, *, expired=False):
     """Inline callers compete for the same row as the Web scanner."""
     from management_common.tasks.store import claim_one
 
@@ -204,6 +204,7 @@ def claim_now(connection, kind, identity, lease_seconds):
         identity,
         owner_service="Web",
         lease_seconds=lease_seconds,
+        expired=expired,
     )
 
 

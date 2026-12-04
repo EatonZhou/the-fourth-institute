@@ -433,8 +433,17 @@ def expire_task(task_id, payload, reason):
             return
         db.execute("SELECT cache_key FROM reader_translation_keys WHERE cache_key=%s FOR UPDATE", (row[0],))
         outcome = {"error": {"code": "deadline", "message": str(reason)}}
-        if current_attempt() is not None:
-            job_records.lock_attempt(db, current_attempt())
+        kind = "paper-translation"
+        attempt = current_attempt()
+        if attempt is None:
+            attempt = (job_records.claim_now(db, kind, task_id, 60, expired=True)
+                       or job_records.claim_now(db, kind, task_id, 60))
+            if attempt is None:
+                return
+        if (attempt["kind"], attempt["task_id"]) != (kind, task_id):
+            from .job_ownership import OwnershipLost
+            raise OwnershipLost("Wrong translation expiry attempt")
+        job_records.lock_attempt(db, attempt)
         job_records.change(db, "translation", task_id, {"status": "error", "error": str(reason)})
         db.execute("UPDATE reader_translation_tasks SET outcome=%s WHERE task_id=%s", (Jsonb(outcome), task_id))
         db.execute("UPDATE reader_translation_keys SET active_task=NULL WHERE active_task=%s AND cache_key=%s",
