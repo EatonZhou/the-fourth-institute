@@ -31,13 +31,18 @@ def test_known_scan_avoids_lock_and_cannot_revive_deleted_owner(tmp_path, monkey
     path = tmp_path / 'owner'
     registered = register_owned('knowledge', rid, [path])
     queue = get_directory_cleanup_store()
-    lock = queue.lock
-    def blocked(*args, **kw): raise RuntimeError('global path lock reached')
-    monkeypatch.setattr(queue, 'lock', blocked)
-    assert register_owned('knowledge', rid, [path], scanning=True) == registered
-    assert register_owned('knowledge', rid, [tmp_path / 'moved'], scanning=True) is None
-    with pytest.raises(RuntimeError, match='global path lock'):
-        register_owned('knowledge', 'article_814b042cd124', [tmp_path / 'new'], scanning=True)
-    monkeypatch.setattr(queue, 'lock', lock)
+    new_path = tmp_path / 'new'
+    def reject_global(*args, **kw):
+        pytest.fail('a scan with known paths must not take the global lock')
+    def reject_registration(connection, paths):
+        assert set(paths) == {new_path}
+        raise RuntimeError('registration path lock reached')
+    with monkeypatch.context() as patch:
+        patch.setattr(queue, 'lock', reject_global)
+        patch.setattr(queue, 'lock_registration_paths', reject_registration)
+        assert register_owned('knowledge', rid, [path], scanning=True) == registered
+        assert register_owned('knowledge', rid, [tmp_path / 'moved'], scanning=True) is None
+        with pytest.raises(RuntimeError, match='registration path lock reached'):
+            register_owned('knowledge', 'article_814b042cd124', [new_path], scanning=True)
     unregister_owned('knowledge', rid)
     assert register_owned('knowledge', rid, [path], scanning=True) is None
