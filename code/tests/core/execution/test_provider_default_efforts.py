@@ -103,9 +103,11 @@ class _Meta:
                 if sql.startswith("SELECT key"):
                     rows = [{"key": key, "value": meta.rows[key]} for key in params[0] if key in meta.rows]
                     return SimpleNamespace(fetchall=lambda: rows)
+                if meta.rows.get(params[0]) == params[1]:
+                    return SimpleNamespace(rowcount=0)
                 meta.rows[params[0]] = params[1]
                 meta.writes += 1
-                return None
+                return SimpleNamespace(rowcount=1)
 
             def commit(self):
                 return None

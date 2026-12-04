@@ -145,10 +145,14 @@ def relay_sender(source: tuple[str, str] | None, message: Mapping[str, Any] | No
 def complete_relay(source: tuple[str, str], member_id: str, member_message_id: str) -> None:
     """Close the facade message and remember which member message carries it; repeatable."""
 
-    # A nested facade accepts its input in an after-unlock effect. Do not
-    # publish a link to that input before the earlier admission effect runs:
-    # GetInputState follows the link and must always find the accepted holder.
-    invariant_locks.defer_until_state_unlock(lambda: _complete_relay(source, member_id, member_message_id))
+    if invariant_locks.lock_held():
+        from .. import followup_tasks
+        task = get_lineage_data_store().database.write(lambda c: followup_tasks.stage(
+            c, "relay", [*source, member_id, member_message_id], source=source,
+            member_id=member_id, member_message_id=member_message_id))
+        followup_tasks.wake(task)
+        return
+    _complete_relay(source, member_id, member_message_id)
 
 
 def _complete_relay(source: tuple[str, str], member_id: str, member_message_id: str) -> None:
@@ -158,14 +162,18 @@ def _complete_relay(source: tuple[str, str], member_id: str, member_message_id: 
     if not facade:
         return
     repository = resident_conversation_stream.get_repository()
-    with resident_record_domain.state_lock(facade_id):
+    with (resident_record_domain.state_lock(facade_id), invariant_locks.resident_conversation_lock(facade_id),
+          get_lineage_data_store().database.transaction()):
         current = repository.input_state(facade_id, facade_message_id).get("state")
         if current == "queued":
+            link = relay_links(facade, [facade_message_id]).get(facade_message_id)
+            if link and (link["resident_id"], link["message_id"]) != (member_id, member_message_id):
+                return
             record_relay_link(facade, facade_message_id, member_id, member_message_id)
             show_request(facade_id, facade_message_id)
             repository.set_input_state(facade_id, facade_message_id, "completed")
-    if current == "queued" and facade_configuration(facade):
-        family_recovery.relay_completed(facade, facade_message_id)
+            if facade_configuration(facade):
+                family_recovery.relay_completed(facade, facade_message_id)
     if current == "cancelled":
         # A withdrawal wins admission; cancel the accepted copy outside the review transaction.
         message = repository.message(facade_id, facade_message_id)

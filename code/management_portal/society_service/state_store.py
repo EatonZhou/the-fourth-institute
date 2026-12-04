@@ -398,6 +398,10 @@ class LineageDataStore:
 
         with self.database.install_schema() as connection:
             self._initialize(connection)
+            from . import terminal_outbox
+            terminal_outbox.install(connection)
+            from . import followup_tasks
+            followup_tasks.install(connection)
             install_receipts(connection)
             lineage_release_snapshot.install(connection, self.database.schema)
             from .lineage import snapshot_cache

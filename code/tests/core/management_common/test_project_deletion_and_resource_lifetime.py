@@ -215,7 +215,7 @@ def test_figure_dedupe_stale_metadata_and_scoped_delete(figure_store, monkeypatc
     """相同重绘请求复用在途项，即使元数据很旧也不重投；终态后新建，删除只影响指定项"""
     paper, metadata = figure_store
     launch = Mock(return_value="")
-    monkeypatch.setattr(paper_figure_jobs, "_start_figure_draft_task", launch)
+    monkeypatch.setattr("management_portal.features.paper.task_queue.enqueue", launch)
     payload = {"paper_id": paper["id"], "figure_id": "fig-001", "request": "fixture", "source_generated_id": "base"}
     first = paper_figure_jobs.start_figure_draft(payload, "alice")
     second = paper_figure_jobs.start_figure_draft(payload, "alice")
@@ -338,8 +338,8 @@ def test_exp_start_deduplicates_or_deletes_stale_job(monkeypatch, tmp_path, term
     old = {"job_id": "old", "paper_id": paper["id"], "status": "error" if terminal else "running", "created_at": 1}
     paper_state_store.append("exp_jobs", old)
     monkeypatch.setattr(paper_reading_jobs, "_paper_by_id", lambda _paper_id: paper)
-    start = Mock(side_effect=lambda job: job)
-    monkeypatch.setattr(paper_reading_jobs, "_start_exp_task", start)
+    start = Mock()
+    monkeypatch.setattr(paper_reading_jobs, "enqueue", start)
     result = paper_reading_jobs.start_exp({"paper_id": paper["id"]}, "fixture")
     jobs = paper_state_store.records("exp_jobs")
     if not terminal:

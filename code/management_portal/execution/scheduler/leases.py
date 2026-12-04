@@ -453,10 +453,6 @@ class Leases:
                     result.execution_id,
                 ),
             )
-            connection.execute(
-                "\n                UPDATE execution_input_controls\n                SET status = 'failed',\n                    error = 'provider_turn_finished_before_delivery',\n                    updated_at = %s\n                WHERE execution_id = %s AND status = 'pending'\n                ",
-                (now, result.execution_id),
-            )
             self.changes.event(
                 connection,
                 result.execution_id,

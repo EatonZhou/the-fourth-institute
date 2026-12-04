@@ -86,7 +86,7 @@ def _review_job_response(job: dict | None) -> dict | None:
 
 
 def start_review(payload: dict, actor: str) -> dict:
-    from management_portal.resources import business_tasks
+    from .task_queue import enqueue
 
     paper_id = str(payload.get("paper_id") or "").strip()
     if not paper_id:
@@ -96,7 +96,7 @@ def start_review(payload: dict, actor: str) -> dict:
         paper = _paper_by_id(paper_id)
         if not paper:
             raise KeyError("paper not found")
-        with paper_state_store.locked("review_jobs"):
+        with paper_state_store.locked("review_jobs") as connection:
             active = next(
                 (
                     item
@@ -129,23 +129,15 @@ def start_review(payload: dict, actor: str) -> dict:
                 "title": str(payload.get("title") or ""),
                 "status": "queued",
                 "step": "queued",
-                "process_owner": business_tasks.process_identity(),
+                "process_owner": {},
                 "created_by": clean_actor,
                 "created_at": _now(),
                 "updated_at": _now(),
                 "error": "",
             }
             paper_state_store.append("review_jobs", job)
-    return _review_job_response(_start_review_task(job))
-
-
-def _start_review_task(job: dict) -> dict:
-    from management_portal.resources import business_tasks
-    job_id = str(job.get("job_id") or "")
-    business_tasks.start(f"paper-review:{job_id}", paper_job_ownership.run_background, job_id, _run_review_job,
-                         adapter=paper_job_ownership.TableAdapter("review_jobs"),
-                         on_error=lambda exc: print(f"[paper-review-owner] {job_id}: {exc}", flush=True))
-    return job
+            enqueue("review", job["job_id"], {}, connection=connection)
+    return _review_job_response(job)
 
 
 def _run_review_job(job_id: str) -> dict:

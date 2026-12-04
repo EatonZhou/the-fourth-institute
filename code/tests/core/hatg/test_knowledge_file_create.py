@@ -81,8 +81,11 @@ def test_public_isa_and_primary_write_failure(file_service, permissions, monkeyp
     assert isa.create_knowledge_file(inv)["version"]["number"] == 4
     primary = Path(records[0]["path"])
     before = primary.read_text()
-    def fail(*_args):
-        raise OSError("injected primary write failure")
+    write = kb._write_text_atomic
+    def fail(path, text, **options):
+        if path == primary:
+            raise OSError("injected primary write failure")
+        return write(path, text, **options)
     monkeypatch.setattr(kb, "_write_text_atomic", fail)
     with pytest.raises(OSError):
         invoke(service, rid, filename="failed.md", expected_version=4)

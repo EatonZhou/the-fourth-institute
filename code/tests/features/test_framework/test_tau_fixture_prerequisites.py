@@ -504,3 +504,35 @@ def test_home_document_preview_and_resume(lineage, tmp_path):
     call('UnregisterResource', {'resource_id': fixture['workspace_id']})
     with pytest.raises(InstructionError):
         call('ReadResource', target)
+
+
+@pytest.mark.parametrize('rid,action,param', [(W, 'UnregisterResource', 'resource_id'),
+                                              ('FixtureProject', 'DeleteProject', 'project_id')])
+def test_cleanup_loan_bound_to_current_pending_creation(tmp_path, monkeypatch, rid, action, param):
+    from uuid import uuid4
+    from management_common.resource.lifecycle import LifecycleStore, record_allocation, lifecycle_scope
+    from management_portal.resources import creation
+    lifecycle = LifecycleStore()
+    scope = lifecycle.open(str(tmp_path), actor='test-actor', run_id='test-run', case_id='case')
+    with lifecycle_scope(scope, actor='test-actor'):
+        record_allocation(rid)
+    lifecycle.request_close(scope)
+    owned = dict(scope_id='foreign', completed=True, aborted=False, resource_id=rid, operation_id='fixture')
+    monkeypatch.setattr(creation, 'get_resource_creation', lambda rid: owned)
+    issued = []
+    def check(name, args):
+        assert name == 'CheckInstructionPermission'
+        assert args == {'principal_id': 'test-actor', 'instruction': action, 'arguments': {param: rid}}
+        return {'principal_id': 'test-actor', 'allowed': bool(issued), 'requests': [
+            {'action': '@admin', 'resource': rid, 'allowed': bool(issued), 'reason': 'no_permit'}]}
+    def issue(name, args, *, key):
+        assert name == 'CreateTemporaryCredential'
+        issued.append(args)
+    kwargs = dict(check=check, issue=issue, request_id=str(uuid4()))
+    with pytest.raises(ValueError, match='matching test creation'):
+        access.repair_pending_cleanup_access(scope, rid, **kwargs)
+    owned['scope_id'] = scope
+    assert access.repair_pending_cleanup_access(scope, rid, **kwargs)['status'] == 'ready'
+    lifecycle.released(scope, rid)
+    assert access.repair_pending_cleanup_access(scope, rid, **kwargs)['status'] == 'no_pending_allocation'
+    assert issued == [{'principal_id': 'test-actor', 'resource_id': rid, 'a': '@admin', 'expires_in_seconds': 600}]

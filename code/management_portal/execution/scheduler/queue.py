@@ -355,7 +355,7 @@ class ExecutionQueue:
             )
             # Dev and Release prune side by side; each deletes the rows it locked.
             rows = connection.execute(
-                f"\n                SELECT execution_id FROM executions\n                WHERE status IN {TERMINAL_STATUS_SQL}\n                  AND ((acknowledged_at IS NOT NULL AND updated_at < %s) OR updated_at < %s)\n                FOR UPDATE SKIP LOCKED\n                ",
+                f"\n                SELECT execution_id FROM executions\n                WHERE status IN {TERMINAL_STATUS_SQL}\n                  AND result_json->>'session_binding' IS DISTINCT FROM 'pending'\n                  AND ((acknowledged_at IS NOT NULL AND updated_at < %s) OR updated_at < %s)\n                FOR UPDATE SKIP LOCKED\n                ",
                 (threshold, unacknowledged_threshold),
             ).fetchall()
             ids = [str(row["execution_id"]) for row in rows]

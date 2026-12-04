@@ -2,7 +2,9 @@
 from management_common.portal.database import portal_database_url
 from management_common.runtime_configuration import configuration
 from contextlib import nullcontext
+from datetime import datetime, timedelta
 from functools import lru_cache
+from management_portal.resources import business_tasks
 from management_common.domain_database import DomainDatabase
 from management_portal.society_service.conversation import receipt_store as conversation_receipt_store
 from psycopg.types.json import Jsonb
@@ -111,6 +113,31 @@ def _save_relations(connection, chatroom_id, previous, room):
             "ON CONFLICT(chatroom_id,id) DO UPDATE SET delivery_json=excluded.delivery_json",
             (chatroom_id, Jsonb(changed)),
         )
+
+        for delivery_id in after.keys() - before.keys():
+            delivery = after[delivery_id]
+            if delivery.get('status') in ('queued', 'delivered'):
+                enqueue_delivery(connection, chatroom_id, delivery_id, delivery['created_at'])
+
+
+DELIVERY_TASK = 'chatroom.delivery'
+
+
+def enqueue_delivery(connection, chatroom_id, delivery_id, created_at):
+    business_tasks.enqueue(connection, kind=DELIVERY_TASK, task_id=delivery_id,
+                           payload={'chatroom_id': chatroom_id},
+                           deadline_at=datetime.fromisoformat(created_at) + timedelta(days=7))
+
+
+def migrate_open_deliveries(connection):
+    """Run in the chatroom owner's transaction during the cutover."""
+    rows = connection.execute(
+        "SELECT chatroom_id,id,delivery_json->>'created_at' AS created_at FROM deliveries "
+        "WHERE delivery_json->>'status' IN ('queued','delivered')"
+    ).fetchall()
+    for row in rows:
+        enqueue_delivery(connection, row['chatroom_id'], row['id'], row['created_at'])
+    return len(rows)
 
 
 def _viewer_states(room):

@@ -213,6 +213,9 @@ def test_scoped_wall_cleanup_uses_owner_audit_before_dependents(monkeypatch, tmp
         record_allocation(older)
     monkeypatch.setattr(tau_fixtures, '_release_resource',
                         lambda *args: pytest.fail(f'WALL key reached generic owner: {args}'))
+    if entry == 'case':
+        import json
+        (case / 'test-fixtures.json').write_text(json.dumps({'resources': [key, manual]}))
     report = (tau_fixtures.cleanup(case) if entry == 'case' else finish_run('test-fixture-generation'))
     receipts = {r['wall_id']: r for r in report['wall_unregister_receipts']}
     assert set(receipts) == {key, manual, older}

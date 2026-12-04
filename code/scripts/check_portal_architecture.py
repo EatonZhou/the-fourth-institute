@@ -30,6 +30,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from management_common.product_environment import read_product_env
+from scripts.portal_architecture_callbacks import observe_callbacks, observe_reconciliation
 from scripts.portal_architecture_database import observe_database
 from scripts.portal_architecture_dependencies import dependency_report
 from scripts.portal_git import registered_worktrees
@@ -1088,6 +1089,15 @@ def isa_client(resident_id):
         'schema': ISA_SCHEMA, 'instruction': name, 'arguments': arguments})['result']
 
 
+def observe_followup_source(repo):
+    report = {"deferred_callbacks": observe_callbacks(repo)}
+    try:
+        report["instruction_reconciliation"] = observe_reconciliation()
+    except Exception as exc:
+        report["instruction_reconciliation"] = {"unavailable": type(exc).__name__}
+    return report
+
+
 def run(repo, call):
     inputs = {name: repo.read(name) for name in ('SPEC.md', 'architecture/modules.yaml')}
     if repo.exists('IMPROVE.md'):
@@ -1134,6 +1144,7 @@ def run(repo, call):
     if not repo.commit:
         report['segment_ownership'] = observe_segment_ownership()
     report['database_observations'] = observe_database(repo)
+    report.update(observe_followup_source(repo))
     report['working_state'] = working_state(repo)
     report['site_content'] = site_content(repo)
     # A historical commit must use its own catalog. A current checkout can
@@ -1201,6 +1212,8 @@ def main(argv=None):
     parser.add_argument('--resident-id', default=read_product_env('PORTAL_RESIDENT_ID', ''))
     parser.add_argument('--output-dir', type=Path)
     modes = parser.add_mutually_exclusive_group()
+    modes.add_argument('--followup-source-only', action='store_true',
+                       help='Report callback call sites and installed instruction reconciliation coverage')
     modes.add_argument('--database-only', action='store_true',
                        help='Write read-only database observations and source comparisons')
     modes.add_argument('--dependencies-only', action='store_true',
@@ -1216,6 +1229,12 @@ def main(argv=None):
         Path(artifacts) if artifacts else args.repo_root / 'test-results' / 'architecture-audit'
     )
     destination.mkdir(parents=True, exist_ok=True)
+    if args.followup_source_only:
+        report = observe_followup_source(Repository(args.repo_root, commit))
+        filename = 'architecture-followup-source.json'
+        (destination / filename).write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n')
+        print(json.dumps({'report': filename}))
+        return 0
     if args.database_only:
         result = observe_database(Repository(args.repo_root, commit))
         filename = 'architecture-database.json'

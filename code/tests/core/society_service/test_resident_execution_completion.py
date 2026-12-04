@@ -26,6 +26,8 @@ from tests.support.resident_execution_test_support import _message_text, _delive
 from tests.support.resident_execution_test_support import resident_record  # noqa: F401 - fixture
 
 
+from tests.support.society_service_test_support import pending_terminal_facts
+
 def test_running_job_projection_does_not_run_recovery(
     resident_record: dict[str, object],
 ) -> None:
@@ -252,6 +254,7 @@ def test_resident_success_uses_shared_applied_completion_finalizer(
         },
     )
     job = {
+        "user_message_id": "message_main_current",
         'execution_id': "execution-" + "9" * 24,
         "actor": "CASE-A",
         "queue": [{
@@ -292,7 +295,6 @@ def test_resident_success_uses_shared_applied_completion_finalizer(
             "_finalize_applied_execution",
             return_value=False,
         ) as finalize,
-        mock.patch.object(resident_execution_domain, "_notify_lineage_message_completed") as notify,
     ):
         resident_execution_domain.run_resident_execution(resident_id, continuation_id)
 
@@ -301,8 +303,8 @@ def test_resident_success_uses_shared_applied_completion_finalizer(
     persisted = resident_execution_work.read(resident_record)
     assert resident_execution_work.completion_applied(persisted)
     assert finalize.call_args.args[:2] == (resident_id, continuation_id)
-    assert notify.call_args.kwargs["completed_at"] == persisted["completion_applied_at"]
-    assert notify.call_args.kwargs["completed_at"] != "2026-08-17T00:01:00Z"
+    assert pending_terminal_facts()[0]["completed_at"] == persisted["completion_applied_at"]
+    assert pending_terminal_facts()[0]["completed_at"] != "2026-08-17T00:01:00Z"
 
 
 @pytest.mark.parametrize("failed_saves", [1, 2])
@@ -344,22 +346,18 @@ def test_completed_input_survives_resident_finalization_lock_timeout(resident_re
     monkeypatch.setattr(resident_execution_domain, "send_to_resident_backend", deliver)
     monkeypatch.setattr(resident_input_queue_domain, "acknowledge_execution", lambda job: True)
     monkeypatch.setattr(resident_record_domain, "save_resident_record", save_after_delivery)
-    monkeypatch.setattr(resident_execution_domain, "_notify_lineage_message_completed",
-                        lambda rid, actor, mid, **kw: facts.append((rid, mid, "completed")))
-    monkeypatch.setattr(resident_execution_domain, "_notify_lineage_message_terminal",
-                        lambda rid, actor, mid, **kw: facts.append((rid, mid, kw["terminal_status"])))
     resident_execution_domain.run_resident_execution(resident_id, job["continuation_id"])
     for attempt in range(failed_saves):
         pending = resident_execution_work.read(resident_record)
         assert resident_execution_work.is_active(pending)
         assert not resident_execution_work.completion_applied(pending)
-        assert facts == [], "failed reconciliation retains work without publishing a false terminal"
+        assert pending_terminal_facts() == [], "failed reconciliation retains work without publishing a false terminal"
         assert pending["finalization_retry"]["attempts"] == attempt + 1
         monkeypatch.setattr(finalization_retry, "time", lambda: pending["finalization_retry"]["retry_at"])
         resident_execution_domain.run_resident_execution(resident_id, pending["continuation_id"])
     assert delivered == [job["execution_id"]], "finalization must not resubmit the provider turn"
     assert repository.input_state(resident_id, message_id)["state"] == "completed"
-    assert facts == [(resident_id, message_id, "completed")]
+    assert [(f["resident_id"], f["message_id"], f["terminal_status"]) for f in pending_terminal_facts()] == [(resident_id, message_id, "completed")]
     assert resident_execution_work.outcome(resident_execution_work.read(resident_record)) != "failed"
     assert resident_execution_work.read(resident_record) == {}
 
@@ -663,12 +661,6 @@ def test_worker_completion_notifies_exact_resident_identity(
         "content_parts": [{"type": "text", "text": "完成主会话"}],
         "created_at": "2026-08-12T13:55:59Z",
     })
-    completion_resident_ids: list[str] = []
-
-    def record_completion(completed_resident_id, *_args, **_kwargs):
-        assert resident_execution_work.read(resident_record) == {}
-        completion_resident_ids.append(str(completed_resident_id))
-
     def send_resident(record, _job):
         assistant = {
             "message_id": "msg_0123456789abcdef",
@@ -680,15 +672,9 @@ def test_worker_completion_notifies_exact_resident_identity(
         return assistant, {**record, "last_error": ""}
 
     monkeypatch.setattr(resident_execution_domain, "send_to_resident_backend", send_resident)
-    monkeypatch.setattr(
-        resident_execution_domain,
-        "_notify_lineage_message_completed",
-        record_completion,
-    )
-
     resident_execution_domain.run_resident_execution(resident_id, continuation_id)
 
-    assert completion_resident_ids == [resident_id]
+    assert [f["resident_id"] for f in pending_terminal_facts()] == [resident_id]
     assert resident_execution_work.read(resident_record) == {}
     messages = resident_conversation_stream.get_repository().read_messages(
         resident_id

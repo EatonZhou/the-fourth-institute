@@ -47,7 +47,9 @@ def tell_steward(facade_id: str, steward_id: str, initiated_by: str, content: st
     sender = facade_id or initiated_by
     identity = OperationIdentity.for_actor(sender, initiated_by=initiated_by or sender)
     with operation_identity_scope(identity):
-        return resident_domain_port.deliver_resident_message_content(steward_id, sender, content, **options)
+        from ..followup_tasks import send_notice_once
+        return send_notice_once(steward_id, sender, options.get("message_id"), lambda:
+                                resident_domain_port.deliver_resident_message_content(steward_id, sender, content, **options))
 
 
 def forward_info(facade: Mapping[str, Any], message: Mapping[str, Any], actor: str) -> dict[str, Any] | None:
@@ -90,7 +92,7 @@ def forward_info(facade: Mapping[str, Any], message: Mapping[str, Any], actor: s
         raise
 
 
-def announce_member_retitle(resident_id: str, previous: str, title: str, actor: str) -> bool:
+def announce_member_retitle(resident_id: str, previous: str, title: str, actor: str, *, family_id="", message_id="") -> bool:
     """A member's new title names the work it gets from now on; its steward writes that down.
 
     The Router ranks a member's title above what its summary says it has
@@ -110,7 +112,7 @@ def announce_member_retitle(resident_id: str, previous: str, title: str, actor: 
         return False
     renamer_id = canonical_actor_id(actor)
     for block in family_familize.family_blocks(definition):
-        if resident_id not in family_familize.member_ids(block):
+        if (family_id and block["id"] != family_id) or resident_id not in family_familize.member_ids(block):
             continue
         steward_id = family_familize.role_of(block, "steward")
         if not steward_id or steward_id == renamer_id:
@@ -121,6 +123,6 @@ def announce_member_retitle(resident_id: str, previous: str, title: str, actor: 
             f"（{resident_id}）的标题改为「{title}」。成员标题代表明确分工，Router 下次读取当前标题；"
             "请核对受影响成员的职责和协作关系，必要时挂一条下一轮背景更新，不撰写重复的路由指引。"
             + ("owner 改过的标题以 owner 为准，不要改回。" if not renamer_id.startswith("resident_") else "")
-        ), task_trigger="organization")
+        ), task_trigger="organization", **({"message_id": message_id} if message_id else {}))
         return True
     return False

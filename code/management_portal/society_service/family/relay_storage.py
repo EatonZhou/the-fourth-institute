@@ -32,6 +32,8 @@ def install(c):
     c.execute(
         "CREATE INDEX IF NOT EXISTS family_relay_lookup ON family_relay_entries(resident_id,section,message_id)"
     )
+    c.execute("""CREATE INDEX IF NOT EXISTS family_member_terminal_links ON family_relay_entries
+        ((value->>'resident_id'),(value->>'message_id')) WHERE section='links'""")
     c.execute("""CREATE INDEX IF NOT EXISTS family_recent_links ON family_relay_entries
         (resident_id,(value->>'relayed_at') DESC NULLS LAST,message_id) WHERE section='links'""")
     c.execute(

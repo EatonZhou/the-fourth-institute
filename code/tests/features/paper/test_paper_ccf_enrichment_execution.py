@@ -60,7 +60,7 @@ def test_ccf_enrichment_uses_portal_business_task_and_shared_result(
         ),
         mock.patch.object(paper_store, "DATA_ROOT", tmp_path / "data"),
         mock.patch(
-            'management_portal.resources.business_tasks.start',
+            'management_portal.features.paper.task_queue.enqueue',
             return_value=True,
         ) as start,
     ):
@@ -70,11 +70,10 @@ def test_ccf_enrichment_uses_portal_business_task_and_shared_result(
         )
         assert accepted["status"] == "pending"
         assert "runner" not in accepted
-        assert accepted["business_task_id"].startswith("paper-ccf:")
+        assert accepted["business_task_id"].startswith("ccf-")
         assert "execution_id" not in accepted
         start.assert_called_once()
-        request_path = start.call_args.args[2]
-        request = json.loads(request_path.read_text(encoding="utf-8"))
+        _, task_id, request = start.call_args.args
         assert request["paper"]["title"] == paper["title"]
 
         with (
@@ -97,8 +96,7 @@ def test_ccf_enrichment_uses_portal_business_task_and_shared_result(
                 ),
             ),
         ):
-            paper_ccf_enrichment._run_ccf_enrichment_request(request_path)
-        assert not request_path.exists()
+            paper_ccf_enrichment.run_task(task_id, request)
 
         completed = json.loads(
             paper_ccf_enrichment._ccf_enrichment_cache_path(paper).read_text(

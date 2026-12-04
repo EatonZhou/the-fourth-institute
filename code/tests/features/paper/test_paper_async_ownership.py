@@ -179,7 +179,6 @@ def test_figure_detail_get_does_not_recover(monkeypatch):
     monkeypatch.setattr(paper_detail, "_paper_by_id", lambda identity: paper)
     monkeypatch.setattr(paper_detail, "_load_figures", lambda paper: [{"figure_id": "fig", "explanation_status": "running"}])
     monkeypatch.setattr(paper_detail, "assets_job_status", lambda identity: {})
-    monkeypatch.setattr(paper_figure_jobs, "_resume_figure_tasks", lambda *a: pytest.fail("GET launched Figure"))
     result = paper_detail.get_paper_detail("paper", sections=["figures"])
     assert result["figures"][0]["explanation_status"] == "running"
 

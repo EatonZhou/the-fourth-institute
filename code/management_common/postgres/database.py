@@ -8,13 +8,14 @@ import threading
 import time
 import weakref
 from collections.abc import Callable, Iterator, Sequence
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from contextvars import ContextVar
 from functools import partial
 from typing import Any, TypeVar
 from urllib.parse import urlsplit, urlunsplit
 
 from management_common.backoff import next_delay
+from .commit_observation import transaction_exit
 from .advisory_sessions import AdvisorySessions, clear_idle_sessions
 
 
@@ -152,6 +153,12 @@ def _postgres_modules():
     return psycopg, _portal_row_factory, ConnectionPool
 
 
+@contextmanager
+def _commit_on_exit(raw):
+    yield
+    raw.commit()
+
+
 class PostgresConnection:
     backend = "postgresql"
 
@@ -198,7 +205,8 @@ class PostgresConnection:
         self.raw.execute(script, prepare=False)
 
     def commit(self) -> None:
-        self.raw.commit()
+        with transaction_exit(self.raw, _commit_on_exit(self.raw)):
+            pass
 
     def rollback(self) -> None:
         self.raw.rollback()
@@ -253,7 +261,7 @@ def atomic_transaction(*databases: PostgresDatabase) -> Iterator[None]:
     for db in databases:
         db._connection_pool()
     with databases[0]._connection_pool().connection() as raw:
-        with raw.transaction():
+        with transaction_exit(raw, raw.transaction()):
             active.update({key: _SchemaConnection(raw, key[1]) for key in keys})
             token = _CURRENT_CONNECTIONS.set(active)
             try:
@@ -453,20 +461,27 @@ class PostgresDatabase:
             yield current
             return
         pool = self._connection_pool()
-        with pool.connection() as raw:
-            if self._shared_schemas and raw._portal_session_schema != self.schema:
-                # Complete the switch before starting the caller's transaction.
-                # A rollback or an explicit commit by that caller must not
-                # change the owner of the next statement on this checkout.
-                _bind_session_schema(self.schema, raw)
-            connection = PostgresConnection(raw)
-            active = dict(_CURRENT_CONNECTIONS.get() or {})
-            active[self.transaction_key] = connection
-            token = _CURRENT_CONNECTIONS.set(active)
-            try:
-                yield connection
-            finally:
-                _CURRENT_CONNECTIONS.reset(token)
+        with ExitStack() as checkout:
+            raw = checkout.enter_context(pool.connection())
+            # A caller can let the pool commit on return, including legacy
+            # users of read_current(). Observe that physical boundary too.
+            with transaction_exit(raw, checkout.pop_all()):
+                yield from self._borrowed_connection(raw)
+
+    def _borrowed_connection(self, raw) -> Iterator[PostgresConnection]:
+        if self._shared_schemas and raw._portal_session_schema != self.schema:
+            # Complete the switch before starting the caller's transaction.
+            # A rollback or an explicit commit by that caller must not
+            # change the owner of the next statement on this checkout.
+            _bind_session_schema(self.schema, raw)
+        connection = PostgresConnection(raw)
+        active = dict(_CURRENT_CONNECTIONS.get() or {})
+        active[self.transaction_key] = connection
+        token = _CURRENT_CONNECTIONS.set(active)
+        try:
+            yield connection
+        finally:
+            _CURRENT_CONNECTIONS.reset(token)
 
     @contextmanager
     def read_current(self) -> Iterator[PostgresConnection]:
@@ -499,7 +514,7 @@ class PostgresDatabase:
             yield current
             return
         with self._connection() as connection:
-            with connection.raw.transaction():
+            with transaction_exit(connection.raw, connection.raw.transaction()):
                 yield connection
 
     @contextmanager
@@ -558,7 +573,7 @@ class PostgresDatabase:
         token = _AFTER_COMMIT.set({**_AFTER_COMMIT.get(), key: callbacks})
         try:
             with self._connection() as connection:
-                with connection.raw.transaction():
+                with transaction_exit(connection.raw, connection.raw.transaction()):
                     yield connection
         finally:
             _AFTER_COMMIT.reset(token)

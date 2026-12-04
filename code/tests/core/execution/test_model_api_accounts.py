@@ -62,7 +62,7 @@ def test_existing_api_routes_are_reused():
     assert accounts.registration('deepseek')['max_concurrency'] == 5
 
 
-def test_route_registration_failure_can_be_repaired_without_recreating_api(monkeypatch):
+def test_route_registration_failure_rolls_back_api_and_routes(monkeypatch):
     from management_portal.execution.providers import model_api_store
     from management_portal.hatg.contracts import InstructionError
     original = accounts.create_registration
@@ -71,13 +71,12 @@ def test_route_registration_failure_can_be_repaired_without_recreating_api(monke
             raise RuntimeError('simulated storage failure')
         return original(data, actor)
     monkeypatch.setattr(accounts, 'create_registration', fail_second)
-    with pytest.raises(InstructionError) as caught:
+    with pytest.raises(RuntimeError, match="simulated storage failure"):
         _call(isa.create_model_api, api_id='retry', base_url='https://example.invalid', default_model='chat')
-    assert caught.value.details == {'reason':'model_api.routes_incomplete', 'api_id':'retry', 'api_saved':True}
-    assert model_api_store.api_version('retry') == 1
+    assert model_api_store.api_version('retry') is None
     assert accounts.registrations() == [], 'route batch rolls back on a partial failure'
     monkeypatch.setattr(accounts, 'create_registration', original)
-    repaired = _call(isa.update_model_api, api_id='retry', changes={})
+    repaired = _call(isa.create_model_api, api_id='retry', base_url='https://example.invalid', default_model='chat')
     assert len(repaired['accounts']) == 5
 
 

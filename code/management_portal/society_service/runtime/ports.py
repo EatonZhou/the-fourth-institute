@@ -3,14 +3,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Protocol
 
-from .contracts import ResidentTerminalFact
 
 
 class ResidentTerminalPort(Protocol):
-    def consume_terminal(
-        self,
-        fact: ResidentTerminalFact,
-    ) -> dict[str, Any]: ...
+    def consume_terminal(self, task_id: str) -> int | None: ...
 
 
 class SystemEventPort(Protocol):

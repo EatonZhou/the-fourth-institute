@@ -389,7 +389,12 @@ def cleanup(run_dir: Path, *, timeout: float = 30) -> dict:
     automatic = lifecycle.pending(scope_id)
     # Business objects own their projection members; release those objects
     # before any directly allocated members or temporary teams.
-    targets = sorted(dict.fromkeys([*automatic, *resources, *uploads]), key=resource_release_order)
+    # A manifest can still name an allocation already released by its owner
+    # (notably a WALL registration whose ID also parses as a Project name).
+    # Only the sealed lifecycle's pending set authorizes another release.
+    resources[:] = [rid for rid in resources if rid in automatic]
+    uploads[:] = [rid for rid in uploads if rid in automatic]
+    targets = sorted(automatic, key=resource_release_order)
     released_resources = []
     released_uploads = []
     for resource_id in targets:

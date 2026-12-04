@@ -100,6 +100,8 @@ class CodexSubagentRouter:
             waiter = roots.get(root) if thread_id in self._child_threads else None
             if thread_id in self._child_threads:
                 self._track_child_turn(method, thread_id, params)
+            child_turn_id = self._child_turns.get(thread_id, "")
+            parent_call = self._child_threads.get(thread_id, ("", ""))[1]
             ancestors = self._ancestors(thread_id)
             if waiter is None and not is_root and roots and method in {"item/started", "item/completed"}:
                 self._unclaimed_child_events.append((method, params))
@@ -125,15 +127,15 @@ class CodexSubagentRouter:
         if waiter is not None and waiter.event_callback:
             try:
                 waiter.event_callback({"method": "subagent/event", "params": {
-                    "traceKey": thread_id, "agentId": thread_id,
+                    "traceKey": thread_id, "agentId": thread_id, "childTurnId": child_turn_id,
                     "ancestorTraceKeys": list(reversed(ancestors)),
-                    "parentToolUseId": self._child_threads[thread_id][1],
+                    "parentToolUseId": parent_call,
                     "event": {"method": method, "params": params},
                 }})
             except Exception as error:
                 logging.getLogger(__name__).warning(
                     "Child event projection failed: thread=%s method=%s error_type=%s",
-                    thread_id, method, type(error).__name__,
+                    thread_id, method, type(error).__name__, exc_info=True,
                 )
             return True
         return not is_root and method == "thread/started"

@@ -23,6 +23,11 @@ LOGGER = logging.getLogger(__name__)
 PAPER_PDF_UPLOAD_MAX_BYTES = 512 * 1024 * 1024
 
 
+def _enqueue_registration_tasks(connection, paper_id, actor):
+    _start_summary_task(paper_id, actor=actor, connection=connection)
+    _start_assets_task(paper_id, actor=actor, connection=connection)
+
+
 def register_paper(payload: dict, actor: str, *, operation_id: str = "") -> dict:
     """Register or relate a Paper; callers retain an explicit key for retries.
 
@@ -55,7 +60,7 @@ def register_paper(payload: dict, actor: str, *, operation_id: str = "") -> dict
         retry = PAPER_STORE.has_creation_operation(clean_payload, actor, operation_id)
         reused = '' if retry else PAPER_STORE.find_existing_id(clean_payload)
         paper = (PAPER_STORE.relate_existing(reused, clean_payload, actor) if reused
-                 else PAPER_STORE.register(clean_payload, actor, operation_id=operation_id))
+                 else PAPER_STORE.register(clean_payload, actor, operation_id=operation_id, on_registered=_enqueue_registration_tasks))
         paper_id = str(paper.get("id") or "")
         # Creation commits its intent before publishing files. Only accepted
         # upload ownership belongs to this subsequent directory transaction.
@@ -79,11 +84,8 @@ def register_paper(payload: dict, actor: str, *, operation_id: str = "") -> dict
             elif pdf_source and not _is_url(pdf_source) and current_pdf and current_pdf.is_file():
                 from management_portal.resources.upload_consumption import consume_file
                 consume_file(Path(pdf_source), owner_id=paper_id, connection=writer.connection)
-    if not reused or staged_pdf:
-        # Registering a paper the library already holds only merges its relations
-        # (e.g. relating it to another Project); its summary and assets stay.
-        _start_summary_task(str(paper.get("id") or ""), actor=actor)
-        _start_assets_task(str(paper.get("id") or ""), actor=actor)
+            if reused and staged_pdf:
+                _enqueue_registration_tasks(writer.connection, paper_id, actor)
     return get_paper_detail(paper["id"])
 
 
@@ -114,7 +116,6 @@ def _public_paper_registration_draft(draft: dict) -> dict:
 
 
 def create_paper_registration_draft(payload: dict, actor: str) -> dict:
-    from management_portal.resources import business_tasks
 
     pdf, filename = _validated_pdf_upload(payload)
     upload_id = f"paper-upload-{secrets.token_hex(6)}"
@@ -140,31 +141,35 @@ def create_paper_registration_draft(payload: dict, actor: str) -> dict:
         "error": "",
         "usage": {},
     }
-    _write_json(_paper_registration_draft_state_path(upload_id), draft)
-
-    def fail(exc: BaseException) -> None:
-        try:
-            _set_paper_registration_draft(upload_id, {
-                "status": "error",
-                "step": "error",
-                "error": str(exc),
-            })
-        except Exception:
-            LOGGER.exception("Paper registration draft %s failed (%s) and its error was not recorded",
-                             upload_id, type(exc).__name__)
-
-    try:
-        business_tasks.start(
-            f"paper-registration-draft:{upload_id}",
-            _run_paper_registration_draft,
-            upload_id,
-            on_error=fail,
-        )
-    except Exception as exc:
-        fail(exc)
+    from .task_queue import enqueue
+    from management_portal.runtime.shared_state import exclusive_file_lock
+    with exclusive_file_lock(draft_dir / "admission.lock"):
+        enqueue("registration-draft", upload_id, {"actor": actor})
+        _write_json(_paper_registration_draft_state_path(upload_id), draft)
     return _public_paper_registration_draft(
         _paper_registration_draft(upload_id, actor=actor)
     )
+
+
+def run_draft(upload_id, payload):
+    if payload.get("legacy"):
+        return 60
+    from management_portal.runtime.shared_state import exclusive_file_lock
+    directory = _paper_registration_draft_dir(upload_id)
+    if not directory.is_dir():
+        return
+    with exclusive_file_lock(directory / "admission.lock"):
+        draft = _load_json(_paper_registration_draft_state_path(upload_id), {})
+    if draft.get("status") == "queued" and draft.get("actor") == payload.get("actor"):
+        _run_paper_registration_draft(upload_id)
+    elif draft.get("status") in {"queued", "running"}:
+        expire_draft(upload_id, payload, "Metadata submission could not be confirmed")
+
+
+def expire_draft(upload_id, payload, reason):
+    draft = _load_json(_paper_registration_draft_state_path(upload_id), {})
+    if draft.get("status") in {"queued", "running"}:
+        _set_paper_registration_draft(upload_id, {"status": "error", "step": "error", "error": str(reason)})
 
 
 def get_paper_registration_draft(upload_id: str, actor: str) -> dict:

@@ -165,7 +165,9 @@ def run_telegram_refresh_daemon(argv: list[str]) -> int:
             if time.monotonic() >= cleanup_at:
                 cleanup_at = time.monotonic() + 60
                 try:
-                    (adapter or weixin).router.store.prune_expired_callback_tokens()
+                    store = (adapter or weixin).router.store
+                    store.prune_expired_callback_tokens()
+                    store.prune_expired_attachments()
                     weixin.quotes.prune()
                 except Exception as exc:
                     weixin.notifications.diagnostic('', exc)

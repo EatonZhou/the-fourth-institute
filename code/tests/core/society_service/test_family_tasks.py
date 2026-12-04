@@ -180,19 +180,11 @@ def test_router_failure_closes_original_without_trigger_path(configured_family, 
     assert family_task_receipts.route_source(_find_resident(router)['lineage_id'], router, mid) == (family['facade'], root)
     assert repository.message_business_ref(router, mid) == f"family-route/{family['facade']}/message/{root}"
     if delivery == "restart":
-        from datetime import datetime, timezone
-        from management_portal.society_service import server
-
-        server._lost_terminal_facts(datetime.now(timezone.utc).isoformat())
+        family_recovery.reconcile_failed_route_tasks()
     else:
-        from types import SimpleNamespace
-        from management_portal.society_service.runtime.backend_adapter import LineageBackendRuntimeAdapter
-        from management_portal.society_service.runtime.contracts import ResidentTerminalFact
-        monkeypatch.setattr(LineageBackendRuntimeAdapter, "_backend", staticmethod(lambda: SimpleNamespace(
-            handle_resident_message_terminal=lambda *a, **k: {},
-            dispatch_resident_terminal_observers=lambda *a, **k: {})))
-        LineageBackendRuntimeAdapter().consume_terminal(ResidentTerminalFact(
-            resident_id=router, actor=ACTOR, message_id=mid, terminal_status="failed"))
+        from management_portal.society_service import terminal_outbox
+        terminal_outbox._deliver({"observer": "family_failure", "fact": {
+            "resident_id": router, "message_id": mid, "terminal_status": "failed"}})
     expected = "failed" if initial == "queued" else "cancelled"
     assert repository.input_state(family["facade"], root)["state"] == expected
     if expected == "failed":

@@ -62,7 +62,7 @@ def _record_table(kind):
 
 
 DDL = "".join(_record_table(kind) for kind in KINDS) + """
-CREATE TABLE IF NOT EXISTS active_figure_papers (paper_id TEXT PRIMARY KEY);
+
 CREATE TABLE IF NOT EXISTS curated_venues (
     dblp_conf_key TEXT PRIMARY KEY,
     position BIGSERIAL NOT NULL,
@@ -377,6 +377,8 @@ def admit_deep_read(record):
         row = connection.execute(
             f"INSERT INTO deep_read_jobs ({','.join(values)}) VALUES ({','.join(['%s'] * len(values))}) RETURNING *",
             tuple(values.values()),).fetchone()
+        from .task_queue import enqueue
+        enqueue("deep-read", record["job_id"], {}, connection=connection)
         return decode("deep_read_jobs", row), True
 
 

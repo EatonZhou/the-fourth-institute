@@ -346,3 +346,20 @@ def test_clearing_a_resident_marks_its_trace(future_creation_store, monkeypatch)
     from management_common.database.time import instant
     assert operation["created_at"] == instant(cleared["context_reset_at"])
     assert shown
+
+
+def test_clear_receipt_survives_failure_reading_queue_after_commit(future_creation_store, monkeypatch):
+    from management_portal.society_service.resident import input_queue_domain
+    from tests.support.isa_test_support import run
+
+    record = resident_domain.register_resident(_new_session_payload("Lost clear response"), "sample_admin")
+    args = {"resident_id": record["resident_id"]}
+    with monkeypatch.context() as patch:
+        def unavailable(*args, **kw):
+            raise RuntimeError("queue projection unavailable")
+        patch.setattr(input_queue_domain, "resident_operation_result", unavailable)
+        first = run("ClearContext", args, key="clear-with-lost-response")
+    assert first.error["commit_state"] == "unknown", first.error
+    repeated = run("ClearContext", args, key="clear-with-lost-response")
+    assert repeated.instruction_id == first.instruction_id and repeated.replayed
+    assert repeated.result["reset"] and repeated.result["operation_id"]

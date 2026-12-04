@@ -7,9 +7,6 @@ from management_common.runtime_configuration import configuration as process_con
 import hashlib
 from dataclasses import asdict
 import json
-import time
-import threading
-import logging
 from copy import deepcopy
 
 from psycopg.types.json import Jsonb
@@ -18,7 +15,6 @@ from management_portal.features.paper.translation_cache import TranslationCache
 from management_portal.features.paper.translation_google import GoogleTransport, GoogleTimeout
 from management_portal.features.paper.translation_kimi_api import RECIPE as KIMI_RECIPE, TranslationConfigurationUnavailable, configuration as kimi_api_configuration
 
-LOGGER = logging.getLogger(__name__)
 
 DDL = '''CREATE TABLE IF NOT EXISTS reader_translation_delivery (
  task_id TEXT PRIMARY KEY, phase TEXT NOT NULL DEFAULT 'new',
@@ -67,12 +63,10 @@ def install():
 
 class ReaderTranslationService:
     def __init__(self, *, authenticate, authorize_document, configuration, execution,
-                 google=None, google_timeout=3.0, deepseek_timeout=60.0, before_google=None, kimi_configuration=None, continue_auto=False):
+                 google=None, google_timeout=3.0, deepseek_timeout=60.0, before_google=None, kimi_configuration=None):
         self.authenticate, self.authorize_document = authenticate, authorize_document
         self.configuration, self.execution = configuration, execution
         self.kimi_configuration = kimi_configuration
-        self.continue_auto = continue_auto
-        self._continuations, self._continuation_lock = set(), threading.Lock()
         self.google = google or GoogleTransport()
         if not .01 <= google_timeout <= 30 or not 1 <= deepseek_timeout <= 300:
             raise ValueError('invalid translation request budget')
@@ -139,12 +133,16 @@ class ReaderTranslationService:
         self.authorize_document(context, payload['context']['document'])
 
     def request(self, context, *, operation_id, request, refresh=False):
-        value = self.cache.request(context, operation_id=operation_id, request=request, refresh=refresh)
-        with self.database.transaction() as db:
-            db.execute('INSERT INTO reader_translation_delivery(task_id) VALUES (%s) ON CONFLICT DO NOTHING', (value['task_id'],))
+        from .task_queue import enqueue
+        def admit(connection, task_id, actor):
+            connection.execute("INSERT INTO reader_translation_delivery(task_id) VALUES (%s) ON CONFLICT DO NOTHING", (task_id,))
+            payload = {"actor": actor}
+            if isinstance(context, dict) and context.get("lineage_id"):
+                payload["lineage_id"] = context["lineage_id"]
+            enqueue("translation", task_id, payload, connection=connection)
+        value = self.cache.request(context, operation_id=operation_id, request=request, refresh=refresh,
+                                   on_admitted=admit)
         result = self._drive(context, value['task_id'], cache=value['cache'], allow_start=True)
-        if self.continue_auto and request.get('mode') == 'auto' and result['status'] in ('queued', 'running'):
-            self._continue(context, value['task_id'])
         return {**result, 'cache': value['cache']}
 
     def _state(self, task):
@@ -154,7 +152,8 @@ class ReaderTranslationService:
         return dict(zip(('phase', 'request', 'submitted', 'cancel', 'google_request_ms'), row))
 
     def _cancelled(self, context, task):
-        self.cache.get(context, task)  # Includes current auth/document check.
+        if self.cache.get(context, task)["status"] in {"succeeded", "failed"}:
+            return True
         return self._state(task)['cancel']
 
     def _complete(self, context, task, token, *, text=None, error=None, outcome=None):
@@ -355,30 +354,6 @@ class ReaderTranslationService:
             return evidence['error_kind']
         return None
 
-    def _continue(self, context, task):
-        # POST-only admission. Durable requests + cache lease remain authoritative;
-        # the thread holds no database transaction while calling Execution.
-        with self._continuation_lock:
-            if task in self._continuations: return
-            if len(self._continuations) >= 16:
-                raise TranslationConfigurationUnavailable('Translation continuation capacity unavailable')
-            self._continuations.add(task)
-        def run():
-            try:
-                deadline = time.monotonic() + 180
-                while time.monotonic() < deadline:
-                    if self._drive(context, task, allow_start=True)['status'] not in ('queued','running'): return
-                    time.sleep(.25)
-            except Exception as exc:
-                # Lost auth/control-plane observation cannot authorize a fallback.
-                # A new explicit POST can resume the same durable task/request.
-                LOGGER.warning('Reader translation continuation stopped: task=%s error_type=%s',
-                               task, type(exc).__name__)
-                return
-            finally:
-                with self._continuation_lock: self._continuations.discard(task)
-        threading.Thread(target=run, name='reader-translation-chain', daemon=True).start()
-
     def _plan(self, context, task, payload):
         from management_portal.execution.contracts import ExecutionRequest, SystemInstructions
         config = payload['model']['settings']
@@ -409,7 +384,7 @@ class ReaderTranslationService:
             if field in outcome: value[field] = outcome[field]
         return value
 
-    def get(self, context, task): return self._drive(context, task)
+    def get(self, context, task): return self.view(context, task)
 
     def cancel(self, context, task):
         value = self.cache.get(context, task)
@@ -420,6 +395,32 @@ class ReaderTranslationService:
         if state['request']:
             self.execution.cancel(state['request']['execution_id'], actor=self.authenticate(context), reason='Reader translation cancelled')
         return self._drive(context, task)
+
+
+def run_task(task_id, payload):
+    if payload.get("legacy"):
+        return 60
+    from management_common.principal.principal_core import actor_principal
+    principal = actor_principal(payload["actor"])
+    context = {"type": "agent" if principal.kind == "resident" else "user", "id": principal.id,
+               "lineage_id": payload.get("lineage_id", "")}
+    result = production_service()._drive(context, task_id, allow_start=True)
+    return 1 if result["status"] in {"queued", "running"} else None
+
+
+def expire_task(task_id, payload, reason):
+    from .state_store import database
+    with database().transaction() as db:
+        row = db.execute("SELECT cache_key FROM reader_translation_tasks WHERE task_id=%s", (task_id,)).fetchone()
+        if not row:
+            return
+        db.execute("SELECT cache_key FROM reader_translation_keys WHERE cache_key=%s FOR UPDATE", (row[0],))
+        outcome = {"error": {"code": "deadline", "message": str(reason)}}
+        db.execute("""UPDATE reader_translation_tasks SET status='failed',error=%s,outcome=%s,
+                      lease_token=NULL,lease_until=NULL WHERE task_id=%s AND status IN ('queued','running')""",
+                   (str(reason), Jsonb(outcome), task_id))
+        db.execute("UPDATE reader_translation_keys SET active_task=NULL WHERE active_task=%s AND cache_key=%s",
+                   (task_id, row[0]))
 
 
 _production = None
@@ -453,7 +454,7 @@ def production_service():
                 system_instructions=asdict(material_task_instructions(SYSTEM)))
         _production = ReaderTranslationService(authenticate=authenticate,
             authorize_document=lambda context, doc: reader_service().read(authenticate(context), doc),
-            configuration=configuration, execution=ExecutionService(), continue_auto=True,
+            configuration=configuration, execution=ExecutionService(),
             kimi_configuration=lambda context: kimi_api_configuration(shared_ai_provider_registry, SYSTEM),
             google_timeout=float(process_configuration().option('PORTAL_PAPER_GOOGLE_TIMEOUT_SECONDS')))
     return _production

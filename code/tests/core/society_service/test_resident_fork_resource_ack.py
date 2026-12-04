@@ -84,3 +84,24 @@ def test_fork_publication_failure_replays_same_child_without_recreating(registra
     assert child_id in resources
     assert {row["resident_id"] for row in store.all_residents()} == before_ids
     assert store.lineage_definition(parent["lineage_id"])["revision"] == revision
+
+
+def test_fork_lost_receipt_uses_attached_child_after_publication(registration, monkeypatch):
+    from management_portal.hatg import routing
+    from management_portal.hatg.contracts import InstructionContext
+
+    parent, _ = registration
+    fork = fork_request(parent)
+    kernel = routing.kernel_for("lineage", required=True)
+    class LostReceipt(BaseException):
+        pass
+    with monkeypatch.context() as patch:
+        patch.setattr(kernel.store, "finish", lambda *a, **kw: (_ for _ in ()).throw(LostReceipt()))
+        with pytest.raises(LostReceipt):
+            fork()
+    record = kernel.execution_record_for_request(
+        "ForkResident", "fork-resource-ack", InstructionContext("sample_admin", "web"))
+    assert record["status"] == "committed", record
+    assert record["references"]["inheritance_edge_id"]
+    monkeypatch.setattr(lineage_branches, "_create_derived_resident", lambda *a, **kw: pytest.fail("Fork repeated"))
+    assert fork().result == record["references"]

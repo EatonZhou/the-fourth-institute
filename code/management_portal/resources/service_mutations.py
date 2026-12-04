@@ -84,14 +84,8 @@ def complete_mutation(
             result, resource_type=resource_type, expected_id=expected_id,
         )
         service._identity.validate(resource_id, resource_type)
-        if kind == 'create' and expected_id:
-            stage = 'registration_completion'
-            service._registrations.complete(resource_id)
         if change_recording:
             record["change_recording"] = change_recording
-        if kind == "delete":
-            stage = "registration_cleanup"
-            service._registrations.forget(resource_id)
         stage = "authorization_sync"
         from management_portal import permission_system
 
@@ -219,6 +213,7 @@ def register(
         "automatic": bool(automatic),
     }
     from uuid import uuid4
+    from .registration import reserved_registration
     from .creation import creation_operation
     if mode == "legacy-replay-only":
         if not operation_id:
@@ -247,7 +242,7 @@ def register(
         provider_context["resource_id"] = expected_id
     stage = "provider"
     try:
-        with creation_operation(operation_id):
+        with creation_operation(operation_id), reserved_registration(service._registrations, expected_id):
             result = provider.register(clean_payload, **provider_context)
         stage = "completion"
         return service._complete_mutation(
@@ -259,7 +254,13 @@ def register(
         if provider.service_managed_registration and mode == "write":
             # Keep the original failure visible even when its database is unavailable.
             try:
-                service._registrations.record_failure(expected_id, stage + "/" + type(exc).__name__)
+                from management_common.operation.errors import failure_payload
+                rejected = (failure_payload(exc)["commit_state"] == "not_committed"
+                            or getattr(exc, "sqlstate", None) in {"40001", "40P01", "55P03"})
+                service._registrations.record_failure(
+                    expected_id, stage + "/" + type(exc).__name__,
+                    failed=stage == "provider" and rejected,
+                )
             except Exception:
                 import logging
                 logging.getLogger(__name__).exception("Cannot record registration failure for %s", expected_id)

@@ -6,7 +6,7 @@ FEATURE = {
         'web.routes': 'management_portal.features.notice_board.http:routes',
         'resource.portal_routes': 'management_portal.features.notice_board.http:RESOURCE_ROUTES',
         'web.home_panel': 'management_portal.features.notice_board.http:HOME_PANEL',
-        'web.lifespan': 'management_portal.features.notice_board.classifier:web_lifespan',
+        'business_tasks.handlers': 'management_portal.features.notice_board.classifier:register_tasks',
         'tools.declarations': 'management_portal.features.notice_board.instructions',
         'tools.handlers': 'management_portal.features.notice_board.web_isa',
         'mailbox.source': 'management_portal.features.notice_board.backend:MAILBOX_SOURCE',

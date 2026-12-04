@@ -8,19 +8,16 @@ from __future__ import annotations
 import json
 import math
 import re
-import shutil
 import subprocess
 import threading
 import time
 from pathlib import Path
 
 from management_common.portal.paths import path as portal_path
-from management_portal.resources import business_tasks
 from management_portal.features.home_report.report import digest, reauthorize
 from management_portal.resources.media_tools import capabilities, stamp
 
 _SLOTS = threading.BoundedSemaphore(2)
-_LOCK = threading.Lock()
 REQUIRED_FILES = {"video.mp4": "video/mp4", "captions.vtt": "text/vtt; charset=utf-8",
                   "poster.png": "image/png", "transcript.txt": "text/plain; charset=utf-8",
                   "reasoning.json": "application/json"}
@@ -159,9 +156,8 @@ def render(report, directory: Path):
 
 
 class MediaStore:
-    def __init__(self, root=None, renderer=render):
+    def __init__(self, root=None):
         self.root = Path(root) if root is not None else portal_path("cache") / "home-reports"
-        self.renderer = renderer
 
     def directory(self, actor, job):
         if not re.fullmatch(r"[a-f0-9]{64}", job):
@@ -174,61 +170,11 @@ class MediaStore:
         temporary.write_text(json.dumps(value, ensure_ascii=False), encoding="utf-8")
         temporary.replace(directory / "state.json")
 
-    def start(self, report, actor, *, retry=False):
-        job = digest(["home-report-media-continuous-v3", report["version"]])
-        directory = self.directory(actor, job)
-        task = f"home-report:{digest(actor)}:{job}"
-        with _LOCK:
-            previous = self.status(job, actor, authorize=False) if (directory / "state.json").exists() else None
-            if previous and (previous["status"] == "ready" or business_tasks.is_active(task)):
-                return previous
-            if previous and not retry:
-                return previous
-            if not _SLOTS.acquire(blocking=False):
-                raise RuntimeError("视频生成繁忙；文字报告已可阅读，请稍后重试")
-            try:
-                directory.mkdir(parents=True, exist_ok=True, mode=0o700)
-                # Derived files have a bounded lifetime and are always rebuildable.
-                old = sorted((p for p in directory.parent.iterdir() if p.is_dir() and not p.is_symlink() and p != directory),
-                             key=lambda p: p.stat().st_mtime, reverse=True)
-                for index, previous_dir in enumerate(old):
-                    if (index >= 9 or time.time() - previous_dir.stat().st_mtime > 7 * 86400) and not business_tasks.is_active(f"home-report:{digest(actor)}:{previous_dir.name}"):
-                        shutil.rmtree(previous_dir)
-                state = {"job_id": job, "status": "pending", "version": report["version"], "report": report}
-                self.save(directory, state)
-            except BaseException:
-                _SLOTS.release()
-                raise
-
-            def generate():
-                started = time.monotonic()
-                try:
-                    data = self.renderer(report, directory)
-                    self.save(directory, {**state, **data, "status": "ready"})
-                except Exception as exc:
-                    self.save(directory, {**state, "status": "failed", "error": str(exc)[:800],
-                                          "generation_seconds": round(time.monotonic() - started, 3)})
-                finally:
-                    _SLOTS.release()
-            try:
-                if not business_tasks.start(task, generate):
-                    _SLOTS.release()
-            except BaseException:
-                _SLOTS.release()
-                raise
-        return {key: value for key, value in state.items() if key != "report"}
-
     def status(self, job, actor, *, authorize=True, read=None):
         directory = self.directory(actor, job)
         state = json.loads((directory / "state.json").read_text(encoding="utf-8"))
         if authorize:
             reauthorize(state["report"], actor=actor, read=read)
-        if state["status"] == "pending" and not business_tasks.is_active(f"home-report:{digest(actor)}:{job}"):
-            # Authorization may outlast generation. Re-read the atomic result
-            # before classifying a now-inactive producer as interrupted.
-            state = json.loads((directory / "state.json").read_text(encoding="utf-8"))
-            if state["status"] == "pending":
-                state = {**state, "status": "failed", "error": "上次生成已中断，可以重试。"}
         return {key: value for key, value in state.items() if key != "report"}
 
     def file(self, job, filename, actor, *, read=None):

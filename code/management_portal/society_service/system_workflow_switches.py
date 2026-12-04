@@ -101,9 +101,11 @@ def defer_definition_projection(lineage_id: str, *definitions: dict[str, Any] | 
     known = tuple(sorted(key for key in keys if any(
         bound_components(definition or {}, key) for definition in definitions
     )))
-    invariant_locks.defer_until_state_unlock(
-        lambda: project_after_commit(lineage_id, known_keys=known),
-    )
+    from . import followup_tasks
+    from uuid import uuid4
+    task = lineage_aggregate.lineage_catalog_store().state_store.database.write(lambda c: followup_tasks.stage(
+        c, "workflow", uuid4().hex, lineage_id=lineage_id, known_keys=known))
+    followup_tasks.wake(task)
 
 
 def restore() -> None:

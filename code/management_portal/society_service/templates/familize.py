@@ -764,7 +764,7 @@ class FamilizeKind:
 KIND = FamilizeKind()
 
 
-def member_moved_out(block: Mapping[str, Any], resident_id: str, target: Mapping[str, Any], actor: str) -> None:
+def member_moved_out(block: Mapping[str, Any], resident_id: str, target: Mapping[str, Any], actor: str, *, message_id="") -> None:
     """Tell the steward that a member moved to another Lineage (decision_44cf587c1721).
 
     The steward hears from the facade that the member left, so its records of
@@ -784,7 +784,7 @@ def member_moved_out(block: Mapping[str, Any], resident_id: str, target: Mapping
         f"迁到 Lineage「{target.get('title') or target_id}」（{target_id}），它已离开 Family："
         "Router 不再选它。之前转交给它的请求仍由它完成，并照常经门面回复。"
         "请更新记忆中的成员与分工；它的职责需要有人接手时，先通过门面向所有者提出方案。"
-    ),task_trigger="organization")
+    ), task_trigger="organization", **({"message_id": message_id} if message_id else {}))
 
 
 def _member_title(members: list[str]) -> str:

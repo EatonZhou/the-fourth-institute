@@ -45,7 +45,7 @@ def test_a_mention_queues_one_input_with_the_chatroom_business_reference(deliver
     chatroom_backend.list_messages("sample_admin", chatroom_id)
     with chatroom_backend._Transaction(chatroom_id) as rooms:
         rooms[chatroom_id]["deliveries"][0]["status"] = "queued"
-    chatroom_backend.reconcile_deliveries(chatroom_id)
+    chatroom_backend.run_delivery(delivery["id"], {"chatroom_id": chatroom_id})
     assert _input_ids(resident_execution_work.read(delivery_resident)).count(delivery["input_message_id"]) == 1
 
 

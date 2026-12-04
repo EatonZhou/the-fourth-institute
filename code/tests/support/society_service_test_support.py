@@ -586,3 +586,11 @@ def completed_execution(resident_id: str, message_id: str, *, status: str = "com
     execution_inputs.attach(store, identity, [{"message_id": message_id, "role": "primary", "accepted_at": at}])
     store.finish_execution(identity, status=status, finished_at=at)
     return identity
+
+
+def pending_terminal_facts(observer="profiles"):
+    from management_portal.society_service.state_store import get_lineage_data_store
+    with get_lineage_data_store().database.read() as connection:
+        return [row[0] for row in connection.execute(
+            """SELECT fact->'fact' FROM resident_terminal_outbox WHERE fact->>'observer'=%s
+               ORDER BY fact->'fact'->>'completed_at', task_id""", (observer,)).fetchall()]

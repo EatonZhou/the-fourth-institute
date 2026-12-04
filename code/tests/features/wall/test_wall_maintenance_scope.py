@@ -1,4 +1,4 @@
-"""WALL 周期维护只读取活动工作与到期清理，调度认领只更新当前工程。
+"""WALL 周期维护只读取调度配置与到期清理，调度认领只更新当前工程。
 
 :module: workflow.wall
 :design: decision_06defc47e960
@@ -30,19 +30,17 @@ def history():
 
 
 def test_tick_does_not_materialize_terminal_jobs_or_reading_history(history, monkeypatch, tmp_path):
-    """有大量历史时维护不走整状态读取；活动恢复、到期清理和调度仍执行。"""
+    """有大量历史时维护不走整状态读取；到期清理和调度仍执行。"""
     monkeypatch.setattr(wall, 'WALL_LOCK_ROOT', tmp_path)
     monkeypatch.setattr(wall.time, 'time', lambda: 6000)
     # Future cleanup stays future relative to this controlled tick.
     with wall_store.database().transaction() as c:
         c.execute("UPDATE wall_resident_cleanup SET retry_at=to_timestamp(9000) WHERE cleanup_key='later'")
-    calls, cleanups, actions = [], [], []
-    monkeypatch.setattr(wall, '_start_job', calls.append)
+    cleanups, actions = [], []
     monkeypatch.setattr(wall, '_try_resident_cleanup', lambda key, actor: cleanups.append((key, actor)))
     monkeypatch.setattr(wall, 'action', lambda payload, actor: actions.append((payload, actor)))
     monkeypatch.setattr(wall, '_read_state', lambda: pytest.fail('maintenance loaded all history'))
     wall._tick()
-    assert set(calls) == wall.ACTIVE
     assert set(cleanups) == {('sample', 'fixture'), ('unset', 'fixture')}
     assert actions == [({'project': 'sample', 'action': 'verify', 'backend_route_id': ''}, 'fixture')]
     wall._tick()
@@ -50,11 +48,11 @@ def test_tick_does_not_materialize_terminal_jobs_or_reading_history(history, mon
 
 
 def test_maintenance_projection_filters_in_sql_and_keeps_job_bodies_unread(history, monkeypatch):
-    """数据库先筛选状态且只取任务ID，不把历史正文、讨论或用户读状态送入Python。"""
+    """WALL 自有维护不读取任务表、讨论或用户读状态。"""
     from contextlib import contextmanager
     db = wall_store.database()
     original = db.read
-    rows, statements = [], []
+    statements = []
 
     class Connection:
         def __init__(self, connection):
@@ -62,12 +60,7 @@ def test_maintenance_projection_filters_in_sql_and_keeps_job_bodies_unread(histo
 
         def execute(self, sql, params=None):
             statements.append(sql)
-            cursor = self.connection.execute(sql, params)
-            if 'FROM wall_jobs' in sql:
-                result = list(cursor)
-                rows.extend(result)
-                return result
-            return cursor
+            return self.connection.execute(sql, params)
 
     @contextmanager
     def read():
@@ -75,16 +68,12 @@ def test_maintenance_projection_filters_in_sql_and_keeps_job_bodies_unread(histo
             yield Connection(c)
 
     monkeypatch.setattr(db, 'read', read)
-    snapshot = wall_store.WallState().read_maintenance(wall.ACTIVE, now=100)
-    assert set(snapshot['job_ids']) == wall.ACTIVE
-    assert len(rows) == len(wall.ACTIVE)
-    assert all(set(dict(row)) == {'id'} for row in rows)
-    assert not any(any(table in sql for table in ('wall_reads', 'wall_readers', 'wall_reviews', 'wall_discussions')) for sql in statements)
+    snapshot = wall_store.WallState().read_maintenance(now=100)
+    assert not any(any(table in sql for table in ('wall_jobs', 'wall_reads', 'wall_readers', 'wall_reviews', 'wall_discussions')) for sql in statements)
     assert snapshot['cleanup'] == {('sample', 'fixture'), ('unset', 'fixture')}
     wall_store.WallState().set_scheduling_enabled(False)
-    disabled = wall_store.WallState().read_maintenance(wall.ACTIVE, now=100)
+    disabled = wall_store.WallState().read_maintenance(now=100)
     assert not disabled['scheduling_enabled'] and not disabled['projects']
-    assert set(disabled['job_ids']) == wall.ACTIVE
     assert disabled['cleanup'] == snapshot['cleanup']
 
 

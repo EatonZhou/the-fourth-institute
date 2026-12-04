@@ -267,7 +267,7 @@ def lifecycle_scope(scope_id='', *, actor='', discover=False):
             _CURRENT.reset(token)
 
 
-def record_allocation(resource_id, *, owner_id=''):
+def record_allocation(resource_id, *, owner_id='', connection=None):
     scope_id = current_lifecycle()
     # Additional Workspaces survive unbinding and need explicit deletion.
     # Notices are durable operational history, not disposable test fixtures.
@@ -276,5 +276,10 @@ def record_allocation(resource_id, *, owner_id=''):
     store = LifecycleStore()
     if owner_id and not store.owns(scope_id, owner_id):
         return  # A lazy identity for an existing owner's root is a dependency.
-    store.db.write(lambda db: db.execute(
-        "INSERT INTO allocations(resource_id,scope_id) VALUES (%s,%s) ON CONFLICT DO NOTHING", (resource_id, scope_id)))
+    def insert(conn):
+        conn.execute(f'INSERT INTO "{store.db.schema}".allocations(resource_id,scope_id) '
+                     'VALUES (%s,%s) ON CONFLICT DO NOTHING', (resource_id, scope_id))
+    if connection is None:
+        store.db.write(insert)
+    else:
+        insert(connection)

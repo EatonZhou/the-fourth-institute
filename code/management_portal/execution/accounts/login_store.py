@@ -31,6 +31,7 @@ class LoginSessionStore:
                 verification_code TEXT NOT NULL DEFAULT '', verification_url TEXT NOT NULL DEFAULT '',
                 error TEXT NOT NULL DEFAULT '', started_at TIMESTAMPTZ NOT NULL,
                 expires_at TIMESTAMPTZ NOT NULL, updated_at TIMESTAMPTZ NOT NULL)""")
+            c.execute("ALTER TABLE login_sessions ADD COLUMN IF NOT EXISTS hook_state TEXT NOT NULL DEFAULT ''")
             c.execute("""CREATE TABLE IF NOT EXISTS login_states (
                 account_id TEXT PRIMARY KEY, state TEXT NOT NULL, observed_at TIMESTAMPTZ NOT NULL)""")
 
@@ -54,12 +55,12 @@ class LoginSessionStore:
         with self.connection() as c:
             row = c.execute("INSERT INTO login_sessions(account_id,state,started_at,expires_at,updated_at) "
                             "VALUES(%s,'pending',%s,%s,%s) ON CONFLICT(account_id) DO UPDATE SET "
-                            "state='pending',verification_code='',verification_url='',error='', "
+                            "state='pending',verification_code='',verification_url='',error='',hook_state='', "
                             "started_at=EXCLUDED.started_at,expires_at=EXCLUDED.expires_at,updated_at=EXCLUDED.updated_at "
                             "RETURNING *", (account_id, started, started + timedelta(seconds=expires_seconds), started)).fetchone()
             return _public(row)
 
-    def transition(self, session, state, *, code="", url="", error=""):
+    def transition(self, session, state, *, code="", url="", error="", hook_provider=""):
         if state not in {*ACTIVE, "succeeded", "failed", "expired"}:
             raise ValueError("Invalid login session state")
         if state not in ACTIVE:
@@ -70,6 +71,11 @@ class LoginSessionStore:
                                   (state, code, url, error, now(), session["account_id"], session["started_at"])).rowcount)
             if changed and state == "succeeded":
                 self._observe(c, session["account_id"], "logged_in", now())
+                if hook_provider:
+                    from ..durable_tasks import enqueue_login
+                    enqueue_login(c, session, hook_provider)
+                    c.execute("UPDATE login_sessions SET hook_state='pending' WHERE account_id=%s",
+                              (session["account_id"],))
             return changed
 
     def login_state(self, account_id, *, default="logged_out"):

@@ -722,8 +722,6 @@ def finish_execution(server: Any, params: dict[str, Any]) -> Any:
         execution_result,
         **_claim(params),
     )
-    server.record_accounted_usage(finished)
-    server.record_provider_default_effort(finished)
     snapshot = server.publish_change(finished)
     if execution_result.usage:
         server.notification_publisher.publish(

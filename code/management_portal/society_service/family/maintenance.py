@@ -159,6 +159,16 @@ def recover(database, repo, item, family, states):
 
         facade = find_resident(rid)
         if facade:
+            # Older admissions can have a durable target and initiator but no
+            # follow-up task. Reconcile only the original member's acceptance.
+            from .. import relay_domain
+            relay = get_lineage_data_store().family_relays.get(
+                family["lineage_id"], rid, sections=["pending_deliveries"], messages=[mid])
+            pending = relay.get("pending_deliveries", {}).get(mid)
+            if pending and pending.get("initiated_by") and pending.get("member_id"):
+                settled = relay_domain.reconcile_relay(rid, mid, pending["member_id"], pending["initiated_by"])
+                if settled and settled["status"] == "relayed":
+                    return "closed"
             projected = recovery.request_status(facade, mid)["state"]
             status = "queued" if projected == "routing" else projected
     if status in {None, "missing", "completed", "cancelled"}:

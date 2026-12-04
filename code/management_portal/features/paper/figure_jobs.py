@@ -279,14 +279,7 @@ def _queue_figure_explanation(payload: dict, actor: str) -> dict:
             figure["explained_by"] = actor
             figure["explain_requested_at"] = _now()
             figure["updated_at"] = _now()
-    launch_error = _start_figure_explain_task(paper, figure_id, actor)
-    if launch_error:
-        _set_figure_fields(paper_id, figure_id, {
-            "explanation_status": "error", "explanation_error": launch_error,
-            "updated_at": _now(),
-        })
-        paper = _paper_by_id(paper_id) or paper
-        figure = next((item for item in _load_figures(paper) if str(item.get("figure_id") or "") == figure_id), figure)
+        _enqueue_figure(paper_id, figure_id, actor, figure)
     return {"figure": _figure_public(figure, paper_id), "status": figure.get("explanation_status") or "queued"}
 
 
@@ -421,30 +414,7 @@ def _queue_figure_draft(payload: dict, actor: str) -> dict:
             generated.insert(0, queued)
             figure["generated"] = [item for index, item in enumerate(generated) if index < 8 or item.get("status") in {"queued", "running"}]
         figure["updated_at"] = _now()
-    launch_error = _start_figure_draft_task(
-        paper,
-        figure_id,
-        generated_id,
-        request,
-        actor,
-        source_generated_id=source_generated_id,
-        extra_image_paths=extra_image_paths,
-    )
-    if launch_error:
-        _set_figure_generated_item(
-            paper_id,
-            figure_id,
-            generated_id,
-            {
-                "status": "error",
-                "error": launch_error,
-                "usage": {"error": launch_error},
-                "updated_at": _now(),
-            },
-        )
-        paper = _paper_by_id(paper_id) or paper
-        figure = next((item for item in _load_figures(paper) if str(item.get("figure_id") or "") == figure_id), figure)
-        queued = next((item for item in (figure.get("generated") or []) if str(item.get("generated_id") or "") == generated_id), queued)
+        _enqueue_figure(paper_id, figure_id, actor, queued, generated_id)
     return {"figure": _figure_public(figure, paper_id), "generated": queued, "status": queued.get("status") or "queued"}
 
 
@@ -492,47 +462,42 @@ def delete_generated_figure(payload: dict, actor: str) -> dict:
     return {"figure": _figure_public(updated_figure, paper_id), "deleted": generated_id}
 
 
-def _start_figure_explain_task(paper: dict, figure_id: str, actor: str) -> str:
-    from management_portal.resources import business_tasks
-    adapter = FigureAdapter(str(paper["id"]), figure_id)
-    business_tasks.start(f"paper-figure-explain:{paper['id']}:{figure_id}", paper_job_ownership.run_background,
-                         adapter.identity, lambda identity: run_figure_explain_job(paper["id"], figure_id, actor),
-                         adapter=adapter, on_error=lambda exc: print(f"[figure-owner] {exc}", flush=True))
-    return ""
+def _enqueue_figure(paper_id, figure_id, actor, entry, generated_id=""):
+    from .task_queue import enqueue
+    attempt = secrets.token_hex(16)
+    entry["task_id"] = attempt
+    enqueue("figure", attempt, {"paper_id": paper_id, "figure_id": figure_id, "generated_id": generated_id, "actor": actor})
 
 
-def _resume_figure_tasks(paper: dict) -> None:
-    from .figure_recovery import active_entries
-    for figure, item in active_entries(_load_figures(paper)):
-        _resume_figure_task(paper, figure, item)
+def run_task(task_id, payload):
+    if payload.get("legacy"):
+        return 60
+    adapter = FigureAdapter(payload["paper_id"], payload["figure_id"], payload["generated_id"])
+    job = adapter.get(adapter.identity)
+    if not job or job.get("task_id") != task_id:
+        return
+    def execute(identity):
+        state = adapter.get(identity)
+        if not state or state.get("task_id") != task_id:
+            return
+        if adapter.generated_id:
+            paper = _paper_by_id(adapter.paper_id)
+            run_figure_draft_job(adapter.paper_id, adapter.figure_id, adapter.generated_id,
+                state["request"], payload["actor"], source_generated_id=state.get("source_generated_id", ""),
+                extra_image_paths=_safe_figure_input_image_paths(paper, state.get("extra_image_paths")))
+        else:
+            run_figure_explain_job(adapter.paper_id, adapter.figure_id, payload["actor"])
+    return paper_job_ownership.run_task(adapter.identity, {}, adapter=adapter, target=execute)
 
 
-def _resume_figure_task(paper, figure, item):
-    figure_id = figure["figure_id"]
-    if item is None:
-        _start_figure_explain_task(paper, figure_id, str(figure.get("explained_by") or paper.get("created_by") or ""))
-    else:
-        _start_figure_draft_task(paper, figure_id, item["generated_id"], str(item.get("request") or ""),
-            str(item.get("created_by") or ""), source_generated_id=str(item.get("source_generated_id") or ""),
-            extra_image_paths=_safe_figure_input_image_paths(paper, item.get("extra_image_paths")))
-
-
-def _start_figure_draft_task(
-    paper: dict,
-    figure_id: str,
-    generated_id: str,
-    request: str,
-    actor: str,
-    source_generated_id: str = "",
-    extra_image_paths: list[Path] | None = None,
-) -> str:
-    from management_portal.resources import business_tasks
-    adapter = FigureAdapter(str(paper["id"]), figure_id, generated_id)
-    business_tasks.start(f"paper-figure-draft:{generated_id}", paper_job_ownership.run_background, adapter.identity,
-        lambda identity: run_figure_draft_job(paper["id"], figure_id, generated_id, request, actor,
-            source_generated_id=source_generated_id, extra_image_paths=[str(p) for p in extra_image_paths or []]),
-        adapter=adapter, on_error=lambda exc: print(f"[figure-owner] {exc}", flush=True))
-    return ""
+def expire_task(task_id, payload, reason):
+    adapter = FigureAdapter(payload["paper_id"], payload["figure_id"], payload["generated_id"])
+    if not _paper_by_id(adapter.paper_id):
+        return
+    with adapter.locked():
+        job = adapter.get(adapter.identity)
+        if job and job.get("task_id") == (None if payload.get("legacy") else task_id):
+            paper_job_ownership.expire_task(adapter.identity, {}, reason, adapter=adapter)
 
 
 def _set_figure_generated_item(paper_id: str, figure_id: str, generated_id: str, updates: dict) -> dict:

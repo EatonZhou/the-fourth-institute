@@ -116,8 +116,8 @@ def run(job_id: str, *, backend) -> None:
         raise KeyError("paper collection job not found")
     actor = require_actor(str(job.get("created_by") or ""))
     if job.get("status") in {"done", "error", "cancelled", "deleted"} or job.get("deleted"):
-        from management_portal.resources import business_tasks
-        if job.get("process_owner") == business_tasks.process_identity():
+        from management_common.process.observation import process_identity
+        if job.get("process_owner") == process_identity():
             backend._finish_paper_collection_job(job_id)
         return
     require_job_input(job)

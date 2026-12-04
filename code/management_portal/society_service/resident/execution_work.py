@@ -1018,7 +1018,7 @@ def write(
     # Admission also allocates a Conversation cursor. Use the same short
     # commit scope as streaming replies so their events cannot take one cursor.
     with (invariant_locks.resident_conversation_lock(resident_lineage.resident_id(record))
-          if delivery_message_id else nullcontext()), get_lineage_data_store().database.transaction():
+          if delivery_message_id else nullcontext()), get_lineage_data_store().database.transaction() as connection:
         committed_revision, committed_state = get_lineage_data_store().put_resident_execution_record(
             resident_lineage.resident_id(record),
             job,
@@ -1029,6 +1029,9 @@ def write(
             # Preserve accepted preparation before projection or prompt work
             # can fail and release it. The existing checkpoint owns retries.
             retain_input_checkpoint(record, committed_state, [])
+        if not delivery_message_id:
+            from . import delivery_storage
+            delivery_storage.enqueue_state(connection, resident_lineage.resident_id(record), committed_revision)
     job.clear()
     job.update(committed_state)
     if delivery_message_id:
@@ -1037,21 +1040,28 @@ def write(
         from ..lifecycle import wake_execution_binding
         invariant_locks.defer_until_state_unlock(lambda: wake_execution_binding(resident_lineage.resident_id(record)))
         return
-    committed_record = copy.deepcopy(dict(record))
+    _notify_state_projection(record, job, committed_revision, snapshot)
+
+
+def _notify_state_projection(record, job, revision, snapshot=None):
+    from . import delivery_storage
+    committed_record = copy.deepcopy(record)
     committed_job = copy.deepcopy(job)
-    committed_snapshot = (
-        copy.deepcopy(dict(snapshot))
-        if isinstance(snapshot, Mapping)
-        else None
-    )
-    invariant_locks.defer_until_state_unlock(
-        lambda: _post_execution_commit(
-            committed_record,
-            committed_job,
-            committed_revision=committed_revision,
-            snapshot=committed_snapshot,
-        )
-    )
+    committed_snapshot = copy.deepcopy(snapshot)
+    db = get_lineage_data_store().database
+    def publish():
+        with db.read() as c:
+            pending = c.execute(
+                f"SELECT 1 FROM {delivery_storage.TABLE} w JOIN residents r USING(resident_id) "
+                "WHERE w.resident_id=%s AND w.message_id='' AND w.revision=%s AND r.deleted_at IS NULL",
+                (resident_lineage.resident_id(committed_record), revision)).fetchone()
+        if pending is None:
+            return
+        _post_execution_commit(committed_record, committed_job, committed_revision=revision, snapshot=committed_snapshot)
+        db.write(lambda c: c.execute(
+            f"DELETE FROM {delivery_storage.TABLE} WHERE resident_id=%s AND message_id='' AND revision=%s",
+            (resident_lineage.resident_id(committed_record), revision)))
+    db.after_commit(lambda: invariant_locks.defer_until_state_unlock(publish))
 
 
 def admit(record: Mapping[str, object], job: dict[str, Any], message: Mapping[str, Any]) -> None:
@@ -1089,13 +1099,13 @@ def advance_execution_event_cursor(
 def clear(
     record: Mapping[str, object],
 ) -> None:
-    get_lineage_data_store().delete_resident_execution_record(
-        resident_lineage.resident_id(record)
-    )
-    committed_record = copy.deepcopy(dict(record))
-    invariant_locks.defer_until_state_unlock(
-        lambda: _post_execution_commit(committed_record, None)
-    )
+    from . import delivery_storage
+    rid = resident_lineage.resident_id(record)
+    with get_lineage_data_store().database.transaction() as connection:
+        get_lineage_data_store().delete_resident_execution_record(rid)
+        revision = connection.execute("SELECT nextval('resident_execution_revision')").fetchone()[0]
+        delivery_storage.enqueue_state(connection, rid, revision)
+    _notify_state_projection(record, None, revision)
 
 
 def execution_snapshot(

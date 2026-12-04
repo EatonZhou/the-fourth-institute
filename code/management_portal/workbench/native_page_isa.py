@@ -2,6 +2,9 @@
 from management_common.feature_contributions import contribution
 
 
+OBSERVED_OUTCOMES = frozenset({"InitializeNativeWorkbench"})
+
+
 def workbench_entries(inv):
     if contribution("web.workbench_http") is None:
         raise FileNotFoundError("工作台接口不存在")
@@ -62,7 +65,10 @@ def workbench(inv):
     if name == "GetWorkbenchGeneration":
         return service.generation(inv.argument("job_id"), actor)
     if name == "InitializeNativeWorkbench":
-        return service.initialize(inv.argument("name"), actor)
+        from management_portal.hatg.owner_outcomes import confirmed
+        app = service.initialize(inv.argument("name"), actor)
+        confirmed(name, {}, {"workbench_id": app["workbench_id"]})
+        return app
     if name == "SetWorkbenchFavorite":
         return service.set_favorite(app_id, inv.argument("favorite"), actor)
     if name == "UpdateWorkbenchDefinition":

@@ -3,12 +3,32 @@ from __future__ import annotations
 from management_common.canonical_json import canonical_json
 import hashlib
 import threading
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
+from contextvars import ContextVar
 from uuid import uuid4
 from collections.abc import Callable, Mapping
 from typing import Any
 
 from management_common.portal.database import portal_database
+
+
+_RESERVATION = ContextVar('resource_registration_reservation', default=None)
+
+
+@contextmanager
+def reserved_registration(store, resource_id):
+    token = _RESERVATION.set((store, resource_id) if resource_id else None)
+    try:
+        yield
+    finally:
+        _RESERVATION.reset(token)
+
+
+def complete_reserved(resource_id, connection):
+    """Enlist only this invocation's verified reservation in the owner write."""
+    reservation = _RESERVATION.get()
+    if reservation is not None and reservation[1] == resource_id:
+        reservation[0].complete(resource_id, connection=connection)
 
 
 class RegistrationEvidenceMissing(KeyError):
@@ -37,7 +57,9 @@ def initialize_registration_schema(connection, schema=None):
         deleted BOOLEAN NOT NULL DEFAULT FALSE,
         created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
     )''')
-    connection.execute(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS last_registration_error TEXT")
+    connection.execute(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS last_registration_error TEXT, "
+                       "ADD COLUMN IF NOT EXISTS failed BOOLEAN NOT NULL DEFAULT FALSE, "
+                       "ADD COLUMN IF NOT EXISTS review_required BOOLEAN NOT NULL DEFAULT FALSE")
 
 
 class ResourceRegistrationStore:
@@ -169,14 +191,16 @@ class ResourceRegistrationStore:
                     'VALUES (%s,%s,%s,%s,%s,%s) RETURNING resource_id',
                     (operation_id, fingerprint, resource_type, actor, resource_id, current_lifecycle()),
                 ).fetchone()
+                from .lifecycle_tasks import enqueue_deadline, REGISTRATION
+                enqueue_deadline(connection, REGISTRATION, operation_id)
             connection.commit()
             return str(row[0]), created
 
-    def record_failure(self, resource_id: str, error: str) -> None:
+    def record_failure(self, resource_id: str, error: str, *, failed=False) -> None:
         """Keep the replay identity even when the provider reports an error."""
         with self._database.transaction() as conn:
-            conn.execute('UPDATE resource_registration_operations SET last_registration_error=%s '
-                         'WHERE resource_id=%s AND NOT completed AND NOT deleted', (error, resource_id))
+            conn.execute('UPDATE resource_registration_operations SET last_registration_error=%s, failed=failed OR %s '
+                         'WHERE resource_id=%s AND NOT completed AND NOT deleted', (error, failed, resource_id))
 
     def complete(self, resource_id: str, *, connection=None) -> None:
         """Preserve the original scope for providers without a filesystem intent.
@@ -199,15 +223,9 @@ class ResourceRegistrationStore:
             if row['scope_id']:
                 conn.execute(f'INSERT INTO "{lifecycle.db.schema}".allocations(resource_id,scope_id) '
                              'VALUES (%s,%s) ON CONFLICT DO NOTHING', (resource_id, row['scope_id']))
-            conn.execute(f'UPDATE {table} SET completed=TRUE,last_registration_error=NULL WHERE resource_id=%s', (resource_id,))
+            conn.execute(f'UPDATE {table} SET completed=TRUE,failed=FALSE,review_required=FALSE,last_registration_error=NULL WHERE resource_id=%s', (resource_id,))
 
-    def forget(self, resource_id: str) -> None:
-        clean_id = str(resource_id or "").strip()
-        if not clean_id:
-            return
-        with self._database.connect() as connection:
-            connection.execute(
-                'UPDATE resource_registration_operations SET deleted=TRUE WHERE resource_id = %s',
-                (clean_id,),
-            )
-            connection.commit()
+    def forget(self, resource_id: str, *, connection=None) -> None:
+        table = f'"{self._database.schema}".resource_registration_operations'
+        with nullcontext(connection) if connection is not None else self._database.transaction() as conn:
+            conn.execute(f'UPDATE {table} SET deleted=TRUE WHERE resource_id=%s', (resource_id,))

@@ -500,3 +500,18 @@ def test_login_receipt_and_permissions_do_not_contain_authorization_code():
     assert mappings["CancelProviderAccountLogin"] == mappings["UpdateProviderAccount"]
     assert mappings["GetProviderAccountLogin"] == {"a": "@admin", "r": "@shared"}
     assert mappings["ListProviderAccounts"] == {"a": "@viewer", "r": "@shared"}
+
+
+def test_deferred_login_hook_expires_only_its_login_generation(isolated_login):
+    from management_portal.execution import durable_tasks
+    account_id = "login_codex"
+    session = isolated_login.begin(account_id)
+    assert isolated_login.transition(session, "succeeded", hook_provider="codex")
+    assert isolated_login.get(account_id)["hook_state"] == "pending"
+    payload = {"account_id": account_id, "started_at": session["started_at"], "provider": "codex"}
+    durable_tasks.expire_login("task", payload, "deadline")
+    durable_tasks.expire_login("task", payload, "deadline")
+    assert isolated_login.get(account_id)["hook_state"] == "failed"
+    successor = isolated_login.begin(account_id)
+    durable_tasks.expire_login("task", payload, "deadline")
+    assert isolated_login.get(account_id) == successor

@@ -89,35 +89,74 @@ def work_queries():
     for table in ("deep_read_jobs", "exp_jobs", "collector_jobs", "review_jobs"):
         queries["paper." + table] = f"""SELECT count(*) FROM {paper}.{table}
             WHERE status='running' AND coalesce(updated_at,created_at) < {cutoff}"""
-    # Creation records do not have a timestamp. A reservation proves a lower
-    # bound for their age. Report rows with no such evidence separately.
-    open_creations = f"""FROM {directory}.resource_creations c WHERE NOT c.completed AND NOT c.aborted"""
+    # A legacy creation can acquire its new timestamp during schema installation.
+    # An older path reservation still proves that creation was already pending.
+    open_creations = f"FROM {directory}.resource_creations c WHERE NOT c.completed AND NOT c.aborted"
     reservations = f"FROM {directory}.path_reservations r WHERE r.operation_id=c.operation_id"
     queries["directory_lifecycle.resource_creations"] = (
-        f"SELECT count(*) {open_creations} AND EXISTS (SELECT {reservations} AND r.created_at < {cutoff})"
+        f"SELECT count(*) {open_creations} AND (c.created_at < {cutoff} OR "
+        f"EXISTS (SELECT {reservations} AND r.created_at < {cutoff}))"
     )
     queries["directory_lifecycle.resource_creations_age_unknown"] = (
-        f"SELECT count(*) {open_creations} AND NOT EXISTS (SELECT {reservations} AND r.created_at IS NOT NULL)"
+        f"SELECT count(*) {open_creations} AND c.created_at IS NULL "
+        f"AND NOT EXISTS (SELECT {reservations} AND r.created_at IS NOT NULL)"
     )
     return queries
 
 
+def followup_queries():
+    registry = f'"{_database_schema("resource_registry")}"'
+    receipts = f'"{_database_schema("instruction_receipts")}".instruction_executions'
+    tasks = f'"{_database_schema("business_tasks")}".tasks'
+    return {
+        "business_tasks.expired_by_kind": f"""
+            SELECT coalesce(jsonb_agg(to_jsonb(t) ORDER BY kind), '[]') FROM (
+                SELECT kind, count(*) AS affected,
+                    count(*) FILTER (WHERE lease_until <= now()) AS expired_lease,
+                    count(*) FILTER (WHERE deadline_at <= now()) AS past_deadline
+                FROM {tasks} WHERE state IN ('queued','running','expiring')
+                    AND (lease_until <= now() OR deadline_at <= now()) GROUP BY kind
+            ) t""",
+        "resource_registry.unconfirmed_changes": f"""
+            SELECT count(*) FROM {registry}.content_changes c
+            LEFT JOIN {registry}.content_change_retention r USING (change_id)
+            WHERE r.committed_at IS NULL AND
+              coalesce(r.recorded_at, (c.payload->>'created_at')::timestamptz) < now() - interval '1 day'""",
+        "resource_registry.projection_release_wait": f"""
+            SELECT jsonb_build_object(
+                'pending',count(*), 'missing_enqueue_time',count(*)-count(enqueued_at),
+                'oldest_wait_seconds',CASE WHEN count(*)=count(enqueued_at)
+                    THEN extract(epoch FROM now()-min(enqueued_at)) END,
+                'unavailable',CASE WHEN count(*)>count(enqueued_at)
+                    THEN 'missing_enqueue_time' END)
+            FROM (SELECT (document_json->>'enqueued_at')::timestamptz AS enqueued_at
+                  FROM {registry}.projection_release_records
+                  WHERE document_json->>'status' IS DISTINCT FROM 'failed') p""",
+        "instruction_receipts.unknown": f"""
+            SELECT jsonb_build_object('count', count(*), 'receipts',
+                coalesce(jsonb_agg(to_jsonb(r) ORDER BY service, instruction_id),'[]')) FROM (
+                SELECT service,instruction,instruction_id FROM {receipts}
+                WHERE error_json->>'commit_state'='unknown'
+            ) r""",
+    }
+
+
 def observe_database(repo):
-    counts, unavailable = {}, {}
+    counts, followup, unavailable = {}, {}, {}
     indexes, names, stats = [], {}, {}
     try:
         from psycopg import Error as DatabaseError
 
         with portal_database(schema="society").readonly_snapshot() as connection:
             observed_at = connection.execute("SELECT CURRENT_TIMESTAMP").fetchone()[0].isoformat()
-            for metric, query in work_queries().items():
-                try:
-                    # Savepoints isolate missing columns during a migration, as
-                    # well as unavailable optional feature schemas.
-                    with connection.raw.transaction():
-                        counts[metric] = connection.execute(query).fetchone()[0]
-                except DatabaseError as exc:
-                    unavailable[metric] = type(exc).__name__
+            for queries, results in ((work_queries(), counts), (followup_queries(), followup)):
+                for metric, query in queries.items():
+                    try:
+                        # A failed observation rolls back only its own savepoint.
+                        with connection.raw.transaction():
+                            results[metric] = connection.execute(query).fetchone()[0]
+                    except DatabaseError as exc:
+                        unavailable[metric] = type(exc).__name__
             try:
                 with connection.raw.transaction():
                     indexes, names = index_catalog(connection)
@@ -136,6 +175,7 @@ def observe_database(repo):
         "observed_at": observed_at,
         "age_hours": 24,
         "counts": counts,
+        "followup_work": followup,
         "unavailable": unavailable,
     }
     if "partial_indexes" not in unavailable:

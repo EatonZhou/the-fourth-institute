@@ -146,7 +146,7 @@ def _write_api_secret(api_id, secret):
         ) from None
 
 
-def create_api(entry, actor, *, secret=None):
+def create_api(entry, actor, *, secret=None, before_secret=None):
     values = _values(entry)
     with database().transaction("apis") as c:
         position = c.execute("SELECT COALESCE(MAX(position),-1)+1 FROM apis").fetchone()[0]
@@ -158,6 +158,8 @@ def create_api(entry, actor, *, secret=None):
             return False
         if "routes" in entry:
             _bind_routes(c, entry, entry["routes"])
+        if before_secret is not None:
+            before_secret(entry)
         if secret is not None:
             path = _write_api_secret(entry["id"], secret)
             c.execute("UPDATE apis SET api_key_file=%s WHERE api_id=%s", (path, entry["id"]))
@@ -165,7 +167,7 @@ def create_api(entry, actor, *, secret=None):
         return True
 
 
-def update_api(api_id, changes, actor, *, secret=None):
+def update_api(api_id, changes, actor, *, secret=None, before_secret=None):
     values = _values(changes)
     with database().transaction("apis") as c:
         row = c.execute("SELECT * FROM apis WHERE api_id=%s FOR UPDATE", (api_id,)).fetchone()
@@ -180,6 +182,8 @@ def update_api(api_id, changes, actor, *, secret=None):
         if bindings is None:
             bindings = [dict(r) for r in c.execute("SELECT backend,route_id FROM routes WHERE api_id=%s", (api_id,))]
         _bind_routes(c, stored, bindings)
+        if before_secret is not None:
+            before_secret(stored)
         if secret is not None:
             path = _write_api_secret(api_id, secret)
             c.execute("UPDATE apis SET api_key_file=%s WHERE api_id=%s", (path, api_id))

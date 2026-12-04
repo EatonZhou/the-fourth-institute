@@ -60,7 +60,7 @@ def test_chatroom_waits_for_family_work_and_projects_its_terminal(delivery_resid
     assert repo.input_state(facade_id, request_id)["state"] == "completed"
     projected = chatroom._execute("GetInputState", {"resident_id": facade_id, "message_id": request_id}, "sample_admin")["input_state"]
     assert projected["message_id"] == request_id and projected["state"] == "queued"
-    chatroom.reconcile_deliveries(room_id)
+    chatroom.run_delivery(posted["deliveries"][0]["id"], {"chatroom_id": room_id})
     assert chatroom._store().get(room_id)["deliveries"][0]["status"] == "delivered"
     assert [m["message_id"] for m in chatroom.list_messages("sample_admin", room_id)["messages"]] == baseline_ids
 

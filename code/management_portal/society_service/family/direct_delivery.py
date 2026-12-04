@@ -40,3 +40,43 @@ def resume(record, message_id, actor):
     except Exception:
         LOGGER.exception('Direct facade delivery remains pending: %s/%s', record['resident_id'], message_id)
         return None
+
+
+def reconcile(resident_id, message_id, actor, *, family_id="", info=False, steward_id=""):
+    """Resume only a committed arrival. Existing relay intents reconcile at the original target."""
+    from ..resident import record_domain, conversation_stream
+    from . import facade, recovery
+    from .steward_notifications import family_steward_id
+    from ..state_store import get_lineage_data_store
+
+    record = record_domain.find_resident_for_admission(resident_id)
+    if not facade.is_facade(record) or (family_id and (record.get("family") or {}).get("family_id") != family_id):
+        return
+    repo = conversation_stream.get_repository()
+    message = repo.message(resident_id, message_id)
+    if not message:
+        return
+    if info:
+        if steward_id and family_steward_id(record) == steward_id:
+            facade.forward_info(record, message, actor)
+        return
+    if repo.input_state(resident_id, message_id)["state"] != "queued":
+        return
+    pending = get_lineage_data_store().family_relays.get(
+        record["lineage_id"], resident_id, messages=[message_id],
+    ).get("pending_deliveries", {}).get(message_id)
+    if pending:
+        from .. import relay_domain
+        outcome = relay_domain.reconcile_relay(resident_id, message_id, pending["member_id"], actor)
+        return None if outcome else 30
+    if not recovery.handle(record, message_id):
+        from . import chat_storage
+        db = get_lineage_data_store().database
+        with db.read() as c:
+            snapshot = chat_storage.read_snapshot(c, resident_id, message_id)
+        if snapshot is None:
+            # An old request has no frozen selection to authorize a new target.
+            return 30
+        outcome = deliver(record, message_id, actor)
+        if outcome is None and facade.direct_member(record, message, projection=True):
+            return 30

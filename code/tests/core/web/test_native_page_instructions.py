@@ -312,3 +312,31 @@ def test_valid_personal_token_cannot_replace_signed_session_on_same_key(tmp_path
             denied = kernel.execute(call, ctx)
             assert not denied.replayed and denied.error["code"] == "instruction.forbidden"
     assert writes == [actor]
+
+
+def test_native_initialization_setup_failure_releases_key_and_success_keeps_owner_reference(monkeypatch):
+    from management_portal.workbench import http, native_page_isa
+
+    store = ExecutionStore(portal_database(schema="web_instructions"))
+    store.install()
+    kernel = InstructionKernel(web_isa.binding(), store=store, authorize=lambda *a: None,
+                               catalog={d.name: d for d in DECLARATIONS})
+    ctx = InstructionContext("alice", "web")
+    call = InstructionCall("InitializeNativeWorkbench", {"name": "development"}, "initialize-with-lost-response")
+    def unavailable():
+        raise ImportError("owner unavailable")
+    monkeypatch.setattr(http, "get_service", unavailable)
+    failed = session_call(kernel, call, ctx)
+    assert failed.error["commit_state"] == "not_committed" and failed.error["retryable"], failed.error
+    assert store.get(failed.instruction_id) is None
+    app_id = "workbench_111111111111"
+    monkeypatch.setattr(http, "get_service", lambda: SimpleNamespace(initialize=lambda name, actor: {"workbench_id": app_id}))
+    original = native_page_isa.workbench
+    def lose_response(inv):
+        original(inv)
+        raise RuntimeError("owner response lost")
+    kernel.binding.handlers[call.instruction] = lose_response
+    first = session_call(kernel, call, ctx)
+    assert first.error["commit_state"] == "unknown", first.error
+    found = kernel.execution_record_for_request(call.instruction, call.idempotency_key, ctx)
+    assert found["references"] == {"workbench_id": app_id} and found["status"] == "committed"

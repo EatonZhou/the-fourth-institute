@@ -281,24 +281,28 @@ def run(job_id, target, *, adapter=None):
     return True
 
 
-def run_background(job_id, target, *, adapter=None):
-    """Wake only the job that still needs observation or a save retry."""
-    adapter = adapter or TableAdapter()
-    while True:
+def run_task(job_id, payload, *, adapter, target):
+    job = adapter.get(job_id)
+    if not job or job.get("status") not in {"queued", "running"}:
+        return None
+    if isinstance(adapter, TableAdapter) and not job.get("created_by"):
+        expire_task(job_id, payload, "Missing Paper job principal", adapter=adapter)
+        return None
+    handoff = job.get("resident_handoff") or {}
+    delay = float((handoff.get("confirmation") or {}).get("next_at") or 0) - time.time()
+    if delay > 0:
+        return delay
+    run(job_id, target, adapter=adapter)
+    current = adapter.get(job_id) or {}
+    return 30 if current.get("status") in {"queued", "running"} else None
+
+
+def expire_task(job_id, payload, reason, *, adapter):
+    with _job_lock(adapter, job_id):
         job = adapter.get(job_id)
-        if not job or job.get("status") not in {"queued", "running"}:
-            return
-        handoff = job.get("resident_handoff") or {}
-        delay = float((handoff.get("confirmation") or {}).get("next_at") or 0) - time.time()
-        if delay > 0:
-            time.sleep(delay)
-        if not run(job_id, target, adapter=adapter):
-            return
-        job = adapter.get(job_id)
-        if not job or job.get("status") != "running":
-            return
-        step = job.get("explanation_step") if adapter.kind == "figure" and not adapter.generated_id else job.get("step")
-        if step not in {"confirming submission", "waiting for Resident", "saving result"}:
-            return
-        if step != "confirming submission":
-            time.sleep(30)
+        if job and job.get("status") in {"queued", "running"}:
+            adapter.merge(job_id, {"status": "error", "step": "error", "error": str(reason),
+                                   "updated_at": time.time()})
+    if adapter.kind in {"deep_read_jobs", "exp_jobs"} and job and job.get("paper_id"):
+        from .reading_jobs import _publish_run_record
+        _publish_run_record(adapter.kind, job["paper_id"], job_id)

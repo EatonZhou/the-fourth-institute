@@ -43,7 +43,7 @@ def jobs(tmp_path, monkeypatch):
     monkeypatch.setattr(assets, "extract_refs", refs)
     monkeypatch.setattr(assets, "extract_figures", figures)
     launch = Mock(return_value=True)
-    monkeypatch.setattr(business_tasks, "start", launch)
+    monkeypatch.setattr(assets, "enqueue", launch)
     return SimpleNamespace(bundle=bundle, paper=paper, launch=launch, allowed=allowed, refs=refs, figures=figures)
 
 
@@ -60,14 +60,12 @@ def retry():
 
 def run_accepted(jobs):
     call = jobs.launch.call_args
-    kwargs = dict(call.kwargs)
-    kwargs.pop("on_error")
-    return call.args[1](*call.args[2:], **kwargs)
+    return assets.run_task(*call.args[1:])
 
 
 @pytest.mark.parametrize("status", ["queued", "running"])
-def test_detail_exposes_dead_worker_without_replaying(jobs, monkeypatch, status):
-    """A real exited process identity turns durable queued/running into interrupted on GET."""
+def test_detail_reports_stored_status_without_replaying(jobs, monkeypatch, status):
+    """A dead worker cannot change the authoritative state observed on GET."""
     from management_portal.features.paper import detail as paper_detail
     completed = subprocess.run([sys.executable, "-c", 'import json; from management_common.process.observation import process_identity; print(json.dumps(process_identity()))'], capture_output=True, text=True, check=True)
     owner = json.loads(completed.stdout)
@@ -76,23 +74,23 @@ def test_detail_exposes_dead_worker_without_replaying(jobs, monkeypatch, status)
     monkeypatch.setattr(paper_detail, "_paper_by_id", lambda _: jobs.paper)
     monkeypatch.setattr(paper_detail, "_paper_public", lambda _: {"has_pdf": True})
     detail = paper_detail.get_paper_detail(PAPER, sections="none")
-    assert detail["assets_job"]["status"] == "interrupted"
-    assert detail["assets_job"]["retryable"] is True
+    assert detail["assets_job"]["status"] == status
+    assert detail["assets_job"]["retryable"] is False
     assert list((jobs.bundle / "runs").glob("*.json"))[0].read_bytes() == before
     jobs.launch.assert_not_called()
     jobs.refs.assert_not_called()
 
 
 def test_retry_legacy_task_uses_current_caller_and_deduplicates(jobs):
-    save()
+    save(status="interrupted")
     with ThreadPoolExecutor(max_workers=2) as pool:
         results = list(pool.map(lambda _: retry(), range(2)))
     assert sorted(result["reused"] for result in results) == [False, True]
     assert jobs.launch.call_count == 1
     job = assets.assets_job_status(PAPER)
     assert job["actor"] == "current-caller" and job["attempt"] == 1
-    assert job["worker"]["pid"] == os.getpid()
-    assert run_accepted(jobs)["errors"] == []
+    assert jobs.launch.call_args.args[1] == job["attempt_id"]
+    assert run_accepted(jobs) is None
     jobs.refs.assert_called_once_with({"paper_id": PAPER}, "current-caller")
     jobs.figures.assert_called_once_with({"paper_id": PAPER}, "current-caller")
     assert assets.assets_job_status(PAPER)["status"] == "done"
@@ -101,7 +99,7 @@ def test_retry_legacy_task_uses_current_caller_and_deduplicates(jobs):
 
 
 def test_live_or_unknown_worker_is_not_replayed(jobs):
-    save(worker={**assets.process_identity(), "host": "another-host"})
+    save(worker={"host": "another-host"})
     assert retry()["reused"] is True
     jobs.launch.assert_not_called()
 
@@ -118,7 +116,7 @@ def test_stale_job_and_permission_denial_cannot_write(jobs):
 
 
 def test_permission_revoked_while_waiting_stops_extraction(jobs):
-    save()
+    save(status="error")
     retry()
     jobs.allowed.side_effect = lambda *_: set()
     with pytest.raises(PermissionError):
@@ -129,12 +127,12 @@ def test_permission_revoked_while_waiting_stops_extraction(jobs):
 
 
 def test_replaced_pdf_job_fences_old_attempt_and_callback(jobs):
-    save()
+    save(status="error")
     retry()
     old_call = jobs.launch.call_args
     save(job_id="assets-new-pdf", queued_at=2)
-    assert run_accepted(jobs)["reason"] == "superseded attempt"
-    old_call.kwargs["on_error"](RuntimeError("late old failure"))
+    run_accepted(jobs)
+    assets.expire_task(*old_call.args[1:], "late old failure")
     # Even an old record's later mtime cannot select it as the current PDF job.
     assets._update_paper_run_record(PAPER, {"job_id": "assets-fixture", "status": "error"})
     assert assets.assets_job_status(PAPER)["job_id"] == "assets-new-pdf"
@@ -142,12 +140,10 @@ def test_replaced_pdf_job_fences_old_attempt_and_callback(jobs):
 
 
 def test_launch_failure_is_visible_and_retryable(jobs):
-    save()
+    save(status="error")
     jobs.launch.side_effect = RuntimeError("cannot create thread")
-    result = retry()
-    assert result["assets_job"]["status"] == "error"
-    assert result["assets_job"]["retryable"] is True
-    assert "cannot create thread" in result["assets_job"]["error"]
+    with pytest.raises(RuntimeError, match="cannot create thread"):
+        retry()
 
 
 def test_http_retry_checks_auth_read_and_contributor(jobs):
@@ -168,34 +164,18 @@ def test_http_retry_checks_auth_read_and_contributor(jobs):
     assert route(None, None, None)[0] == 401
 
 
-def test_automatic_enqueue_records_recoverable_worker(jobs):
+def test_automatic_enqueue_records_attempt(jobs):
     assets._start_assets_task(PAPER, actor="current-caller")
     job = assets.assets_job_status(PAPER)
-    assert job["status"] == "queued" and job["worker"]["pid"] == os.getpid()
+    assert job["status"] == "queued"
     assert job["attempt_id"] and job["attempt"] == 1
-    assert run_accepted(jobs)["errors"] == []
+    assert run_accepted(jobs) is None
 
 
-def test_dead_queued_thread_is_recoverable_after_process_exit(jobs, tmp_path):
-    """A daemon waiting on the real global lock exits; a new caller can recover its disk job."""
-    from management_common.file.lock import lock_stream
-    child = '\nimport sys\nfrom pathlib import Path\nfrom management_portal.features.paper import assets; from management_portal.features.paper import store as paper_store\nbundle, locks = map(Path, sys.argv[1:])\npaper_store.PAPER_STORE.manifest_for_paper_id = lambda _: (bundle / "manifest.json", {})\npaper_store.PAPER_STORE.paper_dir_from_manifest = lambda *_: bundle\npaper_store._notify_paper_projection = lambda *_a, **_kw: None\nassets.PAPER_ASSETS_WORK_ROOT = locks\nassets._start_assets_task("paper_0123456789ab", actor="old-author")\n'
-    with assets._paper_asset_lock_path().open("a+b") as stream, lock_stream(stream):
-        result = subprocess.run([sys.executable, "-c", child, str(jobs.bundle), str(tmp_path / "locks")], capture_output=True, text=True, timeout=20)
-        assert result.returncode == 0, result.stderr
-    interrupted = assets.assets_job_status(PAPER)
-    assert interrupted["status"] == "interrupted"
-    assert interrupted["actor"] == "old-author"
-    assert assets._paper_run_record_by_job_id(PAPER, interrupted["job_id"])["status"] == "queued"
-    result = assets.retry_assets({"paper_id": PAPER, "job_id": interrupted["job_id"]}, "current-caller")
-    assert result["assets_job"]["attempt"] == 2
-    assert run_accepted(jobs)["errors"] == []
-    assert assets.assets_job_status(PAPER)["status"] == "done"
-
-
-def test_failure_callback_during_thread_exit_cannot_launch_orphan_attempt(jobs, monkeypatch):
-    save(status="error", attempt=1)
-    monkeypatch.setattr(business_tasks, "is_active", lambda _: True)
-    assert retry()["reused"] is True
-    assert assets.assets_job_status(PAPER)["attempt"] == 1
-    jobs.launch.assert_not_called()
+def test_migration_expires_legacy_run_once(jobs):
+    save(status="running")
+    payload = {"paper_id": PAPER, "job_id": "assets-fixture", "legacy": True}
+    assets.expire_task("legacy", payload, "deadline")
+    assets.expire_task("legacy", payload, "another deadline")
+    assert assets.assets_job_status(PAPER)["error"] == "deadline"
+    assert not retry()["reused"]

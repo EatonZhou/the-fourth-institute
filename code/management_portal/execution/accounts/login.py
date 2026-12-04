@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 from pathlib import Path
 import re
@@ -293,12 +294,18 @@ class LoginManager:
                     observed = prompts
                 if process.poll() is not None:
                     success = process.returncode == 0 and provider_logged_in(registration["provider"], session["account_id"])
+                    provider = registration["provider"]
+                    hook = success and registration.get("enabled", True) and _login_profile(provider).after_login_hook
                     changed = self.store.transition(session, "succeeded" if success else "failed",
-                                                    error="" if success else parser.error or "Provider 未确认登录成功，请重试")
-                    if changed and success and registration.get("enabled", True):
-                        profile = _login_profile(registration["provider"])
-                        if profile.after_login_hook:
-                            profile.hook("after_login")(session["account_id"], self.store)
+                                                    error="" if success else parser.error or "Provider 未确认登录成功，请重试",
+                                                    hook_provider=provider if hook else "")
+                    if changed and hook:
+                        from ..durable_tasks import finish_login_hook
+                        try:
+                            finish_login_hook(self.store, session, provider)
+                        except Exception as exc:
+                            logging.getLogger(__name__).warning("Account login hook deferred for %s (%s)",
+                                                                session["account_id"], type(exc).__name__)
                     return
         except Exception:
             # Neither command output nor exception strings cross the login boundary.

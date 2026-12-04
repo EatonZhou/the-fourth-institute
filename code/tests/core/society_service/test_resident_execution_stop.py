@@ -20,6 +20,8 @@ from tests.support.resident_execution_test_support import _activity, _TURN_510K,
 from tests.support.resident_execution_test_support import resident_record  # noqa: F401 - fixture
 
 
+from tests.support.society_service_test_support import pending_terminal_facts
+
 def test_stop_job_is_accepted_before_execution_binding(
     resident_record: dict[str, object],
 ) -> None:
@@ -96,7 +98,6 @@ def test_stop_job_is_accepted_before_execution_binding(
     _, continuation_id = prepared
     with (
         mock.patch.object(resident_execution_domain, "_build_resident_execution_request") as build,
-        mock.patch.object(resident_execution_domain, "_notify_lineage_message_terminal"),
     ):
         resident_execution_domain.run_resident_execution(resident_id, continuation_id)
     build.assert_not_called()
@@ -678,10 +679,6 @@ def test_confirmed_cancellation_terminalizes_message_and_clears_job(
             "acknowledge_execution",
             return_value=True,
         ),
-        mock.patch.object(
-            resident_execution_domain,
-            "_notify_lineage_message_terminal",
-        ) as notify,
     ):
         advanced = resident_execution_domain.apply_cancelled_continuation(
             resident_id,
@@ -698,4 +695,4 @@ def test_confirmed_cancellation_terminalizes_message_and_clears_job(
     assert repository.public_message(resident_id, input_state["reply_message_ids"][0])["usage"] == _TURN_510K
     assert resident_record_domain.find_resident(resident_id)["last_turn_usage"] == _TURN_510K
     assert repository.current_projection(resident_id)["state"]["work_state"] == "idle"
-    notify.assert_called_once()
+    assert [f["terminal_status"] for f in pending_terminal_facts()] == ["cancelled"]

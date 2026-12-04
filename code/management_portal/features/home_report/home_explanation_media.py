@@ -10,7 +10,8 @@ from __future__ import annotations
 from management_common.canonical_json import canonical_json_digest
 from contextlib import contextmanager
 from collections import OrderedDict
-from management_common.file.lock import lock_descriptor, try_lock_descriptor, unlock_descriptor
+from management_common.file.lock import lock_descriptor, try_lock_descriptor
+from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 import logging
@@ -31,6 +32,39 @@ from management_portal.features.home_report.home_explanation_render import rende
 from management_portal.features.home_report import home_explanation_review as review
 from management_portal.features.home_report.home_explanation_quality import quality as normalize_quality, policy, prepare_plan
 from management_portal.web.views.quality_review_transfer import selection
+
+from management_portal.resources import business_tasks
+from management_portal.resources.registry_store import get_registry_store
+
+JOBS = 'explanation_media_job'
+TASK_KIND = 'home_report.explanation_media'
+
+
+def job_key(ctx):
+    return canonical_json_digest([ctx['root_id'], *ctx['output']])
+
+
+def fail_job(task_id, payload, reason):
+    with get_registry_store().writer(JOBS) as writer:
+        state = writer.get(JOBS, payload['key'])
+        if not state or state['job_id'] != task_id:
+            return
+        if state['status'] == 'generating':
+            state.update(status='failed', error=reason, updated_at=time.time())
+        elif state['status'] == 'ready' and (state.get('review') or {}).get('status') == 'pending':
+            state['review'] = {**state['review'], 'status': 'submission_failed', 'error': reason}
+        else:
+            return
+        writer.put(JOBS, payload['key'], state)
+
+
+def run_job(task_id, payload):
+    return Media().run(task_id, payload)
+
+
+def register_tasks():
+    business_tasks.register(TASK_KIND, run_job, fail_job)
+
 
 MAX_BUNDLE = 128 * 1024 * 1024
 FILES = {'video.mp4': 'video/mp4', 'captions.vtt': 'text/vtt; charset=utf-8',
@@ -197,6 +231,11 @@ class Media:
             raise PermissionError('生成讲解视频需要此Workspace的文件写权限')
 
     def _state(self, ctx, actor):
+        job = get_registry_store().get(JOBS, job_key(ctx))
+        saved = self._file_state(ctx, actor)
+        return job or saved
+
+    def _file_state(self, ctx, actor):
         address = ctx['root_id'] + '/file/' + '/'.join((*ctx['output'], 'state.json'))
         try:
             data, _, _ = self.service.read_content(address, actor=actor, max_bytes=65537)
@@ -209,29 +248,7 @@ class Media:
             raise ValueError('媒体状态与内容版本不符')
         return state
 
-    @staticmethod
-    def active(ctx):
-        try:
-            with secure_paths.open_directory(ctx['root'], ctx['output']) as directory:
-                fd = secure_paths.open_child(directory, 'generation.lock', os.O_RDWR)
-                try:
-                    if not try_lock_descriptor(fd):
-                        return True
-                    unlock_descriptor(fd)
-                finally:
-                    os.close(fd)
-        except FileNotFoundError:
-            pass
-        return False
-
     def response(self, ctx, state, actor=None):
-        if actor is not None and state and state['status'] == 'generating' and not self.active(ctx):
-            # A worker may publish between reading state and observing its
-            # released lease. Re-read before declaring that job abandoned.
-            job_id = state['job_id']
-            state = self._state(ctx, actor)
-            if state and state['status'] == 'generating' and state['job_id'] == job_id:
-                state.update(status='failed', error='上次生成已中断，可以重试。')
         if state is None:
             return None
         result = {key: state[key] for key in ('status', 'job_id', 'chapters', 'duration', 'voice_note', 'error') if key in state}
@@ -306,11 +323,23 @@ class Media:
             fd = secure_paths.open_child(directory, 'state.lock', os.O_RDWR | os.O_CREAT, 0o600)
             try:
                 lock_descriptor(fd)
-                old = self._state(ctx, actor)
-                if old and old.get('status') == 'cancelled' and old.get('job_id') == state.get('job_id') and state['status'] != 'cancelled':
-                    return False
-                self._write(ctx, actor, 'state.json', json.dumps(state, ensure_ascii=False).encode())
-                return True
+                key = job_key(ctx)
+                with get_registry_store().writer(JOBS) as writer:
+                    job = writer.get(JOBS, key)
+                    if job and (job.get('job_id') != state.get('job_id') or
+                                job['status'] in {'failed', 'cancelled'} and state['status'] == 'ready'):
+                        return False
+                    old = self._file_state(ctx, actor)
+                    if old and old.get('status') == 'cancelled' and old.get('job_id') == state.get('job_id') and state['status'] != 'cancelled':
+                        return False
+                    self._write(ctx, actor, 'state.json', json.dumps(state, ensure_ascii=False).encode())
+                    if job:
+                        # Keep the trusted attempt until its high-quality review has been submitted.
+                        if state['status'] == 'ready' and ctx['quality'] == 'high' and state['review']['status'] == 'pending':
+                            writer.put(JOBS, key, state)
+                        else:
+                            writer.delete(JOBS, key)
+                    return True
             finally:
                 os.close(fd)
 
@@ -352,6 +381,8 @@ class Media:
     def start(self, address, sha256, actor, quality='medium', previous_review_id=None):
         ctx = self.context(address, sha256, actor, quality)
         self.writable(ctx, actor)
+        if previous_review_id is not None and not re.fullmatch('[0-9a-f]{64}', str(previous_review_id)):
+            raise ValueError('无效审核ID')
         existing = self._state(ctx, actor)
         if existing and existing['status'] == 'ready':
             return self.response(ctx, existing, actor)
@@ -363,7 +394,7 @@ class Media:
                     return self.response(ctx, existing, actor)
         from management_portal.features.home_report.explanations import registered_responsible
         registered_responsible(ctx['ref'], actor)  # Keep registered Report/source authorization.
-        authored = existing.get('authoring_proof') if existing else None
+        authored = existing.get('authoring_proof') if existing and quality != 'low' else None
         try:
             if ctx['plan'] is None:
                 raise ValueError('此解释页没有视频生成计划')
@@ -390,30 +421,74 @@ class Media:
             review.ReviewService(resources=self.service).ensure_reviewers({
                 'kind': 'explanation_video', 'author': actor,
                 'responsible_resident_id': (authored or {}).get('resident_id', '')}, actor)
-        audio = self.read(ctx['plan']['audio'], actor, 64*1024*1024)
+        self.read(ctx['plan']['audio'], actor, 64*1024*1024)
         lease = self._lease(ctx, actor)
         if lease is None:
-            return self.status(address, sha256, actor, quality) or {'status': 'generating', 'job_id': sha256, 'quality': quality}
-        slot = None
+            current = self.status(address, sha256, actor, quality)
+            if current:
+                return current
+            raise RuntimeError('视频生成请求正在登记，请稍后重试')
         try:
-            state = self._state(ctx, actor)
-            if state and state['status'] == 'ready':
-                return self.response(ctx, state, actor)
-            if state and state.get('status') == 'failed' and time.time()-state.get('updated_at', 0) < 10:
-                raise ValueError('生成刚刚失败，请十秒后重试')
-            slot = self._slot()
-            # Validate every source and its hash before accepting a job.
-            state = {'status': 'generating', 'job_id': uuid.uuid4().hex, 'updated_at': time.time(),
-                     'generation_actor': actor, 'previous_review_id': previous_review_id, 'authoring_proof': authored}
-            self._save(ctx, actor, state)
-            thread = threading.Thread(target=self._generate, args=(ctx, actor, state, audio, lease, slot), daemon=True)
-            thread.start()
-            lease, slot = None, None  # worker owns both leases until final commit
+            key = job_key(ctx)
+            with get_registry_store().writer(JOBS) as writer:
+                job = writer.get(JOBS, key)
+                state = job or self._file_state(ctx, actor)
+                if state and state['status'] in {'ready', 'cancelled'}:
+                    return self.response(ctx, state, actor)
+                if job and job['status'] == 'generating':
+                    return self.response(ctx, state, actor)
+                if state and state.get('status') == 'failed' and time.time()-state.get('updated_at', 0) < 10:
+                    raise ValueError('生成刚刚失败，请十秒后重试')
+                state = {'status': 'generating', 'job_id': uuid.uuid4().hex, 'updated_at': time.time(),
+                         'generation_actor': actor, 'previous_review_id': previous_review_id,
+                         'authoring_proof': {k: authored[k] for k in ('id','resident_id','quality','source_digest','plan_digest')
+                                             if k in authored} if authored else None}
+                writer.put(JOBS, key, state)
+                business_tasks.enqueue(writer.connection, kind=TASK_KIND, task_id=state['job_id'],
+                                       payload={'key': key, **ctx['ref'], 'quality': quality},
+                                       deadline_at=datetime.now(timezone.utc) + timedelta(hours=2))
             return self.response(ctx, state)
         finally:
-            for fd in (lease, slot):
-                if fd is not None:
-                    os.close(fd)
+            os.close(lease)
+
+    def run(self, task_id, payload):
+        state = get_registry_store().get(JOBS, payload['key'])
+        if not state or state['job_id'] != task_id or state['status'] not in {'generating', 'ready'}:
+            return
+        actor = state['generation_actor']
+        try:
+            ctx = self.context(payload['address'], payload['sha256'], actor, payload['quality'])
+            if job_key(ctx) != payload['key']:
+                raise ValueError('固定媒体目标已变化')
+            self.writable(ctx, actor)
+            from .explanations import registered_responsible
+            registered_responsible(ctx['ref'], actor)
+            if state['status'] == 'ready':
+                if (state.get('review') or {}).get('status') != 'pending':
+                    return
+                self._submit_review(ctx, actor, state)
+                return 5 if get_registry_store().get(JOBS, payload['key']) else None
+            if ctx['quality'] != 'low' and not self.require_authored(ctx, state, actor):
+                raise ValueError('分镜创作未完成')
+            audio = self.read(ctx['plan']['audio'], actor, 64*1024*1024)
+            lease = self._lease(ctx, actor)
+            if lease is None:
+                return 5
+            try:
+                slot = self._slot()
+            except RuntimeError:
+                os.close(lease)
+                return 5
+            except BaseException:
+                os.close(lease)
+                raise
+            self._generate(ctx, actor, state, audio, lease, slot)
+        except (ValueError, PermissionError, FileNotFoundError):
+            fail_job(task_id, payload, '固定媒体来源或权限已变化')
+        # A transient review-write error leaves the trusted ready job for replay.
+        current = get_registry_store().get(JOBS, payload['key'])
+        if current and current['job_id'] == task_id and current['status'] == 'ready':
+            return 5
 
     def require_authored(self, ctx, state, actor):
         proof = state.get('authoring_proof') if state else None
@@ -422,7 +497,9 @@ class Media:
         record = review.AuthoringService(resources=self.service).read(proof['id'], actor)
         if not record or record['status'] != 'submitted' or record['subject']['quality'] != ctx['quality']:
             raise ValueError('分镜创作任务已取消或质量不匹配')
-        if proof['resident_id'] != record['subject']['responsible_resident_id'] or proof['plan_digest'] != self.plan_digest(ctx['plan']):
+        if (proof.get('resident_id') != record['subject']['responsible_resident_id']
+                or proof.get('source_digest') != record['subject']['digest']
+                or proof.get('quality') != ctx['quality'] or proof.get('plan_digest') != self.plan_digest(ctx['plan'])):
             raise ValueError('实际计划与作者回填不符')
         return True
 
@@ -471,6 +548,7 @@ class Media:
             return {'status': 'authored', 'quality': quality, 'authoring_proof': proof, 'target': ctx['ref']}
 
     def _generate(self, ctx, actor, state, audio, lease, slot):
+        published = False
         try:
             with tempfile.TemporaryDirectory(prefix='portal-explanation-') as stage:
                 stage = Path(stage)
@@ -481,8 +559,11 @@ class Media:
                 # Reauthorize original sources after expensive work; revoked
                 # read/write access cannot publish a completed bundle.
                 self.context(ctx['ref']['address'], ctx['ref']['sha256'], actor, ctx['quality'])
-                if ctx['quality'] != 'low':
-                    self.require_authored(ctx, state, actor)
+                current = get_registry_store().get(JOBS, job_key(ctx))
+                if not current or current['job_id'] != state['job_id'] or current['status'] != 'generating':
+                    return
+                if ctx['quality'] != 'low' and not self.require_authored(ctx, state, actor):
+                    raise ValueError('分镜创作未完成')
                 self.read(ctx['plan']['audio'], actor, 64*1024*1024)
                 assets = {}
                 for name, path in files.items():
@@ -493,16 +574,23 @@ class Media:
                          'review': {'status': 'pending' if ctx['quality'] == 'high' else 'not_required', 'requested_by': actor}}
                 if not self._save(ctx, actor, state):
                     return
-                self.service.notify_source_changed(resource_id=ctx['root_id'], resource_type='workspace', kind='updated')
+                published = True
+                try:
+                    self.service.notify_source_changed(resource_id=ctx['root_id'], resource_type='workspace', kind='updated')
+                except Exception:
+                    _LOG.warning('Workspace media change notification failed after publication.')
                 if ctx['quality'] == 'high':
                     self._submit_review(ctx, actor, state)
         except Exception:
+            if published:
+                raise
             try:
                 self._save(ctx, actor, {**state, 'status': 'failed', 'updated_at': time.time(),
                                        'error': '视频生成失败或权限已变化，请检查生成计划、音轨和媒体依赖后重试。'})
             except Exception:
                 # Do not expose source paths or bypass revocation to save errors.
-                _LOG.warning('Explanation media generation failed; failure state could not be saved.')
+                fail_job(state['job_id'], {'key': job_key(ctx)}, '视频生成失败或权限已变化。')
+                _LOG.warning('Explanation media generation failed; failure state could not be saved to Workspace.')
         finally:
             os.close(lease)
             os.close(slot)

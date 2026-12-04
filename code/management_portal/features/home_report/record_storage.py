@@ -5,8 +5,9 @@ explicit offline restore transaction. Normal reads never migrate old records.
 """
 from management_portal.resources.registry_import import RegistrationRecords, validate_record as validate
 
-TABLES = {'report': 'report_records', 'report_origin': 'report_origin_records', 'report_explanation': 'report_explanation_records'}
-PRIVATE_KINDS = frozenset(['report_origin', 'report_explanation'])
+TABLES = {'report': 'report_records', 'report_origin': 'report_origin_records', 'report_explanation': 'report_explanation_records',
+          'explanation_media_job': 'explanation_media_jobs'}
+PRIVATE_KINDS = frozenset(['report_origin', 'report_explanation', 'explanation_media_job'])
 
 _records = RegistrationRecords(TABLES, 'report', PRIVATE_KINDS, 'Restored home_report owner facts disagree')
 initialize = _records.initialize

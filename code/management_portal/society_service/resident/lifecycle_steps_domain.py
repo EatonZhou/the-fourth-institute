@@ -84,6 +84,12 @@ def _forget_deleted(operation_id: str, step: dict[str, Any]) -> None:
     get_workflow_binding_store().forget_residents(list(step["resident_ids"]))
 
 
+def _discard_unattached_branch(operation_id: str, step: dict[str, Any]) -> None:
+    from ..lineage.branches import _discard_unattached_branch
+    _discard_unattached_branch(step["lineage_id"], step["resident_id"], step["actor"],
+                              edge_id=step.get("edge_id"), source=step.get("source"))
+
+
 def _lineage_tombstone(operation_id: str, step: dict[str, Any]) -> None:
     resident_lineage_host_port.project_lineage_deletion(step)
 
@@ -172,6 +178,7 @@ STEPS: dict[str, Callable[[str, dict[str, Any]], None]] = {
     "archive": _archive,
     "release": _release,
     "forget_deleted": _forget_deleted,
+    "discard_unattached_branch": _discard_unattached_branch,
     "lineage_tombstone": _lineage_tombstone,
     "resident_detach": _resident_detach,
     "workspace_document": _workspace_document,

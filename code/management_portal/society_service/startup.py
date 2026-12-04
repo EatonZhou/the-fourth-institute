@@ -10,6 +10,14 @@ from .state_store import LineageDataStore
 from .templates import persistence as templates
 
 
+def register_business_tasks():
+    from . import creation_intents, followup_tasks, terminal_outbox
+
+    creation_intents.register_handlers()
+    followup_tasks.register()
+    terminal_outbox.register()
+
+
 def install():
     portal_release_events.install()
     LineageDataStore().install()

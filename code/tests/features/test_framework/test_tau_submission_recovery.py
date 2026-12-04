@@ -185,7 +185,7 @@ def test_cleanup_waits_for_actual_terminal_after_cancel_ack(tmp_path, config, mo
     assert adapter.cleanup_ready(run_dir=tmp_path / "evidence")
 
 
-def test_failed_cancellation_is_not_cleanup_permission(tmp_path, config):
+def test_failed_cancellation_is_not_cleanup_permission(tmp_path, config, monkeypatch):
     """取消调用失败时 TAU 结果保持待定，不允许清理"""
     def invoke(**kwargs):
         kwargs["on_submitted"](ACCEPTED)
@@ -199,6 +199,46 @@ def test_failed_cancellation_is_not_cleanup_permission(tmp_path, config):
     assert outcome.status == "pending"
     assert not adapter.cleanup_ready(run_dir=tmp_path / "evidence")
     assert outcome.details["conversation"]["message_id"] == ACCEPTED["message_id"]
+
+    from management_portal.features.test_framework import cancellation_tasks as tasks
+    from management_portal.hatg import isa_client
+    from management_portal.society_service.resident import handoff
+    from management_portal.resources import business_tasks_store as queue
+
+    mid = ACCEPTED['message_id']
+    with queue.database().read() as connection:
+        row = connection.execute("SELECT payload,state FROM tasks WHERE kind=%s AND task_id=%s",
+                                 (tasks.KIND, mid)).fetchone()
+        assert row['payload'] == {} and row['state'] == 'queued'
+    calls = []
+    state = {'message_id': mid, 'state': 'running'}
+    monkeypatch.setattr(isa_client, 'call', lambda *_: {'input_state': state})
+    monkeypatch.setattr(handoff, 'cancel_resident_invocation', lambda *args: calls.append(args))
+    assert tasks.run(mid, {}) > 0
+    assert calls == [(ACCEPTED['resident_id'], runner_adapters.TAU_ACTOR, mid)]
+    state['state'] = 'cancelled'
+    assert tasks.run(mid, {}) is None
+    assert adapter.cleanup_ready(run_dir=tmp_path / "evidence")
+    monkeypatch.setattr(runner_adapters, '_confirmed_terminal_input', lambda *_: False)
+    assert not adapter.cleanup_ready(run_dir=tmp_path / "evidence")
+    tasks.expired(mid, {}, 'late expiry')
+    with tasks.database().read() as connection:
+        assert connection.execute('SELECT status FROM input_cancellations WHERE message_id=%s',
+                                  (mid,)).fetchone()['status'] == 'completed'
+
+
+def test_cancellation_expiry_keeps_first_failure_reason():
+    from management_portal.features.test_framework import cancellation_tasks as tasks
+
+    mid = ACCEPTED['message_id']
+    tasks.enqueue('run', PLANNED['case_id'], ACCEPTED['resident_id'], mid)
+    tasks.expired(mid, {}, 'deadline')
+    tasks.expired(mid, {}, 'duplicate')
+    assert tasks.run(mid, {}) is None
+    with tasks.database().read() as connection:
+        row = connection.execute('SELECT status,reason FROM input_cancellations WHERE message_id=%s',
+                                 (mid,)).fetchone()
+    assert (row['status'], row['reason']) == ('failed', 'deadline')
 
 
 @pytest.mark.parametrize("kind", ["ordinary", "delivery_rejected", "incomplete_rejection"])

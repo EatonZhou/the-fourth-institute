@@ -397,7 +397,7 @@ def test_paper_writer_receipt_resume_keeps_confirmed_identity(namespace, monkeyp
 def test_paper_writer_collection_contract_prompt_and_result(monkeypatch):
     saved = []
     monkeypatch.setattr(paper_collection_jobs.paper_state_store, "append", lambda section, job: saved.append(copy.deepcopy(job)))
-    monkeypatch.setattr(paper_collection_jobs, "_start_paper_collection_task", lambda job: job)
+    monkeypatch.setattr("management_portal.features.paper.task_queue.enqueue", lambda *a, **kw: True)
     with prw_collector.authenticated_request({"type": "user", "id": "writer-fixture"}):
         paper_collection_jobs.start_paper_collection({"direction": "existing library only", "max_papers": 1}, actor="writer-fixture")
     job = saved[0]

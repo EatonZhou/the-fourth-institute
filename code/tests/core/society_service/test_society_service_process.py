@@ -797,3 +797,30 @@ def test_read_pools_split_the_cores_between_dev_and_release(monkeypatch):
     configure_runtime(society_read_workers=RuntimeConfiguration().society_read_workers)
     assert lineage_server.parser().parse_args([]).read_workers == lineage_server.DEFAULT_READ_WORKERS == 12
     assert lineage_server.CONVERSATION_INDEX_WORKERS == 3
+
+
+def test_business_task_lease_delivers_terminal_through_society_socket(lineage_process, monkeypatch):
+    from management_common import society_rpc_client
+    from management_portal.resources import business_tasks_runtime as runtime, business_tasks_store as store
+    from management_portal.society_service import terminal_outbox
+    from management_portal.society_service.state_store import get_lineage_data_store
+
+    client, _ = lineage_process
+    monkeypatch.setattr(society_rpc_client, "society_service_socket", lambda: client.socket_path)
+    monkeypatch.setattr(_RuntimePort, "consume_terminal", staticmethod(terminal_outbox.consume))
+    seen = []
+    monkeypatch.setattr(terminal_outbox, "_deliver", lambda item: seen.append(item["execution_id"]))
+    db = get_lineage_data_store().database
+    db.write(lambda c: terminal_outbox.enqueue_confirmation(c, "resident_0123456789ab", "test-eid"))
+    handlers = {terminal_outbox.KIND: (terminal_outbox.run, terminal_outbox.on_expired)}
+    scanner = runtime.Scanner(handlers)
+    with store.database().transaction() as c:
+        job, = store.claim(c, scanner.owner, handlers, expired=False, limit=1, lease_seconds=60)
+    scanner._work(job)
+    with store.database().read() as c:
+        assert c.execute("SELECT state FROM tasks WHERE kind=%s AND task_id=%s",
+                         (job["kind"], job["task_id"])).fetchone()[0] == "succeeded"
+    assert seen == ["test-eid"]
+    with db.read() as c:
+        assert not c.execute("SELECT 1 FROM resident_terminal_outbox WHERE task_id=%s",
+                             (job["task_id"],)).fetchone()

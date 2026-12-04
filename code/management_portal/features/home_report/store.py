@@ -241,6 +241,13 @@ class ReportStore:
             writer.put(COLLECTION, identifier, record)
         return record
 
+    def _complete_existing_registration(self, identifier):
+        from management_portal.resources.registration import complete_reserved
+        with self.writer(identifier) as writer:
+            record = writer.get(COLLECTION, identifier)
+            complete_reserved(identifier, writer.connection)
+            return self.metadata(record)
+
     def create(self, identifier, payload, actor):
         if 'explanation_target' in payload:
             from management_portal.features.home_report.explanations import ExplanationReports, fields, snapshot as explanation_snapshot, load
@@ -254,7 +261,7 @@ class ReportStore:
                     _, _, original = self.get(identifier, actor)
                     if original.get('explanation_target') != normalized['explanation_target']:
                         raise ResourceVersionConflict('固定身份已绑定其他解释包')
-                    return self.metadata(existing)
+                    return self._complete_existing_registration(identifier)
                 try:
                     explanations.lookup(normalized['explanation_target'], actor)
                 except FileNotFoundError:
@@ -281,7 +288,7 @@ class ReportStore:
             _, _, original = self.get(identifier, actor)
             if 'quality' in payload and quality(payload['quality']) != original.get('quality', 'medium'):
                 raise ResourceVersionConflict('固定身份的质量不能通过重试改写')
-            return self.metadata(existing)
+            return self._complete_existing_registration(identifier)
         authored_package_required()
 
     def _create_locked(self, identifier, payload, actor, snapshot):
@@ -300,6 +307,8 @@ class ReportStore:
                 if existing.get("deleted_at"):
                     raise FileNotFoundError("已删除身份不能复活")
                 self.get(identifier, actor)
+                from management_portal.resources.registration import complete_reserved
+                complete_reserved(identifier, writer.connection)
                 return self.metadata(existing)
             if payload.get('origin_key') and writer.get(ORIGINS, self.origin_id(actor, payload['origin_key'])):
                 raise FileExistsError('此来源已绑定报告；请读取原固定引用')
@@ -323,6 +332,8 @@ class ReportStore:
                     # no ready media is advertised unless the full import commits.
                     pass
             writer.put(COLLECTION, identifier, record)
+            from management_portal.resources.registration import complete_reserved
+            complete_reserved(identifier, writer.connection)
             permission_system.sync_resource(self.metadata(record), resource_type='report', connection=writer.connection)
             if payload.get('origin_key'):
                 origin = self.origin_id(actor,payload['origin_key'])

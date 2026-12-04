@@ -86,7 +86,7 @@ def test_ccf_result_cache_tracks_reads_and_capacity(tmp_path, monkeypatch):
 def test_ccf_interrupted_runtime_requests_require_process_evidence(tmp_path, monkeypatch):
     from management_portal.features.paper import ccf_enrichment as ccf; from management_portal.resources import business_tasks
     monkeypatch.setattr(ccf, 'CCF_ENRICHMENT_CACHE_ROOT', tmp_path)
-    monkeypatch.setattr(business_tasks, 'process_is_alive', lambda owner: owner['pid'] == 1)
+    monkeypatch.setattr("management_common.process.observation.process_is_alive", lambda owner: owner["pid"] == 1)
     retention = RetentionStore()
     for name, owner in (('live', {'pid': 1}), ('dead', {'pid': 2}), ('unknown', None)):
         path = tmp_path / (name + '.request.json')

@@ -142,19 +142,17 @@ class WallState:
         with database().read() as c:
             return self._scheduling_enabled(c)
 
-    def read_maintenance(self, active_statuses, *, now):
+    def read_maintenance(self, *, now):
         """Only actionable maintenance work, never completed jobs or reader history."""
         with database().read() as c:
             enabled = self._scheduling_enabled(c)
             projects = {row['id']: located_record({k: v for k, v in row.items() if v is not None})
                         for row in read_rows(c, 'wall_projects')} if enabled else {}
-            jobs = [row['id'] for row in c.execute(
-                'SELECT id FROM wall_jobs WHERE status=ANY(%s)', (sorted(active_statuses),))]
             cleanup = {(row['project'], row['actor']) for row in c.execute(
                 '''SELECT DISTINCT project,actor FROM wall_resident_cleanup
                    WHERE retry_at IS NULL OR retry_at<=to_timestamp(%s)''', (now,))}
             return {'scheduling_enabled': enabled, 'projects': projects,
-                    'job_ids': jobs, 'cleanup': cleanup}
+                    'cleanup': cleanup}
 
     def claim_schedule(self, project, name, *, now):
         """Claim a due plan under the same domain lock as other WALL mutations."""
@@ -172,6 +170,13 @@ class WallState:
             config['last_run'] = now
             c.execute('UPDATE wall_projects SET ' + identifier(column) + '=%s WHERE id=%s', (Jsonb(plans), project))
             return True
+
+    def read_job(self, job_id):
+        with database().read() as connection:
+            row = connection.execute("SELECT * FROM wall_jobs WHERE id=%s", (job_id,)).fetchone()
+            if row:
+                values = decode_times(row, TIME_FIELDS['wall_jobs'], format='seconds')
+                return located_record({k: v for k, v in values.items() if v is not None})
 
     def read_projects(self):
         with database().read() as c:

@@ -17,6 +17,7 @@ FEATURE = {
         },
     },
     'contributions': {
+        'business_tasks.handlers': 'management_portal.features.telepus.telegram_outbox:register_handlers',
         'tools.handlers': 'management_portal.features.telepus.tools',
         'tools.declarations': 'management_portal.features.telepus.tool_declarations',
         'web.page_tools': 'management_portal.features.telepus.page_access:PAGE_TOOLS',

@@ -104,3 +104,78 @@ def test_copied_local_bytes_are_validated_before_publication(store, tmp_path):
             store.register({'title': 'Changing source', 'pdf_path': str(source)}, 'alice')
     assert not list(store.root.rglob('paper.pdf'))
     assert not any(row['completed'] for row in intents())
+
+
+def test_registration_tasks_rollback_and_replay(store, monkeypatch):
+    from management_portal.resources import business_tasks_store, registry_store
+    from management_portal.features.paper import task_queue
+    business_tasks_store.install()
+    monkeypatch.setattr(paper_registration, 'get_paper_detail', lambda paper_id: {'id': paper_id})
+    actor, paper_id = 'alice', 'paper_0123456789ab'
+    payload = {'id': paper_id, 'title': 'Atomic registration'}
+    def register():
+        return paper_registration.register_paper(payload, actor, operation_id='registration-queue')
+    original = task_queue.business_tasks.enqueue
+    def fail_assets(connection, **kwargs):
+        if kwargs['kind'] == 'paper-assets':
+            raise RuntimeError('assets enqueue unavailable')
+        return original(connection, **kwargs)
+    with monkeypatch.context() as patch:
+        patch.setattr(task_queue.business_tasks, 'enqueue', fail_assets)
+        with pytest.raises(RuntimeError, match='assets enqueue unavailable'):
+            register()
+    assert registry_store.get_registry_store().get('paper', paper_id) is None
+    with business_tasks_store.database().read() as db:
+        assert db.execute("SELECT count(*) FROM tasks WHERE payload->>'paper_id'=%s", (paper_id,)).fetchone()[0] == 0
+    assert register() == register() == {'id': paper_id}
+    with business_tasks_store.database().read() as db:
+        rows = db.execute("SELECT kind,payload FROM tasks WHERE payload->>'paper_id'=%s ORDER BY kind", (paper_id,)).fetchall()
+    assert [row['kind'] for row in rows] == ['paper-assets', 'paper-summary']
+    assert all(row['payload']['paper_id'] == paper_id for row in rows)
+
+
+def test_legacy_runs_reenter_queue_and_expire_once(store, monkeypatch):
+    from management_portal.features.paper import task_migration, summaries, assets, task_queue
+    from management_portal.resources import business_tasks_store, business_tasks_runtime
+    business_tasks_store.install()
+    monkeypatch.setattr(task_migration, 'PAPER_STORE', store)
+    paper_id = store.register({'title': 'Legacy jobs'}, 'alice')['id']
+    for kind in ('assets', 'summary'):
+        paper_store._write_paper_run_record(paper_id, {'kind': kind, 'job_id': kind + '-fixture',
+            'status': 'running', 'queued_at': 1, 'actor': 'old-author'})
+    assert task_migration.verify() == {'missing': 2}
+    assert task_migration.migrate()['candidates'] == {'assets': 1, 'summary': 1}
+    assert task_migration.migrate(apply=True)['inserted'] == {'assets': 1, 'summary': 1}
+    assert task_migration.migrate(apply=True)['inserted'] == {}
+    task_queue.register_handlers()
+    task_queue.register_handlers()
+    with business_tasks_store.database().transaction() as db:
+        rows = business_tasks_store.claim(db, 'fixture', business_tasks_runtime._HANDLERS, expired=True,
+                                          limit=10, lease_seconds=30)
+    assert len(rows) == 2
+    for row in rows:
+        assert 'actor' not in row['payload']
+        _, expire = business_tasks_runtime._HANDLERS[row['kind']]
+        expire(row['task_id'], row['payload'], 'deadline')
+        expire(row['task_id'], row['payload'], 'second expiry')
+        job = paper_store._paper_run_record_by_job_id(paper_id, row['payload']['job_id'])
+        assert job['status'] == 'error' and job['error'] == 'deadline'
+    assert task_migration.verify() == {}
+
+
+
+def test_migrated_table_deadline_uses_creation_time(store):
+    from management_portal.features.paper import task_migration, state_store, job_ownership
+    from management_portal.resources import business_tasks_store
+    business_tasks_store.install()
+    state_store.append("exp_jobs", {"job_id": "old-exp", "created_at": 1, "created_by": "alice", "status": "running"})
+    state_store.append("exp_jobs", {"job_id": "adopt", "created_at": 1, "status": "running", "usage": {"adoption": True}})
+    assert task_migration.migrate(apply=True)["inserted"] == {"exp": 1}
+    with business_tasks_store.database().read() as db:
+        row, = db.execute("SELECT task_id,deadline_at FROM tasks WHERE kind='paper-exp'")
+        assert row["task_id"] == "old-exp" and row["deadline_at"].timestamp() == 64801
+    adapter = job_ownership.TableAdapter("exp_jobs")
+    job_ownership.expire_task("old-exp", {}, "deadline", adapter=adapter)
+    job_ownership.expire_task("old-exp", {}, "late callback", adapter=adapter)
+    assert state_store.get("exp_jobs", "old-exp")["error"] == "deadline"
+    assert state_store.get("exp_jobs", "adopt")["status"] == "running"

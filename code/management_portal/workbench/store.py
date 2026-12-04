@@ -240,16 +240,22 @@ class Store:
             connection.execute('INSERT INTO apps VALUES (%s,%s,%s,1,NULL,%s,%s,%s)',
                                (resource_id,actor,builtin,data['created_at'],data['updated_at'],data['navigation']))
             tables.save_version(connection, resource_id, 1, data)
+            from management_portal.resources.registration import complete_reserved
+            complete_reserved(resource_id, connection)
         return self.get(resource_id, actor)
 
-    def get(self, app_id: str, actor: str, *, published: bool = False) -> dict:
+    def get(self, app_id: str, actor: str, *, published: bool = False, registration: bool = False) -> dict:
         with self.connect() as connection:
-            row = connection.execute('SELECT * FROM apps WHERE id=%s', (app_id,)).fetchone()
+            row = connection.execute('SELECT * FROM apps WHERE id=%s' + (' FOR SHARE' if registration else ''),
+                                     (app_id,)).fetchone()
             if row is None:
                 raise ProjectionError("projection.not_found", "工作台不存在或已删除", 404)
             data = tables.manifest(connection, row)
             if not self.authorized(data, actor, "read"):
                 raise PermissionError("无权访问此工作台")
+            if registration:
+                from management_portal.resources.registration import complete_reserved
+                complete_reserved(app_id, connection)
             if published:
                 if row["published"] is None:
                     raise ProjectionError("projection.unpublished", "工作台尚未发布，请先预览并发布", 409)
@@ -411,7 +417,7 @@ class Store:
         from management_common.directory.retention import RetentionStore
         retention = RetentionStore()
         self.require_write(self.get(app_id, actor), actor)
-        with self.connect() as connection:
+        with self.database.transaction() as connection:
             retention.queue.lock(connection)
             self._delete_rows(connection, [app_id], actor)
         from management_portal.identity import presentation_store
@@ -446,6 +452,8 @@ class Store:
         builds = [json.loads(row[0]) for row in connection.execute(
             f'SELECT build FROM "{schema}".application_packages WHERE app_id=ANY(%s)', (app_ids,))]
         connection.execute(f'DELETE FROM "{schema}".apps WHERE id=ANY(%s)', (app_ids,))
+        connection.execute(f"""UPDATE "{schema}".generations SET status='cancelled', error='所属工作台已删除'
+                              WHERE workbench_id=ANY(%s) AND status IN ('submitting','running')""", (app_ids,))
         connection.execute(f'DELETE FROM "{schema}".preferences WHERE app_id=ANY(%s)', (app_ids,))
         connection.execute(f'DELETE FROM "{schema}".role_requests WHERE workbench_id=ANY(%s)', (app_ids,))
         reconcile(connection, deleted_hashes=[build['artifact_hash'] for build in builds if build.get('artifact_hash')])
@@ -467,9 +475,10 @@ class Store:
             return identifier in permission_system.permitted_ids(actor, "ResolveResource", "address", [identifier])
         return app["workbench_id"] in _changeable(actor, [app["workbench_id"]])
 
-    def job(self, job_id: str, actor: str, data: dict | None = None) -> dict:
-        with self.connect() as connection:
-            row = connection.execute('SELECT * FROM generations WHERE id=%s', (job_id,)).fetchone()
+    def job(self, job_id: str, actor: str, data: dict | None = None, *, active_only: bool = False) -> dict:
+        with self.database.transaction() as connection:
+            query = 'SELECT * FROM generations WHERE id=%s'
+            row = connection.execute(query + (' FOR UPDATE' if data is not None else ''), (job_id,)).fetchone()
             if row:
                 stored = generation_storage.decode(row)
                 workbench_id = str(stored.get("workbench_id") or "")
@@ -479,6 +488,18 @@ class Store:
                     raise ProjectionError("projection.job_workbench", "生成任务所属工作台不能修改", 409)
             if data is not None:
                 data = {**data, "created_by": row["actor"] if row else actor}
+                if row and (active_only and row["status"] not in {"submitting", "running"}
+                            or row["status"] == "cancelled" and row["error"] == "所属工作台已删除"):
+                    return stored
+                if row is None and data.get("status") in {"submitting", "running"}:
+                    from datetime import datetime, timezone
+                    from management_common.database.time import instant
+                    from .durable_tasks import enqueue_generation
+                    app = connection.execute('SELECT id FROM apps WHERE id=%s FOR KEY SHARE',
+                                             (data.get("workbench_id"),)).fetchone()
+                    if not app:
+                        raise ProjectionError("projection.job_workbench", "所属工作台已删除", 409)
+                    enqueue_generation(connection, job_id, instant(data.get("created_at")) or datetime.now(timezone.utc))
                 generation_storage.save(connection, job_id, data['created_by'], data)
                 return copy.deepcopy(data)
             if row is None:

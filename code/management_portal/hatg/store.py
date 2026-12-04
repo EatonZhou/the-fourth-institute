@@ -303,6 +303,7 @@ class ExecutionStore:
         cutoff_text = cutoff.astimezone(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
         eligible = ("updated_at < %s AND updated_at::timestamptz < %s::timestamptz "
                     "AND status IN ('committed','failed') AND recovery_key='' "
+                    "AND (request_key='' OR error_json->>'commit_state' IS DISTINCT FROM 'unknown') "
                     "AND coalesce(error_json ->> 'code','') <> 'instruction.projection_pending'")
 
         def remove(connection: Any) -> tuple[int, int]:
@@ -385,6 +386,29 @@ class ExecutionStore:
             (caller, recovery_key, instruction_ids),
         ).rowcount)
 
+    def save_owner_result(self, instruction_id, result, *, connection=None):
+        # The domain supplies only final IDs and flags. A witness written on
+        # its connection rolls back with the business fact it describes.
+        def save(conn):
+            conn.execute(
+                f"UPDATE {TABLE} SET references_json=%s WHERE instruction_id=%s AND status='executing'",
+                (json_text({"owner_result": references(result)}), instruction_id),
+            )
+        if connection is None:
+            self.database.write(save)
+        else:
+            save(connection)
+
+    def reconcile_owner_result(self, instruction_id):
+        """Atomic promotion, including concurrent same-key and receipt reads."""
+        self.database.write(lambda conn: conn.execute(
+            f"UPDATE {TABLE} SET status='committed', error_json='null', "
+            "references_json=references_json->'owner_result', updated_at=now() WHERE instruction_id=%s "
+            "AND status='failed' AND error_json->>'commit_state'='unknown' AND references_json ? 'owner_result'",
+            (instruction_id,),
+        ))
+        return self.get(instruction_id)
+
     def finish(
         self,
         instruction_id: str,
@@ -419,10 +443,11 @@ class ExecutionStore:
                     references(item) for item in details["projection_failures"]
                 ]
         self.database.write(lambda connection: connection.execute(
-            f"UPDATE {TABLE} SET status=%s, updated_at=%s, references_json=%s, error_json=%s "
+            f"UPDATE {TABLE} SET status=%s, updated_at=%s, references_json=CASE "
+            "WHEN %s AND references_json ? 'owner_result' THEN references_json ELSE %s::jsonb END, error_json=%s "
             "WHERE instruction_id=%s",
             (
-                status, now,
+                status, now, bool(error and error.get("commit_state") == "unknown"),
                 json_text(refs, ensure_ascii=False, separators=(",", ":")),
                 json_text(stored_error, ensure_ascii=False, separators=(",", ":")),
                 instruction_id,

@@ -157,7 +157,8 @@ def test_accepted_before_receipt_recovers_same_execution_not_new_charge(owner):
     first = ask(owner, mode='deepseek')
     assert first['status'] == 'running' and owner.execution.submits == 1
     owner.execution.submit = original_submit; owner.execution.complete = True
-    assert owner.get('a', first['task_id'])['status'] == 'succeeded'
+    assert owner.get('a', first['task_id'])['status'] == 'running'
+    assert owner._drive('a', first['task_id'], allow_start=True)['status'] == 'succeeded'
     assert owner.execution.submits == 1
 
 
@@ -168,7 +169,7 @@ def test_get_never_submits_prepared_execution_and_post_resumes_same_id(owner):
     with owner.database.transaction() as db:
         db.execute("INSERT INTO reader_translation_delivery(task_id,phase,request) VALUES (%s,'deepseek',%s)", (task, Jsonb(plan)))
     owner.execution.complete=False
-    assert owner.get('a', task)['status']=='running'
+    assert owner.get('a', task)['status']=='queued'
     assert owner.execution.submits==0
     owner.execution.complete=True
     assert ask(owner, operation='prepared', mode='deepseek')['status']=='succeeded'
@@ -220,7 +221,8 @@ def test_interrupted_google_not_misreported_as_timeout(owner):
     prepared = owner.cache.request('a', operation_id='crash', request=request())
     with owner.database.transaction() as db:
         db.execute("INSERT INTO reader_translation_delivery(task_id,phase) VALUES (%s,'google')", (prepared['task_id'],))
-    result = owner.get('a', prepared['task_id'])
+    assert owner.get('a', prepared['task_id'])['status'] == 'queued'
+    result = owner._drive('a', prepared['task_id'], allow_start=True)
     assert result['error']['code'] == 'request_interrupted' and owner.execution.submits == 0
 
 
@@ -252,3 +254,35 @@ def test_native_google_late_success_cannot_overwrite_fallback(owner):
     assert result['provider'] == 'deepseek'
     assert done.wait(1)
     assert owner.get('a', result['task_id'])['text'] == '实验使用三个样本。'
+
+
+def test_durable_translation_dispatch_reauthorizes_before_progress(owner, monkeypatch):
+    from management_portal.features.paper import translation_service
+    from management_portal.resources import business_tasks_store
+    from management_common.feature_contributions import contributions
+
+    owner.execution.complete = False
+    pending = ask(owner, mode="deepseek")
+    task_id = pending["task_id"]
+    with business_tasks_store.database().read() as db:
+        row = db.execute("SELECT payload FROM tasks WHERE kind='paper-translation' AND task_id=%s",
+                         (task_id,)).fetchone()
+    assert row["payload"] == {"actor": "a"}
+    monkeypatch.setattr(translation_service, "production_service", lambda: owner)
+    original = owner._drive
+    monkeypatch.setattr(owner, "_drive", lambda context, *a, **kw: original(context["id"], *a, **kw))
+    handlers = {}
+    monkeypatch.setattr("management_portal.resources.business_tasks.register",
+                        lambda kind, run, expire: handlers.update({kind: (run, expire)}))
+    for component, register in contributions("business_tasks.handlers"):
+        if component == "paper":
+            register()
+    run, _ = handlers["paper-translation"]
+    owner.revoked.add("a")
+    with pytest.raises(PermissionError):
+        run(task_id, row["payload"])
+    owner.revoked.clear()
+    owner.execution.complete = True
+    assert run(task_id, row["payload"]) is None
+    assert owner.get("a", task_id)["status"] == "succeeded"
+    assert owner.execution.submits == 1

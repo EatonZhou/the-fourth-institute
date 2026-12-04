@@ -53,6 +53,10 @@ def test_same_call_recovers_once_at_each_commit_boundary(quota_family, monkeypat
     # Effect recovery supplies the same execution ID, ordinary API retries
     # may supply a fresh ID. Both must keep the same original receipt.
     result = kernel.execute(call, context, instruction_id=instruction_id)
+    if boundary == "before_intake":
+        assert result.error["commit_state"] == "unknown"
+        assert repo.message(f.member, member_mid) is None
+        return
     assert result.status == "committed", result.error
     assert result.instruction_id == instruction_id
     if boundary == "cancelled":

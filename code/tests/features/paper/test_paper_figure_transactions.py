@@ -62,11 +62,8 @@ def test_fast_figure_completion_is_not_overwritten_by_launcher(figure_store):
     from management_portal.resources import business_tasks
 
     paper, path = figure_store
-    def finish(*args, **kwargs):
-        paper_figure_jobs._set_figure_fields(paper["id"], "fig-001", {"explanation_status": "done"})
-
-    with mock.patch.object(business_tasks, "start", side_effect=finish):
-        assert paper_figure_jobs._start_figure_explain_task(paper, "fig-001", "alice") == ""
+    paper_figure_jobs._set_figure_fields(paper["id"], "fig-001", {"explanation_status": "done", "task_id": "one"})
+    paper_figure_jobs.expire_task("one", {"paper_id": paper["id"], "figure_id": "fig-001", "generated_id": ""}, "late")
     assert json.loads(path.read_text())[0]["explanation_status"] == "done"
 
 

@@ -43,6 +43,13 @@ def _route_key(route_id: str) -> str:
 def record(changes: Any, result: Mapping[str, Any]) -> bool:
     """Keep the default effort an ended turn ran with; whether it changed."""
 
+    with changes.connect() as connection:
+        changed = record_in(connection, result)
+        connection.commit()
+        return changed
+
+
+def record_in(connection: Any, result: Mapping[str, Any]) -> bool:
     usage = result.get("usage") if isinstance(result.get("usage"), Mapping) else {}
     observed = usage.get("providerDefaultEffort")
     route_id = str(result.get("backend_route_id") or "").strip()
@@ -53,22 +60,12 @@ def record(changes: Any, result: Mapping[str, Any]) -> bool:
     if not model or not effort:
         return False
     key = _route_key(route_id)
-    with changes.connect() as connection:
-        row = connection.execute(
-            "SELECT value FROM execution_store_meta WHERE key=%s FOR UPDATE", (key,),
-        ).fetchone()
-        efforts = metadata_object(row["value"]) if row else {}
-        # A write wakes the Scheduler's listeners; an unchanged default is not written.
-        if efforts.get(model) == effort:
-            return False
-        efforts[model] = effort
-        connection.execute(
-            "INSERT INTO execution_store_meta(key, value) VALUES (%s, %s) "
-            "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-            (key, compact_json(efforts)),
-        )
-        connection.commit()
-    return True
+    return bool(connection.execute(
+        "INSERT INTO execution_store_meta(key,value) VALUES (%s,%s) "
+        "ON CONFLICT(key) DO UPDATE SET value=(execution_store_meta.value::jsonb || EXCLUDED.value::jsonb)::text "
+        "WHERE execution_store_meta.value::jsonb->>%s IS DISTINCT FROM %s",
+        (key, compact_json({model: effort}), model, effort),
+    ).rowcount)
 
 
 def _observed(changes: Any, route_ids: list[str]) -> dict[str, dict[str, str]]:

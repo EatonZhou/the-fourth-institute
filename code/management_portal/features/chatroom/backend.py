@@ -11,7 +11,7 @@ Writing ``@resident_<id>`` in a message calls that Resident: the message and
 the Chatroom ID are delivered with ``DeliverMessage`` under the author's own
 identity.  The Resident's reply stays in its own Conversation and is shown in
 the Chatroom as its message, either when SocietyService reports the input's
-terminal or when a reader finds the delivery still open.
+terminal or when its durable delivery task runs.
 """
 from __future__ import annotations
 
@@ -31,6 +31,8 @@ from management_common.actor_identity import canonical_actor_id, same_actor
 from management_common.message_identity import derived_message_identity
 from management_common.postgres.database import atomic_transaction
 
+from ...resources import business_tasks
+from ...hatg.contracts import InstructionError
 from .store import INBOX_KEY_PREFIX, SCHEMA, ChatroomState
 from ...society_service.conversation.receipt_store import VersionConflict
 from ...web.views.mailbox_sources import MailboxSource
@@ -62,6 +64,7 @@ MEDIA_TYPES = frozenset({"image", "file"})
 OPEN_DELIVERY_STATES = frozenset({"queued", "delivered"})
 # A queued intent younger than this is still being sent by the request that posted it.
 QUEUED_RETRY_AFTER_SECONDS = 30
+DELIVERY_CHECK_SECONDS = 30
 
 
 def _store():
@@ -601,7 +604,7 @@ def _active_deliveries(room: Mapping[str, Any]) -> list[dict[str, Any]]:
             input_state = input_state if isinstance(input_state, Mapping) else {}
             state = str(input_state.get("state") or "")
             if state not in {"queued", "running"}:
-                # Finished: reading the messages brings the reply or the reason back.
+                # The terminal hook or delivery worker projects the reply.
                 continue
             progress = input_state.get("progress") if isinstance(input_state.get("progress"), Mapping) else {}
             item.update({key: progress[key] for key in ("ahead", "work_state", "work_phase", "activities") if key in progress})
@@ -784,9 +787,7 @@ def _project_messages(chatroom_id, viewer, messages):
 def list_messages(actor, chatroom_id, *, before="", after=0, limit=100, change_cursor=None):
     viewer = _actor(actor)
     clean_id = _chatroom_id(chatroom_id)
-    room = _require_reader(_store().get(clean_id), viewer)
-    if _open_deliveries(room):
-        reconcile_deliveries(clean_id)
+    _require_reader(_store().get(clean_id, delivery_ids=()), viewer)
     boundary = int(str(before).strip()) if str(before or "").strip() else None
     if change_cursor is not None and int(change_cursor or 0) < 0:
         raise ValueError("change_cursor 不能为负数")
@@ -1236,7 +1237,13 @@ def _deliver(chatroom_id: str, delivery_id: str) -> dict[str, Any] | None:
             delivery["delivered_by"],
             idempotency_key=f"chatroom-delivery:{delivery_id}",
         )
-    except Exception as error:  # noqa: BLE001 - the Chatroom reports why the Resident got nothing
+    except (InstructionError, PermissionError, KeyError, ValueError) as error:
+        if isinstance(error, InstructionError) and (
+            error.retryable or error.commit_state == "unknown"
+            or error.code == "instruction.in_progress" or error.http_status >= 500
+        ):
+            # The accepted intent remains queued. Replay uses the original message ID.
+            return delivery
         reason = str(getattr(error, "message", "") or error) or type(error).__name__
 
         def fail(target_room: dict[str, Any], target: dict[str, Any]) -> None:
@@ -1250,6 +1257,8 @@ def _deliver(chatroom_id: str, delivery_id: str) -> dict[str, Any] | None:
         if updated is not None:
             _publish(room, fields=["messages"])
         return updated
+    except (ConnectionError, TimeoutError):
+        return delivery
 
     def delivered(_room: dict[str, Any], target: dict[str, Any]) -> None:
         if target.get("status") == "queued":
@@ -1291,19 +1300,19 @@ def _reply_messages(delivery: Mapping[str, Any]) -> tuple[str, list[dict[str, An
     return status, replies, str(error.get("message") or "")
 
 
-def _project_terminal(chatroom_id: str, delivery: Mapping[str, Any]) -> None:
+def _project_terminal(chatroom_id: str, delivery: Mapping[str, Any]) -> bool:
     """Show a finished delivery's reply in the Chatroom; it stays in the Resident's Conversation too."""
 
     status, replies, reason = _reply_messages(delivery)
     if status not in TERMINAL_STATUSES:
-        return
+        return False
     with _Transaction(chatroom_id, delivery_ids=(delivery["id"],)) as rooms:
         room = rooms.get(chatroom_id)
         if room is None:
-            return
+            return True
         target = next((item for item in room.get("deliveries") or [] if item.get("id") == delivery["id"]), None)
         if target is None or target.get("status") != "delivered":
-            return
+            return True
         resident_id = str(target["resident_id"])
         if status == "completed":
             for reply in replies:
@@ -1325,6 +1334,7 @@ def _project_terminal(chatroom_id: str, delivery: Mapping[str, Any]) -> None:
         target["updated_at"] = _now()
         rooms[chatroom_id] = room
     _publish(room, fields=["messages"])
+    return True
 
 
 def _settled(delivery: Mapping[str, Any]) -> bool:
@@ -1335,28 +1345,41 @@ def _settled(delivery: Mapping[str, Any]) -> bool:
     return (datetime.now(timezone.utc) - created).total_seconds() >= QUEUED_RETRY_AFTER_SECONDS
 
 
-def reconcile_deliveries(chatroom_id: object) -> None:
-    """Finish every open delivery of one Chatroom: send settled intents, bring back replies."""
+def expire_delivery(task_id, payload, reason):
+    chatroom_id = payload["chatroom_id"]
+    with _Transaction(chatroom_id, delivery_ids=(task_id,)) as rooms:
+        room = rooms.get(chatroom_id)
+        target = next(iter((room or {}).get("deliveries", [])), None)
+        if target is None or target["status"] not in OPEN_DELIVERY_STATES:
+            return
+        target.update(status="failed", error=reason[:500], updated_at=_now())
+        _notice(room, f"terminal:{task_id}", f"{target['resident_id']} 的投递核对失败：{reason[:300]}")
+    _publish(room, fields=["messages"])
 
-    clean_id = _chatroom_id(chatroom_id)
-    room = _store().get(clean_id)
-    for delivery_id in [str(item["id"]) for item in _open_deliveries(room or {})]:
-        current = next(
-            (item for item in (_store().get(clean_id, delivery_ids=(delivery_id,)) or {}).get("deliveries") or [] if item.get("id") == delivery_id),
-            None,
-        )
-        if current is None:
-            continue
+
+def run_delivery(task_id, payload):
+    chatroom_id = payload["chatroom_id"]
+    room = _store().get(chatroom_id, delivery_ids=(task_id,))
+    current = next(iter((room or {}).get("deliveries", [])), None)
+    if current and current["status"] == "queued":
+        if not _settled(current):
+            return DELIVERY_CHECK_SECONDS
+        current = _deliver(chatroom_id, task_id)
+        if current and current["status"] == "queued":
+            return DELIVERY_CHECK_SECONDS
+    if current and current["status"] == "delivered":
         try:
-            if current.get("status") == "queued":
-                if not _settled(current):
-                    continue
-                current = _deliver(clean_id, delivery_id) or current
-            if current.get("status") == "delivered":
-                _project_terminal(clean_id, current)
-        except Exception:  # noqa: BLE001 - one unreadable delivery must not block the others
-            LOGGER.warning("Chatroom %s delivery %s not reconciled", clean_id, delivery_id, exc_info=True)
-            continue
+            if not _project_terminal(chatroom_id, current):
+                return DELIVERY_CHECK_SECONDS
+        except InstructionError as exc:
+            if exc.code not in {"instruction.forbidden", "instruction.not_found"}:
+                raise
+            expire_delivery(task_id, payload, str(exc))
+    return None
+
+
+def register_handlers():
+    business_tasks.register(chatroom_store.DELIVERY_TASK, run_delivery, expire_delivery)
 
 
 def handle_resident_progress(*, business_ref: object, resident_id: object, message_id: object) -> dict[str, Any]:
@@ -1386,10 +1409,8 @@ def handle_resident_terminal(*, business_ref: object, resident_id: object, messa
     if not CHATROOM_ID_RE.fullmatch(chatroom_id):
         return {}
     room = _store().get(chatroom_id) or {}
-    if not any(
-        item.get("resident_id") == str(resident_id or "") and item.get("input_message_id") == str(message_id or "")
-        for item in room.get("deliveries") or []
-    ):
-        return {}
-    reconcile_deliveries(chatroom_id)
-    return {"chatroom_id": chatroom_id}
+    for delivery in room.get("deliveries") or []:
+        if (delivery["resident_id"] == resident_id and delivery["input_message_id"] == message_id):
+            run_delivery(delivery["id"], {"chatroom_id": chatroom_id})
+            return {"chatroom_id": chatroom_id}
+    return {}

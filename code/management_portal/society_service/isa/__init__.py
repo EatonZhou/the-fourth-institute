@@ -73,8 +73,8 @@ def recover_relay(inv: Invocation):
     """Only ordinary, immutable handoffs have a deterministic intake identity.
 
     Recovery, reassignment and stewardship decisions retain their own protocols.
-    The normal owner verifies cancellation, frozen target and intake receipt;
-    duplicate delivery uses the same message, origin and business reference.
+    The owner verifies cancellation, the frozen target and its intake receipt.
+    An absent intake receipt leaves the instruction unresolved.
     """
     if any(inv.argument(key) for key in (
         "notice", "reassign",
@@ -82,7 +82,15 @@ def recover_relay(inv: Invocation):
         return None
     if not inv.argument("member_id"):
         return None
-    return _handlers()["RelayMessage"](inv)
+    from ..relay_domain import reconcile_relay
+    return reconcile_relay(inv.argument("resident_id"), inv.argument("message_id"),
+                           inv.argument("member_id"), inv.caller)
+
+
+def fork_result_visible(refs):
+    from ..resident import catalog, record_domain
+    record = record_domain.find_resident_for_admission(refs["resident_id"])
+    return bool(record and catalog.registration_ready(record) and not record.get("deleted_at"))
 
 
 def binding() -> OwnerBinding:
@@ -92,7 +100,10 @@ def binding() -> OwnerBinding:
         streams=_streams(),
         record_scope=record_scope,
         recover_projections=recover_projections,
-        recover_interrupted={"RelayMessage": recover_relay, "RelayRequest": recover_relay},
+        recover_interrupted={"RelayMessage": _access_scope(recover_relay), "RelayRequest": _access_scope(recover_relay),
+                             "DeliverMessage": _access_scope(conversation.recover_prepared_delivery)},
+        observed_outcomes=frozenset({"DeliverMessage", "ClearContext", "ForkResident"}),
+        verify_owner_result={"ForkResident": fork_result_visible},
         authorization_arguments=authorization_arguments,
     )
 

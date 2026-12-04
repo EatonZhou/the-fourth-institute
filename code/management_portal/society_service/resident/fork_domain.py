@@ -175,6 +175,12 @@ def _persist_derived_resident(
                     legacy=creation.workspace_dependencies is None,
                 )
                 resident_record_domain.save_resident_record(resident_payload)
+                from .. import followup_tasks
+                pending = followup_tasks.branch_attachment.get()
+                if pending and pending[0] == resident_payload["lineage_id"] and pending[1] == record["resident_id"]:
+                    followup_tasks.stage(connection, "branch_attachment", target_resident_id,
+                                         lineage_id=pending[0], source=pending[1], edge_id=pending[2], resident_id=target_resident_id,
+                                         actor=resident_payload["created_by"])
                 intent.complete(connection)
                 if creation.lifecycle:
                     from management_common.resource.lifecycle import current_lifecycle

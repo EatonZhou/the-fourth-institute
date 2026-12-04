@@ -198,8 +198,6 @@ def test_job_without_input_locator_is_not_replayed_or_modified(monkeypatch, coll
     monkeypatch.setattr(paper_projection.native, "turn", native)
     with pytest.raises(RuntimeError, match="no resubmission"):
         paper_collection_jobs._run_paper_collection_job(job["job_id"])
-    with pytest.raises(RuntimeError, match="no resubmission"):
-        paper_collection_jobs._start_paper_collection_task(job)
     assert job == old and not updates
     native.assert_not_called()
 
@@ -262,20 +260,14 @@ def test_listing_recovers_original_collector_input_after_web_restart(monkeypatch
         assert release.wait(2)
         return raw_result(json.dumps(output(job)))
     monkeypatch.setattr(resident_handoff, "resume_and_wait", resume)
-    original = paper_collection_jobs._run_paper_collection_job
-    def run(job_id):
-        try:
-            original(job_id)
-        finally:
-            finished.set()
-    monkeypatch.setattr(paper_collection_jobs, "_run_paper_collection_job", run)
+    worker = threading.Thread(target=paper_collection_jobs.run_task, args=(job["job_id"], {"actor": ACTOR}))
+    worker.start()
     try:
-        paper_collection_jobs.list_paper_collection_jobs(ACTOR)
         assert entered.wait(2)
         assert paper_collection_jobs.list_paper_collection_jobs(ACTOR)["jobs"][0]["status"] == "running"
     finally:
         release.set()
-        assert finished.wait(2)
+        worker.join(5)
     assert observed == [(ACTOR, "msg_actual")]
     assert job["status"] == "done" and job["results"][0]["paper_id"] == PAPER
     assert job["registered_count"] == 0 and job["invocation"]["reply_message_ids"] == ["msg_reply"]
@@ -310,7 +302,7 @@ def test_listing_does_not_recover_collector_without_trusted_confirmed_input(monk
         del job["direction"]
     paper_state_store.append("collector_jobs", deepcopy(job))
     start = Mock(side_effect=AssertionError("must not recover this input"))
-    monkeypatch.setattr(paper_collection_jobs, "_start_paper_collection_task", start)
+    monkeypatch.setattr(paper_collection_jobs, "run_task", start)
     with context:
         assert paper_collection_jobs.list_paper_collection_jobs(ACTOR)["jobs"][0]["status"] == "running"
     start.assert_not_called()
@@ -368,7 +360,7 @@ def test_authenticated_boundary_rejects_conflicting_identity():
 
 def test_start_preserves_direction_and_uses_authenticated_owner(monkeypatch, tmp_path):
     """创建收集任务时完整保存研究方向，owner 取认证身份，超长方向直接拒绝"""
-    monkeypatch.setattr(paper_collection_jobs, "_start_paper_collection_task", lambda job: job)
+    monkeypatch.setattr("management_portal.features.paper.task_queue.enqueue", lambda *a, **kw: True)
     direction = "Attention " + "a" * 1200 + " 不联网、不重复登记"
     with paper_collector.authenticated_request({"type": "human", "id": ACTOR}):
         paper_collection_jobs.start_paper_collection({"direction": direction, "max_papers": 1, "created_by": "spoof"}, ACTOR)
@@ -383,21 +375,14 @@ def test_start_preserves_direction_and_uses_authenticated_owner(monkeypatch, tmp
 def test_trusted_context_survives_real_business_thread(monkeypatch, collector):
     """后台收集线程继承请求的认证身份和上下文变量"""
     job, *_ = collector
-    observed, finished = [], threading.Event()
-    request_context = ContextVar("collector_test_request_context")
-
+    observed = []
     def run(_):
-        observed.append((current_operation_identity().principal.id, request_context.get()))
-        finished.set()
-
+        observed.append(current_operation_identity().principal.id)
     monkeypatch.setattr(paper_collection_jobs, "_run_paper_collection_job", run)
-    token = request_context.set("authenticated-context")
-    try:
-        paper_collection_jobs._start_paper_collection_task(job)
-        assert finished.wait(2), "background task did not observe the request context"
-    finally:
-        request_context.reset(token)
-    assert observed == [(ACTOR, "authenticated-context")]
+    with operation_identity_scope(None):
+        paper_collection_jobs.run_task(job["job_id"], {"actor": ACTOR})
+        assert current_operation_identity() is None
+    assert observed == [ACTOR]
 
 
 def test_native_resolves_collector_from_four_and_passes_workflow_binding(monkeypatch, collector):
@@ -482,10 +467,11 @@ def test_listing_marks_a_collector_job_whose_task_is_gone_as_interrupted(monkeyp
     # The third job is still running in this process.
     monkeypatch.setattr(business_tasks, "is_active", lambda task_id: task_id == "paper-collection:collector-000000000003")
 
+    paper_collection_jobs.expire_task("collector-000000000001", {}, "deadline")
     listed = {job["job_id"]: job for job in paper_collection_jobs.list_paper_collection_jobs(ACTOR)["jobs"]}
     jobs = {job["job_id"]: job for job in paper_state_store.records("collector_jobs")}
 
-    assert jobs["collector-000000000001"]["status"] == "error" and jobs["collector-000000000001"]["step"] == "stale"
+    assert jobs["collector-000000000001"]["status"] == "error" and jobs["collector-000000000001"]["error"] == "deadline"
     assert listed["collector-000000000001"]["status"] == "error"
     assert jobs["collector-000000000002"]["status"] == "running"
     assert jobs["collector-000000000003"]["status"] == "queued"

@@ -170,36 +170,3 @@ def test_deep_read_that_is_not_an_analysis_is_an_error_and_is_not_saved(monkeypa
     assert "9 个必需小节只出现 0 个" in state["error"]
     assert "我先查询当前 Resident" in state["error"]
     assert written == []
-
-
-def test_deep_read_worker_uses_its_own_lease_after_request_ends(monkeypatch, tmp_path):
-    """A queued Paper worker can start a process after the request lease closes."""
-    from concurrent.futures import Future
-    from threading import Event
-
-    from management_common import lifetime_execution_lease as leases
-
-    monkeypatch.setattr(leases, 'instance_runtime_root', lambda: tmp_path)
-    released = Event()
-    launched = Future()
-
-    def work(job_id, target):
-        try:
-            assert released.wait(5)
-            with leases.execution_lease(job_id, namespace='paper') as acquired:
-                assert acquired
-                with leases.inherit_execution_leases() as (descriptors, _, _):
-                    assert len(descriptors) == 1
-            launched.set_result(job_id)
-        except Exception as error:
-            launched.set_exception(error)
-
-    monkeypatch.setattr(paper_reading_jobs.paper_job_ownership, 'run', work)
-    job = {'job_id': 'deep-read-with-request-lease'}
-    try:
-        with leases.execution_lease('request', namespace='paper', shared=True) as acquired:
-            assert acquired
-            paper_reading_jobs._launch_deep_read_business_task(job)
-    finally:
-        released.set()
-    assert launched.result(timeout=5) == job['job_id']

@@ -135,7 +135,7 @@ def scheduler_transition(connection: Any, execution_id: str, event_type: str, at
     get_agent_data_store()
     table = '"' + _database_schema("agent") + '".executions'
     row = connection.execute(
-        "SELECT request_json,status,created_at,result_json,error,request_digest FROM executions WHERE execution_id=%s",
+        "SELECT request_json,status,created_at,result_json,error,request_digest,checkpoint_json FROM executions WHERE execution_id=%s",
         (execution_id,),
     ).fetchone()
     if row is None:
@@ -166,6 +166,13 @@ def scheduler_transition(connection: Any, execution_id: str, event_type: str, at
         return
     if row["status"] != event_type:
         raise ValueError("Scheduler outcome does not match its committed state")
+    connection.execute("""
+        UPDATE execution_input_controls c SET
+            status = CASE WHEN e.checkpoint_json->'accepted_control_ids' ? c.control_id THEN 'delivered' ELSE 'failed' END,
+            error = CASE WHEN e.checkpoint_json->'accepted_control_ids' ? c.control_id THEN '' ELSE 'provider_turn_finished_before_delivery' END,
+            updated_at = %s
+        FROM executions e WHERE e.execution_id=%s AND e.execution_id=c.execution_id AND c.status='pending'
+    """, (at, execution_id))
     result = located_record(row["result_json"] or {})
     if event_type == "failed" and result.get("error_code") == ProviderTurnEnded.error_code:
         with _agent_transaction(connection) as agent_connection:
@@ -174,12 +181,25 @@ def scheduler_transition(connection: Any, execution_id: str, event_type: str, at
     if event_type in {"failed", "cancelled"} and row["error"]:
         connection.execute(f"UPDATE {table} SET error=COALESCE(error,%s) WHERE execution_id=%s",
                            (row["error"], execution_id))
+    checkpoint = located_record(row["checkpoint_json"] or {})
+    if current["status"] not in TERMINAL_STATUSES and event_type in {"failed", "cancelled"} and checkpoint.get("pending_session_binding"):
+        from .durable_tasks import enqueue_binding
+        enqueue_binding(connection, execution_id, request, checkpoint)
+    from .providers.default_efforts import record_in
+    record_in(connection, result)
     if current["status"] in TERMINAL_STATUSES:
         if current["status"] != event_type:
             raise ValueError("Scheduler cannot replace a terminal Execution outcome")
+        if result.get("accounted_usage"):
+            from psycopg.types.json import Jsonb
+            connection.execute(f"UPDATE {table} SET usage_json=jsonb_set(usage_json,'{{accounted}}',%s) "
+                               "WHERE execution_id=%s", (Jsonb(result["accounted_usage"]), execution_id))
         return
+    usage = dict(result.get("usage") or located_record(current["usage_json"] or {}))
+    if result.get("accounted_usage"):
+        usage["accounted"] = result["accounted_usage"]
     store = get_agent_data_store()
     with _agent_transaction(connection) as agent_connection:
         store.finish_execution_in(agent_connection, execution_id, status=event_type,
                                   finished_at=result.get("finished_at") or at,
-                                  usage=result.get("usage") or located_record(current["usage_json"] or {}))
+                                  usage=usage)

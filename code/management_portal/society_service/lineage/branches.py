@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-import logging
 import secrets
 from typing import Any
 
@@ -21,7 +20,6 @@ from ..domain_ports import resident_domain_port as resident_domain
 from . import state as lineage_state, resident_nodes as lineage_resident_nodes, graph_edits as lineage_graph_edits, resident_controls as lineage_resident_controls
 
 
-LOGGER = logging.getLogger(__name__)
 
 
 def absorb_lineage_node_context(lineage_id: str, payload: dict[str, Any], actor: str) -> dict[str, Any]:
@@ -177,7 +175,10 @@ def create_lineage_branch(
         lineage_branch_transitions.branch_request(payload)
     )
 
-    with lineage_aggregate.lineage_scope(lineage_id):
+    from .. import invariant_locks
+    with invariant_locks.resident_lifecycle_lock(f"fork-attach:{lineage_id}:{edge_id}") as owned, lineage_aggregate.lineage_scope(lineage_id):
+        if not owned:
+            raise LineageConflictError("Fork edge is already being attached")
         previous = lineage_aggregate.read_lineage(lineage_id, actor=actor)
         lineage_aggregate.ensure_manager(previous, actor_id)
 
@@ -216,12 +217,19 @@ def create_lineage_branch(
         child_x, child_y = lineage_placement.node_position(
             previous, source, payload, child={"title": requested_title},
         )
-        creation = _create_derived_resident(
-            source,
-            {**payload, "mode": mode, "title": requested_title},
-            actor_id,
-            lineage_source,
-        )
+        from management_common.postgres.commit_observation import external_effect_possible
+        external_effect_possible()
+        from .. import followup_tasks
+        token = followup_tasks.branch_attachment.set((lineage_id, _node_resident_id(source), edge_id))
+        try:
+            creation = _create_derived_resident(
+                source,
+                {**payload, "mode": mode, "title": requested_title},
+                actor_id,
+                lineage_source,
+            )
+        finally:
+            followup_tasks.branch_attachment.reset(token)
         created_resident_id = _created_resident_id(creation)
         if not created_resident_id:
             raise RuntimeError("ForkResident 响应缺少 resident_id")
@@ -241,9 +249,15 @@ def create_lineage_branch(
         except CommittedProjectionError:
             raise  # the graph committed; only its projections are pending
         except Exception:
-            # A failed Fork leaves nothing behind: the child Resident exists
-            # already, so it is deleted again (TAU resident.fork-handoff).
-            _discard_unattached_branch(lineage_id, created_resident_id, actor_id)
+            from ..resident import record_domain
+            db = lineage_aggregate.lineage_catalog_store().state_store.database
+            with db.transaction() as c:
+                record_domain.lifecycle_operations().enqueue_cleanup(created_resident_id, [{
+                    "kind": "discard_unattached_branch", "lineage_id": lineage_id,
+                    "resident_id": created_resident_id, "actor": actor_id, "edge_id": edge_id, "source": source_node_id,
+                }])
+                c.execute("DELETE FROM society_followups WHERE task_id=%s",
+                          (followup_tasks.task_key("branch_attachment", created_resident_id),))
             raise
         return _lineage_branch_response(
             lineage,
@@ -256,20 +270,33 @@ def create_lineage_branch(
         )
 
 
-def _discard_unattached_branch(lineage_id: str, resident_id: str, actor: str) -> None:
-    try:
-        from ..resident import execution_domain as resident_execution_domain, execution_work as resident_execution_work
-        from ..resident import record_domain as resident_record_domain
-        record = resident_record_domain.find_resident(resident_id)
-        job = resident_execution_work.read(record) if record else {}
-        if job.get("operation") == "context_fork_create" and not resident_execution_work.submitted_execution_id(job) and not job.get("continuation_id"):
-            # This unattached child has only preparation work, never a dispatched turn.
-            resident_execution_domain.cancel_resident_execution_for_target(
+def _discard_unattached_branch(lineage_id: str, resident_id: str, actor: str, *, edge_id="", source="") -> None:
+    from ..resident import execution_domain, execution_work, record_domain
+    from ..resident.lifecycle import LifecyclePermanentFailure
+
+    with lineage_aggregate.lineage_scope(lineage_id):
+        record = record_domain.find_resident(resident_id)
+        if not record:
+            return
+        graph = lineage_aggregate.read_lineage(lineage_id, actor=actor)
+        if any(edge.get("id") == edge_id and edge.get("source") == source and edge.get("target") == resident_id
+               for edge in graph.get("edges", [])):
+            return
+        if record.get("lineage_id") != lineage_id or record.get("family") or any(
+            resident_id in (edge.get("source"), edge.get("target")) for edge in graph.get("edges", [])
+        ):
+            raise LifecyclePermanentFailure("Fork child is attached or its membership changed")
+        job = execution_work.read(record)
+        if job:
+            if (job.get("operation") != "context_fork_create" or execution_work.submitted_execution_id(job)
+                    or job.get("continuation_id")):
+                raise LifecyclePermanentFailure("Fork child already has execution work")
+            execution_domain.cancel_resident_execution_for_target(
                 resident_id, actor, str(job.get("user_message_id") or ""), continue_queue=False,
             )
-        lineage_graph_edits.delete_lineage_graph_objects(lineage_id, {"resident_ids": [resident_id]}, actor)
-    except Exception:  # noqa: BLE001 - the Fork's own error is the one to report
-        LOGGER.exception("Failed Fork could not delete its child Resident %s in %s", resident_id, lineage_id)
+        lineage_graph_edits.delete_lineage_graph_objects(
+            lineage_id, {"resident_ids": [resident_id]}, actor, require_unattached_fork=resident_id,
+        )
 
 
 def _locked_branch_definition(previous: dict[str, Any], actor: str) -> dict[str, Any]:
@@ -346,6 +373,17 @@ def _attach_lineage_branch(
             from ..domain_ports import family_template_port
             family_template_port.join_new_resident(previous["lineage_id"], created_resident_id, actor_id, payload["family_id"])
             lineage = lineage_aggregate.read_lineage_state(previous["lineage_id"])
+        from management_portal.hatg.owner_outcomes import confirmed
+        with lineage_aggregate.lineage_catalog_store().state_store.database.read_current() as connection:
+            confirmed("ForkResident", {"lineage_id": previous["lineage_id"], "source_resident_id": source_node_id},
+                      {"resident_id": created_resident_id, "lineage_id": previous["lineage_id"],
+                       "inheritance_edge_id": edge_id, "created": True,
+                       **({"family_id": payload["family_id"]} if payload.get("family_id") else {})},
+                      connection=connection)
+        from .. import followup_tasks
+        lineage_aggregate.lineage_catalog_store().state_store.database.write(lambda c: c.execute(
+            "DELETE FROM society_followups WHERE task_id=%s",
+            (followup_tasks.task_key("branch_attachment", created_resident_id),)))
         return lineage
 
     lineage = lineage_aggregate.lineage_catalog_store().state_store.transaction(commit_branch)

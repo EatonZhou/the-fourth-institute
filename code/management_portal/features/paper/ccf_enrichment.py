@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextvars import ContextVar
 import hashlib
 import http.client
 import json
@@ -18,6 +19,7 @@ from management_portal.features.paper.resident import _clean_summary_paragraph, 
 from management_portal.features.paper.store import PAPER_STORE_ROOT, _load_json, _notify_paper_projection, _write_json
 
 
+_worker_task = ContextVar("paper_ccf_task", default=None)
 LOGGER = logging.getLogger(__name__)
 # What a lookup of a remote catalog raises: the connection or HTTP status
 # (OSError, with URLError and HTTPError), a broken response, a body that is not JSON.
@@ -57,7 +59,15 @@ def _write_ccf_enrichment_state(
     *,
     actor: object = "",
 ) -> None:
-    _write_json(cache_path, payload)
+    task_id = _worker_task.get()
+    if task_id:
+        with cache_path.with_suffix(".lock").open("a+b") as stream, lock_stream(stream):
+            current = _load_json(cache_path, {})
+            if current.get("business_task_id") != task_id or current.get("status") == "error":
+                return
+            _write_json(cache_path, payload)
+    else:
+        _write_json(cache_path, payload)
     _notify_paper_projection(
         cache_path.stem,
         fields=["ccf_enrichment"],
@@ -437,78 +447,54 @@ def _run_ccf_web_enrichment_job(cache_path: Path, paper: dict, actor: str = "") 
         _write_ccf_enrichment_state(cache_path, error_payload, actor=actor)
 
 
-def _run_ccf_enrichment_request(request_path: Path) -> None:
-    from management_common.directory.retention import RetentionStore
-    request_path = Path(request_path).resolve(strict=False)
-    if CCF_ENRICHMENT_CACHE_ROOT.resolve(strict=False) not in request_path.parents:
-        raise ValueError('CCF enrichment request is outside its work root')
+def run_task(task_id, payload):
+    if payload.get("legacy"):
+        return 60
+    paper = payload["paper"]
+    path = _ccf_enrichment_cache_path(paper)
+    with path.with_suffix(".lock").open("a+b") as stream, lock_stream(stream):
+        cached = _load_json(path, {})
+        if cached.get("business_task_id") != task_id or cached.get("status") not in {"pending", "running", "web_pending"}:
+            return
+        if cached.get("started_task_id") == task_id:
+            # The prior attempt may already have submitted a Resident input.
+            _write_ccf_enrichment_state(path, {**cached, "status": "error", "error": "Unconfirmed CCF submission"})
+            return
+        _write_ccf_enrichment_state(path, {**cached, "started_task_id": task_id})
+    token = _worker_task.set(task_id)
     try:
-        _execute_ccf_enrichment_request(request_path)
+        if payload["web_only"]:
+            _run_ccf_web_enrichment_job(path, paper, payload["actor"])
+        else:
+            _run_ccf_enrichment_job(path, paper, payload["actor"], include_web=payload["include_web"])
     finally:
-        retention = RetentionStore()
-        retention.release_path(request_path)
-        retention.queue.run_pending()
+        _worker_task.reset(token)
 
 
-def _execute_ccf_enrichment_request(request_path: Path) -> None:
-    request = _load_json(request_path, {})
-    paper = (
-        dict(request.get("paper"))
-        if isinstance(request.get("paper"), dict)
-        else {}
-    )
-    if not str(paper.get("title") or "").strip():
-        raise ValueError("CCF enrichment request has no paper")
-    cache_path = Path(str(request.get("cache_path") or "")).resolve(
-        strict=False
-    )
-    expected = _ccf_enrichment_cache_path(paper).resolve(strict=False)
-    if cache_path != expected:
-        raise ValueError("CCF enrichment request cache identity mismatch")
-    actor = str(request.get("actor") or "")
-    if bool(request.get("web_only")):
-        _run_ccf_web_enrichment_job(cache_path, paper, actor)
+def expire_task(task_id, payload, reason):
+    if payload.get("legacy"):
+        name = payload["cache_name"]
+        if Path(name).name != name or not name.endswith(".json"):
+            raise ValueError("Invalid CCF cache identity")
+        path = CCF_ENRICHMENT_CACHE_ROOT / name
+        task_id = payload["previous_id"]
     else:
-        _run_ccf_enrichment_job(
-            cache_path,
-            paper,
-            actor,
-            include_web=bool(request.get("include_web")),
-        )
+        path = _ccf_enrichment_cache_path(payload["paper"])
+    if not path.is_file():
+        return
+    with path.with_suffix(".lock").open("a+b") as stream, lock_stream(stream):
+        current = _load_json(path, {})
+        if (current.get("business_task_id") or "") == task_id and current.get("status") in {"pending", "running", "web_pending"}:
+            _write_ccf_enrichment_state(path, {**current, "status": "error", "error": str(reason)})
 
 
-def _start_ccf_enrichment_task(
-    cache_path: Path,
-    paper: dict,
-    actor: str,
-    *,
-    include_web: bool,
-    web_only: bool,
-) -> dict:
-    from management_portal.resources import business_tasks
-
+def _start_ccf_enrichment_task(cache_path, paper, actor, *, include_web, web_only):
     import secrets
-    from management_common.directory.retention import RetentionStore
-    task_id = f"paper-ccf:{_ccf_paper_identity(paper)[:160]}"
-    request_path = cache_path.with_suffix('.request-' + secrets.token_hex(8) + '.json')
-    retention = RetentionStore()
-    retention.declare(request_path, category='runtime_tmp', owner_id=task_id)
-    _write_json(request_path, {
-        "cache_path": str(cache_path),
-        "paper": dict(paper),
-        "actor": str(actor or ""),
-        "include_web": bool(include_web),
-        "web_only": bool(web_only),
-        "created_at": _now(),
-        "process_owner": business_tasks.process_identity(),
-    })
-    try:
-        started = business_tasks.start(task_id, _run_ccf_enrichment_request, request_path)
-    except BaseException:
-        retention.release_path(request_path)
-        raise
-    if not started:
-        retention.release_path(request_path)
+    from .task_queue import enqueue
+    task_id = "ccf-" + secrets.token_hex(12)
+    fields = ("dblp_key", "doi", "dblp_url", "ee", "title", "authors", "venue", "booktitle", "year")
+    enqueue("ccf", task_id, {"paper": {k: str(paper[k]) for k in fields if paper.get(k)},
+                             "actor": actor, "include_web": include_web, "web_only": web_only})
     return {"business_task_id": task_id}
 
 
@@ -517,7 +503,7 @@ def cleanup_interrupted_requests():
 
     Missing receipts and unobservable/remote processes are never assumed dead.
     """
-    from management_portal.resources import business_tasks
+    from management_common.process.observation import process_is_alive
     from management_common.directory.retention import RetentionStore
     from management_common.directory.paths import cleanup_path
     retention = RetentionStore()
@@ -534,18 +520,10 @@ def cleanup_interrupted_requests():
         owner = request.get('process_owner') if isinstance(request, dict) else None
         if not isinstance(owner, dict) or not owner:
             report['unresolved'].append(str(path))
-        elif not business_tasks.process_is_alive(owner):
+        elif not process_is_alive(owner):
             if retention.release_path(path):
                 report['queued'].append(str(path))
     return report
-
-
-def _ccf_enrichment_task_active(cached: dict) -> bool:
-    from management_portal.resources import business_tasks
-
-    return business_tasks.is_active(
-        str(cached.get("business_task_id") or "")
-    )
 
 
 def ccf_paper_enrichment(payload: dict, actor: str = "") -> dict:
@@ -567,19 +545,7 @@ def ccf_paper_enrichment(payload: dict, actor: str = "") -> dict:
             return cached
         if not retry and (status == 'error' or want_web and web_status == 'error'):
             return cached
-        stale = (
-            _now()
-            - int(
-                cached.get("updated_at")
-                or cached.get("started_at")
-                or 0
-            )
-            > 20 * 60
-        )
-        active_statuses = {"pending", "running", "web_pending"}
-        if status in active_statuses and (
-            not stale or _ccf_enrichment_task_active(cached)
-        ):
+        if status in {"pending", "running", "web_pending"}:
             if not want_web:
                 return cached
             pending = {
@@ -608,7 +574,6 @@ def ccf_paper_enrichment(payload: dict, actor: str = "") -> dict:
             "paper_key": _ccf_paper_identity(paper),
             "error": "",
         }
-        _write_ccf_enrichment_state(cache_path, pending, actor=actor)
         try:
             execution = _start_ccf_enrichment_task(
                 cache_path,

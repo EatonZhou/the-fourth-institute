@@ -224,6 +224,7 @@ class ExecutionRuntime:
                     context_attached=attempt.context_attached_now,
                     context_injected_at=attempt.injected_at,
                     continuing=isinstance(exc, ProviderTurnEnded),
+                    on_failure=attempt.checkpoint_binding_failure,
                 )
             raise
         finally:
@@ -278,6 +279,7 @@ class ExecutionRuntime:
         context_attached: bool,
         context_injected_at: str = "",
         continuing: bool = False,
+        on_failure=None,
     ) -> None:
         """Keep a new Provider session whose turn started, even if it ended badly.
 
@@ -313,6 +315,8 @@ class ExecutionRuntime:
                 context_injected_at=context_injected_at,
             )
         except Exception:  # noqa: BLE001
+            if on_failure:
+                on_failure()
             if continuing:
                 # The successor must resume this session. Report a binding failure
                 # instead of authorizing another input against an unbound session.
@@ -927,6 +931,8 @@ class _ExecutionAttempt:
             live_context_window = active.model_context_window if active else 0
             live_context_usage_at = active.context_usage_at if active else ""
             input_variant = active.input_variant if active else self.recovery.get("input_variant")
+            child_gaps = (active.provider_recovery_state if active else
+                          self.recovery.get("provider_recovery_state", {})).get("incomplete_child_turns")
         checkpoint: dict[str, Any] = {
             "provider": self.request.provider,
             "operation": self.request.operation,
@@ -953,6 +959,8 @@ class _ExecutionAttempt:
                 result.available_harness_tool_names
             ),
         }
+        if child_gaps:
+            checkpoint["provider_recovery_state"] = {"incomplete_child_turns": dict(child_gaps)}
         if live_context_usage:
             checkpoint["context_usage"] = live_context_usage
             checkpoint["context_usage_at"] = live_context_usage_at
@@ -985,6 +993,18 @@ class _ExecutionAttempt:
                 return
             checkpoint = self._checkpoint_payload(active)
         self.context.checkpoint(checkpoint)
+
+    def checkpoint_binding_failure(self) -> None:
+        with self._runtime._lock:
+            active = self._runtime._active[self.request.execution_id]
+            payload = self._checkpoint_payload(active)
+        payload["pending_session_binding"] = {
+            "context_injection_count": self.session.context_injection_count + int(self.context_attached_now),
+            "context_injected_at": self.injected_at if self.context_attached_now else self.session.context_injected_at,
+            "context_fingerprint": payload["context_fingerprint"],
+            "harness_tool_names": list(self.session.harness_tool_names),
+        }
+        self.context.checkpoint(payload)
 
     def _checkpoint_payload(self, active: _ActiveExecution) -> dict[str, Any]:
         request = self.request

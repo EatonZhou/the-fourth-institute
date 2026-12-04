@@ -52,10 +52,6 @@ class LeaseRecovery:
             "\n            UPDATE executions\n            SET status = 'cancelled', cancel_requested = '1',\n                result_json = %s, error = %s, owner_worker_id = '',\n                claim_token = '', lease_expires_at = NULL, updated_at = %s\n            WHERE execution_id = %s\n            ",
             (compact_json(result), error, now, execution_id),
         )
-        connection.execute(
-            "\n            UPDATE execution_input_controls\n            SET status = 'failed',\n                error = 'provider_turn_finished_before_delivery', updated_at = %s\n            WHERE execution_id = %s AND status = 'pending'\n            ",
-            (now, execution_id),
-        )
         self.changes.event(connection, execution_id, "cancelled", details)
 
     def request_cancellation(self, connection: Any, row: Any, *,

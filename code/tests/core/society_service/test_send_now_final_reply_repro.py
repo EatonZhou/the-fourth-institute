@@ -184,7 +184,6 @@ def test_send_now_uses_next_turn_if_final_reply_closed_input(
                 return {"created_at": "2026-09-24T00:02:00Z"}, record
 
             monkeypatch.setattr(resident_execution_domain, "send_to_resident_backend", respond)
-            monkeypatch.setattr(resident_execution_domain, "_notify_lineage_message_completed", lambda *_a, **_kw: None)
             resident_execution_domain.run_resident_execution(resident_id, continuation_id)
             assert deliveries == [message_id]
             assert resident_execution_work.read(resident_record) == {}
@@ -617,7 +616,6 @@ def test_send_now_before_binding_survives_backend_startup_failure(
     resident_execution_work.write(resident_record, original)
     service = mock.Mock()
     monkeypatch.setattr(execution_port, "service", lambda: service)
-    monkeypatch.setattr(resident_execution_domain, "_notify_lineage_message_terminal", lambda *_a, **_kw: None)
 
     def fail_before_binding(*_args, **_kwargs):
         result = _published_delivery(resident_protocol.inject_queued_input_into_active_turn(resident_id, "CASE-A", message_id))

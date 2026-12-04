@@ -1,5 +1,6 @@
 """Resident domain responsibilities: intake."""
 from __future__ import annotations
+from contextlib import contextmanager
 
 from .quota_account_routes import _resident_quota_account_resolver
 from management_common.terminal_status import TERMINAL_STATUSES
@@ -190,7 +191,7 @@ def existing_resident_delivery(
             if record:
                 resident_execution_work.project_latest_conversation_state(record, job)
 
-        invariant_locks.defer_until_state_unlock(repair_queued_input)
+        repair_queued_input()
         return True
     if not require_execution_binding:
         return True
@@ -690,11 +691,20 @@ def _accepted_relay_source(request: ResidentInput) -> tuple[str, str] | None:
     return request.relay.source if request.relay.delegated and request.relay.sender else None
 
 
+@contextmanager
 def _input_commit(request: ResidentInput):
-    return resident_prepared_input_admission.accepting(
+    source = request.relay.source
+    with resident_prepared_input_admission.accepting(
         request.resident_id, request.message_id, request.reader,
         activation_policy=request.activation.name, relay_source=_accepted_relay_source(request),
-    )
+    ) as connection:
+        yield connection
+        if source:
+            from .. import followup_tasks
+            task = followup_tasks.stage(connection, "relay", [*source, request.resident_id, request.message_id],
+                                        source=source, member_id=request.resident_id, member_message_id=request.message_id)
+    if source:
+        followup_tasks.wake(task)
 
 
 def _execution_environment(request: ResidentInput, has_media: bool) -> dict[str, Any] | None:
@@ -747,7 +757,27 @@ def _with_question_answer(request: ResidentInput, record: dict[str, Any]) -> Res
 
 
 def _receipt(request: ResidentInput, *, deferred_delivery: bool = False) -> dict[str, Any]:
-    resident_intake_admission.committed(request.resident_id, request.message_id)
+    resident_id, message_id = request.resident_id, request.message_id
+    resident_intake_admission.committed(resident_id, message_id)
+    if request.activation.joins_active_turn:
+        # Recheck under the same queue lock used by promotion. A turn may
+        # finish while context is prepared; the accepted input stays queued.
+        with resident_record_domain.state_lock(resident_id):
+            current_record = resident_record_domain.find_resident_for_admission(resident_id)
+            current = resident_execution_work.read(current_record) if current_record else {}
+            inject = bool(resident_execution_work.is_active(current) and any(
+                resident_input_queue_domain.queue_item_matches(item, message_id)
+                for item in resident_execution_work.normalized_queue(current)
+            ))
+        if inject:
+            return {
+                **resident_input_queue_domain.inject_queued_input_into_active_turn(
+                    resident_id, request.actor_id, message_id, delivered=True,
+                ),
+                "activation_policy": request.activation.name,
+            }
+    if request.relay.source is not None:
+        family_facade.complete_relay(request.relay.source, request.resident_id, request.message_id)
     # A Job write projects its durable input only after every outer state
     # scope releases. Identity is available immediately, including to
     # adapters that copy this receipt; only projections wait for unlock.
@@ -767,28 +797,8 @@ def _receipt(request: ResidentInput, *, deferred_delivery: bool = False) -> dict
 
 def _resolved_receipt(request: ResidentInput, deferred_delivery: bool) -> dict[str, Any]:
     resident_id, message_id = request.resident_id, request.message_id
-    if request.activation.joins_active_turn:
-        # Recheck under the same queue lock used by promotion. A turn may
-        # finish while context is prepared; the accepted input stays queued.
-        with resident_record_domain.state_lock(resident_id):
-            current_record = resident_record_domain.find_resident_for_admission(resident_id)
-            current = resident_execution_work.read(current_record) if current_record else {}
-            inject = bool(resident_execution_work.is_active(current) and any(
-                resident_input_queue_domain.queue_item_matches(item, message_id)
-                for item in resident_execution_work.normalized_queue(current)
-            ))
-        if inject:
-            return {
-                **resident_input_queue_domain.inject_queued_input_into_active_turn(
-                    resident_id, request.actor_id, message_id, delivered=True,
-                ),
-                "activation_policy": request.activation.name,
-            }
     result = (resident_input_queue_domain.accepted_delivery(resident_id, message_id) if deferred_delivery else
               _resident_message_delivery_result(resident_id=resident_id, message_id=message_id))
-    if request.relay.source is not None:
-        # The member now holds the relayed message; close the facade copy.
-        family_facade.complete_relay(request.relay.source, resident_id, message_id)
     if not request.activation.starts_turn:
         result = dict(result)
         result["activation_policy"] = request.activation.name
@@ -822,20 +832,18 @@ def _deliver_to_facade(
     facade_item = request.with_business_ref(request.user_message(record_id))
     facade_message = copy.deepcopy(facade_item)
     facade_message_id = str(facade_message.get("message_id") or "")
+    from .. import followup_tasks
     if request.activation.waits_as_info:
         if not existing_resident_delivery(record_id, facade_item):
-            with _input_commit(request):
-                # Handed to the steward on arrival; the facade's trace gets it
-                # with the facade's next request (resident_held_infos.release_with).
+            from ..family.steward_notifications import family_steward_id
+            with _input_commit(request) as connection:
                 resident_held_infos.hold(record, facade_item)
                 resident_lifecycle_domain.accept_resident_user_message(request.resident_id, facade_message)
-                resident_conversation_stream.get_repository().set_input_state(
-                    request.resident_id, facade_message_id, "completed",
-                )
-        # A retried delivery forwards again; the steward's copy has a fixed ID.
-        invariant_locks.defer_until_state_unlock(
-            lambda: family_facade.forward_info(record, facade_message, request.actor_id)
-        )
+                resident_conversation_stream.get_repository().set_input_state(record_id, facade_message_id, "completed")
+                task = followup_tasks.stage(connection, "facade", [record_id, facade_message_id],
+                                     resident_id=record_id, message_id=facade_message_id, actor=request.actor_id,
+                                     info=True, steward_id=family_steward_id(record), family_id=(record.get("family") or {}).get("family_id", ""))
+            followup_tasks.wake(task)
         return _receipt(request)
     from ..family import recovery as family_recovery
 
@@ -856,6 +864,11 @@ def _deliver_to_facade(
             resident_conversation_stream.get_repository().set_input_state(
                 request.resident_id, facade_message_id, "queued",
             )
+            resident_held_infos.release_with(record, facade_message_id)
+            family_facade.show_request(record_id, facade_message_id)
+            task = followup_tasks.stage(connection, "facade", [record_id, facade_message_id],
+                                 resident_id=record_id, message_id=facade_message_id, actor=request.actor_id,
+                                 family_id=(record.get("family") or {}).get("family_id", ""))
 
     if request.relay.delegated and request.relay.source is not None:
         # The inner facade has accepted the copy. Its routing effects need
@@ -863,24 +876,8 @@ def _deliver_to_facade(
         family_facade.complete_relay(request.relay.source, record_id, facade_message_id)
 
     if replayed:
-        def resume_facade():
-            if not family_recovery.handle(record, facade_message_id):
-                from ..domain_ports import resident_domain_port
-                resident_domain_port.resume_direct_family_delivery(record, facade_message_id, request.actor_id)
-        invariant_locks.defer_until_state_unlock(resume_facade)
         return _receipt(request, deferred_delivery=True)
-
-    def publish_for_router() -> None:
-        # Infos that came before this request are shown with it.
-        resident_held_infos.release_with(record, facade_message_id)
-        # Show the accepted request before delivering it; only unaddressed
-        # requests need the Router to choose a member.
-        family_facade.show_request(request.resident_id, facade_message_id)
-        if not family_recovery.handle(record, facade_message_id):
-            from ..domain_ports import resident_domain_port
-            resident_domain_port.resume_direct_family_delivery(record, facade_message_id, request.actor_id)
-
-    invariant_locks.defer_until_state_unlock(publish_for_router)
+    followup_tasks.wake(task)
     invariant_locks.defer_until_state_unlock(
         lambda: lineage_message_events.wake_watchers(record, facade_message_id)
     )
@@ -934,8 +931,9 @@ def _deliver_projected_permission_answer(request: ResidentInput, record: dict, m
         # Persist the receipt before commit. Regular deferred relay
         # completion publishes Chat after the approval is committed.
         family_facade.record_relay_link(record, message_id, member_id, message_id)
+        if not replayed:
+            resident_held_infos.release_with(record, message_id)
     if not replayed:
-        invariant_locks.defer_until_state_unlock(lambda: resident_held_infos.release_with(record, message_id))
         invariant_locks.defer_until_state_unlock(lambda: lineage_message_events.wake_watchers(record, message_id))
     return _receipt(request, deferred_delivery=True)
 
@@ -1270,7 +1268,6 @@ def _enqueue(
         starts_now=not running and not initialization_blocked and intake_state == resident_state.INTAKE_OPEN,
     )
     if not prepared.deferred_delivery:
-        invariant_locks.defer_until_state_unlock(lambda: record_message(request.resident_id, user_item))
         invariant_locks.defer_until_state_unlock(
             lambda: lineage_message_events.wake_watchers(record, str(user_item.get("message_id") or ""))
         )
@@ -1296,6 +1293,7 @@ def _enqueue(
         if prepared.deferred_delivery:
             resident_execution_work.admit(record, job, user_item)
         else:
+            record_message(request.resident_id, user_item)
             resident_execution_work.write(record, job)
     if not running:
         record["session_state"] = "queued" if intake_state == resident_state.INTAKE_CLOSED else "running"
@@ -1473,10 +1471,6 @@ def queue_bootstrap_resident_session(
             ACTIVATION_POLICIES[activation_policy],
             starts_now=resident_record_domain.resident_intake_state(record) == resident_state.INTAKE_OPEN,
         )
-        if not delivery_message_id:
-            invariant_locks.defer_until_state_unlock(
-                lambda: record_message(resident_domain_common.record_resident_id(record), user_item)
-            )
     if not user_item:
         resident_execution_work.write(record, job)
         return job
@@ -1487,6 +1481,7 @@ def queue_bootstrap_resident_session(
         if delivery_message_id:
             resident_execution_work.admit(record, job, user_item)
         else:
+            record_message(resident_domain_common.record_resident_id(record), user_item)
             resident_execution_work.write(record, job)
     return job
 

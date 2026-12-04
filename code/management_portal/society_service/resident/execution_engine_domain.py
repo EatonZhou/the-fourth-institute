@@ -7,6 +7,7 @@ from dataclasses import replace
 from typing import Any, Callable, Mapping
 import copy
 import hashlib
+import logging
 import sys
 from management_common.terminal_status import TERMINAL_STATUSES
 from management_portal.execution import event_projection as execution_events
@@ -829,7 +830,7 @@ def wait_for_resident_execution(
     if resident_restart_handoff.receipt(snapshot):
         raise resident_restart_handoff.ExecutionHandedOff()
     if persist_messages and execution_status(snapshot) in TERMINAL_STATUSES:
-        from .resource_changes import display_outputs, confirm_committed
+        from .resource_changes import display_outputs
         if execution_status(snapshot) in {"failed", "cancelled"}:
             try:
                 repository = resident_conversation_stream.get_repository()
@@ -842,10 +843,10 @@ def wait_for_resident_execution(
                 resident_conversation_stream.get_repository(), resident_id, execution_id,
             )
             if resource_outputs:
-                persisted = persist_execution_display_messages(
-                    resident_id,  execution_id, resource_outputs,
-                )
-                confirm_committed(resident_conversation_stream.get_repository(), resident_id, execution_id, persisted)
+                persisted = persist_execution_display_messages(resident_id, execution_id, resource_outputs)
+                if not any(row.get("message_id") == resource_outputs[0]["output_id"] for row in persisted):
+                    logging.getLogger(__name__).info(
+                        "Resource card absent from projection result resident=%s execution=%s", resident_id, execution_id)
         except Exception as error:
             record_projection_error(error)
     snapshot["projection_errors"] = list(projection_errors)

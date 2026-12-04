@@ -152,17 +152,19 @@ def _set_frontmatter_kb_id(text: str, kb_id: str) -> str:
     return f"{bom}---{newline}kb_id: {kb_id}{newline}---{newline}{newline}{clean.lstrip()}"
 
 
-def _write_text_atomic(path: Path, text: str) -> None:
-    mode = filesystem_path(path).stat().st_mode & 0o7777
+def _write_text_atomic(path: Path, text: str, *, exclusive=False) -> None:
+    mode = None if exclusive else filesystem_path(path).stat().st_mode & 0o7777
     temporary = path.with_name(
         f".{path.name}.{os.getpid()}.{secrets.token_hex(4)}.tmp"
     )
     try:
         from management_common.file.permissions import prepare_atomic_permissions
         with filesystem_path(temporary).open("x", encoding="utf-8") as stream:
-            prepare_atomic_permissions(temporary, path, mode)
+            if mode is not None:
+                prepare_atomic_permissions(temporary, path, mode)
             stream.write(text)
-        os.replace(filesystem_path(temporary), filesystem_path(path))
+        from management_portal.resources.content_changes import publish_staged_file
+        publish_staged_file(temporary, path, exclusive=exclusive)
     finally:
         try:
             filesystem_path(temporary).unlink()
@@ -1417,43 +1419,26 @@ def update_item_text(
         )
         previous_content = _read_file_text(str(path))
         before_version = knowledge_version_record(previous_primary) if version_path is not None else {}
-        _write_text_atomic(path, stored_content)
-        if version_path is not None and path.resolve() != version_path.resolve():
-            stamped_primary = stamp_knowledge_version(
-                previous_primary,
-                actor=actor,
-                previous_text=previous_primary,
-            )
-            if stamped_primary != previous_primary:
-                _write_text_atomic(version_path, stamped_primary)
+        secondary = version_path is not None and path.resolve() != version_path.resolve()
+        primary_after = (
+            stamp_knowledge_version(previous_primary, actor=actor, previous_text=previous_primary)
+            if secondary else stored_content
+        )
+        version = knowledge_version_record(primary_after) if version_path is not None else {}
+        from management_portal.resources.content_changes import file_change_batch, record_text_change
+        with file_change_batch(root_id):
+            record_text_change(clean_address, path, previous_content, stored_content,
+                               before_version=before_version, after_version=version,
+                               version_recovery_change_ids=version_recovery_change_ids)
+            _write_text_atomic(path, stored_content)
+            if secondary and primary_after != previous_primary:
+                record_text_change(root_id, version_path, previous_primary, primary_after,
+                                   before_version=before_version, after_version=version)
+                _write_text_atomic(version_path, primary_after)
         try:
             mtime = int(filesystem_path(path).stat().st_mtime)
         except OSError:
             mtime = 0
-        version = (
-            knowledge_version_record(
-                _read_file_text(str(version_path)),
-                mtime=(
-                    int(filesystem_path(version_path).stat().st_mtime)
-                    if version_path is not None and filesystem_path(version_path).exists()
-                    else 0
-                ),
-            )
-            if version_path is not None
-            else {}
-        )
-        from management_portal.resources.content_changes import record_text_change
-
-        record_text_change(
-            clean_address, path, previous_content, stored_content,
-            before_version=before_version, after_version=version,
-            version_recovery_change_ids=version_recovery_change_ids,
-        )
-        if version_path is not None and path.resolve() != version_path.resolve():
-            record_text_change(
-                root_id, version_path, previous_primary, stamped_primary,
-                before_version=before_version, after_version=version,
-            )
         with _LOCK:
             _MD_CACHE.pop(str(path), None)
             _MD_CACHE.pop(os.path.abspath(str(path)), None)
@@ -1511,24 +1496,20 @@ def create_item_file(kb_id: str, filename: str, text: str, *, actor: str,
         destination = container / filename
         container.mkdir(parents=True, exist_ok=True)
         after = stamp_knowledge_version(before, actor=actor, previous_text=before)
-        # Exclusive creation also refuses dangling symlinks and concurrent writers.
-        with destination.open("x", encoding="utf-8") as stream:
+        new_version = knowledge_version_record(after)
+        address = _nested_file_address(kb_id, destination.relative_to(root).as_posix())
+        from management_portal.resources.content_changes import file_change_batch
+        with file_change_batch(kb_id):
+            record_text_change(address, destination, "", text,
+                               before_version=version, after_version=new_version)
+            _write_text_atomic(destination, text, exclusive=True)
             try:
-                stream.write(text)
+                record_text_change(kb_id, primary, before, after,
+                                   before_version=version, after_version=new_version)
+                _write_text_atomic(primary, after)
             except BaseException:
                 destination.unlink()
                 raise
-        try:
-            _write_text_atomic(primary, after)
-        except BaseException:
-            destination.unlink()
-            raise
-        new_version = knowledge_version_record(after)
-        address = _nested_file_address(kb_id, destination.relative_to(root).as_posix())
-        record_text_change(address, destination, "", text,
-                           before_version=version, after_version=new_version)
-        record_text_change(kb_id, primary, before, after,
-                           before_version=version, after_version=new_version)
         with _LOCK:
             for path in (primary, destination):
                 _MD_CACHE.pop(str(path), None)

@@ -170,6 +170,32 @@ def test_web_starts_without_any_feature(tmp_path):
     assert {"/", "/api/health", "/lineage", "/settings"} <= set(web["paths"])
 
 
+def test_web_lifespan_registers_durable_work_on_every_start(monkeypatch):
+    """Web 重启后可认领已安装功能留下的任务，重复启动也使用同一套处理器。
+
+    :module: platform.core
+    :design: decision_86aed2f0e8c7
+    """
+    from management_portal.resources import business_tasks_runtime as runtime
+
+    started = []
+    monkeypatch.setattr(runtime, "_HANDLERS", {})
+    monkeypatch.setattr(runtime.Scanner, "start", lambda scanner: started.append(set(scanner.handlers)))
+    monkeypatch.setattr(runtime.Scanner, "stop", lambda scanner: None)
+    for _ in range(2):
+        stop = runtime.web_lifespan(portal_features.contributions("business_tasks.handlers"))
+        stop()
+
+    expected = {"paper-summary", "paper-assets", "paper-deep-read", "paper-exp", "paper-review",
+                "paper-figure", "wall-job", "home_report.media", "notice_board.classify",
+                "chatroom.delivery", "telepus-telegram-reply", "tau-input-cancellation",
+                "workbench.generation", "workbench.projection_release", "resource-registration",
+                "resource-creation", "resource-file-change", "resource-fork-creation", "society.followup",
+                "society.resident_terminal", "execution.after_login", "execution.failed_session_binding"}
+    assert started[0] == started[1]
+    assert expected <= started[0], expected - started[0]
+
+
 def test_installed_features_serve_their_routes_before_the_shell_fallbacks():
     """完整的 Portal 中各功能的路由都在外壳兜底路由之前
 

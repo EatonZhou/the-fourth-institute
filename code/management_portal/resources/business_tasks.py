@@ -6,6 +6,8 @@ from contextlib import nullcontext
 from typing import Any
 
 from management_common.process.observation import process_identity, process_is_alive
+from .business_tasks_runtime import register
+from .business_tasks_store import enqueue
 
 _LOCK = threading.RLock()
 _ACTIVE: set[str] = set()
@@ -19,7 +21,7 @@ def start(
     daemon: bool = True,
     **kwargs: Any,
 ) -> bool:
-    """Run Portal-owned business code without creating an Execution."""
+    """Run a process-local callback for callers outside the durable job protocol."""
 
     clean_id = str(task_id or "").strip()
     if not clean_id:

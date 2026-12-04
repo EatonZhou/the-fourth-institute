@@ -566,7 +566,7 @@ class PaperStore:
         return ResourceRegistrationStore().existing(
             'paper', payload, actor=actor, operation_id=operation_id) is not None
 
-    def register(self, payload: dict, actor: str, *, operation_id: str = '') -> dict:
+    def register(self, payload: dict, actor: str, *, operation_id: str = '', on_registered=None) -> dict:
         from ...resources.creation import Creation, creation_operation_id
         from ...resources.registration import ResourceRegistrationStore
         _validate_local_pdf_source(str(payload.get("pdf_path") or ""))
@@ -613,6 +613,8 @@ class PaperStore:
                     from management_portal import permission_system
                     permission_system.sync_resource({**paper, 'resource_id': paper['id']},
                                                     resource_type='paper', connection=writer.connection)
+                    if on_registered:
+                        on_registered(writer.connection, paper['id'], actor)
             manifest = self.read_manifest(paper_dir / 'manifest.json')
             if not manifest or manifest.get('paper_id') != paper['id']:
                 raise ValueError('Registered Paper manifest is missing or has a different identity')
@@ -881,6 +883,12 @@ def _paper_run_record_by_job_id(paper_id: str, job_id: str) -> dict:
     return item if isinstance(item, dict) else {}
 
 
+def _paper_run_lock(paper_id, job_id):
+    PAPER_RUN_LOCK_ROOT.mkdir(parents=True, exist_ok=True)
+    digest = hashlib.sha256(f"{paper_id}\n{job_id}".encode()).hexdigest()
+    return exclusive_file_lock(PAPER_RUN_LOCK_ROOT / (digest + ".lock"))
+
+
 def _update_paper_run_record(paper_id: str, job: dict) -> None:
     if not isinstance(job, dict):
         return
@@ -888,17 +896,15 @@ def _update_paper_run_record(paper_id: str, job: dict) -> None:
     if not job_id:
         _write_paper_run_record(paper_id, job)
         return
-    PAPER_RUN_LOCK_ROOT.mkdir(parents=True, exist_ok=True)
-    lock_key = hashlib.sha256(
-        f"{paper_id}\n{job_id}".encode("utf-8")
-    ).hexdigest()
-    with exclusive_file_lock(
-        PAPER_RUN_LOCK_ROOT / f"{lock_key}.lock"
-    ):
+    with _paper_run_lock(paper_id, job_id):
         existing = _paper_run_record_by_job_id(
             paper_id,
             job_id,
         )
+        if existing.get("task_expired") or (job.get("task_expired") and existing.get("status") not in {"running", "queued"}):
+            return
+        if job.get("attempt_id") and existing.get("attempt_id") != job["attempt_id"]:
+            return
         merged = {**existing, **job}
         _write_paper_run_record(paper_id, merged)
 

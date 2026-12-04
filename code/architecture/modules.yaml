@@ -1779,6 +1779,7 @@ modules:
   - management_portal/society_service/contracts.py
   - management_portal/society_service/conversation_projection.py
   - management_portal/society_service/coordinator.py
+  - management_portal/society_service/terminal_outbox.py
   - management_portal/society_service/creation_intents.py
   - management_portal/society_service/definition_collections.py
   - management_portal/society_service/directory_execution_admission.py
@@ -1813,6 +1814,7 @@ modules:
   - management_portal/society_service/isa/script_runs.py
   - management_portal/society_service/isa/system_workflows.py
   - management_portal/society_service/lifecycle.py
+  - management_portal/society_service/followup_tasks.py
   - management_portal/society_service/lineage/access_policy.py
   - management_portal/society_service/lineage/automation_identity.py
   - management_portal/society_service/lineage/branch_transitions.py
@@ -1849,7 +1851,6 @@ modules:
   - management_portal/society_service/lineage/state.py
   - management_portal/society_service/lineage/values.py
   - management_portal/society_service/lineage/view_projection.py
-  - management_portal/society_service/lost_terminal_facts.py
   - management_portal/society_service/memory_profile.py
   - management_portal/society_service/message_quotes.py
   - management_portal/society_service/personal_history.py
@@ -1932,6 +1933,7 @@ modules:
   - management_portal/execution/client.py
   - management_portal/execution/isa.py
   - management_portal/execution/service.py
+  - management_portal/execution/durable_tasks.py
   - management_portal/execution/service_lifecycle.py
   - management_portal/execution/service_rpc.py
   - management_portal/execution/service_settings.py
@@ -2020,6 +2022,7 @@ modules:
   - management_common/domain_database.py
   - management_common/portal/database.py
   - management_common/postgres/database.py
+  - management_common/postgres/commit_observation.py
   - management_common/postgres_notifications.py
   responsibility: 保存 Portal 业务与运行真值，提供事务、行锁、唯一约束和分区；领域服务各自拥有表的读写语义。
   runtime: PostgreSQL 服务；多个领域 schema
@@ -2095,6 +2098,7 @@ modules:
   - scripts/check_distribution_naming.py
   - scripts/check_portal_architecture.py
   - scripts/portal_architecture_database.py
+  - scripts/portal_architecture_callbacks.py
   - scripts/portal_partial_index_audit.py
   - scripts/portal_architecture_dependencies.py
   - scripts/portal_architecture_http.py
@@ -2184,6 +2188,7 @@ modules:
   - management_portal/hatg/entry_ports.py
   - management_portal/hatg/isa_client.py
   - management_portal/hatg/kernel.py
+  - management_portal/hatg/owner_outcomes.py
   - management_portal/hatg/lineage_versions.py
   - management_portal/hatg/maintenance.py
   - management_portal/hatg/routing.py
@@ -2230,6 +2235,8 @@ modules:
   - management_portal/resources/portal.py
   - management_portal/resources/query.py
   - management_portal/resources/registration.py
+  - management_portal/resources/lifecycle_tasks.py
+  - scripts/migrations/resource_lifecycle_tasks.py
   - management_portal/resources/registry_directory_records.py
   - management_portal/resources/registry_import.py
   - management_portal/resources/repo_store.py
@@ -3148,6 +3155,7 @@ modules:
   - management_portal/features/telepus/router_store.py
   - management_portal/features/telepus/runtime.py
   - management_portal/features/telepus/telegram_adapter.py
+  - management_portal/features/telepus/telegram_outbox.py
   - management_portal/features/telepus/telegram_client.py
   - management_portal/features/telepus/telegram_format.py
   - management_portal/features/telepus/telegram_presentation.py
@@ -3223,12 +3231,10 @@ modules:
   - management_portal/features/paper/figure_extraction.py
   - management_portal/features/paper/figure_jobs.py
   - management_portal/features/paper/figure_ownership.py
-  - management_portal/features/paper/figure_recovery.py
   - management_portal/features/paper/figures.py
   - management_portal/features/paper/highlights.py
   - management_portal/features/paper/instructions.py
   - management_portal/features/paper/job_ownership.py
-  - management_portal/features/paper/job_recovery.py
   - management_portal/features/paper/library.py
   - management_portal/features/paper/notes.py
   - management_portal/features/paper/pdf.py
@@ -3246,6 +3252,7 @@ modules:
   - management_portal/features/paper/references.py
   - management_portal/features/paper/refs.py
   - management_portal/features/paper/registration.py
+  - management_portal/features/paper/task_queue.py
   - management_portal/features/paper/registration_drafts.py
   - management_portal/features/paper/registration_metadata.py
   - management_portal/features/paper/resident.py
@@ -3254,6 +3261,7 @@ modules:
   - management_portal/features/paper/reviews.py
   - management_portal/features/paper/search.py
   - management_portal/features/paper/state_store.py
+  - management_portal/features/paper/task_migration.py
   - management_portal/features/paper/storage_installation.py
   - management_portal/features/paper/store.py
   - management_portal/features/paper/summaries.py
@@ -3288,6 +3296,8 @@ modules:
   - management_portal/features/wall/tools.py
   - management_portal/features/wall/workflows.py
   - management_portal/resources/business_tasks.py
+  - management_portal/resources/business_tasks_store.py
+  - management_portal/resources/business_tasks_runtime.py
   - management_portal/resources/knowledge_archive_backend.py
   - management_portal/resources/knowledge_archive_projection.py
   - management_portal/resources/resource_views.py
@@ -4293,6 +4303,7 @@ modules:
   - management_portal/features/test_framework/run_ids.py
   - management_portal/features/test_framework/run_source.py
   - management_portal/features/test_framework/runner_adapters.py
+  - management_portal/features/test_framework/cancellation_tasks.py
   - management_portal/features/test_framework/runner_ids.py
   - management_portal/features/test_framework/service.py
   - management_portal/features/test_framework/site_compatibility.js
@@ -7591,6 +7602,7 @@ modules:
   - management_portal/features/home_report/mutation_contract.py
   - management_portal/features/home_report/origin.py
   - management_portal/features/home_report/persistent_media.py
+  - management_portal/features/home_report/media_migration.py
   - management_portal/features/home_report/quality.py
   - management_portal/features/home_report/reasoning.py
   - management_portal/features/home_report/report.py
@@ -7633,6 +7645,7 @@ modules:
   - management_portal/workbench/development_projection.py
   - management_portal/workbench/generation_storage.py
   - management_portal/workbench/generation_submission.py
+  - management_portal/workbench/durable_tasks.py
   - management_portal/workbench/host_directories.py
   - management_portal/workbench/http.py
   - management_portal/workbench/instance_update.py

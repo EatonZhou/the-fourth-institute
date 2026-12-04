@@ -3,13 +3,10 @@
 :module: resource.service
 :design: decision_b12782e7f490
 """
-from tests.support.home_report_persistence_test_support import KEY, RID, TARGET, create, renderer, reports, wait_ready
+from tests.support.home_report_persistence_test_support import KEY, RID, TARGET, create, renderer, reports, wait_ready, queued_render
 import hashlib
 import json
 import threading
-import time
-import subprocess
-import sys
 from pathlib import Path
 from xml.etree import ElementTree
 from zipfile import ZipFile
@@ -229,6 +226,8 @@ def test_delete_unregistration_is_immediate_and_late_media_cannot_resurrect(repo
         return renderer(report,directory)
     media=PersistentMedia(store,slow)
     media.start(RID,1,'alice',quality='low')
+    worker = threading.Thread(target=media.run, args=queued_render(media))
+    worker.start()
     assert entered.wait(3)
     try:
         result=store.delete(RID,'alice',1)
@@ -237,10 +236,8 @@ def test_delete_unregistration_is_immediate_and_late_media_cannot_resurrect(repo
         with pytest.raises(FileNotFoundError): store.get(RID,'alice')
     finally:
         release.set()
-    from management_portal.resources import business_tasks
-    for _ in range(300):
-        if not business_tasks.is_active(media.task(RID,1,'low')): break
-        time.sleep(.01)
+    worker.join(5)
+    assert not worker.is_alive()
     assert not (store.directory(RID)/'1/media-low').exists()
     from management_portal.resources.errors import ResourceOperationError
     with pytest.raises(ResourceOperationError,match='已删除'): store.origin('alice',KEY)
@@ -408,24 +405,25 @@ def test_creation_keeps_user_initiator_and_syncs_permissions_in_own_transaction(
     assert captured[0]['created_for']=='bob'
 
 
-def test_media_lease_is_visible_across_processes_and_process_exit_allows_retry(reports):
-    store,state=reports
+def test_media_expiry_replay_and_retry_after_worker_restart(reports, monkeypatch):
+    from management_portal.features.home_report import persistent_media as domain
+    store, _ = reports
     create(store)
-    media=PersistentMedia(store,renderer)
-    pending=store.directory(RID)/'1/media-low-state.json'
-    pending.write_text(json.dumps({'status':'pending','version':store.response(RID,'alice')['version'],'quality':'low'}))
-    child=subprocess.Popen([sys.executable,'-c',
-        "import fcntl,sys; f=open(sys.argv[1],'a'); fcntl.flock(f,fcntl.LOCK_EX); print('locked',flush=True); sys.stdin.read()",
-        str(media.lease_path(RID,1,'low'))],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True)
-    try:
-        assert child.stdout.readline().strip()=='locked'
-        assert media.status(RID,1,'alice',quality='low')['status']=='pending'
-        assert media.start(RID,1,'alice',quality='low')['status']=='pending'
-    finally:
-        child.communicate(timeout=5)
-    assert media.status(RID,1,'alice',quality='low')['status']=='failed'
-    media.start(RID,1,'alice',retry=True,quality='low')
-    assert wait_ready(media,'low')['status']=='ready'
+    media = PersistentMedia(store, renderer)
+    media.start(RID, 1, 'alice', quality='low')
+    old = queued_render(media)
+    reopened = PersistentMedia(store, renderer)
+    assert reopened.status(RID, 1, 'alice', quality='low')['status'] == 'pending'
+    monkeypatch.setattr(domain, 'ReportStore', lambda: store)
+    domain.expire_media(*old, '超时')
+    domain.expire_media(*old, '超时')
+    assert reopened.status(RID, 1, 'alice', quality='low')['error'] == '超时'
+    reopened.start(RID, 1, 'alice', quality='low', retry=True)
+    assert queued_render(reopened)[0] != old[0]
+    domain.expire_media(*old, '迟到的超时')
+    reopened.run(*old)
+    assert reopened.status(RID, 1, 'alice', quality='low')['status'] == 'pending'
+    assert wait_ready(reopened, 'low')['status'] == 'ready'
 
 
 def test_nested_directory_cleanup_retries_after_unregister_and_stale_delete_is_safe(reports,monkeypatch):
@@ -484,3 +482,69 @@ def test_actual_par_report_actions_and_read_revocation(reports,monkeypatch):
         with pytest.raises(PermissionError): store.file(RID,1,'report.html','alice')
     finally:
         permission_system.forget_implementation()
+
+def test_legacy_media_offline_inventory_and_explicit_retry(reports):
+    from management_portal.features.home_report.media_migration import report_media
+    store, _ = reports
+    create(store)
+    media = PersistentMedia(store, renderer)
+    pending = store.directory(RID) / '1/media-low-state.json'
+    pending.write_text(json.dumps({'status': 'pending', 'quality': 'low'}))
+    before = pending.read_bytes()
+    assert media.status(RID, 1, 'alice', quality='low')['status'] == 'pending'
+    assert report_media(store=store) == [RID + '/1/low']
+    assert pending.read_bytes() == before
+    assert report_media(store=store, apply=True) == [RID + '/1/low']
+    assert report_media(store=store, apply=True) == []
+    media.start(RID, 1, 'alice', quality='low', retry=True)
+    assert wait_ready(media, 'low')['status'] == 'ready'
+
+
+def test_media_enqueue_failure_rolls_back_business_state(reports, monkeypatch):
+    from management_portal.resources import business_tasks
+    store, _ = reports
+    create(store)
+    media = PersistentMedia(store, renderer)
+    def reject(*args, **kwargs):
+        raise RuntimeError('queue unavailable')
+    monkeypatch.setattr(business_tasks, 'enqueue', reject)
+    with pytest.raises(RuntimeError, match='queue unavailable'):
+        media.start(RID, 1, 'alice', quality='low')
+    assert media.status(RID, 1, 'alice', quality='low') is None
+
+
+def test_cold_web_contribution_runs_committed_media(reports, monkeypatch):
+    from management_portal.features.registry import contributions
+    from management_portal.features.home_report import persistent_media as domain
+    from management_portal.resources import business_tasks
+    store, _ = reports
+    create(store)
+    media = PersistentMedia(store, renderer)
+    media.start(RID, 1, 'alice', quality='low')
+    handlers = {}
+    monkeypatch.setattr(business_tasks, 'register', lambda kind, run, expire: handlers.update({kind: (run, expire)}))
+    dict(contributions('business_tasks.handlers'))['home_report']()
+    monkeypatch.setattr(domain, 'ReportStore', lambda: store)
+    monkeypatch.setattr(domain, 'PersistentMedia', lambda store: PersistentMedia(store, renderer))
+    run, _ = handlers['home_report.media']
+    run(*queued_render(media))
+    assert media.status(RID, 1, 'alice', quality='low')['status'] == 'ready'
+    assert 'home_report.explanation_media' in handlers
+
+
+def test_failed_render_retries_using_new_attempt(reports):
+    store, _ = reports
+    create(store)
+    def broken(*args):
+        raise RuntimeError('private codec configuration')
+    media = PersistentMedia(store, broken)
+    media.start(RID, 1, 'alice', quality='low')
+    old = queued_render(media)
+    media.run(*old)
+    result = media.status(RID, 1, 'alice', quality='low')
+    assert result['status'] == 'failed'
+    assert 'private' not in result['error']
+    media.renderer = renderer
+    media.start(RID, 1, 'alice', quality='low', retry=True)
+    assert queued_render(media)[0] != old[0]
+    assert wait_ready(media, 'low')['status'] == 'ready'

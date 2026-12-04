@@ -7,6 +7,7 @@ FEATURE = {
         'semantic_search.wall_catalog': 'management_portal.features.wall.search_catalog:search_catalog',
         'semantic_search.wall_project': 'management_portal.features.wall.backend:project',
         'tools.declarations': 'management_portal.features.wall.tools',
+        'business_tasks.handlers': 'management_portal.features.wall.backend:register_handlers',
         'tools.handlers': 'management_portal.features.wall.tool_handlers',
         'web.lifespan': 'management_portal.features.wall.backend:web_lifespan',
         'web.native_view': 'management_portal.features.wall.http:NATIVE_VIEW',

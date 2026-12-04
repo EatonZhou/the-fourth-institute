@@ -82,7 +82,15 @@ def relay_message(resident_id, message_id, member_id, actor, *, notice=False,
         )
 
 
-def _relay_owned(resident_id, message_id, member_id, actor, *, continue_previous, reason):
+def reconcile_relay(resident_id, message_id, member_id, actor):
+    with invariant_locks.family_reassignment_lock(resident_id, message_id) as owned:
+        if not owned:
+            return None
+        return _relay_owned(resident_id, message_id, member_id, actor,
+                            continue_previous=False, reason="", reconcile_only=True)
+
+
+def _relay_owned(resident_id, message_id, member_id, actor, *, continue_previous, reason, reconcile_only=False):
     from .family import chat_preferences as family_chat_preferences, continuation as family_continuation; from . import outward_messages
     from .resident import intake_admission as resident_intake_admission, message_contract as resident_message_contract, protocol as resident_protocol
 
@@ -124,7 +132,18 @@ def _relay_owned(resident_id, message_id, member_id, actor, *, continue_previous
     initiator = pending["initiated_by"] if pending else actor
     with operation_identity_scope(OperationIdentity.for_actor(author, initiated_by=initiator)):
         candidate = resident_domain_port.preflight_resident_input(member_id, author, envelope, business_ref=mark)
+        if reconcile_only:
+            stored = repository.message(member_id, delivered_id)
+            if (not stored or repository.message_business_ref(member_id, delivered_id) != mark
+                    or stored.get("author_id") != author or stored.get("content_parts") != message["content_parts"]):
+                return None
         if not resident_domain_port.existing_resident_delivery(member_id, candidate):
+            if reconcile_only:
+                return None
+            if pending:
+                # A lost reply can leave an accepted input without a visible projection.
+                # Only its exact committed member copy may settle the existing intent.
+                raise InstructionError("instruction.in_progress", "已有转交意图，正在等待成员受理事实", retryable=True)
             if answered_set(message):
                 from .resident.questions import prepare_question_answer
                 target = resident_record_domain.find_resident_for_admission(member_id)

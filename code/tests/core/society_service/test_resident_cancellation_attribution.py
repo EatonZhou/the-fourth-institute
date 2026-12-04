@@ -42,7 +42,6 @@ def cancelling(resident_record, monkeypatch, request):
     monkeypatch.setattr(lifecycle, 'notify_execution_binding', mock.Mock())
     monkeypatch.setattr(lifecycle, 'notify_execution_cancellation', mock.Mock())
     monkeypatch.setattr(resident_input_queue_domain, 'acknowledge_execution', lambda *a: False)
-    monkeypatch.setattr(resident_execution_domain, '_notify_lineage_message_terminal', mock.Mock())
     monkeypatch.setattr(resident_lifecycle_domain, 'append_conversation_message',
                         mock.Mock(wraps=resident_lifecycle_domain.append_conversation_message))
     return resident_record, repo

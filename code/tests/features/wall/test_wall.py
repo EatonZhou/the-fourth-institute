@@ -348,10 +348,14 @@ def test_wall_mutually_linked_indexes_are_not_executable_points(tmp_path, subtes
 def test_wall_instance_dispatches_its_own_jobs(monkeypatch, instance):
     """独立实例按稳定业务键派发自己的 WALL 工作，不依赖旧站标签。"""
     configure_runtime(web_deployment=instance)
+    from datetime import datetime, timezone
+    now = datetime.now(timezone.utc)
     calls = []
-    monkeypatch.setattr(wall.business_tasks, "start", lambda *args: calls.append(args))
-    wall._start_job("wall-existing")
-    assert calls == [("wall-job:wall-existing", wall._run_job, "wall-existing")]
+    monkeypatch.setattr(wall.business_tasks, "enqueue", lambda c, **kw: calls.append((c, kw)), raising=False)
+    connection = object()
+    wall._start_job(connection, "wall-existing", now)
+    assert calls == [(connection, dict(kind="wall-job", task_id="wall-existing", payload={},
+                                      deadline_at=now + wall.JOB_LIFETIME))]
 
 
 @pytest.mark.parametrize("kind", ["design", "improvement"])
@@ -1193,7 +1197,7 @@ def test_wall_low_confidence_routing_creates_an_independent_worker(wall_project,
                 "event_id": "event_work", "event_source_id": "event_source_0123456789ab",
                 "effect_id": "effect_0123456789ab", "trigger_path_id": "trigger_path_0123456789ab"}
     monkeypatch.setattr(wall.resident_handoff, "submit_invocation", submit)
-    monkeypatch.setattr(wall.resident_handoff, "resume_and_wait", lambda **_: {"message": 'WALL_RESULT: {"status":"completed","summary":"Done."}'})
+    monkeypatch.setattr(wall, "_observe_result", lambda **_: {"message": 'WALL_RESULT: {"status":"completed","summary":"Done."}'})
     job = wall.action({"action": "implement", "block": point["id"]}, "owner")["job"]
     wall._run_job(job["id"])
     assert len(submitted) == 1
@@ -1215,7 +1219,7 @@ def test_wall_expert_recommendation_is_context_for_bound_team(wall_project, monk
     monkeypatch.setattr(resident_recommendation_backend, "recommend_residents", lambda **_: {"recommendations": [{"resident_id": "resident_expert", "confidence": "high"}]})
     submitted = []
     monkeypatch.setattr(wall.resident_handoff, "submit_invocation", lambda **payload: submitted.append(payload) or {"resident_id": "resident_0123456789ab", "lineage_id": "lineage_0123456789ab", "message_id": "msg_work"})
-    monkeypatch.setattr(wall.resident_handoff, "resume_and_wait", lambda **_: {"message": 'WALL_RESULT: {"status":"completed","summary":"Done"}'})
+    monkeypatch.setattr(wall, "_observe_result", lambda **_: {"message": 'WALL_RESULT: {"status":"completed","summary":"Done"}'})
     job = wall.action({"action": "implement", "block": point["id"]}, "owner")["job"]
     wall._run_job(job["id"])
     assert "resident_expert" in submitted[0]["message"]
@@ -1248,7 +1252,7 @@ def test_wall_preparation_failure_keeps_identity_and_can_retry(wall_project, mon
         return {**identity, "message_id": "msg_ready"}
 
     monkeypatch.setattr(wall.resident_handoff, "submit_invocation", submit)
-    monkeypatch.setattr(wall.resident_handoff, "resume_and_wait", lambda **_: {"message": 'WALL_RESULT: {"status":"completed","summary":"Ready and verified."}'})
+    monkeypatch.setattr(wall, "_observe_result", lambda **_: {"message": 'WALL_RESULT: {"status":"completed","summary":"Ready and verified."}'})
     job = wall.action({"action": "implement", "block": point["id"]}, "owner")["job"]
     wall._run_job(job["id"])
     failed = wall._read_state()["jobs"][job["id"]]
@@ -1283,7 +1287,7 @@ def test_wall_restart_resumes_existing_message(wall_project, monkeypatch):
     def resume(**kwargs):
         calls.append(kwargs)
         return {"message": 'WALL_RESULT: {"status":"completed","summary":"Reviewed."}'}
-    monkeypatch.setattr(wall.resident_handoff, "resume_and_wait", resume)
+    monkeypatch.setattr(wall, "_observe_result", resume)
     wall._run_job(job["id"])
     assert calls[0]["message_id"] == "msg_existing"
     assert wall._read_state()["jobs"][job["id"]]["status"] == "completed"
@@ -1403,7 +1407,7 @@ def test_wall_other_project_publish_never_borrows_portal_entrypoint(wall_project
 def test_other_project_publication_without_commit_preserves_dev(wall_project, monkeypatch, action):
     """缺少实际发布结果时不能因模型返回 completed 移除 Dev 成果。"""
     record = {**wall.project("portal", "owner"), "id": "other"}
-    job = {"id": "wall-unpublished", "action": action, "actor": "owner", "block": ".wall/dev.md#kept"}
+    job = {"id": "wall-unpublished", "status": "running", "action": action, "actor": "owner", "block": ".wall/dev.md#kept"}
     wall._change(lambda data: data["jobs"].__setitem__(job["id"], job))
     removed = []
     monkeypatch.setattr(wall, "_remove_point", lambda *args: removed.append(args))
@@ -1441,7 +1445,7 @@ def test_wall_verify_uses_real_framework_boundary(wall_project, monkeypatch, out
         return {"resident_id": "resident_0123456789ab", "lineage_id": "lineage_0123456789ab", "message_id": "msg_tests"}
     monkeypatch.setattr(native, "submit", submit)
     run_id = "testrun_0123456789abcdef"
-    monkeypatch.setattr(wall.resident_handoff, "resume_and_wait", lambda **_: {
+    monkeypatch.setattr(wall, "_observe_result", lambda **_: {
         "message": 'WALL_RESULT: ' + json.dumps({"status": "completed", "summary": "Tests repaired and passed", "test_run_ids": [run_id]})})
     with pytest.raises(ValueError, match="unknown Codex account"):
         wall.action({"action": "verify", "backend_route_id": "unknown-account"}, "owner")
@@ -1508,7 +1512,7 @@ def test_wall_service_recovery_respects_commit_receipt_and_original_input(
             wall._patch_job(job["id"], cancel_requested=True)
         raise wall.OperationError("service restarting", code="instruction.owner_unavailable", http_status=503,
                                   retryable=retryable, commit_state=commit_state, details={"owner": "lineage"})
-    monkeypatch.setattr(wall.resident_handoff, "resume_and_wait", unavailable)
+    monkeypatch.setattr(wall, "_observe_result", unavailable)
     wall._run_job(job["id"])
     saved = wall._read_state()["jobs"][job["id"]]
     assert saved["status"] == expected and saved["message_id"] == "msg_original"
@@ -1518,7 +1522,7 @@ def test_wall_service_recovery_respects_commit_receipt_and_original_input(
             calls.append(options)
             return {"message": 'WALL_RESULT: {"status":"completed","summary":"Recovered",'
                     '"test_run_ids":["testrun_0123456789abcdef"]}'}
-        monkeypatch.setattr(wall.resident_handoff, "resume_and_wait", restored)
+        monkeypatch.setattr(wall, "_observe_result", restored)
         wall._run_job(job["id"])
         assert calls[0]["message_id"] == "msg_original"
         assert wall._read_state()["jobs"][job["id"]]["status"] == "completed"
@@ -1537,7 +1541,7 @@ def test_wall_repairs_and_reruns_failed_cases_without_repeating_passed_work(wall
     def resume(**options):
         calls.append(options)
         return {"message": 'WALL_RESULT: {"status":"blocked","summary":"Unresolved failure","test_run_ids":["testrun_0123456789abcdef"]}'}
-    monkeypatch.setattr(wall.resident_handoff, "resume_and_wait", resume)
+    monkeypatch.setattr(wall, "_observe_result", resume)
     wall._run_job(job["id"])
     assert calls[0]["message_id"] == "msg_repair"
     finished = wall._read_state()["jobs"][job["id"]]
@@ -1564,15 +1568,14 @@ def test_wall_publication_validates_commit_and_keeps_other_cards(wall_project, m
             raise ValueError('publication_commit 尚未进入 Release 分支')
         return commit
     monkeypatch.setattr(portal_release,'require_released_commit',require_commit)
-    updates=[]
-    monkeypatch.setattr(wall,'_patch_job',lambda *a,**k:updates.append(k))
-    job={'id':'wall-publish','action':'publish','actor':'owner','block':'.wall/dev.md#selected'}
+    job = wall.action({"action": "publish", "block": ".wall/dev.md#selected"}, "owner")["job"]
     with pytest.raises(ValueError,match='尚未进入'):
         wall._finish(wall.project('portal','owner'),job,{'status':'completed','publication_commit':'b'*40})
-    assert not updates and '**selected**' in path.read_text()
+    assert not wall._state_store().read_job(job['id']).get('publication_commit')
+    assert '**selected**' in path.read_text()
     wall._finish(wall.project('portal','owner'),job,{'status':'completed','publication_commit':sha,'blocks':['.wall/dev.md#unrelated']})
     assert '**selected**' not in path.read_text() and '**unrelated**' in path.read_text()
-    assert updates[0]['publication_commit']==sha
+    assert wall._state_store().read_job(job['id'])['publication_commit'] == sha
     assert checked == ['b'*40,sha]
     wall._finish(wall.project('portal','owner'),job,{'status':'completed','publication_commit':sha})
     assert '**unrelated**' in path.read_text()
@@ -1697,7 +1700,7 @@ def test_an_analysis_counts_as_completed_only_when_wall_reads_its_output(wall_pr
             (wall_project / ".wall/WALL.md").write_text("# WALL\n\n- [验证记录](verification.md)\n", encoding="utf-8")
         return {"message": 'WALL_RESULT: {"status":"completed","summary":"Analysed."}'}
 
-    monkeypatch.setattr(wall.resident_handoff, "resume_and_wait", resume)
+    monkeypatch.setattr(wall, "_observe_result", resume)
     job = wall.action({"action": "analyse"}, "owner")["job"]
     wall._run_job(job["id"])
     finished = wall._read_state()["jobs"][job["id"]]

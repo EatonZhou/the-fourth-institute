@@ -84,7 +84,6 @@ def test_exp_admission_uses_single_paper_lookup(isolated_portal_case, monkeypatc
             pytest.fail('One Exp admission must not scan and register the entire library')
         monkeypatch.setattr(jobs, '_all_papers', no_scan)
         monkeypatch.setattr(jobs.PAPER_STORE, 'paper_by_id', lambda pid: {'id': pid, 'title': 'Fixture'} if pid == 'visible' else None)
-        monkeypatch.setattr(jobs, '_start_exp_task', lambda job: job)
         result = jobs.start_exp({'paper_id': 'visible'}, 'reader')
         assert result['paper_id'] == 'visible' and result['created_by'] == 'reader'
         assert jobs.start_exp({'paper_id': 'visible'}, 'reader')['job_id'] == result['job_id']

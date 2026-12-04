@@ -821,9 +821,11 @@ def test_generation_submission_recovery_preserves_handle_without_resending(store
         assert not observed and not inputs
         return
     assert result["status"] == "submitting"
-    waiting = resumed.generation(result["id"], "alice")
+    assert resumed.generation(result["id"], "alice") == persisted
+    assert not observed
+    waiting = resumed.advance_generation(result["id"], "alice")
     assert waiting["status"] == "submitting" and not waiting.get("message_id")
-    confirmed = resumed.generation(result["id"], "alice")
+    confirmed = resumed.advance_generation(result["id"], "alice")
     assert confirmed["status"] == "running"
     assert confirmed["message_id"] == "msg_original" and inputs == ["msg_original"]
     assert len(submitted) == 1 and len(observed) == 2
@@ -849,7 +851,7 @@ def test_legacy_generation_recovery_only_observes_original_locator(store, monkey
         assert instruction == "GetInstructionExecution"
         raise KeyError("no execution record yet")
     monkeypatch.setattr(lineage_workflows.isa_client, "call", read_only)
-    result = service.ProjectionService(Store()).generation(job["id"], "alice")
+    result = service.ProjectionService(Store()).advance_generation(job["id"], "alice")
     assert result["status"] == "submitting"
     expected = lineage_workflows.WorkflowBindings.prepare(job, request_id=job["id"])
     assert result["receipt"]["idempotency_key"] == expected["idempotency_key"]
@@ -875,7 +877,7 @@ def test_generation_results_remain_draft(store, resources, monkeypatch):
             return {"state": "completed", "reply_message_ids": ["msg_reply"]}
         return {"content_parts": [{"type": "text", "text": "页面已经实现并保存为草稿，请预览后发布。"}]}
     monkeypatch.setattr(service, "isa", isa)
-    result = runtime.generation("generation", "alice")
+    result = runtime.advance_generation("generation", "alice")
     assert result["status"] == "completed"
     assert result["revision"] == receipt["revision"] == 2
     assert result["response"].startswith("页面已经实现")
@@ -916,7 +918,7 @@ def test_generation_completion_requires_resource_action_receipt(store, monkeypat
         if name == "GetInputState"
         else {"content_parts": [{"type": "text", "text": '{"title":"不能再从聊天解析"}'}]}
     ))
-    result = service.ProjectionService(store).generation(job["id"], "alice")
+    result = service.ProjectionService(store).advance_generation(job["id"], "alice")
     assert result["status"] == "failed"
     assert "Workbench 资源动作" in result["error"]
     assert store.get(APP, "alice")["revision"] == 1
@@ -939,7 +941,7 @@ def test_generation_that_found_the_page_changed_reports_a_conflict(store, monkey
         if name == "GetInputState"
         else {"content_parts": [{"type": "text", "text": "工作台已是 revision 2，未保存。"}]}
     ))
-    result = service.ProjectionService(store).generation(job["id"], "alice")
+    result = service.ProjectionService(store).advance_generation(job["id"], "alice")
     assert result["status"] == "conflict"
     assert "v1 → 当前 v2" in result["error"] and "重新生成" in result["error"]
     assert store.get(APP, "alice")["revision"] == 2
@@ -958,7 +960,7 @@ def test_generation_formats_usage_limit_failures_without_rendering_raw_dicts(sto
     store.job(job["id"], "alice", job)
     monkeypatch.setattr(service, "isa", lambda *args, **kwargs: {"state": "failed", "error": failure})
 
-    result = service.ProjectionService(store).generation(job["id"], "alice")
+    result = service.ProjectionService(store).advance_generation(job["id"], "alice")
 
     assert result["status"] == "failed"
     assert result["input_error"] == failure
@@ -987,7 +989,7 @@ def test_reverse_plan_uses_resource_receipt_and_natural_reply(store, monkeypatch
         if name == "GetInputState"
         else {"content_parts": [{"type": "text", "text": "分析完成：当前结构可复用，无需新增步骤。"}]}
     ))
-    result = runtime.generation(job["id"], "alice")
+    result = runtime.advance_generation(job["id"], "alice")
     assert result["status"] == "completed"
     assert result["plan_hash"] == receipt["plan_hash"]
     assert result["response"].startswith("分析完成")
@@ -1231,12 +1233,12 @@ def test_generation_keeps_observing_until_all_replies_are_readable(store, monkey
         with subtests.test(visibility=visibility):
             if visibility == "forbidden":
                 with pytest.raises(PermissionError, match="reply access revoked"):
-                    runtime.generation(job["id"], "alice")
+                    runtime.advance_generation(job["id"], "alice")
             else:
-                assert runtime.generation(job["id"], "alice")["status"] == "running"
+                assert runtime.advance_generation(job["id"], "alice")["status"] == "running"
             assert store.job(job["id"], "alice")["status"] == "running"
     visibility = "ready"
-    assert runtime.generation(job["id"], "alice")["status"] == "completed"
+    assert runtime.advance_generation(job["id"], "alice")["status"] == "completed"
     assert store.job(job["id"], "alice")["message_id"] == "msg_request"
 
 
@@ -1454,3 +1456,33 @@ def test_release_role_recovers_interrupted_publication(store, resources, monkeyp
     monkeypatch.setattr(runtime, 'publish', publish)
     runtime.release_roles(store.get(APP, 'alice'), 'alice', {'coordinator': RESIDENT})
     assert not store.get(APP, 'alice', published=True)['bindings']['main']['residents']
+
+
+def test_generation_queue_expiry_migration_and_deletion(store, monkeypatch):
+    from management_portal.resources import business_tasks_store as tasks
+    from management_portal.workbench import durable_tasks as handlers, generation_storage
+    from management_portal.features.registry import contributions
+    from datetime import datetime, timezone
+
+    assert ('workbench', handlers.register) in contributions('business_tasks.handlers')
+    handlers.register()
+    runtime = service.ProjectionService(store)
+    job = dict(id='lost', status='submitting', workbench_id=APP, created_at='2020-01-01T00:00:00Z')
+    with store.database.transaction() as connection:
+        generation_storage.save(connection, job['id'], 'alice', job)
+    handlers.migrate()
+    handlers.migrate()
+    with tasks.database().read() as connection:
+        row = connection.execute("SELECT payload,deadline_at FROM tasks WHERE kind=%s AND task_id='lost'",
+                                 (handlers.GENERATION,)).fetchone()
+    assert row['payload'] == {} and row['deadline_at'] == datetime(2020, 1, 2, tzinfo=timezone.utc)
+    handlers.expire_generation('lost', {}, 'deadline')
+    handlers.expire_generation('lost', {}, 'another reason')
+    assert store.job('lost', 'alice', {**job, 'status': 'completed'}, active_only=True)['status'] == 'failed'
+    assert runtime.generation('lost', 'alice')['error'] == 'deadline'
+    assert handlers.run_generation('lost', {}) is None
+    second = store.job('pending', 'alice', {**job, 'id': 'pending'})
+    store.delete(APP, 'alice')
+    assert store.job('pending', 'alice', second)['status'] == 'cancelled'
+    handlers.expire_generation('pending', {}, 'deadline')
+    assert runtime.generation('pending', 'alice')['status'] == 'cancelled'

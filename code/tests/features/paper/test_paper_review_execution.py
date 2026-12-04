@@ -200,7 +200,7 @@ def test_paper_review_runs_as_portal_business_task(
             "get_resource_service",
         ) as resource_service,
         mock.patch(
-            'management_portal.resources.business_tasks.start',
+            'management_portal.features.paper.task_queue.enqueue',
             return_value=True,
         ) as start,
     ):

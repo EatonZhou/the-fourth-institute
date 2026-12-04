@@ -460,7 +460,7 @@ class ProjectionService:
             generation_submission.prepare(job)
             self.store.job(job_id, actor, job)
             generation_submission.advance(job, actor=actor, submit=True, store=self.store)
-            return self.store.job(job_id, actor, job)
+            return self.store.job(job_id, actor, job, active_only=True)
 
     def generation_prompt(self, app: dict, graph: dict, requirements: str, job_id: str) -> str:
         from .prompt_context import fit_prompt, resource_snapshot
@@ -531,6 +531,8 @@ TriggerEvent 回执的输入 ID 用 Projection.eventInputIds(receipt) 读取；�
                 if receipt.get("payload_hash") != payload_hash:
                     raise ProjectionError("projection.generation_replay", "同一生成任务不能提交不同页面结果", 409)
                 return dict(receipt)
+            if job["status"] not in {"running", "submitting"}:
+                raise ProjectionError("projection.generation_closed", "生成任务已结束", 409)
             pending = job.get("pending_save")
             if pending and (pending.get("payload_hash") != payload_hash or pending.get("saved_by") != resident_id):
                 raise ProjectionError("projection.generation_replay", "生成任务已有不同的待确认页面结果", 409)
@@ -547,7 +549,7 @@ TriggerEvent 回执的输入 ID 用 Projection.eventInputIds(receipt) 读取；�
             if not pending:
                 pending = {"payload_hash": payload_hash, "changes": changes, "saved_by": resident_id}
                 job["pending_save"] = pending
-                self.store.job(job_id, job["created_by"], job)
+                self._save_active_generation(job)
             if not replayed:
                 saved = self.apply_update(app_id, {**changes, "expected_revision": expected_revision}, resident_id)
             else:
@@ -562,7 +564,7 @@ TriggerEvent 回执的输入 ID 用 Projection.eventInputIds(receipt) 读取；�
             }
             job.pop("pending_save", None)
             job["save_receipt"] = receipt
-            self.store.job(job_id, job["created_by"], job)
+            self._save_active_generation(job)
             return dict(receipt)
 
     def save_reverse_plan(self, app_id: str, payload: dict, resident_id: str) -> dict:
@@ -583,6 +585,8 @@ TriggerEvent 回执的输入 ID 用 Projection.eventInputIds(receipt) 读取；�
                 if receipt.get("plan_hash") != digest:
                     raise ProjectionError("projection.reverse_replay", "同一反投影任务不能提交不同计划", 409)
                 return dict(receipt)
+            if job["status"] not in {"running", "submitting"}:
+                raise ProjectionError("projection.generation_closed", "生成任务已结束", 409)
             job.update(
                 plan=plan,
                 plan_hash=digest,
@@ -590,10 +594,18 @@ TriggerEvent 回执的输入 ID 用 Projection.eventInputIds(receipt) 读取；�
                 plan_author=resident_id,
                 plan_receipt={"job_id": job_id, "workbench_id": app_id, "plan_hash": digest, "saved_by": resident_id},
             )
-            self.store.job(job_id, job["created_by"], job)
+            self._save_active_generation(job)
             return dict(job["plan_receipt"])
 
+    def _save_active_generation(self, job):
+        saved = self.store.job(job["id"], job["created_by"], job, active_only=True)
+        if saved["status"] not in {"running", "submitting"}:
+            raise ProjectionError("projection.generation_closed", "生成任务已结束", 409)
+
     def generation(self, job_id: str, actor: str) -> dict:
+        return self.store.job(job_id, actor)
+
+    def advance_generation(self, job_id: str, actor: str) -> dict:
         with self.lock(f"generation:{job_id}"):
             job = self.store.job(job_id, actor)
             if job["status"] in {"completed", "failed", "cancelled", "conflict"}:
@@ -604,11 +616,11 @@ TriggerEvent 回执的输入 ID 用 Projection.eventInputIds(receipt) 读取；�
                 from . import generation_submission
                 if not job.get("receipt"):
                     generation_submission.prepare(job)
-                    self.store.job(job_id, actor, job)
+                    self.store.job(job_id, actor, job, active_only=True)
                 generation_submission.advance(job, actor=actor)
-                self.store.job(job_id, actor, job)
+                self.store.job(job_id, actor, job, active_only=True)
             if not job.get("message_id"):
-                return job
+                return self.store.job(job_id, actor)
             try:
                 observed = resident_handoff.observe_invocation(
                     actor=actor, resident_id=job["resident_id"], lineage_id=job["lineage_id"], message_id=job["message_id"])
@@ -616,7 +628,7 @@ TriggerEvent 回执的输入 ID 用 Projection.eventInputIds(receipt) 读取；�
                 failure = error.input_state.get("error")
                 job.update(status=error.status, input_state=error.status,
                            error=generation_failure_message(failure), input_error=failure)
-                return self.store.job(job_id, actor, job)
+                return self.store.job(job_id, actor, job, active_only=True)
             state, result = observed["input_state"], observed["result"]
             job.update(input_state=state.get("state"), input_updated_at=state.get("updated_at"))
             if state.get("state") == "queued":
@@ -644,7 +656,7 @@ TriggerEvent 回执的输入 ID 用 Projection.eventInputIds(receipt) 读取；�
                     job.update(status="completed", response=text[:400_000])
                     if job.get("kind") != "reverse":
                         job["revision"] = receipt["revision"]
-            return self.store.job(job_id, actor, job)
+            return self.store.job(job_id, actor, job, active_only=True)
 
 
 @lru_cache(maxsize=1)

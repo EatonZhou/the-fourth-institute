@@ -27,7 +27,10 @@ from management_common.operation.identity import operation_identity_scope
 from management_common.principal.principal_core import OperationIdentity
 from management_common.projection_receipts import CommittedProjectionError, collect_projection_failures
 
-from . import page_admission, slow_call_profile
+from management_common.operation.errors import OperationError
+from management_common.postgres.commit_observation import observe
+
+from . import owner_outcomes, page_admission, slow_call_profile
 from .authorization_contract import Unresolved
 from .catalog import declaration as declaration_for, instruction_catalog
 from .contracts import (
@@ -153,6 +156,16 @@ class OwnerBinding:
     # references in the receipt and ask the owner for a read-only view on replay.
     replay_views: dict[str, Callable[[Invocation, Mapping[str, Any]], Any]] = field(default_factory=dict)
 
+    # Owners opt in after marking every non-transactional mutation boundary.
+    observed_outcomes: frozenset[str] = frozenset()
+
+    verify_owner_result: dict[str, Callable[[Mapping[str, Any]], bool]] = field(default_factory=dict)
+
+    @property
+    def reconcilable_instructions(self) -> frozenset[str]:
+        """Owner registrations exposed to receipt audits after cold startup."""
+        return self.observed_outcomes.union(self.recover_interrupted)
+
     def handler(self, name: str) -> Handler:
         return self.handlers[name]
 
@@ -182,6 +195,19 @@ def _with_tool_handlers(binding: OwnerBinding) -> OwnerBinding:
         return reader(inv, object_id) if reader else None
 
     return replace(binding, handlers=handlers, version_of=version_of, replay_views=replay_views)
+
+
+def _owner_failure(exc, evidence, *, observed_outcome):
+    error = normalize_error(exc)
+    state = error.failure_payload()["commit_state"]
+    if evidence.committed or evidence.commit_unconfirmed or evidence.external_possible:
+        if state != "committed":
+            error.commit_state = "unknown"
+            error.details.pop("domain_committed", None)
+    elif observed_outcome and state == "unknown" and not isinstance(exc, OperationError):
+        error.commit_state = "not_committed"
+        error.retryable = True
+    return error
 
 
 class Authorizer(Protocol):
@@ -432,14 +458,20 @@ class InstructionKernel:
         committed_failure: Exception | None = None
         try:
             with self._identity_scope(invocation.context), self._instruction_scope(instruction_id):
-                with collect_projection_failures() as failures:
+                with collect_projection_failures() as failures, observe() as evidence, owner_outcomes.collecting(invocation, store):
                     try:
                         with before_domain_mutation():
                             handler = self.binding.handler(invocation.name)
                         result = handler(invocation)
+                    except CommittedProjectionError:
+                        raise
                     except Exception as exc:  # noqa: BLE001
                         if not failures:
-                            raise
+                            error = _owner_failure(exc, evidence, observed_outcome=(
+                                invocation.name in self.binding.observed_outcomes))
+                            if error is exc:
+                                raise
+                            raise error from exc
                         committed_failure = exc
             if committed_failure is not None:
                 raise committed_failure
@@ -475,8 +507,15 @@ class InstructionKernel:
                 )
             return failed_result(instruction_id, call.instruction, error)
         if store is not None:
-            store.finish(instruction_id, status="committed", now=now_iso(), result=result,
-                         declaration=invocation.declaration)
+            try:
+                store.finish(instruction_id, status="committed", now=now_iso(), result=result,
+                             declaration=invocation.declaration)
+            except Exception:
+                LOGGER.exception("Could not persist owner response for %s", instruction_id)
+                return failed_result(instruction_id, call.instruction, InstructionError(
+                    "instruction.owner_unavailable", "业务处理已返回，执行回执未获确认；请按原键核对",
+                    commit_state="unknown",
+                ))
         return InstructionResult(instruction_id, call.instruction, "committed", result=result)
 
     def _settle_failure(self, instruction_id: str, call: InstructionCall, error: InstructionError) -> InstructionResult:
@@ -487,7 +526,8 @@ class InstructionKernel:
         content run again instead of replaying the failure (decision_898b8911a2ff).
         """
         if self.store is not None:
-            if error.retryable and error.commit_state == "not_committed":
+            failure = error.failure_payload()
+            if failure["retryable"] and failure["commit_state"] == "not_committed":
                 self.store.discard(instruction_id)
             else:
                 self.store.finish(instruction_id, status="failed", now=now_iso(), error=error.to_dict())
@@ -509,9 +549,8 @@ class InstructionKernel:
         )
 
     def _replay(self, invocation: Invocation, record: dict[str, Any]) -> InstructionResult:
-        if (record.get("error") or {}).get("details", {}).get("reason") in {
-            "interrupted", "interrupted_recovery_pending",
-        } and invocation.name in self.binding.recover_interrupted:
+        record = self._confirmed_outcome(record)
+        if (record.get("error") or {}).get("commit_state") == "unknown" and invocation.name in self.binding.recover_interrupted:
             record = self._recover_interrupted(invocation, record)
         if (record.get("error") or {}).get("code") == "instruction.projection_pending":
             record = self._recover_projection(invocation, record, now=now_iso())
@@ -561,9 +600,7 @@ class InstructionKernel:
             if not acquired:
                 return pending()
             current = self.store.get(instruction_id)
-            if current is None or (current.get("error") or {}).get("details", {}).get("reason") not in {
-                "interrupted", "interrupted_recovery_pending",
-            }:
+            if current is None or (current.get("error") or {}).get("commit_state") != "unknown":
                 return current or record
             original = Invocation(invocation.declaration, invocation.call, invocation.context, instruction_id)
             try:
@@ -678,6 +715,20 @@ class InstructionKernel:
             invocation = Invocation(declaration, call, context, instruction_id)
             return self.binding.streams[declaration.name](invocation)
 
+    def _confirmed_outcome(self, record):
+        if (record["status"] == "failed" and (record.get("error") or {}).get("commit_state") == "unknown"
+                and "owner_result" in (record.get("references") or {})):
+            verify = self.binding.verify_owner_result.get(record["instruction"])
+            if verify:
+                try:
+                    if not verify(record["references"]["owner_result"]):
+                        return record
+                except Exception:
+                    LOGGER.exception("Could not verify owner result for %s", record["instruction_id"])
+                    return record
+            return self.store.reconcile_owner_result(record["instruction_id"]) or record
+        return record
+
     def execution_record_for_request(
         self, instruction: str, request_key: str, context: InstructionContext,
     ) -> dict[str, Any]:
@@ -715,10 +766,13 @@ class InstructionKernel:
             # querying a disconnected execution never repeats its handler.
             self.store.settle_execution(instruction_id, now=now_iso())
             record = self.store.get(instruction_id)
+        record = self._confirmed_outcome(record)
         result = {
             key: copy.deepcopy(record[key])
             for key in ("instruction_id", "instruction", "status", "references", "error", "created_at", "updated_at")
         }
+        if result["status"] != "committed" and "owner_result" in (result["references"] or {}):
+            result["references"] = {}
         return result
 
 

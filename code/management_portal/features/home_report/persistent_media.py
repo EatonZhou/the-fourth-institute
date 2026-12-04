@@ -3,9 +3,9 @@ import hashlib
 import json
 import logging
 import shutil
-import time
+from datetime import datetime, timedelta, timezone
 import uuid
-from management_common.file.lock import lock_descriptor, try_lock_descriptor
+from management_common.directory.retention import RetentionStore
 from management_common.portal.paths import path as portal_path
 
 from management_portal.resources import business_tasks
@@ -13,6 +13,9 @@ from management_portal.features.home_report.report import digest, reauthorize
 from management_portal.features.home_report.media import FILES, MediaStore, render, _SLOTS, bundle_files
 from management_portal.features.home_report.quality import quality as normalize_quality
 
+from .store import COLLECTION, ReportStore
+
+KIND = "home_report.media"
 _LOG = logging.getLogger(__name__)
 
 
@@ -93,33 +96,24 @@ class PersistentMedia:
         self.store = store
         self.renderer = renderer
 
-    @staticmethod
-    def task(identifier, revision, quality='medium'):
-        return f'persistent-home-report:{identifier}:{revision}:{quality}'
-
     def names(self, quality):
         quality = normalize_quality(quality)
         return ('media', 'media-state.json') if quality == 'medium' else (f'media-{quality}', f'media-{quality}-state.json')
 
-    def lease_path(self,identifier,number,quality='medium'):
-        suffix = '' if quality == 'medium' else '-' + normalize_quality(quality)
-        return self.store.root/'.locks'/f'media-{identifier}-{number}{suffix}'
-
-    def active(self,identifier,number,quality='medium'):
-        path=self.lease_path(identifier,number,quality)
-        if not path.exists(): return False
-        with path.open('r+b') as stream:
-            return not try_lock_descriptor(stream.fileno())
-        return False
-
     def status(self, identifier, number, actor, *, quality='medium', include_review=True):
         quality = normalize_quality(quality)
-        _, number, snapshot = self.store.get(identifier, actor, number)
+        record, number, snapshot = self.store.get(identifier, actor, number)
         directory = self.store.directory(identifier) / str(number)
         folder, pending_name = self.names(quality)
         complete = directory / folder / 'state.json'
         pending = directory / pending_name
-        state = json.loads(complete.read_text()) if complete.exists() else json.loads(pending.read_text()) if pending.exists() else None
+        job = record.get('media_jobs', {}).get(f'{number}/{quality}')
+        if complete.exists():
+            state = json.loads(complete.read_text())
+        elif job:
+            state = {key: job[key] for key in ('status', 'version', 'quality', 'error', 'cancelled_by') if key in job}
+        else:
+            state = json.loads(pending.read_text()) if pending.exists() else None
         if state is None:
             if quality != 'low':
                 from management_portal.features.home_report.review import authoring_status
@@ -127,11 +121,6 @@ class PersistentMedia:
             return None
         if state.get('quality', 'medium') != quality:
             raise ValueError('媒体质量与固定产物不一致')
-        if state['status'] == 'pending' and not self.active(identifier,number,quality):
-            # A worker can finish between the first read and the lease check.
-            state = json.loads(complete.read_text()) if complete.exists() else json.loads(pending.read_text())
-            if state['status'] == 'pending':
-                state = {**state,'status':'failed','error':'上次生成已中断，可以重试。'}
         result = {**state, 'report_id':identifier, 'revision':number, 'quality':quality,
                   'base_url':f'/api/home-report/reports/{identifier}/{number}/media/{quality}/file'}
         if quality == 'high' and result['status'] == 'ready' and include_review:
@@ -156,92 +145,100 @@ class PersistentMedia:
                 ReviewService().ensure_reviewers({'kind': 'report_video',
                     'author': snapshot.get('author'),
                     'responsible_resident_id': responsible(self.store, snapshot, actor)}, actor)
-        task = self.task(identifier, number, quality)
+        key = f'{number}/{quality}'
         with self.store.lock(identifier):
             previous = self.status(identifier, number, actor, quality=quality)
-            if previous and (previous['status'] in {'ready','cancelled'} or self.active(identifier,number,quality) or not retry):
+            if previous and (previous['status'] != 'failed' or not retry):
                 return previous
-            if not _SLOTS.acquire(blocking=False):
-                raise RuntimeError('视频生成繁忙，请稍后重试')
-            directory = self.store.directory(identifier) / str(number)
-            folder, pending_name = self.names(quality)
-            lease=None
-            state = {'status':'pending','version':snapshot['version'], 'quality':quality}
-            try:
-                lease=self.lease_path(identifier,number,quality).open('a+b')
-                lock_descriptor(lease.fileno())
-                with self.store.writer(identifier):
-                    _atomic(directory / pending_name, state)
-            except BaseException:
-                if lease is not None: lease.close()
-                _SLOTS.release()
-                raise
-            def generate():
-                started = time.monotonic()
-                stage = None
-                retention = None
-                temporary_owner=f'home-report-render:{identifier}:{number}:{quality}'
+            task_id = uuid.uuid4().hex
+            state = {'status': 'pending', 'version': snapshot['version'], 'quality': quality}
+            with self.store.writer(identifier) as writer:
+                record = writer.get(COLLECTION, identifier)
+                record.setdefault('media_jobs', {})[key] = {**state, 'actor': actor, 'task_id': task_id}
+                writer.put(COLLECTION, identifier, record)
+                business_tasks.enqueue(writer.connection, kind=KIND, task_id=task_id,
+                    payload={'report_id': identifier, 'revision': number, 'quality': quality},
+                    deadline_at=datetime.now(timezone.utc) + timedelta(hours=2))
+        return {**state, 'report_id': identifier, 'revision': number}
+
+    def finish(self, task_id, payload, status, **details):
+        identifier = payload['report_id']
+        key = f"{payload['revision']}/{payload['quality']}"
+        try:
+            with self.store.lock(identifier), self.store.writer(identifier) as writer:
+                record = writer.get(COLLECTION, identifier)
+                job = record.get('media_jobs', {}).get(key, {})
+                if job.get('task_id') == task_id and job['status'] == 'pending':
+                    job.update(status=status, **details)
+                    writer.put(COLLECTION, identifier, record)
+        except FileNotFoundError:
+            pass  # Deletion owns the terminal outcome.
+        RetentionStore().release_owner(f'home-report-render:{task_id}')
+
+    def run(self, task_id, payload):
+        identifier, number, quality = payload['report_id'], payload['revision'], payload['quality']
+        key = f'{number}/{quality}'
+        try:
+            job = self.store.record(identifier).get('media_jobs', {}).get(key, {})
+        except FileNotFoundError:
+            job = {}
+        if job.get('task_id') != task_id or job['status'] != 'pending':
+            RetentionStore().release_owner(f'home-report-render:{task_id}')
+            return
+        actor = job['actor']
+        folder = self.store.directory(identifier) / str(number) / self.names(quality)[0]
+        try:
+            _, _, snapshot = self.store.get(identifier, actor, number)
+            self.store.authorize(actor, 'UpdateResource', identifier)
+            if snapshot['version'] != job['version']:
+                raise ValueError('固定报告已变化')
+            if not folder.exists():
+                if not _SLOTS.acquire(blocking=False):
+                    return 5
                 try:
-                    self.store.get(identifier, actor, number)
-                    self.store.authorize(actor, 'UpdateResource', identifier)
-                    # Render outside the registered object tree. A deletion can
-                    # commit immediately; only the short final commit writes it.
-                    temporary_root=portal_path('runtime')/'tmp'/'home-report'
-                    temporary_root.mkdir(parents=True,exist_ok=True,mode=0o700)
-                    stage = temporary_root / ('render-'+uuid.uuid4().hex)
-                    from management_common.directory.retention import RetentionStore
-                    retention=RetentionStore()
-                    # The OS lease proves the prior process has stopped. Release
-                    # its registered temporary trees through the shared queue.
-                    retention.release_owner(temporary_owner)
-                    retention.declare(stage,category='runtime_tmp',owner_id=temporary_owner)
-                    stage.mkdir(mode=0o700)
-                    result = self.renderer({**snapshot, 'media_quality':quality}, stage)
-                    with self.store.lock(identifier), self.store.writer(identifier):
-                        # Access may change during the long render. Do not commit revoked work.
-                        self.store.get(identifier, actor, number)
-                        self.store.authorize(actor, 'UpdateResource', identifier)
-                        if quality != 'low':
-                            require_authored(self.store,snapshot,actor,quality)
-                        if json.loads((directory / pending_name).read_text()).get('status') == 'cancelled':
-                            return
-                        hashes = {name: hashlib.sha256((stage / name).read_bytes()).hexdigest() for name in bundle_files(stage)}
-                        _atomic(stage / 'state.json', {**state, **result, 'status':'ready', 'assets':hashes})
-                        commit = directory / ('.media-' + uuid.uuid4().hex)
-                        shutil.copytree(stage,commit)
-                        commit.rename(directory / folder)
-                    if quality == 'high':
-                        from management_portal.features.home_report.review import submit
-                        submit(self.store, identifier, number, actor, media={**state, 'assets':hashes})
-                except Exception as exc:
-                    try:
-                        with self.store.writer(identifier):
-                            if (directory / pending_name).exists() and json.loads((directory / pending_name).read_text()).get('status') == 'cancelled':
-                                return
-                            _atomic(directory / pending_name, {**state, 'status':'failed','error':str(exc)[:800],
-                                    'generation_seconds':round(time.monotonic()-started,3)})
-                    except FileNotFoundError:
-                        pass  # A deleted report is never recreated by a late worker.
+                    self.render_bundle(task_id, identifier, number, quality, actor, snapshot, folder)
                 finally:
-                    try:
-                        if stage and stage.exists(): shutil.rmtree(stage)
-                    finally:
-                        try:
-                            if retention is not None:
-                                retention.finish(temporary_owner)
-                                retention.release_owner(temporary_owner)
-                        finally:
-                            lease.close()
-                            _SLOTS.release()
-            try:
-                if not business_tasks.start(task, generate):
-                    lease.close()
                     _SLOTS.release()
-            except BaseException:
-                lease.close()
-                _SLOTS.release()
-                raise
-        return {**state,'report_id':identifier,'revision':number}
+        except (PermissionError, FileNotFoundError, ValueError, RuntimeError) as exc:
+            self.finish(task_id, payload, 'failed', error=f'媒体生成失败（{type(exc).__name__}）')
+            return
+        if folder.exists() and quality == 'high':
+            from .review import submit
+            submit(self.store, identifier, number, actor, media=json.loads((folder / 'state.json').read_text()))
+        self.finish(task_id, payload, 'ready')
+
+    def render_bundle(self, task_id, identifier, number, quality, actor, snapshot, folder):
+        from .review import require_authored
+        owner = f'home-report-render:{task_id}'
+        stage = portal_path('runtime') / 'tmp' / 'home-report' / uuid.uuid4().hex
+        retention = RetentionStore()
+        retention.declare(stage, category='runtime_tmp', owner_id=owner)
+        try:
+            stage.mkdir(parents=True, mode=0o700)
+            result = self.renderer({**snapshot, 'media_quality': quality}, stage)
+            hashes = {name: hashlib.sha256((stage / name).read_bytes()).hexdigest() for name in bundle_files(stage)}
+            _atomic(stage / 'state.json', {**result, 'status': 'ready', 'version': snapshot['version'],
+                                            'quality': quality, 'assets': hashes})
+            with self.store.lock(identifier), self.store.writer(identifier) as writer:
+                record = writer.get(COLLECTION, identifier)
+                job = record['media_jobs'][f'{number}/{quality}']
+                if job['task_id'] != task_id or job['status'] != 'pending' or folder.exists():
+                    return
+                self.store.get(identifier, actor, number)
+                self.store.authorize(actor, 'UpdateResource', identifier)
+                if quality != 'low' and not require_authored(self.store, snapshot, actor, quality):
+                    raise ValueError('分镜创作未完成')
+                commit = folder.parent / ('.media-' + task_id)
+                if commit.exists():
+                    shutil.rmtree(commit)
+                shutil.copytree(stage, commit)
+                commit.rename(folder)
+        finally:
+            try:
+                if stage.exists():
+                    shutil.rmtree(stage)
+            finally:
+                retention.finish(owner)
 
     def cancel(self, identifier, number, actor, *, quality='medium'):
         quality = normalize_quality(quality)
@@ -259,8 +256,14 @@ class PersistentMedia:
             if state['status'] != 'pending':
                 return state
             state = {**state, 'status':'cancelled','cancelled_by':actor}
-            with self.store.writer(identifier):
-                _atomic(self.store.directory(identifier) / str(number) / self.names(quality)[1], state)
+            with self.store.writer(identifier) as writer:
+                record = writer.get(COLLECTION, identifier)
+                job = record.get('media_jobs', {}).get(f'{number}/{quality}')
+                if job:
+                    job.update(status='cancelled', cancelled_by=actor)
+                    writer.put(COLLECTION, identifier, record)
+                else:
+                    _atomic(self.store.directory(identifier) / str(number) / self.names(quality)[1], state)
             return state
 
     def file(self, identifier, number, name, actor, *, quality='medium'):
@@ -282,3 +285,16 @@ class PersistentMedia:
         if digest.hexdigest() != expected:
             raise FileNotFoundError('媒体资产摘要缺失或不符')
         return path, FILES[name]
+
+def run_media(task_id, payload):
+    return PersistentMedia(ReportStore()).run(task_id, payload)
+
+
+def expire_media(task_id, payload, reason):
+    PersistentMedia(ReportStore()).finish(task_id, payload, 'failed', error=reason)
+
+
+def register_tasks():
+    from . import home_explanation_media
+    business_tasks.register(KIND, run_media, expire_media)
+    home_explanation_media.register_tasks()

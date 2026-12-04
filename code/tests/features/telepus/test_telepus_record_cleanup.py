@@ -104,10 +104,20 @@ def test_refresh_maintains_expiry_once_per_minute_without_blocking_replies(monke
 
     monkeypatch.setattr(cli, 'time', SimpleNamespace(monotonic=lambda: now[0], sleep=lambda _: now.__setitem__(0, next(ticks))))
     monkeypatch.setattr(cli, 'TelegramClient', lambda: object())
-    monkeypatch.setattr(cli, 'telegram_adapter', lambda _: SimpleNamespace(router=SimpleNamespace(store=SimpleNamespace(prune_expired_callback_tokens=cleanup)), refresh_routes=refresh))
+    monkeypatch.setattr(cli, 'telegram_adapter', lambda _: SimpleNamespace(router=SimpleNamespace(store=SimpleNamespace(prune_expired_callback_tokens=cleanup, prune_expired_attachments=lambda: 0)), refresh_routes=refresh))
     monkeypatch.setattr(weixin_adapter, 'WeixinAdapter', lambda: SimpleNamespace(quotes=SimpleNamespace(prune=lambda: 0), store=SimpleNamespace(active_actors=lambda: []), notifications=SimpleNamespace(diagnostic=lambda *args: diagnostics.append(args))))
     monkeypatch.setattr(refresh_service, 'NotificationScheduler', lambda _: SimpleNamespace(start=lambda: None, close=lambda: None))
     assert cli.run_telegram_refresh_daemon(['--max-iterations', '4']) == 0
     assert cleanups == [0, 60]
     assert replies == [0, 3, 60, 63]
     assert len(diagnostics) == (2 if fail else 0)
+
+def test_attachment_cleanup_keeps_live_rows(reminder):
+    store = reminder.notices.router
+    tokens = [store.create_attachment_delivery(chat_id='chat', telegram_user_id='7', portal_actor=ACTOR,
+              source_message_id='reply', attachment={'filename': 'example.txt'}) for _ in range(3)]
+    with store.connect() as conn:
+        conn.execute("UPDATE attachment_deliveries SET expires_at=now() WHERE token IN (?,?)", tokens[:2])
+    assert [store.prune_expired_attachments(limit=1) for _ in range(3)] == [1, 1, 0]
+    with store.connect() as conn:
+        assert [row[0] for row in conn.execute("SELECT token FROM attachment_deliveries")] == tokens[2:]

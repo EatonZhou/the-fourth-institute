@@ -291,7 +291,7 @@ def test_a_facade_info_goes_to_the_steward_and_shows_with_the_next_request(facad
 
     # Like every internal note it comes from the facade; the context names the sender.
     assert [(target, actor, content) for target, actor, content, _options in forwarded] == [
-        (steward, resident_id, "登录页改到周五上线。"), (steward, resident_id, "登录页改到周五上线。"),
+        (steward, resident_id, "登录页改到周五上线。"),
     ]
     assert {options["message_id"] for *_rest, options in forwarded} == {
         family_facade.info_forward_message_id(resident_id, info_id),
@@ -654,6 +654,13 @@ def test_member_terminal_events_are_also_reported_for_the_facade(facade, monkeyp
     from management_portal.society_service.lineage import program_terminal_reconciliation as terminal
 
     facade_id = _relayed(facade, monkeypatch)
+
+    from management_portal.society_service import terminal_outbox
+    from management_portal.society_service.state_store import get_lineage_data_store
+    with get_lineage_data_store().database.read() as c:
+        assert terminal_outbox._subjects(c, MEMBER, "msg_00000000000000e4") == {
+            MEMBER: "msg_00000000000000e4", facade_id: "msg_00000000000000f4"}
+        assert terminal_outbox._subjects(c, MEMBER, "msg_forged0000000000") == {MEMBER: "msg_forged0000000000"}
 
     assert family_facade.relay_source_of(MEMBER, "msg_00000000000000e4") == (facade_id, "msg_00000000000000f4")
     # A message that merely carries the mark, without the recorded relay, is not the facade's work.

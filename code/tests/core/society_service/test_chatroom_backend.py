@@ -370,6 +370,7 @@ def test_quoting_a_resident_does_not_call_them_without_an_authored_mention(linea
     asked = chatroom_backend.post_message(ALICE, room, text(f"@{HELPER} 看方案"))
     delivery = asked["deliveries"][0]
     lineage.reply(HELPER, delivery["input_message_id"], f"方案里引用 @bob 和 @{REVIEWER}")
+    chatroom_backend.run_delivery(delivery["id"], {"chatroom_id": room})
     source = next(item for item in chatroom_backend.list_messages(ALICE, room)["messages"] if item["author_id"] == HELPER)
     for body in ("仅引用", f"`@{HELPER}` 只讨论这个标记"):
         reply = chatroom_backend.post_message(ALICE, room, text(body), quote={"message_id": source["message_id"]})
@@ -440,7 +441,7 @@ def test_the_reply_shows_once_and_failures_are_reported_in_the_chatroom(lineage)
 
     failed = chatroom_backend.post_message(ALICE, chatroom_id, text(f"@{HELPER} 再来"))
     lineage.reply(HELPER, failed["deliveries"][0]["input_message_id"], state="failed")
-    chatroom_backend.list_messages(ALICE, chatroom_id)
+    chatroom_backend.run_delivery(failed["deliveries"][0]["id"], {"chatroom_id": chatroom_id})
     assert _texts(chatroom_id)[-1] == ("system", "portal", f"{HELPER} 未完成这次回复（失败）。原因：模型调用失败")
 
     lineage.refuse[HELPER] = "需要有效的 Portal 登录身份"
@@ -456,13 +457,13 @@ def test_resident_replies_never_call_other_residents(lineage):
     chatroom_id = chatroom_backend.create_chatroom(ALICE, [])["chatroom_id"]
     posted = chatroom_backend.post_message(ALICE, chatroom_id, text(f"@{HELPER} 开始"))
     lineage.reply(HELPER, posted["deliveries"][0]["input_message_id"], f"交给 @{REVIEWER} 检查")
-    chatroom_backend.list_messages(ALICE, chatroom_id)
+    chatroom_backend.run_delivery(posted["deliveries"][0]["id"], {"chatroom_id": chatroom_id})
     assert [call[1]["resident_id"] for call in lineage.deliveries()] == [HELPER]
     assert _texts(chatroom_id)[-1] == ("agent", HELPER, f"交给 @{REVIEWER} 检查")
 
 
-def test_a_queued_intent_is_sent_once_by_the_next_reader(lineage, monkeypatch):
-    """发送前中断的投递意图由下一次读取补发，且只发一次"""
+def test_a_queued_intent_is_sent_once_by_the_worker(lineage, monkeypatch):
+    """发送前中断的投递由后台任务补发，读取不会触发补发"""
     chatroom_id = chatroom_backend.create_chatroom(ALICE, [])["chatroom_id"]
     deliver = chatroom_backend._deliver
     # The posting request stops after recording the intent, before sending it.
@@ -472,6 +473,10 @@ def test_a_queued_intent_is_sent_once_by_the_next_reader(lineage, monkeypatch):
     monkeypatch.setattr(chatroom_backend, "_deliver", deliver)
     chatroom_backend.list_messages(ALICE, chatroom_id)
     chatroom_backend.list_messages(ALICE, chatroom_id)
+    assert lineage.deliveries() == []
+    delivery, = chatroom_backend._store().get(chatroom_id)["deliveries"]
+    for _ in range(2):
+        assert chatroom_backend.run_delivery(delivery["id"], {"chatroom_id": chatroom_id}) > 0
     assert len(lineage.deliveries()) == 1
     assert lineage.deliveries()[0][2] == ALICE
 
@@ -820,7 +825,7 @@ def test_each_called_resident_shows_its_progress_until_it_replies(lineage, monke
     reads = [call for call in lineage.calls if call[0] == "GetInputState"]
     assert {(call[1]["resident_id"], call[1]["include_progress"], call[2]) for call in reads} == {(HELPER, True, BOB), (REVIEWER, True, BOB)}
 
-    # A finished Resident drops out at once; its reply comes back with the next read.
+    # A finished Resident drops out at once; the worker projects its reply.
     lineage.reply(HELPER, helper["input_message_id"], "看完了")
     assert [item["resident_id"] for item in chatroom_backend.get_chatroom(ALICE, chatroom_id)["active_deliveries"]] == [REVIEWER]
 
@@ -858,7 +863,7 @@ def test_a_called_residents_progress_wakes_only_its_chatroom_view(lineage):
     ]:
         assert chatroom_backend.handle_resident_progress(business_ref=ref, resident_id=resident_id, message_id=message_id) == {}
     lineage.reply(HELPER, input_message_id, "完成")
-    chatroom_backend.list_messages(ALICE, chatroom_id)
+    chatroom_backend.run_delivery(posted["deliveries"][0]["id"], {"chatroom_id": chatroom_id})
     assert chatroom_backend.handle_resident_progress(
         business_ref=business_ref, resident_id=HELPER, message_id=input_message_id,
     ) == {}
@@ -1119,3 +1124,79 @@ def test_room_relation_changes_batch_members_calls_and_deliveries(isolated_porta
     for field in ('members', 'called_residents'):
         assert actual[field] == sorted(after[field])
     assert actual['deliveries'] == after['deliveries']
+
+
+@pytest.mark.parametrize("code", ["instruction.forbidden", "instruction.not_found"])
+def test_reconciliation_records_one_failure_notice(lineage, monkeypatch, code):
+    from management_portal.hatg.contracts import InstructionError
+    room = chatroom_backend.create_chatroom(ALICE, [])["chatroom_id"]
+    posted = chatroom_backend.post_message(ALICE, room, text(f"@{HELPER} 核对"))
+    delivery, = posted["deliveries"]
+    payload = {"chatroom_id": room}
+
+    def reject(*args, **kwargs):
+        raise InstructionError(code, "无法核对投递")
+
+    monkeypatch.setattr(chatroom_backend, "_execute", reject)
+    chatroom_backend.list_messages(ALICE, room)
+    assert chatroom_backend._store().get(room)["deliveries"][0]["status"] == "delivered"
+    for _ in range(2):
+        assert chatroom_backend.run_delivery(delivery["id"], payload) is None
+    chatroom_backend.expire_delivery(delivery["id"], payload, "期限已过")
+    stored, = chatroom_backend._store().get(room)["deliveries"]
+    assert stored["status"] == "failed"
+    assert sum("无法核对投递" in text for _, _, text in _texts(room)) == 1
+
+def test_delivery_worker_registration_and_legacy_migration(lineage):
+    from management_portal.features.chatroom import store
+    from management_portal.features.registry import contributions
+    from management_portal.resources import business_tasks_store as tasks
+    room = chatroom_backend.create_chatroom(ALICE, [])["chatroom_id"]
+    posted = chatroom_backend.post_message(ALICE, room, text(f"@{HELPER} 恢复"))
+    delivery, = posted["deliveries"]
+    dict(contributions("business_tasks.handlers"))["chatroom"]()
+    with tasks.database().transaction() as conn:
+        row = conn.execute("DELETE FROM tasks WHERE kind=%s AND task_id=%s RETURNING payload, deadline_at",
+                           (store.DELIVERY_TASK, delivery["id"])).fetchone()
+        assert row["payload"] == {"chatroom_id": room}
+    with store.database().transaction() as conn:
+        store.migrate_open_deliveries(conn)
+        store.migrate_open_deliveries(conn)
+    with tasks.database().read_current() as conn:
+        restored, = conn.execute("SELECT payload, deadline_at FROM tasks WHERE kind=%s AND task_id=%s",
+                                 (store.DELIVERY_TASK, delivery["id"])).fetchall()
+        assert restored == row
+
+
+def test_transient_observation_waits_and_expiration_notifies_once(lineage, monkeypatch):
+    from management_portal.hatg.contracts import InstructionError
+    room = chatroom_backend.create_chatroom(ALICE, [])["chatroom_id"]
+    delivery, = chatroom_backend.post_message(ALICE, room, text(f"@{HELPER} 回复"))["deliveries"]
+    payload = {"chatroom_id": room}
+
+    def unavailable(*args, **kwargs):
+        raise InstructionError("instruction.owner_unavailable", "暂时离线", retryable=True)
+
+    monkeypatch.setattr(chatroom_backend, "_execute", unavailable)
+    with pytest.raises(InstructionError):
+        chatroom_backend.run_delivery(delivery["id"], payload)
+    assert chatroom_backend._store().get(room)["deliveries"][0]["status"] == "delivered"
+    for _ in range(2):
+        chatroom_backend.expire_delivery(delivery["id"], payload, "期限已过")
+    assert chatroom_backend.run_delivery(delivery["id"], payload) is None
+    assert sum("期限已过" in body for _, _, body in _texts(room)) == 1
+
+
+def test_enqueue_failure_rolls_back_mention_and_delivery(lineage, monkeypatch):
+    room = chatroom_backend.create_chatroom(ALICE, [])["chatroom_id"]
+    before = _texts(room)
+
+    def fail(*args, **kwargs):
+        raise RuntimeError("队列写入失败")
+
+    monkeypatch.setattr(chatroom_backend.business_tasks, "enqueue", fail)
+    with pytest.raises(RuntimeError, match="队列写入失败"):
+        chatroom_backend.post_message(ALICE, room, text(f"@{HELPER} 回复"))
+    assert not chatroom_backend._store().get(room)["deliveries"]
+    assert _texts(room) == before
+    assert not lineage.deliveries()

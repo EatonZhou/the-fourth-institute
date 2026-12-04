@@ -78,7 +78,6 @@ def test_cancel_input_then_restart_waits_for_terminal_and_preserves_queue(runnin
                      'actor': 'CASE-A', 'effective_message': 'following input'}]
     resident_execution_work.write(record, job)
     monkeypatch.setattr(resident_input_queue_domain, 'acknowledge_execution', lambda *_: True)
-    monkeypatch.setattr(resident_execution_domain, '_notify_lineage_message_terminal', mock.Mock())
 
     reset_kernels()
     try:
@@ -174,7 +173,6 @@ def test_cancelled_projection_releases_command_lock_before_terminal_io(running, 
         return original(*args, **kwargs)
     monkeypatch.setattr(repo, 'set_input_state', slow_terminal)
     monkeypatch.setattr(resident_input_queue_domain, 'acknowledge_execution', lambda *a: True)
-    monkeypatch.setattr(resident_execution_domain, '_notify_lineage_message_terminal', mock.Mock())
     def command():
         with resident_record_domain.state_lock(rid):
             return resident_execution_work.read_control(rid)['state']['user_message_id']
@@ -257,7 +255,6 @@ def test_terminal_publication_retry_keeps_one_notice_and_does_not_clear_early(ru
     rid = record['resident_id']
     resident_protocol.cancel_resident_input(rid, 'CASE-A', MID)
     monkeypatch.setattr(resident_input_queue_domain, 'acknowledge_execution', lambda *a: True)
-    monkeypatch.setattr(resident_execution_domain, '_notify_lineage_message_terminal', mock.Mock())
     original = repo.set_input_state
     def fail_terminal(*args, **kwargs):
         if args[2] == 'cancelled':
@@ -316,7 +313,6 @@ def test_cancelled_finalizer_keeps_notice_already_in_chat(running, monkeypatch, 
     # Simulate interruption between the AgentData write and the Conversation event.
     repo.agent_data.append_conversation_message(rid, notice, members=[], activated_at="")
     monkeypatch.setattr(resident_input_queue_domain, "acknowledge_execution", lambda *args: True)
-    monkeypatch.setattr(resident_execution_domain, "_notify_lineage_message_terminal", mock.Mock())
 
     resident_execution_domain.apply_cancelled_continuation(rid, "continuation-stop")
     assert repo.input_state(rid, MID)["state"] == "cancelled"

@@ -1,6 +1,5 @@
 """Shared test fixtures for home report persistence."""
 
-import time
 import pytest
 from management_portal.features.home_report.store import ReportStore
 from management_portal.features.home_report.media import FILES
@@ -46,11 +45,19 @@ def renderer(report,directory):
     return {'duration':1,'chapters':[],'transcript':'测试音轨接口','generation_seconds':0.01}
 
 
+def queued_render(media, revision=1, quality='low'):
+    from management_portal.resources.business_tasks_store import database
+    task_id = media.store.record(RID)['media_jobs'][f'{revision}/{quality}']['task_id']
+    with database().transaction() as connection:
+        row = connection.execute("SELECT payload, deadline_at FROM tasks WHERE kind=%s AND task_id=%s",
+                                 ('home_report.media', task_id)).fetchone()
+    assert row['payload'] == {'report_id': RID, 'revision': revision, 'quality': quality}
+    assert row['deadline_at'].utcoffset() is not None
+    return task_id, row['payload']
+
+
 def wait_ready(media, quality='medium'):
-    for _ in range(300):
-        result = media.status(RID,1,'alice',quality=quality)
-        if result and result['status'] != 'pending':
-            assert result['status'] == 'ready',result
-            return result
-        time.sleep(.01)
-    pytest.fail('media did not complete')
+    media.run(*queued_render(media, quality=quality))
+    result = media.status(RID, 1, 'alice', quality=quality)
+    assert result['status'] == 'ready', result
+    return result

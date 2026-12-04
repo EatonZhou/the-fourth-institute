@@ -202,6 +202,19 @@ def _admission_locks(resident_id: str, message_id: str) -> Iterator[None]:
         yield
 
 
+_DIRECT_DELIVERY = ContextVar("direct_delivery_receipt_target", default=None)
+
+
+@contextmanager
+def direct_delivery(resident_id, message_id, issuer):
+    from management_portal.hatg.kernel import current_instruction_id
+    token = _DIRECT_DELIVERY.set((resident_id, message_id, issuer, current_instruction_id()))
+    try:
+        yield
+    finally:
+        _DIRECT_DELIVERY.reset(token)
+
+
 @contextmanager
 def accepting(resident_id: str, message_id: str, issuer: str, *, activation_policy: str,
               relay_source: tuple[str, str] | None = None) -> Iterator[Any]:
@@ -245,3 +258,15 @@ def accepting(resident_id: str, message_id: str, issuer: str, *, activation_poli
             connection.execute("""
                 UPDATE resident_prepared_inputs SET status='released', settled_at=now() WHERE message_id=%s
             """, (message_id,))
+        if _DIRECT_DELIVERY.get() is not None:
+            from management_portal.hatg.kernel import current_instruction_id
+            from management_portal.hatg.owner_outcomes import confirmed
+            if _DIRECT_DELIVERY.get() == (resident_id, message_id, issuer, current_instruction_id()):
+                accepted = connection.execute(
+                    "SELECT 1 FROM conversation_input_states WHERE resident_id=%s AND message_id=%s",
+                    (resident_id, message_id),
+                ).fetchone()
+                if accepted:
+                    confirmed("DeliverMessage", {"resident_id": resident_id},
+                              {"resident_id": resident_id, "message_id": message_id, "sender_id": issuer},
+                              connection=connection)

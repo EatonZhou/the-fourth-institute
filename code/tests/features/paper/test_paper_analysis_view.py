@@ -60,6 +60,5 @@ def test_inventory_is_visible_only_and_does_not_recover_active_jobs(monkeypatch)
         {"paper_id": "private", "job_id": "hidden", "status": "done", "created_at": 1}]
     for row in rows:
         jobs.paper_state_store.append('deep_read_jobs', row)
-    monkeypatch.setattr(jobs, "_launch_deep_read_business_task", lambda *_: (_ for _ in ()).throw(AssertionError("must not resume")))
     assert jobs.provenance_candidates("reader") == {"visible_papers": 2, "without_completed_job": 1,
         "candidates": [{"paper_id": "b", "job_id": "complete"}]}

@@ -3,6 +3,8 @@ from __future__ import annotations
 import os
 import re
 import secrets
+from contextlib import contextmanager, nullcontext
+from contextvars import ContextVar
 from functools import lru_cache
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -153,16 +155,32 @@ def _install_schema(pid, dsn, schema):
             conn.executescript(QUOTE_DDL)
             conn.execute("INSERT INTO meta(key, value) VALUES(?, ?)", ("schema_version", str(SCHEMA_VERSION)))
 
+        from .telegram_outbox import DDL
+        conn.executescript(DDL)
+
 
 class RouterStore:
     """Bridge state in the Telepus PostgreSQL schema (``telepus_postgres``)."""
 
     def __init__(self, schema: str | None = None):
         self.schema = telepus_postgres.schema_name(schema)
+        self._transaction = ContextVar("telepus_transaction", default=None)
         self._dsn = telepus_postgres.database_url()
 
     def connect(self):
-        return telepus_postgres.connect(self._dsn, self.schema)
+        active = self._transaction.get()
+        return nullcontext(active) if active is not None else telepus_postgres.connect(self._dsn, self.schema)
+
+    @contextmanager
+    def transaction(self, *, connection=None):
+        self.init_schema()
+        session = nullcontext(connection) if connection is not None else self.connect()
+        with session as conn, conn.raw.transaction():
+            token = self._transaction.set(conn)
+            try:
+                yield conn
+            finally:
+                self._transaction.reset(token)
 
     def init_schema(self) -> None:
         _install_schema(os.getpid(), self._dsn, self.schema)
@@ -253,9 +271,10 @@ class RouterStore:
             row = conn.execute("SELECT * FROM inputs WHERE message_id = ?", (str(message_id),)).fetchone()
         return dict(row) if row else None
 
-    def open_inputs(self, chat_id: str, resident_id: str = "") -> list[dict[str, Any]]:
+    def open_inputs(self, chat_id: str, resident_id: str = "", *, with_version=False) -> list[dict[str, Any]]:
         self.init_schema()
-        sql = "SELECT * FROM inputs WHERE chat_id = ? AND open"
+        columns = "*, xmin::text AS version" if with_version else "*"
+        sql = f"SELECT {columns} FROM inputs WHERE chat_id = ? AND open"
         params: list[Any] = [str(chat_id)]
         if resident_id:
             sql += " AND resident_id = ?"
@@ -263,6 +282,12 @@ class RouterStore:
         with self.connect() as conn:
             rows = conn.execute(sql + " ORDER BY created_at", params).fetchall()
         return [dict(row) for row in rows]
+
+    def close_observed_input(self, entry):
+        with self.connect() as conn:
+            return bool(conn.execute(
+                "UPDATE inputs SET open=FALSE, updated_at=? WHERE message_id=? AND open AND xmin::text=?",
+                (now_iso(), entry["message_id"], entry["version"])).rowcount)
 
     def close_input(self, message_id: str) -> None:
         self.init_schema()
@@ -525,6 +550,15 @@ class RouterStore:
                 "WITH expired AS (SELECT token FROM callback_tokens WHERE expires_at < CURRENT_TIMESTAMP "
                 "ORDER BY expires_at, token LIMIT ? FOR UPDATE SKIP LOCKED) "
                 "DELETE FROM callback_tokens c USING expired e WHERE c.token=e.token", (limit,),
+            ).rowcount
+
+    def prune_expired_attachments(self, limit: int = 500) -> int:
+        self.init_schema()
+        with self.connect() as conn:
+            return conn.execute(
+                "WITH expired AS (SELECT token FROM attachment_deliveries WHERE expires_at <= now() "
+                "ORDER BY expires_at, token LIMIT ? FOR UPDATE SKIP LOCKED) "
+                "DELETE FROM attachment_deliveries a USING expired e WHERE a.token=e.token", (limit,),
             ).rowcount
 
     def create_attachment_delivery(self, *, chat_id: str, telegram_user_id: str, portal_actor: str,

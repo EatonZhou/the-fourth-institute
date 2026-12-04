@@ -27,7 +27,7 @@ def install_feature_storage():
         avatar_database.install, mailbox_todos.install, presentation_store.install, receipt_store.install,
         installed.get("chatroom"), installed.get("wall"), installed.get("notice_board"), model_api_store.install,
         installed.get("article"), installed.get("paper"), installed.get("pulse"), installed.get("projects"),
-        semantic_search_store.install, distribution_store.install, installed.get("telepus"),
+        semantic_search_store.install, distribution_store.install, installed.get("telepus"), installed.get("test_framework"),
     ):
         if installer is not None:
             installer()

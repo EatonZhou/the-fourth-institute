@@ -3,6 +3,7 @@
 :module: resource.service
 """
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 import json
 
 import psycopg
@@ -211,3 +212,120 @@ def test_permission_path_cache_reloads_after_commit_not_rollback(isolated_portal
         assert path() == ['parent-c', 'test-path']
     assert len(calls) == 3
     record_property('full_path_queries', len(calls))
+
+
+@pytest.mark.parametrize('failure', ['rolled_back', 'expired', 'ack_lost'])
+def test_fork_owner_and_directory_deadline(workspace, failure):
+    from management_portal.society_service.creation_intents import check_creation_deadline, expire_creation_deadline
+    prepare(workspace)
+    rid = 'resident_00112233aabb'
+    actor = 'fixture-owner'
+    root = workspace.root / 'fork'
+    intent = CreationIntent('create_resident_context_fork', actor, {'owner': actor}, operation_id=failure)
+    snapshot = {'resident_id': rid, 'record': {'resident_id': rid, 'created_by': actor}}
+    creation = Creation(rid, actor=actor, payload=intent.request, operation_id=intent.key)
+    with pytest.raises(RuntimeError) if failure != 'expired' else nullcontext():
+        with intent.open(lambda: snapshot):
+            with creation.prepare([(root, 'directory')]):
+                creation.publish(lambda _, stage: (stage / 'resident.md').write_text('fixture'))
+                if failure != 'expired':
+                    with creation.db.transaction() as conn, creation.registration(conn):
+                        intent.complete(conn)
+                        if failure == 'rolled_back':
+                            raise RuntimeError('owner rollback')
+                    raise RuntimeError('committed acknowledgement lost')
+    if failure == 'expired':
+        assert root.exists() and check_creation_deadline(intent.key, {}) > 0
+    for _ in range(2):
+        expire_creation_deadline(intent.key, {}, 'deadline')
+    assert check_creation_deadline(intent.key, {}) is None
+    assert root.exists() == (failure == 'ack_lost')
+    intent.refresh()
+    if failure == 'ack_lost':
+        assert intent.snapshot['completed'] and 'cancellation' not in intent.snapshot
+    else:
+        assert intent.snapshot['cancellation']
+        with creation.db.read() as conn:
+            row = conn.execute('SELECT completed,aborted,cleanup_complete FROM resource_creations '
+                               'WHERE operation_id=%s', (creation.key,)).fetchone()
+            assert tuple(row) == (False, True, True)
+            assert not conn.execute('SELECT 1 FROM path_reservations WHERE operation_id=%s',
+                                    (creation.key,)).fetchone()
+
+
+def test_reviewed_reservation_deadline_rechecks_and_keeps_identity(workspace):
+    from scripts.migrations import resource_lifecycle_tasks as migration
+    from management_portal.resources.lifecycle_tasks import REGISTRATION, expire_registration
+    from management_portal.resources.registration import ResourceRegistrationStore
+    prepare(workspace)
+    ledger = ResourceRegistrationStore()
+    key = 'reviewed-reservation'
+    rid = 'plan_0123456789af'
+    with ledger._database.transaction() as conn:
+        conn.execute("INSERT INTO resource_registration_operations(operation_id,resource_id,resource_type,actor,"
+                     "fingerprint,scope_id,created_at) VALUES (%s,%s,'plan','alice','original','',now()-interval '2 days')",
+                     (key, rid))
+    review = migration.preview()
+    item = next(r for r in review['items'] if r['operation_id'] == key)
+    assert not item['blocked'] and item['resource_id'] == rid
+    changed = {**review, 'items': [{**item, 'resource_id': 'plan_ffffffffffff'}]}
+    with pytest.raises(ValueError, match='ownership changed'):
+        migration.apply(changed)
+    assert migration.apply(review) == [{'operation_id': key, 'state': 'enrolled'}]
+    assert migration.apply(review) == [{'operation_id': key, 'state': 'already_enrolled'}]
+    assert not migration.verify(review)[0]['domain_terminal']
+    expire_registration(key, {}, 'expired')
+    expire_registration(key, {}, 'expired')
+    assert migration.verify(review)[0]['domain_terminal']
+    with ledger._database.read() as conn:
+        row = conn.execute('SELECT failed,completed,deleted,resource_id,fingerprint FROM '
+                           'resource_registration_operations WHERE operation_id=%s', (key,)).fetchone()
+        assert tuple(row) == (True, False, False, rid, 'original')
+
+
+def test_expired_creation_waits_for_writer_then_releases_its_claim(workspace):
+    from management_portal.resources.lifecycle_tasks import check_creation, expire_creation
+    prepare(workspace)
+    root = workspace.root / 'expired'
+    creation = Creation('experiment_eeeeeeeeeeee', actor='alice', payload={}, operation_id='expired')
+    with creation.prepare([(root, 'directory')]):
+        creation.publish(lambda _, stage: (stage / 'owned').write_text('proof'))
+        assert check_creation(creation.key, {}) > 0
+        with pytest.raises(RuntimeError, match='ownership is active'):
+            expire_creation(creation.key, {}, 'deadline')
+        assert root.is_dir()
+    expire_creation(creation.key, {}, 'deadline')
+    expire_creation(creation.key, {}, 'deadline')
+    assert not root.exists() and check_creation(creation.key, {}) is None
+
+
+def test_lineage_expiry_and_review_hold_keep_unrelated_files(workspace):
+    from management_portal.society_service.creation_intents import expire_creation_deadline
+    prepare(workspace)
+    rid = 'lineage_321123321123'
+    root = workspace.root / 'pending-lineage'
+    intent = CreationIntent('lineage', 'alice', {}, operation_id='fixture')
+    with intent.open(lambda: {'lineage_id': rid, 'lineage': {'lineage_id': rid}}):
+        creation = Creation(rid, actor='alice', operation_id=intent.key, payload={})
+        with creation.prepare([(root, 'directory')]):
+            creation.publish(lambda _, stage: (stage / 'file').write_text('original'))
+    root.rename(root.with_name('moved'))
+    root.mkdir()
+    (root / 'file').write_text('replacement')
+    expire_creation_deadline(intent.key, {}, 'deadline')
+    intent.refresh()
+    assert intent.snapshot['expiry_review'] and (root / 'file').read_text() == 'replacement'
+
+
+def test_web_cold_discovery_registers_resource_and_fork_deadlines(monkeypatch):
+    from management_common.feature_contributions import contributions
+    from management_portal.resources import business_tasks_runtime as runtime
+    expected = {'resource-registration', 'resource-creation', 'resource-fork-creation',
+                'resource-lineage-creation', 'resource-file-change'}
+    handlers = {}
+    monkeypatch.setattr(runtime, '_HANDLERS', {})
+    monkeypatch.setattr(runtime.Scanner, 'start', lambda scanner: handlers.update(scanner.handlers))
+    owners = [entry for entry in contributions('business_tasks.handlers') if entry[0] in {'resources', 'society'}]
+    runtime.web_lifespan(owners)
+    assert expected <= handlers.keys()
+    assert all(callable(callback) for kind in expected for callback in handlers[kind])

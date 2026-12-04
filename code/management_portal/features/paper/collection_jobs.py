@@ -49,14 +49,12 @@ def _set_paper_collection_job(job_id: str, patch: dict) -> dict:
 
 def _reconcile_paper_collection_retention(job: dict, *, connection) -> dict:
     """Finish only terminal work with no remaining writer, using its stored clock."""
-    from management_portal.resources import business_tasks
+    from management_common.process.observation import process_is_alive
 
     if not job.get("deleted") and job.get("status") not in _TERMINAL_STATUSES:
         return job
-    if business_tasks.is_active(f"paper-collection:{job['job_id']}"):
-        return job
     if job.get("process_owner"):
-        if business_tasks.process_is_alive(job["process_owner"]):
+        if process_is_alive(job["process_owner"]):
             return job
         # The terminal update may precede a deleted writer's last file access.
         # Its death is confirmed now; persist that conservative upper bound,
@@ -174,94 +172,14 @@ def _paper_collection_filter_summary(job_id: str) -> dict | None:
     }
 
 
-def _recover_paper_collection_job(job: dict, actor: str) -> dict:
-    from management_portal.resources import business_tasks
-    from management_portal.features.paper.collector import has_job_identity, require_actor
-    from management_portal.features.paper.projection import input_receipt
-
-    if (not actor or job.get("created_by") != actor or job.get("deleted")
-            or job.get("status") not in {"queued", "running"}
-            or not has_job_identity(job)):
-        return job
-    try:
-        require_actor(actor)
-    except PermissionError:
-        return job
-    job_id = str(job.get("job_id") or "")
-    with LOCK, paper_state_store.locked("collector_jobs"):
-        current = paper_state_store.get("collector_jobs", job_id)
-        if current is None:
-            return job
-        if (current.get("deleted") or current.get("status") not in {"queued", "running"}
-                or current.get("created_by") != actor
-                or not has_job_identity(current)
-                or "existing_paper_ids" not in current
-                or business_tasks.is_active(f"paper-collection:{job_id}")):
-            return current
-        try:
-            binding = input_receipt(current.get("invocation") or {})
-        except ValueError:
-            return current
-        if (current["invocation"].get("input_identity_status") == "unconfirmed"
-                or not all(binding.get(key) for key in ("resident_id", "lineage_id", "input_message_id"))):
-            return current
-        owner = current.get("process_owner") or {}
-        here = business_tasks.process_identity()
-        if owner and owner != here and business_tasks.process_is_alive(owner):
-            return current
-        # Claim observation under the durable store lock. Never manufacture the
-        # original caller's credentials or replay a missing/unconfirmed input.
-        current = paper_state_store.merge("collector_jobs", job_id, {"process_owner": here})
-    return _start_paper_collection_task(current)
-
-
-def _is_stale_paper_collection_job(job: dict) -> bool:
-    from management_portal.resources import business_tasks
-
-    if job.get("deleted") or str(job.get("status") or "") not in {"queued", "running"}:
-        return False
-    if business_tasks.is_active(f"paper-collection:{job.get('job_id') or ''}"):
-        return False
-    if job.get("process_owner") and business_tasks.process_is_alive(job["process_owner"]):
-        return False
-    touched = int(job.get("updated_at") or job.get("created_at") or 0)
-    return touched > 0 and _now() - touched > COLLECTOR_STALE_SECONDS
-
-
 def list_paper_collection_jobs(actor: str = "") -> dict:
-    actor = str(actor or "").strip()
-    with LOCK, paper_state_store.locked("collector_jobs") as connection:
-        jobs = list(_all_paper_collection_jobs())
-        # Include hidden deleted jobs: their writer may have exited before its
-        # finally block. Retention.finish is idempotent and never extends TTL.
-        jobs = [_reconcile_paper_collection_retention(job, connection=connection) for job in jobs]
-    jobs = [job for job in jobs if not job.get("deleted")]
-    jobs = [_recover_paper_collection_job(job, actor) for job in jobs]
-    jobs = [
-        _mark_stale_paper_collection_job(str(job.get("job_id") or ""))
-        if _is_stale_paper_collection_job(job) else job
-        for job in jobs
-    ]
-    jobs = [job for job in jobs if not job.get("deleted")]
-    jobs = sorted(jobs, key=lambda item: int(item.get("updated_at") or item.get("created_at") or 0), reverse=True)
+    jobs = [job for job in _all_paper_collection_jobs() if not job.get("deleted")]
+    jobs.sort(key=lambda item: int(item.get("updated_at") or item.get("created_at") or 0), reverse=True)
     return {"jobs": [_public_paper_collection_job(job) for job in jobs[:30]]}
 
 
-def _mark_stale_paper_collection_job(job_id: str) -> dict:
-    with LOCK, paper_state_store.locked("collector_jobs"):
-        current = _paper_collection_job_by_id(job_id)
-        if current is None:
-            raise KeyError("paper collection job not found")
-        if not _is_stale_paper_collection_job(current):
-            return current
-        return _set_paper_collection_job(job_id, {
-            "status": "error", "step": "stale", "progress": 100,
-            "error": "Collector 任务已中断（执行进程重启或长时间没有更新）；请重新收集。",
-        })
-
-
 def start_paper_collection(payload: dict, actor: str = "") -> dict:
-    from management_portal.resources import business_tasks
+    from .task_queue import enqueue
     from management_portal.features.paper.collector import CONTRACT, MAX_DIRECTION_CHARS, require_actor
 
     actor = require_actor(actor)
@@ -281,7 +199,7 @@ def start_paper_collection(payload: dict, actor: str = "") -> dict:
         "direction": direction,
         "collector_contract": CONTRACT,
         "requested_message_id": f"msg_{secrets.token_hex(16)}",
-        "process_owner": business_tasks.process_identity(),
+        "process_owner": {},
         "max_papers": max_papers,
         "status": "queued",
         "step": "queued",
@@ -293,9 +211,10 @@ def start_paper_collection(payload: dict, actor: str = "") -> dict:
         "error": "",
         "summary": "",
     }
-    with LOCK:
+    with LOCK, paper_state_store.locked("collector_jobs") as connection:
         paper_state_store.append("collector_jobs", job)
-    return _public_paper_collection_job(_start_paper_collection_task(job))
+        enqueue("collection", job_id, {"actor": actor}, connection=connection)
+    return _public_paper_collection_job(job)
 
 
 def delete_paper_collection_job(payload: dict, actor: str = "") -> dict:
@@ -310,48 +229,47 @@ def delete_paper_collection_job(payload: dict, actor: str = "") -> dict:
     return {"ok": True, "job_id": job_id}
 
 
-def _start_paper_collection_task(job: dict) -> dict:
-    from contextvars import copy_context
-    from management_portal.resources import business_tasks
-    from management_portal.features.paper.collector import require_actor, require_job_input
-
-    require_actor(str(job.get("created_by") or ""))
-    require_job_input(job)
-
-    job_id = str(job.get("job_id") or "")
-    def fail(exc: BaseException) -> None:
-        current = _paper_collection_job_by_id(job_id) or {}
-        if not current.get("deleted") and current.get("status") not in _TERMINAL_STATUSES:
-            _set_paper_collection_job(job_id, {
-                "status": "error",
-                "step": "error",
-                "progress": 100,
-                "error": str(exc)[:2000],
-            })
-        # Admission/target failures can precede the collector's file-writing
-        # scope. The task host still confirms that this writer has stopped.
-        _finish_paper_collection_job(job_id)
-
+def run_task(job_id, payload):
+    from management_common.operation.identity import operation_identity_scope
+    from management_common.principal.principal_core import OperationIdentity
+    from management_common.process.observation import process_identity
+    from .collector import require_job_input
+    job = _paper_collection_job_by_id(job_id)
+    if not job or job.get("deleted") or job.get("status") in _TERMINAL_STATUSES:
+        return
+    # Only admission under require_actor can create a task carrying this principal.
+    # Never recover authority from a legacy collector row.
+    actor = payload.get("actor")
+    if not actor or actor != job.get("created_by"):
+        expire_task(job_id, payload, "Missing verified Collector admission")
+        return
     try:
-        business_tasks.start(
-            f"paper-collection:{job_id}",
-            copy_context().run,
-            _run_paper_collection_job,
-            job_id,
-            on_error=fail,
-        )
-    except Exception as exc:
-        return _set_paper_collection_job(
-            job_id,
-            {
-                "status": "error",
-                "step": "launch error",
-                "progress": 100,
-                "error": f"Failed to run PaperCollector business task: {exc}",
-                "process_owner": {},
-            },
-        )
-    return _paper_collection_job_by_id(job_id) or job
+        require_job_input(job)
+    except RuntimeError as exc:
+        expire_task(job_id, payload, str(exc))
+        return
+    with operation_identity_scope(OperationIdentity.for_actor(actor)):
+        with LOCK, paper_state_store.locked("collector_jobs"):
+            current = _paper_collection_job_by_id(job_id)
+            if not current or current.get("deleted") or current.get("status") in _TERMINAL_STATUSES:
+                return
+            _set_paper_collection_job(job_id, {"process_owner": process_identity()})
+        try:
+            _run_paper_collection_job(job_id)
+        finally:
+            # Admission/IO can fail before the writer enters its own cleanup.
+            # Clear the writer receipt when this invocation stops.
+            with LOCK, paper_state_store.locked("collector_jobs"):
+                current = _paper_collection_job_by_id(job_id)
+                if current and current.get("process_owner") == process_identity():
+                    _set_paper_collection_job(job_id, {"process_owner": {}})
+
+
+def expire_task(job_id, payload, reason):
+    with LOCK, paper_state_store.locked("collector_jobs"):
+        job = _paper_collection_job_by_id(job_id)
+        if job and not job.get("deleted") and job.get("status") not in _TERMINAL_STATUSES:
+            _set_paper_collection_job(job_id, {"status": "error", "step": "error", "error": str(reason)})
 
 
 def _public_paper_collection_job(job: dict) -> dict:

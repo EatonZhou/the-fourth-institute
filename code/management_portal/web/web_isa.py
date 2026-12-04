@@ -847,7 +847,8 @@ def binding() -> OwnerBinding:
                                for name, handler in module.HANDLERS.items()}}
     replay_views = {name: view for module in modules for name, view in getattr(module, "REPLAY_VIEWS", {}).items()}
     replay_views.update(native_knowledge_isa.REPLAY_VIEWS)
-    return OwnerBinding(owner="web", handlers=handlers, replay_views=replay_views, streams={"WatchMailbox": watch_inbox}, version_of=version_of, recover_projections=recover_projections)
+    observed = frozenset(name for module in modules for name in getattr(module, "OBSERVED_OUTCOMES", ()))
+    return OwnerBinding(owner="web", handlers=handlers, observed_outcomes=observed, replay_views=replay_views, streams={"WatchMailbox": watch_inbox}, version_of=version_of, recover_projections=recover_projections)
 
 
 def build_kernel() -> InstructionKernel:

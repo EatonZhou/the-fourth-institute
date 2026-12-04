@@ -154,6 +154,8 @@ def create(caller, text, *, user_id, date=None, resource_id=None):
         authorize(caller, recipient, operation="create")
         _require_active_user(recipient)
         existing = connection.execute(f"SELECT {TODO_COLUMNS} FROM mailbox_todos WHERE todo_id=%s", (identifier,)).fetchone()
+        from .registration import complete_reserved
+        complete_reserved(identifier, connection)
         if existing is not None:
             if existing["creation_fingerprint"] != fingerprint:
                 raise ValueError("Todo creation identity was reused for another request")
@@ -262,6 +264,8 @@ def delete(caller, resource_id):
         item = _body(_authorized(connection, resource_id, caller, "delete"))
         connection.execute("DELETE FROM mailbox_todos WHERE todo_id=%s", (resource_id,))
         permission_system.unregister_resources([resource_id], connection=connection)
+        from .registration import ResourceRegistrationStore
+        ResourceRegistrationStore().forget(resource_id, connection=connection)
         return item
 
 

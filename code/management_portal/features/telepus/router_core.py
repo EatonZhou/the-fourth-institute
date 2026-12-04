@@ -11,6 +11,7 @@ import json
 import re
 import secrets
 import time
+from dataclasses import dataclass
 from typing import Any
 
 from .portal_client import PortalClient, RESIDENT_ID_RE, is_terminal, message_text
@@ -83,6 +84,14 @@ def question_part(message: dict[str, Any]) -> dict[str, Any] | None:
                  if isinstance(part, dict) and part.get("type") == "async_questions"), None)
 
 
+@dataclass
+class ChatObservation:
+    proactive: list
+    finished: list
+    cursor: int | None
+    checked_at: float | None
+
+
 class RouterCore:
     def __init__(self, schema: str | None = None, *, store: RouterStore | None = None,
                  portal: PortalClient | None = None, presentation=None):
@@ -123,6 +132,7 @@ class RouterCore:
         chat_type: str = "private",
         telegram_message_id: int = 0,
         reply_to_telegram_message_id: int = 0,
+        queue_telegram_replies: bool = False,
         quote_text: bool = False,
     ) -> dict[str, Any]:
         message = str(text or "").strip()
@@ -143,14 +153,14 @@ class RouterCore:
             if session:
                 return self._answer_question(state, session, int(session["step"]), message, custom=True)
         if message.startswith("/"):
-            return self._command(state, message)
+            return self._command(state, message, queue_telegram_replies=queue_telegram_replies)
         if RESIDENT_ID_RE.fullmatch(message):
             return self._route(state, message)
         quoted = self.store.linked_message(chat_id, reply_to_telegram_message_id) if reply_to_telegram_message_id else None
         return self._deliver(state, message, telegram_message_id=telegram_message_id, quoted=quoted,
                              quote_text=quote_text and not quoted)
 
-    def _command(self, state: dict[str, Any], message: str) -> dict[str, Any]:
+    def _command(self, state: dict[str, Any], message: str, *, queue_telegram_replies=False) -> dict[str, Any]:
         command, _, rest = message.partition(" ")
         command = command.split("@", 1)[0].strip().lower()
         arg = rest.strip()
@@ -172,6 +182,11 @@ class RouterCore:
                 return self._reply([f"请使用 `/history`，或用 `/history 1` 到 `/history {HISTORY_MAX_ROUNDS}` 指定轮数。"])
             return self._history(state, int(arg) if arg else HISTORY_DEFAULT_ROUNDS, shown=0)
         if command == "/refresh":
+            if queue_telegram_replies:
+                from .telegram_outbox import collect
+                if collect(self, state, force=True):
+                    return {"queued_replies": True}
+                return {"messages": [{"text": "当前没有新回复。"}]}
             outgoing = self.refresh_chat(state, force=True)
             return {"messages": outgoing or [{"text": "当前没有新回复。"}]}
         if command == "/queue":
@@ -305,9 +320,18 @@ class RouterCore:
 
     def refresh_chat(self, state: dict[str, Any], *, force: bool = False) -> list[dict[str, Any]]:
         """Outgoing Telegram messages for what arrived since the last refresh."""
+        observation = self.observe_chat(state, force=force)
+        with self.store.transaction():
+            items = self.apply_chat_observation(state, observation)
+        self.record_chat_check(state, observation)
+        return items
+
+    def observe_chat(self, state, *, force=False):
         chat_id, actor = state["chat_id"], state["portal_actor"]
         watched = state.get("watch_resident_id") or ""
-        outgoing: list[dict[str, Any]] = []
+        proactive = []
+        finished = []
+        cursor = None
         changed = False
         if watched:
             events, cursor = self.portal.events(actor, watched, int(state.get("watch_cursor") or 0))
@@ -321,43 +345,69 @@ class RouterCore:
                 if message.get("role") == "agent" and _recipient_is(message, actor):
                     if not self._forwards(actor, message):
                         continue  # Stays in Portal and the Mailbox; only the phone push is skipped.
-                    outgoing.extend(self._reply_messages(state, watched, message, proactive=True))
+                    proactive.append(self._observe_reply(state, watched, message))
         now = time.monotonic()
         recheck = force or now - self._last_input_check.get(chat_id, 0.0) >= INPUT_RECHECK_SECONDS
-        for entry in self.store.open_inputs(chat_id):
+        for entry in self.store.open_inputs(chat_id, with_version=True):
             if not (recheck or (changed and entry["resident_id"] == watched)):
                 continue
-            outgoing.extend(self._finished_input(state, entry))
-        if recheck:
-            self._last_input_check[chat_id] = now
+            result = self._observe_input(state, entry)
+            if result is not None:
+                finished.append((entry, result))
+        return ChatObservation(proactive, finished, cursor, now if recheck else None)
+
+    def _observe_reply(self, state, resident_id, message):
+        return message, self.presentation.observe_attachments(self, state, resident_id, message)
+
+    def apply_chat_observation(self, state, observation):
+        chat_id, watched = state["chat_id"], state["watch_resident_id"]
+        outgoing = []
+        for message, files in observation.proactive:
+            outgoing.extend(self._reply_messages(state, watched, message, files, proactive=True))
+        for entry, (replies, fallback) in observation.finished:
+            if not self.store.close_observed_input(entry):
+                continue
+            items = []
+            for message, files in replies:
+                items.extend(self._reply_messages(state, entry["resident_id"], message, files,
+                                                  reply_to=entry["platform_message_id"]))
+            if not items and fallback:
+                items.append({"text": fallback, "reply_to_telegram_message_id": entry["platform_message_id"]})
+            for item in items:
+                item["input"] = entry["message_id"]
+            outgoing.extend(items)
         if watched:
-            self.store.watch_cursor(chat_id, watched, cursor)
+            self.store.watch_cursor(chat_id, watched, observation.cursor)
             for item in outgoing:
                 item["watch_from"] = (watched, int(state.get("watch_cursor") or 0))
         return outgoing
 
-    def _finished_input(self, state: dict[str, Any], entry: dict[str, Any]) -> list[dict[str, Any]]:
+    def record_chat_check(self, state, observation):
+        if observation.checked_at is not None:
+            self._last_input_check[state["chat_id"]] = observation.checked_at
+
+    def _observe_input(self, state: dict[str, Any], entry: dict[str, Any]):
         actor, resident_id, message_id = state["portal_actor"], entry["resident_id"], entry["message_id"]
         try:
             input_state = self.portal.input_state(actor, resident_id, message_id)
         except Exception as exc:  # noqa: BLE001
             if _not_found(exc):
-                self.store.close_input(message_id)
-                return [{"text": "这条消息所在的对话已不可用。", "reply_to_telegram_message_id": entry["platform_message_id"]}]
+                return [], "这条消息所在的对话已不可用。"
             raise
         status = str(input_state.get("state") or "")
         if not is_terminal(status):
-            return []
+            return None
         work = input_state.get("work") or {}
         work_state = str(work.get("state") or "unknown")
         if status == "completed":
             # Delivery to an active turn is completed before the work finishes.
             # Keep the input tracked until the execution has an outcome.
             if work_state in {"queued", "running"}:
-                return []
+                return None
             if work_state in {"failed", "cancelled"}:
                 status = work_state
-        outgoing: list[dict[str, Any]] = []
+        replies = []
+        fallback = ""
         reply_ids = [str(item) for item in input_state.get("reply_message_ids") or []]
         if status == "completed" or reply_ids:
             shown = self.portal.conversation(actor, resident_id, input_message_id=message_id).get("messages") or []
@@ -365,7 +415,7 @@ class RouterCore:
             if any(reply_id not in by_id for reply_id in reply_ids):
                 # Input state and conversation are separate reads. A reply whose
                 # body is not visible yet must not be dropped or partly claimed.
-                return []
+                return None
             replies = [by_id[reply_id] for reply_id in reply_ids if reply_id in by_id]
             if not replies:
                 # The projection names the reply differently; its last text answer to this input stands in.
@@ -374,18 +424,12 @@ class RouterCore:
                 replies = [found] if found else []
             if not replies and work and work_state == "unknown":
                 # Missing execution evidence is not evidence of completion.
-                return []
-            for reply in replies:
-                outgoing.extend(self._reply_messages(state, resident_id, reply, reply_to=entry["platform_message_id"]))
-        if status != "completed" and not outgoing:
+                return None
+        if status != "completed":
             reason = str(input_state.get("error") or input_state.get("failure_reason") or "").strip()
             label = {"cancelled": "已停止", "failed": "处理失败"}.get(status, f"已结束（{status}）")
-            outgoing.append({"text": f"这条消息{label}" + (f"：{reason[:300]}" if reason else "。"),
-                             "reply_to_telegram_message_id": entry["platform_message_id"]})
-        self.store.close_input(message_id)
-        for item in outgoing:
-            item["input"] = message_id
-        return outgoing
+            fallback = f"这条消息{label}" + (f"：{reason[:300]}" if reason else "。")
+        return [self._observe_reply(state, resident_id, reply) for reply in replies], fallback
 
     def restore_unsent(self, state: dict[str, Any], items: list[dict[str, Any]]) -> None:
         """Undo the bookkeeping of messages a failed send never delivered; the next refresh sends them."""
@@ -410,7 +454,7 @@ class RouterCore:
             return True
         return Notifications(self.store).forwards_lineage_failure(actor)
 
-    def _reply_messages(self, state: dict[str, Any], resident_id: str, message: dict[str, Any], *,
+    def _reply_messages(self, state: dict[str, Any], resident_id: str, message: dict[str, Any], files, *,
                         reply_to: int = 0, proactive: bool = False) -> list[dict[str, Any]]:
         """A Portal message as Telegram messages; each Portal message is sent once per chat."""
         message_id = str(message.get("message_id") or "")
@@ -425,7 +469,7 @@ class RouterCore:
         elif member:
             text = f"**{member}**\n{text}"
         outgoing: list[dict[str, Any]] = []
-        markup = self._attachment_keyboard(state, resident_id, message)
+        markup = self.presentation.attachment_keyboard(self, state, message, files)
         if text.strip() or markup:
             outgoing.append({"text": text if text.strip() else "（附件）", "reply_markup": markup,
                              "link": {"resident_id": resident_id, "message_id": message_id},

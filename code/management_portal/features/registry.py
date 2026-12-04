@@ -33,6 +33,8 @@ Hooks:
 ``web.lifespan`` ``() -> stop | None``
     Start the feature's background work when Web starts; the returned
     callable stops it when Web stops.
+``business_tasks.handlers`` ``() -> None``
+    Register the domain's durable task callbacks before Web elects its scanner.
 ``watchboard.application``
     A Watchboard application module (``watchboards/service.py``).
 ``isa.instructions``
@@ -214,6 +216,7 @@ CORE_AREAS = (
         order=14,
         contributions={'project.deletion_transaction': 'management_portal.workbench.project_deletion:prepare',
          'instance.update': 'management_portal.workbench.instance_update:update',
+         'business_tasks.handlers': 'management_portal.workbench.durable_tasks:register',
          'workflow.script_migration': 'management_portal.workbench.studio_credentials:migrate_studio_script',
          'isa.instructions': 'management_portal.workbench.page_instructions',
          'web.instructions': 'management_portal.workbench.native_page_isa',
@@ -222,6 +225,18 @@ CORE_AREAS = (
     ),
 )
 _CORE_CONTRIBUTORS = (*CORE_AREAS,
+    PortalFeature(
+        key='resources', title='ResourceService', order=15,
+        contributions={'business_tasks.handlers': 'management_portal.resources.lifecycle_tasks:register_handlers'},
+    ),
+    PortalFeature(
+        key='society', title='SocietyService', order=15,
+        contributions={'business_tasks.handlers': 'management_portal.society_service.startup:register_business_tasks'},
+    ),
+    PortalFeature(
+        key='execution', title='Execution', order=15,
+        contributions={'business_tasks.handlers': 'management_portal.execution.durable_tasks:register_handlers'},
+    ),
     PortalFeature(
         key='distribution',
         title='Distribution',

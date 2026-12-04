@@ -1,5 +1,6 @@
 import threading
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 import pytest
 from management_portal.resources.registry_store import get_registry_store
 from management_portal.resources.directory.registrations import request_projection_release,PROJECTION_RELEASES
@@ -19,10 +20,13 @@ def test_enqueue_rollback_retry_original_actor_and_success(monkeypatch):
     with store.database.read() as c:
         assert c.execute('SELECT count(*) FROM projection_release_records').fetchone()[0]==1
         assert not c.execute('SELECT 1 FROM registry_documents WHERE collection=%s',(PROJECTION_RELEASES,)).fetchone()
+    enqueued_at = store.get(PROJECTION_RELEASES, rid)["enqueued_at"]
+    assert datetime.fromisoformat(enqueued_at).utcoffset() is not None
     seen=[]
     def denied(resource_id,*,actor):seen.append(actor);raise PermissionError('denied')
     monkeypatch.setattr(consumer,'release_resource',denied)
     worker=consumer.ResourceProjectionCleanup();result=worker.run_pending(resource_ids=[rid])
+    assert store.get(PROJECTION_RELEASES, rid)["enqueued_at"] == enqueued_at
     assert result[0]['status']=='retry'
     row=store.get(PROJECTION_RELEASES,rid)
     assert row['actor']=='original' and row['attempts']==1 and row['error_code']=='instruction.forbidden'
@@ -77,3 +81,51 @@ def test_bounded_recovery_retries_older_failures_amid_new_arrivals(monkeypatch):
     assert worker.run_pending(limit=1)[0]['resource_id'] == 'paper_b_new'
     assert worker.run_pending(limit=1) == [{'resource_id': original, 'status': 'completed'}]
     assert [row['resource_id'] for row in worker.pending()] == ['paper_c_newer']
+
+
+def test_legacy_release_migration_and_expiry_are_fenced_by_incarnation(monkeypatch):
+    from management_portal.workbench import durable_tasks as handlers
+    registry = get_registry_store()
+    rid = 'paper_0123456789ab'
+    with registry.writer(PROJECTION_RELEASES) as writer:
+        writer.put(PROJECTION_RELEASES, rid, dict(resource_id=rid, actor='owner', attempts=0, error=''))
+    handlers.migrate()
+    first = registry.get(PROJECTION_RELEASES, rid)['task_id']
+    handlers.migrate()
+    calls = []
+    monkeypatch.setattr(consumer, 'release_resource', lambda rid, *, actor: calls.append((rid, actor)))
+    assert handlers.run_release(first, {'resource_id': rid}) is None
+    with registry.database.transaction() as connection:
+        request_projection_release(rid, actor='second', connection=connection)
+    handlers.expire_release(first, {'resource_id': rid}, 'old')
+    handlers.run_release(first, {'resource_id': rid})
+    second = registry.get(PROJECTION_RELEASES, rid)
+    assert second['task_id'] != first and 'status' not in second
+    handlers.expire_release(second['task_id'], {'resource_id': rid}, 'deadline')
+    handlers.expire_release(second['task_id'], {'resource_id': rid}, 'other')
+    assert registry.get(PROJECTION_RELEASES, rid)['error'] == 'deadline'
+    assert calls == [(rid, 'owner')]
+
+
+def test_leased_consumer_drains_more_than_a_retention_batch(monkeypatch):
+    from management_portal.resources import business_tasks_store as tasks
+    from management_portal.resources.business_tasks_runtime import Scanner
+    from management_portal.workbench import durable_tasks
+    store = get_registry_store()
+    with store.database.transaction() as connection:
+        for i in range(101):
+            request_projection_release(f'paper_{i:012x}', actor='owner', connection=connection)
+    observed = []
+    monkeypatch.setattr(consumer, 'release_resource', lambda rid, *, actor: observed.append((rid, actor)))
+    scanner = Scanner({durable_tasks.RELEASE: (durable_tasks.run_release, durable_tasks.expire_release)})
+    while True:
+        with scanner.database.transaction() as connection:
+            jobs = tasks.claim(connection, scanner.owner, scanner.handlers, expired=False, limit=8, lease_seconds=30)
+        if not jobs:
+            break
+        for job in jobs:
+            scanner._work(job)
+    assert len(set(observed)) == 101 and not consumer.ResourceProjectionCleanup().pending()
+    with scanner.database.read() as db:
+        assert db.execute("SELECT count(*) FROM tasks WHERE kind=%s AND state='succeeded'",
+                          (durable_tasks.RELEASE,)).fetchone()[0] == 101

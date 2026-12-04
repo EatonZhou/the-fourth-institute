@@ -397,11 +397,8 @@ def on_behalf_of(actor: str) -> str:
         return ""
     if principal.kind != "resident" or not execution_id:
         return ""
-    try:
-        return runtime_ports.society_facts().execution_initiator(principal.id, execution_id)
-    except Exception:  # noqa: BLE001 - a creation never fails over whom it was for
-        LOGGER.warning("could not read the initiator of %s for %s", execution_id, principal.id, exc_info=True)
-        return ""
+    return runtime_ports.society_facts().execution_initiator(principal.id, execution_id)
+
 
 
 def unregister_resources(resource_ids: Iterable[str], *, connection: Any = None) -> list[str]:

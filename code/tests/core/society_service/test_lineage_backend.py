@@ -17,7 +17,6 @@ from pathlib import Path
 import pytest
 
 from management_portal.society_service.lineage import branches as lineage_branches, domain as lineage_domain, graph_edits as lineage_graph_edits, handoffs as lineage_handoffs, lifecycle as lineage_lifecycle, program_edits as lineage_program_edits, read_cache as lineage_read_cache, reads as lineage_reads, resident_controls as lineage_resident_controls, resident_workspaces as lineage_resident_workspaces, state as lineage_state; from management_portal.society_service import project_domain, resource_client; from management_portal.society_service.resident import catalog as resident_catalog, conversation_stream as resident_conversation_stream, directory_domain as resident_directory_domain, execution_domain as resident_execution_domain, fork_domain as resident_fork_domain, protocol as resident_protocol, record_domain as resident_record_domain
-from management_portal.society_service.domain_ports import resident_terminal_port
 from tests.support.permission_test_support import Fact, permissions  # noqa: F401
 from management_portal.resources.workspace.store import get_workspace_store
 from management_portal.resources.resource_refs import extract_resource_addresses
@@ -2264,57 +2263,6 @@ def test_resident_completion_fact_and_async_lineage_notification(
     )
     assert [item["message_id"] for item in other_user_references] == ["user_other"]
 
-    received: list[tuple[tuple, dict]] = []
-    notified = threading.Event()
-
-    def handler(*args, **kwargs) -> None:
-        received.append((args, kwargs))
-        notified.set()
-
-    monkeypatch.setattr(
-        resident_terminal_port,
-        "_handler",
-        handler,
-    )
-    resident_execution_domain._notify_lineage_message_completed(
-        "resident_0123456789ab",
-        "sample_admin",
-        "job_success",
-        completed_at="2026-01-01T00:01:00Z",
-    )
-    assert notified.wait(1.0)
-    assert received == [
-        (
-                ("resident_0123456789ab", "sample_admin", "job_success"),
-                {
-                    "completed_at": "2026-01-01T00:01:00Z",
-                "lineage_id": "",
-                "business_ref": "",
-            },
-        )
-    ]
-
-    received.clear()
-    notified.clear()
-    resident_execution_domain._notify_lineage_message_terminal(
-        "resident_0123456789ab",
-        "sample_admin",
-        "job_failed",
-        terminal_status="failed",
-        completed_at="2026-01-01T00:02:00Z",
-    )
-    assert notified.wait(1.0)
-    assert received == [
-        (
-                ("resident_0123456789ab", "sample_admin", "job_failed"),
-                {
-                    "completed_at": "2026-01-01T00:02:00Z",
-                "terminal_status": "failed",
-                "lineage_id": "",
-                "business_ref": "",
-            },
-        )
-    ]
 
 
 def test_completed_references_read_a_bounded_window_of_newest_inputs(

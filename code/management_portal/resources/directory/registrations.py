@@ -3,6 +3,7 @@
 Registry documents stay authoritative. This inventory is a view, not another
 path index; callers enlist mutations in the object owner's transaction.
 """
+from datetime import datetime, timezone
 from pathlib import Path
 from contextlib import contextmanager
 
@@ -24,9 +25,11 @@ def request_projection_release(resource_id, *, actor, connection):
     """Transactional outbox of IDs only; the projection owner performs effects."""
     with get_registry_store().writer(PROJECTION_RELEASES, connection=connection) as writer:
         if writer.get(PROJECTION_RELEASES, resource_id) is None:
-            writer.put(PROJECTION_RELEASES, resource_id, {
+            from ..projection_release_store import enqueue_release
+            writer.put(PROJECTION_RELEASES, resource_id, enqueue_release(connection, {
                 'resource_id': resource_id, 'actor': actor, 'attempts': 0, 'error': '',
-            })
+                'enqueued_at': datetime.now(timezone.utc).isoformat(),
+            }))
 
 
 def assert_empty_location(path, *, connection):
@@ -158,6 +161,9 @@ def register_owned(collection, resource_id, paths, *, scanning=False, connection
 
 
 def unregister_owned(collection, resource_id, *, actor='', projection_ids=()):
+    if collection == 'knowledge':
+        from ..content_changes import settle_before_path_change
+        settle_before_path_change(resource_id)
     document, cleanup_ids = unregister_registry(collection, resource_id, actor=actor, projection_ids=projection_ids)
     return {'deleted': True, 'cleanup_ids': cleanup_ids, 'directory': document.get('directory', {})}
 

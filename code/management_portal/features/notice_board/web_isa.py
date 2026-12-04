@@ -82,10 +82,7 @@ def get_post(inv: Invocation) -> dict[str, Any]:
 
 
 def create_post(inv: Invocation) -> dict[str, Any]:
-    from management_portal.features.notice_board.classifier import enqueue_classification
-
     result = _board().create_post(inv.caller, inv.argument("title"), inv.argument("content"), inv.argument("category"))
-    enqueue_classification((result.get("post") or {}).get("post_id"))
     return {"post": result.get("post") or {}}
 
 

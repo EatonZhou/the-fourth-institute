@@ -30,6 +30,7 @@ from . import http_auth, http_instance, http_responses, web_read_caches; from .v
 from .http_errors import exception_http_error, failure_frames, normalize_json_error
 from .http_timing import capture_timings
 from ..resources.knowledge_archive_projection import ensure_knowledge_archive_projection_watcher
+from ..resources import business_tasks_runtime
 from ..notifications import AsyncNotificationFanout, RealtimeConnectionLifecycle, close_notifications, ensure_notification_listener, get_notification_hub
 
 
@@ -770,7 +771,14 @@ async def lifespan(_app: Starlette):
 
     instruction_server = await asyncio.to_thread(start_web_instruction_server)
     try:
-        yield
+        from ..society_service.followup_tasks import register as register_society_followups
+        register_society_followups()
+        stop_tasks = business_tasks_runtime.web_lifespan(contributions("business_tasks.handlers"))
+        try:
+            yield
+        finally:
+            if stop_tasks is not None:
+                await asyncio.to_thread(stop_tasks)
     finally:
         end_realtime_streams(_app.state)
         if instruction_server is not None:

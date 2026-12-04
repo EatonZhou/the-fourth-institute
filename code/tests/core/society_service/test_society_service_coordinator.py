@@ -103,35 +103,6 @@ def test_cancellation_notification_bypasses_busy_coordination_and_lifecycle_lane
         assert snapshot["recovery_count"] >= 2
         assert snapshot["reconcile_count"] == 1
         assert snapshot["thread_alive"] is True
-    with subtests.test(contract='test_terminal_facts_are_coalesced_and_consumed_by_the_coordinator'), isolated_portal_case() as case_path:
-        consumed: list[dict] = []
-        coordinator = LineageCoordinator(
-            resume_residents=lambda: {},
-            resume_resident=lambda _resident_id: {},
-            reconcile_all=lambda: {},
-            reconcile_lineage=lambda _lineage_id: {},
-            consume_terminal=lambda fact: consumed.append(dict(fact)) or {},
-        )
-        fact = {
-            "resident_id": "resident_222222222222",
-            "message_id": "msg_terminal",
-            "terminal_status": "completed",
-            "lineage_id": "lineage_111111111111",
-        }
-        coordinator.notify_terminal(fact)
-        coordinator.notify_terminal(fact)
-        coordinator.start()
-        try:
-            deadline = time.monotonic() + 2
-            while not consumed and time.monotonic() < deadline:
-                time.sleep(0.01)
-            snapshot = coordinator.snapshot()
-        finally:
-            coordinator.stop()
-
-        assert consumed == [fact]
-        assert snapshot["terminal_consumption_count"] == 1
-        assert snapshot["pending_terminal_count"] == 0
     with subtests.test(contract='test_housekeeping_cannot_clear_a_coordinator_failure'), isolated_portal_case() as case_path:
         coordinator = LineageCoordinator(
             resume_residents=lambda: {},
@@ -179,7 +150,6 @@ def test_completion_waiters_exceed_coordinator_capacity_without_blocking_command
     release = threading.Event()
     all_started = threading.Event()
     reconciled = threading.Event()
-    terminal = threading.Event()
     guard = threading.Lock()
     entered = set()
     starts = {}
@@ -214,7 +184,6 @@ def test_completion_waiters_exceed_coordinator_capacity_without_blocking_command
     coordinator = LineageCoordinator(
         resume_residents=lambda: {}, resume_resident=resume,
         reconcile_all=lambda: {}, reconcile_lineage=lambda _: reconciled.set() or {},
-        consume_terminal=lambda _: terminal.set() or {},
     )
     coordinator.start()
     try:
@@ -223,13 +192,6 @@ def test_completion_waiters_exceed_coordinator_capacity_without_blocking_command
         assert all_started.wait(3), "completion waits consumed the shared admission pool"
         coordinator.notify_lineage("lineage_111111111111")
         assert reconciled.wait(1), "long Resident execution blocked graph coordination"
-        coordinator.notify_terminal({
-            "resident_id": next(iter(records)),
-            "message_id": "msg_11111111111111111111111111111111",
-            "lineage_id": "lineage_111111111111",
-            "terminal_status": "completed",
-        })
-        assert terminal.wait(1), "long Resident execution blocked terminal-fact delivery"
         for resident_id in records:
             resume(resident_id)
         assert set(starts.values()) == {1}, "duplicate recovery created competing completion owners"
@@ -299,83 +261,6 @@ def test_coordinator_coalesces_targeted_wakes_without_full_recovery() -> None:
         ("resume_one", "resident_222222222222"),
         ("reconcile_one", "lineage_111111111111"),
     ])
-
-
-def test_failed_terminal_consumption_is_retried_without_a_busy_loop() -> None:
-    """终态消费失败后按恢复间隔重试，不忙等"""
-    attempts: list[float] = []
-
-    def consume(_fact: dict) -> dict:
-        attempts.append(time.monotonic())
-        if len(attempts) == 1:
-            raise RuntimeError("temporary terminal delivery failure")
-        return {}
-
-    coordinator = LineageCoordinator(
-        resume_residents=lambda: {},
-        resume_resident=lambda _resident_id: {},
-        reconcile_all=lambda: {},
-        reconcile_lineage=lambda _lineage_id: {},
-        consume_terminal=consume,
-        recovery_seconds=0.05,
-    )
-    coordinator.notify_terminal({
-        "resident_id": "resident_222222222222",
-        "message_id": "msg_retry",
-        "terminal_status": "completed",
-        "lineage_id": "lineage_111111111111",
-    })
-    coordinator.start()
-    try:
-        deadline = time.monotonic() + 2
-        while len(attempts) < 2 and time.monotonic() < deadline:
-            time.sleep(0.01)
-        snapshot = coordinator.snapshot()
-    finally:
-        coordinator.stop()
-
-    assert len(attempts) == 2
-    assert attempts[1] - attempts[0] >= 0.04
-    assert snapshot["terminal_consumption_count"] == 1
-    assert snapshot["pending_terminal_count"] == 0
-
-
-def test_terminal_facts_dropped_by_a_stop_are_requeued_once_per_start() -> None:
-    """启动一个恢复间隔后补回停止时丢失的终态，每次启动只补一次，读取失败下次再试"""
-    calls: list[tuple[float, str]] = []
-    consumed: list[dict] = []
-
-    def recover(started_at: str) -> list[dict]:
-        calls.append((time.monotonic(), started_at))
-        if len(calls) == 1:
-            raise RuntimeError("temporary read failure")
-        return [{"resident_id": "resident_222222222222", "message_id": "msg_dropped", "terminal_status": "completed"}]
-
-    coordinator = LineageCoordinator(
-        resume_residents=lambda: {},
-        resume_resident=lambda _resident_id: {},
-        reconcile_all=lambda: {},
-        reconcile_lineage=lambda _lineage_id: {},
-        consume_terminal=lambda fact: consumed.append(fact) or {},
-        recover_terminals=recover,
-        recovery_seconds=0.05,
-    )
-    began = time.monotonic()
-    coordinator.start()
-    try:
-        deadline = time.monotonic() + 2
-        while not consumed and time.monotonic() < deadline:
-            time.sleep(0.01)
-        # Several more recovery intervals pass without another read.
-        time.sleep(0.3)
-        snapshot = coordinator.snapshot()
-    finally:
-        coordinator.stop()
-
-    assert [started_at for _at, started_at in calls] == [snapshot["started_at"]] * 2
-    assert calls[0][0] - began >= 0.04
-    assert [fact["message_id"] for fact in consumed] == ["msg_dropped"]
-    assert snapshot["recovered_terminal_count"] == 1
 
 
 def test_reconcile_suppresses_its_own_lineage_change_notification() -> None:

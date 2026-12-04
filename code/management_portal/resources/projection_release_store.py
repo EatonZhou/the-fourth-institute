@@ -3,8 +3,22 @@
 Original actor, retry state and extensions survive migration and recovery.
 """
 
+from datetime import datetime, timedelta, timezone
+from uuid import uuid4
+
+from . import business_tasks
+
+TASK_KIND = "workbench.projection_release"
 TABLE = 'projection_release_records'
 KINDS = ('resource_projection_releases',)
+
+
+def enqueue_release(connection, document):
+    task_id = uuid4().hex
+    business_tasks.enqueue(connection, kind=TASK_KIND, task_id=task_id,
+                           payload={"resource_id": document["resource_id"]},
+                           deadline_at=datetime.now(timezone.utc) + timedelta(days=7))
+    return {**document, "task_id": task_id}
 
 
 def validate(document):

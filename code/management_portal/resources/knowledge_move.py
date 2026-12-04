@@ -430,8 +430,9 @@ def _prepare_files(journal, plan):
 
 
 def _commit(journal, plan):
-    from .content_changes import capture_content_changes, record_text_change
+    from .content_changes import capture_content_changes, record_text_change, settle_before_path_change
     rid = plan["resource_id"]
+    settle_before_path_change(rid)
     with capture_content_changes(actor=journal["request"]["actor"], resource_id=rid):
         with directory_writer("knowledge", JOURNAL) as writer:
             if writer.get("knowledge", rid) != plan["document"] or is_deleted(rid, connection=writer.connection):
@@ -461,12 +462,13 @@ def _commit(journal, plan):
             committed = deepcopy(journal)
             next(p for p in committed["plans"] if p["resource_id"] == rid)["phase"] = "committed"
             committed["projected"] = False
+            record_text_change(rid, plan["result"]["path"], plan["before"], plan["after"],
+                               before_version=_version(plan["before"], rid),
+                               after_version=plan["result"]["version"], connection=writer.connection)
             _save(committed, writer=writer)
         plan["phase"] = "committed"
         journal["projected"] = False
-        record_text_change(rid, plan["result"]["path"], plan["before"], plan["after"],
-                           before_version=_version(plan["before"], rid),
-                           after_version=plan["result"]["version"])
+
 
 
 def _cleanup(journal, plan):

@@ -326,3 +326,28 @@ def test_discovery_identifies_user_named_builtin_mount(service):
     service.register("tool", FIELDS, actor="alice")
     assert [dict(row) for row in tool_store.builtin_mount_identities()] == [
         {"resource_id": record["resource_id"], "tool_key": None, "name": "reader", "module": "pulse"}]
+
+
+def test_scoped_tool_commits_its_reservation_allocation_and_owner_together(service, monkeypatch):
+    from management_common.resource.lifecycle import LifecycleStore, lifecycle_scope
+    ledger = service._registrations
+    lifecycle = LifecycleStore()
+    scope = lifecycle.open('tool-test', actor='alice', run_id='run', case_id='tool')
+    with lifecycle_scope(scope, actor='alice'):
+        with monkeypatch.context() as patch:
+            def reject(*args, **kwargs):
+                raise ValueError('tool audit rejected')
+            patch.setattr(tool_store, '_audit', reject)
+            with pytest.raises(ValueError, match='tool audit rejected'):
+                service.register('tool', FIELDS, actor='alice', operation_id='test-tool')
+        rid = ledger.existing('tool', FIELDS, actor='alice', operation_id='test-tool')
+        with ledger._database.read() as conn:
+            assert tuple(conn.execute('SELECT completed,failed FROM resource_registration_operations '
+                                      'WHERE resource_id=%s', (rid,)).fetchone()) == (False, True)
+        assert not lifecycle.owns(scope, rid)
+        created = service.register('tool', FIELDS, actor='alice', operation_id='test-tool')
+        assert created['resource_id'] == rid and lifecycle.owns(scope, rid)
+        service.unregister(rid, actor='alice')
+        with ledger._database.read() as conn:
+            assert tuple(conn.execute('SELECT completed,failed,deleted FROM resource_registration_operations '
+                                      'WHERE resource_id=%s', (rid,)).fetchone()) == (True, False, True)

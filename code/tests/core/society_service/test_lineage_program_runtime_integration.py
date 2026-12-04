@@ -22,10 +22,6 @@ from management_portal.society_service.lineage import program_occurrences as lin
 from management_portal.society_service.lineage import recurring_schedule as lineage_recurring_schedule
 from management_portal.society_service.lineage import program_compilation as lineage_program_compilation, program_contracts as lineage_program_contracts; from management_portal.society_service import state_store
 from tests.support.isa_test_support import ok, reset_kernels
-from management_portal.society_service.runtime.backend_adapter import (
-    LineageBackendRuntimeAdapter,
-)
-from management_portal.society_service.runtime.contracts import ResidentTerminalFact
 from management_portal.society_service.lineage import program_execution as lineage_program_execution
 from tests.support.effect_script_support import effect_config
 
@@ -166,154 +162,6 @@ def test_chat_turn_routes_output_without_an_incoming_program_invocation(
             PRODUCER_A, ACTOR, message_id, lineage_id=lineage_id,
         )
     assert sent == [(WORK_A, "job_chat_first"), (WORK_A, "job_chat_second")]
-
-
-def test_start_requeues_completed_turns_whose_output_a_stop_dropped(
-    runtime_store: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """启动后补上停止前丢失的 Resident Output 转交
-
-    上一进程完成回合后、消费终态前停止，回复没有开启 Output Trigger Path；新进程补回一次。未完成 Family 原请求不受回看窗口限制，完成观察不能替代 Output；已取消请求和旧重试结果不补，已分发的回复在重放时跳过。
-
-    :module: lineage.hatg
-    :importance: P1
-    :design: decision_4adcc1ff2f2c
-    :design-point:
-    """
-    from management_portal.execution.agent_data.data_store import get_agent_data_store
-    from management_portal.society_service import lost_terminal_facts
-
-    sent: list[tuple[str, str]] = []
-
-    def send(node, prompt, _actor):
-        if node["id"] == PRODUCER_A:
-            return {"message_id": "job_handoff"}
-        sent.append((node["id"], prompt))
-        return {"message_id": f"job_receiver_{len(sent)}"}
-
-    monkeypatch.setattr(lineage_test_support, "NODE_MESSAGE_SENDER", send)
-    monkeypatch.setattr(
-        lineage_test_support,
-        "RESIDENT_MESSAGE_EVIDENCE_RESOLVER",
-        lambda _resident_id, message_id, _actor: {"reply": message_id},
-    )
-    lineage_id = lineage_test_support.create_lineage_with_resident_members(
-        {
-            "title": "Dropped terminal facts",
-            "nodes": [_worker(PRODUCER_A), _worker(WORK_A)],
-            "program": {
-                "components": [
-                    _component("event_source_manual_producer", "event_source", event_type="manual.triggered"),
-                ],
-                "wires": [
-                    _wire("wire_manual_producer", "route", "event_source_manual_producer", PRODUCER_A),
-                    _wire("wire_producer_output", "route", PRODUCER_A, WORK_A,
-                          config={"include_envelope": False}),
-                ],
-            },
-        },
-        ACTOR,
-    )["lineage_id"]
-    started_at = "2026-10-14T01:00:00Z"
-    finished = {
-        (PRODUCER_A, "job_routed"): "2026-10-14T00:50:00Z",
-        (PRODUCER_A, "job_dropped"): "2026-10-14T00:25:00Z",
-        (PRODUCER_A, "job_handoff"): "2026-10-14T00:56:00Z",
-        (PRODUCER_A, "job_too_old"): "2026-10-14T00:20:00Z",
-        (PRODUCER_A, "job_old_family"): "2026-10-12T00:20:00Z",
-        (PRODUCER_A, "job_cancelled_family"): "2026-10-12T00:21:00Z",
-        (PRODUCER_A, "job_old_retry"): "2026-10-12T00:22:00Z",
-        (PRODUCER_A, "job_this_process"): "2026-10-14T00:59:00Z",
-        (WORK_A, "job_no_output_wire"): "2026-10-14T00:58:00Z",
-    }
-    lineage_domain.emit_program_manual_event(lineage_id, {"event_source_id": "event_source_manual_producer"}, ACTOR)
-    assert lineage_program_resident_inputs.resident_handoff(lineage_id, PRODUCER_A, "job_handoff")
-    for (resident_id, message_id), at in finished.items():
-        lineage_test_support.record_terminal_execution(resident_id, message_id, ACTOR, at=at)
-    lineage_test_support.complete_resident_message(PRODUCER_A, ACTOR, "job_routed", lineage_id=lineage_id)
-    get_agent_data_store().database.write(lambda connection: connection.execute(
-        "UPDATE executions SET final_message_id='msg_final_' || execution_id",
-    ))
-    # Persistent unfinished facade inputs outlive the process-start lookback.
-    from management_portal.society_service.resident import conversation_stream as resident_conversation_stream; from management_portal.society_service.graph import paths as trigger_paths
-    from management_portal.execution import execution_inputs
-    repository = resident_conversation_stream.get_repository()
-    receipts = {}
-    for child, state in [("job_old_family", "queued"), ("job_cancelled_family", "cancelled"),
-                         ("job_old_retry", "queued")]:
-        parent = "parent_" + child
-        repository.append_message(WORK_A, {"message_id": parent, "role": "user",
-            "author_id": ACTOR, "created_at": "2026-10-12T00:00:00Z",
-            "content_parts": [{"type": "text", "text": "family request"}]})
-        repository.set_input_state(WORK_A, parent, state)
-        receipts[child] = {"message_id": child, "target_id": PRODUCER_A, "facade_id": WORK_A,
-                           "trigger": "route", "source_message_id": parent}
-    with state_store.get_lineage_data_store().database.transaction() as connection:
-        connection.execute("INSERT INTO lineage_shared_state(lineage_id,cells_json) VALUES(%s,%s)",
-                           (lineage_id, json.dumps({"cells": {"family.test.dispatch_receipts": receipts}})))
-    # If two turns were reserved at the same instant, UUID ordering can
-    # place the failed predecessor after the answer. The receipt orders them.
-    from management_portal.execution.agent_data.execution_facts import put_fact
-    data = get_agent_data_store()
-    tail = data.latest_input_execution(PRODUCER_A, "job_dropped")
-    previous = "execution-zz-previous-turn"
-    data.begin_execution(execution_id=previous, agent_id=PRODUCER_A, actor_ref=ACTOR, provider="codex",
-                         started_at=tail["created_at"])
-    execution_inputs.attach(data, previous, [{"message_id": "job_dropped", "role": "primary",
-                                              "accepted_at": tail["created_at"]}])
-    data.finish_execution(previous, status="failed", finished_at=tail["created_at"])
-    with data.database.transaction() as connection:
-        put_fact(connection, tail["execution_id"], kind="execution_continuation", created_at=tail["created_at"],
-                      data={"predecessor_execution_id": previous, "execution_id": tail["execution_id"]})
-    assert data.latest_input_execution(PRODUCER_A, "job_dropped") == tail
-    # A stop after opening the output path, before admitting any delivery,
-    # must resume the same occurrence even after the process loses its retry.
-    trigger_paths.begin_resident_output(lineage_id, PRODUCER_A, "job_dropped",
-        at=finished[(PRODUCER_A, "job_dropped")], actor=ACTOR)
-    # A work-finished observer is not proof that the independent Output ran.
-    cause = trigger_paths.execution_cause(PRODUCER_A, "job_old_family")
-    from management_portal.society_service.lineage import primitives as lineage_primitives
-    from management_common.principal.principal_core import OperationIdentity
-    observed = lineage_primitives.make_event("resident.work_finished", subject_resident_id=PRODUCER_A,
-        occurred_at=finished[(PRODUCER_A, "job_old_family")], correlation="observer-only",
-        payload={"execution_id": cause["id"]}, identity=OperationIdentity.for_actor(ACTOR).to_dict())
-    trigger_paths.begin_event(lineage_id, "event_source_manual_producer", observed.to_dict(),
-        cause_kind="execution", cause_id=cause["id"])
-    store = get_agent_data_store()
-    store.reserve_execution(execution_id="execution-newer-router-attempt", agent_id=PRODUCER_A,
-        actor_ref=ACTOR, provider="codex", created_at="2026-10-13T00:00:00Z")
-    execution_inputs.attach(store, "execution-newer-router-attempt", [{"message_id": "job_old_retry",
-        "role": "primary", "accepted_at": "2026-10-13T00:00:00Z"}])
-
-    class Inputs:
-        """The previous process finalized every input except the one this process did."""
-
-        def input_state(self, resident_id, message_id):
-            if message_id == "job_this_process":
-                return {"state": "completed", "updated_at": "2026-10-14T01:00:05Z"}
-            return {"state": "completed", "updated_at": finished[(resident_id, message_id)]}
-
-        def message_business_ref(self, _resident_id, _message_id):
-            return ""
-
-    monkeypatch.setattr(lost_terminal_facts, "_repository", Inputs)
-    facts = lost_terminal_facts.find(started_at)
-    assert [(fact["resident_id"], fact["message_id"]) for fact in facts] == [
-        (PRODUCER_A, "job_old_family"), (PRODUCER_A, "job_dropped"),
-        (PRODUCER_A, "job_routed"), (PRODUCER_A, "job_handoff")]
-    assert facts[0]["actor"] == ACTOR and facts[0]["terminal_status"] == "completed"
-
-    for fact in facts:
-        LineageBackendRuntimeAdapter().consume_terminal(ResidentTerminalFact.from_payload(fact))
-    deliveries = [(WORK_A, name) for name in ("job_routed", "job_old_family", "job_dropped", "job_handoff")]
-    assert sent == deliveries
-    from management_portal.society_service.lineage import program_execution
-    monkeypatch.setattr(program_execution, "dispatch_program_packets",
-                        lambda *args, **kwargs: pytest.fail("A completed Output was dispatched again"))
-    for fact in lost_terminal_facts.find(started_at):
-        LineageBackendRuntimeAdapter().consume_terminal(ResidentTerminalFact.from_payload(fact))
-    assert sent == deliveries
 
 
 @pytest.mark.parametrize("maximum", [None, 0, 1, 2])
@@ -522,32 +370,24 @@ def test_terminal_fact_reaches_observer_in_another_lineage(
         ACTOR,
     )
 
-    lineage_test_support.record_terminal_execution(WORK_A, "job_external_source_done", ACTOR)
-    result = LineageBackendRuntimeAdapter().consume_terminal(
-        ResidentTerminalFact(
-            resident_id=WORK_A,
-            actor=ACTOR,
-            message_id="job_external_source_done",
-            lineage_id=source["lineage_id"],
-        )
-    )
-    duplicate = LineageBackendRuntimeAdapter().consume_terminal(
-        ResidentTerminalFact(
-            resident_id=WORK_A,
-            actor=ACTOR,
-            message_id="job_external_source_done",
-            lineage_id=source["lineage_id"],
-        )
-    )
-
+    from management_portal.society_service import terminal_outbox
+    mid = "job_external_source_done"
+    eid = lineage_test_support.record_terminal_execution(WORK_A, mid, ACTOR)
+    db = state_store.get_lineage_data_store().database
+    db.write(lambda c: terminal_outbox.enqueue_terminal(c, WORK_A, {
+        "execution_id": eid, "user_message_id": mid, "actor": ACTOR, "lineage_id": source["lineage_id"]
+    }, "completed", "2026-10-14T00:00:00Z"))
+    with db.read() as c:
+        rows = c.execute("""SELECT task_id,fact FROM resident_terminal_outbox WHERE fact->>'observer'='event'
+            AND fact->>'lineage_id'=%s""", (observer["lineage_id"],)).fetchall()
+        summary = c.execute("SELECT task_id FROM resident_terminal_outbox WHERE fact->>'observer'='summary'").fetchone()
+    terminal_outbox.consume(summary[0])
+    assert len(rows) == 1
+    # A worker can stop after the effect commits but before deleting its delivery.
+    terminal_outbox._deliver(rows[0]["fact"])
+    for _ in range(2):
+        terminal_outbox.consume(rows[0][0])
     assert sent == [WORK_B]
-    assert result["resident_observers"]["observer_lineage_count"] == 1
-    assert result["resident_observers"]["dispatches"][0][
-        "lineage_id"
-    ] == observer["lineage_id"]
-    assert result["resident_observers"]["event_source_count"] == 1
-    assert result["resident_observers"]["failures"] == []
-    assert duplicate["resident_observers"]["observer_lineage_count"] == 1
 
 
 def test_effect_executes_against_external_residents_owned_lineage(

@@ -275,20 +275,35 @@ class ResidentLifecycleOperations:
                 return ""
             payload = located_record(row["payload_json"])
             try:
-                for index in range(int(payload["next_step"]), len(payload["steps"])):
-                    attempt = int(payload.get("step_attempt", 0))
-                    effect_id = f"{operation_id}:{index}"
-                    if attempt:
-                        effect_id += f":retry-{attempt}"
-                    apply(effect_id, payload["steps"][index])
-                    payload["next_step"] = index + 1
-                    payload.pop("step_attempt", None)
-                    self.store.database.write(lambda connection: connection.execute(
-                        "UPDATE resident_lifecycle_operations SET payload_json=%s,last_error='' WHERE operation_id=%s",
-                        (json_text(payload, ensure_ascii=False), operation_id),
-                    ))
-                self.complete(operation_id)
-                return str(row["resident_id"])
+                while True:
+                    index = int(payload["next_step"])
+                    if index >= len(payload["steps"]):
+                        # A deletion can append cleanup while an earlier step is running.
+                        done = self.store.database.write(lambda c: c.execute(
+                            "DELETE FROM resident_lifecycle_operations WHERE operation_id=%s "
+                            "AND jsonb_array_length(payload_json->'steps')<=%s", (operation_id, index),
+                        ).rowcount)
+                        if done:
+                            return str(row["resident_id"])
+                    else:
+                        attempt = int(payload.get("step_attempt", 0))
+                        effect_id = f"{operation_id}:{index}"
+                        if attempt:
+                            effect_id += f":retry-{attempt}"
+                        apply(effect_id, payload["steps"][index])
+                        self.store.database.write(lambda c: c.execute(
+                            "UPDATE resident_lifecycle_operations SET payload_json=jsonb_set("
+                            "payload_json-'step_attempt','{next_step}',to_jsonb(%s::integer)),last_error='' "
+                            "WHERE operation_id=%s AND (payload_json->>'next_step')::integer=%s "
+                            "AND payload_json->'steps'->%s=%s::jsonb",
+                            (index + 1, operation_id, index, index, json_text(payload["steps"][index])),
+                        ))
+                    with self.store.database.read() as c:
+                        latest = c.execute("SELECT payload_json FROM resident_lifecycle_operations "
+                                           "WHERE operation_id=%s", (operation_id,)).fetchone()
+                    if latest is None:
+                        return str(row["resident_id"])
+                    payload = located_record(latest["payload_json"])
             except Exception as exc:
                 if isinstance(exc, LifecyclePermanentFailure):
                     payload["status"] = "failed"
@@ -296,8 +311,8 @@ class ResidentLifecycleOperations:
                     payload["step_attempt"] = int(payload.get("step_attempt", 0)) + 1
                 last_error = "" if isinstance(exc, LifecycleStepPending) else f"{type(exc).__name__}: {exc}"[:2000]
                 self.store.database.write(lambda connection: connection.execute(
-                    'UPDATE resident_lifecycle_operations SET payload_json=%s,available_at=%s,last_error=%s WHERE operation_id=%s',
-                    (json_text(payload, ensure_ascii=False), instant(time.time() + 5), last_error, operation_id),
+                    'UPDATE resident_lifecycle_operations SET payload_json=payload_json || %s::jsonb,available_at=%s,last_error=%s WHERE operation_id=%s',
+                    (json_text({k: payload[k] for k in ("status", "step_attempt") if k in payload}), instant(time.time() + 5), last_error, operation_id),
                 ))
                 return ""
 

@@ -24,6 +24,7 @@ def telepus_schema():
 
 
 def bind_contact(store: RouterStore, telegram_user_id: str, portal_actor: str) -> None:
+    store.init_schema()
     with store.connect() as connection:
         connection.execute("CREATE TABLE IF NOT EXISTS telegram_contacts (telegram_user_id TEXT PRIMARY KEY, "
                            "name TEXT NOT NULL, portal_actor TEXT NOT NULL)")

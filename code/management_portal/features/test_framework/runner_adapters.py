@@ -222,12 +222,18 @@ class TauAdapter(RunnerAdapter):
         # A corrupt checkpoint cannot authorize destructive cleanup.
         try:
             checkpoint = json.loads(path.read_text(encoding="utf-8"))
-            if (not isinstance(checkpoint, dict)
-                    or checkpoint.get("safe_to_cleanup") is not True):
+            if not isinstance(checkpoint, dict):
                 return False
             handle = checkpoint.get('handle')
             if not isinstance(handle, dict) or not handle.get('resident_id'):
                 return False
+            if checkpoint.get("safe_to_cleanup") is not True:
+                from . import cancellation_tasks
+
+                message_id = handle.get("message_id")
+                if (not message_id or handle.get("cleanup_task_id") != message_id
+                        or not cancellation_tasks.confirmed(handle["resident_id"], message_id)):
+                    return False
             if not handle.get('message_id'):
                 return (bool(handle.get('request_id')) and handle.get('submission_state') == 'not_submitted'
                         and (handle.get('submission_failure_kind') != 'delivery_rejected'
@@ -792,7 +798,10 @@ class _TauCaseRun:
                 TAU_ACTOR,
                 submitted["message_id"],
             )
+            wait_until = time.monotonic() + 30
             while state.get("state") not in TERMINAL_STATUSES:
+                if time.monotonic() >= wait_until:
+                    raise TimeoutError("等待 Resident 输入终止超时")
                 time.sleep(1.0)
                 state = self._read_input_state()
             self.save_checkpoint(submitted, safe=True)
@@ -805,7 +814,13 @@ class _TauCaseRun:
                 f"{cleanup_handle['message_id']} / {cancellation['state'] or 'requested'}\n"
             )
         except Exception as cancel_exc:
+            from . import cancellation_tasks
+
+            cancellation_tasks.enqueue(self.run_id, self.planned["case_id"],
+                                       submitted["resident_id"], submitted["message_id"])
+            self.save_checkpoint({**submitted, "cleanup_task_id": submitted["message_id"]})
             cancellation = {
+                "cleanup_task_id": submitted["message_id"],
                 "attempted": True,
                 "error": str(cancel_exc) or type(cancel_exc).__name__,
             }

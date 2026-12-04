@@ -54,6 +54,9 @@ class Claims:
                 for _execution_id, active in self.active_requests.scheduling_requests(connection)
             ):
                 return False
+            if connection.execute("SELECT 1 FROM executions WHERE result_json->>'session_binding'='pending' "
+                                  "AND request_json->'session'->>'binding_id'=%s LIMIT 1", (binding,)).fetchone():
+                return False
         # A row another claim is taking is skipped instead of waited for.
         return connection.execute(
             f"""

@@ -44,7 +44,7 @@ def submission(wall_project, monkeypatch):
         return {'message': 'WALL_RESULT: {"status":"completed","summary":"Original job done"}'}
 
     monkeypatch.setattr(workflows.WorkflowBindings, 'trigger', trigger)
-    monkeypatch.setattr(resident_handoff, 'resume_and_wait', wait)
+    monkeypatch.setattr(wall, '_observe_result', wait)
     env.job = wall.action({'action': 'analyse'}, 'owner')['job']
     return env
 
@@ -116,3 +116,102 @@ def test_existing_wall_table_upgrades_without_rewriting_historical_job(wall_proj
         assert row['request_id'] == 'msg_prepared'
         assert row['summary'] == historical['summary']
         assert row['submission_error'] == {'code': 'instruction.interrupted'}
+
+
+def test_admission_failure_rolls_back_wall_job(wall_project, monkeypatch):
+    from management_portal.resources import business_tasks_store as queue
+    enqueue = wall._start_job
+
+    def fail(connection, job_id, created_at):
+        enqueue(connection, job_id, created_at)
+        assert connection.execute("SELECT id FROM wall_jobs WHERE id=%s", (job_id,)).fetchone()
+        raise RuntimeError("queue unavailable")
+
+    monkeypatch.setattr(wall, "_start_job", fail)
+    with pytest.raises(RuntimeError, match="queue unavailable"):
+        wall.action({"action": "analyse"}, "owner")
+    assert not wall._read_state()["jobs"]
+    with queue.database().read_current() as c:
+        assert not c.execute("SELECT task_id FROM tasks WHERE kind=%s", (wall.JOB_KIND,)).fetchall()
+
+
+def test_cold_handler_checks_original_input_then_expires_once(wall_project, monkeypatch):
+    from management_portal.features.registry import contributions
+
+    registered = {}
+    monkeypatch.setattr(wall.business_tasks, "register",
+                        lambda kind, run, expire: registered.update({kind: (run, expire)}), raising=False)
+    dict(contributions("business_tasks.handlers"))["wall"]()
+    run, expire = registered["wall-job"]
+    job = wall.action({"action": "analyse"}, "owner")["job"]
+    wall._patch_job(job["id"], status="running", resident_id=BINDING["resident_id"], message_id="msg_original")
+    calls = []
+
+    def observe(**identity):
+        calls.append(identity["message_id"])
+        return {"input_state": {"state": "running"}, "result": None}
+
+    monkeypatch.setattr(resident_handoff, "observe_invocation", observe)
+    assert run(job["id"], {}) > 0
+    assert calls == ["msg_original"]
+    expire(job["id"], {}, "deadline exceeded")
+    saved = wall._state_store().read_job(job["id"])
+    assert saved["status"] == "failed" and saved["error"] == "deadline exceeded"
+    expire(job["id"], {}, "duplicate")
+    assert run(job["id"], {}) is None
+    assert wall._state_store().read_job(job["id"]) == saved
+
+
+def test_migration_keeps_original_deadline_and_excludes_blocked(monkeypatch):
+    from datetime import datetime, timezone
+
+    store = wall._state_store()
+    store.replace({"jobs": {
+        "pending": {"status": "preparing", "created_at": 100},
+        "blocked": {"status": "blocked", "created_at": 10},
+        "undated": {"status": "running"},
+    }})
+    tasks = {}
+    monkeypatch.setattr(wall.business_tasks, "enqueue",
+                        lambda connection, **kw: tasks.update({kw["task_id"]: kw}), raising=False)
+    with store.transaction() as connection:
+        wall.migrate_active_jobs(connection)
+    assert set(tasks) == {"pending", "undated"}
+    for key, timestamp in [("pending", 100), ("undated", 0)]:
+        assert tasks[key]["deadline_at"] == datetime.fromtimestamp(timestamp, timezone.utc) + wall.JOB_LIFETIME
+        assert tasks[key]["payload"] == {}
+
+
+def test_expiry_fences_late_result(wall_project, monkeypatch):
+    job = wall.action({"action": "analyse"}, "owner")["job"]
+    wall._patch_job(job["id"], status="running", resident_id=BINDING["resident_id"], message_id="msg_original")
+
+    def late(**_):
+        wall._expire_job(job["id"], {}, "deadline exceeded")
+        return {"result": {"message": 'WALL_RESULT: {"status":"completed","summary":"late"}'}}
+
+    monkeypatch.setattr(resident_handoff, "observe_invocation", late)
+    assert wall._run_job(job["id"], {}) is None
+    saved = wall._state_store().read_job(job["id"])
+    assert saved["status"] == "failed" and saved["error"] == "deadline exceeded"
+
+
+def test_expired_backfill_is_consumed_by_durable_scanner(monkeypatch, tmp_path):
+    from management_portal.resources import business_tasks_runtime as runtime, business_tasks_store as queue
+    store = wall._state_store()
+    monkeypatch.setattr(wall, "WALL_LOCK_ROOT", tmp_path)
+    queue.install()
+    store.replace({"jobs": {"stale": {"project": "portal", "status": "preparing", "created_at": 100}}})
+    with store.transaction() as connection:
+        wall.migrate_active_jobs(connection)
+        wall.migrate_active_jobs(connection)
+    wall.register_handlers()
+    scanner = runtime.Scanner({wall.JOB_KIND: runtime._HANDLERS[wall.JOB_KIND]})
+    scanner._scan()
+    for _, worker in scanner.workers:
+        worker.join(timeout=5)
+    assert store.read_job("stale")["status"] == "failed"
+    with queue.database().read_current() as c:
+        rows = c.execute("SELECT state, attempts FROM tasks WHERE kind=%s AND task_id='stale'",
+                         (wall.JOB_KIND,)).fetchall()
+        assert [dict(row) for row in rows] == [{"state": "failed", "attempts": 1}]

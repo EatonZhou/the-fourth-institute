@@ -362,17 +362,18 @@ def merge_resident_queue_items(resident_id: str, actor: str, message_ids: Iterab
         remaining.insert(position, item)
         resident_execution_work.replace_waiting_queue(job, remaining, now)
         job["updated_at"] = now
-        resident_execution_work.write(record, job)
-        record["session_state"] = resident_record_domain.record_backend_session_state(record)
-        record["updated_at"] = now
-        resident_record_domain.save_resident_record(record)
-        invariant_locks.defer_until_state_unlock(lambda: resident_lifecycle_domain.accept_resident_user_message(target.resident_id, group))
+        from ..state_store import get_lineage_data_store
+        with invariant_locks.resident_conversation_lock(target.resident_id), get_lineage_data_store().database.transaction():
+            resident_lifecycle_domain.accept_resident_user_message(target.resident_id, group)
+            resident_execution_work.write(record, job)
+            record["session_state"] = resident_record_domain.record_backend_session_state(record)
+            record["updated_at"] = now
+            resident_record_domain.save_resident_record(record)
+            repository = resident_conversation_stream.get_repository()
+            for old_group in superseded:
+                repository.set_input_state(target.resident_id, old_group, "cancelled",
+                                           error={"code": resident_mailbox.SPLIT_REASON, "message": f"已并入 {group_id}"})
     member_ids = [str(entry.get("user_message_id") or "") for entry in members]
-    repository = resident_conversation_stream.get_repository()
-    for old_group in superseded:
-        # A selected group is expanded into the new one; its shell ends like a split.
-        repository.set_input_state(target.resident_id, old_group, "cancelled",
-                                   error={"code": resident_mailbox.SPLIT_REASON, "message": f"已并入 {group_id}"})
     return resident_input_queue_domain.resident_operation_result(
         target.resident_id, group_message_id=group_id, member_message_ids=member_ids, message_id=group_id,
     )

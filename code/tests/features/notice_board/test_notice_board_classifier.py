@@ -114,50 +114,23 @@ def test_same_state_update_does_not_advance_timestamp_or_revision(classifier_clo
     assert snapshot() == before
 
 
-def test_poll_cadence_allows_other_jobs_and_resumes_original_after_restart(monkeypatch, classifier_clock):
-    """每条任务按节拍观察，其间可推进其他任务，进程重建只观察原输入。"""
-    first = seed_job()
-    second = seed_job(post_id="notice_second", message_id="msg_second", created_at="2026-01-02")
+def test_restart_observes_original_and_expiry_is_terminal(monkeypatch):
+    item = seed_job()
     seen = []
     def observe(**kwargs):
         seen.append(kwargs["message_id"])
-        return {"input_state": {"state": "running"}, "result": None}
+        raise TimeoutError("waiting")
     install_observer(monkeypatch, observe)
-    worker = NoticeBoardClassifier(SimpleNamespace(), poll_seconds=5)
-    assert worker.run_once()
-    assert worker.run_once()
-    assert seen == [first["message_id"], second["message_id"]]
-    assert worker.run_once() is False
-    classifier_clock.value += 5
-    assert worker.run_once()
-    assert seen[-1] == first["message_id"]
-    restarted = NoticeBoardClassifier(SimpleNamespace(), poll_seconds=5)
-    assert restarted.run_once()
-    assert seen[-1] == first["message_id"]
-
-
-def test_worker_waits_for_poll_interval_after_immediate_observation_error(monkeypatch, classifier_clock):
-    """持续观察错误不产生0.2秒忙循环，停止信号仍可结束等待。"""
-    seed_job()
-    worker = NoticeBoardClassifier(SimpleNamespace(), poll_seconds=5)
-    seen = []
-    def observe(**kwargs):
-        seen.append(classifier_clock.value)
-        raise OSError("unchanged")
-    install_observer(monkeypatch, observe)
-    waits = []
-    class Wake:
-        def clear(self):
-            pass
-        def wait(self, delay):
-            waits.append(delay)
-            classifier_clock.value += delay
-            if len(waits) == 2:
-                worker._stop.set()
-    worker._wake = Wake()
-    worker._run()
-    assert waits == [5, 5]
-    assert seen == [100, 105]
+    for _ in range(2):
+        worker = NoticeBoardClassifier(SimpleNamespace(), poll_seconds=5)
+        assert worker.run(item["post_id"], {}) == 5
+    worker.expire(item["post_id"], {}, "deadline")
+    before = snapshot()
+    worker.expire(item["post_id"], {}, "deadline again")
+    assert worker.run(item["post_id"], {}) is None
+    assert snapshot() == before
+    assert seen == [item["message_id"]] * 2
+    assert worker.items()[item["post_id"]]["last_error"] == "deadline"
 
 
 def test_completed_classification_clears_previous_observation_error(monkeypatch):
@@ -165,7 +138,7 @@ def test_completed_classification_clears_previous_observation_error(monkeypatch)
     item = seed_job(last_error="old transport failure", source_fingerprint="original")
     applied = []
     worker = NoticeBoardClassifier(SimpleNamespace(
-        apply_automatic_category=lambda *args, **kwargs: applied.append((args, kwargs))))
+        apply_automatic_category=lambda *args, **kwargs: applied.append((args, kwargs)) or {"status": "updated"}))
     install_observer(monkeypatch, lambda **kwargs: {"result": {"message": '{"category":"request"}'}})
     worker._reconcile(item)
     current = worker.items()[item["post_id"]]
@@ -187,7 +160,7 @@ def test_workflow_terminal_failure_keeps_newly_resolved_provenance(monkeypatch):
     worker._observe_workflow(item)
     current = worker.items()[item["post_id"]]
     assert current["status"] == "failed"
-    assert current["workflow_handle"] == failure.handle
+    assert current["workflow_handle"] == {key: failure.handle[key] for key in ("event_id", "trigger_path_id", "instruction_id")}
     assert current["last_error"] == str(failure)
 
 
@@ -206,10 +179,10 @@ def test_workflow_acceptance_continues_same_input_without_submit(monkeypatch, cl
         observed.append(kwargs["message_id"])
         return {"result": None}
     install_observer(monkeypatch, observe)
-    assert worker.run_once()
+    assert worker.run(item["post_id"], {}) == 5
     assert worker.items()[item["post_id"]]["message_id"] == "msg_original"
     classifier_clock.value += 5
-    assert worker.run_once()
+    assert worker.run(item["post_id"], {}) == 5
     assert observed == ["msg_original"]
 
 
@@ -229,19 +202,16 @@ def test_classifier_hands_the_post_to_the_configured_resident_and_corrects_categ
         "chat",
     )
     install_observer(monkeypatch, lambda **_kwargs: {"result": {"message": '```json\n{"category":"request"}\n```'}})
-    monkeypatch.setattr(module.application_targets, "resident", lambda application: {
-        "notice_classifier": {"resident_id": "resident_classifier", "lineage_id": "lineage_classifier"}}[application])
     deliveries = []
 
     def deliver(text, **kwargs):
         deliveries.append({"text": text, **kwargs})
-        return {"resident_id": "resident_classifier", "message_id": "msg_classifier"}
+        return {"resident_id": "resident_classifier", "lineage_id": "lineage_classifier", "message_id": "msg_classifier"}
 
     classifier = NoticeBoardClassifier(board, deliver=deliver, poll_seconds=0.01)
-    classifier.start = lambda: None
 
-    classifier.enqueue(created["post"]["post_id"])
-    assert classifier.run_once() is True
+    post_id = created["post"]["post_id"]
+    assert classifier.run(post_id, {}) == classifier.poll_seconds
     assert len(deliveries) == 1
     request = deliveries[0]
     assert request["actor"] == "portal"
@@ -249,7 +219,7 @@ def test_classifier_hands_the_post_to_the_configured_resident_and_corrects_categ
     assert "希望增加 CLI 版本" in request["text"]
 
     classifier_clock.value += classifier.poll_seconds
-    assert classifier.run_once() is True
+    assert classifier.run(post_id, {}) is None
     post = board.get_post("alice", created["post"]["post_id"])["post"]
     assert post["category"] == "request"
     assert classifier.items()[post["post_id"]]["status"] == "completed"
@@ -267,11 +237,9 @@ def test_classifier_does_not_override_a_post_edited_after_enqueue(
         board,
         deliver=lambda duty, text, **kwargs: {"resident_id": "resident_classifier", "message_id": "msg_classifier"},
     )
-    classifier.start = lambda: None
-    classifier.enqueue(post_id)
     board.update_post("alice", post_id, "Updated title", "Updated body", "chat")
 
-    assert classifier.run_once() is True
+    assert classifier.run(post_id, {}) is None
     assert board.get_post("alice", post_id)["post"]["category"] == "chat"
     assert classifier.items()[post_id]["status"] == "stale"
 
@@ -295,7 +263,6 @@ def test_classifier_observes_same_input_and_terminates_actual_failure(tmp_path, 
         with subtests.test(failure=type(failure).__name__, status=getattr(failure, "status", "submitted")):
             board = NoticeBoardBackend()
             classifier = NoticeBoardClassifier(board)
-            classifier.start = lambda: None
             item = {"post_id": "notice_test", "status": "submitted", "resident_id": "resident_test",
                     "lineage_id": "lineage_test", "message_id": "msg_test"}
             put_classification(item["post_id"], item)
@@ -307,3 +274,66 @@ def test_classifier_observes_same_input_and_terminates_actual_failure(tmp_path, 
             actual = classifier.items()[item["post_id"]]
             assert actual["status"] == getattr(failure, "status", "submitted")
             assert actual["message_id"] == "msg_test"
+
+
+def test_post_and_task_roll_back_together_and_reads_do_not_initialize(monkeypatch):
+    from management_portal.resources import business_tasks_store
+
+    board = NoticeBoardBackend()
+    original = classification_store.business_tasks.enqueue
+    def fail_after_insert(*args, **kwargs):
+        original(*args, **kwargs)
+        raise RuntimeError("simulate rollback")
+    monkeypatch.setattr(classification_store.business_tasks, "enqueue", fail_after_insert)
+    with pytest.raises(RuntimeError, match="simulate rollback"):
+        board.create_post("alice", "title", "body", "chat")
+    assert board.list_posts("alice")["post_count"] == 0
+    assert classification_store.documents() == {}
+    with classification_store.database().readonly_snapshot() as connection:
+        assert connection.execute("SELECT 1 FROM read_initialization").fetchone() is None
+    with business_tasks_store.database().readonly_snapshot() as connection:
+        assert connection.execute("SELECT 1 FROM tasks WHERE kind=%s",
+                                  (classification_store.TASK_KIND,)).fetchone() is None
+
+
+def test_migration_retains_original_deadline_and_dispatches_expiry(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from management_portal.features.notice_board import classifier, feature
+    from management_portal.features.registry import _load
+    from management_portal.resources import business_tasks_store
+
+    callbacks = {}
+    monkeypatch.setattr(classifier.business_tasks, "register",
+                        lambda kind, run, expire: callbacks.update({kind: (run, expire)}))
+    _load(feature.FEATURE["contributions"]["business_tasks.handlers"])()
+    created = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    item = seed_job(created_at=created.isoformat())
+    seed_job(post_id="notice_finished", status="completed")
+    classification_store.migrate_pending()
+    classification_store.migrate_pending()
+    with business_tasks_store.database().readonly_snapshot() as connection:
+        rows = list(connection.execute("SELECT task_id, deadline_at, payload FROM tasks WHERE kind=%s",
+                                       (classification_store.TASK_KIND,)))
+    assert len(rows) == 1
+    assert rows[0]["task_id"] == item["post_id"]
+    assert rows[0]["deadline_at"] == created + timedelta(days=1)
+    assert rows[0]["payload"] == {}
+    run, expire = callbacks[classification_store.TASK_KIND]
+    expire(rows[0]["task_id"], {}, "deadline exceeded")
+    assert run(rows[0]["task_id"], {}) is None
+    assert classification_store.get(item["post_id"])["status"] == "failed"
+
+
+def test_expiry_wins_over_an_inflight_category_result(monkeypatch):
+    board = NoticeBoardBackend()
+    post_id = board.create_post("alice", "title", "body", "chat")["post"]["post_id"]
+    worker = NoticeBoardClassifier(board)
+    worker._update_item(post_id, status="submitted", resident_id="resident_test",
+                        message_id="msg_test", lineage_id="lineage_test")
+    def observe(**kwargs):
+        worker.expire(post_id, {}, "deadline")
+        return {"result": {"message": '{"category":"bug"}'}}
+    install_observer(monkeypatch, observe)
+    assert worker.run(post_id, {}) is None
+    assert board.get_post("alice", post_id)["post"]["category"] == "chat"
+    assert classification_store.get(post_id)["last_error"] == "deadline"

@@ -31,7 +31,8 @@ from .sanitize import scrub
 
 SCHEMAS = ("society", "agent", "resident_context", "resource_registry", "workspace", "templates", "permission", "workbenches", "execution_accounts", "execution_account_usage", "article", "portal_notice", "instruction_receipts")
 STRUCTURE = frozenset(STRUCTURE_COLUMNS)
-NEVER_ROWS = {"resident_resource_projection_outbox", "instruction_executions", "instruction_retry_guards",
+SOCIETY_WORK_QUEUES = {"resident_terminal_outbox", "society_followups"}
+NEVER_ROWS = SOCIETY_WORK_QUEUES | {"resident_resource_projection_outbox", "instruction_executions", "instruction_retry_guards",
               "worker_lease", "resident_workspace_transfers", "resident_lifecycle_operations", "effect_recovery_cleanup"}
 METADATA = {"lineage_meta", "agent_store_meta", "registry_meta"}
 
@@ -39,6 +40,8 @@ METADATA = {"lineage_meta", "agent_store_meta", "registry_meta"}
 def _private_runtime_fact(schema, table, row):
     # The two writer addresses share private monitor rows; the transition
     # ledger is target-local. Export their DDL, never live or frozen rows.
+    if schema == 'business_tasks' or (schema == 'society' and table in SOCIETY_WORK_QUEUES):
+        return True
     if schema == 'execution_account_usage' or (
         schema == 'execution_accounts' and table in {'accounts', 'daily_usage', 'account_usage_partition_state'}
     ):
@@ -47,7 +50,7 @@ def _private_runtime_fact(schema, table, row):
     if any(exclude(schema,table,row) for _,exclude in contributions('distribution.exclude_row')):
         return True
     # Delivery state and pending deletion effects never travel as selected resources.
-    return ((schema == 'resource_registry' and (table in {'content_change_retention','content_change_pins','content_changes','projection_release_records','registration_control_records','project_deletion_records','project_instance_history_records','retired_creation_records','knowledge_move_records','domain_quarantine_records'}
+    return ((schema == 'resource_registry' and (table in {'content_change_retention','content_change_pins','content_changes','file_change_intents','projection_release_records','registration_control_records','project_deletion_records','project_instance_history_records','retired_creation_records','knowledge_move_records','domain_quarantine_records'}
                 or (table == 'registry_documents' and row.get('collection') in {'resource_projection_releases','auto_registration_ignore','repo_registration_recoveries','project_deletions','project_instance_history','retired_resource_creations','knowledge_moves','domain_tombstone_quarantines'})))
             or (schema == 'agent' and table in {'tool_prompt_receipts', 'tool_prompt_revision'})
             or (schema == 'resource_registry' and table in {'registry_documents', 'registry_collections'}

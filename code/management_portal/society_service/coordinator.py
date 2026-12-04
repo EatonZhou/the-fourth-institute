@@ -26,8 +26,6 @@ class LineageCoordinator:
         reconcile_all: Callable[[], dict[str, Any]],
         reconcile_lineage: Callable[[str], dict[str, Any]],
         recover_program: Callable[[], dict[str, Any]] | None = None,
-        consume_terminal: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
-        recover_terminals: Callable[[str], list[dict[str, Any]]] | None = None,
         housekeeping: Callable[[], Any] | None = None,
         observe_quota_intake: Callable[[], Any] | None = None,
         family_maintenance: Callable[[], Any] | None = None,
@@ -54,12 +52,6 @@ class LineageCoordinator:
         self._reconcile_all = reconcile_all
         self._reconcile_lineage = reconcile_lineage
         self._recover_program = recover_program
-        self._consume_terminal = consume_terminal
-        # Terminal facts live in memory until consumed; once per start, after
-        # the first recovery interval, facts a stopped process dropped are
-        # read back from their committed turns (lost_terminal_facts).
-        self._recover_terminals = recover_terminals
-        self._terminals_recovered = False
         self._observe_quota_intake = observe_quota_intake
         self._family_maintenance = family_maintenance
         self._housekeeping = housekeeping
@@ -92,8 +84,6 @@ class LineageCoordinator:
         self._reconcile_failures: dict[str, int] = {}
         self._blocked_lineages: dict[str, str] = {}
         self._pending_lineages: set[str] = set()
-        self._pending_terminals: dict[tuple[str, str, str, str], dict[str, Any]] = {}
-        self._terminal_retries: dict[tuple[str, str, str, str], float] = {}
         # Due times of the next look at a Lineage: retries after a failure or a
         # requested delay, and wakes for its next time or file source.
         self._lineage_retries: dict[str, float] = {}
@@ -114,7 +104,6 @@ class LineageCoordinator:
             "recovery_count": 0,
             "coalesced_lineage_notifications": 0,
             "suppressed_self_notifications": 0,
-            "terminal_consumption_count": 0,
         }
 
     def start(self) -> None:
@@ -142,7 +131,6 @@ class LineageCoordinator:
         self._stop.clear()
         with self._lock:
             self._state["started_at"] = _now_iso()
-            self._terminals_recovered = False
         self._thread = threading.Thread(
             target=self._run,
             name="society-service-coordinator",
@@ -355,34 +343,9 @@ class LineageCoordinator:
         with self._lock:
             return min((*self._lineage_retries.values(), *self._lineage_wakes.values()), default=None)
 
-    def notify_terminal(self, fact: dict[str, Any]) -> None:
-        resident_id = str(fact.get("resident_id") or "").strip()
-        message_id = str(fact.get("message_id") or "").strip()
-        terminal_status = str(fact.get("terminal_status") or "completed").strip()
-        lineage_id = str(fact.get("lineage_id") or "").strip()
-        if not resident_id or not message_id:
-            return
-        payload = dict(fact)
-        key = (resident_id, message_id, terminal_status, lineage_id)
-        with self._lock:
-            self._pending_terminals[key] = payload
-        self._wake.set()
-
-    def _retry_terminal(self, fact: dict[str, Any], *, delayed: bool = True) -> None:
-        key = (
-            str(fact.get("resident_id") or "").strip(),
-            str(fact.get("message_id") or "").strip(),
-            str(fact.get("terminal_status") or "completed").strip(),
-            str(fact.get("lineage_id") or "").strip(),
-        )
-        with self._lock:
-            self._pending_terminals[key] = dict(fact)
-            if delayed:
-                self._terminal_retries[key] = time.monotonic() + self._recovery_seconds
-
     def _take_pending(
         self,
-    ) -> tuple[list[str], list[str], list[dict[str, Any]]]:
+    ) -> tuple[list[str], list[str]]:
         with self._lock:
             now = time.monotonic()
             for rid in [rid for rid, due in self._resident_retries.items() if due <= now]:
@@ -390,14 +353,9 @@ class LineageCoordinator:
                 self._pending_residents.add(rid)
             residents = sorted(self._pending_residents)
             lineages = sorted(self._pending_lineages)
-            now = time.monotonic()
-            ready = [key for key in self._pending_terminals if self._terminal_retries.get(key, 0) <= now]
-            terminals = [self._pending_terminals.pop(key) for key in ready]
-            for key in ready:
-                self._terminal_retries.pop(key, None)
             self._pending_residents.clear()
             self._pending_lineages.clear()
-        return residents, lineages, terminals
+        return residents, lineages
 
     def diagnostics(self) -> dict[str, Any]:
         """Owner counts only, without retaining facts, IDs or Future results."""
@@ -405,7 +363,6 @@ class LineageCoordinator:
             result = {'active_work': len(self._work),
                       'pending_arrivals': len(self._pending_arrivals),
                       'pending_cancellations': len(self._pending_cancellations),
-                      'pending_terminals': len(self._pending_terminals),
                       'pending_residents': len(self._pending_residents),
                       'pending_lineages': len(self._pending_lineages),
                       'retry_lineages': len(self._lineage_retries),
@@ -427,7 +384,6 @@ class LineageCoordinator:
             snapshot["active_lineage_ids"] = sorted(self._active_lineages)
             snapshot["pending_resident_ids"] = sorted(self._pending_residents)
             snapshot["pending_lineage_ids"] = sorted(self._pending_lineages)
-            snapshot["pending_terminal_count"] = len(self._pending_terminals)
             snapshot["pending_cancellation_count"] = len(self._pending_cancellations)
             snapshot["active_work"] = [list(key) for key in sorted(self._work)]
             snapshot["worker_limit"] = self._worker_count
@@ -484,24 +440,6 @@ class LineageCoordinator:
         with self._lock:
             self._state["last_program_recovery"] = result
             self._state["last_program_recovery_at"] = _now_iso()
-
-    def _recover_lost_terminals(self) -> None:
-        with self._lock:
-            started_at = str(self._state.get("started_at") or "")
-        try:
-            facts = list(self._recover_terminals(started_at) or [])
-        except Exception as exc:
-            self._record_error(exc)
-            with self._lock:
-                self._terminals_recovered = False
-            return
-        for fact in facts:
-            self.notify_terminal(fact)
-        with self._lock:
-            self._state["recovered_terminal_count"] = len(facts)
-        if facts:
-            names = ", ".join(f"{fact['resident_id']}:{fact['message_id']}" for fact in facts)
-            print(f"SocietyService requeued {len(facts)} dropped terminal fact(s): {names}", file=sys.stderr)
 
     def _sync_template_structure(self) -> None:
         try:
@@ -606,21 +544,6 @@ class LineageCoordinator:
             self._schedule_lineage_retry(lineage_id, retry_after)
         self._schedule_lineage_wake(lineage_id, result.get("next_wake_at"))
 
-    def _consume_one_terminal(self, fact: dict[str, Any]) -> None:
-        if self._consume_terminal is None:
-            return
-        try:
-            self._consume_terminal(fact)
-        except Exception as exc:
-            self._record_error(exc, f"{fact.get('resident_id', '')}/{fact.get('message_id', '')}")
-            self._retry_terminal(fact)
-            return
-        with self._lock:
-            self._state["terminal_consumption_count"] = int(
-                self._state.get("terminal_consumption_count") or 0
-            ) + 1
-            self._state["last_error"] = ""
-
     def _run_housekeeping(self) -> None:
         if self._housekeeping is None:
             return
@@ -657,13 +580,11 @@ class LineageCoordinator:
             next_retry = self._next_lineage_retry_at()
             with self._lock:
                 next_resident_retry = min(self._resident_retries.values(), default=float("inf"))
-                next_terminal_retry = min(self._terminal_retries.values(), default=float("inf"))
             wait_seconds = max(
                 0.0,
                 min(
                     next_housekeeping,
                     next_recovery,
-                    next_terminal_retry,
                     next_resident_retry,
                     next_lifecycle,
                     next_timer_lease,
@@ -675,7 +596,7 @@ class LineageCoordinator:
             self._wake.clear()
             if self._stop.is_set():
                 return
-            residents, lineages, terminals = self._take_pending()
+            residents, lineages = self._take_pending()
             with self._lock:
                 cancellations = self._pending_cancellations
                 self._pending_cancellations = {}
@@ -703,12 +624,6 @@ class LineageCoordinator:
                 ):
                     with self._lock:
                         self._pending_residents.add(resident_id)
-            for fact in terminals:
-                if not self._submit(
-                    ("terminal", str(fact.get("resident_id") or "")),
-                    lambda item=fact: self._consume_one_terminal(item),
-                ):
-                    self._retry_terminal(fact, delayed=False)
             lineages.extend(self._take_due_lineage_retries(time.monotonic()))
             for lineage_id in lineages:
                 if not self._submit(
@@ -740,16 +655,6 @@ class LineageCoordinator:
                 self._submit(("maintenance", "recover"), self._recover)
                 if self._recover_program is not None:
                     self._submit(("maintenance", "program-recovery"), self._recover_pending_program)
-                # The stopping process may still finish a consumption while
-                # this one starts; looking one interval later lets it finish.
-                with self._lock:
-                    recover_terminals = self._recover_terminals is not None and not self._terminals_recovered
-                    self._terminals_recovered = True
-                if recover_terminals and not self._submit(
-                    ("maintenance", "terminal-recovery"), self._recover_lost_terminals,
-                ):
-                    with self._lock:
-                        self._terminals_recovered = False
                 next_recovery = time.monotonic() + self._recovery_seconds
             if now >= next_housekeeping:
                 self._submit(("maintenance", "housekeeping"), self._run_housekeeping)

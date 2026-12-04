@@ -432,45 +432,59 @@ def submit_active_turn_settings(
         result["pending_execution_binding"] = True
         return result
 
-    def deliver():
-        try:
-            delivery = execution_port.service().update_turn_settings(
-                execution_id, actor=actor_id, service_tier=item["service_tier"], control_id=control_id,
-            )
-            status = str(delivery.get("status") or "")
-            if status not in {"delivered", "pending"}:
-                raise RuntimeError(str(delivery.get("error") or "无法更新当前 Codex turn 的 Speed"))
-        except Exception as exc:
-            result.update(status="failed", error=str(exc))
-            return
-        with resident_record_domain.state_lock(resident_id):
-            current_record = resident_record_domain.find_resident(resident_id) or {}
-            current = resident_execution_work.read(current_record) if current_record else {}
-            if str(current.get("execution_id") or "") != expected_execution_id or resident_execution_work.submitted_execution_id(current) != execution_id:
-                return
-            remaining = [value for value in current.get("pending_active_turn_settings") or [] if value != item]
-            if remaining:
-                current["pending_active_turn_settings"] = remaining
-            else:
-                current.pop("pending_active_turn_settings", None)
-            resident_execution_work.write(current_record, current)
-        result["status"] = status
-    invariant_locks.defer_until_state_unlock(deliver)
+    invariant_locks.defer_until_state_unlock(lambda: result.update(_publish_pending_turn_setting(
+        resident_id, expected_execution_id, execution_id, control_id)))
     return result
 
 
+def _publish_pending_turn_setting(resident_id, expected_execution_id, execution_id, control_id):
+    with resident_record_domain.state_lock(resident_id):
+        record = resident_record_domain.find_resident(resident_id)
+        job = resident_execution_work.read(record) if record else {}
+        if (job.get("execution_id") != expected_execution_id or job.get("stop_requested_at")
+                or resident_execution_work.submitted_execution_id(job) != execution_id):
+            return {}
+        item = next((value for value in job.get("pending_active_turn_settings", [])
+                     if value["control_id"] == control_id), None)
+    if not item:
+        return {}
+    try:
+        delivery = execution_port.service().update_turn_settings(
+            execution_id, actor=item["actor"], service_tier=item["service_tier"], control_id=control_id)
+        status = str(delivery.get("status") or "")
+        if status not in {"delivered", "pending"}:
+            raise RuntimeError(str(delivery.get("error") or "无法更新当前 Codex turn 的 Speed"))
+    except Exception as exc:
+        return {"status": "failed", "error": str(exc)}
+    with resident_record_domain.state_lock(resident_id):
+        current_record = resident_record_domain.find_resident(resident_id)
+        current = resident_execution_work.read(current_record) if current_record else {}
+        if current.get("execution_id") == expected_execution_id and item in current.get("pending_active_turn_settings", []):
+            current["pending_active_turn_settings"].remove(item)
+            if not current["pending_active_turn_settings"]:
+                current.pop("pending_active_turn_settings")
+            resident_execution_work.write(current_record, current)
+    return {"status": status}
+
+
 def sync_resident_quota_overrides(residents: list[dict[str, Any]] | None = None) -> bool:
+    deleted = []
     if residents is None:
         from . import catalog as resident_catalog, storage as resident_storage
         catalog = resident_catalog.get_catalog()
         with catalog.state_store.database.read() as connection:
             ids = resident_storage.quota_override_resident_ids(connection)
+            deleted = [row["resident_id"] for row in connection.execute(
+                "SELECT resident_id FROM residents WHERE deleted_at IS NOT NULL ORDER BY resident_id"
+            )]
         residents = catalog.get_many(ids)
-    policies = [policy for record in residents if (policy := resident_record_domain.resident_quota_override(record))]
-    if not policies:
-        return True
+    policies = [policy for record in residents if record and not record.get("deleted_at")
+                and (policy := resident_record_domain.resident_quota_override(record))]
     try:
-        execution_port.configure_binding_quota_overrides(policies)
+        if policies:
+            execution_port.configure_binding_quota_overrides(policies)
+        for offset in range(0, len(deleted), 512):
+            execution_port.forget_binding_quota_overrides([f"resident:{rid}" for rid in deleted[offset:offset+512]])
         return True
     except Exception as error:
         print(f"Resident quota override sync failed: {type(error).__name__}", file=sys.stderr)

@@ -252,9 +252,10 @@ class TurnControls:
                             "\n                            SELECT * FROM execution_input_controls\n                            WHERE execution_id = %s AND status = 'pending'\n                            ORDER BY created_at ASC, control_id ASC\n                            ",
                             (execution_id,),
                         ).fetchall()
+                accepted = set(json_object(row["checkpoint_json"]).get("accepted_control_ids") or [])
                 turn_controls = [
                     _input_control_payload(control)
-                    for control in controls
+                    for control in controls if control["control_id"] not in accepted
                 ] if not handover_requested else []
                 if turn_controls:
                     payload["turn_controls"] = turn_controls

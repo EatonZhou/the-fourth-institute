@@ -355,35 +355,23 @@ def test_cancel_late_worker_and_review_cannot_overwrite(rig, monkeypatch):
     assert not calls
     media.renderer = original
     ref = package(2)
-    entered_review, release_review, worker_finished = threading.Event(), threading.Event(), threading.Event()
-    submit_review, generate, active = media._submit_review, media._generate, media.active
+    entered_review, release_review = threading.Event(), threading.Event()
+    submit_review = media._submit_review
 
     def hold_review(*args):
         entered_review.set()
         release_review.wait()
         return submit_review(*args)
 
-    def track_generation(*args):
-        try:
-            generate(*args)
-        finally:
-            worker_finished.set()
-
-    def finish_review_before_reporting_inactive(ctx):
-        release_review.set()
-        assert worker_finished.wait(5)
-        return active(ctx)
-
     with monkeypatch.context() as control:
         control.setattr(media, '_submit_review', hold_review)
-        control.setattr(media, '_generate', track_generation)
         media.start(**ref, actor=AUTHOR, quality='high')
         try:
             assert entered_review.wait(5)
-            control.setattr(media, 'active', finish_review_before_reporting_inactive)
-            state = done(ref, 'high')
+            assert media.status(**ref, actor=AUTHOR, quality='high')['status'] == 'ready'
         finally:
             release_review.set()
+        state = done(ref, 'high')
     assert state['status'] == 'ready' and state['review']['status'] == 'submitted', state
     record = state['review']
     reviews.cancel(record['id'], AUTHOR)

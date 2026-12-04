@@ -43,10 +43,13 @@ def _paper_registration_draft(upload_id: object, *, actor: str) -> dict:
 
 def _set_paper_registration_draft(upload_id: object, patch: dict) -> dict:
     path = _paper_registration_draft_state_path(upload_id)
-    with LOCK:
+    from management_portal.runtime.shared_state import exclusive_file_lock
+    with LOCK, exclusive_file_lock(path.with_suffix(".lock")):
         current = _load_json(path, {})
         if not current:
             raise KeyError("paper registration upload not found")
+        if current.get("status") not in {"queued", "running"}:
+            return current
         updated = {**current, **patch, "updated_at": _now()}
         _write_json(path, updated)
     return updated

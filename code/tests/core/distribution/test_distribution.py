@@ -424,7 +424,15 @@ def test_selected_sql_is_importable_and_source_is_unchanged(monkeypatch):
         archive = []
         report = source.prepare_references(selected_rows, archive)
         assert not report['missing_foreign_keys'] and len(archive) == 1
+        # Live retry intents must not resume on the recipient of a portable export,
+        # even when a previously frozen selection explicitly supplies such a row.
+        for schema_name, table_name in [("society", "resident_terminal_outbox"),
+                                        ("society", "society_followups"), ("business_tasks", "tasks")]:
+            pending = {"task_id": "source-only-pending-" + table_name}
+            selected_rows[schema_name, table_name] = [pending]
+            archive.append({"source_schema": schema_name, "source_table": table_name, "row": pending})
         script = source.dump(selected_rows, frozen_history=archive)
+        assert "source-only-pending-" not in script
     assert "source human" not in script and omitted not in script
     with psycopg.connect(dsn, autocommit=True) as c:
         # Unnamespaced schemas below exist only on this disposable pytest server.

@@ -9,7 +9,8 @@ import re
 import secrets
 import yaml
 
-from management_portal.resources import business_tasks; from management_portal.features.paper import state_store as paper_state_store, job_ownership as paper_job_ownership
+from .task_queue import enqueue
+from management_portal.features.paper import state_store as paper_state_store, job_ownership as paper_job_ownership
 from management_portal.features.paper.detail import get_paper_detail
 from management_portal.features.paper.records import _now, _slugify
 from management_portal.features.paper.resident import _resident_reply
@@ -84,25 +85,12 @@ def start_deep_read(payload: dict, actor: str) -> dict:
     if not str(actor or "").strip():
         raise PermissionError("Paper requires an authenticated actor")
     get_resource_service().get(paper_id, actor=actor)
-    job, created = paper_state_store.admit_deep_read({
+    job, _ = paper_state_store.admit_deep_read({
         "job_id": f"deep-read-{secrets.token_hex(6)}", "paper_id": paper_id,
         "paper_title": paper_id, "status": "queued", "step": "queued", "progress": 0,
         "created_by": actor, "created_at": _now(), "updated_at": _now(),
         "analysis_path": "", "error": "", "usage": {},
     })
-    if created:
-        _launch_deep_read_business_task(job)
-    return job
-
-
-def _launch_deep_read_business_task(job: dict) -> dict:
-    job_id = str(job.get("job_id") or "")
-    if not job_id:
-        raise ValueError("Deep Read job id required")
-    business_tasks.start(
-        f"paper-deep-read:{job_id}", paper_job_ownership.run_background, job_id, _run_deep_read_job,
-        on_error=lambda exc: print(f"[paper-job-owner] {job_id}: {exc}", flush=True),
-    )
     return job
 
 
@@ -583,7 +571,7 @@ def start_exp(payload: dict, actor: str) -> dict:
         if not paper:
             raise KeyError("paper not found")
         paper = dict(paper)
-        with paper_state_store.locked_item("exp_jobs", "paper", paper_id):
+        with paper_state_store.locked_item("exp_jobs", "paper", paper_id) as connection:
             latest = _latest_exp_job(paper_id=paper_id)
             if latest and str(latest.get("status") or "") in {"queued", "running"}:
                 return latest
@@ -603,7 +591,8 @@ def start_exp(payload: dict, actor: str) -> dict:
                 "usage": {},
             }
             paper_state_store.append("exp_jobs", job)
-    return _start_exp_task(job)
+            enqueue("exp", job_id, {}, connection=connection)
+    return job
 
 
 def get_exp_status(*, actor: str, job_id: str = "", paper_id: str = "") -> dict:
@@ -611,16 +600,6 @@ def get_exp_status(*, actor: str, job_id: str = "", paper_id: str = "") -> dict:
         job = _latest_exp_job(paper_id=paper_id, job_id=job_id)
         _authorize_paper_job_status(job, actor=actor, job_id=job_id, paper_id=paper_id)
     return paper_job_ownership.public_state(job) or {"status": "idle", "paper_id": paper_id, "job_id": job_id}
-
-
-def _start_exp_task(job: dict) -> dict:
-    if (job.get("usage") or {}).get("adoption"):
-        return job  # Only the controlled adopt entry may resume this save-only job.
-    job_id = str(job.get("job_id") or "")
-    business_tasks.start(f"paper-exp:{job_id}", paper_job_ownership.run_background, job_id, _run_exp_job,
-                         adapter=paper_job_ownership.TableAdapter("exp_jobs"),
-                         on_error=lambda exc: print(f"[paper-exp-owner] {job_id}: {exc}", flush=True))
-    return job
 
 
 def _run_exp_job(job_id: str) -> None:

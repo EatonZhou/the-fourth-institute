@@ -96,7 +96,7 @@ def test_wall_tool_review_and_action_replay(run, wall_project, monkeypatch):
     stale = run("SetWallBlockReviewed", {**args, "read_revision": "outdated"}, key="review-b")
     assert stale.error["code"] == "instruction.invalid_arguments"
     started = []
-    monkeypatch.setattr(backend, "_start_job", started.append)
+    monkeypatch.setattr(backend, "_start_job", lambda c, key, at: started.append(key))
     action = {"project": "portal", "action": "analyse"}
     first = run("ApplyWallAction", action, key="one-click")
     assert first.status == "committed", first.error
@@ -128,7 +128,7 @@ def test_wall_page_tool_route(request, registered_portal_tools, permission_syste
         write = {"tool": "builtin:wall", "operation": "ApplyWallAction", "idempotency_key": "public-click",
                  "arguments": {"project": "portal", "action": "analyse"}}
         starts = []
-        monkeypatch.setattr(backend, "_start_job", starts.append)
+        monkeypatch.setattr(backend, "_start_job", lambda c, key, at: starts.append(key))
         first = client.post(path, json=write)
         assert first.status_code == 200, first.text
         second = client.post(path, json=write)
@@ -240,8 +240,6 @@ def test_align_design_keeps_terminal_receipt_across_maintenance_and_executor_rel
     receipt = run("ApplyWallAction", {"project": "portal", "action": "align-design", "block": point["id"]})
     assert receipt.status == "committed", receipt.error
     job = receipt.result["job"]
-    pending = backend._state_store().read_maintenance(backend.ACTIVE, now=backend.time.time())
-    assert pending["job_ids"] == [job["id"]]
     resident = "resident_0123456789ab"
     role = "wall-work:portal:" + backend.digest(point["id"])
     inputs = []
@@ -261,14 +259,13 @@ def test_align_design_keeps_terminal_receipt_across_maintenance_and_executor_rel
         return {"message": 'WALL_RESULT: {"status":"completed","summary":"Updated design"}'}
 
     monkeypatch.setattr(backend.resident_handoff, "submit_invocation", submit)
-    monkeypatch.setattr(backend.resident_handoff, "resume_and_wait", wait)
+    monkeypatch.setattr(backend, "_observe_result", wait)
     backend._run_job(job["id"])
     done = backend._read_state()["jobs"][job["id"]]
     assert done["status"] == "completed" and done["summary"] == "Updated design"
     backend._tick()
     assert releases and not roles
-    for job_id in pending["job_ids"]:
-        backend._run_job(job_id)
+    assert backend._run_job(job["id"]) is None
     assert backend._read_state()["jobs"][job["id"]] == done
     assert inputs == [job["id"]] and waits == ["msg_greeting"]
     backend._scan(backend.project("portal", "owner"), "owner")

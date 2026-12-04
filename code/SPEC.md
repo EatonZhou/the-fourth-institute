@@ -105,7 +105,7 @@
 - [HATG 四层图编辑方法](/r/decision_13725a7900f6)
 - [ExecutionService 模块与运行架构](/r/decision_25eb93d803a4)
 - [ExecutionService 请求、生命周期与控制协议（含按输入授权的生命周期与提交诊断）](/r/decision_6ad0384e020d)
-- [Portal Business Task 的进程内异步运行](/r/decision_86721bb4e8c8)
+- [Portal Business Task 的受理与恢复](/r/decision_86721bb4e8c8)
 - [Execution Scheduler 的容量分区、公平准入与租约恢复](/r/decision_8ac0b5a6c0e5)
 - [ExecutionWorker Generation 与滚动交接](/r/decision_075f66430606)
 - [SessionManager 与 Provider Binding](docs/providers/session-binding.md)

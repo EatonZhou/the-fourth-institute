@@ -1,0 +1,88 @@
+"""Commit evidence, unknown receipts and owner reconciliation on isolated PostgreSQL."""
+import pytest
+
+from management_common.postgres.commit_observation import external_effect_possible
+from management_portal.hatg.owner_outcomes import confirmed
+from tests.support.hatg_isa_kernel_test_support import CONTEXT, fake, kernel, scheduler_call  # noqa: F401
+
+
+@pytest.mark.parametrize("boundary", ["read", "rollback", "commit", "external", "confirmed"])
+def test_same_key_after_owner_failure(kernel, boundary):
+    call = scheduler_call(idempotency_key="commit-observation")
+    store = kernel.store
+    kernel.binding.observed_outcomes = frozenset({call.instruction})
+    calls = []
+    def handler(inv):
+        calls.append(inv.instruction_id)
+        if boundary == "external":
+            external_effect_possible()
+        else:
+            with store.database.transaction() as connection:
+                if boundary == "read":
+                    connection.execute("SELECT 1")
+                else:
+                    connection.execute("CREATE TEMP TABLE owner_commit_test(id int) ON COMMIT DROP")
+                if boundary in {"rollback", "confirmed"}:
+                    confirmed(inv.name, {}, {"account_id": "acct_one"}, connection=connection)
+                if boundary == "rollback":
+                    raise RuntimeError("owner rolled back")
+        raise RuntimeError("owner response lost")
+    kernel.binding.handlers[call.instruction] = handler
+    first = kernel.execute(call, CONTEXT)
+    if boundary in {"read", "rollback"}:
+        assert first.error["commit_state"] == "not_committed"
+        assert first.error["retryable"]
+        assert store.get(first.instruction_id) is None
+        return
+    assert first.error["commit_state"] == "unknown"
+    found = kernel.execution_record_for_request(call.instruction, call.idempotency_key, CONTEXT)
+    replay = kernel.execute(call, CONTEXT)
+    assert calls == [first.instruction_id]
+    if boundary == "confirmed":
+        assert replay.result == found["references"] == {"account_id": "acct_one"}
+        assert store.get(first.instruction_id)["status"] == "committed"
+    else:
+        assert replay.error["commit_state"] == found["error"]["commit_state"] == "unknown"
+
+
+@pytest.mark.parametrize("method", ["connect", "read_current", "atomic"])
+def test_physical_transaction_boundaries(kernel, method):
+    from management_common.postgres.commit_observation import observe
+    from management_common.postgres.database import atomic_transaction
+    db = kernel.store.database
+    with observe() as evidence:
+        if method == "atomic":
+            with atomic_transaction(db), db.transaction() as connection:
+                connection.execute("CREATE TEMP TABLE observed_write(i int) ON COMMIT DROP")
+                assert not evidence.committed
+        else:
+            with getattr(db, method)() as connection:
+                connection.execute("CREATE TEMP TABLE observed_write(i int) ON COMMIT DROP")
+        assert evidence.committed and not evidence.commit_unconfirmed
+
+
+def test_commit_acknowledgement_loss_is_unknown():
+    from contextlib import contextmanager
+    from types import SimpleNamespace
+    from management_common.postgres.commit_observation import observe, transaction_exit
+
+    raw = SimpleNamespace(info=SimpleNamespace(transaction_status=SimpleNamespace(name="INTRANS")),
+                          execute=lambda stmt: SimpleNamespace(fetchone=lambda: [True]))
+    @contextmanager
+    def lost_ack():
+        yield
+        raise OSError("commit acknowledgement lost")
+    with observe() as evidence:
+        with pytest.raises(OSError), transaction_exit(raw, lost_ack()):
+            pass
+        assert evidence.commit_unconfirmed and not evidence.committed
+
+
+def test_unknown_request_never_becomes_a_fresh_key_after_retention(kernel, fake):
+    call = scheduler_call(idempotency_key="persistent-unknown")
+    fake.failures.append(TimeoutError("remote outcome unknown"))
+    first = kernel.execute(call, CONTEXT)
+    kernel.store.prune(now="2100-01-01T00:00:00Z")
+    assert kernel.store.get(first.instruction_id)["error"]["commit_state"] == "unknown"
+    assert kernel.execute(call, CONTEXT).replayed
+    assert len(fake.calls) == 1

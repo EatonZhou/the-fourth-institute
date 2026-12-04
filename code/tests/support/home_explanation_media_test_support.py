@@ -3,7 +3,7 @@
 import hashlib
 import json
 import os
-import time
+import threading
 import pytest
 from management_portal.features.home_report.home_explanation_media import Media
 
@@ -63,7 +63,32 @@ class Resources:
 
 
 @pytest.fixture
-def setup(tmp_path, monkeypatch):
+def explanation_workers(monkeypatch):
+    """Consume committed tasks with the fixture's isolated sources and renderer."""
+    from management_portal.resources.business_tasks_store import database
+    from management_portal.features.home_report.home_explanation_media import TASK_KIND
+    start = Media.start
+    threads = {}
+    def start_and_dispatch(media, *args, **kwargs):
+        media.test_workers = threads
+        state = start(media, *args, **kwargs)
+        if state['status'] == 'generating' and state['job_id'] not in threads:
+            with database().transaction() as conn:
+                job = conn.execute('SELECT payload FROM tasks WHERE kind=%s AND task_id=%s',
+                                   (TASK_KIND, state['job_id'])).fetchone()
+            worker = threading.Thread(target=media.run, args=(state['job_id'], job['payload']))
+            threads[state['job_id']] = worker
+            worker.start()
+        return state
+    monkeypatch.setattr(Media, 'start', start_and_dispatch)
+    yield start
+    for thread in threads.values():
+        thread.join(10)
+        assert not thread.is_alive()
+
+
+@pytest.fixture
+def setup(tmp_path, monkeypatch, explanation_workers):
     from management_portal.society_service.lineage import access_policy as lineage_access_policy
     import management_portal.features.home_report.home_explanation_media as module
     root = tmp_path / 'workspace'
@@ -97,11 +122,10 @@ def fake_render(plan, stage, audio):
     return {'chapters': [{'time': 0, 'title': '信息流动'}], 'duration': 2}
 
 
-def done(media, ref, quality='medium'):
-    until = time.monotonic()+5
-    while time.monotonic() < until:
-        value = media.status(**ref, actor='reader', quality=quality)
-        if value and value['status'] != 'generating' and not media.active(media.context(**ref, actor='reader', quality=quality)):
-            return value
-        time.sleep(.01)
-    pytest.fail('worker did not finish')
+def done(media, ref, quality='medium', actor='reader'):
+    state = media.status(**ref, actor=actor, quality=quality)
+    worker = getattr(media, 'test_workers', {}).get(state.get('job_id')) if state else None
+    if worker:
+        worker.join(8)
+        assert not worker.is_alive()
+    return media.status(**ref, actor=actor, quality=quality)

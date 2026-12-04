@@ -18,14 +18,14 @@ def test_start_reuses_job_without_scan_or_second_launch(monkeypatch):
         if saved:return saved[0],False
         saved.append(job);return job,True
     monkeypatch.setattr(store,'admit_deep_read',admit)
-    monkeypatch.setattr(jobs,'_launch_deep_read_business_task',lambda job:launched.append(job['job_id']))
     a=jobs.start_deep_read({'paper_id':'paper_test'},'actor')
     b=jobs.start_deep_read({'paper_id':'paper_test'},'actor')
-    assert a==b and a['status']=='queued' and len(launched)==1
+    assert a==b and a['status']=='queued' and len(saved)==1
 
 
 def test_admission_transaction_serializes_concurrent_requests_and_allows_retry(monkeypatch):
     lock=RLock(); rows=[]
+    monkeypatch.setattr("management_portal.features.paper.task_queue.enqueue", lambda *a, **k: None)
     class Connection:
         def execute(self,sql,args):
             if sql.startswith('SELECT'):
@@ -43,14 +43,6 @@ def test_admission_transaction_serializes_concurrent_requests_and_allows_retry(m
     assert len(rows)==1 and sum(created for _,created in results)==1
     rows[0]['status']='error'
     assert admit(20)[1] and len(rows)==2
-
-
-def test_launch_returns_admission_snapshot_not_background_read(monkeypatch):
-    calls=[]
-    monkeypatch.setattr(jobs.business_tasks,'start',lambda *a,**kw:calls.append(a))
-    monkeypatch.setattr(jobs,'_latest_deep_read_job',lambda **kw:(_ for _ in ()).throw(AssertionError('sync readback')))
-    job={'job_id':'new','status':'queued'}
-    assert jobs._launch_deep_read_business_task(job) is job and len(calls)==1
 
 
 def test_reader_permission_uses_resource_owner_not_contributor(monkeypatch):

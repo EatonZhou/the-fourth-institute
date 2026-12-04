@@ -65,18 +65,24 @@ class TelegramAdapter:
                 handled.append({"chat_id": chat_id, "status": "unbound"})
                 continue
             try:
-                outgoing = self.router.refresh_chat(state)
-                result = self._send(chat_id, outgoing, dry_run=dry_run, status="refreshed") if outgoing else \
-                    {"chat_id": chat_id, "status": "no_new_message"}
+                if not dry_run and self.client:
+                    from .telegram_outbox import collect, send_pending
+                    queued = collect(self.router, state)
+                    for task_id in queued:
+                        send_pending(self, task_id)
+                    result = {"chat_id": chat_id, "status": "refreshed" if queued else "no_new_message"}
+                else:
+                    observation = self.router.observe_chat(state, force=True)
+                    with self.router.store.transaction() as conn, conn.raw.transaction(force_rollback=True):
+                        outgoing = self.router.apply_chat_observation(state, observation)
+                    result = (self._send(chat_id, outgoing, dry_run=True, status="refreshed") if outgoing
+                              else {"chat_id": chat_id, "status": "no_new_message"})
                 if not dry_run and self.client:
                     def send_notice(text, generation):
                         self._send(chat_id, [{"text": text}], dry_run=False, status="still_working")
                         return True
                     self.router.waiting.send_if_due(chat_id, send_notice)
             except Exception as exc:  # noqa: BLE001 - one chat never stops the others
-                unsent = getattr(exc, "unsent_items", None)
-                if unsent:
-                    self.router.restore_unsent(state, unsent)
                 error = (type(exc).__name__, str(exc))
                 if self._refresh_errors.get(chat_id) != error:
                     self._refresh_errors[chat_id] = error
@@ -131,6 +137,7 @@ class TelegramAdapter:
         response = self.router.dispatch_message(
             chat_id=chat_id, telegram_user_id=user_id, text=text, portal_actor=actor,
             chat_type=str(chat.get("type") or "private"), telegram_message_id=message_id,
+            queue_telegram_replies=bool(self.client and not dry_run),
             reply_to_telegram_message_id=int(replied.get("message_id") or 0),
         )
         return self._respond(chat_id, response, dry_run=dry_run, update_id=update_id, reply_to=message_id)
@@ -166,6 +173,8 @@ class TelegramAdapter:
 
     def _respond(self, chat_id: str, response: dict[str, Any], *, dry_run: bool, update_id: int,
                  reply_to: int = 0) -> dict[str, Any]:
+        if response.get("queued_replies"):
+            return {"update_id": update_id, "chat_id": chat_id, "status": "handled"}
         outgoing = [dict(item) for item in response.get("messages") or [] if isinstance(item, dict)]
         if reply_to:
             for item in outgoing:

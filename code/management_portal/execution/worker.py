@@ -148,7 +148,7 @@ class _ClaimedExecution:
         self.ownership_lost = threading.Event()
         self.planned_handover = threading.Event()
         self._turn_controls: queue.Queue[dict[str, Any]] = queue.Queue()
-        self._seen_turn_controls: set[str] = set()
+        self._seen_turn_controls: set[str] = set(self.recovery_checkpoint.get("accepted_control_ids") or [])
         self._turn_control_lock = threading.Lock()
         self._receipt_lock = threading.Lock()
         self._checkpoint_lock = threading.Lock()
@@ -514,6 +514,19 @@ class _ClaimedExecution:
         # Retain the Provider's answer across transport failures. Replaying
         # this idempotent receipt must never deliver the input a second time.
         with self._receipt_lock:
+            if delivered:
+                with self._checkpoint_lock:
+                    checkpoint = dict(self._last_checkpoint)
+                    accepted = list(checkpoint.get("accepted_control_ids") or [])
+                    if control_id not in accepted:
+                        checkpoint["accepted_control_ids"] = [*accepted, control_id]
+                        try:
+                            self._write_checkpoint(checkpoint)
+                        except ExecutionClaimOwnershipLost:
+                            raise
+                        except Exception:
+                            LOGGER.exception("Could not checkpoint Provider receipt %s", control_id)
+                            # The ordinary receipt can still succeed independently.
             while not self.ownership_lost.is_set():
                 try:
                     self.claim_scoped(lambda: self._worker.scheduler.complete_input_control(
@@ -529,19 +542,23 @@ class _ClaimedExecution:
         # Keep an interrupted write ahead of subsequent snapshots. A late
         # retry must not replace a newer checkpoint from another callback.
         with self._checkpoint_lock:
-            self.claim_scoped(
-                lambda: self._worker.scheduler.checkpoint(self.execution_id, self.claim_token, payload),
-                retry_unknown=True,
-            )
-            # Immutable replacement: health never waits for a checkpoint RPC.
-            self._last_checkpoint = payload
+            if self._last_checkpoint.get("accepted_control_ids"):
+                payload["accepted_control_ids"] = list(self._last_checkpoint["accepted_control_ids"])
+            self._write_checkpoint(payload)
+
+    def _write_checkpoint(self, payload: dict[str, Any]) -> None:
+        self.claim_scoped(
+            lambda: self._worker.scheduler.checkpoint(self.execution_id, self.claim_token, payload),
+            retry_unknown=True,
+        )
+        self._last_checkpoint = payload
 
     def _emit_event(self, event_type: str, details: dict[str, Any]) -> None:
         with self._event_lock:
             if event_type != "provider_event":
                 self.claim_scoped(lambda: self._worker.scheduler.emit(
                     self.execution_id, self.claim_token, event_type, details,
-                ))
+                ), retry_unknown=(event_type == "token_usage_delta" and bool(details.get("event_id"))))
                 return
             payload = deepcopy(details)
             if self.planned_handover.is_set():

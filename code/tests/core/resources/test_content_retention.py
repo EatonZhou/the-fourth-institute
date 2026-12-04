@@ -162,7 +162,7 @@ def test_card_confirmation_requires_committed_message_and_artifact(store,monkeyp
         with psycopg.connect(portal_database_url()) as c:
             row=c.execute(f'SELECT payload FROM {schema}.f4_test_consumer WHERE kind=%s',(kind,)).fetchone()
             return row[0] if row else None
-    repository=SimpleNamespace(message=lambda *_:read('message'),agent_data=SimpleNamespace(operation_record=lambda _:read('artifact')))
+    repository=SimpleNamespace(agent_data=SimpleNamespace(chat_message=lambda *_:read('message'),operation_record=lambda _:read('artifact')))
     def commit_receipt(execution,actor,message_id,ids):return policy.acknowledge(store,execution,actor,ids,message_id,probe)
     monkeypatch.setattr(resource_changes,'get_resource_service',lambda:SimpleNamespace(content_changes_committed=commit_receipt))
     part={'type':'resource_changes','segment_id':segment,'execution_id':'e','changes':[{'change_id':identity}]}
@@ -170,17 +170,17 @@ def test_card_confirmation_requires_committed_message_and_artifact(store,monkeyp
     with psycopg.connect(portal_database_url()) as writer:
         writer.execute(f'INSERT INTO {schema}.f4_test_consumer VALUES(%s,%s)',('message',json.dumps(data)))
         # Intent/another connection's uncommitted append cannot release receipts.
-        resource_changes.confirm_committed(repository,ACTOR,'e',[data])
+        resource_changes.confirm_committed(repository,ACTOR,'e')
         writer.rollback()
     with psycopg.connect(portal_database_url()) as c:
         c.execute(f'INSERT INTO {schema}.f4_test_consumer VALUES(%s,%s)',('artifact',json.dumps({'content':part})))
-    resource_changes.confirm_committed(repository,ACTOR,'e',[])
+    resource_changes.confirm_committed(repository,ACTOR,'e')
     age([identity]);assert eligible(store)==[]
     with psycopg.connect(portal_database_url()) as c:c.execute(f'INSERT INTO {schema}.f4_test_consumer VALUES(%s,%s)',('message',json.dumps(data)))
-    resource_changes.confirm_committed(repository,ACTOR,'e',[data]);age([identity])
+    resource_changes.confirm_committed(repository,ACTOR,'e');age([identity])
     assert eligible(store)==[identity]
     # Idempotent retry does not move the grace start or manufacture extra rows.
-    resource_changes.confirm_committed(repository,ACTOR,'e',[data]);assert eligible(store)==[identity]
+    resource_changes.confirm_committed(repository,ACTOR,'e');assert eligible(store)==[identity]
 
 
 def test_authenticated_society_only_and_owner_acknowledgement(store,monkeypatch):
@@ -246,11 +246,10 @@ def test_truncated_card_does_not_release_source(store,monkeypatch):
     part={'type':'resource_changes','segment_id':segment,'execution_id':'e',
           'diff_truncated':True,'changes':[{'change_id':identity}]}
     data={'message_id':message,'execution_id':'e','content_parts':[part]}
-    repository=SimpleNamespace(message=lambda *_:data,
-        agent_data=SimpleNamespace(operation_record=lambda _:{'content':part}))
+    repository=SimpleNamespace(agent_data=SimpleNamespace(chat_message=lambda *_:data,operation_record=lambda _:{'content':part}))
     monkeypatch.setattr(resource_changes,'get_resource_service',lambda:SimpleNamespace(
         content_changes_committed=lambda e,a,m,ids:policy.acknowledge(store,e,a,ids,m,probe)))
-    resource_changes.confirm_committed(repository,ACTOR,'e',[data]);age([identity])
+    resource_changes.confirm_committed(repository,ACTOR,'e');age([identity])
     assert eligible(store)==[]
     state,_=policy.tables()
     with psycopg.connect(portal_database_url()) as c:

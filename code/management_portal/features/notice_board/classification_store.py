@@ -6,10 +6,17 @@ serializes callers; external maintenance alone manages transitional mirrors.
 
 from contextlib import contextmanager
 import json
+from datetime import datetime, timedelta, timezone
+
+from management_portal.resources import business_tasks
 from management_common.portal.database import _database_schema
 from .store import database as notice_database
 from management_common.location_records import located_record
 from management_common.json_columns import json_text
+
+TASK_KIND = "notice_board.classify"
+ACTIVE = frozenset({"pending", "claiming", "submitted", "workflow_pending"})
+CLASSIFICATION_TIMEOUT = timedelta(days=1)
 
 COLLECTION = "notice_board_classification"
 TABLE = "classification_jobs"
@@ -124,3 +131,36 @@ def snapshot():
             "SELECT revision FROM classification_revision WHERE singleton=1"
         ).fetchone()
         return (int(r["revision"]) if r else 0, Writer(c).documents())
+
+def _enqueue(connection, post_id, created_at):
+    business_tasks.enqueue(connection, kind=TASK_KIND, task_id=post_id, payload={},
+                           deadline_at=created_at + CLASSIFICATION_TIMEOUT)
+
+
+def create_job(connection, post, fingerprint):
+    post_id = post["post_id"]
+    Writer(connection).put(post_id, {
+        "post_id": post_id, "source_fingerprint": fingerprint,
+        "selected_category": post["category"], "status": "pending", "attempts": 0,
+        "created_at": post["created_at"], "updated_at": post["created_at"], "last_error": "",
+    })
+    _enqueue(connection, post_id, datetime.fromisoformat(post["created_at"]))
+
+
+def migrate_pending():
+    """Queue only existing classification intents, preserving their original age."""
+    with writer() as w:
+        for post_id, item in w.documents().items():
+            if item["status"] in ACTIVE:
+                try:
+                    created = datetime.fromisoformat(item["created_at"])
+                    if created.tzinfo is None:
+                        raise ValueError("missing timezone")
+                except (KeyError, TypeError, ValueError):
+                    created = datetime(1970, 1, 1, tzinfo=timezone.utc)
+                _enqueue(w.connection, post_id, created)
+
+
+def get(post_id):
+    with database().read_current() as connection:
+        return Writer(connection).get(post_id)

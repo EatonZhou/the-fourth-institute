@@ -93,6 +93,8 @@ def deliver(
         )
     # A Family member sending outside its Family speaks as the facade (decision_44cf587c1721).
     reply_options = {"allow_implicit_reply": False} if prepared else {}
+    from management_common.postgres.commit_observation import external_effect_possible
+    external_effect_possible()
     result = outward_messages.deliver_to_resident(
         payload, inv.caller, delivery_context=context, reply_to=reply_to, **reply_options,
     )
@@ -161,6 +163,7 @@ def prepare_resident_input(inv: Invocation) -> dict[str, Any]:
 def deliver_message(inv: Invocation) -> dict[str, Any]:
     with before_domain_mutation():
         from ..resident import prepared_inputs as resident_prepared_inputs
+        from ..resident.prepared_input_admission import direct_delivery
 
     message = _delivery_message(inv)
     resident_id = inv.argument("resident_id")
@@ -170,9 +173,29 @@ def deliver_message(inv: Invocation) -> dict[str, Any]:
         resident_id, inv.caller, message, activation_policy=inv.argument("activation_policy") or "enqueue_and_trigger",
         context_policy=inv.argument("context_policy"), execution_constraints=inv.argument("execution_constraints"),
         business_ref=business_ref,
-    ) as prepared:
+    ) as prepared, direct_delivery(resident_id, message["message_id"], inv.caller):
         result = deliver(inv, resident_id, message, business_ref=business_ref, prepared=prepared)
+    from management_portal.hatg.owner_outcomes import confirmed
+    confirmed("DeliverMessage", {"resident_id": resident_id}, {k: result[k] for k in ("resident_id", "message_id", "sender_id") if k in result})
     return result
+
+
+def recover_prepared_delivery(inv: Invocation):
+    """An immutable released intent binds this exact payload, recipient and issuer."""
+    from ..resident import prepared_inputs
+    message = _delivery_message(inv)
+    resident_id = inv.argument("resident_id")
+    if (inv.argument("activation_policy") or "enqueue_and_trigger") != "enqueue_and_trigger":
+        return None
+    if not message.get("message_id") and not inv.idempotency_key:
+        return None
+    message_id = _message_id(inv, message, resident_id)
+    intent = prepared_inputs.build_intent(
+        resident_id, inv.caller, {**message, "message_id": message_id},
+        context_policy=inv.argument("context_policy"), execution_constraints=inv.argument("execution_constraints"),
+        business_ref=inv.argument("business_ref") or "",
+    )
+    return prepared_inputs.released_receipt(intent)
 
 
 def reassign_request(inv: Invocation) -> dict[str, Any]:

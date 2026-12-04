@@ -25,6 +25,9 @@ def install_execution_schema() -> None:
     AccountUsageStore().install()
     with portal_database(schema="execution_runtime").install_schema() as connection:
         initialize_execution_store(connection)
+        connection.execute("CREATE INDEX IF NOT EXISTS executions_pending_binding_idx "
+                           "ON executions ((request_json->'session'->>'binding_id')) "
+                           "WHERE result_json->>'session_binding'='pending'")
         install_harness_call_facts(connection)
         ExecutionSettings.install_tables(connection)
     agent_database = portal_database(schema="agent")

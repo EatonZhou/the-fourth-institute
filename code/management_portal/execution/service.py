@@ -13,7 +13,7 @@ import threading
 import time
 from dataclasses import replace
 from pathlib import Path
-from typing import Any, Callable, Mapping, cast
+from typing import Any, Callable, cast
 
 from management_common import loaded_modules
 from management_common.instance.manifest import load as load_instance
@@ -33,7 +33,6 @@ from .contracts import (
     ExecutionServiceHealth,
     ExecutionSnapshot,
 )
-from .providers import default_efforts as provider_default_efforts
 from .service_client import (
     ExecutionService as ExecutionService, ExecutionWaitTimeout as ExecutionWaitTimeout,
     get_execution_service as get_execution_service,
@@ -389,27 +388,6 @@ class ExecutionServiceServer(LocalServiceSocketMixin, socketserver.ThreadingTCPS
             },
         )
 
-    def record_accounted_usage(self, snapshot: Mapping[str, Any]) -> None:
-        """Give an ended Execution's record the usage the Scheduler counted for it."""
-
-        result = snapshot.get("result") if isinstance(snapshot.get("result"), dict) else {}
-        accounted = result.get("accounted_usage")
-        if not isinstance(accounted, dict) or not accounted:
-            return
-        try:
-            self.agent_data.record_accounted_usage(str(snapshot.get("execution_id") or ""), accounted)
-        except Exception:  # noqa: BLE001 - the ledger already holds the count; the record is display
-            LOGGER.warning("Counted usage of %s could not be recorded", snapshot.get("execution_id"), exc_info=True)
-
-    def record_provider_default_effort(self, snapshot: Mapping[str, Any]) -> None:
-        """Keep the effort the Provider chose for an ended turn that requested none."""
-
-        result = snapshot.get("result") if isinstance(snapshot.get("result"), dict) else {}
-        try:
-            provider_default_efforts.record(self.scheduler.changes, result)
-        except Exception:  # noqa: BLE001 - only Resident Settings' default label depends on it
-            LOGGER.warning("Default effort of %s could not be recorded", snapshot.get("execution_id"), exc_info=True)
-
     def _reconcile_terminal_agent_data(self) -> None:
         for canonical in self.agent_data.running_executions():
             clean_execution_id = str(
@@ -434,19 +412,16 @@ class ExecutionServiceServer(LocalServiceSocketMixin, socketserver.ThreadingTCPS
                 if isinstance(snapshot.get("scheduler"), dict)
                 else {}
             )
+            usage = dict(result.get("usage") or {})
+            if result.get("accounted_usage"):
+                usage["accounted"] = result["accounted_usage"]
             changed = self.agent_data.finish_execution(
                 clean_execution_id,
                 status=status,
                 only_if_running=True,
                 finished_at=str(scheduler_state.get("updated_at") or ""),
-                usage=(
-                    result.get("usage")
-                    if isinstance(result.get("usage"), dict)
-                    else {}
-                ),
+                usage=usage,
             )
-            self.record_accounted_usage(snapshot)
-            self.record_provider_default_effort(snapshot)
             if changed:
                 self.publish_change(snapshot)
 

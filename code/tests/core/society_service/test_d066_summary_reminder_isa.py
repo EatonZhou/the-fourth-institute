@@ -41,23 +41,9 @@ def test_summary_read_returns_only_the_eligible_maintenance_reminder(setup_work,
 
 
 def test_terminal_runtime_records_the_gap_before_effects_read_it(setup_work, monkeypatch):
-    from management_portal.society_service.runtime import backend_adapter
-    from management_portal.society_service.runtime.contracts import ResidentTerminalFact
-
-    observed = []
-
-    def handle_terminal(resident_id, actor, message_id, **_options):
-        assert (resident_id, actor, message_id) == (A, C, "one")
-        observed.append(work.maintenance_view(C, A)["missing_message_ids"])
-
-    adapter = backend_adapter.LineageBackendRuntimeAdapter()
-    monkeypatch.setattr(adapter, "_backend", lambda: SimpleNamespace(
-        handle_resident_message_terminal=handle_terminal,
-        dispatch_resident_terminal_observers=lambda *_args, **_opts: [],
-    ))
-    monkeypatch.setattr(backend_adapter, "_chatroom_terminal", lambda _fact: {})
-    fact = ResidentTerminalFact(resident_id=A, actor=C, message_id="one")
-
-    adapter.consume_terminal(fact)
-    adapter.consume_terminal(fact)
-    assert observed == [["one"], ["one"]]
+    from management_portal.society_service import terminal_outbox
+    item = {"observer": "summary", "fact": {"resident_id": A, "message_id": "one",
+                                            "terminal_status": "completed"}}
+    terminal_outbox._deliver(item)
+    terminal_outbox._deliver(item)
+    assert work.maintenance_view(C, A)["missing_message_ids"] == ["one"]

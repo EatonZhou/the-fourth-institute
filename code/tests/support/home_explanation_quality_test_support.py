@@ -2,7 +2,6 @@
 
 import hashlib
 import json
-import time
 import pytest
 from management_portal.features.home_report.home_explanation_review import ReviewService, AuthoringService
 from management_portal.features.home_report.home_explanation_media import Media
@@ -47,7 +46,7 @@ class Resources:
 
 
 @pytest.fixture
-def rig(tmp_path, monkeypatch):
+def rig(tmp_path, monkeypatch, explanation_workers):
     from management_portal.features.home_report import home_explanation_media as module, home_explanation_http as http
     from management_portal.society_service.lineage import access_policy as lineage_access_policy
     root = tmp_path/'workspace'; root.mkdir()
@@ -103,12 +102,6 @@ def rig(tmp_path, monkeypatch):
                 media.accept_authoring(**ref, actor=AUTHOR, quality=quality, authoring_id=task['id'])
         return ref
     def done(ref, quality):
-        ctx = media.context(**ref, actor=AUTHOR, quality=quality)
-        for _ in range(100):
-            if not media.active(ctx):
-                state = media.status(**ref, actor=AUTHOR, quality=quality)
-                if state and state['status'] != 'generating':
-                    return state
-            time.sleep(.01)
-        pytest.fail('media worker did not finish')
+        from tests.support.home_explanation_media_test_support import done as await_media
+        return await_media(media, ref, quality=quality, actor=AUTHOR)
     return resources, reviews, media, calls, renders, put, package, done

@@ -6,7 +6,6 @@ from contextlib import ExitStack
 from datetime import datetime, timezone
 from typing import Any, Callable, Mapping
 import copy
-import logging
 from management_common.actor_identity import canonical_actor_id
 from management_portal.permission_system.access.portal_access_control import get_portal_access_store
 from ...identity import resource_ids as identity_contract; from .. import invariant_locks; from . import backend as resident_backend, catalog as resident_catalog, conversation_projection_domain as resident_conversation_projection_domain, conversation_stream as resident_conversation_stream, domain_common as resident_domain_common, execution_work as resident_execution_work, input_queue_domain as resident_input_queue_domain, intake_domain as resident_intake_domain, lifecycle_domain as resident_lifecycle_domain, lineage as resident_lineage, record_domain as resident_record_domain, state as resident_state, workspace_domain as resident_workspace_domain
@@ -211,6 +210,11 @@ def _commit_context_clear(record: dict, actor: str, job: dict, *, deferred: dict
             resident_deferred_restart.release(next_record, deferred)
         else:
             resident_record_domain.save_resident_record(next_record)
+            from management_portal.hatg.owner_outcomes import confirmed
+            with resident_catalog.get_catalog().state_store.database.read_current() as connection:
+                confirmed("ClearContext", {"resident_id": resident_id},
+                          {"resident_id": resident_id, "operation_id": cleanup_id,
+                           "reset": True, "cleanup_pending": True}, connection=connection)
         return cleanup_id
 
     return resident_catalog.get_catalog().state_store.transaction(commit)
@@ -313,30 +317,23 @@ def _rename_resident_title_record(resident_id: str, actor: str, title: str | Non
             )
         if description_changed:
             record["description"] = description
-        renamed = _set_resident_title_locked(
-            record,
-            next_title if title_changed else previous_title,
-            origin="custom" if title_changed else origin,
-        )
-        _announce_family_retitle(resident_id, previous_title, str(renamed.get("title") or ""), actor_id)
+        with resident_catalog.get_catalog().state_store.database.transaction():
+            renamed = _set_resident_title_locked(
+                record, next_title if title_changed else previous_title, origin="custom" if title_changed else origin)
+            _stage_family_retitle(renamed, previous_title, actor_id)
         return renamed
 
 
-def _announce_family_retitle(resident_id: str, previous: str, title: str, actor: str) -> None:
-    """Once the rename commits, a Family member's steward hears its new title."""
-
-    if not title or title == previous:
+def _stage_family_retitle(record, previous, actor):
+    from .. import followup_tasks
+    family_id = (record.get("family") or {}).get("family_id")
+    title, rid = record.get("title"), record["resident_id"]
+    if not family_id or not title or previous == title:
         return
-
-    def announce() -> None:
-        from ..family.facade import announce_member_retitle
-
-        try:
-            announce_member_retitle(resident_id, previous, title, actor)
-        except Exception:  # The rename stands; a lost note must not report it as failed.
-            logging.getLogger(__name__).exception("Family retitle note for %s failed", resident_id)
-
-    invariant_locks.defer_until_state_unlock(announce)
+    task = resident_catalog.get_catalog().state_store.database.write(lambda c: followup_tasks.stage(
+        c, "retitle", [rid, record["updated_at"], title], resident_id=rid, previous=previous,
+        title=title, actor=actor, family_id=family_id))
+    followup_tasks.wake(task)
 
 
 def rename_resident_identity(resident_id: str, actor: str, title: str) -> dict:
@@ -444,7 +441,7 @@ def update_resident(
                 next_title,
                 actor,
             )
-            _announce_family_retitle(target.resident_id, previous_title, next_title, actor)
+            _stage_family_retitle(result, previous_title, actor)
         canonical = dict(result)
         canonical["resident_id"] = target.resident_id
         return canonical

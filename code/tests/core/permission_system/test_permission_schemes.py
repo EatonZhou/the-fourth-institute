@@ -748,6 +748,12 @@ def test_a_resident_creating_for_a_users_input_creates_for_that_user(off, monkey
                         lambda resident_id, execution_id: running.get((resident_id, execution_id), ""))
     with execution_scope("execution-1"):
         asked = permission_system.creation_fields(resident)
+    with monkeypatch.context() as patch:
+        def unavailable(*args):
+            raise ConnectionError("Society facts unavailable")
+        patch.setattr(resident_work_origin, "execution_initiator", unavailable)
+        with execution_scope("execution-1"), pytest.raises(ConnectionError, match="Society facts unavailable"):
+            permission_system.creation_fields(resident)
     assert asked == {"created_by": resident, "created_for": "bob"}
     assert permission_system.creation_fields(resident) == {"created_by": resident}
     assert permission_system.creation_fields("") == {}

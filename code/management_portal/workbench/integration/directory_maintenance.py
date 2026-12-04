@@ -48,7 +48,6 @@ def run(*, now=None, test_roots=None):
     # Recover ownership transfers before any queued old path can be removed.
     from management_portal.society_service.directory_relocation import recover_pending_moves
     from management_portal.resources.project_deletion_effects import run_pending as project_effects
-    from management_portal.workbench.resource_lifecycle import ResourceProjectionCleanup
     for name, perform in (('moves', recover_pending_moves), ('projects', project_effects)):
         try:
             report[name] = perform()
@@ -57,12 +56,6 @@ def run(*, now=None, test_roots=None):
                     report['errors'].append(f'{name}: {item}')
         except Exception as error:
             report['errors'].append(f'{name}: {error}')
-    try:
-        projections = ResourceProjectionCleanup()
-        report['projections'] = projections.run_pending()
-        report['pending_projections'] = projections.pending()
-    except Exception as error:
-        report['errors'].append(f'projections: {error}')
     cleanup_ccf = contribution("maintenance.paper_ccf")
     if cleanup_ccf is not None:
         try:
@@ -126,6 +119,5 @@ def run(*, now=None, test_roots=None):
     # Keep that work visible, but only an actual failed attempt is a failure.
     # Retried failures remain unhealthy even while waiting for their backoff.
     failed_cleanup = any(row['last_error'] for row in report['pending_cleanup'])
-    failed_projections = any(row['error'] for row in report.get('pending_projections', []))
-    report['ok'] = not report['errors'] and not failed_cleanup and not failed_projections
+    report['ok'] = not report['errors'] and not failed_cleanup
     return report

@@ -191,6 +191,16 @@ class ResidentExecutions:
                 if previous.get('execution_acknowledged'):
                     payload['execution_acknowledged'] = True
                 payload['execution_event_cursor'] = max(int(previous.get('execution_event_cursor') or 0), int(payload.get('execution_event_cursor') or 0))
+            from .. import terminal_outbox
+            promoted_failure = payload.get("previous_execution_failure") or {}
+            if not same_execution and previous.get("execution_id") and promoted_failure.get("execution_id") == previous["execution_id"]:
+                terminal_outbox.enqueue_terminal(connection, resident_id, previous, "failed", promoted_failure["failed_at"])
+            elif payload.get("outcome") == "failed" and (not same_execution or previous.get("outcome") != "failed"):
+                terminal_outbox.enqueue_terminal(connection, resident_id, payload, "failed", payload.get("finished_at") or now_iso_millis())
+            elif (payload.get("completion_applied_at") and payload.get("execution_id")
+                  and (not same_execution or not previous.get("completion_applied_at"))):
+                status = "cancelled" if payload.get("execution_terminal_status") == "cancelled" else "completed"
+                terminal_outbox.enqueue_terminal(connection, resident_id, payload, status, payload["completion_applied_at"])
             if previous.get('execution_id') and not same_execution:
                 self._release_execution(connection, resident_id, previous)
             revision = int(connection.execute("SELECT nextval('resident_execution_revision')").fetchone()[0])
@@ -211,6 +221,8 @@ class ResidentExecutions:
         identity = str(value.get('execution_id') or '')
         if not identity:
             return
+        from ..terminal_outbox import enqueue_confirmation
+        enqueue_confirmation(connection, resident_id, identity)
         if value.get("outcome") == "failed" and value.get("error") and value.get("user_message_id"):
             error = dict(value.get("runtime_error") or {"code": "execution_failed", "message": str(value["error"])})
             connection.execute(

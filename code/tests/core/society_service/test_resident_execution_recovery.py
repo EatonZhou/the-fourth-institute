@@ -233,8 +233,6 @@ def test_lineage_projects_terminal_execution_without_harness_recovery(resident_r
     service = ExecutionBoundary()
     monkeypatch.setattr(execution_port, 'service', lambda: service)
     monkeypatch.setattr(resident_hatg_credentials, 'ensure_resident_credential', mock.Mock())
-    monkeypatch.setattr(resident_execution_domain, '_notify_lineage_message_terminal', mock.Mock())
-    monkeypatch.setattr(resident_execution_domain, '_notify_lineage_message_completed', mock.Mock())
     monkeypatch.setattr(lifecycle, 'notify_execution_binding', wakeups.append)
     finish_continuation = resident_execution_domain.finish_resident_continuation
 

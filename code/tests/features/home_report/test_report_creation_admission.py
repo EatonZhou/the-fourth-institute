@@ -88,11 +88,11 @@ def test_explanation_low_preserves_registered_proof_and_source_acl(setup, monkey
     media = Media(service, fake_render)
     media.start(**ref, actor='reader', quality='low')
     assert done(media, ref, quality='low')['status'] == 'ready'
-    assert calls == [(ref, 'reader')]
+    assert calls == [(ref, 'reader'), (ref, 'reader')]
     service.denied.add(ref['address'])
     with pytest.raises(PermissionError, match='denied'):
         media.start(**ref, actor='reader', quality='low')
-    assert len(calls) == 1
+    assert len(calls) == 2
 
 
 def test_existing_package_registration_keeps_fixed_identity(explanations):

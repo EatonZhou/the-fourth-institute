@@ -75,11 +75,17 @@ class TelegramPresentation:
         return {"messages": [prompt]}
 
     def _attachment_keyboard(self, core, state: dict[str, Any], resident_id: str, message: dict[str, Any]) -> dict[str, Any] | None:
+        files = self.observe_attachments(core, state, resident_id, message)
+        return self.attachment_keyboard(core, state, message, files)
+
+    def observe_attachments(self, core, state, resident_id, message):
         try:
-            files = core.portal.attachments(state["portal_actor"], resident_id, message)
+            return core.portal.attachments(state["portal_actor"], resident_id, message)
         except Exception as exc:  # noqa: BLE001 - the text still goes out
             LOGGER.warning("Telegram attachment presentation unavailable (%s)", type(exc).__name__)
-            return None
+            return []
+
+    def attachment_keyboard(self, core, state, message, files):
         rows = []
         for item in files:
             token = core.store.create_attachment_delivery(

@@ -49,7 +49,7 @@ def test_read_is_side_effect_free_and_write_requires_permission(setup):
 
 def test_concurrent_generation_reopen_and_revocation(setup, monkeypatch):
     service, ref, _ = setup
-    entered, release, finished = threading.Event(), threading.Event(), threading.Event()
+    entered, release = threading.Event(), threading.Event()
     calls = []
     def render(plan, stage, audio):
         calls.append(1)
@@ -57,32 +57,12 @@ def test_concurrent_generation_reopen_and_revocation(setup, monkeypatch):
         release.wait()
         return fake_render(plan, stage, audio)
     media = Media(service, render)
-    generate = media._generate
-
-    def track_generation(*args):
-        try:
-            generate(*args)
-        finally:
-            finished.set()
-
-    monkeypatch.setattr(media, '_generate', track_generation)
     first = media.start(**ref, actor='reader')
-    active = media.active
-
-    def finish_after_first_observation(ctx):
-        was_active = active(ctx)
-        release.set()
-        assert finished.wait(5)
-        return was_active
-
     try:
         assert entered.wait(1)
         second = Media(service, render).start(**ref, actor='reader')
         assert second['job_id'] == first['job_id']
-        with monkeypatch.context() as control:
-            control.setattr(media, 'active', finish_after_first_observation)
-            reading = media.status(**ref, actor='reader')
-            assert reading['status'] in {'generating', 'ready'}, reading
+        assert media.status(**ref, actor='reader')['status'] == 'generating'
     finally:
         release.set()
     assert done(media, ref)['status'] == 'ready'
@@ -215,7 +195,11 @@ def test_cross_instance_slot_cap_and_abandoned_job_retry(setup):
         os.close(second)
     ctx = media.context(**ref, actor='reader')
     media._save(ctx, 'reader', {'status': 'generating', 'job_id': 'abandoned'})
-    assert media.status(**ref, actor='reader')['status'] == 'failed'
+    from management_portal.features.home_report.media_migration import explanation_media
+    assert media.status(**ref, actor='reader')['status'] == 'generating'
+    assert explanation_media(media, **ref, actor='reader', quality='medium')
+    assert explanation_media(media, **ref, actor='reader', quality='medium', apply=True)
+    assert not explanation_media(media, **ref, actor='reader', quality='medium')
     media.start(**ref, actor='reader')
     assert done(media, ref)['status'] == 'ready'
 
@@ -457,3 +441,24 @@ def test_http_review_endpoint_passes_authenticated_actor(monkeypatch):
     code, body = http._review(object(), None, 'resident_0123456789ab')
     assert calls == [('fixed', 'hash', 'resident_0123456789ab', 'medium')]
     assert code == 200 and body['media']['review']['status'] == 'submission_failed'
+
+
+def test_expiry_before_explanation_worker_restart(setup, explanation_workers):
+    from management_portal.features.home_report.home_explanation_media import fail_job, TASK_KIND
+    from management_portal.resources.business_tasks_store import database
+    service, ref, _ = setup
+    media = Media(service, fake_render)
+    # Enqueue through the normal domain method, with the isolated scanner stopped.
+    submitted = explanation_workers(media, **ref, actor='reader', quality='low')
+    task_id = submitted['job_id']
+    with database().transaction() as conn:
+        row = conn.execute('SELECT payload FROM tasks WHERE kind=%s AND task_id=%s', (TASK_KIND, task_id)).fetchone()
+    assert set(row['payload']) == {'address', 'sha256', 'key', 'quality'}
+    reopened = Media(service, lambda *args: pytest.fail('expired work must not render'))
+    assert reopened.status(**ref, actor='reader', quality='low')['status'] == 'generating'
+    fail_job(task_id, row['payload'], '超时')
+    fail_job(task_id, row['payload'], '重复回调')
+    reopened.run(task_id, row['payload'])
+    state = reopened.status(**ref, actor='reader', quality='low')
+    assert (state['status'], state['error']) == ('failed', '超时')
+    assert not list(service.root.rglob('video.mp4'))

@@ -760,7 +760,8 @@ def test_generation_resumes_original_event_and_preserves_terminal_failure(tmp_pa
     runtime = service.ProjectionService(store)
     binding = {"lineage_id": "lineage_111111111111", "resident_id": "resident_111111111111",
                "event_source_id": "event_source_input", "effect_id": "effect_input"}
-    job = {"id": "resume-job", "status": "submitting", "message_id": "", "request_prompt": "Original request", **binding}
+    app = store.create("workbench_111111111111", {"title": "Draft"}, "owner")
+    job = {"workbench_id": app["workbench_id"], "id": "resume-job", "status": "submitting", "message_id": "", "request_prompt": "Original request", **binding}
     store.job(job["id"], "owner", job)
     observed = []
 
@@ -778,11 +779,11 @@ def test_generation_resumes_original_event_and_preserves_terminal_failure(tmp_pa
     monkeypatch.setattr(lineage_workflows.WorkflowBindings, "trigger", lambda *_args, **_kwargs: pytest.fail("recovery must not resubmit"))
     monkeypatch.setattr(lineage_workflows.WorkflowBindings, "observe", observe)
     monkeypatch.setattr(service, "isa", input_state)
-    result = runtime.generation(job["id"], "owner")
+    result = runtime.advance_generation(job["id"], "owner")
     assert result["status"] == "failed"
     assert result["input_error"]["code"] == "provider_usage_limit"
     assert result["event_id"] == "event_original"
-    assert runtime.generation(job["id"], "owner") == result
+    assert runtime.advance_generation(job["id"], "owner") == result
     assert observed == [{"actor": "owner"}]
 
 
@@ -932,7 +933,7 @@ def test_authenticated_access_preserves_creator_and_request_identity(tmp_path, p
     monkeypatch.setattr(lineage_workflows.WorkflowBindings, "trigger", lambda *args, **kwargs: pytest.fail("Cannot resubmit another principal's pending request"))
     result = service.ProjectionService(store).generation("original", "test-actor")
     assert result["status"] == "submitting"
-    assert result["recovery_notice"]
+    assert result == job
     assert store.job("original", "owner") == job
 
 

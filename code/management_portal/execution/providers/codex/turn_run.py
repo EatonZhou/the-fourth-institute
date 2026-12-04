@@ -139,6 +139,7 @@ class CodexTurnRun:
         self.dynamic_tool_handler = self.turn_options.get("dynamic_tool_handler")
         checkpointed = self.invocation.recovery_checkpoint.get("provider_recovery_state")
         self.provider_recovery_state = dict(checkpointed if isinstance(checkpointed, dict) else {})
+        self.incomplete_child_turns = dict(self.provider_recovery_state.get("incomplete_child_turns") or {})
         self.cancelled_approval_turn = self.provider_recovery_state.get("cancelled_approval_turn")
         self.overflow_attempt = self.provider_recovery_state.get("overflow_attempt") or {}
         self.recovery_budget = CodexRecoveryBudget(self.provider_recovery_state)
@@ -215,6 +216,12 @@ class CodexTurnRun:
                 report_harness_control(self.context, control)
 
     def run(self) -> BackendResult:
+        try:
+            return self._run_with_recovery()
+        finally:
+            self._import_incomplete_child_turns()
+
+    def _run_with_recovery(self) -> BackendResult:
         recovered = self._recovered_result()
         if recovered is not None:
             return recovered
@@ -343,6 +350,10 @@ class CodexTurnRun:
 
     def persist_recovery_state(self, state: Mapping[str, Any] | None) -> None:
         self.provider_recovery_state = dict(state or {})
+        if self.incomplete_child_turns:
+            self.provider_recovery_state["incomplete_child_turns"] = dict(self.incomplete_child_turns)
+        else:
+            self.provider_recovery_state.pop("incomplete_child_turns", None)
         if self.cancelled_approval_turn:
             self.provider_recovery_state["cancelled_approval_turn"] = self.cancelled_approval_turn
         if self.overflow_attempt:
@@ -369,6 +380,61 @@ class CodexTurnRun:
     def observe_event(self, event: dict[str, Any]) -> None:
         """Observe one notification of the turn: usage, compaction, the Harness and AgentData."""
 
+        try:
+            self._observe_event(event)
+        except ExecutionClaimOwnershipLost:
+            raise
+        except Exception:
+            if event.get("method") == "subagent/event":
+                scope = event["params"]
+                child_params = scope["event"].get("params") or {}
+                turn = child_params.get("turn") or {}
+                turn_id = child_params.get("turnId") or turn.get("id") or scope.get("childTurnId")
+                child_id = scope["traceKey"]
+                native_item = child_params.get("item") or {}
+                item_id = native_item.get("id") or child_params.get("itemId")
+                key = f"{child_id}:{turn_id or item_id or ''}"
+                if key not in self.incomplete_child_turns:
+                    self.incomplete_child_turns[key] = {
+                        "traceKey": child_id, "turn_id": turn_id, "item_id": item_id,
+                        "parentToolUseId": scope.get("parentToolUseId"),
+                        "ancestorTraceKeys": list(scope.get("ancestorTraceKeys") or []),
+                    }
+                    self.persist_recovery_state(self.provider_recovery_state)
+            raise
+
+    def _import_incomplete_child_turns(self) -> None:
+        for key, scope in list(self.incomplete_child_turns.items()):
+            child_id, turn_id = scope["traceKey"], scope["turn_id"]
+            try:
+                if turn_id:
+                    turn = self.session.client.read_turn(child_id, turn_id)
+                elif scope.get("item_id"):
+                    turn = next((row for row in self.session.client.reads.iter_turns(child_id)
+                                 if any(item.get("id") == scope["item_id"] for item in row.get("items") or [])), None)
+                    turn_id = turn.get("id") if turn else None
+                else:
+                    continue
+                if (not turn or turn.get("status") not in {"completed", "interrupted", "failed"}
+                        or not isinstance(turn.get("items"), list)):
+                    continue
+                for item in turn["items"]:
+                    event = {"method": "item/completed", "params": {
+                        "threadId": child_id, "turnId": turn_id, "item": item,
+                    }}
+                    self.context.observe_provider_event(
+                        {"method": "subagent/event", "params": {**scope, "agentId": child_id, "event": event}},
+                        provider=self.backend.provider_id, backend_session_id=self.session.thread_id,
+                        backend_route_id=self.session.route.account_id,
+                    )
+                del self.incomplete_child_turns[key]
+                self.persist_recovery_state(self.provider_recovery_state)
+            except ExecutionClaimOwnershipLost:
+                raise
+            except Exception:
+                LOGGER.exception("Could not import native child turn %s", key)
+
+    def _observe_event(self, event: dict[str, Any]) -> None:
         session = self.session
         if self.recovery_budget.observe(event):
             self.persist_recovery_state(self.provider_recovery_state)

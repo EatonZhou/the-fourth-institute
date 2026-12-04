@@ -4,8 +4,6 @@
 """
 import json
 import tempfile
-import threading
-import time
 import unittest
 from pathlib import Path
 
@@ -62,48 +60,6 @@ class HomeReportTests(unittest.TestCase):
             path, mime = store.file(job, "video.mp4", "alice", read=self.task_reader)
             self.assertEqual(mime, "video/mp4")
             self.assertTrue(path.exists())
-
-    def test_failed_video_does_not_modify_report_and_can_retry(self):
-        report = build_report({"kind": "task", "id": TASK}, read=self.task_reader)
-        before = json.dumps(report)
-        release = threading.Event()
-        attempts = []
-        def render(snapshot, directory):
-            attempts.append(1)
-            release.wait(2)
-            if len(attempts) == 1: raise RuntimeError("encoder unavailable")
-            return {"duration": 1, "generation_seconds": 0.01}
-        with tempfile.TemporaryDirectory() as folder:
-            store = MediaStore(folder, renderer=render)
-            first = store.start(report, "alice")
-            duplicate = store.start(report, "alice")
-            self.assertEqual(first["job_id"], duplicate["job_id"])
-            self.assertEqual(len(attempts), 1)
-            release.set()
-            for _ in range(100):
-                state = store.status(first["job_id"], "alice", read=self.task_reader)
-                if state["status"] != "pending": break
-                time.sleep(0.01)
-            self.assertEqual(state["status"], "failed")
-            store.start(report, "alice", retry=True)
-            for _ in range(100):
-                state = store.status(first["job_id"], "alice", read=self.task_reader)
-                if state["status"] != "pending": break
-                time.sleep(0.01)
-            self.assertEqual(state["status"], "ready")
-            self.assertEqual(json.dumps(report), before)
-
-    def test_generation_finishing_during_permission_check_is_ready(self):
-        report = build_report({'kind':'task','id':TASK}, read=self.task_reader)
-        with tempfile.TemporaryDirectory() as folder:
-            store=MediaStore(folder);job='b'*64;directory=store.directory('alice',job)
-            directory.mkdir(parents=True)
-            pending={'job_id':job,'status':'pending','report':report}
-            store.save(directory,pending)
-            def finishes_during_read(name,args):
-                store.save(directory,{**pending,'status':'ready','duration':2})
-                return self.task_reader(name,args)
-            self.assertEqual(store.status(job,'alice',read=finishes_during_read)['status'],'ready')
 
     def test_project_map_unavailable_is_explicit(self):
         def read(name, args):

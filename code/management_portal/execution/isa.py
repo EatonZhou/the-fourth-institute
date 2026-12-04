@@ -189,14 +189,10 @@ def list_model_apis(inv: Invocation) -> dict[str, Any]:
     return {"apis": [_public_api(item, version, routes=routes[item["id"]]) for item, version in entries]}
 
 
-def _saved_api_accounts(item, actor):
-    from .providers.model_api.api_accounts import ensure_routes
-    try:
-        return ensure_routes(item, actor)
-    except Exception as exc:
-        raise InstructionError("instruction.failed", "模型 API 已保存，执行路线登记未完成；请重新保存该接口以重试。",
-                               details={"reason": "model_api.routes_incomplete", "api_id": item["id"],
-                                        "api_saved": True}) from exc
+def _api_route_transaction():
+    from management_common.postgres.database import atomic_transaction
+    from .accounts import registrations
+    return atomic_transaction(model_api_store.database().database, registrations.database().database)
 
 
 def create_model_api(inv: Invocation) -> dict[str, Any]:
@@ -207,16 +203,20 @@ def create_model_api(inv: Invocation) -> dict[str, Any]:
     item = {"id": api_id, "kind": "openai_compatible_chat", "enabled": True, **_stored_fields(values)}
     _check_api_kind(item)
     try:
-        from .providers.model_api.api_accounts import check_identity
-        check_identity(api_id)
-        created = model_api_store.create_api(item, inv.caller, secret=inv.argument("secret"))
+        from .providers.model_api.api_accounts import check_identity, ensure_routes
+        with _api_route_transaction():
+            check_identity(api_id)
+            accounts = []
+            created = model_api_store.create_api(
+                item, inv.caller, secret=inv.argument("secret"),
+                before_secret=lambda entry: accounts.extend(ensure_routes(entry, inv.caller)),
+            )
     except InstructionError:
         raise
     except ValueError as exc:
         raise invalid(str(exc)) from exc
     if not created:
         raise InstructionError("instruction.conflict", f"模型接口已经存在：{api_id}")
-    accounts = _saved_api_accounts(item, inv.caller)
     return {"api": _public_api(item, 1), "accounts": accounts}
 
 
@@ -242,7 +242,13 @@ def update_model_api(inv: Invocation) -> dict[str, Any]:
     if reconfigures:
         _refuse_busy_codex_api_accounts(api_id)
     try:
-        updated = model_api_store.update_api(api_id, stored, inv.caller, secret=secret)
+        from .providers.model_api.api_accounts import ensure_routes
+        with _api_route_transaction():
+            accounts = []
+            updated = model_api_store.update_api(
+                api_id, stored, inv.caller, secret=secret,
+                before_secret=lambda entry: accounts.extend(ensure_routes(entry, inv.caller)),
+            )
     except InstructionError:
         raise
     except ValueError as exc:
@@ -252,7 +258,6 @@ def update_model_api(inv: Invocation) -> dict[str, Any]:
     if reconfigures:
         codex_api_accounts.refresh(codex_api_accounts.api_accounts(api_id))
     item, version = updated
-    accounts = _saved_api_accounts(item, inv.caller)
     return {"api": _public_api(item, version), "version": version, "accounts": accounts}
 
 

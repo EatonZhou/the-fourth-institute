@@ -36,7 +36,6 @@ from management_portal.society_service.runtime.backend_adapter import (
     build_backend_runtime_ports,
 )
 from management_portal.society_service.runtime.contracts import (
-    ResidentTerminalFact,
     ResidentWakeRequest,
 )
 
@@ -306,13 +305,6 @@ def _domain_module(domain: str) -> Any:
     raise ValueError(f"unsupported SocietyService domain: {domain}")
 
 
-def _lost_terminal_facts(started_at: str) -> list[dict[str, Any]]:
-    from .family import recovery as family_recovery; from . import lost_terminal_facts
-
-    family_recovery.reconcile_failed_route_tasks()
-    return lost_terminal_facts.find(started_at)
-
-
 def _sync_template_structure() -> dict[str, Any]:
     from .templates import familize
 
@@ -484,12 +476,11 @@ class SocietyServiceServer(LocalServiceSocketMixin, DrainingStreamServer):
         from .family.resource_projection import FamilyResourceProjectionWorker
         self.family_resource_projection = FamilyResourceProjectionWorker()
         self.runtime_ports = build_backend_runtime_ports()
-        from .domain_ports import resident_terminal_port
-
-        resident_terminal_port.bind(self._report_resident_terminal)
         from .family import maintenance, maintenance_store
 
         def housekeeping() -> None:
+            from .resident.input_queue_domain import sync_resident_quota_overrides
+            quota_synced = sync_resident_quota_overrides()
             get_lineage_data_store().database.write(maintenance_store.expire)
             event_projection.prune_execution_activity(
                 older_than_epoch=(
@@ -514,6 +505,9 @@ class SocietyServiceServer(LocalServiceSocketMixin, DrainingStreamServer):
                     "Personal AMA cleanup failed: " + json.dumps(orphaned["failed"], ensure_ascii=False, sort_keys=True)
                 )
 
+            if not quota_synced:
+                raise RuntimeError("Resident quota override reconciliation pending")
+
         from .resident_quota_intake import QuotaIntakeObserver
 
         self.coordinator = LineageCoordinator(
@@ -532,10 +526,6 @@ class SocietyServiceServer(LocalServiceSocketMixin, DrainingStreamServer):
             reconcile_lineage=lambda lineage_id: _domain_module(
                 "lineage"
             ).reconcile_lineage_system_events_as_service(lineage_id),
-            consume_terminal=lambda payload: self._consume_resident_terminal(
-                ResidentTerminalFact.from_payload(payload)
-            ),
-            recover_terminals=_lost_terminal_facts,
             housekeeping=housekeeping,
             housekeeping_seconds=housekeeping_seconds,
             lifecycle_ready=lambda: _domain_module("resident").ready_resident_lifecycle_operations(),
@@ -609,9 +599,6 @@ class SocietyServiceServer(LocalServiceSocketMixin, DrainingStreamServer):
         lineage_message_events.set_arrival_handler(None)
         if self.projections_enabled:
             set_local_change_handler(None)
-        from .domain_ports import resident_terminal_port
-
-        resident_terminal_port.bind(None)
         callbacks = {
             "instruction-maintenance": self.instruction_maintenance.stop,
             "coordinator": self.coordinator.stop,
@@ -665,41 +652,6 @@ class SocietyServiceServer(LocalServiceSocketMixin, DrainingStreamServer):
         for changed_domain, resource_id, scope, _payload in changes:
             self._apply_change(changed_domain, resource_id, scope)
         publish_collected_changes(self.publisher, changes)
-
-    def _consume_resident_terminal(
-        self,
-        fact: ResidentTerminalFact,
-    ) -> dict[str, Any]:
-        with collect_changes() as changes:
-            try:
-                result = self.runtime_ports.resident_terminals.consume_terminal(fact)
-                return result
-            finally:
-                self._finish_changes(changes)
-
-    def _report_resident_terminal(
-        self,
-        resident_id: str,
-        actor: str,
-        message_id: str,
-        **details: Any,
-    ) -> dict[str, Any]:
-        fact = ResidentTerminalFact(
-            resident_id=resident_id,
-            actor=actor,
-            message_id=message_id,
-            completed_at=str(details.get("completed_at") or ""),
-            terminal_status=str(details.get("terminal_status") or "completed"),
-            lineage_id=str(details.get("lineage_id") or ""),
-            business_ref=str(details.get("business_ref") or ""),
-        )
-        fact.validate()
-        self.coordinator.notify_terminal(fact.to_payload())
-        return {
-            "status": "accepted",
-            "resident_id": fact.resident_id,
-            "message_id": fact.message_id,
-        }
 
     def serve_instruction(self, params: dict[str, Any], request_id: str, write_line: Any, *, verified_caller: str) -> None:
         """``instruction.execute`` (decision_96a887d83e8a); notifications follow the commit."""
@@ -795,6 +747,20 @@ class SocietyServiceServer(LocalServiceSocketMixin, DrainingStreamServer):
             }
         if method == "domain.call":
             return self._domain_call(params)
+        if method == "runtime.followup.consume":
+            from . import followup_tasks
+            with collect_changes() as changes:
+                try:
+                    delay = followup_tasks.consume(params["task_id"], params.get("expiry_reason"))
+                finally:
+                    self._finish_changes(changes)
+            return {"delay": delay}
+        if method == "runtime.terminal.consume":
+            with collect_changes() as changes:
+                try:
+                    return self.runtime_ports.resident_terminals.consume_terminal(str(params["task_id"]))
+                finally:
+                    self._finish_changes(changes)
         if method == "runtime.resident.wake":
             request = ResidentWakeRequest.from_payload(params)
             self.coordinator.notify_resident(request.resident_id)

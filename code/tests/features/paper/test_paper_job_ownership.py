@@ -131,7 +131,6 @@ def test_status_get_is_read_only(monkeypatch):
     job = {"job_id": "read", "paper_id": "paper", "status": "running"}
     monkeypatch.setattr(jobs, "_latest_deep_read_job", lambda **kw: job)
     monkeypatch.setattr(jobs, "_authorize_paper_job_status", lambda *a, **kw: None)
-    monkeypatch.setattr(jobs, "_launch_deep_read_business_task", lambda *a: pytest.fail("GET launched execution"))
     assert jobs.get_deep_read_status(actor="reader", job_id="read") == job
 
 
@@ -252,22 +251,6 @@ def test_heartbeat_failure_is_observable_without_reviving_claim(monkeypatch, iso
         assert 'heartbeat-failure' in caplog.text and 'RuntimeError' in caplog.text
         assert 'private transport detail' not in caplog.text
         assert ownership.claim('heartbeat-failure', adapter) is not None
-
-
-def test_recovery_loop_launches_only_active_jobs_outside_get(monkeypatch, isolated_portal_case):
-    from management_portal.features.paper import job_recovery, reading_jobs as jobs
-    with isolated_portal_case():
-        _job("active")
-        _job("finished")
-        store.merge("deep_read_jobs", "finished", {"status": "done"})
-        class Stop:
-            stopped = False
-            def is_set(self): return self.stopped
-            def wait(self, seconds): self.stopped = True
-        seen = []
-        monkeypatch.setattr(jobs, "_launch_deep_read_business_task", lambda job: seen.append(job["job_id"]))
-        job_recovery.recovery_loop(Stop())
-        assert seen == ["active"]
 
 
 def test_confirmation_backoff_and_deadline_use_persisted_receipt(monkeypatch):

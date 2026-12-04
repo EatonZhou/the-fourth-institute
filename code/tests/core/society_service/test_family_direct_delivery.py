@@ -73,3 +73,34 @@ def test_terminal_source_never_direct_delivers(monkeypatch, state):
 def test_failed_direct_attempt_does_not_reject_committed_send(monkeypatch):
     monkeypatch.setattr(family_direct_delivery, 'deliver', Mock(side_effect=PermissionError('revoked')))
     assert family_direct_delivery.resume({'resident_id': 'resident_a'}, 'msg_a', ACTOR) is None
+
+
+@pytest.mark.parametrize("known_rollback", [False, True])
+def test_restart_uses_original_facade_delivery_evidence(family_chat, monkeypatch, known_rollback):
+    from management_portal.society_service import followup_tasks, outward_messages
+
+    facade, member = family_chat
+    rid = facade["resident_id"]
+    mid = "msg_" + "9" * 32
+    monkeypatch.setattr(resident_protocol, "deliver_resident_input", REAL_DELIVER_INPUT)
+    monkeypatch.setattr(resident_intake_domain, "deliver_resident_message_content", REAL_INTAKE)
+    monkeypatch.setattr(family_quota.execution_port, "service", lambda: Mock(accounts=lambda: {"accounts": []}))
+    family_chat_preferences.change(rid, ACTOR, member, "solo", True)
+    err = RuntimeError("isolated delivery interruption")
+    if known_rollback:
+        err.commit_state = "not_committed"
+    attempts = Mock(side_effect=err)
+    with monkeypatch.context() as patch:
+        patch.setattr(outward_messages, "deliver_to_resident", attempts)
+        resident_protocol.deliver_resident_input({"resident_id": rid, "message": {
+            "message_id": mid, "content_parts": [{"type": "text", "text": "original"}]}}, ACTOR)
+        assert attempts.call_count == 1
+    key = followup_tasks.task_key("facade", [rid, mid])
+    if known_rollback:
+        assert followup_tasks.consume(key) is None
+        assert followup_tasks.consume(key) is None
+        assert family_facade.relay_links(facade)[mid]["resident_id"] == member
+    else:
+        monkeypatch.setattr(outward_messages, "deliver_to_resident", lambda *a, **kw: pytest.fail("unknown replayed"))
+        assert followup_tasks.consume(key) > 0
+        assert not family_facade.relay_links(facade, [mid])

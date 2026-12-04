@@ -12,7 +12,8 @@ class ResourceProjectionCleanup:
     """Consume resource deletion's ID outbox without restoring deleted objects.
 
     Associations remain owned by the existing projection lifecycle. The outbox
-    has no directory paths and needs no new schema or background worker.
+    has no directory paths. A leased worker and synchronous owner replay
+    share the same per-resource lock.
     """
     def __init__(self):
         from management_portal.resources.registry_store import get_registry_store
@@ -23,23 +24,25 @@ class ResourceProjectionCleanup:
     def pending(self):
         return projection_release_store.pending(self.store.database)
 
-    def run_pending(self, *, resource_ids=None, limit=100):
+    def lock(self, resource_id):
+        with self.store.database.read() as connection:
+            key = connection.execute('SELECT hashtextextended(%s,0)',
+                (self.store.database.schema + ':projection-release:' + resource_id,)).fetchone()[0]
+        return self.store.database.advisory_lock(key)
+
+    def run_pending(self, *, resource_ids=None, limit=100, task_id=None):
         outcomes = []
-        selected = set(resource_ids) if resource_ids is not None else None
-        for entry in self.pending():
-            resource_id = entry['resource_id']
-            if selected is not None and resource_id not in selected:
-                continue
+        identifiers = (dict.fromkeys(resource_ids) if resource_ids is not None
+                       else (entry['resource_id'] for entry in self.pending()))
+        for resource_id in identifiers:
             if len(outcomes) >= limit:
                 break
-            # Serialize runners per resource, without keeping a data transaction
-            # open across ISA calls. A lost response replays the existing owner.
-            with self.store.database.read() as connection:
-                lock_key = connection.execute('SELECT hashtextextended(%s,0)',
-                                              (self.store.database.schema + ':projection-release:' + resource_id,)).fetchone()[0]
-            with self.store.database.advisory_lock(lock_key):
+            with self.lock(resource_id):
                 current = self.store.get(self.collection, resource_id)
-                if current is None:
+                if current is None or task_id is not None and current.get('task_id') != task_id:
+                    continue
+                if current.get('status') == 'failed':
+                    outcomes.append({**current, 'status': 'failed'})
                     continue
                 try:
                     release_resource(resource_id, actor=current['actor'])
@@ -52,10 +55,15 @@ class ResourceProjectionCleanup:
                     else:
                         current.pop('error_code', None)
                     with self.store.writer(self.collection) as writer:
+                        latest = writer.get(self.collection, resource_id)
+                        if latest and latest.get('status') == 'failed':
+                            outcomes.append(latest)
+                            continue
                         writer.put(self.collection, resource_id, current)
                     outcomes.append({**current, 'status': 'retry'})
                 else:
                     with self.store.writer(self.collection) as writer:
+                        # Even a late success proves the outstanding effect completed.
                         writer.delete(self.collection, resource_id)
                     outcomes.append({'resource_id': resource_id, 'status': 'completed'})
         return outcomes
@@ -64,7 +72,7 @@ class ResourceProjectionCleanup:
 def finish_resource_releases(resource_ids):
     return [{'resource_id': item['resource_id'], 'error': item['error']}
             for item in ResourceProjectionCleanup().run_pending(resource_ids=resource_ids)
-            if item['status'] == 'retry']
+            if item['status'] in {'retry', 'failed'}]
 
 
 def release_resource(resource_id: str, *, actor: str) -> set[str]:

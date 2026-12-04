@@ -15,6 +15,8 @@ from management_portal.society_service.state_store import get_lineage_data_store
 from tests.support.resident_execution_test_support import resident_record  # noqa: F401 - fixture
 
 
+from tests.support.society_service_test_support import pending_terminal_facts
+
 def test_messages_queued_during_the_first_turn_run_after_it(resident_record):  # noqa: F811
     """首轮运行期间排队的消息在首轮结束后依次执行
 
@@ -52,11 +54,10 @@ def test_messages_queued_during_the_first_turn_run_after_it(resident_record):  #
 
     with mock.patch.object(resident_backend, "record_session_id", return_value=""), \
             mock.patch.object(resident_execution_domain, "send_to_resident_backend", side_effect=send), \
-            mock.patch.object(resident_execution_domain, "_notify_lineage_message_completed") as notify, \
             mock.patch.object(resident_input_queue_domain, "acknowledge_execution", return_value=True):
         resident_execution_domain.run_resident_execution(resident_id, continuation_id)
 
     assert sent == ["message_first_turn", *waiting]
-    assert [call.args[2] for call in notify.call_args_list] == sent
+    assert sorted(f["message_id"] for f in pending_terminal_facts()) == sorted(sent)
     assert get_lineage_data_store().mailbox_entries([resident_id]) == []
     assert resident_execution_work.read(resident_record) == {}

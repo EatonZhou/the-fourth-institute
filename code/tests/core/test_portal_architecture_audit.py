@@ -900,8 +900,98 @@ def test_database_observations_continue_after_missing_column_and_statistics(tmp_
     monkeypatch.setattr(audit_db, 'work_queries', lambda: {
         'missing': 'SELECT missing_audit_column',
         'readonly': "SELECT current_setting('transaction_read_only')='on'"})
+    monkeypatch.setattr(audit_db, 'followup_queries', lambda: {})
     monkeypatch.setattr(audit_db, 'statement_statistics', missing_extension)
     result = audit_db.observe_database(check.Repository(tmp_path))
     assert result['counts'] == {'readonly': True}
     assert result['unavailable'] == {'missing': 'UndefinedColumn'}
     assert result['partial_indexes']['statistics']['unavailable'] == 'PermissionError'
+
+
+def test_deferred_callback_inventory_reports_calls_including_aliases(tmp_path):
+    from scripts.portal_architecture_callbacks import observe_callbacks
+
+    package = tmp_path / 'management_portal'
+    package.mkdir()
+    (package / 'reader.py').write_text(
+        'from locks import defer_until_state_unlock as later\n'
+        'class Consumer:\n'
+        '    async def run(self, db):\n'
+        '        db.after_commit(lambda: later(print))\n'
+        '        print("after_commit()")\n'
+    )
+    (package / 'incomplete.py').write_text('def after_commit(')
+    report = observe_callbacks(check.Repository(tmp_path))
+    assert report['unavailable'] == {'management_portal/incomplete.py': 'SyntaxError'}
+    assert [(row['callback'], row['line'], row['caller']) for row in report['callers']] == [
+        ('after_commit', 4, 'Consumer.run'), ('defer_until_state_unlock', 4, 'Consumer.run')]
+
+
+def test_instruction_reconciliation_uses_owner_registrations():
+    result = check.observe_reconciliation()
+    assert result['unavailable'] == {}
+    assert result['without_reconciliation']
+    assert not {'RelayMessage', 'RelayRequest', 'ReadResource'}.intersection(result['without_reconciliation'])
+
+
+def test_followup_observations_use_owner_task_schema_and_business_facts(monkeypatch):
+    from management_common.portal.database import portal_database
+    from management_portal.resources import business_tasks_store
+    from scripts import portal_architecture_database as audit_db
+
+    business_tasks_store.install()
+    task_schema = business_tasks_store.database().schema
+    monkeypatch.setattr(audit_db, '_database_schema', lambda s: task_schema if s == 'business_tasks' else 'pg_temp')
+    queries = audit_db.followup_queries()
+    with portal_database(schema='society').transaction() as c:
+        c.execute(f'''INSERT INTO "{task_schema}".tasks
+            (kind,task_id,payload,state,deadline_at,next_attempt_at,lease_owner,lease_until) VALUES
+            ('paper','both','{{}}','expiring',now(),now(),'worker',now()),
+            ('paper','lease','{{}}','running',now()+interval '1 day',now(),'worker',now()),
+            ('paper','later','{{}}','queued',now()+interval '1 day',now(),null,null),
+            ('wall','deadline','{{}}','queued',now(),now(),null,null),
+            ('wall','done','{{}}','failed',now(),now(),null,null)''')
+        assert c.execute(queries['business_tasks.expired_by_kind']).fetchone()[0] == [
+            {'kind': 'paper', 'affected': 2, 'expired_lease': 2, 'past_deadline': 1},
+            {'kind': 'wall', 'affected': 1, 'expired_lease': 0, 'past_deadline': 1}]
+        c.execute('CREATE TEMP TABLE content_changes(change_id text,payload jsonb)')
+        c.execute('CREATE TEMP TABLE content_change_retention(change_id text, recorded_at timestamptz, committed_at timestamptz)')
+        c.execute("""INSERT INTO content_changes SELECT id,jsonb_build_object('created_at', now()-interval '2 days')
+                     FROM unnest(ARRAY['legacy','waiting','confirmed','recent']) id""")
+        c.execute("""INSERT INTO content_change_retention VALUES ('confirmed',now()-interval '2 days',now()),
+                  ('waiting',now()-interval '2 days',null),('recent',now(),null)""")
+        assert c.execute(queries['resource_registry.unconfirmed_changes']).fetchone()[0] == 2
+        c.execute('CREATE TEMP TABLE instruction_executions(service text, instruction text, instruction_id text, error_json jsonb)')
+        c.execute("""INSERT INTO instruction_executions VALUES
+            ('web','A','unknown','{"commit_state":"unknown"}'),('web','B','known','{"commit_state":"not_committed"}')""")
+        assert c.execute(queries['instruction_receipts.unknown']).fetchone()[0] == {
+            'count': 1, 'receipts': [{'service': 'web', 'instruction': 'A', 'instruction_id': 'unknown'}]}
+
+
+def test_creation_and_projection_wait_use_original_times(monkeypatch):
+    from management_common.portal.database import portal_database
+    from scripts import portal_architecture_database as audit_db
+
+    monkeypatch.setattr(audit_db, '_database_schema', lambda schema: 'pg_temp')
+    creation = audit_db.work_queries()['directory_lifecycle.resource_creations']
+    wait = audit_db.followup_queries()['resource_registry.projection_release_wait']
+    with portal_database(schema='society').transaction() as c:
+        c.execute('CREATE TEMP TABLE resource_creations(operation_id text, completed bool, aborted bool, created_at timestamptz)')
+        c.execute('CREATE TEMP TABLE path_reservations(operation_id text, created_at timestamptz)')
+        c.execute("""INSERT INTO resource_creations VALUES
+             ('old',false,false,now()-interval '2 days'), ('migrated',false,false,now()),
+             ('recent',false,false,now()), ('done',true,false,now()-interval '2 days'),
+             ('aborted',false,true,now()-interval '2 days')""")
+        c.execute("INSERT INTO path_reservations VALUES ('migrated',now()-interval '3 days')")
+        assert c.execute(creation).fetchone()[0] == 2
+        c.execute('CREATE TEMP TABLE projection_release_records(document_json jsonb)')
+        c.execute("""INSERT INTO projection_release_records VALUES
+            (jsonb_build_object('enqueued_at',now()-interval '3 hours','attempts',2)),
+            (jsonb_build_object('enqueued_at',now()-interval '1 hour')),
+            ('{"status":"failed"}')""")
+        assert c.execute(wait).fetchone()[0] == {
+            'oldest_wait_seconds': 10800, 'pending': 2, 'missing_enqueue_time': 0, 'unavailable': None}
+        c.execute("INSERT INTO projection_release_records VALUES ('{}')")
+        result = c.execute(wait).fetchone()[0]
+        assert result['oldest_wait_seconds'] is None and result['unavailable'] == 'missing_enqueue_time'
+        assert result['missing_enqueue_time'] == 1

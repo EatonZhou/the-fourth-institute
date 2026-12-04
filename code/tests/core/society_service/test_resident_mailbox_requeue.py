@@ -95,6 +95,29 @@ def test_a_stopped_round_goes_back_first_with_its_infos_and_their_senders(team):
     assert execution_inputs.latest(get_agent_data_store(), resident_id, stopped)["status"] == "cancelled"
 
 
+def test_carried_info_consumption_rolls_back_with_the_checkpoint(team, monkeypatch):
+    from management_portal.society_service.resident.execution_domain import _retain_request_inputs
+
+    resident_id, _ = _queue(team, 1)
+    record = _record(resident_id)
+    job = resident_execution_work.read(record)
+    info_id = _info(resident_id, ACTOR, "Travel with the next request")
+    _, carried = resident_held_infos.attach(record, "request")
+    previous = resident_input_checkpoints.checkpoints(record)
+    consume = resident_held_infos.consume
+
+    def interrupted(*args, **kwargs):
+        consume(*args, **kwargs)
+        raise RuntimeError("failed after consuming info")
+
+    monkeypatch.setattr(resident_held_infos, "consume", interrupted)
+    with pytest.raises(RuntimeError, match="failed after consuming info"):
+        _retain_request_inputs(record, job, carried)
+    assert resident_input_checkpoints.checkpoints(record) == previous
+    assert info_id in [item["message_id"] for item in resident_held_infos.peek(record)]
+    assert resident_conversation_stream.get_repository().input_state(resident_id, info_id)["state"] == "queued"
+
+
 def test_an_idle_resident_takes_a_failed_round_back_as_its_next_input(team):
     """空闲 Resident 把放回的一轮作为下一项工作
 

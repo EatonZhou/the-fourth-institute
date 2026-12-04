@@ -68,17 +68,14 @@ def test_get_never_starts_next_source_then_post_resumes_same_ids(owner):
 
 
 def test_actual_post_continuation_drives_delayed_failure_not_get(owner):
-    setup(owner);owner.continue_auto=True;initial=owner.execution.status
+    setup(owner);initial=owner.execution.status
     ready=False
     owner.execution.status=lambda *a,**kw:initial(*a,**kw) if ready else {'status':'running'}
     result=ask(owner);assert result['status']=='running'
     ready=True
-    deadline=time.monotonic()+3
-    while time.monotonic()<deadline and owner.view('a',result['task_id'])['status']=='running':time.sleep(.05)
-    assert owner.view('a',result['task_id'])['provider']=='kimi'
-    deadline=time.monotonic()+2
-    while owner._continuations and time.monotonic()<deadline:time.sleep(.01)
-    assert not owner._continuations and owner.execution.submits==2
+    assert owner.get("a", result["task_id"])["status"] == "running"
+    assert owner._drive("a", result["task_id"], allow_start=True)["provider"] == "kimi"
+    assert owner.execution.submits == 2
 
 
 def test_revoke_cancel_and_missing_fallback_are_not_bypassed(owner):

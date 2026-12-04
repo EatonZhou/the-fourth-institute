@@ -9,13 +9,12 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
-import time
 
 import pytest
 
 from management_portal.features.home_report.persistent_media import PersistentMedia
 from management_portal.features.home_report.media import REQUIRED_FILES, bundle_files
-from tests.support.home_report_persistence_test_support import reports, RID, TARGET, create
+from tests.support.home_report_persistence_test_support import reports, RID, TARGET, create, queued_render
 
 
 def test_production_silent_render_commits_and_remains_readable_without_audio(reports,monkeypatch):
@@ -37,12 +36,9 @@ def test_production_silent_render_commits_and_remains_readable_without_audio(rep
     monkeypatch.setattr(home_report_store,'build_report',lambda *a,**kw:snapshot)
     create(store)
     media=PersistentMedia(store)
-    started=time.monotonic()
     media.start(RID,1,'alice',quality='low')
-    while time.monotonic()-started < 90:
-        result=media.status(RID,1,'alice',quality='low')
-        if result['status']!='pending':break
-        time.sleep(.05)
+    media.run(*queued_render(media))
+    result = media.status(RID, 1, 'alice', quality='low')
     assert result['status']=='ready',result
     assert set(result['assets'])==set(REQUIRED_FILES)
     paths={}

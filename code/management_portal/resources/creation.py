@@ -23,7 +23,18 @@ from management_common.lifetime_execution_lease import execution_lease
 
 
 _OPERATION = ContextVar('resource_creation_operation', default='')
+_EXPIRY_OWNER = ContextVar('resource_creation_expiry_owner', default=None)
 _AUTHORITY = ContextVar('resource_creation_authority', default=None)
+
+
+@contextmanager
+def delegated_creation_expiry(operation_id):
+    """The request journal owns expiry for this exact child creation."""
+    token = _EXPIRY_OWNER.set(operation_id)
+    try:
+        yield
+    finally:
+        _EXPIRY_OWNER.reset(token)
 
 
 @contextmanager
@@ -301,6 +312,8 @@ def initialize_creation_schema(connection, schema):
         cleanup_complete BOOLEAN NOT NULL DEFAULT FALSE,
         workspace_dependencies JSONB
     )''')
+    connection.execute(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT now(), "
+                       "ADD COLUMN IF NOT EXISTS expiry_review TEXT")
 
 
 def _identity(path):
@@ -409,6 +422,7 @@ class Creation:
 
     def __init__(self, resource_id, *, actor, payload, operation_id='', workspace_dependencies=None):
         operation_id = creation_operation_id(operation_id)
+        self.owner_handles_expiry = operation_id == _EXPIRY_OWNER.get()
         self.key = creation_operation_key(actor, operation_id)
         self.resource_id = resource_id
         self.actor = actor
@@ -481,6 +495,9 @@ class Creation:
                                  (self.key, self.resource_id, self.actor, json.dumps(self.payload),
                                   current_lifecycle(), json.dumps(self.artifacts),
                                   json.dumps(self.workspace_dependencies) if self.workspace_dependencies is not None else None))
+                    if not self.scope_id and not self.owner_handles_expiry:
+                        from .lifecycle_tasks import CREATION, enqueue_deadline
+                        enqueue_deadline(conn, CREATION, self.key)
                     self.completed = False
                 if not self.completed:
                     if self.workspace_dependencies is not None and not legacy_workspace_replay:
@@ -754,6 +771,7 @@ def finish_deleted_creations():
 
 
 def _finish_creations(*, scope_id=None, deleted_only=False, operation_keys=None, unregister=None, validate=None,
+                     skip_completed=False, raise_cleanup_errors=False,
                      synchronous_completion: SynchronousCompletionVerifier | None = None):
     db = portal_database(schema='directory_lifecycle')
     table = f'"{db.schema}".resource_creations'
@@ -790,6 +808,8 @@ def _finish_creations(*, scope_id=None, deleted_only=False, operation_keys=None,
                         # resource_id to the replacement instance.
                         continue
                     row = dict(stored)
+                    if skip_completed and (row['completed'] or row['cleanup_complete']):
+                        continue
                     if validate is not None:
                         validate(row, conn)
                     if row['cleanup_complete']:
@@ -855,8 +875,47 @@ def _finish_creations(*, scope_id=None, deleted_only=False, operation_keys=None,
                     queue.release(key, connection=conn)
                     conn.execute(f'UPDATE {table} SET cleanup_complete=TRUE WHERE operation_id=%s', (key,))
         except Exception as error:
+            if raise_cleanup_errors:
+                raise
             errors.append(f"{key}: {error}")
     return errors
+
+
+def finish_unregistered_creation(key, *, cancel=None):
+    """Abort only an unregistered instance, under its native and journal leases."""
+    from management_common.directory import dependencies
+    from management_common.directory.paths import DirectoryComparison
+
+    def validate(row, conn):
+        queue = get_directory_cleanup_store()
+        queue.lock(conn)
+        dependencies.require_ready(conn)
+        if not row['artifacts'] or not row['artifacts'][0].get('writer'):
+            raise ValueError('Expired creation lacks original writer evidence')
+        claims = [(key, a['path']) for a in row['artifacts']]
+        for artifact in row['artifacts']:
+            if artifact.get('stage_operation'):
+                claims.append((artifact['stage_operation'], artifact['stage']))
+            claims.extend((a['operation_id'], a['path']) for a in artifact.get('unproven_stages', ()))
+        comparison = DirectoryComparison()
+        owned = set(claims)
+        for operation, location in claims:
+            path = cleanup_path(location)
+            found = False
+            for dep in dependencies.overlaps(conn, path, comparison=comparison):
+                pair = (dep['object_id'], dep['location'])
+                if dep['kind'] == 'reservation' and pair in owned:
+                    found |= pair == (operation, location)
+                    continue
+                if dep['disposition'] == 'claim' or dep['kind'] == 'cleanup' or comparison.contains(
+                        path, cleanup_path(dep['location'])):
+                    raise ValueError('Expired creation overlaps another directory owner')
+            if not found:
+                raise ValueError('Expired creation lacks its original directory reservation')
+        if cancel is not None:
+            cancel(row, conn)
+
+    _finish_creations(operation_keys={key}, validate=validate, skip_completed=True, raise_cleanup_errors=True)
 
 
 def abort_creations(*, actor, operation_ids, unregister):

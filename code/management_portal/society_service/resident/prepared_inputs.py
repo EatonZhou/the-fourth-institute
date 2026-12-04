@@ -30,6 +30,15 @@ def _has_occurrence(connection: Any, message_id: str) -> bool:
     return transaction_facts.has_chat_occurrence(connection, message_id)
 
 
+def released_receipt(intent):
+    with _database().read() as connection:
+        row = read_row(connection, intent.message_id)
+        if row is None or row["status"] != "released":
+            return None
+        require_identical(row, intent)
+        return {"resident_id": intent.resident_id, "message_id": intent.message_id}
+
+
 def _receipt(resident_id: str, message_id: str, status: str, approval: Approval | None = None) -> dict[str, str]:
     result = {"resident_id": resident_id, "message_id": message_id, "status": status}
     if approval is not None:

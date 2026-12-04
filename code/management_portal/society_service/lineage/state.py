@@ -840,8 +840,7 @@ def _write_definition_state(
         store = lineage_aggregate.lineage_catalog_store().state_store
         def queue_changes(connection):
             enqueue_family_changes(connection, previous or {}, persisted)
-            if previous is not None:
-                enqueue(connection, lineage_id)
+            enqueue(connection, lineage_id)
         store.database.write(queue_changes)
         if previous is None:
             # Registration still publishes its new identity before returning a handle.
@@ -852,34 +851,13 @@ def _write_definition_state(
                  "committed_revision": revision},
                 lambda: _publish_lineage_resource_projection(lineage_id, revision, creation=creation),
             ))
-    if (
-        domain == lineage_state_domains.GRAPH
-        and synchronize_resident_identities
-        and (
-            previous is None
-            or _lineage_member_resident_ids(previous) != _lineage_member_resident_ids(lineage)
-        )
-    ):
-        resident_projection = _clone_json(lineage)
-        previous_projection = (
-            _clone_json(previous)
-            if isinstance(previous, dict)
-            else None
-        )
-
-        def sync_resident_identities(
-            projection: dict[str, Any] = resident_projection,
-            previous_value: dict[str, Any] | None = previous_projection,
-        ) -> None:
-
-            resident_domain.sync_lineage_member_credentials(
-                projection,
-                previous_lineage=previous_value,
-            )
-
-        invariant_locks.defer_until_state_unlock(
-            sync_resident_identities,
-        )
+    if domain == lineage_state_domains.GRAPH and synchronize_resident_identities:
+        added = _lineage_member_resident_ids(lineage) - _lineage_member_resident_ids(previous or {})
+        if added:
+            from .. import followup_tasks
+            task = lineage_aggregate.lineage_catalog_store().state_store.database.write(lambda c: followup_tasks.stage(
+                c, "membership", [lineage_id, lineage["revision"]], lineage_id=lineage_id, residents=sorted(added)))
+            followup_tasks.wake(task)
 
 
 def _write_runtime_state(

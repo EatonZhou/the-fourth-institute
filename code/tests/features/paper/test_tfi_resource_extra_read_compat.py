@@ -153,82 +153,8 @@ def test_collection_start_contract_keeps_real_identity_guard(monkeypatch):
     job = {"collector_contract": "tfi.paper.collector.v2", "created_by": "fixture-user"}
     before = copy.deepcopy(job)
     with pytest.raises(PermissionError, match="original authenticated"):
-        paper_collection_jobs._start_paper_collection_task(job)
+        paper_collection_jobs.start_paper_collection(job, job["created_by"])
     assert job == before
-
-
-@pytest.fixture
-def recovery_reader(monkeypatch):
-    from management_portal.resources import business_tasks
-
-    job = {"job_id": "isolated-job", "created_by": "fixture-user", "status": "running",
-           "collector_contract": "tfi.paper.collector.v2", "max_papers": 1, "direction": "bounded fixture"}
-    current = {**job, "existing_paper_ids": [], "process_owner": {"pid": "isolated-other-owner"},
-               "invocation": {"schema": "tfi.paper-resident-input.v1",
-                              "resident_id": "resident_0123456789ab", "lineage_id": "lineage_0123456789ab",
-                              "input_message_id": "msg_confirmed", "input_identity_status": "delivered"}}
-    calls = []
-    identity = SimpleNamespace(principal=SimpleNamespace(kind="user", id="fixture-user"))
-    monkeypatch.setattr(paper_collector, "current_operation_identity", lambda: identity)
-    monkeypatch.setattr(paper_collection_jobs.paper_state_store, "locked", lambda *a: nullcontext())
-    monkeypatch.setattr(paper_collection_jobs.paper_state_store, "get", lambda *a: (calls.append("read"), current)[1])
-    monkeypatch.setattr(paper_collection_jobs.paper_state_store, "merge", forbid_write)
-    monkeypatch.setattr(paper_collection_jobs, "_start_paper_collection_task", forbid_write)
-    monkeypatch.setattr(business_tasks, "is_active", lambda *a: False)
-    monkeypatch.setattr(business_tasks, "process_identity", lambda: {"pid": "isolated-here"})
-    monkeypatch.setattr(business_tasks, "process_is_alive", lambda owner: (calls.append("confirmed-owner"), True)[1])
-    original_receipt = paper_projection.input_receipt
-
-    def receipt(value):
-        calls.append("receipt")
-        return original_receipt(value)
-
-    monkeypatch.setattr(paper_projection, "input_receipt", receipt)
-
-    def read(actor="fixture-user"):
-        before = copy.deepcopy((job, current))
-        calls.clear()
-        try:
-            return paper_collection_jobs._recover_paper_collection_job(job, actor)
-        finally:
-            assert (job, current) == before
-
-    return job, current, calls, read
-
-
-def test_collection_recovery_checks_original_input_independently_of_labels(recovery_reader):
-    """恢复采用加锁读取的任务记录，并核对原输入回执与进程归属"""
-    job, current, calls, read = recovery_reader
-    del job["collector_contract"]
-    current["collector_contract"] = "different-format-label"
-    del current["invocation"]["schema"]
-    assert read() is current
-    assert calls == ["read", "receipt", "confirmed-owner"]
-
-
-def test_collection_recovery_retains_identity_state_and_confirmed_input_guards(recovery_reader, monkeypatch):
-    """收集任务恢复保留创建者、删除与状态检查，输入未确认或回执不完整时不接管，没有认证身份时不读取"""
-    job, current, calls, read = recovery_reader
-    job["collector_contract"] = current["collector_contract"] = "tfi.paper.collector.v2"
-    baseline = copy.deepcopy((job, current))
-    for row, expected_calls in ((job, []), (current, ["read"])):
-        for field, value in (("created_by", "another-user"), ("deleted", True), ("status", "done")):
-            row[field] = value
-            assert read() is (job if row is job else current)
-            assert calls == expected_calls
-            job.clear()
-            job.update(copy.deepcopy(baseline[0]))
-            current.clear()
-            current.update(copy.deepcopy(baseline[1]))
-    for patch in ({"input_identity_status": "unconfirmed"}, {"input_message_id": ""},
-                  {"resident_id": ""}, {"lineage_id": ""}, {"input_message_id": None}):
-        current["invocation"] = {**baseline[1]["invocation"], **patch}
-        assert read() is current
-        assert calls == ["read", "receipt"]
-    current["invocation"] = baseline[1]["invocation"]
-    monkeypatch.setattr(paper_collector, "current_operation_identity", lambda: None)
-    assert read() is job
-    assert calls == []
 
 
 def test_input_receipt_alias_keeps_input_identity_and_original_dictionary():

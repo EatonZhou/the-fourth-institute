@@ -19,7 +19,7 @@ from management_portal.features.home_report import http as http
 from management_portal.features.home_report import review, revision_actions
 from management_portal.features.home_report.persistent_media import PersistentMedia
 from management_portal.resources.errors import ResourceVersionConflict
-from tests.support.home_report_persistence_test_support import reports, RID, TARGET, renderer
+from tests.support.home_report_persistence_test_support import reports, RID, TARGET, renderer, queued_render
 
 
 
@@ -169,7 +169,6 @@ def test_active_legacy_media_is_not_replaced_by_an_authoring_request(reports,aud
     snapshot=store.get(RID,'alice',1)[2]
     (store.directory(RID)/'1/media-state.json').write_text(json.dumps({
         'status':'pending','version':snapshot['version'],'quality':'medium'}))
-    monkeypatch.setattr(media,'active',lambda *args:True)
     before=len(auditing[1])
     assert media.start(RID,1,'alice',quality='medium')['status']=='pending'
     assert len(auditing[1])==before
@@ -214,10 +213,8 @@ def test_media_quality_has_separate_fixed_bytes_and_never_reuses_other_ready(rep
             number+=1
         fixed[level]=number
         media.start(RID,number,'alice',quality=level)
-        for _ in range(300):
-            result=media.status(RID,number,'alice',quality=level)
-            if result and result['status']!='pending' and not media.active(RID,number,level): break
-            time.sleep(.01)
+        media.run(*queued_render(media, number, level))
+        result = media.status(RID, number, 'alice', quality=level)
         assert result['status']=='ready', result
         if level=='high': assert result['review']['status']!='passed'
     assert levels==['low','medium','high']
@@ -241,12 +238,13 @@ def test_cancelled_media_cannot_be_published_by_a_late_renderer(reports,auditing
         return renderer(snapshot,directory)
     media=PersistentMedia(store,render)
     media.start(RID,1,'alice',quality='low')
-    assert started.wait(1)
+    worker = threading.Thread(target=media.run, args=queued_render(media))
+    worker.start()
+    assert started.wait(3)
     assert media.cancel(RID,1,'alice',quality='low')['status']=='cancelled'
     release.set()
-    for _ in range(300):
-        if not media.active(RID,1,'low'): break
-        time.sleep(.01)
+    worker.join(5)
+    assert not worker.is_alive()
     assert media.status(RID,1,'alice',quality='low')['status']=='cancelled'
     assert media.start(RID,1,'alice',quality='low',retry=True)['status']=='cancelled'
     with pytest.raises(FileNotFoundError):media.file(RID,1,'video.mp4','alice',quality='low')

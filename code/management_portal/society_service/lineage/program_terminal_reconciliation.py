@@ -897,15 +897,7 @@ def _terminal_subjects(source_resident_id: str, source_message_id: str) -> dict[
     from ..family import facade as family_facade
 
     subjects: dict[str, tuple[str, dict[str, Any]]] = {source_resident_id: (source_message_id, {})}
-    try:
-        # Nested Families: every facade up the chain finishes with the member.
-        relays = family_facade.relay_sources_of(source_resident_id, source_message_id)
-    except Exception:  # noqa: BLE001 - a relay lookup never blocks the member's own Events
-        LOGGER.exception(
-            "Relay lookup for %s message %s failed; its facades' Event Sources miss this terminal",
-            source_resident_id, source_message_id,
-        )
-        relays = []
+    relays = family_facade.relay_sources_of(source_resident_id, source_message_id)
     for facade_id, facade_message_id in relays:
         subjects.setdefault(facade_id, (facade_message_id, {
             "member_resident_id": source_resident_id,
@@ -942,6 +934,7 @@ def dispatch_program_resident_work_finished(
     *,
     completed_at: str = "",
     event_source_ids: set[str] | None = None,
+    subjects=None,
     ports: ProgramTerminalPorts,
 ) -> list[dict[str, Any]]:
     """Route one successful Resident terminal fact to matching Event Sources."""
@@ -955,7 +948,9 @@ def dispatch_program_resident_work_finished(
         if event_source_ids is not None
         else None
     )
-    subjects = _terminal_subjects(source_resident_id, source_message_id)
+    if selected_source_ids == set():
+        return []
+    subjects = subjects or _terminal_subjects(source_resident_id, source_message_id)
     with _lineage_scope(lineage_id):
         lineage = _read_lineage(lineage_id, actor=actor)
         _ensure_manager(lineage, actor)
@@ -1014,6 +1009,7 @@ def dispatch_program_resident_terminal_event(
     event_type: str,
     completed_at: str = "",
     event_source_ids: set[str] | None = None,
+    subjects=None,
     ports: ProgramTerminalPorts,
 ) -> list[dict[str, Any]]:
     """Route one failed or cancelled terminal fact to matching sources."""
@@ -1032,7 +1028,9 @@ def dispatch_program_resident_terminal_event(
         if event_source_ids is not None
         else None
     )
-    subjects = _terminal_subjects(source_resident_id, source_message_id)
+    if selected_source_ids == set():
+        return []
+    subjects = subjects or _terminal_subjects(source_resident_id, source_message_id)
     with _lineage_scope(lineage_id):
         lineage = _read_lineage(lineage_id, actor=actor)
         _ensure_manager(lineage, actor)

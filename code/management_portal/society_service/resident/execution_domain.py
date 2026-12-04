@@ -3,7 +3,6 @@ from __future__ import annotations
 
 
 from .input_constraints import fresh_text_constraints
-from management_common.terminal_status import canonical_status_spelling
 from management_portal.execution.accounts.selection_contract import QUOTA_SETTINGS
 
 import logging
@@ -17,7 +16,7 @@ from . import restart_handoff as resident_restart_handoff
 from ..errors import LineageConflictError
 
 from . import backend as resident_backend, catalog as resident_catalog, conversation_stream as resident_conversation_stream, execution_provider as resident_execution_provider, held_infos as resident_held_infos, input_scope as resident_input_scope, execution_work as resident_execution_work, lineage as resident_lineage, input_queue_domain as resident_input_queue_domain, record_domain as resident_record_domain, execution_engine_domain as resident_execution_engine_domain, lifecycle_domain as resident_lifecycle_domain, prompt_domain as resident_prompt_domain, runtime_domain as resident_runtime_domain, session_backend_domain as resident_session_backend_domain
-from ..domain_ports import execution_port, resident_domain_port, resident_terminal_port
+from ..domain_ports import execution_port, resident_domain_port
 from .access import manage_refusal
 from .default_backend import AccountChoiceRequired, configuration
 from management_portal.execution.accounts.accounts import DefaultAccountUnavailable
@@ -246,93 +245,6 @@ def change_resident_runtime_settings(resident_id: str, actor: str = "", payload:
     raise AssertionError("unreachable")
 
 
-def _lineage_terminal_fact_fields(job: dict[str, Any]) -> dict[str, str]:
-    return {
-        "lineage_id": str(job.get("lineage_id") or "").strip(),
-        "business_ref": str(job.get("business_ref") or "").strip()[:500],
-    }
-
-
-def _notify_lineage_message_completed(
-    resident_id: str,
-    actor: str,
-    message_id: str,
-    *,
-    completed_at: str = "",
-    lineage_id: str = "",
-    business_ref: str = "",
-) -> None:
-    """Queue one durable completion fact after the Conversation commit."""
-    if str(message_id or "").strip():
-        from ..lineage import program_resident_inputs as lineage_program_resident_inputs
-        lineage_program_resident_inputs.cleanup_delivery_profiles(lineage_id=lineage_id, message_id=message_id)
-    if not str(actor or "").strip() or not str(message_id or "").strip():
-        return
-    resident_terminal_port.report(
-        resident_id,
-        actor,
-        message_id,
-        completed_at=completed_at,
-        lineage_id=lineage_id,
-        business_ref=business_ref,
-    )
-
-
-def _notify_lineage_message_terminal(
-    resident_id: str,
-    actor: str,
-    message_id: str,
-    *,
-    terminal_status: str,
-    completed_at: str = "",
-    lineage_id: str = "",
-    business_ref: str = "",
-) -> None:
-    """Notify Lineage after a non-success Resident terminal is durable."""
-
-    status = canonical_status_spelling(str(terminal_status or "").strip().lower())
-    if status == "completed":
-        _notify_lineage_message_completed(
-            resident_id,
-            actor,
-            message_id,
-            completed_at=completed_at,
-            lineage_id=lineage_id,
-            business_ref=business_ref,
-        )
-        return
-    if status in {"failed", "cancelled"} and str(message_id or "").strip():
-        from ..lineage import program_resident_inputs as lineage_program_resident_inputs
-        lineage_program_resident_inputs.cleanup_delivery_profiles(lineage_id=lineage_id, message_id=message_id)
-    if (
-        status not in {"failed", "cancelled"}
-        or not str(actor or "").strip()
-        or not str(message_id or "").strip()
-    ):
-        return
-
-    resident_terminal_port.report(
-        resident_id,
-        actor,
-        message_id,
-        completed_at=completed_at,
-        terminal_status=status,
-        lineage_id=lineage_id,
-        business_ref=business_ref,
-    )
-
-
-def _lineage_notifiable_execution(job: dict[str, Any]) -> bool:
-    """Exclude compact/create lifecycle jobs from work-turn terminal facts."""
-
-    return bool(str(job.get("execution_id") or "").strip()) and str(
-        job.get("operation") or ""
-    ) not in {
-        "backend_compact",
-        "context_fork_create",
-    }
-
-
 def _completion_applied(job: dict[str, Any]) -> bool:
     return resident_execution_work.completion_applied(job)
 
@@ -495,15 +407,6 @@ def apply_cancelled_continuation(
             "finished_at": now,
         }
 
-    if _lineage_notifiable_execution(terminal_job):
-        _notify_lineage_message_terminal(
-            resident_id,
-            str(terminal_job.get("actor") or ""),
-            str(terminal_job.get("user_message_id") or ""),
-            terminal_status="cancelled",
-            completed_at=str(terminal_job.get("finished_at") or ""),
-            **_lineage_terminal_fact_fields(terminal_job),
-        )
     return _finalize_applied_execution(
         resident_id,
         continuation_id,
@@ -804,7 +707,6 @@ def _run_bootstrap_turn(
 
 
 def _finish_bootstrap_turn(resident_id, continuation_id, current_job, *, updated_record):
-    job_actor = resident_execution_work.request_actor(current_job)
     applied = _apply_bootstrap_turn(resident_id, current_job, updated_record)
     if applied is None:
         return False
@@ -820,27 +722,6 @@ def _finish_bootstrap_turn(resident_id, continuation_id, current_job, *, updated
         continuation_id,
         completed_bootstrap_job,
     )
-    if _lineage_notifiable_execution(
-        completed_bootstrap_job
-    ):
-        _notify_lineage_message_completed(
-            resident_id,
-            str(
-                completed_bootstrap_job.get("actor")
-                or job_actor
-            ),
-            str(
-                completed_bootstrap_job.get("user_message_id")
-                or ""
-            ),
-            completed_at=str(
-                updated_record.get("updated_at")
-                or resident_domain_common.now_iso()
-            ),
-            **_lineage_terminal_fact_fields(
-                completed_bootstrap_job
-            ),
-        )
     return queue_advanced
 
 
@@ -1047,20 +928,6 @@ def _apply_completed_turn(resident_id: str, continuation_id: str, claimed: _Cont
         continuation_id,
         current_job,
     )
-    _notify_lineage_message_completed(
-        resident_id,
-        str(
-            current_job.get("actor")
-            or claimed.record.get("created_by")
-            or ""
-        ),
-        str(current_job.get("user_message_id") or ""),
-        # A streamed answer can precede the Execution's terminal commit.
-        # The persisted application receipt is observed after that commit and
-        # remains stable if finalization is retried.
-        completed_at=str(current_job.get("completion_applied_at") or completed_at),
-        **_lineage_terminal_fact_fields(current_job),
-    )
     return queue_advanced
 
 
@@ -1197,23 +1064,6 @@ def _close_failed_job(
         })
         resident_execution_work.write(record, job)
         resident_record_domain.save_resident_record(record)
-    if _lineage_notifiable_execution(current_job):
-        _notify_lineage_message_terminal(
-            resident_id,
-            str(
-                current_job.get("actor")
-                or record.get("created_by")
-                or ""
-            ),
-            str(current_job.get("user_message_id") or ""),
-            terminal_status="failed",
-            completed_at=now,
-            **_lineage_terminal_fact_fields(
-                current_job
-            ),
-        )
-
-
 def _active_resident_continuations() -> int:
     return resident_execution_work.active_continuation_count()
 
@@ -1546,6 +1396,16 @@ def _build_resident_execution_request_unrestricted(
     )
 
 
+def _retain_request_inputs(record, job, carried_infos):
+    """Commit the Mailbox checkpoint before dispatching its request and carried info."""
+    from ..state_store import get_lineage_data_store
+    resident_id = resident_domain_common.record_resident_id(record)
+    repository = resident_conversation_stream.get_repository()
+    with repository.events.protocol_scope(resident_id), get_lineage_data_store().database.transaction():
+        resident_execution_work.retain_input_checkpoint(record, job, carried_infos)
+        resident_held_infos.consume(record, carried_infos, request_message_id=str(job.get("user_message_id") or ""))
+
+
 def _send_resident_execution(
     record: dict[str, Any],
     job: dict[str, Any],
@@ -1579,14 +1439,7 @@ def _send_resident_execution(
 
     request = resident_execution_engine_domain.durable_resident_execution_request(record, job, build_request)
     carried_infos = list(request.metadata.get("resident_carried_infos") or [])
-    resident_held_infos.consume(
-        record, carried_infos, request_message_id=str(job.get("user_message_id") or ""),
-    )
-    try:
-        # Retain the inputs so cancellation or failure can put them back in the Mailbox.
-        resident_execution_work.retain_input_checkpoint(record, job, carried_infos)
-    except Exception as exc:  # noqa: BLE001 - the checkpoint never blocks execution
-        print(f"Execution input checkpoint not recorded for {resident_domain_common.record_resident_id(record)}: {type(exc).__name__}: {exc}", file=sys.stderr)
+    _retain_request_inputs(record, job, carried_infos)
     actor = str(request.actor or "")
     backend = str(request.provider or "")
     service = execution_port.service()

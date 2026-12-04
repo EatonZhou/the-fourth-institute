@@ -70,14 +70,14 @@ def _pool(pid, dsn, schema):
 
 class Connection:
     def __init__(self, raw):
-        self._conn = raw
+        self.raw = raw
 
     def execute(self, sql: str, params: Iterable[Any] = ()) -> psycopg.Cursor:
         values = tuple(params)
-        return self._conn.execute(_postgres_sql(sql), values) if values else self._conn.execute(sql)
+        return self.raw.execute(_postgres_sql(sql), values) if values else self.raw.execute(sql)
 
     def executescript(self, script: str) -> None:
-        self._conn.execute(script)
+        self.raw.execute(script)
 
 
 @contextmanager

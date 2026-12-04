@@ -47,7 +47,7 @@ class TranslationCache:
     def request_verified(self, context, *, operation_id, request, refresh=False):
         raise ValueError('Verified subscription translation experiment is permanently cancelled')
 
-    def request(self, context, *, operation_id, request, refresh=False):
+    def request(self, context, *, operation_id, request, refresh=False, on_admitted=None):
         actor = self._actor(context)
         if not isinstance(operation_id, str) or not 1 <= len(operation_id) <= 128 or type(refresh) is not bool:
             raise ValueError('invalid operation or refresh')
@@ -87,6 +87,8 @@ class TranslationCache:
                     db.execute("INSERT INTO reader_translation_tasks(task_id,cache_key,payload,requested_actor,status,publication_mode) VALUES (%s,%s,%s,%s,'queued','legacy')", (task_id, key, Jsonb(payload), actor))
                     db.execute('UPDATE reader_translation_keys SET active_task=%s WHERE cache_key=%s', (task_id, key))
                 db.execute('INSERT INTO reader_translation_operations VALUES (%s,%s,%s,%s)', (actor, operation_id, digest, task_id))
+            if on_admitted is not None and cache != "hit":
+                on_admitted(db, task_id, actor)
         return {**self.get(context, task_id), 'cache': cache}
 
     def get(self, context, task_id):

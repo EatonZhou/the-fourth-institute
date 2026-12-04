@@ -30,7 +30,7 @@ def install_mutation_provider(service):
         from management_portal.workbench.store import ProjectionError
         from management_portal.workbench.service import ProjectionService
         try:
-            app = store.get(resource_id, actor)
+            app = store.get(resource_id, actor, registration=True)
         except ProjectionError as error:
             if error.http_status != 404:
                 raise

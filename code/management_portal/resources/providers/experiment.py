@@ -132,7 +132,8 @@ def _write_atomic(path: Path, content: str) -> None:
     try:
         temporary.write_text(content, encoding="utf-8")
         os.chmod(temporary, mode)
-        os.replace(temporary, path)
+        from ..content_changes import publish_staged_file
+        publish_staged_file(temporary, path)
     finally:
         temporary.unlink(missing_ok=True)
 
@@ -336,10 +337,10 @@ def update_experiment(
             )
             body = f"{heading}\n\n{next_body.strip()}".rstrip()
         stored_content = _render_document(metadata, body)
-        _write_atomic(path, stored_content)
-        from ..content_changes import record_text_change
-
-        record_text_change(resource_id, path, previous_content, stored_content)
+        from ..content_changes import file_change_batch, record_text_change
+        with file_change_batch(resource_id):
+            record_text_change(resource_id, path, previous_content, stored_content)
+            _write_atomic(path, stored_content)
     return _record(
         project_id,
         path,

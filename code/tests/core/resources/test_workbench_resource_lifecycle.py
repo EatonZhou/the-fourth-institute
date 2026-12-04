@@ -206,7 +206,7 @@ def test_generation_action_updates_draft_and_cannot_publish(lifecycle, monkeypat
         "input_state": {"state": "completed", "reply_message_ids": ["reply"]},
         "result": {"message": "已直接实现页面并保存草稿。"},
     })
-    job = runtime.generation("generation", "alice")
+    job = runtime.advance_generation("generation", "alice")
     current = store.get(app["workbench_id"], "alice")
     assert job["status"] == "completed"
     assert current["revision"] == 2

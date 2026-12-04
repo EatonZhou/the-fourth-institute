@@ -130,6 +130,8 @@ def register_tool(fields, *, resource_id, actor):
     get_resource_type_registry().validate(resource_id, "tool")
     store = get_tool_store()
     with store.writer(COLLECTION, AUDIT_COLLECTION) as writer:
+        from .registration import complete_reserved
+        complete_reserved(resource_id, writer.connection)
         existing = writer.get(COLLECTION, resource_id)
         if existing is not None:
             return existing  # ResourceService's operation reservation verified the retry.
@@ -140,7 +142,7 @@ def register_tool(fields, *, resource_id, actor):
         writer.put(COLLECTION, resource_id, record)
         _audit(writer, record, actor=actor, operation="register")
         from management_common.resource.lifecycle import record_allocation
-        record_allocation(resource_id)
+        record_allocation(resource_id, connection=writer.connection)
     return record
 
 
@@ -177,6 +179,8 @@ def unregister_tool(resource_id, *, actor):
                   "updated_at": datetime.now(timezone.utc).isoformat()}
         _audit(writer, record, actor=actor, operation="unregister")
         writer.delete(COLLECTION, resource_id)
+        from .registration import ResourceRegistrationStore
+        ResourceRegistrationStore().forget(resource_id, connection=writer.connection)
     return record
 
 

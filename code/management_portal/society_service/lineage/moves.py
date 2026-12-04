@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import logging
 import re
 import secrets
 from contextlib import nullcontext
@@ -17,7 +16,6 @@ from ..domain_ports import resident_domain_port as resident_domain
 from . import state as lineage_state, resident_nodes as lineage_resident_nodes, lifecycle as lineage_lifecycle, graph_edits as lineage_graph_edits
 
 
-LOGGER = logging.getLogger(__name__)
 
 
 def _resident_move_patch(
@@ -268,11 +266,6 @@ def move_lineage_resident(lineage_id: str, payload: dict[str, Any], actor: str) 
                 )
     if family is not None:
         lineage_state._establish_resident_completion_baselines(lineage_id, actor, baselines)
-        from ..templates.familize import member_moved_out
-        try:
-            member_moved_out(family, resident_id, target, actor)
-        except Exception:  # The move has committed; a retry would fail on the moved Resident.
-            LOGGER.exception("Family %s could not settle the move of member %s", family["id"], resident_id)
     return {
         "resident_id": resident_id,
         "source_lineage_id": lineage_id,
@@ -353,9 +346,8 @@ def move_resident_membership(
     source, target = lineage_aggregate.read_lineage(source_lineage_id, actor=actor), lineage_aggregate.read_lineage(target_lineage_id, actor=actor)
     lineage_aggregate.ensure_manager(source, actor)
     lineage_aggregate.ensure_manager(target, actor)
-    node, patch = _resident_move_patch(
-        source, str(record["resident_id"]), allow_empty_source=allow_empty_source,
-    )
+    plan = _resident_move_plan(source, record["resident_id"], allow_empty_source=allow_empty_source)
+    node, patch = plan["node"], plan["patch"]
     # Capture and validate both aggregates before publishing the new home.
     # Afterwards the source's current membership already excludes this node.
     body = lineage_graph_authoring.graph_patch_candidate(source, patch)
@@ -374,4 +366,13 @@ def move_resident_membership(
     lineage_aggregate.lineage_catalog_store().update_layout(target_lineage_id, [
         {"object_id": record["resident_id"], "x": position[0], "y": position[1]},
     ], updated_at=lineage_state._now_iso())
+    family = plan["family"]
+    if family:
+        from .. import followup_tasks
+        roles = {role: family["family"][role] for role in ("steward", "facade")}
+        task = lineage_aggregate.lineage_catalog_store().state_store.database.write(lambda c: followup_tasks.stage(
+            c, "moved", [record["resident_id"], source_lineage_id, normalized["revision"]],
+            block={"id": family["id"], "family": roles}, resident_id=record["resident_id"],
+            target={"lineage_id": target_lineage_id, "title": target["title"]}, actor=actor))
+        followup_tasks.wake(task)
     lineage_state.invalidate_lineage_read_cache(target_lineage_id)

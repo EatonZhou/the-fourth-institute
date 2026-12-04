@@ -541,6 +541,7 @@ def delete_lineage_graph_objects(
     actor: str,
     *,
     include_lineage: bool = True,
+    require_unattached_fork: str = "",
 ) -> dict[str, Any]:
     """Delete one graph selection, its identities and durable effects in one commit."""
     def selected_ids(field: str) -> list[str]:
@@ -583,6 +584,19 @@ def delete_lineage_graph_objects(
         program_contract_impact = _program_execution_contract_change(previous, lineage)
 
         def commit_identity_and_graph() -> None:
+            if require_unattached_fork:
+                from ..resident.lifecycle import LifecyclePermanentFailure
+                store = lineage_aggregate.lineage_catalog_store().state_store
+                current = store.lock_lineage_definition(lineage_id) or {}
+                assigned = store.database.write(lambda c: c.execute(
+                    "SELECT 1 FROM family_residents m JOIN families f USING(family_id) "
+                    "WHERE m.resident_id=%s AND f.deleted_at IS NULL", (require_unattached_fork,),
+                ).fetchone())
+                edges = current.get("edges", [])
+                if (assigned or resident_ids != [require_unattached_fork] or any(
+                    require_unattached_fork in (edge["source"], edge["target"]) for edge in edges
+                )):
+                    raise LifecyclePermanentFailure("Fork attachment changed before compensation")
             if resident_ids:
                 resident_domain.delete_resident_identities(lineage_id, resident_ids, actor)
             lineage_state._persist_lineage_state(previous, lineage, "批量删除 HATG 对象及 Resident 身份")

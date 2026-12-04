@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 import hashlib
 import secrets
 import time
@@ -11,7 +11,7 @@ import time
 from management_common.file.lock import lock_stream
 from management_portal.features.paper.records import _now
 from management_portal.features.paper.resident import _clean_summary_paragraph, _resident_reply
-from management_portal.features.paper.store import _analysis_text, _paper_by_id, _paper_store_file, _pdf_text_for_paper, _update_paper_run_record, _write_paper_run_record, _paper_run_record_by_job_id, _paper_run_records, PAPER_STORE_ROOT
+from management_portal.features.paper.store import _analysis_text, _paper_by_id, _paper_store_file, _pdf_text_for_paper, _update_paper_run_record, _write_paper_run_record, _paper_run_record_by_job_id, _paper_run_records, _paper_run_lock, PAPER_STORE_ROOT
 from management_portal.runtime.shared_state import atomic_replace_json
 from management_portal.features.paper import summary_input as paper_summary_input
 
@@ -37,7 +37,7 @@ def retry_summary(payload: dict, actor: str) -> dict:
         if existing:
             return {"paper_id": paper_id, "summary_job": existing, "reused": True}
         previous = _paper_run_record_by_job_id(paper_id, previous_id)
-        if previous.get("kind") != "summary" or previous.get("status") != "error":
+        if previous.get("kind") != "summary" or previous.get("status") not in {"error", "failed", "interrupted"}:
             raise ValueError("only a failed summary job can be retried")
         records = _paper_run_records(paper_id, kind="summary", limit=0)
         latest = max(records, key=lambda job: (float(job.get("queued_at") or 0), str(job.get("job_id") or "")), default={})
@@ -56,7 +56,7 @@ def _summary_job_lock(paper_id: str, job_id: str):
         yield
 
 
-def _create_summary_job(paper_id: str, *, actor: str, job_id: str, retry_of: str = "") -> bool:
+def _create_summary_job(paper_id: str, *, actor: str, job_id: str, retry_of: str = "", durable_task=False) -> bool:
     """Create only a genuinely new job; never reset an existing input intent.
 
     Internal owner port shared by async registration and synchronous backfill.
@@ -75,50 +75,55 @@ def _create_summary_job(paper_id: str, *, actor: str, job_id: str, retry_of: str
             "queued_at": _now(),
             "step": "queued",
             "error": "",
-            "retry_of": retry_of,
+            "retry_of": retry_of, "durable_task": durable_task,
             "summary_input": paper_summary_input.new_input(),
         })
         return True
 
 
-def _start_summary_task(paper_id: str, *, actor: str = "", job_id: str = "", retry_of: str = "") -> None:
-    from management_portal.resources import business_tasks
-
-    paper_id = str(paper_id or "").strip()
-    if not paper_id:
-        return
+def _start_summary_task(paper_id: str, *, actor: str, job_id="", retry_of="", connection=None):
+    from .task_queue import enqueue
     job_id = job_id or f"summary-{int(time.time())}-{secrets.token_hex(5)}"
-    if not _create_summary_job(paper_id, actor=actor, job_id=job_id, retry_of=retry_of):
-        return
-    def fail(exc: BaseException) -> None:
-        with _summary_job_lock(paper_id, job_id):
-            if _paper_run_record_by_job_id(paper_id, job_id).get("status") != "queued":
-                return
-            _update_paper_run_record(paper_id, {
-                "job_id": job_id,
-                "kind": "summary",
-                **_summary_failure(paper_id, job_id, exc),
-            })
+    payload = {"paper_id": paper_id, "actor": actor, "retry_of": retry_of}
+    enqueue("summary", job_id, payload, connection=connection)
+    if connection is None:
+        _create_summary_job(paper_id, actor=actor, job_id=job_id, retry_of=retry_of, durable_task=True)
 
+
+def run_task(job_id, payload):
+    paper_id = payload["paper_id"]
+    if payload.get("legacy"):
+        return 60  # No authenticated admission for this file. Expiry settles the record.
+    if not _paper_by_id(paper_id):
+        return None
+    actor = payload["actor"]
+    _create_summary_job(paper_id, job_id=job_id, actor=actor, retry_of=payload.get("retry_of", ""), durable_task=True)
+    job = _paper_run_record_by_job_id(paper_id, job_id)
+    if job.get("status") not in {"running", "queued"}:
+        return None
     try:
-        business_tasks.start(
-            f"paper-summary:{job_id}",
-            _observe_summary_until_settled,
-            paper_id,
-            actor=actor,
-            job_id=job_id,
-            on_error=fail,
-        )
-    except Exception as exc:
-        _update_paper_run_record(paper_id, {
-            "job_id": job_id,
-            "kind": "summary",
-            "status": "error",
-            "step": "launch error",
-            "finished_at": _now(),
-            "error": str(exc),
-        })
-        print(f"[paper-summary] failed to launch for {paper_id}: {exc}", flush=True)
+        _run_summary_job(paper_id, actor=actor, job_id=job_id)
+    except Exception:
+        current = _paper_run_record_by_job_id(paper_id, job_id)
+        if current.get("status") not in {"running", "queued"}:
+            return None
+        if current.get("step") == "confirming submission":
+            return max(1, (current.get("summary_input") or {}).get("recheck_at", 0) - _now())
+        if current.get("step") in {"saving result", "waiting for Resident"}:
+            return 30
+        raise
+    return 30 if _paper_run_record_by_job_id(paper_id, job_id).get("status") == "running" else None
+
+
+def expire_task(job_id, payload, reason):
+    job_id = payload.get("job_id", job_id)
+    paper_id = payload["paper_id"]
+    if not _paper_run_record_by_job_id(paper_id, job_id) and not payload.get("legacy") and _paper_by_id(paper_id):
+        _create_summary_job(paper_id, job_id=job_id, actor=payload["actor"], retry_of=payload.get("retry_of", ""), durable_task=True)
+    job = _paper_run_record_by_job_id(paper_id, job_id)
+    if job.get("kind") == "summary" and job.get("status") in {"queued", "running"}:
+        _update_paper_run_record(paper_id, {"job_id": job_id, "task_expired": True, "status": "error",
+                                            "step": "error", "finished_at": _now(), "error": str(reason)})
 
 
 def _summary_failure(paper_id: str, job_id: str, exc: BaseException) -> dict:
@@ -129,19 +134,6 @@ def _summary_failure(paper_id: str, job_id: str, exc: BaseException) -> dict:
     if state.get("phase") == "dispatching" and not isinstance(exc, ResidentInputTerminated):
         return paper_summary_input.confirmation_failure(state, exc, _now())
     return {"status": "error", "step": "error", "finished_at": _now(), "error": str(exc)}
-
-
-def _observe_summary_until_settled(paper_id: str, *, actor: str, job_id: str) -> None:
-    while True:
-        try:
-            _run_summary_job(paper_id, actor=actor, job_id=job_id)
-            return
-        except Exception:
-            job = _paper_run_record_by_job_id(paper_id, job_id)
-            if job.get("status") != "running" or job.get("step") != "confirming submission":
-                raise
-            due = job["summary_input"]["recheck_at"]
-        time.sleep(max(0, due - _now()))
 
 
 def _run_summary_job(paper_id: str, actor: str = "", job_id: str = "") -> None:
@@ -173,7 +165,8 @@ def _run_summary_job(paper_id: str, actor: str = "", job_id: str = "") -> None:
                 return
             if state.get("recheck_at", 0) > now:
                 raise paper_summary_input.projection.InputConfirmationPending("Waiting for next summary confirmation")
-        if state["phase"] == "new" and job.get("status") != "queued":
+        if (state["phase"] == "new" and job.get("status") != "queued"
+                and not (job.get("durable_task") and job.get("status") == "running")):
             raise ValueError("Failed summary requires explicit retry; no input resubmitted")
         _run_summary_job_locked(paper_id, actor, job_id)
 
@@ -232,15 +225,18 @@ def _ensure_paper_summary(paper: dict, *, actor: str = "", force: bool = False, 
     if path.is_file() and path.read_text(encoding="utf-8", errors="replace").strip() and not force and not recovering:
         return path
     summary, usage = _generate_paper_summary(paper, actor=actor, **({"job_id": job_id} if job_id else {}))
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(summary.strip() + "\n", encoding="utf-8")
-    usage_payload = {
-        **usage,
-        "paper_id": str(paper.get("id") or ""),
-        "generated_by": actor,
-        "generated_at": _now(),
-    }
-    atomic_replace_json(path.with_suffix(".usage.json"), usage_payload, indent=2, sort_keys=False)
+    with _paper_run_lock(paper["id"], job_id) if job_id else nullcontext():
+        if job_id and _paper_run_record_by_job_id(str(paper["id"]), job_id).get("task_expired"):
+            raise TimeoutError("Summary task expired before publication")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(summary.strip() + "\n", encoding="utf-8")
+        usage_payload = {
+            **usage,
+            "paper_id": str(paper.get("id") or ""),
+            "generated_by": actor,
+            "generated_at": _now(),
+        }
+        atomic_replace_json(path.with_suffix(".usage.json"), usage_payload, indent=2, sort_keys=False)
     return path
 
 

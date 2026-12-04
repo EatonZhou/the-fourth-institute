@@ -17,6 +17,7 @@ from ...society_service.conversation import read_state as conversation_read_stat
 from ...web.views.mailbox_sources import MailboxSource
 from ...notifications import publish_local_projection_change
 from .store import NoticeState
+from . import classification_store
 
 
 NOTICE_BOARD_SCHEMA = "tfi.portal.notice_board.v1"
@@ -289,6 +290,7 @@ class NoticeBoardBackend:
             self._write_record(record)
             self._write_reads(reads)
             self._sync_permissions(post["post_id"], author=clean_actor, connection=connection)
+            classification_store.create_job(connection, post, self._classification_fingerprint(post))
         mentioned = self._mentions_in_text(clean_content) - {clean_actor.casefold()}
         self._alert_mentions(post["post_id"], mentioned, f"post:{created_at}")
         self._publish_mentions_changed(post["post_id"], mentioned)
@@ -696,7 +698,6 @@ class NoticeBoardBackend:
                 },
                 "users": {},
             }
-            self._write_reads(reads)
             return reads
         if not isinstance(payload, dict):
             raise RuntimeError("notice board read-state storage must contain an object")

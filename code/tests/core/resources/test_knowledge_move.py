@@ -443,3 +443,22 @@ def test_nested_owner_query_budget_on_jsonb(relocation, tmp_path, record_propert
     record_property("unrelated_registry_records", unrelated)
     record_property("preflight_sql_calls", observed.calls)
     record_property("preflight_ms", elapsed)
+
+
+def test_receipt_failure_rolls_back_registered_location_and_replays_once(relocation, monkeypatch):
+    from management_common.execution.association import execution_scope
+    from management_portal.resources import content_changes
+    source, payload, *_ = relocation
+    port = Mock()
+    port.execution_status.return_value = {'request': {'agent_id': ACTOR}, 'status': 'running'}
+    monkeypatch.setattr(content_changes, 'service_ports', lambda: port)
+    execution = 'isolated-move'
+    with execution_scope(execution):
+        with monkeypatch.context() as patch:
+            patch.setattr(content_changes.ContentChangeStore, 'append', Mock(side_effect=OSError('receipt failure')))
+            assert invoke(payload)['status'] == 'partial'
+        assert current() == source and not content_changes.ContentChangeStore().for_execution(execution, ACTOR)
+        assert invoke(payload)['status'] == 'completed'
+        assert invoke(payload)['status'] == 'completed'
+    receipts = content_changes.ContentChangeStore().for_execution(execution, ACTOR)
+    assert len(receipts) == 1 and receipts[0]['after']['text'] == current().read_text()

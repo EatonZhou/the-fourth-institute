@@ -235,7 +235,7 @@ v2 页面同时读取 manifest、panels 及已登记的 application 工程；把
         generation_submission.prepare(job)
         service.store.job(job_id, actor, job)
         generation_submission.advance(job, actor=actor, submit=True, store=service.store)
-        return service.store.job(job_id, actor, job)
+        return service.store.job(job_id, actor, job, active_only=True)
 
 
 def _legacy_pending_receipt(actor, job_id, step):

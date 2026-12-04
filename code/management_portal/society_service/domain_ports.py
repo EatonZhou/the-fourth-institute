@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import threading
-from typing import Any, Callable
+from typing import Any
 
 
 class _BoundPort:
@@ -61,33 +61,6 @@ resident_lineage_host_port = _ResidentLineageHostPort()
 
 # Program runtime failures and unsettled Effect activations reach people here.
 failure_notification_port = _BoundPort("Lineage failure notification port")
-
-
-class _ResidentTerminalPort:
-    def __init__(self) -> None:
-        self._handler: Callable[..., object] | None = None
-        self._lock = threading.Lock()
-
-    def bind(self, handler: Callable[..., object] | None) -> None:
-        with self._lock:
-            self._handler = handler
-
-    def report(self, *args: Any, **kwargs: Any) -> object | None:
-        handler = self._handler
-        if handler is None:
-            return None
-        from . import invariant_locks
-        if invariant_locks.lock_held():
-            invariant_locks.defer_until_state_unlock(lambda: handler(*args, **kwargs))
-            return None
-        return handler(*args, **kwargs)
-
-
-resident_terminal_port = _ResidentTerminalPort()
-
-
-
-
 
 
 def bind_domain_ports(

@@ -456,8 +456,7 @@ def prepare_lineage_deletion(lineage_id: str, actor: str):
                 _check_project_principal_children(lineage)
                 result = commit_residents()
                 from .. import system_workflow_switches
-                lineage_aggregate.lineage_catalog_store().state_store.database.after_commit(
-                    lambda: system_workflow_switches.defer_definition_projection(lineage_id, lineage))
+                system_workflow_switches.defer_definition_projection(lineage_id, lineage)
                 return {'lineage_id': lineage_id, 'deleted_at': result['deleted_at'],
                         'deleted_resident_ids': result.get('deleted_resident_ids') or []}
             yield commit
@@ -489,13 +488,14 @@ def _commit_empty_lineage_deletion(lineage_id, actor, lineage, intent):
                 catalog.remove(lineage_id, deleted_by=str(intent['deleted_by']))
                 with catalog.state_store.lineage_deletion_operations.transaction(lineage_id) as state:
                     state.update({**intent, 'phase': 'committed'})
+                from .. import followup_tasks, system_workflow_switches
+                catalog.state_store.database.write(lambda c: followup_tasks.stage(
+                    c, "tombstone", operation_id, lineage_id=lineage_id, operation_id=operation_id))
+                system_workflow_switches.defer_definition_projection(lineage_id, lineage)
             catalog.state_store.transaction(commit)
             removed = True
 
     if removed:
-        from .. import system_workflow_switches
-        lineage_aggregate.lineage_catalog_store().state_store.database.after_commit(
-            lambda: system_workflow_switches.defer_definition_projection(lineage_id, lineage))
         from management_portal.society_service.changes import lineage_changed
 
         lineage_changed(lineage_id)
@@ -505,10 +505,10 @@ def _commit_empty_lineage_deletion(lineage_id, actor, lineage, intent):
 def _finish_empty_lineage_deletion(intent):
     lineage_id = intent['lineage_id']
     store = lineage_aggregate.lineage_catalog_store().state_store
-    def publish():
-        _sync_deleted_lineage_resource_identity(intent['definition'], intent['deleted_by'], intent['deleted_at'])
-        store.lineage_deletion_operations.delete(lineage_id)
-    store.database.after_commit(publish)
+    from .. import followup_tasks
+    task = store.database.write(lambda c: followup_tasks.stage(c, "tombstone", intent["operation_id"],
+                         lineage_id=lineage_id, operation_id=intent["operation_id"]))
+    store.database.after_commit(lambda: followup_tasks.wake(task))
     from management_common.directory.cleanup_store import get_directory_cleanup_store
     return {'lineage_id': lineage_id, 'operation_id': intent['operation_id'],
             'deleted_at': str(intent['deleted_at']),

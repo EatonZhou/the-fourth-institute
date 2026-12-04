@@ -75,7 +75,7 @@ def test_registration_pdf_upload_creates_owned_background_draft_contracts(tmp_pa
     with subtests.test(contract='test_registration_pdf_upload_creates_owned_background_draft'), isolated_portal_case() as case_path:
         tmp_path = case_path
         store = _draft_store(tmp_path)
-        with mock.patch.object(paper_store, 'PAPER_STORE', store), mock.patch('management_portal.resources.business_tasks.start', return_value=True) as start:
+        with mock.patch.object(paper_store, 'PAPER_STORE', store), mock.patch('management_portal.features.paper.task_queue.enqueue', return_value=True) as start:
             draft = paper_registration.create_paper_registration_draft({'filename': 'example.pdf', 'data_bytes': b'%PDF-1.7\nregistration upload'}, 'alice')
             assert draft['status'] == 'queued'
             assert draft['upload_id'].startswith('paper-upload-')
@@ -237,8 +237,8 @@ def test_register_consumes_uploaded_pdf_and_draft_metadata(tmp_path, subtests, i
                 b"%PDF"
             )
             assert manifest["identifiers"].get("doi", "") == ("10.1000/uploaded" if author_value == "omitted" else "")
-            summary.assert_called_once_with(paper["id"], actor="alice")
-            assets.assert_called_once_with(paper["id"], actor="alice")
+            summary.assert_called_once_with(paper["id"], actor="alice", connection=mock.ANY)
+            assets.assert_called_once_with(paper["id"], actor="alice", connection=mock.ANY)
 
 
 def test_registration_upload_reuses_pdf_validation_contracts(subtests, isolated_portal_case):
@@ -438,3 +438,10 @@ def test_a_paper_is_related_only_to_registered_projects(tmp_path, isolated_porta
             manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
             updated = store.update_paper(paper["id"], {"title": "Journal Paper (revised)"})
         assert updated["project_ids"] == ["AI员工"]
+
+
+def test_legacy_draft_cannot_dispatch_without_verified_admission(monkeypatch):
+    run = mock.Mock()
+    monkeypatch.setattr(paper_registration, "_run_paper_registration_draft", run)
+    assert paper_registration.run_draft("paper-upload-0123456789ab", {"legacy": True}) > 0
+    run.assert_not_called()

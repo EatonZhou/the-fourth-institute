@@ -23,7 +23,7 @@ def jobs(tmp_path, monkeypatch):
     monkeypatch.setattr(summaries, "_paper_by_id", lambda _: {"id": PAPER})
     monkeypatch.setattr(permission_system, "permitted_ids", lambda actor, *_: {PAPER} if actor == "caller" else set())
     launch = Mock(return_value=True)
-    monkeypatch.setattr(business_tasks, "start", launch)
+    monkeypatch.setattr("management_portal.features.paper.task_queue.enqueue", launch)
     summaries._write_paper_run_record(PAPER, {"job_id": "failed-summary", "kind": "summary", "status": "error", "queued_at": 1, "actor": "old-caller"})
     return launch
 
@@ -44,8 +44,7 @@ def test_concurrent_retries_create_one_job_and_preserve_original(jobs, monkeypat
     assert summaries._paper_run_record_by_job_id(PAPER, "failed-summary") == before
     monkeypatch.setattr(summaries, "_ensure_paper_summary", lambda *_a, **_k: "/saved/summary.md")
     call = jobs.call_args
-    options = {k: v for k, v in call.kwargs.items() if k != "on_error"}
-    call.args[1](*call.args[2:], **options)
+    summaries.run_task(*call.args[1:])
     assert retry()["summary_job"]["status"] == "done"
     assert jobs.call_count == 1
 

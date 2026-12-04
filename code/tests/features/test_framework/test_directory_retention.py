@@ -513,17 +513,12 @@ def test_mechanical_maintenance_keeps_normal_waiting_work_without_failure(tmp_pa
     assert sum(path.exists() for path in tmp_path.glob('waiting-*')) == 1
 
 
-@pytest.mark.parametrize('failed', [False, True])
-def test_mechanical_maintenance_distinguishes_projection_backlog_and_failure(monkeypatch, failed):
+def test_mechanical_maintenance_leaves_projection_release_to_its_leased_owner(monkeypatch):
     from management_portal.workbench.integration.directory_maintenance import run
     from management_portal.workbench.resource_lifecycle import ResourceProjectionCleanup
-    pending = [{'resource_id': 'article_0123456789ab', 'actor': 'test-actor',
-                'attempts': int(failed), 'error': 'permission denied' if failed else ''}]
-    monkeypatch.setattr(ResourceProjectionCleanup, 'run_pending', lambda self: [])
-    monkeypatch.setattr(ResourceProjectionCleanup, 'pending', lambda self: pending)
+    monkeypatch.setattr(ResourceProjectionCleanup, 'pending', lambda self: pytest.fail("unexpected outbox scan"))
     result = run(test_roots=[])
-    assert result['ok'] is not failed
-    assert result['pending_projections'] == pending
+    assert result['ok'] and 'pending_projections' not in result
 
 
 def test_cache_eviction_reservation_is_a_cache_miss_and_blocks_recreation(tmp_path):

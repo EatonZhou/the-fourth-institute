@@ -99,13 +99,26 @@ def test_capture_requires_verified_execution_and_resets_between_requests(receipt
     assert changes[0]["after"]["text"] == "new"
 
 
-def test_receipt_failure_does_not_claim_resource_write_failed(receipt_store, monkeypatch):
-    """变更回执记录失败时单独累计错误"""
-    monkeypatch.setattr(ContentChangeStore, "append", Mock(side_effect=OSError("disk full")))
+def test_failed_receipt_publication_recovers_once_from_prepared_inode(receipt_store, monkeypatch, tmp_path):
+    from management_portal.resources.content_changes import file_change_batch, reconcile_file
+    path = tmp_path / "item.md"
+    path.write_text("before")
     with execution_scope("execution-resource-test"), capture_content_changes(actor=ACTOR, resource_id=KNOWLEDGE_ID) as capture:
-        record_text_change(KNOWLEDGE_ID, "item.md", "before", "committed")
-    assert capture["errors"] == 1
-    assert capture["recorded"] == 0
+        with monkeypatch.context() as patch:
+            patch.setattr(ContentChangeStore, "append", Mock(side_effect=OSError("disk full")))
+            with file_change_batch(KNOWLEDGE_ID):
+                record_text_change(KNOWLEDGE_ID, path, "before", "committed")
+                knowledge_backend._write_text_atomic(path, "committed")
+        assert capture["errors"] == 1
+    assert path.read_text() == "committed"
+    assert receipt_store.for_execution("execution-resource-test", ACTOR) == []
+    with receipt_store.database.read() as conn:
+        key = conn.execute(f'SELECT change_id FROM {receipt_store.pending} WHERE resource_id=%s',
+                           (KNOWLEDGE_ID,)).fetchone()[0]
+    assert reconcile_file(key, {}) is None
+    assert reconcile_file(key, {}) is None
+    changes = receipt_store.for_execution("execution-resource-test", ACTOR)
+    assert [(c["change_id"], c["after"]["text"]) for c in changes] == [(key, "committed")]
 
 
 def test_resource_receipts_become_replayable_chat_artifact_and_review(receipt_store, resident_record, monkeypatch):
@@ -283,3 +296,19 @@ def test_skill_and_experiment_writers_capture_exact_content(receipt_store, tmp_p
     assert changes[0]["after"]["text"] == path.read_text(encoding="utf-8")
     assert changes[1]["before"]["text"] == "# Old experiment\n"
     assert changes[1]["after"]["text"] == document.read_text(encoding="utf-8")
+
+
+def test_receipt_intent_failure_precedes_file_publication(receipt_store, monkeypatch, tmp_path):
+    from management_portal.resources import lifecycle_tasks
+    from management_portal.resources.content_changes import file_change_batch
+    path = tmp_path / 'source.md'
+    path.write_text('original')
+    monkeypatch.setattr(lifecycle_tasks, 'enqueue_deadline', Mock(side_effect=RuntimeError('queue unavailable')))
+    with execution_scope('execution-resource-test'), capture_content_changes(actor=ACTOR, resource_id=KNOWLEDGE_ID):
+        with pytest.raises(RuntimeError, match='queue unavailable'), file_change_batch(KNOWLEDGE_ID):
+            record_text_change(KNOWLEDGE_ID, path, 'original', 'next')
+            knowledge_backend._write_text_atomic(path, 'next')
+    assert path.read_text() == 'original'
+    assert not receipt_store.for_execution('execution-resource-test', ACTOR)
+    with receipt_store.database.read() as conn:
+        assert not conn.execute(f'SELECT 1 FROM {receipt_store.pending}').fetchone()

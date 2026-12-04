@@ -34,7 +34,7 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setattr(summaries, 'PAPER_STORE_ROOT', tmp_path)
     monkeypatch.setattr(summaries, '_paper_by_id', lambda _: {'id': PAPER, 'title': 'Example', 'abstract': 'Evidence with limitations'})
     monkeypatch.setattr(summaries, '_paper_store_file', lambda *_: bundle / 'summary.md')
-    monkeypatch.setattr(business_tasks, 'start', Mock())
+    monkeypatch.setattr('management_portal.features.paper.task_queue.enqueue', Mock())
     summaries._start_summary_task(PAPER, actor=ACTOR, job_id=JOB)
     sent = Mock(side_effect=lambda **options: send_result(options))
     monkeypatch.setattr(projection, 'turn', sent)
@@ -253,7 +253,7 @@ def test_other_saved_summary_does_not_skip_original_input_confirmation(env, monk
 def test_delayed_error_callback_cannot_downgrade_done(env):
     run()
     before = read_job()
-    business_tasks.start.call_args.kwargs['on_error'](TimeoutError('older observation'))
+    summaries.expire_task(JOB, {'paper_id': PAPER, 'actor': ACTOR}, 'older observation')
     assert read_job() == before
 
 
@@ -269,7 +269,8 @@ def test_background_confirmation_expires_once_without_redelivery(env, monkeypatc
     monkeypatch.setattr(summaries.time, "sleep", wait)
     monkeypatch.setattr(summaries.paper_summary_input, "CONFIRMATION_SECONDS", 24)
     sent.side_effect = TimeoutError("No receipt")
-    summaries._observe_summary_until_settled(PAPER, actor=ACTOR, job_id=JOB)
+    while delay := summaries.run_task(JOB, {"paper_id": PAPER, "actor": ACTOR}):
+        wait(delay)
     assert sleeps == [5, 10, 9]
     assert read_job()["status"] == "error"
     assert "timed out" in read_job()["error"]

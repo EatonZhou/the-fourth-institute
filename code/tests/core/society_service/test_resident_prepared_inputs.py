@@ -248,11 +248,13 @@ def test_ordinary_facade_info_still_forwards_after_acceptance(parties, monkeypat
         assert repository.input_state(record["resident_id"], message["message_id"])["state"] == "completed"
         calls.append((record, message["message_id"], actor))
 
+    from management_portal.society_service.family import steward_notifications
+    monkeypatch.setattr(steward_notifications, "family_steward_id", lambda _: issuer)
     monkeypatch.setattr(family_facade, "forward_info", forward)
     payload = {"resident_id": resident_id, "message": _message(), "activation_policy": "attach_to_next"}
     for _ in range(2):
         resident_protocol.deliver_resident_input(payload, issuer)
-    assert [(message_id, actor) for _, message_id, actor in calls] == [(MID, issuer)] * 2
+    assert [(message_id, actor) for _, message_id, actor in calls] == [(MID, issuer)]
     assert [item["message_id"] for item in resident_held_infos.peek(calls[0][0])] == [MID]
 
 
@@ -307,3 +309,26 @@ def test_authenticated_user_prepares_stages_and_delivers_under_own_identity(deli
     ordinary = {"resident_id": recipient, "message": _message("Ordinary input", ordinary_id)}
     assert run("DeliverMessage", ordinary, actor=other, key="ordinary-user").raise_for_error()["message_id"] == ordinary_id
     assert repository.message(recipient, ordinary_id)["author_id"] == other
+
+
+def test_unprepared_delivery_receipt_recovers_after_intake_without_resending(parties, monkeypatch):
+    from management_portal.hatg import routing
+    from management_portal.hatg.contracts import InstructionContext
+    from management_portal.society_service import outward_messages
+    from tests.support.isa_test_support import run
+
+    resident_id, sender_id = parties
+    args = {"resident_id": resident_id, "message": _message()}
+    original = outward_messages.deliver_to_resident
+    def lost_response(*args, **kwargs):
+        original(*args, **kwargs)
+        raise RuntimeError("response lost after admission")
+    monkeypatch.setattr(outward_messages, "deliver_to_resident", lost_response)
+    first = run("DeliverMessage", args, actor=sender_id, key="lost-admission")
+    assert first.error["commit_state"] == "unknown", first.error
+    kernel = routing.kernel_for("lineage", required=True)
+    record = kernel.execution_record_for_request("DeliverMessage", "lost-admission", InstructionContext(sender_id, "web"))
+    assert record["status"] == "committed", record
+    assert record["references"]["message_id"] == MID
+    monkeypatch.setattr(outward_messages, "deliver_to_resident", lambda *a, **kw: pytest.fail("delivery repeated"))
+    assert run("DeliverMessage", args, actor=sender_id, key="lost-admission").result == record["references"]
