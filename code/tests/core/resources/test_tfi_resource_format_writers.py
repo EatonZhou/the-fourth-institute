@@ -422,10 +422,12 @@ def test_paper_writer_collection_contract_prompt_and_result(monkeypatch):
 @pytest.mark.parametrize("namespace", ["archive", "tfi"])
 def test_paper_writer_figure_prompt_commit_and_content_digest(tmp_path, monkeypatch, namespace):
     from management_portal.features.paper import figures as paper_figures, store as paper_store
-    from management_portal.features.paper.figure_ownership import FigureAdapter
+    from management_common.tasks import store as tasks
+    from management_common.tasks.attempts import attempt_scope
+    from management_portal.features.paper import job_records, state_store
 
     paper = {"id": "paper_0123456789ab", "title": "Synthetic figure paper"}
-    figure = {"figure_id": "fig-001", "explanation_status": "queued"}
+    figure = {"figure_id": "fig-001"}
     metadata = tmp_path / "figures.json"
     metadata.write_text(json.dumps([figure]))
     image_path = tmp_path / "synthetic.png"
@@ -449,12 +451,21 @@ def test_paper_writer_figure_prompt_commit_and_content_digest(tmp_path, monkeypa
     monkeypatch.setattr(paper_figures, "_paper_by_id", lambda paper_id: paper)
     monkeypatch.setattr(paper_figures, "_figures_json_path", lambda value: metadata)
     monkeypatch.setattr(paper_figures, "_notify_paper_projection", lambda *args, **kwargs: None)
-    adapter = FigureAdapter(paper["id"], figure["figure_id"])
-    def run():
-        return paper_figure_jobs.paper_job_ownership.run(adapter.identity, lambda _identity:
-            paper_figure_jobs.explain_figure({"paper_id": paper["id"], "figure_id": figure["figure_id"]}, "writer-fixture"), adapter=adapter)
     original_image = _prw_file_state(image_path)
-    run()
+    queued = paper_figure_jobs.start_figure_explanation(
+        {"paper_id": paper["id"], "figure_id": figure["figure_id"]}, "writer-fixture")
+    task_id = queued["figure"]["task_id"]
+    db = state_store.database()
+    with db.transaction() as conn:
+        attempt = job_records.claim_now(conn, "paper-figure", task_id, 90)
+    assert attempt and attempt["state"] == "running"
+    with attempt_scope(attempt):
+        delay = paper_figure_jobs.run_task(task_id, attempt["payload"])
+    assert delay is None
+    with db.transaction() as conn:
+        assert tasks.finish(conn, attempt)
+    with db.read() as conn:
+        assert tasks.read_task(conn, "paper-figure", task_id)["state"] == "succeeded"
     figure = json.loads(metadata.read_text())[0]
     assert '"schema": "tfi.paper.figure-explanation.result.v1"' in prompts[0]
     assert _prw_file_state(image_path) == original_image
