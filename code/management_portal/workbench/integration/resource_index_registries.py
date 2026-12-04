@@ -358,8 +358,9 @@ class ResourceRegistryAdapter(_PathsAdapter):
 
     def __init__(self) -> None:
         self.roots = ()
+        from management_portal.resources.providers.aibackend import AibackendRegistryProjection
         from management_portal.resources.providers.tool import ToolRegistryProjection
-        projections = [_RepoRegistryProjection(), ToolRegistryProjection(), *(
+        projections = [_RepoRegistryProjection(), ToolRegistryProjection(), AibackendRegistryProjection(), *(
             projection for _feature, projection
             in contributions("resource.registry_projection")
         )]
@@ -397,10 +398,14 @@ class ResourceRegistryAdapter(_PathsAdapter):
         }
 
     def legacy_fingerprint(self) -> str:
+        # A type added after the published v1 snapshots is in none of them: neither its
+        # collection nor its projection is part of what a v1 snapshot was built from.
+        published = [source for source in self.projections.values() if source.resource_type in self._V1_MEMBERS]
+        revisions = get_registry_store().revisions(frozenset(source.collection for source in published))
         digest = hashlib.sha256(
-            (LEGACY_CORE_FINGERPRINT + "\0" + self._registry_fingerprint()).encode()
+            (LEGACY_CORE_FINGERPRINT + "\0" + canonical_json(revisions, ensure_ascii=True, compact=False)).encode()
         )
-        for source in self.projections.values():
+        for source in published:
             legacy = legacy_projection_fingerprint(source) or LEGACY_CORE_FINGERPRINT
             digest.update(source.resource_type.encode())
             digest.update(legacy.encode())

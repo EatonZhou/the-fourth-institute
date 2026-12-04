@@ -217,6 +217,8 @@ def create_model_api(inv: Invocation) -> dict[str, Any]:
         raise invalid(str(exc)) from exc
     if not created:
         raise InstructionError("instruction.conflict", f"模型接口已经存在：{api_id}")
+    from .accounts import backends
+    backends.api_registered(api_id, inv.caller)
     return {"api": _public_api(item, 1), "accounts": accounts}
 
 
@@ -269,6 +271,8 @@ def delete_model_api(inv: Invocation) -> dict[str, Any]:
                                details={"reason": "account.api_in_use", "account_ids": users})
     if not model_api_store.delete_api(api_id):
         raise not_found(f"模型接口不存在：{api_id}")
+    from .accounts import backends
+    backends.api_deleted(api_id)
     return {"api_id": api_id}
 
 
@@ -527,6 +531,8 @@ def register_provider_account(inv):
            if inv.argument("reuse_existing") is True else store.create_registration(data, inv.caller))
     if row is None:
         raise InstructionError("instruction.conflict", "执行账号已经登记")
+    from .accounts import backends
+    backends.account_registered(row, inv.caller)
     from .providers.updates import runtime_available
     if row["kind"] == "subscription_login":
         host.ensure_account_home(row["provider"], row["account_id"])
@@ -651,6 +657,8 @@ def delete_provider_account(inv):
     delete_login_data(row["account_id"])
     host.remove_account_runtime(row["provider"], row["account_id"])
     store.delete_registration(row["account_id"])
+    from .accounts import backends
+    backends.account_deleted(row)
     return {"account_id": row["account_id"]}
 
 

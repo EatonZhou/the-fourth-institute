@@ -1735,6 +1735,7 @@ modules:
   - management_portal/resources/tombstone_maintenance.py
   - management_portal/resources/tool_contracts.py
   - management_portal/resources/tool_store.py
+  - management_portal/resources/aibackend_store.py
   - management_portal/resources/tool_storage.py
   - management_portal/resources/device_store.py
   - management_portal/resources/transport.py
@@ -2318,6 +2319,7 @@ modules:
   - management_portal/features/deliverable_archive/feature.py
   - management_portal/features/article/feature.py
   - config/resource-types/_registry.json
+  - config/resource-types/aibackend.json
   - management_portal/features/article/resource_types/article.json
   - management_portal/features/chatroom/resource_types/chatroom.json
   - config/resource-types/concept.json
@@ -2435,6 +2437,7 @@ modules:
   - management_portal/resources/providers/search.py
   - management_portal/resources/providers/template.py
   - management_portal/resources/providers/tool.py
+  - management_portal/resources/providers/aibackend.py
   - management_portal/resources/providers/workbench_binding.py
   - management_portal/resources/providers/workspace.py
   - management_portal/resources/resource_types.py

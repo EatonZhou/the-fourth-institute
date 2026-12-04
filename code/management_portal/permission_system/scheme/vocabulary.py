@@ -17,6 +17,8 @@ from ..categories import CATEGORIES as USER_CATEGORIES
 NAMED_TYPES = ("user", "project")
 # One node per User under "个人", holding that User's personal resources.
 PERSONAL_SPACE = "personal_space"
+# In an AI backend's use scope: every User and every Resident (the P tree's root).
+EVERYONE = "*"
 
 RESOURCE_TYPES = frozenset(get_resource_type_registry().types) | frozenset(NAMED_TYPES)
 # The types a new object may have: a place slot's argument names one of them (RegisterResource).
@@ -58,7 +60,8 @@ PLACE_RELATED = frozenset(related for placements in PLACEMENTS.values() for rela
 # relation -> its title and the object types a relation rule may expand it over ("any": every type).
 # Each names principals of one object: 本人 the account or Resident itself; 所有者 the User a personal
 # space belongs to; 所属 the object's own P element, holding the Residents that belong to it; 创建者 who
-# created it; steward the steward of a Family in the Lineage; 成员 the members of a chatroom.
+# created it; steward the steward of a Family in the Lineage; 成员 the members of a chatroom; 使用范围 the
+# principals an AI backend names as allowed to run model calls on it.
 RELATIONS: dict[str, dict] = {
     "self": {"title": "本人（账号或 Resident 自身）", "types": ("user", "resident")},
     "owner": {"title": "所有者（个人空间属于的 User）", "types": (PERSONAL_SPACE,)},
@@ -66,6 +69,7 @@ RELATIONS: dict[str, dict] = {
     "creator": {"title": "创建者", "types": "any"},
     "steward": {"title": "该 Lineage 中 Family 的 steward", "types": ("lineage",)},
     "members": {"title": "聊天室成员", "types": ("chatroom",)},
+    "grantees": {"title": "AI 接入的使用范围", "types": ("aibackend",)},
 }
 
 PLACEMENT_TITLES = {"belongs": "所属", "owner": "所有者"}

@@ -1,0 +1,16 @@
+{
+  "type": "aibackend",
+  "category": "resource",
+  "description": "An AI backend: one credential and billing identity that model calls can run on, either a subscription account or a model API with its execution routes.",
+  "title": {
+    "zh": "AI 接入",
+    "en": "AI Backend"
+  },
+  "provider": "management_portal.resources.providers.aibackend:install_resolver",
+  "catalog_section": "",
+  "catalog_order": 0,
+  "registerable": false,
+  "scope": "shared",
+  "unit": "core",
+  "enabled_by_default": true
+}

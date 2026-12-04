@@ -512,8 +512,8 @@ class _ExportScope:
             collection, identity, document = row["collection"], row["document_id"], row["document_json"]
             if isinstance(document, str):
                 document = json.loads(document)
-            if collection in {"notice_board_classification", "notice_board_image", "resident_tool_prompt_receipts", "resource_projection_releases", "auto_registration_ignore", "repo_registration_recoveries", "project_deletions", "project_instance_history", "retired_resource_creations", "knowledge_moves", "domain_tombstone_quarantines", "article_restorations", "report_origin", "report_explanation"}:
-                continue  # Notice owns its exports; session delivery receipts stay on the source site.
+            if collection in {"aibackend", "notice_board_classification", "notice_board_image", "resident_tool_prompt_receipts", "resource_projection_releases", "auto_registration_ignore", "repo_registration_recoveries", "project_deletions", "project_instance_history", "retired_resource_creations", "knowledge_moves", "domain_tombstone_quarantines", "article_restorations", "report_origin", "report_explanation"}:
+                continue  # Notice owns its exports; session delivery receipts and AI backends (the site's own accounts) stay on the source site.
             if collection == "project_registry":
                 self.registry.append(self._project_registry_row(row, document))
             elif collection not in {"device", "paper", "knowledge", "repo", "resident", "lineage", "family", "domain_tombstone_sources", "domain_tombstone_evidence", "domain_live_sources", "article", "report", "deliverable", "deliverable_revisions"} and identity in self.ids and not identity.startswith("device_"):

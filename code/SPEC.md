@@ -40,6 +40,7 @@
 - [Portal 身份认证与领域授权架构](/r/decision_3fe3cca8fd95)
 - [Portal 权限系统：PAR 引擎架构与开关](/r/decision_b820faf42218)
 - [Portal 权限默认方案：P、A、R 三棵树与表规则](/r/decision_600ae27b0538)
+- [AI 接入的资源身份、归属与使用权](/r/decision_09ddd61a51e4)
 - [Portal 根身份、消息署名与异步执行归属](/r/decision_ae422b92c6f3)
 - [Portal 用户身份与领域业务关系](/r/decision_34158fdd4078)
 - [Portal 登录 Session、密码与重置协议](/r/decision_3bce8b455a3c)

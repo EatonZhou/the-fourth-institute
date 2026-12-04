@@ -290,6 +290,16 @@ class ExecutionServiceServer(LocalServiceSocketMixin, socketserver.ThreadingTCPS
             except Exception:
                 self._next_account_history_cleanup = time.monotonic() + 300
                 LOGGER.exception("Account observation history cleanup failed")
+        if time.monotonic() >= getattr(self, '_next_backend_reconcile_at', 0):
+            # Accounts and model APIs registered before they had a resource identity,
+            # or changed while a write to the resource registry failed, get their AI backend here.
+            try:
+                from .accounts import backends
+                backends.reconcile()
+                self._next_backend_reconcile_at = time.monotonic() + 3600
+            except Exception:
+                self._next_backend_reconcile_at = time.monotonic() + 300
+                LOGGER.exception('AI backends could not be reconciled with the registered accounts')
         if time.monotonic() >= getattr(self, '_next_permission_cleanup_at', 0):
             try:
                 from management_portal import permission_system

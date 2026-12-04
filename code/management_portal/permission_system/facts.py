@@ -49,10 +49,11 @@ from .authdiff import View, compare
 from .categories import DEFAULT as DEFAULT_CATEGORY
 from .engine.store import Content, Relation, Store
 from .scheme.compiler import CompiledScheme
-from .scheme.vocabulary import OWNERS, PERSONAL_SPACE
+from .scheme.vocabulary import EVERYONE, OWNERS, PERSONAL_SPACE
 
-# Relations an object can change after it is created (its steward, its members): their rows are swapped on change.
-CHANGING = ("steward", "members")
+# Relations an object can change after it is created (its steward, its members, its use scope): their rows are
+# swapped on change.
+CHANGING = ("steward", "members", "grantees")
 
 
 def personal_space(username: str) -> str:
@@ -99,6 +100,7 @@ class Fact:
     are objects placed with this one (a Resident's own Workspace, a User's
     personal space).  ``on_behalf_of`` is the User a Resident creator created
     the object for; it is a creator too.  ``category`` is a User's category.
+    ``grantees`` is an AI backend's use scope: P elements, or ``EVERYONE``.
     """
 
     kind: str
@@ -111,6 +113,7 @@ class Fact:
     dependents: tuple["Fact", ...] = ()
     on_behalf_of: str = ""
     category: str = DEFAULT_CATEGORY
+    grantees: tuple[str, ...] = ()
 
     @property
     def creators(self) -> tuple[str, ...]:
@@ -119,6 +122,7 @@ class Fact:
     def relations(self) -> frozenset[Relation]:
         """``(relation, principal, target)`` the steward and members rules read: a steward manages its Family's Lineage."""
         found = {("members", member, self.id) for member in self.members}
+        found.update(("grantees", grantee, self.id) for grantee in self.grantees)
         lineage = self.owners.get("lineage", "")
         if self.kind == "family" and self.steward and lineage:
             found.add(("steward", self.steward, lineage))
@@ -195,8 +199,12 @@ def fact_from_record(record: Mapping[str, Any], kind: str) -> Fact:
     if kind == "chatroom":
         members = tuple(sorted({principal_id(item.get("actor") if isinstance(item, Mapping) else item)
                                 for item in record.get("members") or []} - {""}))
+    grantees: tuple[str, ...] = ()
+    if kind == "aibackend":
+        named = attributes.get("grantees") if "grantees" in attributes else record.get("grantees")
+        grantees = tuple(sorted({_text(item) for item in named or [] if isinstance(item, str)} - {""}))
     return Fact(kind, resource_id, owners, active, creator, steward or "", members or (), dependents,
-                on_behalf_of=created_for if created_for != creator else "")
+                on_behalf_of=created_for if created_for != creator else "", grantees=grantees)
 
 
 def user_fact(username: str, *, active: bool = True, category: str = DEFAULT_CATEGORY) -> Fact:
@@ -264,8 +272,9 @@ class Instance:
                 for principal in self._principals_of(rule.relation, fact, made_by) if principal]
 
     def relation_rows(self, relations: Iterable[Relation]) -> list[Content]:
-        """The rows the steward and members rules give for these relations."""
-        return [(rule.effect, principal, rule.a, target)
+        """The rows the steward, members and use scope rules give for these relations."""
+        everyone = self.scheme.trees["P"].root
+        return [(rule.effect, everyone if relation == "grantees" and principal == EVERYONE else principal, rule.a, target)
                 for relation, principal, target in sorted(relations) for rule in self._relation_rules.get(relation, ())]
 
     def generated(self, facts: Iterable[Fact], creators: Mapping[str, Sequence[str]]) -> set[Content]:

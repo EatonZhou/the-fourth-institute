@@ -34,10 +34,12 @@ def test_published_legacy_checkpoints(plugins, expected, monkeypatch):
     monkeypatch.setattr(registries, 'contributions', lambda hook: contributions)
     adapter = registries.ResourceRegistryAdapter()
     assert adapter.legacy_fingerprint() == expected
-    assert adapter.legacy_compatible_types() == set(adapter.resource_types)
+    # aibackend came after these snapshots: it changes no published fingerprint and is in none of them.
+    published = set(adapter.resource_types) - {'aibackend'}
+    assert adapter.legacy_compatible_types() == published
     monkeypatch.setattr(adapter.projections['repo'], 'projection_version', '2')
     assert adapter.legacy_fingerprint() == expected
-    assert adapter.legacy_compatible_types() == set(adapter.resource_types) - {'repo'}
+    assert adapter.legacy_compatible_types() == published - {'repo'}
     collaboration = registries.CollaborationRegistryAdapter()
     assert collaboration.legacy_fingerprint() == 'dcc65c87a9a6c4f6b144fa7baabed09f31e64e04aaa7d6834dce1ed0179f0552'
 
@@ -77,7 +79,7 @@ def test_registry_scans_and_fingerprints_are_local(monkeypatch):
     assert not physical_reads
     monkeypatch.setattr(registries, 'contributions', lambda hook: ())
     bare = registries.ResourceRegistryAdapter().type_fingerprints()
-    assert bare == {kind: adapter.type_fingerprints()[kind] for kind in ('repo', 'tool')}
+    assert bare == {kind: adapter.type_fingerprints()[kind] for kind in ('repo', 'tool', 'aibackend')}
 
 
 def test_collaboration_scans_and_fingerprints_are_local(tmp_path, monkeypatch):
@@ -138,17 +140,21 @@ def test_adopt_legacy_snapshot_then_rebuild_only_changed_type(factory, target, b
         calls.append(set(kinds))
         return scan(kinds)
     monkeypatch.setattr(adapter, 'scan_types', track)
+    # A type added after the published snapshots is in none of them: adoption scans it, and only it.
+    added = set(adapter.resource_types) - adapter.legacy_compatible_types()
     try:
         if not bump_before_adoption:
             assert not layer.refresh_now(adapter.name)['changed']
-            assert not calls
+            assert calls == ([added] if added else [])
+            calls.clear()
+            added = set()
             assert store.adapter_source_state(adapter.name)['type_fingerprints'] == adapter.type_fingerprints()
         if target == 'resident':
             monkeypatch.setitem(adapter.projection_versions, target, '2')
         else:
             monkeypatch.setattr(adapter.projections[target], 'projection_version', '2')
         assert layer.refresh_now(adapter.name)['scanned']
-        assert calls == [{target}]
+        assert calls == [{target} | added]
         new_state = store.adapter_source_state(adapter.name)
         assert new_state['type_fingerprints'] == adapter.type_fingerprints()
         for key in state.keys() - {'resource_errors'}:

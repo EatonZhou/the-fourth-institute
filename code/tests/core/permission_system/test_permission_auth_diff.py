@@ -87,13 +87,13 @@ def test_a_merge_reports_the_workbenches_moving_under_their_project(off):
         ("tightening", {"node": "sample_intern"}, team_workbenches, ["@admin"], ["@contributor"], 1, 5),
     ]
     assert [item["lost"] for item in preview["groups"]["items"]] == [
-        ["@admin", "@contributor"], ["@admin"]]
+        ["@admin", "@contributor", "@use_backend"], ["@admin"]]
     assert all(item["gained"] == [] for item in preview["groups"]["items"])
     assert (preview["kind"], preview["complete"], preview["groups"]["total"]) == ("tightening", True, 2)
     assert preview["gained"] == {"triples": 0, "principals": 0, "resources": 0}
     assert preview["lost"]["principals"] == 3 and preview["lost"]["resources"] == 5
-    # Per Workbench: bob and the other Project's Resident lose two elements each, sample_intern one.
-    assert preview["lost"]["triples"] == (2 + 2 + 1) * 5
+    # Per Workbench: bob and the other Project's Resident lose three elements each, sample_intern one.
+    assert preview["lost"]["triples"] == (3 + 3 + 1) * 5
 
     limited = call("GetPermissionSchemeUpdatePreview", diff_limit=1, **arguments)["auth_diff"]
     assert limited["groups"]["total"] == 2 and boxes(limited) == boxes(preview)[:1]
