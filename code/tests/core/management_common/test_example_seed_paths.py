@@ -20,14 +20,17 @@ def test_seed_designs_preserve_formal_bodies(seed):
     fixture = Path(__file__).resolve().parents[4] / SOURCE / 'fixture.json'
     if fixture.is_file():
         declared = json.loads(fixture.read_text(encoding='utf-8'))['knowledge']
-        decision_dir = Path('knowledge/decision')
+        expected = {Path(row['path']).name: (fixture.parent / row['path']).read_bytes()
+                    for row in declared if Path(row['path']).parent == Path('knowledge/decision')}
+        actual = {path.name: path.read_bytes() for path in decisions}
     else:
         declared = json.loads((seed / 'manifest.json').read_text(encoding='utf-8'))['inventory']
         decision_dir = Path('data/projects/AI员工/knowledge_base/decision')
-    expected = {Path(row['path']).name: row['sha256'] for row in declared
-                if Path(row['path']).parent == decision_dir}
+        expected = {Path(row['path']).name: row['sha256'] for row in declared
+                    if Path(row['path']).parent == decision_dir}
+        actual = {path.name: digest(path.read_bytes()) for path in decisions}
     assert expected
-    assert {path.name: digest(path.read_bytes()) for path in decisions} == expected
+    assert actual == expected
     text = '\n'.join(p.read_text() for p in decisions)
     for obsolete in ('retired_identities', 'retired_identity_boundary',
                      'resident_workspace_retirement', 'PORTAL_PULSE_ROOT', ':lifecycle: retired'):
