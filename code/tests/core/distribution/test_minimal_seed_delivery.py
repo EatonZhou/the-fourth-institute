@@ -29,7 +29,7 @@ def test_build_is_reproducible_and_has_only_declared_content(source, tmp_path):
     import re
     assert not re.search(r'(?:fbi|lineage|resident|event_source)_[0-9a-f]{12}', json.dumps(spec['engineering']))
 
-@pytest.mark.parametrize('damage', ['extra', 'changed', 'missing', 'symlink', 'duplicate_identity'])
+@pytest.mark.parametrize('damage', ['extra', 'missing_identity', 'missing', 'symlink', 'duplicate_identity'])
 def test_invalid_source_preserves_previous_seed(source, tmp_path, damage):
     destination = instance_seed.build(source, tmp_path / 'published')
     before = instance_seed.inventory(destination)
@@ -37,22 +37,38 @@ def test_invalid_source_preserves_previous_seed(source, tmp_path, damage):
     path = source / instance_seed.SOURCE / fixture['knowledge'][0]['path']
     if damage == 'extra':
         (source / instance_seed.SOURCE / 'export.pdf').write_text('unreviewed data')
-    elif damage == 'changed':
+    elif damage == 'missing_identity':
         path.write_text('unreviewed change')
     elif damage == 'missing':
         path.unlink()
     elif damage == 'duplicate_identity':
-        import hashlib
         duplicate = path.with_name('duplicate.md')
         duplicate.write_bytes(path.read_bytes())
-        fixture['knowledge'].append({'path': duplicate.relative_to(source / instance_seed.SOURCE).as_posix(),
-                                     'sha256': hashlib.sha256(duplicate.read_bytes()).hexdigest()})
+        fixture['knowledge'].append({'path': duplicate.relative_to(source / instance_seed.SOURCE).as_posix()})
         (source / instance_seed.SOURCE / 'fixture.json').write_text(json.dumps(fixture))
     else:
         path.unlink(); path.symlink_to(tmp_path / 'secret')
     with pytest.raises(ValueError):
         instance_seed.build(source, destination)
     assert instance_seed.inventory(destination) == before
+
+@pytest.mark.parametrize('legacy', [False, True])
+def test_seed_publishes_edited_knowledge_without_refreshing_a_checksum(source, tmp_path, legacy):
+    root = source / instance_seed.SOURCE
+    fixture_path = root / 'fixture.json'
+    fixture = json.loads(fixture_path.read_text())
+    if legacy:
+        fixture['schema'] = 'tfi.minimal-seed-source.v1'
+        for row in fixture['knowledge'] + fixture['examples']:
+            row['sha256'] = '0' * 64
+        fixture_path.write_text(json.dumps(fixture))
+    relative = Path(fixture['knowledge'][0]['path'])
+    path = root / relative
+    path.write_text(path.read_text() + '\nReviewed edit.\n')
+    output = instance_seed.build(source, tmp_path / 'published')
+    copy = output / 'data/projects' / fixture['knowledge_project'] / 'knowledge_base' / relative.relative_to('knowledge')
+    assert copy.read_bytes() == path.read_bytes()
+
 
 def test_desktop_archives_filter_optional_project(source, tmp_path):
     from scripts.desktop_package import bundle_seed
@@ -122,7 +138,6 @@ def test_real_engineering_package_and_integrity(tmp_path):
 def test_publication_uses_git_snapshot_and_blocks_tracked_exports(source, tmp_path):
     import subprocess
     from scripts.portal_seed_build import prepared_seed, install_generated
-    from scripts.portal_seed_inventory import refresh_staged_inventory
     # Only the build owner and its pure target catalog are needed by the seed.
     common = source / 'code/management_common'
     common.mkdir()
@@ -143,14 +158,16 @@ def test_publication_uses_git_snapshot_and_blocks_tracked_exports(source, tmp_pa
     installed = instance_seed.inventory(tmp_path / 'release' / instance_seed.OUTPUT)
     git('add', '.')
     with pytest.raises(subprocess.CalledProcessError):
-        refresh_staged_inventory(source)
+        with prepared_seed(source, git('write-tree')):
+            pass
     assert installed == instance_seed.inventory(tmp_path / 'release' / instance_seed.OUTPUT)
     (source / instance_seed.SOURCE / 'fixture.json').write_bytes(original)
     (source / instance_seed.OUTPUT).mkdir(parents=True)
     (source / instance_seed.OUTPUT / 'distribution.sql').write_text('must not enter Git')
     git('add', '.')
     with pytest.raises(ValueError, match='must not be committed'):
-        refresh_staged_inventory(source)
+        with prepared_seed(source, git('write-tree')):
+            pass
 
 @pytest.mark.parametrize('target', ['source', 'instance'])
 def test_generation_never_replaces_source_or_instance(source, tmp_path, target):

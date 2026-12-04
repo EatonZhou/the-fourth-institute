@@ -7,6 +7,7 @@
 """
 import json
 import os
+import shutil
 from pathlib import Path
 import subprocess
 import tempfile
@@ -17,6 +18,26 @@ from tests.support.publication_worktree_test_support import WorkflowFixture, dev
 from tests.support.instance_test_support import write_instance
 
 class WorkflowTest(WorkflowFixture, unittest.TestCase):
+
+    def test_one_snapshot_build_per_selected_tree(self):
+        from management_common import instance_seed
+        from scripts import portal_frontend_assets, portal_seed_build
+
+        code = Path(dev.__file__).resolve().parents[1]
+        shutil.copytree(code.parent / instance_seed.SOURCE, self.work / instance_seed.SOURCE)
+        inputs = ['config/distribution.json', 'management_common/instance_seed.py',
+                  'management_common/distribution/targets.py']
+        for name in inputs:
+            path = self.work / 'code' / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(code / name, path)
+        with patch.object(portal_frontend_assets, 'prepared_snapshot', wraps=portal_frontend_assets.prepared_snapshot) as frontend, \
+             patch.object(portal_seed_build, 'prepared_seed', wraps=portal_seed_build.prepared_seed) as seed:
+            result = self.publish('seed', push=False, paths=(instance_seed.SOURCE, *['code/' + name for name in inputs]))
+        tree = dev.git(self.root, 'rev-parse', result['commit'] + '^{tree}')
+        frontend.assert_called_once_with(self.work, tree, 'code')
+        seed.assert_called_once_with(self.work, tree)
+        self.assertTrue((self.root / instance_seed.OUTPUT / 'manifest.json').is_file())
 
     def test_content_failure_reports_pushed_commit_and_retries_before_activation(self):
         (self.work / 'file').write_text('new publication')

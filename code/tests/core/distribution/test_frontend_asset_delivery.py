@@ -95,8 +95,8 @@ def source(tmp_path):
     (root / 'module.txt').write_text('window.fixturePage = "current module";')
     (root / 'vendor.js').write_bytes(b'vendored input')
     (root / 'scripts/frontend_asset_copies.json').write_text(json.dumps([
-        {'source': 'vendor.js', 'output': 'static/generated.js', 'sha256': hashlib.sha256(b'vendored input').hexdigest()},
-        {'source': 'missing-paper.js', 'output': 'management_portal/features/paper/reader_app/zotero_prototype/fixture.js', 'sha256': '0'*64}]))
+        {'source': 'vendor.js', 'output': 'static/generated.js'},
+        {'source': 'missing-paper.js', 'output': 'management_portal/features/paper/reader_app/zotero_prototype/fixture.js'}]))
     (root / '.gitignore').write_text('static/\n')
     (root / 'config').mkdir()
     (root / 'config/distribution.json').write_text('{"features": []}')
@@ -125,7 +125,20 @@ def test_real_generator_honors_feature_slice_and_propagates_vendor_failure(sourc
     assert (source/'static/generated.js').read_bytes() == b'vendored input'
     assert (source/'static/generated.js').stat().st_mode & 0o777 == 0o644
     assert not (source/'management_portal/features/paper/reader_app').exists()
-    (source/'vendor.js').write_text('corrupt')
+    (source/'vendor.js').write_bytes(b'updated vendored input')
+    prepare(source)
+    assert (source/'static/generated.js').read_bytes() == b'updated vendored input'
+    (source/'vendor.js').unlink()
+    with pytest.raises(subprocess.CalledProcessError):
+        prepare(source)
+
+
+def test_vendored_copy_stays_within_the_selected_code(source, tmp_path):
+    outside = tmp_path / 'outside.js'
+    outside.write_text('another directory')
+    vendor = source / 'vendor.js'
+    vendor.unlink()
+    vendor.symlink_to(outside)
     with pytest.raises(subprocess.CalledProcessError):
         prepare(source)
 
@@ -167,7 +180,7 @@ def test_export_inventory_and_installer_include_generated_bytes(source, tmp_path
     assert rows['code/static/language.js']['size'] == len(b'language slice')
     validate_engineering(destination/'manifest.json')
     assert not (source/'static/generated.js').exists()
-    (source/'vendor.js').write_text('corrupt')
+    (source/'vendor.js').unlink()
     failed = tmp_path/'invalid'
     with pytest.raises(subprocess.CalledProcessError):
         engineering.generate(source_root=source, destination=failed, snapshot={}, resolved={'features': []}, database_sql='')
@@ -197,7 +210,7 @@ def test_native_packaging_generates_before_inventory_and_never_continues_after_f
     repo.mkdir()
     source.rename(repo/'code')
     if broken:
-        (repo/'code/vendor.js').write_text('corrupt')
+        (repo/'code/vendor.js').unlink()
     inventory_calls = []
     class InventoryReached(Exception): pass
     def inspect(code):

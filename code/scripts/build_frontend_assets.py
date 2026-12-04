@@ -6,7 +6,6 @@ The vendored byte sources must already be present. No network is used.
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -45,9 +44,10 @@ def run(*, check: bool, with_paper: bool) -> list[str]:
         output = CODE / item["output"]
         if not with_paper and "/zotero_prototype/" in item["output"]:
             continue
-        data = (CODE / item["source"]).read_bytes()
-        if hashlib.sha256(data).hexdigest() != item["sha256"]:
-            raise ValueError(f"Vendored asset checksum mismatch: {item['source']}")
+        source = CODE / item["source"]
+        if not source.resolve().is_relative_to(CODE) or not output.resolve().is_relative_to(CODE):
+            raise ValueError(f"Asset copy outside code directory: {item}")
+        data = source.read_bytes()
         outputs[output] = data
     outputs[OUTPUT] = build().encode("utf-8")
     outputs.update(translation_outputs(CODE))

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import argparse
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 import json
 import os
 import shlex
@@ -150,7 +150,7 @@ def publish(message, check=None, push=True, *, paths=(), all_files=False, activa
         if not message.strip():
             raise ValueError("A publication message is required")
         stage = "preflight"
-        with lock(main):
+        with lock(main), ExitStack() as artifacts:
             branch(main, "main")
             branch(dev, "dev")
             from scripts.repo_guard import ensure_pair
@@ -161,45 +161,53 @@ def publish(message, check=None, push=True, *, paths=(), all_files=False, activa
                 subprocess.run(check, cwd=dev, check=True)
             stage = "commit"
             selected = tuple(paths) if all_files else release_unit_paths(dev, cfg, paths)
-            if selected or all_files:
-                from scripts.portal_dev_commit import commit as commit_paths
-                source = commit_paths(dev, selected, message, all_files=all_files, baseline=base)
-            else:
-                # A caller that already committed its changes can publish that head.
-                source = git(dev, "rev-parse", "HEAD")
+            from scripts.portal_dev_commit import stage_paths, commit_staged
+            from scripts.portal_frontend_assets import prepared_snapshot, install_generated
+            from scripts.portal_seed_build import has_source, prepared_seed, install_generated as install_seed
+            from scripts.portal_seed_inventory import refresh_staged_inventory, verify_publication_inventory
+
+            staging = bool(selected or all_files)
+            if staging:
+                stage_paths(dev, selected, all_files=all_files)
+            tree = git(dev, 'write-tree') if staging else git(dev, 'rev-parse', 'HEAD^{tree}')
+            if not has_source(dev, tree):
+                # Old repositories track the generated inventory itself.
+                if staging and refresh_staged_inventory(dev, base):
+                    tree = git(dev, 'write-tree')
+                verify_publication_inventory(dev, tree, base)
+            snapshot = artifacts.enter_context(prepared_snapshot(dev, tree, cfg['code_directory']))
+            seed = artifacts.enter_context(prepared_seed(dev, tree))
+            source = commit_staged(dev, message) if staging else git(dev, 'rev-parse', 'HEAD')
+            if git(dev, 'rev-parse', source + '^{tree}') != tree:
+                raise RuntimeError('Publication inputs changed during the build; retry from the new tree')
             result.update(commit=source, source=source, release_unit_paths=sorted(set(selected) - set(paths)))
             stage = "verify"
             from scripts.portal_git import changed_paths
             changed = changed_paths(dev, base, source)
             result.update(paths=changed, changed_paths=changed, activation_required=bool(changed))
-            from scripts.portal_seed_inventory import verify_publication_inventory
-            verify_publication_inventory(dev, source, base)
             result["dependency_environments"] = require_dependency_environments(dev, main, source, cfg['code_directory'])
             from management_common.frontend_assets import prepare
-            from scripts.portal_frontend_assets import prepared_snapshot, install_generated
             stage = "frontend_assets"
-            from scripts.portal_seed_build import prepared_seed, install_generated as install_seed
-            with prepared_snapshot(dev, source, cfg['code_directory']) as snapshot, prepared_seed(dev, source) as seed:
-                prepare(dev / cfg['code_directory'])
-                # Git refuses only actual checkout collisions; unrelated uncommitted
-                # files in either worktree are not a publication gate.
-                stage = "fast_forward"
-                git(main, "merge", "--ff-only", source)
-                result["release_advanced"] = True
-                stage = "frontend_install"
-                install_generated(snapshot, main / cfg["code_directory"])
-                install_seed(seed, main)
-                if push:
-                    stage = "push"
-                    git(main, "push", cfg["remote"], "main:main")
-                    result["push"] = {"ok": True, "remote": cfg["remote"]}
-                result["pushed"] = push
-                stage = "published_content"
-                from scripts.portal_content_install import install_published_content
-                result["published_content"] = install_published_content(
-                    main, source, code_directory=cfg['code_directory'],
-                    instance_root=cfg['runtime_root'],
-                    python=result['dependency_environments']['release']['python'])
+            prepare(dev / cfg['code_directory'])
+            # Git refuses only actual checkout collisions; unrelated uncommitted
+            # files in either worktree are not a publication gate.
+            stage = "fast_forward"
+            git(main, "merge", "--ff-only", source)
+            result["release_advanced"] = True
+            stage = "frontend_install"
+            install_generated(snapshot, main / cfg["code_directory"])
+            install_seed(seed, main)
+            if push:
+                stage = "push"
+                git(main, "push", cfg["remote"], "main:main")
+                result["push"] = {"ok": True, "remote": cfg["remote"]}
+            result["pushed"] = push
+            stage = "published_content"
+            from scripts.portal_content_install import install_published_content
+            result["published_content"] = install_published_content(
+                main, source, code_directory=cfg['code_directory'],
+                instance_root=cfg['runtime_root'],
+                python=result['dependency_environments']['release']['python'])
         if activate:
             stage = "activation"
             from scripts.tfi_development_runtime import request_activation

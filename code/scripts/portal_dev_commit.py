@@ -7,7 +7,7 @@ def git(root: Path, *args: str) -> bytes:
     return subprocess.check_output(['git', *args], cwd=root, stderr=subprocess.PIPE)
 
 
-def commit(root: Path, requested: tuple[str, ...], message: str, *, all_files=False, baseline='HEAD') -> str:
+def stage_paths(root: Path, requested: tuple[str, ...], *, all_files=False) -> None:
     # A detached Dev HEAD cannot record the publication on the development branch.
     git(root, 'symbolic-ref', '--quiet', 'HEAD')
     if all_files:
@@ -34,11 +34,9 @@ def commit(root: Path, requested: tuple[str, ...], message: str, *, all_files=Fa
             selected.update(matches & available)
         if selected:
             git(root, 'add', '-A', '--', *[':(literal)' + name for name in sorted(selected)])
-    from scripts.portal_frontend_assets import prepared_snapshot
-    with prepared_snapshot(root, git(root, 'write-tree').decode().strip()):
-        pass  # Fail before inventory/commit if the selected assets cannot build.
-    from scripts.portal_seed_inventory import refresh_staged_inventory
-    refresh_staged_inventory(root, baseline)
+
+
+def commit_staged(root: Path, message: str) -> str:
     # Pre-existing staged work may accompany a publication. Never reset the index
     # or working files: edits after staging remain available for the next commit.
     if git(root, 'diff', '--cached', '--name-only', '-z'):
