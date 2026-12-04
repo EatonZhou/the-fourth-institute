@@ -43,7 +43,7 @@ MODULE_GROUPS = (
              "decision_b77fde81e7a0", "decision_eeaf19569e4d"),
     )),
     ModuleGroup("security", "3. 用户、权限与安全", (
-        node("security.identity-access", "身份、成员关系与访问控制", "decision_3fe3cca8fd95", "decision_34158fdd4078", "decision_ae422b92c6f3", "decision_5bc3fdfc7eec", "decision_b820faf42218", "decision_600ae27b0538"),
+        node("security.identity-access", "身份、成员关系与访问控制", "decision_3fe3cca8fd95", "decision_34158fdd4078", "decision_ae422b92c6f3", "decision_5bc3fdfc7eec", "decision_b820faf42218", "decision_600ae27b0538", "decision_09ddd61a51e4"),
         node("security.network-boundary", "网络边界与安全入口", "decision_fb910c43ab07", "decision_85222f2d316b"),
         node("security.device-credentials", "登录认证、设备凭据与管理控制", "decision_3bce8b455a3c", "decision_6c3d74a9bc9d", "decision_ad7bdfde49ef", "decision_626fb02b3894", "decision_30528aff7035", "decision_ea13b85216d0", "decision_d397f2d99f89", "decision_3286d4167180", "decision_2b7707be0587"),
     )),
@@ -95,7 +95,7 @@ MODULE_GROUPS = (
     )),
     ModuleGroup("platform", "10. 数据、事件与服务通信", (
         node("platform.events", "NATS、事件通知与服务通信", "decision_abaedeefca6f", "decision_f55bac7fc199"),
-        node("platform.data", "数据库、投影与共享文件状态", "decision_71aa039e3211", "decision_86aed2f0e8c7", "decision_0e043d5f81be"),
+        node("platform.data", "数据库、投影与共享文件状态", "decision_71aa039e3211", "decision_86aed2f0e8c7", "decision_0e043d5f81be", "decision_a09704861d9f"),
         node("platform.core", "系统、Web、RPC 与运行状态", "decision_0820081083f5", "decision_96a887d83e8a", "decision_ecf0f2b2de28", "decision_99bb5dc0f96b"),
     )),
     ModuleGroup("operations", "11. 部署、测试与运行保障", (
