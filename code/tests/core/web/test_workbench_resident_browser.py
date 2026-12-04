@@ -17,6 +17,7 @@ from management_portal.web import asgi, serve_management_portal as portal; from 
 from management_portal.web import http_auth, user_preferences
 from management_portal.workbench import http as workbench_http, native
 from management_portal.workbench.service import ProjectionService
+from management_portal.workbench.service import ProjectionService
 from tests.support.security_http_support import server
 from tests.support.portal_asgi_test_support import _request
 
@@ -53,11 +54,10 @@ def browser_http(monkeypatch):
         read(app_id, actor)
         return {"actor": actor, "value": value or {}}
 
-    monkeypatch.setattr(workbench_http, "get_service", lambda: SimpleNamespace(
-        store=SimpleNamespace(get=read, latest_generation=lambda *a: None,
-                              authorized=lambda *a: True, state=app_state),
-        generation_view=ProjectionService.generation_view,
-        summary=lambda app: {"url": "/workbenches"}))
+    store = SimpleNamespace(get=read, latest_generation=lambda *args: None,
+                            authorized=lambda *args: True, state=app_state)
+    service = ProjectionService(store=store)
+    monkeypatch.setattr(workbench_http, "get_service", lambda: service)
     monkeypatch.setattr(native, "with_binding_status", lambda app, actor: app)
     monkeypatch.setattr(user_preferences, "_portal_user_preferences", lambda actor: {"owner": actor})
     monkeypatch.setattr(permission_system, "allows", lambda *a, **kw: False)
@@ -99,6 +99,7 @@ def test_native_document_and_detail_accept_resident_without_user_cookie(browser_
     assert "Set-Cookie" not in headers
     status, body, _ = browser_http.request(f"/api/workbenches/detail?id={WORKBENCH}")
     assert status == 200 and body["observed_actor"] == RESIDENT
+    assert body["latest_generation"] is None
 
 
 @pytest.mark.parametrize("path", ["/workbenches", "/workbenches/create", "/static/portal_workbench_context.js"])
