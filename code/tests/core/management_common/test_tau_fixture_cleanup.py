@@ -578,20 +578,57 @@ def test_fixture_owner_stops_background_before_sealing(tmp_path, monkeypatch):
     assert phases == ['stop', 'seal']
 
 
-def test_run_fallback_stops_only_recorded_wall_work_before_unregistration(tmp_path, monkeypatch):
+def test_run_fallback_stops_only_recorded_wall_work_before_unregistration(tmp_path, monkeypatch, wall_project):
+    from management_common.resource.lifecycle import LifecycleStore, lifecycle_scope
+    from management_portal.features.test_framework import tau_fixture_paths
     from management_portal.features.test_framework.run_cleanup import finish_run
-    rid = 'project-fixture-root'
-    scope = allocate(tmp_path, rid)
-    job = {'project': rid, 'actor': 'test-actor', 'id': 'fixture-job', 'status': next(iter(wall.ACTIVE))}
+    from management_portal.features.wall import residents
+
+    actor = 'owner'
+    run_id = 'fixture-test'
+    case = tmp_path / 'case'
+    scope_store = LifecycleStore()
+    scope = scope_store.open(str(case), actor=actor, run_id=run_id, case_id='case')
+    monkeypatch.setattr(tau_fixtures, 'TAU_ACTOR', actor)
+    fixture_root = tau_fixture_paths.prepare_content(case)
+    (fixture_root / 'SPEC.md').write_text('# Owned fixture')
+    with lifecycle_scope(scope, actor=actor):
+        rid = wall.register({'root': str(fixture_root), 'project_id': 'AI员工'}, actor)['project']['id']
+    other_root = tmp_path / 'other'
+    other_root.mkdir()
+    (other_root / 'SPEC.md').write_text('# Unrelated local project')
+    other = wall.register({'root': str(other_root), 'project_id': 'AI员工'}, actor)['project']['id']
+
+    job = {'project': rid, 'actor': actor, 'id': 'fixture-job', 'status': 'running'}
+    unrelated = {'project': other, 'actor': actor, 'id': 'unrelated-job', 'status': 'running'}
     phases = []
-    monkeypatch.setattr(wall, 'projects', lambda actor: {'projects': [{'id': rid}]})
-    monkeypatch.setattr(wall, '_read_state', lambda: {'jobs': {'fixture-job': job}})
-    def stop(args, actor):
+    read_state = wall._read_state
+    monkeypatch.setattr(wall, '_read_state', lambda: {
+        **read_state(), 'jobs': {job['id']: job, unrelated['id']: unrelated},
+    })
+    monkeypatch.setattr(residents, 'release', lambda *args, **kwargs: set())
+
+    def stop(args, caller):
         assert args == {'project': rid, 'action': 'stop', 'job_id': job['id']}
-        assert actor == 'test-actor'
-        phases.append('stop'); job['status'] = 'cancelled'
+        assert caller == actor
+        phases.append('stop')
+        job['status'] = 'cancelled'
+
+    unregister = wall._unregister
+
+    def unregister_scoped(args, caller):
+        assert args == {'project': rid} and caller == actor
+        assert job['status'] == 'cancelled'
+        phases.append('unregister')
+        return unregister(args, caller)
+
     monkeypatch.setattr(wall, 'action', stop)
-    monkeypatch.setattr(wall, 'unregister', lambda args, actor: phases.append('unregister'))
-    result = finish_run('fixture-test')
+    monkeypatch.setattr(wall, '_unregister', unregister_scoped)
+    result = finish_run(run_id)
     assert result['status'] == 'complete', result
     assert phases == ['stop', 'unregister']
+    assert result['resources'] == [rid]
+    receipt, = result['wall_unregister_receipts']
+    assert receipt['scope_id'] == scope and receipt['wall_id'] == rid and receipt['audit_id']
+    assert wall.test_project_absent(rid, actor)
+    assert wall.project(other, actor)['id'] == other and unrelated['status'] == 'running'
