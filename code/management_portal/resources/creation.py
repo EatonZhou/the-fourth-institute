@@ -13,6 +13,7 @@ import json
 import os
 from uuid import uuid4
 
+from management_common.database.time import decode_times
 from management_common.filesystem_paths import filesystem_path
 from management_common.directory.cleanup_store import get_directory_cleanup_store
 from management_common.directory.paths import assert_missing_location, cleanup_location, cleanup_path, lexical_path, rename_directory_no_replace, remove_path
@@ -416,7 +417,7 @@ class Creation:
                         self.queue.assert_available(path, connection=connection)
                 registry = get_registry_store()
                 with registry.writer('retired_resource_creations', connection=connection) as writer:
-                    writer.put('retired_resource_creations', key, dict(previous))
+                    writer.put('retired_resource_creations', key, decode_times(previous, ('created_at',)))
                 connection.execute(f'DELETE FROM {self.table} WHERE operation_id=%s', (key,))
             yield archive
 

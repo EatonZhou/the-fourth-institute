@@ -114,8 +114,10 @@ def project_cycle(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize('pending', ['directory', 'effects', 'projection'])
 def test_recreation_waits_for_all_old_deletion_owners(project_cycle, pending):
+    from datetime import datetime
     from management_portal.resources.directory.registrations import is_deleted
     from management_portal.resources.creation import get_resource_creation
+    from management_portal.resources.registry_store import get_registry_store
     c = project_cycle
     c.create()
     original = get_resource_creation('SameName')
@@ -129,6 +131,8 @@ def test_recreation_waits_for_all_old_deletion_owners(project_cycle, pending):
     c.finish()
     c.create('replacement', 'bob')
     assert not is_deleted('SameName')
+    archived = get_registry_store().documents('retired_resource_creations')[original['operation_id']]
+    assert {**archived, 'created_at': datetime.fromisoformat(archived['created_at'])} == original
 
 
 def test_recreated_project_gets_new_creator_permissions_and_registration_retry(project_cycle, monkeypatch):
