@@ -66,6 +66,7 @@ async function opening() {
   const state={chatTarget:null};const panel={instanceId:()=> 'chat',isReadyFor:()=>ready,target:()=>({lineage_id:'L'})};
   const c={state,residentSelectionRequest:0,window:{PortalState:{}},
     closeChatroomView(){},residentChatTarget:(id,lineage_id)=>({id,lineage_id,key:id}),
+    currentAgentChatWorkspace:()=>null,
     currentAgentChatPanel:()=>panel,currentLineageWorkbench:()=>({getPanel:()=>panel,focusPanel(){}}),
     resolveResidentNavigationTarget:async target=>{events.push('resolve-known-route');return target;},
     activeChatTargetId:()=>state.chatTarget?.id,lineageHatgTargetMatches:()=>false,
@@ -83,6 +84,7 @@ async function opening() {
   vm.createContext(c);vm.runInContext(source.slice(fn.start,fn.end),c);
   const action=c.selectResident('R',{lineageId:'L',forceView:true,revealInGraph:true});await tick();
   assert.ok(events.includes('detail-start')&&events.includes('graph-start'),'Chat/detail and graph already start concurrently');
+  assert.equal(state.favoriteNavigationAddress,'R','opening without a workspace uses the Resident address');
   detail.resolve();assert.equal(await action,true);assert.equal(events.includes('graph-done'),false,'open does not await slow graph');
   graph.resolve();await tick();traces.push({scenario:'open-real-selection-controller',events});
 }
