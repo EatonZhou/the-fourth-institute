@@ -56,7 +56,18 @@ const server = http.createServer((req, res) => {
     await idle('embedded');
     await page.evaluate(()=>{Object.assign(document.querySelector('#host').style,{left:'120px',width:'560px'});});
     await page.waitForFunction(()=>document.querySelector('dialog').style.left==='120px' && document.querySelector('dialog').style.width==='560px');
-    await page.evaluate(()=>reader.setFullscreen(true));
+    // Inline fullscreen styles are synchronous. Start measuring idle only after
+    // Chromium has laid out the iframe at fullscreen width and delivered its resize.
+    await page.evaluate(() => new Promise(resolve => {
+      const viewer = document.querySelector('.paperReadingViewer');
+      const resize = new ResizeObserver(([entry]) => {
+        if (entry.contentRect.width !== window.innerWidth) return;
+        resize.disconnect();
+        requestAnimationFrame(resolve);
+      });
+      resize.observe(viewer);
+      reader.setFullscreen(true);
+    }));
     await page.waitForFunction(()=>document.querySelector('dialog').style.width==='100vw');
     await idle('fullscreen');
     await page.evaluate(()=>current=false);
