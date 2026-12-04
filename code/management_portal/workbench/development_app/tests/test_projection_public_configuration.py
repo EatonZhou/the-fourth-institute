@@ -3,7 +3,6 @@ import json
 
 import pytest
 
-from management_portal.workbench.resource_access import dispatch
 from tests.support.instance_test_support import select_instance
 
 
@@ -13,6 +12,8 @@ def test_projection_configuration_ignores_site_mapping_and_keeps_authorization(t
         'environment_aliases': {'PORTAL_TEST_ONLY': ['ARCHIVE_TEST_ONLY']},
         'domain_values': {'private_test_value': 'not-public'},
     }}})
+    from management_portal.workbench.resource_access import dispatch
+
     calls = []
     assert dispatch(None, 'configuration', {}, 'fixture-user', check_workbench=lambda: calls.append(True)) == {
         'format_namespaces': [],
@@ -30,6 +31,8 @@ def test_projection_configuration_ignores_site_mapping_and_keeps_authorization(t
 
 def test_projection_configuration_is_empty_even_with_malformed_site_mapping(tmp_path, monkeypatch):
     root = select_instance(monkeypatch, tmp_path / 'instance', site={}).root
+    from management_portal.workbench.resource_access import dispatch
+
     assert dispatch(None, 'configuration', {}, 'fixture-user', check_workbench=lambda: None) == {'format_namespaces': []}
     for value in [['archive.'], ['tfi.'], 'archive.', None, {'private': 'not-public'}]:
         (root / 'site.json').write_text(json.dumps({'deployment': {'compatibility': {'format_namespaces': value}}}))
