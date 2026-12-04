@@ -16,6 +16,7 @@ import pytest
 from management_portal.web import asgi, serve_management_portal as portal; from management_portal import permission_system, society_service
 from management_portal.web import http_auth, user_preferences
 from management_portal.workbench import http as workbench_http, native
+from management_portal.workbench.service import ProjectionService
 from tests.support.security_http_support import server
 from tests.support.portal_asgi_test_support import _request
 
@@ -55,6 +56,7 @@ def browser_http(monkeypatch):
     monkeypatch.setattr(workbench_http, "get_service", lambda: SimpleNamespace(
         store=SimpleNamespace(get=read, latest_generation=lambda *a: None,
                               authorized=lambda *a: True, state=app_state),
+        generation_view=ProjectionService.generation_view,
         summary=lambda app: {"url": "/workbenches"}))
     monkeypatch.setattr(native, "with_binding_status", lambda app, actor: app)
     monkeypatch.setattr(user_preferences, "_portal_user_preferences", lambda actor: {"owner": actor})
