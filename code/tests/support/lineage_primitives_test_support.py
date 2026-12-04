@@ -138,7 +138,7 @@ def exercise_effect_failure_event_source(
 
     failed = emitted["results"][0]
     assert failed["status"] == "failed"
-    assert failed["typed_outputs"]["retryable"] is False
+    assert failed["typed_outputs"]["retryable"] is False, failed["error"]
     assert "target transport unavailable" in failed["error"]
     assert failed["failure_event"]["type"] == "effect.failed"
     assert failed["watcher_dispatches"][0]["matched_count"] == 1

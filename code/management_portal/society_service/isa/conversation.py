@@ -93,8 +93,6 @@ def deliver(
         )
     # A Family member sending outside its Family speaks as the facade (decision_44cf587c1721).
     reply_options = {"allow_implicit_reply": False} if prepared else {}
-    from management_common.postgres.commit_observation import external_effect_possible
-    external_effect_possible()
     result = outward_messages.deliver_to_resident(
         payload, inv.caller, delivery_context=context, reply_to=reply_to, **reply_options,
     )

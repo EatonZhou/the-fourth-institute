@@ -429,6 +429,23 @@ def _as_reply(payload: Mapping[str, Any], sender_id: str, recipient_id: str, rep
     return {**payload, "message": {**message, "quote": quote}}, received_id
 
 
+def _deliver_input(payload, sender, delivery_context):
+    from management_common.operation.errors import OperationError
+    from management_common.postgres.commit_observation import external_effect_possible
+
+    # A confirmed pre-commit rejection is an answer from the delivery owner.
+    # A lost reply or any later failure must still protect the delivered input.
+    possible = True
+    try:
+        return resident_domain_port.deliver_resident_input(dict(payload), sender, delivery_context=delivery_context)
+    except OperationError as exc:
+        possible = exc.commit_state != "not_committed"
+        raise
+    finally:
+        if possible:
+            external_effect_possible()
+
+
 def deliver_to_resident(
     payload: Mapping[str, Any], sender: str, *, delivery_context: Any, reply_to: str = "",
     allow_implicit_reply: bool = True,
@@ -460,7 +477,7 @@ def deliver_to_resident(
     if plain:
         speaker = speaking_identity(sender_id, {"kind": "resident", "id": recipient_id})
     if speaker == sender_id:
-        return {**resident_domain_port.deliver_resident_input(dict(payload), sender, delivery_context=delivery_context),
+        return {**_deliver_input(payload, sender, delivery_context),
                 "sender_id": sender_id}
     # The Family speaks, but only where the sender itself may send.
     target = _find(recipient_id)
@@ -475,7 +492,7 @@ def deliver_to_resident(
         if not resident_access.can_manage_resident(target, sender_id):
             raise resident_access.manage_refusal(target)
     with _speaking_for(speaker, sender_id):
-        result = resident_domain_port.deliver_resident_input(dict(payload), speaker, delivery_context=delivery_context)
+        result = _deliver_input(payload, speaker, delivery_context)
     delivered = resident_conversation_stream.get_repository().message(recipient_id, message_id) or {}
     _write(speaker, {
         "message_id": outward_record_id(speaker, message_id),
