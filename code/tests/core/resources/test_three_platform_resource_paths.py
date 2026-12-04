@@ -396,11 +396,13 @@ def test_paper_asset_lock_covers_lookup_and_preserves_contents(tmp_path, monkeyp
         return None if missing else {"paper_id": "fixture"}
     monkeypatch.setattr(paper_assets, "_paper_by_id", lookup)
     monkeypatch.setattr(paper_assets, "_local_pdf_for_paper", lambda _: None)
+    paper_assets.enqueue("assets", "fixture", {"paper_id": "fixture"})
     if missing:
-        with pytest.raises(KeyError):
+        with pytest.raises(KeyError, match="paper not found"):
             paper_assets._run_assets_job("fixture", job_id="fixture")
     else:
-        assert paper_assets._run_assets_job("fixture", job_id="fixture")["skipped"]
+        result = paper_assets._run_assets_job("fixture", job_id="fixture")
+        assert result["skipped"] and result["reason"] == "local PDF unavailable"
     _assert_released(lock)
     assert lock.read_bytes() == b"stable lock"
 
