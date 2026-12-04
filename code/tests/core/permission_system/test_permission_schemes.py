@@ -665,6 +665,37 @@ def test_a_merge_of_mappings_and_descriptions_leaves_the_instance_alone(off, mon
     assert call("ListPermissionEntries", scheme_id="team", limit=500, **EVERYTHING)["entries"] == before
 
 
+def test_fact_sync_fences_regeneration_before_locking_objects(off, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from psycopg.errors import LockNotAvailable
+
+    instance = off.current()[2]
+    instance.generate(facts())
+    store = instance.store
+    real_objects = store.objects
+
+    def try_regeneration_gate():
+        with store.transaction() as connection:
+            store.execute(connection, "LOCK TABLE {s}.scheme_nodes IN EXCLUSIVE MODE NOWAIT")
+
+    with ThreadPoolExecutor(1) as worker:
+        def inspect_order(connection, *args, **kwargs):
+            known = real_objects(connection, *args, **kwargs)
+            # The rebuild takes its node-table lock before locking objects.
+            # It must be fenced out while the incremental object lock is held.
+            with pytest.raises(LockNotAvailable):
+                worker.submit(try_regeneration_gate).result(timeout=5)
+            return known
+
+        with monkeypatch.context() as scoped:
+            scoped.setattr(store, "objects", inspect_order)
+            assert instance.sync([Fact("project", "ConcurrentProject")])
+
+    instance.generate([*facts(), Fact("project", "ConcurrentProject")])
+    with store.read() as connection:
+        assert "ConcurrentProject" in store.objects(connection)
+
+
 def test_completing_at_startup_and_hourly_repairs_missed_syncs_and_keeps_every_row(off, monkeypatch):
     """启动和每小时对启用方案补齐：补上提交后没执行的同步，保留全部表项，绝不重建；一次读少了对象时不写入
 

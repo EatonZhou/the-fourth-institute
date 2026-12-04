@@ -315,6 +315,10 @@ class Instance:
         """Bring the objects' places and rows in line with their facts; returns whether anything changed."""
         changed = False
         with self.store.transaction(connection) as connection:
+            # Whole-instance writers lock nodes before objects. Reserve the node
+            # write lock before reading objects FOR UPDATE so a rebuild cannot
+            # hold nodes while waiting for this transaction's object lock.
+            self.store.execute(connection, "LOCK TABLE {s}.scheme_nodes IN ROW EXCLUSIVE MODE")
             for fact in facts:
                 changed = self._sync(connection, fact) or changed
         return changed
