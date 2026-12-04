@@ -299,10 +299,11 @@ class RetentionStore:
         # Do not re-enqueue a stale snapshot or count it as another release.
         if not connection.execute(f'DELETE FROM {self.table} WHERE location=%s',
                                   (row['location'],)).rowcount:
-            return False
-        self.enqueue_cleanup(cleanup_path(row['location']), owner_id=row['owner_id'],
-                             operation_id='retention:' + uuid4().hex, actor='directory-retention', connection=connection)
-        return True
+            return None
+        return self.enqueue_cleanup(
+            cleanup_path(row['location']), owner_id=row['owner_id'],
+            operation_id='retention:' + uuid4().hex, actor='directory-retention', connection=connection,
+        )
 
     def release_owner(self, owner_id, *, connection=None, preserved_paths=()):
         with nullcontext(connection) if connection is not None else self.database.transaction() as conn:
@@ -322,10 +323,10 @@ class RetentionStore:
                             actor='directory-retention', connection=conn)
                     released += 1
                 return released
-            return sum(self._release(row, conn) for row in rows)
+            return sum(self._release(row, conn) is not None for row in rows)
 
     def release_run(self, run_id):
-        """After the run's writers stop, remove its generated fixtures/artifacts.
+        """Queue the run's generated artifacts for removal and return their cleanup IDs.
 
         Evidence keeps seven days. Shared caches keep their capacity policy;
         shared builds use authoritative references after application deletion.
@@ -336,7 +337,12 @@ class RetentionStore:
             self.queue.lock(connection)
             rows = connection.execute(f'''SELECT * FROM {self.table} WHERE test_run_id=%s
                 AND category NOT IN ('test_evidence','workbench_build','cache') FOR UPDATE''', (run_id,)).fetchall()
-            return sum(self._release(row, connection) for row in rows)
+            cleanup_ids = []
+            for row in rows:
+                cleanup_id = self._release(row, connection)
+                if cleanup_id is not None:
+                    cleanup_ids.append(cleanup_id)
+            return cleanup_ids
 
     def release_path(self, path, *, connection=None):
         with nullcontext(connection) if connection is not None else self.database.transaction() as conn:
@@ -370,7 +376,7 @@ class RetentionStore:
                                 'AND (%s::text[] IS NULL OR category=ANY(%s::text[])) FOR UPDATE',
                                 (now, owner_id, owner_id, categories, categories)).fetchall()
             for row in rows:
-                count += self._release(row, conn)
+                count += self._release(row, conn) is not None
             for group, capacity in (cache_capacities or {}).items():
                 if capacity < 0:
                     raise ValueError('Cache capacity cannot be negative')
@@ -382,7 +388,7 @@ class RetentionStore:
                     from ..cache_retention_lock import cache_lease
                     with cache_lease(cleanup_path(row['location']), blocking=False) as acquired:
                         if acquired:
-                            count += self._release(row, conn)
+                            count += self._release(row, conn) is not None
                             # An evicted outer cache can cover other entries
                             # in this group. Do not evict unrelated survivors
                             # using the batch's now-stale byte total.

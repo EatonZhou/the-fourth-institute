@@ -96,17 +96,19 @@ def _finish_run(store, run_id, *, finalize_run=True):
         if not failures and not store.pending(scope['id']):
             completed_scopes.append(scope['id'])
     retention = RetentionStore()
-    generated = 0
+    generated_cleanup_ids = []
     if not errors and not creation_errors:
         if finalize_run:
-            generated = retention.release_run(run_id)
+            generated_cleanup_ids = retention.release_run(run_id)
             retention.finish(run_id)
         for scope_id in completed_scopes:
             store.complete(scope_id)
     # Immediate temporary-file cleanup; other categories keep their deadlines.
     temporary = retention.sweep(owner_id=run_id, categories=['runtime_tmp']) if finalize_run else {'queued': 0}
-    outcomes = []
-    if temporary['queued'] or released or generated:
+    # Run artifacts keep their own owners. Advance the exact tasks just queued
+    # without picking up unrelated cleanup for those owners.
+    outcomes = [retention.queue.advance(cleanup_id) for cleanup_id in generated_cleanup_ids]
+    if temporary['queued'] or released or generated_cleanup_ids:
         for owner in dict.fromkeys([run_id, *released]):
             outcomes.extend(retention.queue.advance_owner(owner))
     return {'status': 'error' if errors else ('incomplete' if creation_errors else 'complete'),
