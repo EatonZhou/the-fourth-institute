@@ -413,7 +413,9 @@
       } else if (action === "rename") {
         void settings.rename(item, { onRenamed: next => onRenamed?.(next) });
       } else if (action === "delete") {
-        void settings.remove(item, { team: team(), onDeleted: () => onDeleted?.(projectId()) });
+        void settings.remove(item, { team: team(), onDeleted: () => {
+          if (root.isConnected && projectId() === item.project_id) onDeleted?.(item.project_id);
+        } });
       }
     }
 

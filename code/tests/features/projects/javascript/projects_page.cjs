@@ -64,6 +64,16 @@ const ALPHA = {
       window.PortalInstructionClient = { execute: async (name, args) => {
         f.calls.push([name, JSON.parse(JSON.stringify(args))]);
         if (f.fail.has(name)) throw new Error(`${name} refused`);
+        if (name === 'DeleteProject') {
+          if (f.deleteMode === 'lost') throw new TypeError('Response lost');
+          if (f.deleteMode === 'denied') throw Object.assign(new Error('Denied'), {commit_state: 'not_committed'});
+          await f.deleteGate;
+          return {project_id: args.project_id, registration_status: 'unregistered', effects: {status: 'complete'}};
+        }
+        if (name === 'GetProjectDeletion') {
+          if (!f.receipt) throw new Error('Receipt not available to this caller');
+          return f.receipt;
+        }
         if (name === 'ListProjects') await f.gate;
         if (name === 'ListProjects') return { projects: JSON.parse(JSON.stringify(projects)), status_vocab: ['not_started', 'active', 'paused', 'done', 'archived'] };
         if (name === 'GetProject' && args.include_resources !== false) await f.countGate;
@@ -220,6 +230,50 @@ const ALPHA = {
     await page.click('[data-settings-submit]');
     await page.waitForFunction(() => f.deleted === 'Alpha');
     assert.deepEqual(await page.evaluate(() => f.calls.filter(([name]) => name === 'DeleteProject').map(([, args]) => args)), [{ project_id: 'Alpha' }]);
+
+    assert.deepEqual(await page.evaluate(() => f.toasts.at(-1)), ['项目已注销，后续清理已完成。', 'success']);
+    const startDelete = async mode => {
+      await page.evaluate(mode => {
+        f.calls = []; f.toasts = []; f.deleted = null; f.receipt = null; f.deleteMode = mode;
+        f.deleteGate = mode === 'slow' ? new Promise(resolve => { f.releaseDelete = resolve; }) : null;
+      }, mode);
+      await page.click('[data-home-menu]');
+      await page.click('[data-home-action="delete"]');
+      await page.fill('input[name="confirm_id"]', 'Alpha');
+      await page.click('[data-settings-submit]');
+    };
+    const deletionCalls = () => page.evaluate(() => f.calls.map(([name]) => name));
+    const dialog = page.locator('form:has(input[name="confirm_id"])');
+    const confirm = dialog.locator('[data-settings-submit]');
+
+    // The write stays in flight; a read by the same user can confirm the unregister first.
+    await startDelete('slow');
+    assert.equal(await dialog.getByRole('status').innerText(), '已提交删除请求，正在核对注销状态…');
+    assert.ok(await confirm.isDisabled());
+    await dialog.evaluate(form => form.requestSubmit());
+    await page.evaluate(() => { f.receipt = {project_id: 'Alpha', registration_status: 'unregistered', effects: {status: 'pending'}}; });
+    await dialog.waitFor({state: 'detached', timeout: 9000});
+    assert.deepEqual(await deletionCalls(), ['DeleteProject', 'GetProjectDeletion']);
+    await page.evaluate(async () => { f.releaseDelete(); await f.deleteGate; });
+    assert.deepEqual(await page.evaluate(() => [f.deleted, f.toasts]), ['Alpha', [['项目已注销，后台清理尚未完成。', 'info']]]);
+
+    // Losing the write response and missing a receipt leave only a read-only retry.
+    await startDelete('lost');
+    await dialog.getByText('尚未取得注销回执。可以再次核对状态。').waitFor();
+    assert.equal(await confirm.innerText(), '核对删除状态');
+    assert.equal(await dialog.getByRole('alert').isVisible(), false);
+    assert.equal(await page.evaluate(() => f.deleted), null);
+    await page.evaluate(() => { f.receipt = {project_id: 'Alpha', registration_status: 'unregistered', effects: {}}; });
+    await confirm.click();
+    await dialog.waitFor({state: 'detached'});
+    assert.deepEqual(await deletionCalls(), ['DeleteProject', 'GetProjectDeletion', 'GetProjectDeletion']);
+    assert.deepEqual(await page.evaluate(() => f.toasts), [['项目已注销，清理状态待确认。', 'info']]);
+
+    await startDelete('denied');
+    await dialog.getByRole('alert').getByText('删除失败：Denied').waitFor();
+    assert.deepEqual(await deletionCalls(), ['DeleteProject']);
+    assert.equal(await page.evaluate(() => f.deleted), null);
+    await dialog.locator('footer [data-settings-cancel]').click();
 
     // Deadlines.
     const deadlines = await page.evaluate(() => {

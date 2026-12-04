@@ -193,7 +193,8 @@
           <li>项目下的资源登记注销；论文等共享库中的对象保留，只去掉与这个项目的关联</li>
         </ul>
         <label class="portalField"><span>${esc(window.PortalI18n.text`输入项目 ID「${project.project_id}」确认`)}</span><input name="confirm_id" autocomplete="off" spellcheck="false" placeholder="${esc(project.project_id)}" /></label>
-        <p class="projectSettingsHint" data-confirm-hint hidden>与项目 ID 不一致，完全相同后才能确认删除</p>`,
+        <p class="projectSettingsHint" data-confirm-hint hidden>与项目 ID 不一致，完全相同后才能确认删除</p>
+        <p class="projectSettingsNote" role="status" data-deletion-status hidden></p>`,
     });
     const { form } = view;
     const submit = form.querySelector("[data-settings-submit]");
@@ -206,22 +207,88 @@
     };
     check();
     form.confirm_id.addEventListener("input", check);
+    const status = form.querySelector("[data-deletion-status]");
+    const args = { project_id: project.project_id };
+    let phase = "confirm";
+    let timer;
+    let reading = false;
+    let attempt = 0;
+
+    function finish(receipt) {
+      if (receipt?.project_id !== args.project_id || receipt.registration_status !== "unregistered") return false;
+      phase = "done";
+      clearTimeout(timer);
+      view.setBusy(false);
+      view.close();
+      const effects = receipt.effects?.status;
+      const message = effects === "complete" ? t("项目已注销，后续清理已完成。")
+        : effects === "pending" ? t("项目已注销，后台清理尚未完成。") : t("项目已注销，清理状态待确认。");
+      window.PortalUI.toast(message, effects === "complete" ? "success" : "info");
+      onDeleted?.();
+      return true;
+    }
+
+    async function checkReceipt() {
+      if (reading || !view.overlay.isConnected || !["waiting", "uncertain"].includes(phase)) return;
+      const current = attempt;
+      reading = true;
+      submit.disabled = true;
+      let receipt;
+      try {
+        receipt = await execute("GetProjectDeletion", args);
+      } catch {
+        // A missing or inaccessible receipt cannot establish whether the write committed.
+      }
+      if (current !== attempt) return;
+      reading = false;
+      if (!view.overlay.isConnected || !["waiting", "uncertain"].includes(phase) || finish(receipt)) return;
+      if (phase === "waiting") {
+        timer = setTimeout(checkReceipt, 5000);
+      } else {
+        submit.disabled = false;
+        status.textContent = t("尚未取得注销回执。可以再次核对状态。");
+      }
+    }
+
     form.addEventListener("submit", async event => {
       event.preventDefault();
-      if (typed() !== project.project_id) return;
+      if (phase === "uncertain") { await checkReceipt(); return; }
+      if (phase !== "confirm" || typed() !== project.project_id) return;
+      attempt += 1;
+      reading = false;
+      phase = "waiting";
       view.setBusy(true);
       view.showError("");
+      status.hidden = false;
+      status.textContent = t("已提交删除请求，正在核对注销状态…");
+      timer = setTimeout(checkReceipt, 5000);
+      let receipt;
       try {
-        await execute("DeleteProject", { project_id: project.project_id }, "project-delete");
-        view.setBusy(false);
-        view.close();
-        onDeleted?.();
+        receipt = await execute("DeleteProject", args, "project-delete");
       } catch (error) {
-        view.setBusy(false);
-        check();
-        view.showError(window.PortalI18n.text`删除失败：${error.message || error}`);
+        if (phase !== "waiting") return;
+        if (error.commit_state === "not_committed" && !error.retryable) {
+          clearTimeout(timer);
+          phase = "confirm";
+          view.setBusy(false);
+          check();
+          status.hidden = true;
+          view.showError(window.PortalI18n.text`删除失败：${error.message || error}`);
+          return;
+        }
       }
+      if (phase !== "waiting" || finish(receipt)) return;
+      clearTimeout(timer);
+      phase = "uncertain";
+      view.setBusy(false);
+      form.confirm_id.disabled = true;
+      submit.textContent = t("核对删除状态");
+      submit.className = "portalButton is-primary";
+      form.querySelector("footer [data-settings-cancel]").textContent = t("关闭");
+      submit.disabled = true;
+      await checkReceipt();
     });
+    void view.done.then(() => { clearTimeout(timer); phase = "done"; });
     view.open(form.confirm_id);
     return view.done;
   }
