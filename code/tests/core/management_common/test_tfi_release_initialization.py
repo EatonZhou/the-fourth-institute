@@ -75,7 +75,6 @@ def test_initialization_that_dispatches_work_is_rejected(boundary, monkeypatch):
 @pytest.mark.parametrize("rollback", [False, True])
 def test_directory_initialization_from_raw_empty_database(monkeypatch, rollback):
     """The real installer has a raw connection, not a schema-creating pool."""
-    import os
     import uuid
     import psycopg
     from management_common.portal.database import portal_database_url, _database_schema
@@ -84,8 +83,10 @@ def test_directory_initialization_from_raw_empty_database(monkeypatch, rollback)
     from management_common.runtime_configuration import configuration
     configure_runtime(database_namespace=configuration().database_namespace + '_fresh_' + uuid.uuid4().hex[:8])
     schema = _database_schema("directory_lifecycle")
+    tasks = _database_schema("business_tasks")
     with psycopg.connect(portal_database_url(), autocommit=True) as connection:
         assert connection.execute("SELECT to_regnamespace(%s)", (schema,)).fetchone()[0] is None
+        assert connection.execute("SELECT to_regnamespace(%s)", (tasks,)).fetchone()[0] is None
         try:
             with connection.transaction():
                 result = initialize_directory_dependencies(connection)
@@ -94,7 +95,7 @@ def test_directory_initialization_from_raw_empty_database(monkeypatch, rollback)
                     f'SELECT ready FROM "{schema}".directory_dependency_state WHERE singleton'
                 ).fetchone()[0] is True
                 assert connection.execute("SELECT to_regclass(%s)",
-                                          (f'"{schema}".cleanup',)).fetchone()[0]
+                                          (f'"{tasks}".tasks',)).fetchone()[0]
                 assert initialize_directory_dependencies(connection) == result
                 if rollback:
                     raise RuntimeError("abort installer transaction")
@@ -102,3 +103,5 @@ def test_directory_initialization_from_raw_empty_database(monkeypatch, rollback)
             assert rollback and str(exc) == "abort installer transaction"
         exists = connection.execute("SELECT to_regnamespace(%s)", (schema,)).fetchone()[0]
         assert bool(exists) is not rollback
+        tasks_exist = connection.execute("SELECT to_regnamespace(%s)", (tasks,)).fetchone()[0]
+        assert bool(tasks_exist) is not rollback
