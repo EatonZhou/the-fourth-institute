@@ -152,7 +152,7 @@ Event 目录、调度和恢复机制见 decision_4adcc1ff2f2c。触发根与原�
 
 ### `ListTriggerPaths`
 
-参数为 lineage_id、可选 resident_id、cursor、limit；cursor 是上一页返回的 next_cursor，原样交回，不填时读第一页。返回 paths、total，还有下一页时另返回 next_cursor，按发生时间从新到旧列出。空事件、被过滤的分支、只执行 Effect 的流程也能被观察。
+参数为 lineage_id、可选 resident_id、instruction_id、cursor、limit。instruction_id 选择由该指令直接触发的路径，过滤在分页前完成。cursor 是上一页返回的 next_cursor，原样交回，不填时读第一页。返回 paths、total，还有下一页时另返回 next_cursor，按发生时间从新到旧列出。空事件、被过滤的分支、只执行 Effect 的流程也能被观察。
 
 ### `GetTriggerPath`
 
@@ -200,7 +200,7 @@ Effect 的激活身份、状态、错误和有限输出保存在步骤中，指�
 | `GetComponentRuntime` | `lineage_id`、`component_id` |
 | `SetComponentPaused` | `lineage_id`、`component_id`、`paused` |
 | `ResetComponentRuntime` | `lineage_id`、`component_id`、`wire_id` |
-| `ListTriggerPaths` | `lineage_id`、`resident_id`、`cursor`、`limit` |
+| `ListTriggerPaths` | `lineage_id`、`resident_id`、`instruction_id`、`cursor`、`limit` |
 | `GetTriggerPath` | `lineage_id`、`trigger_path_id`、`artifact_activation_key`、`offset`、`limit` |
 | `WatchTriggerPath` | `lineage_id`、`trigger_path_id`、`after_cursor` |
 | `ListPendingDeliveries` | `lineage_id`、`wire_id` |
