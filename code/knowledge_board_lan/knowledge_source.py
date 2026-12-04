@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"Knowledge source parsing for the Resource Index adapter.\n\nReads the Project knowledge bases on disk: the tag vocabulary and Project list,\nfront matter and the version block, which files form an entry, and the item\nrecord the index projects from them. The Resource Index fingerprints this\nfile's source, so a change here re-projects unchanged entries.\n\nDependencies:\n  - management_portal.resources.project_registry — Projects and the knowledge tag vocabulary\n  - management_common.site.registry — for project-path rewriting\n"
+"Knowledge source parsing for the Resource Index adapter.\n\nReads the Project knowledge bases on disk: the tag vocabulary and Project list,\nfront matter and the version block, which files form an entry, and the item\nrecord the index projects from them. Changes to projected fields must update ProjectKnowledgeAdapter.projection_version.\n\nDependencies:\n  - management_portal.resources.project_registry — Projects and the knowledge tag vocabulary\n  - management_common.site.registry — for project-path rewriting\n"
 from __future__ import annotations
 
 import hashlib
@@ -17,7 +17,7 @@ import yaml
 
 from management_common.filesystem_paths import filesystem_path, logical_path
 
-from management_common.knowledge.metadata import document_metaness, first_heading, first_non_heading_line
+from management_common.knowledge.metadata import document_metaness, first_heading
 from management_common.path_containment import path_is_within
 from management_common.scan_cancellation import check_scan_cancelled
 
@@ -454,6 +454,21 @@ def knowledge_metadata_id(meta: dict) -> str:
     return str(meta.get(field) or "").strip()
 
 
+def _body_preview(body: str) -> str:
+    """Fill the catalog preview from body lines, within its existing display limit."""
+    preview = ""
+    for raw in body.splitlines():
+        line = raw.strip()
+        if line.startswith("#"):
+            continue
+        line = line.removeprefix("-").strip()
+        if line:
+            preview = (preview + " " + line[:221]).lstrip()
+            if len(preview) > 220:
+                return preview[:220].rstrip() + "…"
+    return preview
+
+
 def _read_kb_file(
     path: str,
     project_id: str,
@@ -523,9 +538,6 @@ def _read_kb_file(
         if item_type == "experiment"
         else ""
     ) or _title_from_filename(filename, item_type) or filename
-    preview = first_non_heading_line(body)
-    if len(preview) > 220:
-        preview = preview[:220].rstrip() + "…"
 
     abs_path = os.path.abspath(path)
     file_id = _file_id_for_path(abs_path)
@@ -551,7 +563,7 @@ def _read_kb_file(
         "importance": importance,
         "metaness": metaness,
         "title": title,
-        "preview": preview,
+        "preview": _body_preview(body),
         "filename": filename,
         "path": abs_path,
         "mtime": mtime,

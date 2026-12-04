@@ -9,6 +9,7 @@ import json
 import pytest
 
 from management_portal.resources import semantic_search_store; from management_portal.society_service.runtime import shared_search_adapter as adapter
+from tests.support.resource_registration_visibility_test_support import knowledge_service
 from tests.support.shared_search_adapter_test_support import make_surface_jobs
 
 
@@ -109,3 +110,26 @@ def test_frozen_input_still_rejects_incomplete_or_changed_candidates(change):
     prompt = adapter.candidate_prompt(job, altered)
     with pytest.raises(ValueError, match='complete candidate catalog|query or candidates changed'):
         adapter._snapshot_batches(JOB, {'catalog': catalog, 'prompts': [prompt]})
+
+
+def test_knowledge_candidates_include_text_after_a_short_opening_line(knowledge_service):
+    """Authorised, current multi-paragraph previews reach the isolated search prompt."""
+    service, _ = knowledge_service
+    actor = "test-actor"
+    fields = {"project_id": "Fixture", "title": "Notebook",
+              "body": "Field note\n\nRain gardens retain runoff."}
+    record = service.register("information", fields, actor=actor)
+    job = {"surface": "knowledge", "created_by": actor, "query": "Reduce peak drainage"}
+    def inputs():
+        candidates = adapter.authorized_catalog(job)
+        return {row["kb_id"]: row for row in content(adapter.candidate_prompt(job, candidates))["candidates"]}
+
+    rid = record["resource_id"]
+    assert inputs()[rid]["preview"] == "Field note Rain gardens retain runoff."
+    service.update(rid, {"body": "# Revised\n\nField note\n\n" + "浸" * 230}, actor=actor)
+    updated = inputs()[rid]
+    assert updated["title"] == "Revised"
+    assert updated["preview"] == ("Field note " + "浸" * 230)[:220] + "…"
+    assert updated["project"] == "Fixture"
+    service.unregister(rid, actor=actor)
+    assert rid not in inputs()

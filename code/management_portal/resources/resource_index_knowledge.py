@@ -29,7 +29,7 @@ def _project_statuses(projects: Iterable[dict[str, Any]]) -> dict[str, str]:
 
 class ProjectKnowledgeAdapter(_PathsAdapter):
     name = "project_knowledge"
-    projection_version = "1"
+    projection_version = "2"
     resource_types = frozenset(
         kind for kind, declaration in get_resource_type_registry().declarations.items()
         if declaration["category"] == "knowledge_entry"
