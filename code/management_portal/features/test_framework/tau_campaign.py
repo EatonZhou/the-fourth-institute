@@ -364,7 +364,46 @@ class TauCampaignExecutor:
             )
             return next(item["delivery_settlement"] for item in updated["groups"] if item["group_id"] == group_id)
 
-    def retry_team_cleanup(self, run_id: str, group_id: str, *, actor: str) -> dict[str, Any]:
+    def _retry_case_cleanup(self, run_id, group_id, group, case_id):
+        from hashlib import sha256
+        from management_common.file.permissions import atomic_write_private_bytes
+        from management_common.resource.lifecycle import LifecycleStore
+        from .tau_residents import TAU_ACTOR
+
+        case = next((r for r in group["results"] if r["case_id"] == case_id), None)
+        if case is None or Path(case_id).name != case_id:
+            raise KeyError(f"该模块无此原用例：{case_id}")
+        root, pending = self._case_cleanup(run_id, group_id, case)
+        scope_id = sha256(str(root.resolve()).encode()).hexdigest()
+        store = LifecycleStore()
+        scope = store.scope(scope_id)
+        if (not scope or (scope['run_id'], scope['case_id'], scope['actor']) != (run_id, case_id, TAU_ACTOR)
+                or scope['state'] not in {'closing', 'complete'}):
+            raise ValueError("用例原生命周期未就绪")
+        receipt = root / 'framework-helper-cleanup.json'
+        if receipt.is_symlink() or not receipt.is_file() or not self.adapter.cleanup_ready(run_dir=root):
+            raise ValueError("用例原调用或清理回执尚未就绪")
+        if pending:
+            original = root / 'framework-helper-cleanup.before-recovery.json'
+            if original.is_symlink():
+                raise ValueError("清理回执不能是符号链接")
+            if not original.exists():
+                atomic_write_private_bytes(original, receipt.read_bytes())
+            self.adapter.cleanup(run_dir=root, emit=lambda _: None)
+        result = json.loads(receipt.read_bytes())
+        if result.get('complete') is not True or store.scope(scope_id)['state'] != 'complete' or store.pending(scope_id):
+            raise ValueError("原用例夹具仍有待清理项")
+        wall = (result.get('fixtures') or {}).get('wall_unregister_receipts', [])
+        if not wall and (root / 'wall-registration.json').is_file():
+            # A legacy adapter may already have closed this scope. Attach the
+            # domain proof without rewriting its original cleanup receipt.
+            from .tau_fixtures import release_scoped_wall
+            wall = release_scoped_wall(store, store.scope(scope_id), root=root)
+        return {'run_id': run_id, 'group_id': group_id, 'case_id': case_id,
+                'scope_id': scope_id, 'status': 'complete', 'receipt': result,
+                'wall_unregister_receipts': wall}
+
+    def retry_team_cleanup(self, run_id: str, group_id: str, *, actor: str, case_id: str | None = None) -> dict[str, Any]:
         """Recover one terminal group's own team journal without resuming its cases."""
         def read_scope():
             record = self.records.get(run_id)
@@ -377,7 +416,7 @@ class TauCampaignExecutor:
                 raise KeyError(f"未知 TAU 模块组：{group_id}")
             if group.get("status") not in TERMINAL or group.get("active_invocation"):
                 raise ValueError("TAU 模块组尚未结束或仍有未决调用")
-            if any(self._case_cleanup(run_id, group_id, item)[1] for item in group.get("results") or []):
+            if case_id is None and any(self._case_cleanup(run_id, group_id, item)[1] for item in group.get("results") or []):
                 raise ValueError("该 TAU 模块组的用例资源清理尚未完成")
             return record, spec, group
 
@@ -386,6 +425,8 @@ class TauCampaignExecutor:
             if not acquired or any(owner_group == group_id for _, owner_group in self.records.invocation_holders()):
                 raise ValueError("TAU 模块存在未决调用或正由另一执行者使用")
             record, spec, group = read_scope()
+            if case_id is not None:
+                return self._retry_case_cleanup(run_id, group_id, group, case_id)
             module_id = spec["module_id"]
             original = (group.get("cleanup", {}).get("modules") or {}).get(module_id) or {}
             if original.get("status") != "error":

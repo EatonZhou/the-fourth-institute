@@ -226,11 +226,11 @@ class TestFrameworkService:
     def cancel_run(self, run_id: str, *, actor: str) -> dict[str, Any]:
         return self.runs.cancel(run_id, actor)
 
-    def retry_tau_team_cleanup(self, run_id: str, group_id: str, *, actor: str) -> dict[str, Any]:
+    def retry_tau_team_cleanup(self, run_id: str, group_id: str, *, actor: str, case_id: str | None = None) -> dict[str, Any]:
         from management_portal.features.test_framework.tau_campaign import TauCampaignExecutor, tau_adapter
 
         executor = TauCampaignExecutor(self.records, self.runs.run_root, tau_adapter(self.runs.run_root.parent))
-        return executor.retry_team_cleanup(run_id, group_id, actor=actor)
+        return executor.retry_team_cleanup(run_id, group_id, actor=actor, case_id=case_id)
 
     def settle_tau_delivery(self, run_id: str, group_id: str, case_id: str, request_id: str,
                             *, actor: str) -> dict[str, Any]:

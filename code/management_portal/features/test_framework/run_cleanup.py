@@ -39,7 +39,7 @@ def finish_closing_scopes(run_id):
 
 
 def _finish_run(store, run_id, *, finalize_run=True):
-    from .tau_fixtures import _release_resource, resource_release_order
+    from .tau_fixtures import _release_resource, release_scoped_wall, resource_release_order
     from management_common.directory.retention import RetentionStore
     from management_portal.resources.creation import finish_scope_creations
 
@@ -49,7 +49,11 @@ def _finish_run(store, run_id, *, finalize_run=True):
     # A refused object stays pending, but gets only one attempt in this pass.
     # Keep this local so a later pass rechecks changed authorization normally.
     denied = {}
+    wall_receipts = []
     def release_scope(scope):
+        receipts = release_scoped_wall(store, scope)
+        wall_receipts.extend(receipts)
+        released.extend(r['wall_id'] for r in receipts)
         resources = sorted(store.pending(scope['id']), key=resource_release_order)
         failures = []
         for resource_id in resources:
@@ -79,7 +83,11 @@ def _finish_run(store, run_id, *, finalize_run=True):
         # Stop owned work before asking for the exclusive seal. Otherwise a
         # long-running child can hold its allocation lease forever while cleanup
         # waits for that same child to finish by itself.
-        initial_errors = release_scope(scope)
+        try:
+            initial_errors = release_scope(scope)
+        except Exception as error:
+            errors.append(f"{scope['id']}: {error}")
+            continue
         try:
             store.seal(scope['id'], timeout=0)
         except Exception as error:
@@ -89,7 +97,11 @@ def _finish_run(store, run_id, *, finalize_run=True):
         # Domain deletion terminates owned work before unregistering objects.
         # Fixed module Residents are members, not newly allocated objects.
         # Include allocations from in-flight calls that completed during stop.
-        errors.extend(release_scope(scope))
+        try:
+            errors.extend(release_scope(scope))
+        except Exception as error:
+            errors.append(f"{scope['id']}: {error}")
+            continue
         try:
             failures = finish_scope_creations(scope['id'])
         except Exception as error:
@@ -110,4 +122,4 @@ def _finish_run(store, run_id, *, finalize_run=True):
     outcomes = retention.queue.run_pending() if temporary['queued'] or released or generated else []
     return {'status': 'error' if errors else ('incomplete' if creation_errors else 'complete'),
             'resources': released, 'errors': errors + creation_errors,
-            'files': outcomes}
+            'files': outcomes, **({'wall_unregister_receipts': wall_receipts} if wall_receipts else {})}

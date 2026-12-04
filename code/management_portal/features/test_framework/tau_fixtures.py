@@ -31,6 +31,57 @@ def resource_release_order(resource_id: str) -> int:
     return {'resident': 1, 'lineage': 2, 'workspace': 3}.get(_resource_type(resource_id), 0)
 
 
+def release_scoped_wall(lifecycle, scope, *, root=None, timeout=30):
+    """Release typed registrations before either Case or Run cleanup can touch dependencies."""
+    from . import tau_fixture_paths
+    from .paths import state_root
+
+    if not scope:
+        return []
+    scope_id = scope['id']
+    pending = [rid for rid in lifecycle.pending(scope_id) if re.fullmatch(r'project-[0-9a-f]{16}', rid)]
+    content = tau_fixture_paths.content_root_for_scope(scope_id)
+    key = 'project-' + hashlib.sha256(str(content).encode()).hexdigest()[:16]
+    # Run cleanup can settle the allocation before Case cleanup writes its
+    # receipt. Read the owner's proof again without mutating that generation.
+    confirm_legacy = (root is not None and key not in pending and (root / 'wall-registration.json').is_file()
+                      and lifecycle.owns(scope_id, key))
+    if not pending and not confirm_legacy:
+        return []
+    release = contribution('test.release_scoped_wall')
+    if release is None:
+        raise RuntimeError('WALL fixture owner is unavailable')
+
+    def original_registration():
+        nonlocal root
+        if root is None:
+            case = scope['case_id']
+            run = scope['run_id']
+            if Path(case).name != case or Path(run).name != run:
+                raise ValueError('Invalid case identity in lifecycle')
+            base = state_root() / 'run-artifacts' / run
+            roots = [p / case for p in base.iterdir() if p.is_dir() and not p.is_symlink()
+                     and hashlib.sha256(str(p / case).encode()).hexdigest() == scope_id]
+            root = roots[0] if len(roots) == 1 else None
+        if (root is None or hashlib.sha256(str(root.resolve()).encode()).hexdigest() != scope_id
+                or tau_fixture_paths.inspect_content(root) != content):
+            raise ValueError(f'{key}: legacy WALL allocation requires its original fixture scope')
+        receipt = root / 'wall-registration.json'
+        if receipt.is_symlink() or not receipt.is_file():
+            raise ValueError(f'{key}: legacy WALL registration receipt is missing')
+        legacy = json.loads(receipt.read_text())['project']
+        if legacy.get('id') != key or legacy.get('root') != str(content) or not legacy.get('project_id'):
+            raise ValueError(f'{key}: legacy WALL registration does not match the allocated directory')
+        return legacy
+
+    receipts = release(scope_id, TAU_ACTOR, pending, content=content, root_key=key,
+                       original_registration=original_registration, confirm_legacy=confirm_legacy, timeout=timeout)
+    for receipt in receipts:
+        if receipt['wall_id'] in pending:
+            lifecycle.released(scope_id, receipt['wall_id'])
+    return receipts
+
+
 def _release_resource(resource_id: str, key: str) -> None:
     """Resume an ambiguous release; replace only a definitively failed request."""
     from management_common.instance.manifest import instance_runtime_root
@@ -203,10 +254,6 @@ def _release_resource_once(resource_id: str, key: str) -> dict | None:
                         raise _denied_confirmation(error, resource_id, 'GetProjectDeletion',
                                                    failure=confirmation_error) from error
                 elif error.code == 'instruction.not_found' and error.details.get('reason') != 'no_permit':
-                    release_wall_project = contribution("test.release_wall_project")
-                    if release_wall_project is None:
-                        raise RuntimeError("WALL project release is unavailable") from error
-                    release_wall_project(resource_id, TAU_ACTOR)
                     return
                 else:
                     raise
@@ -313,6 +360,10 @@ def cleanup(run_dir: Path, *, timeout: float = 30) -> dict:
     scratch = [root / name for name in ('fixtures', 'helpers')]
     owned_content = [*([content] if content else []), *([standalone[0]] if standalone else [])]
     errors, released = [], {}
+    wall = release_scoped_wall(lifecycle, lifecycle.scope(scope_id), root=root, timeout=timeout)
+    if wall:
+        released['wall_unregister_receipts'] = wall
+        released['projects'] = [r['wall_id'] for r in wall]
     if manifest or any(p.exists() for p in [*scratch, *owned_content]):
         # Each feature releases what the run made in it (WALL: projects under
         # the run, recorded cards); its owner, not the test, does the work.
@@ -327,8 +378,10 @@ def cleanup(run_dir: Path, *, timeout: float = 30) -> dict:
                 errors.extend(failed)
     if errors:
         raise RuntimeError('；'.join(errors))
+    scoped_ids = {r['wall_id'] for r in wall}
     for project_id in released.get('projects', []):
-        lifecycle.released(scope_id, project_id)
+        if project_id not in scoped_ids:
+            lifecycle.released(scope_id, project_id)
     # WALL/background owners have stopped their work before waiting for the
     # last allocation lease; otherwise cleanup waits on the work it must stop.
     lifecycle.seal(scope_id, timeout=timeout)

@@ -126,8 +126,8 @@ def get_run(run_id: str, *, actor: str) -> dict[str, Any]:
 def cancel_run(run_id: str, *, actor: str) -> dict[str, Any]:
     return service().cancel_run(run_id, actor=actor)
 
-def retry_tau_team_cleanup(run_id: str, group_id: str, *, actor: str) -> dict[str, Any]:
-    return service().retry_tau_team_cleanup(run_id, group_id, actor=actor)
+def retry_tau_team_cleanup(run_id: str, group_id: str, *, actor: str, case_id: str | None = None) -> dict[str, Any]:
+    return service().retry_tau_team_cleanup(run_id, group_id, actor=actor, case_id=case_id)
 
 def settle_tau_delivery(run_id: str, group_id: str, case_id: str, request_id: str,
                         *, actor: str) -> dict[str, Any]:

@@ -35,6 +35,13 @@ CREATE TABLE IF NOT EXISTS wall_unregister_audit (
     wall_id TEXT NOT NULL, project_id TEXT NOT NULL, actor TEXT NOT NULL,
     authority TEXT NOT NULL, removed_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
 );
+CREATE TABLE IF NOT EXISTS wall_fixture_registrations (
+    scope_id TEXT NOT NULL, wall_id TEXT NOT NULL, project_id TEXT NOT NULL,
+    unregister_audit_id BIGINT REFERENCES wall_unregister_audit(audit_id),
+    PRIMARY KEY (scope_id, wall_id)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS wall_fixture_live_registration ON wall_fixture_registrations(wall_id)
+    WHERE unregister_audit_id IS NULL;
 CREATE TABLE IF NOT EXISTS wall_settings (name TEXT PRIMARY KEY, enabled BOOLEAN NOT NULL);
 """
 # Older instances already have wall_jobs. Add the nullable receipt fields without

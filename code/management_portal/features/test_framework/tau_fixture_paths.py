@@ -13,8 +13,12 @@ from management_common.directory.paths import remove_path
 
 def fixture_root(root: Path) -> Path:
     """Registrable content belongs to an area; evidence stays in runtime."""
+    return content_root_for_scope(hashlib.sha256(str(root.resolve()).encode()).hexdigest())
+
+
+def content_root_for_scope(scope_id: str) -> Path:
     from management_common.instance.locations import current_instance
-    return current_instance().area('features') / 'test-framework/fixtures' / _name(root)
+    return current_instance().area('features') / 'test-framework/fixtures' / ('tfi-tau-fixture-' + scope_id)
 
 
 def inspect_content(root: Path) -> Path | None:

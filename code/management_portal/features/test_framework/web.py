@@ -194,8 +194,14 @@ class TestLabHttp:
         return self._post(request, actor, lambda payload, user: test_framework_api.cancel_run(str(payload.get('run_id') or '').strip(), actor=user))
 
     def retry_tau_team_cleanup(self, request, parsed, actor):
-        return self._post(request, actor, lambda payload, user: test_framework_api.retry_tau_team_cleanup(
-            str(payload.get('run_id') or '').strip(), str(payload.get('group_id') or '').strip(), actor=user))
+        def retry(payload, user):
+            case = payload.get('case_id')
+            if 'case_id' in payload and (not isinstance(case, str) or not case.strip()):
+                raise ValueError('请指定原用例 ID')
+            return test_framework_api.retry_tau_team_cleanup(
+                str(payload.get('run_id') or '').strip(), str(payload.get('group_id') or '').strip(),
+                actor=user, case_id=case.strip() if case else None)
+        return self._post(request, actor, retry)
 
     def settle_tau_delivery(self, request, parsed, actor):
         def settle(payload, user):

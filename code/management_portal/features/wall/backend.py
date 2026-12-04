@@ -141,8 +141,9 @@ def register(payload: dict[str, Any], actor: str) -> dict[str, Any]:
             if existing.get("deleting"):
                 raise ValueError("工程正在取消登记")
             return existing
-        from management_common.resource.lifecycle import record_allocation
-        record_allocation(item['id'])
+        from .fixture_lifecycle import enlist
+        with _state_store().transaction() as connection:
+            enlist(connection, item['id'], access_project)
         data["projects"][item["id"]] = item
         return item
     with project_lifecycle_lock(access_project):
@@ -232,10 +233,14 @@ def _release_registration(record, actor, *, orphan):
         release(record, actor, _read_state(), blocks=None)
         with _state_store().transaction() as connection:
             _change(remove)
-            connection.execute(
-                "INSERT INTO wall_unregister_audit (wall_id, project_id, actor, authority) VALUES (%s,%s,%s,%s)",
+            audit_id = connection.execute(
+                "INSERT INTO wall_unregister_audit (wall_id, project_id, actor, authority) "
+                "VALUES (%s,%s,%s,%s) RETURNING audit_id",
                 (key, parent, actor, "orphan_shared_admin" if orphan else "UpdateProject"),
-            )
+            ).fetchone()[0]
+            connection.execute(
+                "UPDATE wall_fixture_registrations SET unregister_audit_id=%s "
+                "WHERE wall_id=%s AND unregister_audit_id IS NULL", (audit_id, key))
     except Exception as exc:
         # Preparing deletion is already durable, and some identities may have
         # been released. The same project can resume through release_roles.
@@ -1239,7 +1244,7 @@ def _try_resident_cleanup(key: str, actor: str) -> str:
     return 'completed'
 
 
-def release_test_project(key: str, actor: str, *, timeout: float = 30) -> None:
+def release_test_project(key: str, actor: str, *, timeout: float = 30, verify=None) -> None:
     """Stop a recorded test project through WALL before unregistering it."""
     state = _read_state()
     jobs = [j for j in state['jobs'].values() if j['project'] == key and j['status'] in ACTIVE]
@@ -1254,7 +1259,12 @@ def release_test_project(key: str, actor: str, *, timeout: float = 30) -> None:
         time.sleep(0.1)
     while True:
         try:
-            unregister({'project': key}, actor)
+            if verify is None:
+                unregister({'project': key}, actor)
+            else:
+                with exclusive_file_lock(WALL_LOCK_ROOT / f'project-{digest(key)}.lock'):
+                    if verify():
+                        _unregister({'project': key}, actor)
             break
         except Exception as exc:
             if getattr(exc, 'code', '') != 'projection.resident_busy' or time.monotonic() >= deadline:
@@ -1277,7 +1287,7 @@ def release_test_fixtures(root: Path, manifest: dict[str, Any], actor: str, *, t
         try:
             scope = manifest.get('_resource_lifecycle_id')
             from management_common.resource.lifecycle import LifecycleStore
-            if not scope or not LifecycleStore().owns(scope, found['id']):
+            if not scope or found['id'] not in LifecycleStore().pending(scope):
                 raise ValueError('WALL 工程缺少本轮创建归属，不能仅凭目录注销')
             key = found['id']
             release_test_project(key, actor, timeout=timeout)
@@ -1387,8 +1397,3 @@ def test_project_absent(resource_id: str, actor: str) -> bool:
     result = projects(actor)
     return result['capabilities']['register'] and not any(
         item['id'] == resource_id for item in result['projects'])
-
-
-def release_test_project_if_present(resource_id: str, actor: str) -> None:
-    if any(item['id'] == resource_id for item in projects(actor)['projects']):
-        release_test_project(resource_id, actor)

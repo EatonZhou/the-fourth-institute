@@ -186,3 +186,112 @@ def test_wall_registrations_observe_committed_parent_rename(monkeypatch, tmp_pat
             attempts["Example"].result()
         key = attempts["New"].result()
     assert wall.project(key, "alice")["project_id"] == "New"
+
+
+@pytest.mark.parametrize('entry', ['case', 'run'])
+def test_scoped_wall_cleanup_uses_owner_audit_before_dependents(monkeypatch, tmp_path, permissions, entry):
+    from management_common.resource.lifecycle import LifecycleStore, lifecycle_scope
+    from management_portal.features.test_framework import tau_fixture_paths, tau_fixtures
+    from management_portal.features.test_framework.run_cleanup import finish_run
+
+    _setup(monkeypatch, tmp_path, permissions)
+    monkeypatch.setattr(tau_fixtures, 'TAU_ACTOR', 'alice')
+    case = tmp_path / 'case'
+    fixture = tau_fixture_paths.prepare_content(case)
+    lifecycle = LifecycleStore()
+    scope = lifecycle.open(str(case), actor='alice', run_id='test-fixture-generation', case_id='case')
+    other = _register(tmp_path / 'keep', 'Other', 'bob')
+    with lifecycle_scope(scope, actor='alice'):
+        key = _register(fixture / 'first', 'Example', 'alice')
+        manual = _register(fixture / 'second', 'Example', 'alice')
+    assert wall.unregister({'project': manual}, 'alice') == {'removed': True}
+    # An old child registration recorded only its generic allocation. Recover
+    # its live identity through WALL before releasing the parent or its files.
+    from management_common.resource.lifecycle import record_allocation
+    older = _register(fixture / 'older', 'Example', 'alice')
+    with lifecycle_scope(scope, actor='alice'):
+        record_allocation(older)
+    monkeypatch.setattr(tau_fixtures, '_release_resource',
+                        lambda *args: pytest.fail(f'WALL key reached generic owner: {args}'))
+    report = (tau_fixtures.cleanup(case) if entry == 'case' else finish_run('test-fixture-generation'))
+    receipts = {r['wall_id']: r for r in report['wall_unregister_receipts']}
+    assert set(receipts) == {key, manual, older}
+    for ident, proof in receipts.items():
+        assert proof['registered'] is False and proof['scope_id'] == scope
+        assert proof['audit_id'] and proof['authority'] == 'UpdateProject'
+        assert proof['actor'] == 'alice' and proof['project_id'] == 'Example'
+        assert len(_audit(ident)) == 1 and wall.test_project_absent(ident, 'alice')
+    assert lifecycle.scope(scope)['state'] == 'complete' and not lifecycle.pending(scope)
+    assert wall.project(other, 'bob')['project_id'] == 'Other'
+
+
+def test_legacy_wall_scope_requires_scoped_admin_unregister_and_live_absence(tmp_path, monkeypatch, permissions):
+    import json
+    from management_common.resource.lifecycle import LifecycleStore, lifecycle_scope, record_allocation
+    from management_portal.features.test_framework import paths, tau_fixture_paths, tau_fixtures, tau_residents, web
+    from management_portal.features.test_framework.service import TestFrameworkService as FrameworkService
+    from management_portal.features.test_framework.run_cleanup import finish_run
+
+    _setup(monkeypatch, tmp_path, permissions)
+    permissions.administrator('admin')
+    monkeypatch.setattr(tau_fixtures, 'TAU_ACTOR', 'alice')
+    monkeypatch.setattr(paths, 'state_root', lambda: tmp_path)
+    monkeypatch.setattr(tau_residents, 'TAU_ACTOR', 'alice')
+    service = FrameworkService(state_root=tmp_path, launch=lambda _: pytest.fail('Campaign launch'))
+    monkeypatch.setattr(web.test_framework_api, 'service', lambda: service)
+    records = service.records
+    group = 'module:workflow.wall'
+    case_id = 'test_0123456789ab'
+    selection = {'module': 'workflow.wall', 'case_id': case_id, 'runner': {'id': 'tau'}}
+    run = records.create({'campaign': 'tau', 'selected': [selection], 'execution': {'groups': [
+        {'module_id': 'workflow.wall', 'group_id': group, 'item_indexes': [0], 'runner': 'tau'}]}}, 'scheduler')['run_id']
+    records.append_result(run, group, {'case_id': case_id, 'status': 'error',
+                          'details': {'framework_cleanup': {'complete': False}}})
+    records.update_group(run, group, {'status': 'error'})
+    params = {'run_id': run, 'group_id': group, 'case_id': case_id}
+    http = web.TestLabHttp(respond=lambda _, code, body: (code, body), read_json=lambda _: params,
+                           exception_response=lambda _, exc: pytest.fail(str(exc)),
+                           serve_bytes=None, unavailable_response=None)
+    case = tmp_path / 'run-artifacts' / run / 'module-workflow.wall' / case_id
+    content = tau_fixture_paths.prepare_content(case)
+    key = _register(content, 'Example', 'alice')
+    original = wall.project(key, 'alice')
+    evidence = json.dumps({'project': original})
+    (case / 'wall-registration.json').write_text(evidence)
+    lifecycle = LifecycleStore()
+    scope = lifecycle.open(str(case), actor='alice', run_id=run, case_id=case_id)
+    with lifecycle_scope(scope, actor='alice'):
+        record_allocation(key)
+    with project_registry.mutate() as registry:
+        registry['projects'] = [p for p in registry['projects'] if p['id'] != 'Example']
+    monkeypatch.setattr(tau_fixtures, '_release_resource',
+                        lambda *args: pytest.fail(f'Legacy WALL key reached generic owner: {args}'))
+    historical = b'{"complete":false,"error":"old fixture"}\n'
+    (case / 'framework-helper-cleanup.json').write_bytes(historical)
+    assert http.retry_tau_team_cleanup(None, None, 'wrong')[0] == 403
+    assert finish_run(run)['status'] == 'error'
+    with pytest.raises(ValueError, match='orphaned_project_id'):
+        tau_fixtures.cleanup(case)
+    assert lifecycle.pending(scope) == [key] and content.is_dir() and not _audit(key)
+    with pytest.raises(PermissionError):
+        wall.unregister({'project': key, 'orphaned_project_id': 'Example'}, 'alice')
+    assert wall.unregister({'project': key, 'orphaned_project_id': 'Example'}, 'admin') == {'removed': True}
+    (case / 'wall-registration.json').write_text(json.dumps({'project': {**original, 'project_id': 'Other'}}))
+    with pytest.raises(ValueError, match='unregister audit'):
+        tau_fixtures.cleanup(case)
+    (case / 'wall-registration.json').write_text(evidence)
+    # Terminal Run cleanup may have marked the allocation released first.
+    # The Case must still return the original WALL audit after that transition.
+    finished = finish_run(run)
+    assert finished['status'] == 'complete' and finished['wall_unregister_receipts'][0]['wall_id'] == key
+    code, recovery = http.retry_tau_team_cleanup(None, None, 'scheduler')
+    assert code == 200, recovery
+    assert http.retry_tau_team_cleanup(None, None, 'scheduler') == (code, recovery)
+    assert (case / 'framework-helper-cleanup.before-recovery.json').read_bytes() == historical
+    assert records.get(run)['results'][0]['status'] == 'error'
+    proof, = recovery['receipt']['fixtures']['wall_unregister_receipts']
+    assert proof['authority'] == 'orphan_shared_admin' and proof['actor'] == 'admin'
+    assert proof['audit_id'] and proof['scope_id'] == scope and proof['wall_id'] == key
+    assert proof['project_id'] == 'Example' and proof['registered'] is False
+    assert lifecycle.scope(scope)['state'] == 'complete' and not lifecycle.pending(scope)
+    assert not content.exists() and (case / 'wall-registration.json').read_text() == evidence
