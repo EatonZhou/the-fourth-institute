@@ -5,8 +5,8 @@ from psycopg import sql
 
 def install(connection):
     if connection.execute(
-        "SELECT to_regclass(current_schema() || '.current_execution_observations')"
-    ).fetchone()[0]:
+        "SELECT to_regclass(current_schema() || '.current_execution_observations') AS relation"
+    ).fetchone()["relation"]:
         return
     connection.execute("""CREATE TABLE current_execution_observations (
         agent_id TEXT PRIMARY KEY, execution_id TEXT NOT NULL, status TEXT NOT NULL,
@@ -14,7 +14,7 @@ def install(connection):
         message_id TEXT, version BIGINT NOT NULL DEFAULT (pg_current_xact_id()::text::bigint))""")
     # A trigger also runs when an input is attached through a schema-qualified
     # owner port. Pin function lookup to the installation schema.
-    schema = sql.Identifier(connection.execute("SELECT current_schema()").fetchone()[0])
+    schema = sql.Identifier(connection.execute("SELECT current_schema() AS schema").fetchone()["schema"])
     connection.execute(
         sql.SQL("""
         CREATE FUNCTION observe_execution_change() RETURNS trigger LANGUAGE plpgsql SET search_path TO {} AS $$
