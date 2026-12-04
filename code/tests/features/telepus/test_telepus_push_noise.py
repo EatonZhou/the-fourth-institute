@@ -13,7 +13,7 @@ from tests.support.telepus_bridge_test_support import chat  # noqa: F401
 from tests.support.telepus_notifications_test_support import reminder, enable, due, question  # noqa: F401
 from tests.support.telepus_mention_reply_test_support import deliver, sent_text
 from tests.support.telepus_weixin_test_support import bridge  # noqa: F401
-from tests.support.telepus_bridge_support import ACTOR, FACADE, MEMBER, telepus_schema  # noqa: F401
+from tests.support.telepus_bridge_support import ACTOR, FACADE, MEMBER, make_weixin_retry_due, telepus_schema  # noqa: F401
 
 
 def proactive(chat, message_id, text, business_ref=''):
@@ -77,6 +77,8 @@ def test_digest_one_count_only_summary_per_window(reminder):
     assert len(r.server.sent) == 1
     r.box['pending_requests'] = [asked('a'), asked('e')]
     r.now[0] += DIGEST_SECONDS
+    # The durable send queue schedules retries on the PostgreSQL clock.
+    make_weixin_retry_due(r.adapter.router.store, ACTOR)
     due(r)
     assert sent_text(r) == '❓ 1 个问题在等你：助手 1（回 Portal 回答）'
 

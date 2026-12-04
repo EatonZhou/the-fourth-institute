@@ -23,9 +23,11 @@ def test_refresh_schedules_weixin_without_telegram_credentials(monkeypatch):
     from management_portal.features.telepus.telegram_client import TelegramConfigError
 
     cleanup = Mock()
+    attachment_cleanup = Mock(return_value=0)
     weixin = SimpleNamespace(
         quotes=SimpleNamespace(prune=lambda: 0),
-        router=SimpleNamespace(store=SimpleNamespace(prune_expired_callback_tokens=cleanup)),
+        router=SimpleNamespace(store=SimpleNamespace(prune_expired_callback_tokens=cleanup,
+                                                   prune_expired_attachments=attachment_cleanup)),
         store=SimpleNamespace(active_actors=lambda: ['user_a']),
         refresh=Mock(),
     )
@@ -38,6 +40,7 @@ def test_refresh_schedules_weixin_without_telegram_credentials(monkeypatch):
 
     assert cli.run_telegram_refresh_daemon(['--max-iterations', '1']) == 0
     cleanup.assert_called_once_with()
+    attachment_cleanup.assert_called_once_with()
     pool.submit.assert_called_once_with(weixin.refresh, 'user_a')
     scheduler.start.assert_called_once_with()
     scheduler.close.assert_called_once_with()
@@ -80,7 +83,7 @@ def test_refresh_releases_completed_inactive_accounts_and_closes_on_exit(monkeyp
     monkeypatch.setattr(cli, 'time', SimpleNamespace(monotonic=lambda: 0, sleep=sleep))
     monkeypatch.setattr(cli, 'TelegramClient', lambda: object())
     monkeypatch.setattr(cli, 'telegram_adapter', lambda _: SimpleNamespace(
-        router=SimpleNamespace(store=SimpleNamespace(prune_expired_callback_tokens=lambda: None)),
+        router=SimpleNamespace(store=SimpleNamespace(prune_expired_callback_tokens=lambda: None, prune_expired_attachments=lambda: 0)),
         refresh_routes=lambda **kw: {}))
     monkeypatch.setattr(weixin_adapter, 'WeixinAdapter', lambda: SimpleNamespace(
         quotes=SimpleNamespace(prune=lambda: 0), store=SimpleNamespace(active_actors=actors), refresh=lambda actor: None))
@@ -118,7 +121,7 @@ def test_weixin_refresh_does_not_depend_on_telegram(monkeypatch, telegram):
         return object()
     def failed(**kwargs):
         raise RuntimeError('Telegram unavailable')
-    router = SimpleNamespace(store=SimpleNamespace(prune_expired_callback_tokens=lambda: None))
+    router = SimpleNamespace(store=SimpleNamespace(prune_expired_callback_tokens=lambda: None, prune_expired_attachments=lambda: 0))
     monkeypatch.setattr(concurrent.futures, 'ThreadPoolExecutor', Pool)
     monkeypatch.setattr(cli, 'TelegramClient', client)
     monkeypatch.setattr(cli, 'telegram_adapter', lambda _: SimpleNamespace(router=router, refresh_routes=failed))
