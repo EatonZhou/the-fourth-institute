@@ -9,7 +9,7 @@ import re
 
 import pytest
 
-from tests.support.isa_test_support import ok, run
+from tests.support.isa_test_support import isolated_instruction_store, ok, run
 from tests.support.lineage_lifecycle_test_support import lineage as lineage, future_creation_store as future_creation_store  # noqa: F401
 
 
@@ -99,7 +99,7 @@ def test_builtin_ownership_and_save_as(lineage, users):
     assert copied['store_status'] is None and copied['installed_from_store_id'] is None
 
 
-def test_admin_publishes_resident_source_and_preserves_publisher(lineage, users):
+def test_admin_publishes_resident_source_and_preserves_publisher(isolated_instruction_store, users):
     from management_portal.society_service import templates
 
     creator = 'resident_0123456789ab'

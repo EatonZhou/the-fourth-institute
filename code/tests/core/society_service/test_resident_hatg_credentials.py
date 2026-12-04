@@ -239,7 +239,14 @@ def test_deletion_confirmation_never_revokes_a_live_resident(credential_store, m
             {RESIDENT_ID: 1},
         )
     else:
-        resident_workspace_domain.confirm_resident_deletion_projection(RESIDENT_ID)
+        from management_common.projection_receipts import CommittedProjectionError
+
+        with pytest.raises(CommittedProjectionError) as refused:
+            resident_workspace_domain.confirm_resident_deletion_projection(RESIDENT_ID)
+        failure, = refused.value.failures
+        assert failure["resident_id"] == RESIDENT_ID
+        assert failure["projection"] == "resident.resource_tombstone"
+        assert "non-tombstone" in failure["error"]
     assert agent_token_auth.authenticate_bearer_token(token) is not None
     assert path.exists()
 

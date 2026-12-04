@@ -1,4 +1,4 @@
-"""Interrupted fixed task inputs retain evidence without inventing an ISA receipt.
+"""Interrupted fixed task inputs recover from durable admission evidence.
 
 :module: lineage.team
 :design: decision_b77fde81e7a0
@@ -38,7 +38,7 @@ def _snapshot(family, message_id):
 
 @pytest.mark.parametrize('boundary', ['before_intent', 'after_intent', 'after_intake', 'after_receipt', 'cancelled'])
 def test_interrupted_task_reconciles_frozen_intent_once(real_family, monkeypatch, boundary):
-    """Preparation/intake truth survives; the interrupted original receipt stays unknown."""
+    """Only an admitted delivery can recover its committed receipt after interruption."""
     _, block = real_family; family = block['family']
     mid = 'msg_60000000000000000000000000000001'
     args = _summary_input(family, mid)
@@ -84,7 +84,12 @@ def test_interrupted_task_reconciles_frozen_intent_once(real_family, monkeypatch
     monkeypatch.setattr(resident_intake_domain, 'deliver_resident_message_content',
         lambda *a, **kw: pytest.fail('uncertain original call must not be replayed'))
     result = kernel.execute(call, context, instruction_id=iid)
-    assert result.status == 'failed' and result.error['commit_state'] == 'unknown'
+    if preparing:
+        assert result.status == 'failed' and result.error['commit_state'] == 'unknown'
+    else:
+        assert result.status == 'committed'
+        assert result.result['resident_id'] == family['steward']
+        assert result.result['message_id'] == mid
     assert result.instruction_id == iid and _snapshot(family, mid) == before
     if preparing:
         assert before['message'] is None and not before['accepted'] and not before['work']
@@ -93,7 +98,11 @@ def test_interrupted_task_reconciles_frozen_intent_once(real_family, monkeypatch
         assert before['message']['content_parts'] == args['message']['content_parts']
         assert len(before['accepted']) + sum(m['message_id'] == mid for m in before['messages']) == 1
     again = kernel.execute(call, context)
-    assert again.status == 'failed' and again.error['commit_state'] == 'unknown'
+    assert again.instruction_id == iid and again.status == result.status
+    if preparing:
+        assert again.error['commit_state'] == 'unknown'
+    else:
+        assert again.result == result.result
     assert _snapshot(family, mid) == before
 
 
