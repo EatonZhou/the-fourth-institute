@@ -10,6 +10,32 @@ class AccountChoiceRequired(DefaultAccountUnavailable):
     """No account or named role was configured for this input."""
 
 
+class BackendUseDenied(AccountChoiceRequired):
+    """The Resident may not use the AI backend of the account it is set to run on."""
+
+
+def require_backend_use(record, provider, route_id):
+    """A Resident runs only on accounts whose AI backend it may use (decision_09ddd61a51e4)."""
+    from management_portal.execution.accounts.backends import may_use
+
+    resident_id = str(record.get("resident_id") or "")
+    if not resident_id or not provider:
+        return
+    try:
+        # An empty route names the Provider's own service account where it has one.
+        allowed, backend = may_use(resident_id, provider, str(route_id or ""))
+    except Exception:  # noqa: BLE001 - this runs before every piece of Resident work
+        # Only a decision withholds an account.  A store that cannot be read right now must not
+        # stop every Resident on the site; the next piece of work is judged again.
+        import logging
+        logging.getLogger(__name__).exception("AI backend use could not be judged for %s", resident_id)
+        return
+    if not allowed:
+        raise BackendUseDenied(
+            f"这个 Resident 对执行账号所属的 AI 接入 {backend['resource_id']}（{backend.get('title') or backend['key']}）没有使用权；"
+            "请该接入的管理者把它加入使用范围，或为这个 Resident 改选其他账号")
+
+
 def selection_mode(record):
     settings = record.get("execution_settings") or {}
     if "account_selection" in settings:
@@ -97,7 +123,11 @@ def configuration(record, binding):
         if backend == "provider_api" and not priority:
             return configured
         runtime = configured["runtime_settings"]
+        from management_portal.execution.accounts.backends import usable
+        # Automatic selection only considers accounts whose AI backend this Resident may use.
         samples = observations()
+        if record.get("resident_id"):
+            samples = usable(record["resident_id"], samples)
         source = next((r for r in registrations(backend) if r["route_id"] == configured["backend_route_id"]), {})
         sample = next((a for a in samples if a["account_id"] == source.get("account_id")), {})
         model = runtime.get("model") or selection_default(sample)

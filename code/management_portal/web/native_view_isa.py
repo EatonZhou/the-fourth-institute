@@ -89,11 +89,13 @@ def favorite_statuses(inv):
 def runtime_catalog(inv):
     resident_id = inv.argument("resident_id")
     route = web_clients.resident_api.get_resident_runtime_route(resident_id, inv.caller) if resident_id else {}
-    return web_clients.execution_api.runtime_catalog(
+    from management_portal.execution.accounts.backends import offered
+    # The accounts offered are those the Resident being configured may use; a new Resident is offered its creator's.
+    return offered(resident_id or inv.caller, web_clients.execution_api.runtime_catalog(
         account_id=route.get("account_id") or inv.argument("account_id", ""),
         backend=route.get("backend") or inv.argument("backend", ""),
         include_backends=inv.argument("include_backends", False),
-    )
+    ))
 
 
 def account_residents(inv):

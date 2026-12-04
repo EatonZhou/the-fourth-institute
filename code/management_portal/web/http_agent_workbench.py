@@ -147,7 +147,8 @@ class AgentWorkbenchHttp:
                 backend=str(runtime_route.get("backend") or (query.get("backend") or [""])[0]),
                 include_backends=include_backends,
             )
-            return http_responses._serve_json(request, 200, catalog)
+            from management_portal.execution.accounts.backends import offered
+            return http_responses._serve_json(request, 200, offered(resident_id or actor, catalog))
         except Exception as exc:
             return http_responses._serve_agent_workbench_error(request, exc)
 

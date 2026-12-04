@@ -134,3 +134,60 @@ def home_rows(actor: str, rows: Iterable[Mapping[str, Any]]) -> list[dict[str, A
         elif found["use"] or found["manage"]:
             shown.append({**row, "aibackend": found})
     return shown
+
+
+def route_backend(provider: str, route_id: str) -> dict[str, Any] | None:
+    """The backend of the account a Provider route names, or None when the route names no account with a backend."""
+    if provider == "provider_api":
+        key = aibackend_store.api_key(route_id) if route_id in _api_ids() else ""
+    else:
+        row = next((row for row in registration_store.registrations(provider) if row["route_id"] == route_id), None)
+        key = aibackend_store.registration_key(row) if row else ""
+    if not key or key.endswith(":"):
+        return None
+    # Read only: this runs before every piece of Resident work.  An account reconciliation
+    # has not reached yet is judged once its backend exists.
+    return aibackend_store.by_key(key)
+
+
+def may_use(principal: str, provider: str, route_id: str) -> tuple[bool, dict[str, Any] | None]:
+    """Whether ``principal`` may run model calls on the account ``route_id`` names, and that account's backend.
+
+    A route that names no registered account (a Provider's built-in identity) has no backend and is not judged here.
+    """
+    from management_portal import permission_system
+
+    backend = route_backend(provider, route_id)
+    if backend is None:
+        return True, None
+    return permission_system.allows_elements(principal, [(ACCOUNT_ELEMENTS[0], backend["resource_id"])]), backend
+
+
+def usable(principal: str, accounts: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """The observed accounts ``principal`` may run model calls on; accounts without a backend stay."""
+    from management_portal import permission_system
+
+    records = {record["key"]: record["resource_id"] for record in aibackend_store.backends()}
+    registered = {row["account_id"]: aibackend_store.registration_key(row) for row in registration_store.registrations()}
+    decided: dict[str, bool] = {}
+    kept = []
+    for account in accounts:
+        backend = records.get(registered.get(str(account.get("account_id") or ""), ""))
+        if backend is not None and backend not in decided:
+            decided[backend] = permission_system.allows_elements(principal, [(ACCOUNT_ELEMENTS[0], backend)])
+        if backend is None or decided[backend]:
+            kept.append(dict(account))
+    return kept
+
+
+def offered(principal: str, catalog: Mapping[str, Any]) -> dict[str, Any]:
+    """A runtime catalog whose selectable routes are the accounts ``principal`` may run model calls on."""
+    catalog = dict(catalog)
+    if not catalog.get("backends"):
+        return catalog
+    routes = [route for backend in catalog["backends"] for route in backend.get("routes") or []]
+    allowed = {account["account_id"] for account in usable(principal, routes)}
+    catalog["backends"] = [{**backend, "routes": [route for route in backend.get("routes") or []
+                                                  if not route.get("account_id") or route["account_id"] in allowed]}
+                           for backend in catalog["backends"]]
+    return catalog

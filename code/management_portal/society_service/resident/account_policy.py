@@ -55,7 +55,7 @@ def _migration_model(source, configured):
 
 def fallback_account(accounts: list[dict], provider: str, route: str, tried: list[str], *,
                      priority=None, account_order=(), threshold=15, model="", effort="",
-                     include_discovered=False) -> dict:
+                     include_discovered=False, principal="") -> dict:
     from management_portal.execution.accounts.migration_types import default_model_order, migration_type
     from management_portal.execution.accounts.selection import same_model_candidates
 
@@ -65,6 +65,10 @@ def fallback_account(accounts: list[dict], provider: str, route: str, tried: lis
         return {}
     positions = {key: index for index, key in enumerate(account_order)}
     eligible = []
+    if principal:
+        from management_portal.execution.accounts.backends import usable
+        # A switch target must be an account whose AI backend the Resident may use; the source stays as it is.
+        accounts = usable(principal, accounts)
     for account in accounts:
         quota = account.get("quota_reserve") or {}
         if (not account_available(account) or quota.get("status") != "available"

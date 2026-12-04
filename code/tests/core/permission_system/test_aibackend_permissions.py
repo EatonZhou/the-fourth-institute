@@ -170,3 +170,56 @@ def test_access_reports_what_each_caller_may_do_and_hides_the_scope_from_users(p
     rows = [{"account_id": "codex_mine"}, {"account_id": "codex_site"}, {"account_id": "builtin_without_backend"}]
     assert [row["account_id"] for row in backends.home_rows(RESIDENT, rows)] == ["codex_site", "builtin_without_backend"]
     assert [row["account_id"] for row in backends.home_rows("member", rows)] == ["codex_mine", "codex_site", "builtin_without_backend"]
+
+
+def test_a_resident_runs_only_on_accounts_whose_backend_it_may_use(placed, monkeypatch):
+    """Resident 开始工作前按它自己的使用权判定所用账号；自动选号与额度切换只考虑它能用的账号"""
+    from management_portal.execution.accounts import backends, registration_store
+    from management_portal.society_service.resident import default_backend
+    from management_portal.society_service.resident.account_policy import fallback_account
+
+    rows = [{"account_id": "codex_mine", "provider": "codex", "kind": "subscription_login", "route_id": "mine", "config": {}},
+            {"account_id": "codex_site", "provider": "codex", "kind": "subscription_login", "route_id": "site", "config": {}}]
+    monkeypatch.setattr(registration_store, "registrations",
+                        lambda provider=None: [row for row in rows if provider in (None, row["provider"])])
+    mine = aibackend_store.ensure("account:codex_mine", actor="owner", grantees=("Team",))
+    aibackend_store.ensure("account:codex_site", grantees=(EVERYONE,))
+    inside, outside = {"resident_id": RESIDENT}, {"resident_id": OTHER_RESIDENT}
+    default_backend.require_backend_use(inside, "codex", "mine")
+    default_backend.require_backend_use(outside, "codex", "site")
+    with pytest.raises(default_backend.BackendUseDenied, match=mine["resource_id"]):
+        default_backend.require_backend_use(outside, "codex", "mine")
+    # A route that names no registered account has no backend to judge.
+    default_backend.require_backend_use(outside, "codex", "builtin")
+    samples = [{"account_id": "codex_mine"}, {"account_id": "codex_site"}, {"account_id": "unregistered"}]
+    assert [item["account_id"] for item in backends.usable(OTHER_RESIDENT, samples)] == ["codex_site", "unregistered"]
+    assert [item["account_id"] for item in backends.usable(RESIDENT, samples)] == ["codex_mine", "codex_site", "unregistered"]
+    # Withdrawing the Project from the use scope stops its Residents at their next piece of work.
+    aibackend_store.set_grantees(mine["resource_id"], [])
+    with pytest.raises(default_backend.BackendUseDenied):
+        default_backend.require_backend_use(inside, "codex", "mine")
+
+    def observed(account_id, route):
+        return {"account_id": account_id, "provider": "codex", "kind": "subscription_login", "backend_route_id": route,
+                "enabled": True, "login_state": "logged_in", "max_concurrency": 4,
+                "selection_catalog": {"fresh": True, "models": ["m"], "efforts_by_model": {}},
+                "quota_reserve": {"status": "available", "fresh": True, "remaining": 80, "close_threshold": {"metric": "percent"}}}
+    accounts = [observed("codex_site", "site"), observed("codex_mine", "mine")]
+    assert fallback_account(accounts, "codex", "site", [], model="m")["account_id"] == "codex_mine"
+    assert fallback_account(accounts, "codex", "site", [], model="m", principal=OTHER_RESIDENT) == {}
+
+
+def test_the_backend_picker_offers_only_accounts_the_principal_may_use(placed, monkeypatch):
+    """Resident 设置里的账号选择只列出该 Resident（新建时为创建者）能用的账号"""
+    from management_portal.execution.accounts import backends, registration_store
+
+    rows = [{"account_id": name, "provider": "codex", "kind": "subscription_login", "route_id": name, "config": {}}
+            for name in ("codex_mine", "codex_site")]
+    monkeypatch.setattr(registration_store, "registrations", lambda provider=None: rows)
+    aibackend_store.ensure("account:codex_mine", actor="owner")
+    aibackend_store.ensure("account:codex_site", grantees=(EVERYONE,))
+    catalog = {"models": ["m"], "backends": [{"backend": "codex", "routes": [
+        {"account_id": "codex_mine", "backend_route_id": "codex_mine"}, {"account_id": "codex_site", "backend_route_id": "codex_site"}]}]}
+    offered = lambda principal: [route["account_id"] for route in backends.offered(principal, catalog)["backends"][0]["routes"]]
+    assert offered("owner") == ["codex_mine", "codex_site"] and offered(RESIDENT) == ["codex_site"]
+    assert backends.offered(RESIDENT, {"models": ["m"]}) == {"models": ["m"]}

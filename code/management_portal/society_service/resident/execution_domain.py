@@ -18,7 +18,7 @@ from ..errors import LineageConflictError
 from . import backend as resident_backend, catalog as resident_catalog, conversation_stream as resident_conversation_stream, execution_provider as resident_execution_provider, held_infos as resident_held_infos, input_scope as resident_input_scope, execution_work as resident_execution_work, lineage as resident_lineage, input_queue_domain as resident_input_queue_domain, record_domain as resident_record_domain, execution_engine_domain as resident_execution_engine_domain, lifecycle_domain as resident_lifecycle_domain, prompt_domain as resident_prompt_domain, runtime_domain as resident_runtime_domain, session_backend_domain as resident_session_backend_domain
 from ..domain_ports import execution_port, resident_domain_port
 from .access import manage_refusal
-from .default_backend import AccountChoiceRequired, configuration
+from .default_backend import AccountChoiceRequired, configuration, require_backend_use
 from management_portal.execution.accounts.accounts import DefaultAccountUnavailable
 from .fork_context import initial_context_compaction_completed as _initial_context_compaction_completed, requires_initial_context_compaction as _requires_initial_context_compaction
 from .runtime_payload import runtime_settings_updates_from_payload as _runtime_settings_updates_from_payload
@@ -2075,7 +2075,12 @@ def bind_before_execution(record, actor):
     from .settings_contract import stage_runtime_settings
     from management_portal.execution.resident.runtime_settings import merge_settings
     try:
-        configured = configuration(record, resident_backend.session_record(record))
+        binding = resident_backend.session_record(record)
+        configured = configuration(record, binding)
+        # The account this work will run on: the newly chosen one, else the bound session's, else the configured one.
+        require_backend_use(
+            record, (configured or {}).get("backend") or record.get("backend"),
+            (configured or {}).get("backend_route_id") or binding.get("backend_route_id") or record.get("backend_route_id"))
     except AccountChoiceRequired as error:
         from ..family.roster import is_operating_role
 

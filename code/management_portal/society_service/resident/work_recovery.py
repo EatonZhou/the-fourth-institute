@@ -419,7 +419,8 @@ def _reconcile_failed_work(residents: list[dict[str, Any]], context: dict[str, A
                                       priority=resident_domain_port.auto_migration_priority(record),
                                       threshold=settings.get("quota_candidate_percent", 15),
                                       account_order=settings.get("quota_account_order", []),
-                                      model=settings.get("model", ""), effort=settings.get("reasoning_effort", ""))
+                                      model=settings.get("model", ""), effort=settings.get("reasoning_effort", ""),
+                                      principal=str(record.get("resident_id") or ""))
             if not target:
                 if explicit:
                     _commit_switch_result(record, message_id, switch_reason="default_backends_unavailable")

@@ -3,10 +3,12 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any, Protocol, TypedDict
 
-from .requests import RecordReader
-
 
 Record = Mapping[str, Any]
+# Reads the records a ``via`` decision slot names: (record IDs, the call's arguments) -> record ID -> the
+# record's fields naming objects ("" for none); a record that does not exist is left out.  It is declared
+# here, apart from the request adapter, so binding a reader loads no permission engine code.
+RecordReader = Callable[[list[str], Mapping[str, Any]], Mapping[str, Mapping[str, str]]]
 
 
 class PermissionRecords(TypedDict):
