@@ -80,10 +80,14 @@ def test_search_identity_notifications_observe_commit_and_skip_rollback(monkeypa
             store.PAPER_SEARCHES.write([{'search_id': 'search_111111111111'}])
         assert seen == []
     assert seen == [({'search_111111111111'}, {'search_111111111111'})]
+    committed = store.PAPER_SEARCHES.load()
+    assert [(row['search_id'], row['surface'], row['status']) for row in committed] == [
+        ('search_111111111111', 'paper', 'queued'),
+    ]
     with pytest.raises(ValueError):
         with store.identity_lock():
             with store.PAPER_SEARCHES.locked():
                 store.PAPER_SEARCHES.write([{'search_id': 'search_222222222222'}])
             raise ValueError('cancel identity update')
     assert len(seen) == 1
-    assert store.PAPER_SEARCHES.load() == [{'search_id': 'search_111111111111', 'surface': 'paper'}]
+    assert store.PAPER_SEARCHES.load() == committed
