@@ -266,7 +266,6 @@ def test_merging_a_group_keeps_one_level_and_the_finished_group_finishes_its_mem
     repository.set_input_state(resident_id, group_id, "completed")
 
     record = resident_record_domain.find_resident(resident_id)
-    assert resident_mailbox.finish_group(record, group_id, "completed") == [a, b, c]
     for member in (a, b, c):
         state = repository.input_state(resident_id, member)
         assert state["state"] == "completed" and state["reply_message_ids"] == [reply["message_id"]]
@@ -322,8 +321,6 @@ def test_cancelling_a_group_cancels_its_members_and_its_terminal_fact_finishes_t
 
     :design: decision_15f7df737ed5
     """
-    from management_portal.society_service.runtime import backend_adapter
-    from management_portal.society_service.runtime.contracts import ResidentTerminalFact
 
     resident_id, (_head, a, b, c, d) = _queue(team, 5)
     repository = resident_conversation_stream.get_repository()
@@ -334,10 +331,6 @@ def test_cancelling_a_group_cancels_its_members_and_its_terminal_fact_finishes_t
     finished_group = instruction(team, "MergeMailboxItems", {"resident_id": resident_id, "message_ids": [c, d]}).result
     group_id = finished_group["group_message_id"]
     repository.set_input_state(resident_id, group_id, "failed", error={"message": "provider error"})
-    members = backend_adapter._mailbox_terminal(ResidentTerminalFact(
-        resident_id=resident_id, actor=ACTOR, message_id=group_id, terminal_status="failed",
-    ))
-    assert members == [c, d]
     assert [repository.input_state(resident_id, member)["state"] for member in (c, d)] == ["failed", "failed"]
 
 

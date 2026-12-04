@@ -19,7 +19,9 @@ from ..lineage.definition_scope import guard_source_scope
 def _access_scope(handler):
     @wraps(handler)
     def scoped(inv):
-        from ..resident.access_scope import instruction_scope
+        from management_portal.hatg.contracts import before_domain_mutation
+        with before_domain_mutation():
+            from ..resident.access_scope import instruction_scope
         with instruction_scope(inv):
             return handler(inv)
     return scoped

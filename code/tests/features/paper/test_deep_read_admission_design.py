@@ -4,7 +4,7 @@
 """
 from contextlib import contextmanager
 from concurrent.futures import ThreadPoolExecutor
-from threading import Lock
+from threading import RLock
 from types import SimpleNamespace
 from management_portal.features.paper import reading_jobs as jobs, state_store as store
 
@@ -25,7 +25,7 @@ def test_start_reuses_job_without_scan_or_second_launch(monkeypatch):
 
 
 def test_admission_transaction_serializes_concurrent_requests_and_allows_retry(monkeypatch):
-    lock=Lock(); rows=[]
+    lock=RLock(); rows=[]
     class Connection:
         def execute(self,sql,args):
             if sql.startswith('SELECT'):
@@ -35,7 +35,7 @@ def test_admission_transaction_serializes_concurrent_requests_and_allows_retry(m
                 found=dict(zip(names,args));rows.append(found)
             return SimpleNamespace(fetchone=lambda:found)
     @contextmanager
-    def transaction(key):
+    def transaction(key, *, shared=False):
         with lock:yield Connection()
     monkeypatch.setattr(store,'database',lambda:SimpleNamespace(transaction=transaction))
     def admit(n):return store.admit_deep_read({'job_id':str(n),'paper_id':'p','status':'queued','created_at':1})

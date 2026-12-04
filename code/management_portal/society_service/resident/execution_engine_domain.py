@@ -813,6 +813,7 @@ def wait_for_resident_execution(
             execution_id,
         ),
         timeout_seconds=wait_timeout,
+        cancellation_check_seconds=30.0,
         cancellation_requested=(
             None
             if cancellation_already_requested

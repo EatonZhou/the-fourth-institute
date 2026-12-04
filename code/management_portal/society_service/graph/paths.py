@@ -408,7 +408,8 @@ def get(lineage_id: str, identity: str) -> dict[str, Any] | None:
 
 
 
-def list_paths(lineage_id: str, *, limit: int = 50, cursor: str | None = None, resident_id: str = "") -> dict[str, Any]:
+def list_paths(lineage_id: str, *, limit: int = 50, cursor: str | None = None, resident_id: str = "",
+               instruction_id: str = "") -> dict[str, Any]:
     from .path_observation import decode_path
     source = "trigger_paths p"
     params = []
@@ -418,6 +419,9 @@ def list_paths(lineage_id: str, *, limit: int = 50, cursor: str | None = None, r
         params.append(resident_id)
     where = "p.lineage_id=%s"
     params.append(lineage_id)
+    if instruction_id:
+        where += " AND p.cause_kind='instruction' AND p.cause_id=%s"
+        params.append(instruction_id)
     if cursor:
         timestamp, separator, identity = cursor.partition("|")
         if not separator or not timestamp or not identity:
@@ -464,7 +468,8 @@ def admit_resident(lineage_id: str, *, resident_id: str, message_id: str, trigge
                                   checkpoint={"event": dict(event), "source_wire_id": source_wire_id},
                                   predecessors=[(parent, source_wire_id)])
         if receipt:
-            _apply_input_state(connection, trigger_path_id, step, receipt["state"], receipt["updated_at"])
+            _apply_input_state(connection, trigger_path_id, step, receipt["state"], receipt["updated_at"],
+                               as_info=receipt["state"] == "queued" and _held_info(connection, *args))
     return resident_input(lineage_id, resident_id, message_id)
 
 
@@ -475,28 +480,41 @@ def _lock_missing_input(connection, resident_id, message_id):
                        (storage.encode(["path-input", resident_id, message_id]),))
 
 
-def _apply_input_state(connection, identity, step_id, state, at):
+def _held_info(connection, resident_id, message_id):
+    return bool(connection.execute(
+        "SELECT 1 FROM resident_mailbox WHERE resident_id=%s AND message_id=%s AND place='info'",
+        (resident_id, message_id),
+    ).fetchone())
+
+
+def _apply_input_state(connection, identity, step_id, state, at, *, as_info=False):
+    if as_info:
+        state = "completed"
     if state not in TERMINAL and state != "running":
         return
     work = storage.work_in(connection, identity)
     step = work["steps"].get(step_id) if work else None
     if not step or step["status"] in storage.STEP_TERMINAL or step["status"] == state:
         return
-    storage.transition_step(connection, step_id, status=state, at=iso_time(instant(at)))
+    storage.transition_step(connection, step_id, status=state, at=iso_time(instant(at)),
+                            result={"disposition": {"delivery": "info"}} if as_info else None)
 
 
-def input_state_changed_in(connection, resident_id, message_id, state, at):
+def input_state_changed_in(connection, resident_id, message_id, state, at, *, step_id=None):
     """Project a committed input transition into every originating graph in this transaction."""
-    if state not in TERMINAL and state != "running":
+    as_info = state == "queued" and _held_info(connection, resident_id, message_id)
+    if not as_info and state not in TERMINAL and state != "running":
         return
     _lock_missing_input(connection, resident_id, message_id)
-    rows = connection.execute(
-        "SELECT trigger_path_id,step_id FROM trigger_path_steps "
-        "WHERE kind='resident' AND node_id=%s AND input_message_id=%s ORDER BY trigger_path_id,step_id",
-        (resident_id, message_id),
-    ).fetchall()
+    query = ("SELECT trigger_path_id,step_id FROM trigger_path_steps "
+             "WHERE kind='resident' AND node_id=%s AND input_message_id=%s")
+    params = [resident_id, message_id]
+    if step_id is not None:
+        query += " AND step_id=%s"
+        params.append(step_id)
+    rows = connection.execute(query + " ORDER BY trigger_path_id,step_id", params).fetchall()
     for row in rows:
-        _apply_input_state(connection, row["trigger_path_id"], row["step_id"], state, at)
+        _apply_input_state(connection, row["trigger_path_id"], row["step_id"], state, at, as_info=as_info)
 
 
 def resident_inputs(lineage_id: str, *, resident_id: str, message_id: str) -> list[dict[str, Any]]:
@@ -633,17 +651,22 @@ def delivery_waiting(lineage_id: str, wire_id: str, delivery: Mapping[str, Any])
 
 
 def delivery_settled(lineage_id: str, wire_id: str, delivery: Mapping[str, Any], *, status: str = "completed", error: str = "") -> None:
+    with data_store().database.transaction() as connection:
+        settle_delivery_in(connection, lineage_id, wire_id, delivery, status=status, error=error)
+
+
+def settle_delivery_in(connection, lineage_id, wire_id, delivery, *, status, error=""):
     identity = delivery["event"]["payload"]["trigger_path_id"]
     key = str(delivery["cursor"])
     step_id = storage.step_id(identity, "operator", wire_id, key)
-    with data_store().database.transaction() as connection:
+    _path_in_lineage(connection, identity, lineage_id)
+    work = storage.work_in(connection, identity)
+    if not work or step_id not in work["deliveries"]:
+        return
+    if status != "completed":
+        storage.admit_step(connection, trigger_path_id=identity, kind="operator", node_id=wire_id,
+                           activation_key=key, created_at=delivery["queued_at"], predecessors=[("", wire_id)])
+        storage.transition_step(connection, step_id, status=status, at=now(), result={"error": error} if error else None)
         work = storage.work_in(connection, identity)
-        if not work or step_id not in work["deliveries"]:
-            return
-        if status != "completed":
-            storage.admit_step(connection, trigger_path_id=identity, kind="operator", node_id=wire_id,
-                               activation_key=key, created_at=delivery["queued_at"], predecessors=[("", wire_id)])
-            storage.transition_step(connection, step_id, status=status, at=now(), result={"error": error} if error else None)
-            work = storage.work_in(connection, identity)
-        del work["deliveries"][step_id]
-        storage.save_work_in(connection, identity, work)
+    del work["deliveries"][step_id]
+    storage.save_work_in(connection, identity, work)

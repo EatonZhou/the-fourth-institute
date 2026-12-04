@@ -12,8 +12,8 @@ wrote there or were written to since the trace's last context reset: the
 Mailbox orders conversations by it without grouping all of a person's
 messages on every read.
 
-Every write that changes a trace keeps both in its own transaction and marks
-the trace with the version (MVCC xmin) of its Sequence row. A trace whose
+Every write that changes a trace keeps both in its own transaction and records
+the projected trace revision on its Sequence row. A trace whose
 mark is behind (a writer that did not keep the projection, or a rewrite of
 the Sequence rows) is rebuilt from the locked trace before it is read
 (``lagging`` and ``bring_current``) and when it is written to next.
@@ -22,19 +22,22 @@ from __future__ import annotations
 
 from typing import Any, Sequence
 
+from . import placement_storage, transform_index
+from ..conversation_projection import TYPED_BY_USER
+
 # A message a Family facade relays to a member keeps its sender, but the
 # sender's conversation is with the facade: the copy is not their activity.
 RELAYED_COPY_PATTERN = r"^(resident_[0-9a-f]{12})/message/(msg_[0-9a-f]{16,64})$"
 POSITION_COLUMNS = (
     "sequence_id", "source_kind", "source_id", "ordinal", "segment_type", "message_id",
     "message_kind", "created_at", "actor_ref", "business_ref", "recipient_users",
-    "reply_to", "reply_candidate",
+    "reply_to", "reply_candidate", *placement_storage.FACT_COLUMNS,
 )
 ACTIVITY_COLUMNS = ("sequence_key", "actor", "latest_at")
 TABLE_SQL = """
 CREATE TABLE chat_message_positions (
     sequence_key BIGINT NOT NULL REFERENCES sequences(sequence_key),
-    source_kind TEXT NOT NULL CHECK (source_kind IN ('segment', 'notice', 'sync')),
+    source_kind TEXT NOT NULL CHECK (source_kind IN ('segment', 'notice')),
     source_key BYTEA NOT NULL,
     ordinal BIGINT NOT NULL,
     segment_type TEXT NOT NULL,
@@ -46,6 +49,7 @@ CREATE TABLE chat_message_positions (
     recipient_users TEXT[],
     reply_to TEXT,
     reply_candidate BOOLEAN,
+    """ + ", ".join(f"{k} {v}" for k,v in (placement_storage.FACT_COLUMNS | placement_storage.RESULT_COLUMNS).items()) + """,
     PRIMARY KEY (sequence_key, source_kind, source_key)
 );
 ALTER TABLE chat_message_positions ALTER COLUMN message_id SET (n_distinct = -0.65);
@@ -69,7 +73,7 @@ INDEX_SQL = {
     # key: a lookup names many messages and traces, and PostgreSQL 16 would
     # descend once for every pair of them.
     "chat_message_positions_identity_idx": (
-        "ON chat_message_positions(message_id) WHERE message_id IS NOT NULL AND source_kind<>'sync'"
+        "ON chat_message_positions(message_id) WHERE message_id IS NOT NULL"
     ),
     "chat_message_positions_input_idx": (
         "ON chat_message_positions(sequence_key, ordinal DESC) WHERE segment_type='input'"
@@ -77,23 +81,21 @@ INDEX_SQL = {
     # The messages naming an actor among given traces.
     "chat_message_positions_recipient_idx": (
         "ON chat_message_positions USING gin(recipient_users) "
-        "WHERE segment_type='model' AND source_kind<>'sync'"
+        "WHERE segment_type='model'"
     ),
     # The messages answering given inputs within a trace.
     "chat_message_positions_reply_idx": (
-        "ON chat_message_positions(sequence_key, reply_to) WHERE reply_to IS NOT NULL AND source_kind<>'sync'"
+        "ON chat_message_positions(sequence_key, reply_to) WHERE reply_to IS NOT NULL"
     ),
-    # Every trace's version mark in one small scan, for the listing check.
-    "chat_message_positions_mark_idx": (
-        "ON chat_message_positions(sequence_key, source_key, message_id) WHERE source_kind='sync'"
-    ),
+    **placement_storage.INDEXES,
     "chat_actor_activity_actor_idx": "ON chat_actor_activity(actor, latest_at DESC, sequence_key)",
 }
 POSITION_VIEW = """
 CREATE VIEW chat_positions AS
 SELECT s.sequence_id, p.source_kind, position_id(p.source_key) AS source_id, p.ordinal,
        p.segment_type,p.message_id,p.message_kind,p.created_at,p.actor_ref,p.business_ref,
-       p.recipient_users,p.reply_to,p.reply_candidate,p.source_key,p.xmin::text AS occurrence_version
+       p.recipient_users,p.reply_to,p.reply_candidate,p.source_key,p.xmin::text AS occurrence_version,
+       """ + ", ".join("p." + col for col in (*placement_storage.FACT_COLUMNS, *placement_storage.RESULT_COLUMNS)) + """
 FROM chat_message_positions p JOIN sequences s USING(sequence_key)
 """
 STORAGE_COLUMNS = ("sequence_key", "source_kind", "source_key", *POSITION_COLUMNS[3:])
@@ -108,28 +110,20 @@ def storage_rows(query: str) -> str:
     )
 
 
-MARK = "__sync__"
-BEHIND = "mark.message_id IS DISTINCT FROM sequence.xmin::text"
+SEQUENCE_DDL = """
+ALTER TABLE sequences ADD COLUMN chat_floor bigint NOT NULL DEFAULT 0,
+    ADD COLUMN chat_revision bigint NOT NULL DEFAULT 0,
+    ADD COLUMN projected_chat_revision bigint NOT NULL DEFAULT 0;
+CREATE FUNCTION advance_chat_revision() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    NEW.chat_revision := OLD.chat_revision + 1;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER advance_chat_revision BEFORE UPDATE OF updated_at,updated_by_actor_ref ON sequences
+FOR EACH ROW EXECUTE FUNCTION advance_chat_revision();
+"""
+BEHIND = "projected_chat_revision <> chat_revision"
 
-
-def _mark_of_key(sequence_key: str) -> str:
-    return (
-        "(SELECT mark.message_id FROM chat_message_positions mark "
-        f"WHERE mark.sequence_key={sequence_key} AND mark.source_kind='sync' AND mark.source_key=position_key('{MARK}'))"
-    )
-
-
-def behind(trace: str) -> str:
-    """Whether the mark of the trace ``trace`` (an SQL expression) is behind its Sequence row.
-
-    Scalar lookups rather than a join: joined with the Agent and Sequence
-    rows, one trace's check took 0.2 ms to plan and 0.02 ms to run.
-    """
-    key = f"sequence_key_of({trace})"
-    return (
-        f"{_mark_of_key(key)} IS DISTINCT FROM "
-        f"(SELECT sequence.xmin::text FROM sequences sequence WHERE sequence.sequence_id={trace})"
-    )
 # Each message's contribution: its sender for an input that is not a relayed
 # copy, each user it names for a model message; after the last context reset.
 # The reset floor names the trace as a parameter: tied to the outer row, PG
@@ -142,10 +136,8 @@ _ACTIVITY_ROWS = (
     " UNION ALL SELECT recipient FROM unnest(CASE WHEN position.segment_type='model'"
     "  THEN position.recipient_users ELSE '{}'::text[] END) recipient"
     ") contribution "
-    "WHERE position.sequence_key=sequence_key_of(%s) AND position.source_kind<>'sync' AND position.created_at IS NOT NULL "
-    "AND position.ordinal > COALESCE((SELECT MAX(reset.ordinal) FROM operation_positions reset "
-    "JOIN agent_operations operation USING(operation_id) "
-    "WHERE reset.sequence_key=sequence_key_of(%s) AND operation.kind='context_reset'), 0)"
+    "WHERE position.sequence_key=sequence_key_of(%s) AND position.created_at IS NOT NULL "
+    "AND position.ordinal > (SELECT chat_floor FROM sequences WHERE sequence_id=%s)"
 )
 _ACTIVITY_GROUP = " GROUP BY position.sequence_key, contribution.actor"
 
@@ -159,7 +151,7 @@ def _changed(table: str, columns: Sequence[str]) -> str:
 
 
 def _replace_projection(connection: Any, table: str, columns: Sequence[str], key_size: int,
-                        desired: str, parameters: tuple, sequence_id: str, *, scope: str = "") -> None:
+                        desired: str, parameters: tuple, sequence_id: str) -> None:
     """Reconcile a locked trace against one materialized canonical projection.
 
     Deletion and upsert keys are disjoint. Both consume the same statement
@@ -170,7 +162,7 @@ def _replace_projection(connection: Any, table: str, columns: Sequence[str], key
     values = columns[key_size:]
     connection.execute(
         "WITH desired(" + ",".join(columns) + ") AS MATERIALIZED (" + desired + "), "
-        "removed AS (DELETE FROM " + table + " AS stored WHERE stored." + selector + " " + scope
+        "removed AS (DELETE FROM " + table + " AS stored WHERE stored." + selector + " "
         + " AND NOT EXISTS (SELECT 1 FROM desired wanted WHERE "
         + " AND ".join(f"wanted.{key}=stored.{key}" for key in keys) + ") RETURNING 1) "
         "INSERT INTO " + table + " AS stored (" + ",".join(columns) + ") "
@@ -183,7 +175,8 @@ def _replace_projection(connection: Any, table: str, columns: Sequence[str], key
 
 def create(connection: Any) -> None:
     """Create the projection in a new store."""
-    connection.executescript(TABLE_SQL)
+    connection.executescript(SEQUENCE_DDL + TABLE_SQL + placement_storage.DDL + transform_index.TABLE + transform_index.TRIGGER
+                             + transform_index.BACKFILL_FUNCTION)
     connection.execute(POSITION_VIEW)
     for name, definition in INDEX_SQL.items():
         connection.execute(f"CREATE INDEX {name} {definition}")
@@ -208,12 +201,21 @@ def _reply_facts(metadata: str) -> str:
     )
 
 
+def _primary(metadata: str, segment_type: str, sequence_id: str) -> str:
+    reservation = placement_storage.primary_execution(f"{metadata}#>>'{{message,message_id}}'", f"sequence_key_of({sequence_id})")
+    return f"CASE WHEN {segment_type}='input' THEN {reservation} END"
+
+
 SEGMENT_ROWS = (
     "SELECT member.sequence_id,'segment',segment.segment_id,member.ordinal,segment.segment_type,"
     "parsed.metadata #>> '{message,message_id}',COALESCE(parsed.metadata ->> 'kind',''),"
     "COALESCE(NULLIF(parsed.metadata#>>'{message,created_at}','')::timestamptz,segment.finished_at,segment.started_at),segment.created_by_actor_ref,parsed.metadata #>> '{message,business_ref}',"
     + _recipient_users("parsed.metadata #> '{message,recipients}'") + ","
     + _reply_facts("parsed.metadata")
+    + ",segment.created_by_agent_id,NULLIF(segment.execution_id,''),"
+    + "COALESCE(parsed.metadata->>'kind'='appended_provider_input' AND "
+    + TYPED_BY_USER.format(metadata='parsed.metadata') + ",false),segment.segment_type='model',"
+    + _primary("parsed.metadata","segment.segment_type","member.sequence_id")
     + " FROM sequence_segments member JOIN segments segment USING(segment_id) "
     "CROSS JOIN LATERAL (SELECT segment.metadata_json AS metadata) parsed "
     "WHERE member.sequence_id=%s AND jsonb_typeof(segment.metadata_json -> 'message')='object'"
@@ -225,55 +227,29 @@ NOTICE_ROWS = (
     "operation.created_by_actor_ref,operation.metadata #>> '{message,business_ref}',"
     + _recipient_users("operation.metadata #> '{message,recipients}'") + ","
     + _reply_facts("operation.metadata")
+    + ",operation.agent_id,NULLIF(operation.execution_id,''),false,"
+    + "coalesce(operation.metadata#>'{message,parts}' @> '[{\"type\":\"subagent_run\"}]'::jsonb OR "
+    + "operation.metadata#>'{message,parts}' @> '[{\"type\":\"async_questions\"}]'::jsonb,false),NULL::text"
     + " FROM positioned_operations position JOIN agent_artifacts operation USING(operation_id) "
     "WHERE position.sequence_id=%s AND position.source_kind='notice' AND operation.kind='notice' "
     "AND jsonb_typeof(operation.metadata->'message')='object'"
 )
 
 
-def mark(connection: Any, sequence_id: str) -> None:
-    """The trace's rows and kept activity are current at its version."""
-    connection.execute(
-        "INSERT INTO chat_message_positions "
-        "(sequence_key,source_kind,source_key,ordinal,segment_type,message_id,message_kind) "
-        "SELECT sequence_key,'sync',position_key(%s),0,'',xmin::text,'' FROM sequences WHERE sequence_id=%s "
-        "ON CONFLICT (sequence_key,source_kind,source_key) DO UPDATE SET message_id=EXCLUDED.message_id "
-        "WHERE chat_message_positions.message_id IS DISTINCT FROM EXCLUDED.message_id",
-        (MARK, sequence_id),
-    )
-
-
 def current(connection: Any, sequence_id: str) -> bool:
     row = connection.execute(
-        f"SELECT {_mark_of_key('trace.sequence_key')} IS DISTINCT FROM trace.xmin::text AS behind "
-        "FROM sequences trace WHERE trace.sequence_id=%s",
-        (sequence_id,),
+        f"SELECT {BEHIND} AS behind FROM sequences WHERE sequence_id=%s", (sequence_id,),
     ).fetchone()
     return bool(row) and not row["behind"]
 
 
 def lagging(connection: Any, sequence_ids: Sequence[str] | None = None) -> list[str]:
-    """The traces among ``sequence_ids`` (every Agent's trace for None) whose mark is behind."""
-    if sequence_ids is None:
-        # Every mark in one scan of its partial index (chat_message_positions_mark_idx)
-        # rather than one primary-key descent per trace: 50 ms for 7,018 traces before, 10 ms after.
-        rows = connection.execute(
-            "WITH mark AS (SELECT sequence_key, message_id FROM chat_message_positions "
-            f"WHERE source_kind='sync' AND source_key=position_key('{MARK}')) "
-            "SELECT sequence.sequence_id FROM agents agent "
-            "JOIN sequences sequence ON sequence.sequence_key=agent.trace_sequence_key "
-            f"LEFT JOIN mark ON mark.sequence_key=sequence.sequence_key WHERE {BEHIND}"
-        ).fetchall()
-    else:
-        requested = list(dict.fromkeys(str(item) for item in sequence_ids if str(item)))
-        if not requested:
-            return []
-        rows = connection.execute(
-            "SELECT trace.sequence_id FROM sequences trace WHERE trace.sequence_id=ANY(%s) "
-            f"AND {_mark_of_key('trace.sequence_key')} IS DISTINCT FROM trace.xmin::text",
-            (requested,),
-        ).fetchall()
-    return [str(row["sequence_id"]) for row in rows]
+    where = "" if sequence_ids is None else " AND sequence_id=ANY(%s)"
+    rows = connection.execute(
+        f"SELECT sequence_id FROM sequences JOIN agents ON trace_sequence_key=sequence_key WHERE {BEHIND}" + where,
+        () if sequence_ids is None else (list(sequence_ids),),
+    ).fetchall()
+    return [row["sequence_id"] for row in rows]
 
 
 def bring_current(connection: Any, sequence_id: str) -> None:
@@ -305,28 +281,89 @@ def refresh_activity(connection: Any, sequence_id: str) -> None:
     )
 
 
-def upsert_segments(connection: Any, sequence_id: str, segment_ids: Sequence[str]) -> None:
+def _place_changed(connection: Any, sequence_id: str, rows: Sequence, removed: Sequence = ()) -> None:
+    changed = [*rows, *removed]
+    if not changed:
+        return
+    ordinals = [r["ordinal"] for r in changed]
+    # An ordinary replacement only affects its own occurrence. Changing an
+    # input which delimits a reply block can also move subsequent outputs.
+    anchor_fields = ("ordinal", "message_id", "work_execution", "primary_execution", "typed_append", "author_agent")
+    def anchors(items):
+        return {tuple(r[key] for key in anchor_fields) for r in items if r["typed_append"] or r["primary_execution"]}
+    until = max(ordinals) if anchors(rows) == anchors(removed) else None
+    receipts = [r["reply_to"] for r in changed if r["segment_type"] == "harness" and r["reply_to"]]
+    connection.execute(
+        "SELECT project_chat_placement(sequence_key_of(%s),%s,%s,%s)",
+        (sequence_id, min(ordinals), receipts, until),
+    )
+
+
+_PLACEMENT_FACTS = "ordinal,segment_type,reply_to,message_id,work_execution,primary_execution,typed_append,author_agent"
+
+
+def upsert_segments(connection: Any, sequence_id: str, segment_ids: Sequence[str], *, removed=()) -> None:
     if not segment_ids:
         return
-    connection.execute(
+    rows = connection.execute(
         f"INSERT INTO chat_message_positions {COLUMNS} {storage_rows(SEGMENT_ROWS + ' AND member.segment_id=ANY(%s)')} "
         f"ON CONFLICT (sequence_key,source_kind,source_key) DO UPDATE SET {UPDATE_COLUMNS}"
-        + _changed("chat_message_positions", POSITION_COLUMNS[3:]),
+        + _changed("chat_message_positions", POSITION_COLUMNS[3:]) + " RETURNING " + _PLACEMENT_FACTS,
         (sequence_id, list(segment_ids)),
-    )
+    ).fetchall()
+    _place_changed(connection, sequence_id, rows, removed)
     _add_activity(connection, sequence_id, "segment", segment_ids)
 
 
 def upsert_notices(connection: Any, sequence_id: str, operation_ids: Sequence[str]) -> None:
     if not operation_ids:
         return
-    connection.execute(
+    rows = connection.execute(
         f"INSERT INTO chat_message_positions {COLUMNS} {storage_rows(NOTICE_ROWS + ' AND position.operation_id=ANY(%s)')} "
         f"ON CONFLICT (sequence_key,source_kind,source_key) DO UPDATE SET {UPDATE_COLUMNS}"
-        + _changed("chat_message_positions", POSITION_COLUMNS[3:]),
+        + _changed("chat_message_positions", POSITION_COLUMNS[3:]) + " RETURNING " + _PLACEMENT_FACTS,
         (sequence_id, list(operation_ids)),
-    )
+    ).fetchall()
+    _place_changed(connection, sequence_id, rows)
     _add_activity(connection, sequence_id, "notice", operation_ids)
+
+
+def replace_segments(connection: Any, sequence_id: str, sources: Sequence[str], target: str) -> None:
+    """A transformation preserves the first consumed ordinal and all unrelated occurrences."""
+    removed = connection.execute(
+        "DELETE FROM chat_message_positions WHERE sequence_key=sequence_key_of(%s) AND source_kind='segment' "
+        "AND source_key=ANY(ARRAY(SELECT position_key(id) FROM unnest(%s::text[]) ids(id))) "
+        "RETURNING actor_ref,recipient_users,created_at," + _PLACEMENT_FACTS,
+        (sequence_id, list(sources)),
+    ).fetchall()
+    upsert_segments(connection, sequence_id, [target], removed=removed)
+    last_removed = {}
+    for row in removed:
+        actors = row["recipient_users"] or [] if row["segment_type"] == "model" else []
+        if row["segment_type"] == "input" and row["actor_ref"]:
+            actors = [row["actor_ref"].lower()]
+        for actor in actors:
+            if row["created_at"] and (actor not in last_removed or row["created_at"] > last_removed[actor]):
+                last_removed[actor] = row["created_at"]
+    if not last_removed:
+        return
+    actors = [r["actor"] for r in connection.execute(
+        "SELECT a.actor FROM chat_actor_activity a JOIN unnest(%s::text[],%s::timestamptz[]) "
+        "removed(actor,latest_at) USING(actor) WHERE a.sequence_key=sequence_key_of(%s) "
+        "AND a.latest_at<=removed.latest_at",
+        (list(last_removed), list(last_removed.values()), sequence_id),
+    ).fetchall()]
+    if actors:
+        # Only the people whose previous maximum was removed can move backwards.
+        connection.execute(
+            "WITH desired AS MATERIALIZED (" + _ACTIVITY_ROWS
+            + " AND contribution.actor=ANY(%s)" + _ACTIVITY_GROUP + "), "
+            "removed AS (DELETE FROM chat_actor_activity a WHERE sequence_key=sequence_key_of(%s) "
+            "AND a.actor=ANY(%s) AND NOT EXISTS (SELECT FROM desired d WHERE d.actor=a.actor)) "
+            "INSERT INTO chat_actor_activity SELECT * FROM desired ON CONFLICT (sequence_key,actor) "
+            "DO UPDATE SET latest_at=excluded.latest_at WHERE chat_actor_activity.latest_at<>excluded.latest_at",
+            (RELAYED_COPY_PATTERN, sequence_id, sequence_id, list(actors), sequence_id, list(actors)),
+        )
 
 
 def refresh_sequence(connection: Any, sequence_id: str) -> None:
@@ -334,7 +371,14 @@ def refresh_sequence(connection: Any, sequence_id: str) -> None:
     _replace_projection(
         connection, "chat_message_positions", STORAGE_COLUMNS, 3,
         storage_rows(SEGMENT_ROWS + " UNION ALL " + NOTICE_ROWS), (sequence_id, sequence_id), sequence_id,
-        scope="AND stored.source_kind<>'sync'",
     )
+    connection.execute(
+        "UPDATE sequences s SET projected_chat_revision=chat_revision, chat_floor=f.ordinal "
+        "FROM (SELECT coalesce(max(p.ordinal),0) AS ordinal FROM operation_positions p "
+        "JOIN agent_operations o USING(operation_id) WHERE p.sequence_key=sequence_key_of(%s) "
+        "AND o.kind='context_reset') f WHERE s.sequence_id=%s AND "
+        "(s.projected_chat_revision,s.chat_floor) IS DISTINCT FROM (s.chat_revision,f.ordinal)",
+        (sequence_id, sequence_id),
+    )
+    connection.execute("SELECT project_chat_placement(sequence_key_of(%s),0,ARRAY[]::text[])", (sequence_id,))
     refresh_activity(connection, sequence_id)
-    mark(connection, sequence_id)

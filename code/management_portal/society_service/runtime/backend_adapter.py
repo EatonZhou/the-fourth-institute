@@ -35,22 +35,6 @@ def _chatroom_terminal(fact: ResidentTerminalFact) -> dict[str, Any]:
     return {}
 
 
-def _mailbox_terminal(fact: ResidentTerminalFact) -> list[str]:
-    """A finished Mailbox group finishes its members with its state and replies (decision_15f7df737ed5)."""
-
-    try:
-        from ..resident import mailbox as resident_mailbox, record_domain as resident_record_domain
-
-        record = resident_record_domain.find_resident(fact.resident_id) or {}
-        if not record or not resident_mailbox.members_of(record, fact.message_id):
-            return []
-        return resident_mailbox.finish_group(record, fact.message_id, fact.terminal_status)
-    except Exception:  # noqa: BLE001 - member reads follow the group even without this write
-        LOGGER.warning("Mailbox group %s of %s did not finish its members", fact.message_id,
-                       fact.resident_id, exc_info=True)
-        return []
-
-
 class LineageBackendRuntimeAdapter:
     """Bind stable runtime ports to the authoritative Lineage engine."""
 
@@ -96,9 +80,6 @@ class LineageBackendRuntimeAdapter:
         chatroom = _chatroom_terminal(fact)
         if chatroom:
             result["chatroom"] = chatroom
-        members = _mailbox_terminal(fact)
-        if members:
-            result["mailbox_members"] = members
         return result
 
     def poll_all(self) -> dict[str, Any]:

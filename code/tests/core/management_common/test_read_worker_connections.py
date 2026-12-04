@@ -91,6 +91,22 @@ def test_projection_error_rolls_back_and_keeps_nested_domains_isolated(monkeypat
     assert outer.raw.closed
 
 
+def test_projection_checkout_preserves_local_search_path_until_transaction_ends():
+    """共享读连接上的局部 schema 切换在事务内生效，回滚后恢复到借用方。"""
+    configure_runtime(society_read_worker=True)
+    database = portal_database(schema="reader_routing")
+    try:
+        with database.install_schema():
+            pass
+        with database.connect() as connection:
+            connection.execute("SET LOCAL search_path TO pg_catalog")
+            assert connection.execute("SELECT current_schema()").fetchone()[0] == "pg_catalog"
+            connection.rollback()
+            assert connection.execute("SELECT current_schema()").fetchone()[0] == database.schema
+    finally:
+        database.close()
+
+
 def test_projection_connections_are_bounded_and_close_with_last_owner(monkeypatch):
     """投影读连接数满两个时新读取等待，所有使用者关闭后连接随之关闭"""
     configure_runtime(society_read_worker=str('1').lower() not in {'0', 'false', 'no', 'off', ''})

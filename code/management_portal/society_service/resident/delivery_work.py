@@ -28,12 +28,23 @@ def drain(resident_id):
     store = get_lineage_data_store()
     with store.database.read() as connection:
         rows = connection.execute(
-            f"SELECT message_id,revision FROM {TABLE} WHERE resident_id=%s ORDER BY revision,message_id",
+            f"SELECT message_id,revision,terminal_pending FROM {TABLE} WHERE resident_id=%s ORDER BY revision,message_id",
             (resident_id,),
         ).fetchall()
     if not rows:
         return True
-    cutoff = max(row["revision"] for row in rows)
+    from .conversation_stream import get_repository
+    outstanding = set()
+    for row in rows:
+        if row["terminal_pending"]:
+            repository = get_repository()
+            key = (resident_id, row["message_id"])
+            repository.publish_archived_input_state(*key)
+            state = repository.input_statuses_by_id([key]).get(key, {})
+            if state.get("state") in {"running", "queued"}:
+                # A later pass can see the archived execution. A deliberate
+                # requeue clears the old terminal request in its own transaction.
+                outstanding.add(row["message_id"])
     try:
         record = resident_catalog.get_catalog().get(resident_id)
     except KeyError:
@@ -58,13 +69,30 @@ def drain(resident_id):
         resident_media_domain.cleanup_expired_input_images(record)
         if not settled:
             return False
-    store.database.write(lambda connection: connection.execute(
-        f"DELETE FROM {TABLE} WHERE resident_id=%s AND revision<=%s", (resident_id, cutoff),
+    store.database.write(lambda connection: connection.executemany(
+        f"DELETE FROM {TABLE} WHERE resident_id=%s AND message_id=%s AND revision=%s",
+        [(resident_id, row["message_id"], row["revision"]) for row in rows if row["message_id"] not in outstanding],
     ))
-    return True
+    return not outstanding
 
 
 def recover():
+    from ..state_store import get_lineage_data_store
+    from .conversation_stream import get_repository
+    store = get_lineage_data_store()
+    with store.database.read() as connection:
+        active = connection.execute(
+            "SELECT i.resident_id,i.message_id FROM conversation_input_states i "
+            "WHERE i.state IN ('running','queued') AND i.group_id IS NULL "
+            "AND NOT EXISTS (SELECT FROM resident_mailbox m WHERE (m.resident_id,m.message_id)="
+            "(i.resident_id,i.message_id)) AND NOT EXISTS (SELECT FROM resident_execution_work w "
+            "WHERE w.resident_id=i.resident_id AND w.input_message_id=i.message_id)"
+        ).fetchall()
+    for resident_id, message_id in store.terminal_input_receipts([(r["resident_id"], r["message_id"]) for r in active]):
+        try:
+            get_repository().publish_archived_input_state(resident_id, message_id)
+        except Exception:
+            LOGGER.exception("Could not reconcile archived input %s of %s", message_id, resident_id)
     for resident_id in pending_ids():
         try:
             drain(resident_id)

@@ -245,13 +245,25 @@ def register(
             operation_id=operation_id,
         )
         provider_context["resource_id"] = expected_id
-    with creation_operation(operation_id):
-        result = provider.register(clean_payload, **provider_context)
-    return service._complete_mutation(
-        result, resource_type=clean_type, expected_id=expected_id,
-        actor=clean_actor, kind="create", wait_for_index=wait_for_index,
-        index_timeout=index_timeout,
-    )
+    stage = "provider"
+    try:
+        with creation_operation(operation_id):
+            result = provider.register(clean_payload, **provider_context)
+        stage = "completion"
+        return service._complete_mutation(
+            result, resource_type=clean_type, expected_id=expected_id,
+            actor=clean_actor, kind="create", wait_for_index=wait_for_index,
+            index_timeout=index_timeout,
+        )
+    except Exception as exc:
+        if provider.service_managed_registration and mode == "write":
+            # Keep the original failure visible even when its database is unavailable.
+            try:
+                service._registrations.record_failure(expected_id, stage + "/" + type(exc).__name__)
+            except Exception:
+                import logging
+                logging.getLogger(__name__).exception("Cannot record registration failure for %s", expected_id)
+        raise
 
 
 def existing_identity(

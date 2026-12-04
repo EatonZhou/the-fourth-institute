@@ -89,7 +89,7 @@ def test_agent_completely_empty_schema_is_created():
     store = AgentDataStore()
     assert store.ensure_agent("resident_new_database")["agent_id"] == "resident_new_database"
     with connect(store) as connection:
-        assert connection.execute("SELECT value FROM agent_store_meta WHERE key='schema'").fetchone()[0] == "tfi.agent-data.v19"
+        assert connection.execute("SELECT value FROM agent_store_meta WHERE key='schema'").fetchone()[0] == "tfi.agent-data.v20"
         assert connection.execute("SELECT to_regclass('execution_inputs')").fetchone()[0]
 
 

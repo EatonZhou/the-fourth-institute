@@ -2177,6 +2177,9 @@ def cancel_resident_execution_for_target(
             resident_input_queue_domain.withdraw_waiting_inputs(record, current, [item["user_message_id"] for item in cleared_queue], now)
         else:
             resident_execution_work.write(record, current)
+        if submitted_id := resident_execution_work.submitted_execution_id(current):
+            from ..lifecycle import notify_execution_cancellation
+            notify_execution_cancellation(submitted_id, resident_execution_work.request_actor(current))
 
     if held_continuation:
         try:

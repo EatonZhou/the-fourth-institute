@@ -96,7 +96,7 @@
     },
     {
       "path": "knowledge/decision/20260823__decision__Portal_Agent数据采用不可变Segment_当前Sequence与Canonical_Execution__decision_b1ab45c4b3ec.md",
-      "sha256": "cf8aded80f1a32769b8d32b347c6907cd5edd516d58247d1ec514267783be157"
+      "sha256": "3bae751a2c3f756e6a4d2b34f9f77c07029ab9dc03df8a4ddefcc1e829042ec8"
     },
     {
       "path": "knowledge/decision/20260825__decision__Portal_LineageData采用结构化图事实_运行投影与投递协调__decision_71aa039e3211.md",
@@ -236,7 +236,7 @@
     },
     {
       "path": "knowledge/decision/20260903__decision__Paper_后台研究任务与产物协议__decision_e37f240e186d.md",
-      "sha256": "1b3d2dbfec5a6303ea5dfa82d24db85da09d58630900a535f9263ff82b8435d2"
+      "sha256": "c4ea09854d9683d7f19a52fa43d4f7712f622e6af92e22042f5a8f569f5b9833"
     },
     {
       "path": "knowledge/decision/20260903__decision__Portal_ASGI、同步_HTTP_Handler_与长连接边界__decision_ecf0f2b2de28.md",
@@ -372,7 +372,7 @@
     },
     {
       "path": "knowledge/decision/20260903__decision__Portal_领域数据所有权与数据库分区__decision_86aed2f0e8c7.md",
-      "sha256": "ccd0fbdfcef970385c445598c8d4a72c80100fb2061b0d9fd542948a5cfc2f01"
+      "sha256": "bd02a2801f3f66438cc306b4ee34b400c48542b86a4b1cf83c389c3b5440ebac"
     },
     {
       "path": "knowledge/decision/20260903__decision__Project_Board_页面与_Project_Page_投影__decision_46c37026e8ea.md",
@@ -616,7 +616,7 @@
     },
     {
       "path": "knowledge/decision/20261018__decision__HATG_ISA：Mailbox_指令__decision_c54e68a82d7a.md",
-      "sha256": "67f83b1d9e0914f09565cd1bf6a7472399943b65733df1d84fbb546bc9deb6ff"
+      "sha256": "3adfcacf3efc7512bb2c726c0707dafa470ebcc65f158be332ab5bd9bd535e7c"
     },
     {
       "path": "knowledge/decision/20261018__decision__The_Fourth_Institute_开源发行：命名、发行单元、首次部署与发布工作台__decision_15aab18c0ab3.md",

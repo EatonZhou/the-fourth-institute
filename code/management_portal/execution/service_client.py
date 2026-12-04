@@ -462,6 +462,7 @@ class ExecutionService:
         after_sequence: int = 0,
         timeout_seconds: float | None = None,
         cancellation_requested: Callable[[], bool] | None = None,
+        cancellation_check_seconds: float | None = None,
         on_events: Callable[[list[dict[str, Any]]], None] | None = None,
         on_snapshot: Callable[[dict[str, Any]], bool | None] | None = None,
     ) -> dict[str, Any]:
@@ -473,6 +474,7 @@ class ExecutionService:
         )
         observation = _ExecutionObservation(execution_id, after_sequence)
         cancel_sent = False
+        next_cancel_check = 0.0
         last_control_plane_error = ""
         while deadline is None or time.monotonic() < deadline:
             remaining = (
@@ -482,21 +484,18 @@ class ExecutionService:
             )
             wait_seconds = min(30.0, remaining)
             try:
-                # Business cancellation is local to this waiter; it does not
-                # wake a Scheduler wait until we deliver the control request.
-                # A quiet provider/tool must not hide Stop behind a 30s RPC.
                 if not cancel_sent and cancellation_requested is not None:
-                    if cancellation_requested():
-                        self.cancel(
-                            execution_id,
-                            actor=actor,
-                            reason="execution cancelled by caller",
-                        )
-                        cancel_sent = True
-                    else:
-                        wait_seconds = min(
-                            wait_seconds, _CANCELLATION_CHECK_SECONDS,
-                        )
+                    # Callers with direct Stop delivery check only to recover a
+                    # lost notification, even when a busy turn produces events.
+                    now = time.monotonic()
+                    if cancellation_check_seconds is None or now >= next_cancel_check:
+                        if cancellation_requested():
+                            self.cancel(execution_id, actor=actor, reason="execution cancelled by caller")
+                            cancel_sent = True
+                        else:
+                            next_cancel_check = now + max(0.1, cancellation_check_seconds or _CANCELLATION_CHECK_SECONDS)
+                    if not cancel_sent:
+                        wait_seconds = min(wait_seconds, max(0.1, next_cancel_check - now))
                 reply = self.client.request(
                     "execution.wait",
                     observation.wait_params(actor, wait_seconds),

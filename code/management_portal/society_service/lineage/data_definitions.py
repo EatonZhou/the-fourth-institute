@@ -203,6 +203,8 @@ class LineageDefinitions:
         self.database = database
         self.project_graphs = project_graphs
         self.deletions = deletions
+        from .snapshot_cache import SnapshotCache
+        self.snapshot_cache = SnapshotCache()
 
     def lineage_listing_records(self) -> list[dict[str, Any]]:
         with self.database.read() as connection:
@@ -467,13 +469,18 @@ class LineageDefinitions:
     ) -> tuple[dict[str, Any], dict[str, Any]]:
         """Read definition and runtime from one PostgreSQL snapshot."""
 
+        from .snapshot_cache import versions
         with self.database.snapshot() as connection:
-            definition = _read_definition(
-                connection,
-                lineage_id,
-            )
-            runtime = lineage_data_runtime.runtime_from_connection(
-                connection,
-                lineage_id,
-            )
-        return lineage_state_domains.definition_projection(definition), runtime
+            def definition():
+                return definition_from_connection(connection, lineage_id)
+
+            def runtime():
+                return lineage_data_runtime.runtime_from_connection(connection, lineage_id)
+
+            tokens = versions(connection, lineage_id)
+            if tokens is None:
+                return definition(), runtime()
+            from management_portal.execution.transaction_facts import current_execution_versions
+            graph = self.snapshot_cache.read((lineage_id, "graph"), tokens[0], definition)
+            observations = current_execution_versions(connection, [node["id"] for node in graph["nodes"]])
+            return graph, self.snapshot_cache.read((lineage_id, "runtime"), (tokens[1], observations), runtime)

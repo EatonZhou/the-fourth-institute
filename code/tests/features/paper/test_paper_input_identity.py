@@ -313,3 +313,21 @@ def test_paper_workflow_target_contribution_does_not_claim_other_applications(mo
     provider = dict(portal_features.contributions('workflow.targets'))['paper']
     assert provider(['target']) == [paper]
     assert calls == [['target']]
+
+
+def test_deep_read_rejection_retains_reason_and_original_instruction(monkeypatch, tmp_path):
+    from management_portal.society_service.workflow.lineage_workflows import WorkflowFailed
+    state = {"job_id": "rejection", "paper_id": "paper_0123456789ab", "status": "queued", "created_by": "alice"}
+    _install_job(monkeypatch, tmp_path, state)
+    failure = WorkflowFailed({**HANDLE, "instruction_id": "inst_lin_original"}, {
+        "submission_reason": "workflow role is unavailable",
+        "submission_error": {"code": "instruction.forbidden", "commit_state": "not_committed"},
+    })
+    monkeypatch.setattr(paper_projection, "turn", Mock(side_effect=failure))
+    paper_reading_jobs._run_deep_read_job(state["job_id"])
+    assert state["status"] == "error"
+    receipt = state["resident_handoff"]
+    assert receipt["instruction_id"] == "inst_lin_original"
+    assert receipt["submission_state"] == "not_submitted"
+    assert receipt["submission_reason"] == "workflow role is unavailable"
+    assert receipt["input_message_id"] == ""

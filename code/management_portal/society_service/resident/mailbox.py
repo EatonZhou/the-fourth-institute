@@ -54,40 +54,8 @@ def is_group_item(item: Mapping[str, Any]) -> bool:
     return bool(item.get("mailbox_members"))
 
 
-def _group_message_members(resident_id: str, group_id: str) -> list[str]:
-    message = resident_conversation_stream.get_repository().message(resident_id, group_id) or {}
-    return _group_members_from_message(message)
-
-
-def _group_members_from_message(message: Mapping[str, Any]) -> list[str]:
-    if str(message.get("author_id") or "") != "mailbox":
-        return []
-    return [
-        str(member.get("message_id") or "")
-        for part in message.get("content_parts") or []
-        if isinstance(part, Mapping) and part.get("type") == "mailbox"
-        for member in part.get("members") or []
-        if isinstance(member, Mapping) and member.get("message_id")
-    ]
-
-
 def _groups_of(resident_id: str, message_ids: list[str]) -> dict[str, str]:
-    """The group each message belongs to now: in the Mailbox while it waits, in the trace once delivered."""
-
-    if not message_ids:
-        return {}
-    groups = resident_conversation_stream.get_repository().agent_data.message_groups(resident_id, message_ids)
-    waiting = {
-        entry["message_id"]: entry
-        for entry in get_lineage_data_store().mailbox_entries([resident_id], message_ids=message_ids)
-    }
-    for message_id in message_ids:
-        entry = waiting.get(message_id)
-        if entry is not None:
-            groups[message_id] = entry["group_id"]
-            continue
-        groups.setdefault(message_id, "")
-    return groups
+    return get_lineage_data_store().mailboxes.input_groups(resident_id, message_ids)
 
 
 def group_of(record: Mapping[str, Any], message_id: str) -> str:
@@ -117,31 +85,11 @@ def members_of(record: Mapping[str, Any], group_id: str) -> list[str]:
     if not clean:
         return []
     key = (resident_id, clean)
-    waiting = get_lineage_data_store().mailboxes.waiting_group_members([key])[key]
-    if waiting:
-        return waiting
-    members = _group_message_members(resident_id, clean)
-    groups = _groups_of(resident_id, members)
-    return [member for member in members if groups.get(member) == clean]
+    return members_of_many([key])[key]
 
 
 def members_of_many(requests, *, stored_messages=None) -> dict[tuple[str, str], list[str]]:
-    """Current group membership for selected inputs across holders, scoped to this read."""
-    result = get_lineage_data_store().mailboxes.waiting_group_members(requests)
-    missing = [key for key, members in result.items() if not members]
-    messages = stored_messages if stored_messages is not None else {}
-    unread = [key for key in missing if key not in messages]
-    if unread:
-        messages = {**messages, **resident_conversation_stream.get_repository().messages.stored_messages_many(unread)}
-    groups = {key: _group_members_from_message(messages.get(key) or {}) for key in missing}
-    by_resident = {}
-    for (resident, _), members in groups.items():
-        by_resident.setdefault(resident, []).extend(members)
-    current = {resident: _groups_of(resident, list(dict.fromkeys(members)))
-               for resident, members in by_resident.items() if members}
-    for key, members in groups.items():
-        result[key] = [member for member in members if current.get(key[0], {}).get(member) == key[1]]
-    return result
+    return get_lineage_data_store().mailboxes.group_members(requests)
 
 
 def _member_prompt(index: int, item: Mapping[str, Any], message: Mapping[str, Any]) -> str:
@@ -260,39 +208,8 @@ def group_item(
     return item
 
 
-def finish_group(record: Mapping[str, Any], group_id: str, terminal_state: str, *, withdrawn_at: str = "") -> list[str]:
-    """Give every member the group's terminal state; repeatable.  The group's replies answer its members."""
-
-    if terminal_state not in TERMINAL_STATES:
-        return []
-    member_ids = members_of(record, group_id)
-    if not member_ids:
-        return []
-    resident_id = resident_lineage.resident_id(record)
-    repository = resident_conversation_stream.get_repository()
-    for member_id in member_ids:
-        error = {"grouped_into_message_id": group_id} if terminal_state != "completed" else None
-        if withdrawn_at:
-            # Freeze the withdrawal cause on each unfinished original, rather
-            # than following a group which could later be explicitly retried.
-            if repository.input_state(resident_id, member_id).get("state") in TERMINAL_STATES:
-                continue
-            error = {**(error or {}), "code": "queue_withdrawn",
-                     "message": "等待中的输入已撤回，未送达执行"}
-        repository.set_input_state(
-            resident_id, member_id, terminal_state,
-            error=error, updated_at=withdrawn_at,
-        )
-    return member_ids
-
-
 def project_input_state(record: Mapping[str, Any], message_id: str, state: dict[str, Any]) -> dict[str, Any]:
-    """A member reports its group and follows the group's progress.
-
-    Members are finished durably when the group's terminal fact arrives; this
-    projection also covers the moments before that write (and inputs injected
-    into a running turn, whose terminal fact names the turn, not the group).
-    """
+    """Attach group identity and work detail to the durable member receipt."""
 
     group_id = group_of(record, message_id)
     if not group_id:
@@ -316,12 +233,6 @@ def _project_group_state(state: Mapping[str, Any], group_id: str, group_state: M
     if ((state.get("work") or {}).get("state", "unknown") == "unknown"
             and (group_state.get("work") or {}).get("state", "unknown") != "unknown"):
         projected["work"] = copy.deepcopy(group_state["work"])
-    group_status = str(group_state.get("state") or "")
-    if group_status == "running":
-        projected["state"] = "running"
-    elif group_status in TERMINAL_STATES and not (group_state.get("error") or {}).get("code") == SPLIT_REASON:
-        projected["state"] = group_status
-        projected["reply_message_ids"] = list(group_state.get("reply_message_ids") or [])
     return projected
 
 

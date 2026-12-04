@@ -30,6 +30,8 @@ def install_execution_schema() -> None:
     agent_database = portal_database(schema="agent")
     with agent_database.install_schema() as connection:
         initialize_agent_data(connection)
+        from .agent_data import current_execution
+        current_execution.install(connection)
         from .resident.tool_prompt_store import DDL as tool_prompt_ddl
         connection.executescript(tool_prompt_ddl)
         install_harness_execution_facts(connection)

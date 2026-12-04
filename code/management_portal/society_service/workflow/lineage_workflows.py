@@ -440,6 +440,10 @@ class WorkflowBindings:
             raise
         except (InstructionError, SocietyServiceUnavailable, ResourceServiceUnavailable, OSError) as error:
             handle = submission_error(handle, error)
+            failure = handle.get("submission_error") or {}
+            has_reference = handle.get("event_id") or handle.get("trigger_path_id")
+            if not has_reference and submission_was_rejected({"status": "failed", "error": failure}):
+                raise WorkflowFailed(handle, {"submission_reason": str(error)}) from error
             return self._resolved(self.resolve(handle, actor=actor, entry=entry))
         handle.update({key: str(receipt.get(key) or "") for key in ("event_id", "trigger_path_id")})
         delivery = receipt.get("delivery") or {}
@@ -480,7 +484,9 @@ class WorkflowBindings:
                 seen_cursors = set()
                 for _ in range(OBSERVATION_PAGES):
                     page = isa_client.call(actor, "ListTriggerPaths", {
-                        "lineage_id": current["lineage_id"], "limit": 200, **({"cursor": cursor} if cursor else {}),
+                        "lineage_id": current["lineage_id"], "limit": 200,
+                        **({"instruction_id": current["instruction_id"]} if current.get("instruction_id") else {}),
+                        **({"cursor": cursor} if cursor else {}),
                     }, entry=entry)
                     for path in page.get("paths") or []:
                         if self._matches_path(current, path):

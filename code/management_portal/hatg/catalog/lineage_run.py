@@ -59,7 +59,8 @@ DECLARATIONS = (
         R("generation", "integer", "新的运行代次"),
     ), mutates=True, one_of=(("component_id",), ("wire_id",))),
     _d("ListTriggerPaths", "列出从独立 Event 或 Effect 开始、在 Resident 处终止的触发流程。", (
-        R("lineage_id", description="要读取的 Lineage"), P("resident_id", description="仅包含到达该 Resident 的流程"), CURSOR(), LIMIT,
+        R("lineage_id", description="要读取的 Lineage"), P("resident_id", description="仅包含到达该 Resident 的流程"),
+        P("instruction_id", description="仅包含由该指令直接触发的流程"), CURSOR(), LIMIT,
     ), (R("paths", "array", "流程记录，从新到旧：trigger_path_id、root_kind、cause_kind、status、occurred_at、input…"),
         NEXT_CURSOR())),
     _d("GetTriggerPath", "读取触发原因、图步骤、因果边和关联的 Execution；执行内容仍由 Agent 保存。"

@@ -366,6 +366,6 @@ class ExecutionQueue:
                 )
             connection.commit()
         self.changes.forget_transient_events(ids)
-        if ids:
-            self.changes.notify("execution")
+        for execution_id in ids:
+            self.changes.notify_execution(execution_id)
         return len(ids)

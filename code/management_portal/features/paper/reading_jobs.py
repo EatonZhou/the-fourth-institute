@@ -15,24 +15,31 @@ from management_portal.features.paper.records import _now, _slugify
 from management_portal.features.paper.resident import _resident_reply
 from management_portal.features.paper.store import DATA_ROOT, LOCK, PAPER_STORE, _all_papers, _analysis_text, _extract_pdf_text, _local_pdf_for_paper, _notify_paper_projection, _paper_by_id, _paper_public, _paper_store_file, _pdf_text_for_paper, _update_paper_fields
 from management_portal.resources import get_resource_service
-from management_portal.runtime.shared_state import atomic_replace_json
+from management_portal.runtime.shared_state import atomic_replace_json, exclusive_file_lock
 
 
 ANALYSIS_ROOT = DATA_ROOT / "analysis"
 
 
+def _publish_run_record(kind: str, paper_id: str, job_id: str) -> None:
+    # A late callback must publish the latest commit, even when another Web
+    # process has already published a later update for the same file.
+    key = hashlib.sha256(f"{paper_id}\n{job_id}".encode()).hexdigest()
+    with exclusive_file_lock(PAPER_STORE.root / "_work" / "run_locks" / f"{key}.lock"):
+        latest = paper_state_store.get(kind, job_id)
+        if latest and latest.get("paper_id") == paper_id:
+            PAPER_STORE.write_run_record(latest)
+
+
 def _set_job_with_run_record(kind: str, job_id: str, patch: dict) -> dict:
-    # The run record is written before the job's lock is released, so run
-    # records of one job are written in the same order as the job itself.
-    with LOCK, paper_state_store.locked(kind):
+    with paper_state_store.database().transaction():
         values = {**patch, "updated_at": _now()}
         found = (paper_job_ownership.worker_write(job_id, values)
-                 if kind in {"deep_read_jobs", "exp_jobs"} and paper_job_ownership.is_worker()
+                 if paper_job_ownership.is_worker()
                  else paper_state_store.merge(kind, job_id, values))
-        try:
-            PAPER_STORE.write_run_record(found)
-        except Exception as exc:
-            print(f"[paper-run-record] {kind} {job_id} not recorded: {type(exc).__name__}: {exc}", flush=True)
+        if paper_id := found.get("paper_id"):
+            paper_state_store.database().database.after_commit(
+                lambda: _publish_run_record(kind, paper_id, job_id))
     return found
 
 
@@ -93,7 +100,7 @@ def _launch_deep_read_business_task(job: dict) -> dict:
     if not job_id:
         raise ValueError("Deep Read job id required")
     business_tasks.start(
-        f"paper-deep-read:{job_id}", paper_job_ownership.run, job_id, _run_deep_read_job,
+        f"paper-deep-read:{job_id}", paper_job_ownership.run_background, job_id, _run_deep_read_job,
         on_error=lambda exc: print(f"[paper-job-owner] {job_id}: {exc}", flush=True),
     )
     return job
@@ -151,7 +158,11 @@ def recover_deep_read(payload: dict, actor: str) -> dict:
     _require_artifact_sections(content, DEEP_READ_SECTIONS, "Deep Read")
     identity = "\0".join(values[name] for name in names)
     recovery_id = "deep-read-recovered-" + hashlib.sha256(identity.encode()).hexdigest()[:24]
-    with LOCK, paper_state_store.locked("deep_read_jobs"):
+    with (
+        LOCK,
+        paper_state_store.locked_item("deep_read_jobs", "paper", paper_id),
+        paper_state_store.mutation_lock("deep_read_jobs", job_id),
+    ):
         authorize()
         existing = _latest_deep_read_job(job_id=recovery_id)
         if existing:
@@ -258,7 +269,11 @@ def refresh_deep_read_provenance(payload: dict, actor: str) -> dict:
         "provider_turn_id": str((state.get("work") or {}).get("provider_turn_id") or ""),
         "evidence": "original_input_and_reply_usage",
     }
-    with LOCK, paper_state_store.locked("deep_read_jobs"):
+    with (
+        LOCK,
+        paper_state_store.locked_item("deep_read_jobs", "paper", paper_id),
+        paper_state_store.mutation_lock("deep_read_jobs", job_id),
+    ):
         authorize()
         latest = _latest_deep_read_job(paper_id=paper_id)
         if not latest or latest.get("job_id") != job_id or latest != original:
@@ -439,14 +454,20 @@ def _run_deep_read_job(job_id: str) -> None:
         transient_wait = isinstance(exc, TimeoutError) and bool(receipt.get("_submission_started") or receipt.get("input_message_id"))
         if (isinstance(exc, (WorkflowPending, InputConfirmationPending)) or transient_wait or
                 (uncertain and not isinstance(exc, (WorkflowFailed, PaperInputIdentityError)))):
-            patch = {"status": "running", "step": "confirming submission", "error": ""}
-            if receipt.get("input_message_id"):
-                patch["step"] = "waiting for Resident"
+            patch = ({"status": "running", "step": "waiting for Resident", "error": ""}
+                     if receipt.get("input_message_id") else paper_job_ownership.confirmation_patch(exc, receipt))
             if isinstance(exc, WorkflowPending):
                 from .projection import receipt_from_resident_handle
-                patch["resident_handoff"] = receipt_from_resident_handle(exc.handle)
+                patch["resident_handoff"] = {**receipt_from_resident_handle(exc.handle), **patch.get("resident_handoff", {})}
+            if "resident_handoff" in patch:
+                patch["resident_handoff"] = {**receipt, **patch["resident_handoff"]}
+                patch["resident_handoff"].pop(paper_job_ownership.CLAIM_KEY, None)
             _set_deep_read_job(job_id, patch)
             return
+        rejection = {}
+        if isinstance(exc, WorkflowFailed):
+            from .projection import receipt_from_resident_handle
+            rejection["resident_handoff"] = receipt_from_resident_handle(exc.handle)
         print(f"[paper-deep-read] {job_id} error: {exc}", flush=True)
         _set_deep_read_job(
             job_id,
@@ -454,6 +475,7 @@ def _run_deep_read_job(job_id: str) -> None:
                 "status": "error",
                 "step": "error",
                 "error": str(exc),
+                **rejection,
                 "progress": 100,
             },
         )
@@ -561,7 +583,7 @@ def start_exp(payload: dict, actor: str) -> dict:
         if not paper:
             raise KeyError("paper not found")
         paper = dict(paper)
-        with paper_state_store.locked("exp_jobs"):
+        with paper_state_store.locked_item("exp_jobs", "paper", paper_id):
             latest = _latest_exp_job(paper_id=paper_id)
             if latest and str(latest.get("status") or "") in {"queued", "running"}:
                 return latest
@@ -595,7 +617,7 @@ def _start_exp_task(job: dict) -> dict:
     if (job.get("usage") or {}).get("adoption"):
         return job  # Only the controlled adopt entry may resume this save-only job.
     job_id = str(job.get("job_id") or "")
-    business_tasks.start(f"paper-exp:{job_id}", paper_job_ownership.run, job_id, _run_exp_job,
+    business_tasks.start(f"paper-exp:{job_id}", paper_job_ownership.run_background, job_id, _run_exp_job,
                          adapter=paper_job_ownership.TableAdapter("exp_jobs"),
                          on_error=lambda exc: print(f"[paper-exp-owner] {job_id}: {exc}", flush=True))
     return job

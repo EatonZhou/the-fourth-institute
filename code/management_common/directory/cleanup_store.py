@@ -16,6 +16,16 @@ from ..portal.database import _database_schema, portal_database, portal_database
 from ..database.time import decode_times
 
 
+class _RegistrationPathLocks:
+    def __init__(self, connection, paths):
+        self.connection = connection
+        self.paths = paths
+
+    def require(self, connection, path):
+        if connection is not self.connection or lexical_path(path) not in self.paths:
+            raise ValueError('Path outside locked registration')
+
+
 class DirectoryPendingCleanup(FileExistsError):
     def __init__(self, cleanup_id: str):
         self.cleanup_id = cleanup_id
@@ -159,6 +169,28 @@ class DirectoryCleanupStore:
         connection.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s,0))',
                            (self.table + ':paths',))
 
+    def lock_registration_paths(self, connection, paths):
+        """Known locations share the legacy gate. Ancestors conflict with descendants.
+
+        Take all keys in one order before registry locks; never extend the set.
+        Native comparison rejects different case-folded components up front.
+        """
+        paths = frozenset(lexical_path(path) for path in paths)
+        if not paths:
+            raise ValueError('Directory registration needs a location')
+        connection.execute('SELECT pg_advisory_xact_lock_shared(hashtextextended(%s,0))',
+                           (self.table + ':paths',))
+        keys = {}
+        for path in paths:
+            for parent in path.parents:
+                keys.setdefault(parent.as_posix().casefold(), False)
+            keys[path.as_posix().casefold()] = True
+        for key, exclusive in sorted(keys.items()):
+            function = 'pg_advisory_xact_lock' if exclusive else 'pg_advisory_xact_lock_shared'
+            connection.execute(f'SELECT {function}(hashtextextended(%s,0))',
+                               (self.table + ':registration-location:' + key,))
+        return _RegistrationPathLocks(connection, paths)
+
     def pending_at(self, path, *, connection=None, include_descendants=True):
         target = lexical_path(path)
         with nullcontext(connection) if connection is not None else self.database.read() as conn:
@@ -176,8 +208,9 @@ class DirectoryCleanupStore:
                 if (comparison.overlaps(target, cleanup_path(row['location'])) if include_descendants
                     else comparison.contains(cleanup_path(row['location']), target))]
 
-    def assert_available(self, path, *, connection, operation_id=None):
-        self._assert_available(path, connection=connection, operation_id=operation_id)
+    def assert_available(self, path, *, connection, operation_id=None, registration_paths=None):
+        self._assert_available(path, connection=connection, operation_id=operation_id,
+                               registration_paths=registration_paths)
 
     def assert_execution_available(self, path, *, connection):
         """Reserve execution locations inside the affected directory.
@@ -188,8 +221,11 @@ class DirectoryCleanupStore:
         """
         self._assert_available(path, connection=connection, for_execution=True)
 
-    def _assert_available(self, path, *, connection, operation_id=None, for_execution=False):
-        self.lock(connection)
+    def _assert_available(self, path, *, connection, operation_id=None, for_execution=False, registration_paths=None):
+        if registration_paths is None:
+            self.lock(connection)
+        else:
+            registration_paths.require(connection, path)
         pending = self.pending_at(path, connection=connection, include_descendants=not for_execution)
         if pending:
             raise DirectoryPendingCleanup(pending[0])

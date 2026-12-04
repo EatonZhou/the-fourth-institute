@@ -189,9 +189,6 @@ class ConversationInputs:
 
         def prepare_update(current: Any) -> tuple[dict[str, Any], bool]:
             previous = input_state_value(current) if current is not None else None
-            stored = copy.deepcopy(previous)
-            if previous is not None:
-                self.with_outcomes_many({stream_id: [previous]})
             existing_error = dict((previous or {}).get("error") or {})
             error_value = dict(error) if error is not None else existing_error
             value = {
@@ -207,9 +204,9 @@ class ConversationInputs:
                     and existing_error == error_value
                     and not updated_at
                 ):
-                    return previous, previous != stored
+                    return previous, False
                 if previous == value:
-                    return value, previous != stored
+                    return value, False
                 if (
                     previous["state"] in TERMINAL_INPUT_STATES
                     and previous["state"] != clean_state
@@ -252,6 +249,29 @@ class ConversationInputs:
                 from management_portal import permission_system
 
                 permission_system.end_task_credentials(connection, stream_id, target)
+                if value.get("error", {}).get("code") == "mailbox_split":
+                    connection.execute(
+                        "UPDATE conversation_input_states SET group_id=NULL,group_position=NULL "
+                        "WHERE resident_id=%s AND group_id=%s", (stream_id, target),
+                    )
+                    return value
+            if clean_state == "running" or clean_state in TERMINAL_INPUT_STATES:
+                member_error = {}
+                if clean_state in {"failed", "cancelled"}:
+                    member_error = {**value.get("error", {}), "grouped_into_message_id": target}
+                members = connection.execute(
+                    "UPDATE conversation_input_states SET state=%s,error_json=%s,updated_at=%s "
+                    "WHERE resident_id=%s AND group_id=%s AND state IN ('queued','running') "
+                    "AND state<>%s RETURNING *",
+                    (clean_state, compact_json(member_error), value["updated_at"], stream_id, target, clean_state),
+                ).fetchall()
+                for member in members:
+                    self._record_input_change(connection, stream_id, input_state_value(member))
+                if members and clean_state in TERMINAL_INPUT_STATES:
+                    member_ids = [row["message_id"] for row in members]
+                    self.state_store.mailbox_forget(stream_id, member_ids, places=("pending",), connection=connection)
+                    for member_id in member_ids:
+                        permission_system.end_task_credentials(connection, stream_id, member_id)
             return value
 
         with self.events.protocol_scope(stream_id):
@@ -291,13 +311,11 @@ class ConversationInputs:
         a reopened input or new active turn must retain its current state.
         """
         with self.events.protocol_scope(resident_id):
-            try:
-                value = self.input_state(resident_id, message_id)
-            except KeyError:
-                return
-            if value["state"] in TERMINAL_INPUT_STATES:
-                self.set_input_state(resident_id, message_id, value["state"],
-                                     error=value.get("error", {}), updated_at=value["updated_at"])
+            key = (resident_id, message_id)
+            receipt = self.state_store.terminal_input_receipts([key]).get(key)
+            if receipt:
+                self.set_input_state(resident_id, message_id, receipt["outcome"], updated_at=receipt["finished_at"])
+
 
     def _with_replies(self, resident_id: str, values: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
         """Give each input state its replies: the final reply of a finished input, from the trace."""
@@ -305,24 +323,7 @@ class ConversationInputs:
         self._with_replies_many({resident_id: values})
         return list(values)
 
-    def with_outcomes_many(self, values_by_resident: Mapping[str, Sequence[dict[str, Any]]]) -> None:
-        terminal = self.state_store.terminal_input_receipts([
-            (resident_id, str(value['message_id']))
-            for resident_id, values in values_by_resident.items() for value in values
-            if value.get('state') in {'queued', 'running'}
-        ])
-        for resident_id, values in values_by_resident.items():
-            for value in values:
-                receipt = terminal.get((resident_id, str(value['message_id'])), {})
-                if receipt.get('outcome') in TERMINAL_INPUT_STATES:
-                    value.update(state=receipt['outcome'], updated_at=receipt['finished_at'])
-                    if receipt['outcome'] == 'failed':
-                        value['error'] = dict(receipt.get('runtime_error') or value.get('error') or {
-                            'code': 'execution_failed', 'message': receipt.get('error') or 'Resident execution failed',
-                        })
-
     def _with_replies_many(self, values_by_resident: Mapping[str, Sequence[dict[str, Any]]]) -> None:
-        self.with_outcomes_many(values_by_resident)
         self._fill_replies_many(values_by_resident)
         self._fill_work_many(values_by_resident)
 
@@ -439,11 +440,14 @@ class ConversationInputs:
                 raise KeyError(target)
             observed = {"message_id": target, "state": str(current["state"]),
                         "updated_at": iso_time(current["updated_at"])}
-            self.with_outcomes_many({stream_id: [observed]})
             if observed["state"] == "queued":
                 return observed
             if observed["state"] not in TERMINAL_INPUT_STATES:
                 raise ValueError(f"Input {target} is {current['state']}, not finished")
+            connection.execute(
+                "UPDATE resident_delivery_work SET terminal_pending=false,revision=nextval('resident_execution_revision') "
+                "WHERE resident_id=%s AND message_id=%s AND terminal_pending", (stream_id, target),
+            )
             # A requeue supersedes the receipt even within the same clock tick.
             reopened_at = max(datetime.fromisoformat(utc_now().replace("Z", "+00:00")),
                               datetime.fromisoformat(observed["updated_at"].replace("Z", "+00:00")) + timedelta(milliseconds=1))
@@ -524,7 +528,6 @@ class ConversationInputs:
         values: dict[str, list[dict[str, Any]]] = {}
         for row in rows:
             values.setdefault(str(row["resident_id"]), []).append(input_state_value(row))
-        self.with_outcomes_many(values)
         return {(resident, value["message_id"]): value for resident, items in values.items() for value in items}
 
     def reply_rounds(
@@ -619,7 +622,6 @@ class ConversationInputs:
         with self.state_store.database.read() as connection:
             rows = connection.execute(statement, parameters).fetchall()
         values = [input_state_value(row) for row in rows]
-        self.with_outcomes_many({stream_id: values})
         values = [value for value in values if not requested_states or value["state"] in requested_states]
         values.sort(key=lambda value: (value["updated_at"], value["message_id"]), reverse=True)
         if safe_limit:
@@ -664,7 +666,6 @@ class ConversationInputs:
         values_by_resident: dict[str, list[dict[str, Any]]] = {}
         for row in rows:
             values_by_resident.setdefault(str(row["resident_id"]), []).append(input_state_value(row))
-        self.with_outcomes_many(values_by_resident)
         values_by_resident = {
             resident_id: [value for value in values if value["state"] in TERMINAL_INPUT_STATES]
             for resident_id, values in values_by_resident.items()

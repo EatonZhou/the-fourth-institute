@@ -2,7 +2,6 @@
 import argparse
 import json
 
-from management_common.agent_data_schema import AGENT_DATA_SCHEMA
 from management_common.portal.database import portal_database
 from management_portal.execution.agent_data import compact_keys, sequence_storage
 from management_portal.execution.chat.position_index import POSITION_VIEW
@@ -204,7 +203,7 @@ def migrate(c):
     if check['missing'] or check['resolved'] != before['logical_members'] or check['type_exceptions'] != before['type_exceptions']:
         raise ValueError(f"AgentData rewrite verification failed: {dict(check)}; before={before}")
     c.execute("DROP TABLE sequence_segments_before_rewrite")
-    c.execute("UPDATE agent_store_meta SET value=%s WHERE key='schema'", (AGENT_DATA_SCHEMA,))
+    c.execute("UPDATE agent_store_meta SET value='tfi.agent-data.v19' WHERE key='schema'")
     return {'changed': True, **before, 'physical_members': c.execute(
         "SELECT count(*) AS n FROM sequence_members").fetchone()['n']}
 

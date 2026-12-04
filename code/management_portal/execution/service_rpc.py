@@ -401,12 +401,8 @@ def execution_token_usage(server: Any, params: dict[str, Any]) -> Any:
 def wait_for_execution(server: Any, params: dict[str, Any]) -> Any:
     execution_id = required(params, "execution_id")
     actor = required(params, "actor")
-    # The row's actor is the submitted request's actor. Reading only it
-    # keeps each poll from parsing the whole request under the Scheduler lock.
-    if server.scheduler.actor_of(execution_id) != actor:
-        raise KeyError(execution_id)
     return server.scheduler.wait_for_change(
-        execution_id,
+        execution_id, actor=actor,
         after_updated_at=str(params.get("after_updated_at") or ""),
         after_sequence=int(params.get("after_sequence") or 0),
         include_events=bool(params.get("include_events", True)),

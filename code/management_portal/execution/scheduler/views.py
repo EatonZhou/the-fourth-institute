@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import time
+from functools import lru_cache
 from collections.abc import Mapping
 from typing import Any
 
@@ -19,11 +20,15 @@ class SchedulerViews:
     def __init__(self, changes: SchedulerChanges, admission: Admission) -> None:
         self.changes = changes
         self.admission = admission
+        # The durable submission identity outlives the scheduler row and
+        # prevents reusing an execution ID for a different actor after pruning.
+        self._wait_owner = lru_cache(maxsize=2048)(self.actor_of)
 
     def snapshot(
         self,
         execution_id: str,
         *,
+        actor: str | None = None,
         after_sequence: int = 0,
         include_events: bool = True,
         include_result: bool = True,
@@ -37,7 +42,7 @@ class SchedulerViews:
                 'SELECT * FROM executions WHERE execution_id = %s',
                 (execution_id,),
             ).fetchone()
-            if row is None:
+            if row is None or (actor is not None and row["actor"] != actor):
                 raise KeyError(execution_id)
             payload = row_payload(
                 row,
@@ -187,6 +192,7 @@ class SchedulerViews:
         self,
         execution_id: str,
         *,
+        actor: str | None = None,
         after_updated_at: str = "",
         after_sequence: int = 0,
         include_events: bool = True,
@@ -196,29 +202,28 @@ class SchedulerViews:
     ) -> dict[str, Any]:
         """Return the snapshot once it changes or the wait ends.
 
-        With ``quiet_reply`` a wait that ends without a change answers
-        ``unchanged`` instead of the full snapshot: a running turn's waiter
-        polls every 0.25 s to check for Stop, and the full row carries the
-        whole request.
+        Quiet timeouts omit the full request. The submitting actor is immutable.
+        Row existence and terminal state are always read from the scheduler.
         """
+        if actor is not None and self._wait_owner(execution_id) != actor:
+            raise KeyError(execution_id)
         deadline = time.monotonic() + max(0.1, float(timeout_seconds))
 
         def full_snapshot() -> dict[str, Any]:
             return self.snapshot(
-                execution_id,
+                execution_id, actor=actor,
                 after_sequence=after_sequence,
                 include_events=include_events,
                 include_result=include_result,
             )
 
+        signal = self.changes.execution_signal(execution_id)
         with self.changes.change_notifications():
             while True:
                 if not after_updated_at:
                     return full_snapshot()
-                seen = self.changes.change_generation("execution")
-                # Every append_event wakes every waiter in this process.  Decide
-                # from status, updated_at and the in-memory events first; the full
-                # row carries the whole request (often hundreds of KB).
+                with signal:
+                    seen = signal.generation
                 with self.changes.connect() as connection:
                     row = connection.execute(
                         'SELECT status, updated_at FROM executions WHERE execution_id = %s',
@@ -245,9 +250,7 @@ class SchedulerViews:
                             "unchanged": True,
                         }
                     return full_snapshot()
-                # Dev/Release and rolling generations share PostgreSQL, not this
-                # process's Condition. Observe peer commits within the same
-                # bounded interval as admission, including quiet cancellations.
-                self.changes.wait_for_change_signal(
-                    "execution", seen, min(remaining, SHARED_SCHEDULER_POLL_SECONDS),
-                )
+                with signal:
+                    if not self.changes.waits_stopped and signal.generation == seen:
+                        delay = remaining if self.changes.listening else min(remaining, SHARED_SCHEDULER_POLL_SECONDS)
+                        signal.wait(delay)

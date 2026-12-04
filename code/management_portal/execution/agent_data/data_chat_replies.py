@@ -6,21 +6,6 @@ from typing import Any
 
 from .data_chat import POSITION_METADATA, SHOWN_POSITION, ChatReads, chat_floors
 from .record_values import in_batches
-from ..conversation_projection import CHAT_PREDICATE
-
-
-# The Segments carrying the given messages and those a group or Provider input
-# made of them, ending in a SELECT over ``transforms`` (message_id, node).
-_GROUPED_INPUTS = (
-    "WITH RECURSIVE transforms(message_id,node) AS ("
-    "SELECT metadata_json#>>'{message,message_id}',segment_id FROM segments "
-    f"WHERE {CHAT_PREDICATE} AND metadata_json#>>'{{message,message_id}}'=ANY(%s) "
-    "UNION SELECT transforms.message_id,relation.target_segment_id FROM transforms "
-    "JOIN LATERAL (SELECT target_segment_id FROM segment_relation_ids relation "
-    "WHERE relation.source_segment_id=transforms.node "
-    "AND relation.operation_type IN ('message.group','provider_input.compose','provider_input.append','agent_harness.prepare_invocation') "
-    "OFFSET 0) relation ON TRUE) "
-)
 
 
 class ChatReplies:
@@ -61,20 +46,14 @@ class ChatReplies:
             asked = list(dict.fromkeys(item for agent_id in traces for item in wanted[agent_id]))
             for chunk in in_batches(asked):
                 for row in connection.execute(
-                    _GROUPED_INPUTS
-                    # Each node's few memberships first: the planner overestimates the
-                    # transforms and would otherwise sort every position of the traces.
-                    + "SELECT position.sequence_id,transforms.message_id,position.message_id AS group_id "
-                    "FROM transforms JOIN LATERAL (SELECT sequence_id FROM sequence_segments member "
-                    "WHERE member.segment_id=transforms.node AND member.sequence_id=ANY(%s) OFFSET 0) member ON TRUE "
-                    "JOIN LATERAL (SELECT position.sequence_id,position.message_id FROM chat_positions position "
-                    "WHERE position.sequence_id=member.sequence_id AND position.source_kind='segment' "
-                    f"AND position.source_key=position_key(transforms.node) AND {SHOWN_POSITION} OFFSET 0) position ON TRUE "
-                    # A notice is never transformed; it stands for itself.
-                    "UNION ALL SELECT position.sequence_id,position.message_id,position.message_id "
-                    "FROM chat_positions position WHERE position.sequence_id=ANY(%s) "
-                    "AND position.source_kind='notice' AND position.message_id=ANY(%s)",
-                    (list(chunk), sequences, sequences, list(chunk)),
+                    "SELECT DISTINCT ON (position.sequence_id,src.message_id) position.sequence_id, "
+                    "src.message_id,position.message_id AS group_id FROM chat_transform_sources src "
+                    "JOIN segments target ON target.segment_key=src.target_segment_key "
+                    "JOIN chat_positions position ON position.source_key=position_key(target.segment_id) "
+                    "AND position.source_kind='segment' WHERE src.message_id=ANY(%s) "
+                    f"AND position.sequence_id=ANY(%s) AND position.message_id IS NOT NULL AND {SHOWN_POSITION} "
+                    "ORDER BY position.sequence_id,src.message_id,position.ordinal DESC,position.source_key DESC",
+                    (list(chunk), sequences),
                 ).fetchall():
                     if row["group_id"]:
                         groups[(str(row["sequence_id"]), str(row["message_id"]))] = str(row["group_id"])
@@ -96,7 +75,7 @@ class ChatReplies:
                     "CROSS JOIN LATERAL (SELECT position.ordinal,position.segment_type,"
                     "position.reply_to,position.message_id FROM chat_positions position "
                     "WHERE position.sequence_id=requested.sequence_id AND position.reply_to IS NOT NULL "
-                    "AND position.reply_to=requested.reply_to AND position.source_kind<>'sync' AND position.reply_candidate "
+                    "AND position.reply_to=requested.reply_to AND position.reply_candidate "
                     f"AND position.segment_type=kind.segment_type AND {SHOWN_POSITION} "
                     "ORDER BY position.ordinal DESC LIMIT 1) reply",
                     ([sequence_id for sequence_id, _identity in chunk], [identity for _sequence_id, identity in chunk]),
@@ -164,7 +143,7 @@ class ChatReplies:
                 rows = connection.execute(
                     "SELECT position.sequence_id, MAX(position.ordinal) AS ordinal, position.message_id "
                     "FROM chat_positions position WHERE position.message_id = ANY(%s) "
-                    "AND position.sequence_id = ANY(%s) AND position.source_kind <> 'sync' "
+                    "AND position.sequence_id = ANY(%s) "
                     f"AND {SHOWN_POSITION} GROUP BY position.sequence_id, position.message_id",
                     (list(chunk), list(traces.values())),
                 ).fetchall()
@@ -202,7 +181,7 @@ class ChatReplies:
                               ) part WHERE part->>'type' IN ('tool_call','tool_result')
                                 AND part->>'tool_name' IN ('request_user_input','request_approval','mcp_elicitation')
                           ))
-                          AND position.reply_to IS NOT NULL) {context_predicate}) AND position.source_kind<>'sync'
+                          AND position.reply_to IS NOT NULL) {context_predicate})
                           AND position.ordinal > requested.after_ordinal AND position.ordinal <= requested.until_ordinal
                           AND {SHOWN_POSITION}
                         ORDER BY position.ordinal DESC LIMIT %s

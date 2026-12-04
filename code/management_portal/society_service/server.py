@@ -640,6 +640,11 @@ class SocietyServiceServer(LocalServiceSocketMixin, DrainingStreamServer):
         resource_id: str,
         scope: str,
     ) -> None:
+        from .resident import conversation_tail
+        if changed_domain == "resident" and scope in {"identity", "projection"}:
+            conversation_tail.invalidate(resource_id)
+        elif changed_domain == "lineage" and scope != "runtime":
+            conversation_tail.invalidate()
         if changed_domain == "resident" and self.projections_enabled:
             publish_active_agents_changed(self.publisher, resource_id)
         if changed_domain == "lineage":

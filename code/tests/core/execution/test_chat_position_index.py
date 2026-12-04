@@ -188,7 +188,11 @@ def test_a_trace_whose_mark_is_behind_is_rebuilt_before_it_is_read(monkeypatch):
     trace = store.trace_sequence_id(second)
     with monkeypatch.context() as older:
         # What a writer that does not keep the projection does on an append.
-        for name in ("upsert_segments", "upsert_notices", "refresh_sequence", "mark"):
+        from management_portal.execution.agent_data import data_traces
+        def legacy_touch(c, sequence, actor):
+            c.execute("UPDATE sequences SET updated_by_actor_ref=%s WHERE sequence_id=%s", (actor, sequence))
+        older.setattr(data_traces, "touch_sequence", legacy_touch)
+        for name in ("upsert_segments", "upsert_notices", "refresh_sequence"):
             older.setattr(chat_position_index, name, lambda *arguments: None)
         store.display_chat_message(second, _chat("older", "user", "late", author_id="CASE-A",
                                                 created_at="2026-10-13T09:00:00Z"))
@@ -217,14 +221,14 @@ def test_a_trace_whose_mark_is_behind_is_rebuilt_before_it_is_read(monkeypatch):
     current = store.trace_sequence_id(first)
     with store.database.read() as connection:
         before = connection.execute(
-            "SELECT xmin::text AS version FROM chat_message_positions WHERE sequence_key=sequence_key_of(%s) AND source_kind='sync'",
+            "SELECT xmin::text AS version FROM sequences WHERE sequence_id=%s",
             (current,)).fetchone()["version"]
     store.database.write(lose_the_projection)
     store.bring_chat_current()
     with store.database.read() as connection:
         assert chat_position_index.current(connection, trace)
         assert connection.execute(
-            "SELECT xmin::text AS version FROM chat_message_positions WHERE sequence_key=sequence_key_of(%s) AND source_kind='sync'",
+            "SELECT xmin::text AS version FROM sequences WHERE sequence_id=%s",
             (current,)).fetchone()["version"] == before
     assert store.chat_user_counts([second]) == {second: 2}
 

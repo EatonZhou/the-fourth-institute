@@ -405,7 +405,7 @@
         }, { idempotency_key: payload.idempotency_key }, "board-entry-retract", { definition: false, reload: false });
       },
       listTriggerPaths(payload = {}) {
-        return execute("ListTriggerPaths", pick(payload, ["lineage_id", "resident_id", "cursor", "limit"]));
+        return execute("ListTriggerPaths", pick(payload, ["lineage_id", "resident_id", "instruction_id", "cursor", "limit"]));
       },
       getTriggerPath(payload = {}) {
         return execute("GetTriggerPath", pick(payload, ["lineage_id", "trigger_path_id", "offset", "limit"]));

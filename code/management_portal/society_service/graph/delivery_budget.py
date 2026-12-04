@@ -17,6 +17,8 @@ from management_common.limit_contract import (
     normalize_optional_limit,
 )
 
+from management_portal.execution import transaction_facts
+
 from .delivery_storage import COLUMNS
 
 
@@ -27,17 +29,27 @@ def _database():
 
 
 @contextmanager
-def _locked(lineage_id: str, wire_id: str):
+def _locked(lineage_id: str, wire_id: str, *, create=True):
     database = _database()
     with database.transaction() as connection:
-        connection.execute(
-            "INSERT INTO wire_delivery_budgets(lineage_id,wire_id) VALUES (%s,%s) ON CONFLICT DO NOTHING",
-            (lineage_id, wire_id),
-        )
-        generation = connection.execute(
+        if create:
+            edge = connection.execute(
+                "SELECT deleted_at FROM lineage_edges WHERE lineage_id=%s AND edge_id=%s FOR SHARE",
+                (lineage_id, wire_id),
+            ).fetchone()
+            if edge and edge["deleted_at"] is not None:
+                from management_common.operation.errors import OperationError
+                raise OperationError("Lineage route was deleted", code="instruction.conflict",
+                                     http_status=409, commit_state="not_committed")
+            connection.execute(
+                "INSERT INTO wire_delivery_budgets(lineage_id,wire_id) VALUES (%s,%s) ON CONFLICT DO NOTHING",
+                (lineage_id, wire_id),
+            )
+        budget = connection.execute(
             "SELECT generation FROM wire_delivery_budgets WHERE lineage_id=%s AND wire_id=%s FOR UPDATE",
             (lineage_id, wire_id),
-        ).fetchone()["generation"]
+        ).fetchone()
+        generation = budget["generation"] if budget else None
         yield connection, generation
 
 
@@ -105,26 +117,28 @@ def reserve(
 
 
 def accept(
-    lineage_id: str, wire_id: str, message_id: str, accepted_message_id: str
+    lineage_id: str, wire_id: str, message_id: str, accepted_message_id: str, *, notify: bool = True
 ) -> None:
-    with _locked(lineage_id, wire_id) as (connection, generation):
+    with _locked(lineage_id, wire_id, create=False) as (connection, generation):
+        if generation is None:
+            return
         changed = connection.execute(
             """UPDATE wire_delivery_receipts SET status='sent',generation=%s,accepted_message_id=%s
             WHERE lineage_id=%s AND wire_id=%s AND message_id=%s AND status='reserved'""",
             (generation, accepted_message_id, lineage_id, wire_id, message_id),
         )
-        if changed.rowcount:
+        if changed.rowcount and notify:
             _changed(lineage_id)
 
 
-def release(lineage_id: str, wire_id: str, message_id: str) -> None:
+def release(lineage_id: str, wire_id: str, message_id: str, *, notify: bool = True) -> None:
     """Release only a send known not to have committed; unknown sends stay fenced."""
-    with _locked(lineage_id, wire_id) as (connection, _generation):
+    with _locked(lineage_id, wire_id, create=False) as (connection, _generation):
         changed = connection.execute(
             "DELETE FROM wire_delivery_receipts WHERE lineage_id=%s AND wire_id=%s AND message_id=%s AND status='reserved'",
             (lineage_id, wire_id, message_id),
         )
-        if changed.rowcount:
+        if changed.rowcount and notify:
             _changed(lineage_id)
 
 
@@ -159,3 +173,63 @@ def move(source_id: str, target_id: str, wire_ids: set[str]) -> None:
                     f"UPDATE {table} SET lineage_id=%s WHERE lineage_id=%s AND wire_id=ANY(%s)",
                     (target_id, source_id, list(wire_ids)),
                 )
+
+
+def reserved(connection, lineage_id=None):
+    clause = " AND lineage_id=%s" if lineage_id is not None else ""
+    return connection.execute(
+        "SELECT lineage_id,wire_id,message_id FROM wire_delivery_receipts WHERE status='reserved'" + clause,
+        (lineage_id,) if lineage_id is not None else (),
+    ).fetchall()
+
+
+def reservation_outcome(connection, lineage_id, wire_id, message_id, *, quiescent=False):
+    """Only a durable acceptance or terminal rejection is decisive during live sends."""
+    edge = connection.execute("SELECT target_node_id FROM lineage_edges "
+                              "WHERE lineage_id=%s AND edge_id=%s AND deleted_at IS NULL",
+                              (lineage_id, wire_id)).fetchone()
+    if not edge:
+        return "held"
+    recipient = edge["target_node_id"]
+    states = connection.execute("SELECT resident_id FROM conversation_input_states WHERE message_id=%s",
+                                (message_id,)).fetchall()
+    if states:
+        return "sent" if {s["resident_id"] for s in states} == {recipient} else "held"
+    waiting = connection.execute(f"""
+        SELECT 1 FROM pending_event_deliveries WHERE lineage_id=%s AND wire_id=%s
+        UNION ALL SELECT 1 FROM resident_prepared_inputs WHERE message_id=%s
+        UNION ALL SELECT 1 FROM resident_delivery_work WHERE resident_id=%s AND message_id=%s
+        UNION ALL SELECT 1 FROM resident_mailbox WHERE resident_id=%s AND message_id=%s
+        UNION ALL SELECT 1 FROM {transaction_facts.input_facts()} i WHERE i.message_id=%s
+        UNION ALL SELECT 1 FROM trigger_path_steps WHERE kind='resident' AND node_id=%s AND input_message_id=%s
+        UNION ALL SELECT 1 FROM instruction_executions WHERE instruction='DeliverMessage' AND request_key=%s
+          AND (status IS DISTINCT FROM 'failed' OR error_json->>'commit_state' IS DISTINCT FROM 'not_committed')
+        LIMIT 1
+    """, (lineage_id, wire_id, message_id, recipient, message_id, recipient, message_id, message_id, recipient, message_id,
+          "lineage-delivery:" + message_id)).fetchone()
+    if waiting:
+        return "held"
+    if quiescent or connection.execute("""
+        SELECT 1 FROM instruction_executions WHERE instruction='DeliverMessage' AND request_key=%s
+          AND status='failed' AND error_json->>'commit_state'='not_committed'
+    """, ("lineage-delivery:" + message_id,)).fetchone():
+        return "release"
+    # A timed-out remote owner can still receive the request. Absence alone
+    # proves non-delivery only during a coordinated, quiescent cutover.
+    return "held"
+
+
+def reconcile(lineage_id):
+    with _database().read() as connection:
+        candidates = reserved(connection, lineage_id)
+    for row in candidates:
+        key = (lineage_id, row["wire_id"], row["message_id"])
+        with _database().transaction() as connection:
+            if not connection.execute("SELECT 1 FROM wire_delivery_budgets WHERE lineage_id=%s AND wire_id=%s FOR UPDATE",
+                                      key[:2]).fetchone():
+                continue
+            result = reservation_outcome(connection, *key)
+            if result == "sent":
+                accept(*key, row["message_id"])
+            elif result == "release":
+                release(*key)

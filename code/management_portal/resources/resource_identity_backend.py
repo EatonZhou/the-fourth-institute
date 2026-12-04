@@ -587,8 +587,24 @@ def _merge_record(
 
 
 @contextmanager
-def _repo_writer() -> Iterator[Any]:
-    with get_registry_store().writer(REPO_COLLECTION) as writer:
+def _repo_writer(repo_id: str) -> Iterator[Any]:
+    # Description, push settings and SSH keys preserve the registered checkout
+    # locations. Lock their current footprint before the collection write lock.
+    from .registry_directory_records import locations
+    store = get_registry_store()
+
+    def checkout_paths(document):
+        return {Path(entry['path']) for entry in locations(REPO_COLLECTION, document or {})}
+
+    paths = checkout_paths(store.get(REPO_COLLECTION, repo_id))
+    if paths:
+        with store.writer(REPO_COLLECTION, registration_paths=paths) as writer:
+            if checkout_paths(writer.get(REPO_COLLECTION, repo_id)) == paths:
+                yield writer
+                return
+    # A concurrent relocation can change the footprint. Re-read under the
+    # ordinary writer after releasing the scoped transaction.
+    with store.writer(REPO_COLLECTION) as writer:
         yield writer
 
 
@@ -779,7 +795,7 @@ def update_repo_description(
     if clean_signature and not re.fullmatch(r"[0-9a-f]{64}", clean_signature):
         raise ValueError("repo description source signature is invalid")
 
-    with _repo_writer() as writer:
+    with _repo_writer(repo_id) as writer:
         record = _locked_repo(writer, repo_id)
         record["description"] = clean_description
         if stripped_text(provider) or stripped_text(model) or clean_signature:
@@ -803,7 +819,7 @@ def update_repo_policy(
     push_enabled: bool,
 ) -> dict[str, Any]:
     """Persist Portal Git behavior without changing the checkout."""
-    with _repo_writer() as writer:
+    with _repo_writer(repo_id) as writer:
         record = _locked_repo(writer, repo_id)
         require_git_source(record)
         record["push_enabled"] = bool(push_enabled)
@@ -831,7 +847,7 @@ def update_repo_ssh_key(
         and (DEFAULT_SSH_KEY_ROOT / f"{clean_key}.pub").is_file()
     ):
         raise FileNotFoundError(f"Repo SSH key not found: {clean_key}")
-    with _repo_writer() as writer:
+    with _repo_writer(repo_id) as writer:
         record = _locked_repo(writer, repo_id)
         require_git_source(record)
         record["ssh_key"] = clean_key

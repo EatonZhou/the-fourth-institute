@@ -737,3 +737,12 @@ def test_a_model_api_residents_inputs_read_from_the_session_each_one_ran_in():
             {"type": "text", "text": prompt.split("\n")[1]},
         ]
     assert store.message_provider_prompts(agent_id, "msg_" + "f" * 32) == []
+
+
+def test_changed_group_text_preserves_mailbox_members_without_stale_file_cards():
+    group = {"type": "mailbox", "members": [{"message_id": "original"}]}
+    facts = {"role": "user", "parts_encoding": "inline-v1",
+             "parts": [group, {"type": "file", "source": "old.png"}]}
+    assert project_message("segment", facts, "changed")["content_parts"] == [
+        {"type": "text", "text": "changed"}, group,
+    ]

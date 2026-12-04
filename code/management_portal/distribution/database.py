@@ -172,7 +172,11 @@ class DatabaseSnapshot:
     def rows(self, schema, table, *, predicates=None):
         if (schema, table) not in self.tables:
             return []
-        query = sql.SQL("SELECT * FROM {}.{}").format(sql.Identifier(self.schemas[schema]), sql.Identifier(table))
+        source = table
+        if (schema, table) == ("agent", "payloads") and ("agent", "compaction_parts") in self.tables:
+            # Scrub/export only the selected payloads, with their original logical bytes.
+            source = "payloads_read"
+        query = sql.SQL("SELECT * FROM {}.{}").format(sql.Identifier(self.schemas[schema]), sql.Identifier(source))
         values = []
         if predicates is not None:
             clauses = []
@@ -627,6 +631,8 @@ class DatabaseSnapshot:
                        f"pg_get_serial_sequence('agent.{table}','{column}')")
                 pieces.append(f"SELECT setval({seq},coalesce(max({column}),1),count(*)>0) FROM agent.{table};")
         pieces.append(ddl["post-data"])
+        if ("agent", "chat_transform_sources") in self.tables:
+            pieces.append("SELECT agent.backfill_chat_transform_sources();")
         result = "\n".join(pieces)
         for logical, actual in sorted(self.schemas.items(), key=lambda item: len(item[1]), reverse=True):
             if logical != actual:

@@ -218,6 +218,8 @@ class ResidentExecutions:
                 "AND state IN ('queued','running')",
                 (json_text(error, ensure_ascii=False), resident_id, value["user_message_id"]),
             )
+        if value.get("user_message_id") and value.get("outcome") in resident_execution_storage.TERMINAL:
+            resident_delivery_storage.enqueue_terminal(connection, resident_id, value["user_message_id"])
         status = value.get("outcome")
         # The Resident's submission timestamp can precede scheduler admission.
         # Check the durable admission while releasing its last work reference.
@@ -248,7 +250,7 @@ class ResidentExecutions:
                 "WHERE i.message_id=input.message_id AND e.agent_id=input.resident_id "
                 "ORDER BY e.created_at DESC,e.execution_id DESC LIMIT 1) e ON TRUE "
                 f"WHERE input.state IN ('queued','running') AND e.status IN {TERMINAL_STATUS_SQL} "
-                "AND e.finished_at>=input.updated_at "
+                "AND input.group_id IS NULL AND e.finished_at>=input.updated_at "
                 "AND NOT EXISTS (SELECT 1 FROM resident_execution_work active WHERE active.resident_id=input.resident_id "
                 "AND active.input_message_id=input.message_id) "
                 "AND NOT EXISTS (SELECT 1 FROM resident_mailbox mailbox WHERE mailbox.resident_id=input.resident_id "

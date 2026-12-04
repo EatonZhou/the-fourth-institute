@@ -27,10 +27,13 @@ def event_stream(tmp_path, monkeypatch):
     monkeypatch.setattr(resident_record_domain, 'resolve_resident_runtime_target',
                         lambda *_args, **_kwargs: SimpleNamespace(resident_id=RESIDENT, record={"resident_id": RESIDENT}))
 
-    def idle(_seconds):
+    monkeypatch.setattr(resident_record_domain, "resolve_resident_admission_target",
+                        resident_record_domain.resolve_resident_runtime_target)
+
+    def idle(*_args):
         raise Drained()
 
-    monkeypatch.setattr(conversation.time, 'sleep', idle)
+    monkeypatch.setattr(conversation.conversation_tail.ConversationTail, 'wait', idle)
     return holder
 
 
@@ -194,3 +197,74 @@ def test_state_events_share_action_checks_only_within_one_batch(monkeypatch):
     with pytest.raises(KeyError, match="resident not found"):
         buttons(4)
     assert checked == ["manage", "CancelInput"] * 2
+
+
+def test_live_watchers_share_events_but_filter_before_each_delivery(event_stream, monkeypatch):
+    """Two live viewers share the relay batch and a revoked reader cannot see its payload."""
+    tail = conversation.conversation_tail.subscribe(RESIDENT)
+    monkeypatch.setattr(tail, "wait", lambda *_: None)
+    monkeypatch.setattr(resident_protocol.resident_input_scope, "permits", lambda *args: True)
+    denied = set()
+
+    def visible(rid, actor, **kwargs):
+        if actor in denied:
+            raise PermissionError("expired")
+        return SimpleNamespace(record={"resident_id": rid}, resident_id=rid)
+
+    monkeypatch.setattr(resident_record_domain, "resolve_resident_admission_target", visible)
+    arguments = {"resident_id": RESIDENT, "input_message_id": "only-mine"}
+    scoped = conversation.watch_conversation_events(SimpleNamespace(argument=arguments.get, caller="scoped"))
+    full = stream(0)
+    assert next(scoped) == next(full) == [{"cursor": 0, "high_watermark": 0}]
+    monkeypatch.setattr(event_stream['repository'], "events_after", lambda *_a, **_k: pytest.fail("duplicate log read"))
+    event = {"resident_id": RESIDENT, "cursor": 1, "event_type": "message", "payload": {"message": {"message_id": "other"}}}
+    conversation.conversation_tail.publish(event)
+    assert next(scoped)[0]["event"]["payload_omitted"]
+    assert next(full)[0]["event"]["payload"] == event["payload"]
+    conversation.conversation_tail.relay_scanned()
+    assert next(full) == [{"cursor": 1, "high_watermark": 1}]
+    denied.add(RESIDENT)
+    conversation.conversation_tail.publish({**event, "cursor": 2})
+    with pytest.raises(PermissionError):
+        next(full)
+
+
+def test_conversation_settings_migration_preserves_cursor_and_retries(event_stream):
+    """An old schema can be previewed and backfilled, then configuration writes maintain the projection."""
+    import psycopg
+    from psycopg import sql
+    from psycopg.rows import dict_row
+    from scripts.migrations.conversation_settings import migrate
+    from management_portal.society_service.resident import conversation_settings
+
+    database = event_stream["repository"].state_store.database
+    with psycopg.connect(database.dsn, row_factory=dict_row) as db:
+        db.execute(sql.SQL("SET LOCAL search_path TO {}").format(sql.Identifier(database.schema)))
+        for table, name in (("residents", "identity"), ("resident_execution_configuration", "configuration"),
+                            ("resident_execution_configuration", "registration")):
+            db.execute(sql.SQL("DROP TRIGGER {} ON {}").format(
+                sql.Identifier("conversation_settings_" + name), sql.Identifier(table)))
+        db.execute("ALTER TABLE conversation_states DROP COLUMN runtime_settings_json")
+        db.execute("INSERT INTO conversation_states(resident_id,cursor) VALUES(%s,7)", (RESIDENT,))
+        db.execute("INSERT INTO resident_execution_configuration(resident_id,execution_settings_json) "
+                   """VALUES(%s,'{"reasoning_effort":"high"}')""", (RESIDENT,))
+        assert migrate(db, apply=False)["settings_to_project"] >= 1
+        assert migrate(db, apply=True)["settings_to_project"] >= 1
+        assert migrate(db, apply=True)["settings_to_project"] == 0
+        def projected():
+            row = db.execute("SELECT * FROM conversation_states WHERE resident_id=%s", (RESIDENT,)).fetchone()
+            assert row["cursor"] == 7
+            return conversation_settings.runtime_settings(row)
+        assert projected()["reasoning_effort"] == "high"
+        db.execute("""UPDATE resident_execution_configuration SET execution_settings_json='{"reasoning_effort":"low"}'
+                      WHERE resident_id=%s""", (RESIDENT,))
+        assert projected()["reasoning_effort"] == "low"
+        db.rollback()
+
+
+def test_relay_page_retains_the_durable_backlog_watermark():
+    tail = conversation.conversation_tail.ConversationTail()
+    tail.verified(5, tail.identity_revision)
+    tail.publish({"cursor": 2})
+    assert tail.batch(1, 2) == {"cursor": 5, "events": [{"cursor": 2}]}
+    assert tail.batch(2, 2) is None

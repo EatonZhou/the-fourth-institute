@@ -11,6 +11,7 @@ from management_common.json_columns import json_value
 from management_common.location_records import located_record
 
 from management_common.canonical_json import canonical_json
+from .compaction_payloads import snapshot_parts, write_parts
 from .record_values import in_batches, json_document, new_identifier, utc_now
 
 
@@ -50,12 +51,15 @@ class SegmentIdentityConflict(ValueError):
         super().__init__(f"Segment identity refers to different immutable content: {segment_id}")
 
 
-def _payload(connection: Any, raw: bytes, content_type: str, created_at: str, ref: str) -> Any:
+def _payload(connection: Any, raw: bytes, content_type: str, created_at: str, ref: str, *, snapshot: bool) -> Any:
+    parts = snapshot_parts(raw) if snapshot else None
     row = connection.execute(
         """INSERT INTO payloads(payload_ref, byte_length, content_type, body, created_at)
            VALUES (%s,%s,%s,%s,%s) ON CONFLICT(payload_ref) DO NOTHING
-           RETURNING payload_key, content_type""", (ref, len(raw), content_type, raw, created_at),
+           RETURNING payload_key, content_type""", (ref, len(raw), content_type, None if parts else raw, created_at),
     ).fetchone()
+    if row is not None and parts:
+        write_parts(connection, row["payload_key"], parts)
     if row is None:
         row = connection.execute(
             "SELECT payload_key, content_type FROM payloads WHERE payload_ref=%s", (ref,),
@@ -153,7 +157,8 @@ def insert_segment(
             raise ValueError("Unknown compaction source Segment")
     # The payload is written only once its Segment row is certain to follow,
     # so a rejected or conflicting Segment leaves no unreferenced payload.
-    payload = _payload(connection, raw, clean_content_type, at, payload_ref)
+    payload = _payload(connection, raw, clean_content_type, at, payload_ref,
+                       snapshot=segment_type == "compaction" and clean_content_type == "application/json")
     connection.execute(
         """INSERT INTO segments(segment_id, segment_type, started_at, finished_at, status,
                     created_by_actor_ref, performed_by_actor_ref, payload_key, type_override,
@@ -174,7 +179,7 @@ _SEGMENT_WITH_PAYLOAD = """
            segment.status, segment.created_by_actor_ref, segment.performed_by_actor_ref,
            payload.payload_ref AS content_ref, coalesce(segment.type_override,payload.content_type) AS content_type, segment.metadata_json,
            segment.created_by_agent_id, segment.execution_id, payload.body AS payload_body
-    FROM segments AS segment JOIN payloads AS payload USING(payload_key)
+    FROM segments AS segment JOIN payloads_read AS payload USING(payload_key)
 """
 
 

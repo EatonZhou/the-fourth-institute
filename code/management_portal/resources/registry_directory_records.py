@@ -28,7 +28,7 @@ def locations(collection, document):
 
 
 
-def refresh_directory_dependency(connection, collection, resource_id, document):
+def refresh_directory_dependency(connection, collection, resource_id, document, *, registration_paths=None):
     if collection not in COLLECTIONS:
         return
     from management_common.directory import dependencies as deps
@@ -36,5 +36,5 @@ def refresh_directory_dependency(connection, collection, resource_id, document):
     entries = [] if document is None else [
         (str(index), resource_id, cleanup_path(entry['path']), 'protected')
         for index, entry in enumerate(locations(collection, document))]
-    deps.replace(connection, 'resource', collection + ':' + resource_id, entries)
+    deps.replace(connection, 'resource', collection + ':' + resource_id, entries, registration_paths=registration_paths)
 

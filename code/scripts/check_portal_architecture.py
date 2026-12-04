@@ -30,6 +30,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from management_common.product_environment import read_product_env
+from scripts.portal_architecture_database import observe_database
 from scripts.portal_architecture_dependencies import dependency_report
 from scripts.portal_git import registered_worktrees
 
@@ -1132,6 +1133,7 @@ def run(repo, call):
         report['by_code']['input.missing'] = 1
     if not repo.commit:
         report['segment_ownership'] = observe_segment_ownership()
+    report['database_observations'] = observe_database(repo)
     report['working_state'] = working_state(repo)
     report['site_content'] = site_content(repo)
     # A historical commit must use its own catalog. A current checkout can
@@ -1198,7 +1200,10 @@ def main(argv=None):
     parser.add_argument('--commit', default='')
     parser.add_argument('--resident-id', default=read_product_env('PORTAL_RESIDENT_ID', ''))
     parser.add_argument('--output-dir', type=Path)
-    parser.add_argument('--dependencies-only', action='store_true',
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument('--database-only', action='store_true',
+                       help='Write read-only database observations and source comparisons')
+    modes.add_argument('--dependencies-only', action='store_true',
                         help='Write dependency observations using source declarations, without a live service')
     args = parser.parse_args(argv)
     input_fields = {}
@@ -1211,6 +1216,13 @@ def main(argv=None):
         Path(artifacts) if artifacts else args.repo_root / 'test-results' / 'architecture-audit'
     )
     destination.mkdir(parents=True, exist_ok=True)
+    if args.database_only:
+        result = observe_database(Repository(args.repo_root, commit))
+        filename = 'architecture-database.json'
+        (destination / filename).write_text(json.dumps(result, indent=2) + '\n')
+        print(json.dumps({'report': filename, 'counts': result.get('counts', {}),
+                          'unavailable': result['unavailable']}))
+        return 0
     if args.dependencies_only:
         result = observe_dependencies(Repository(args.repo_root, commit))
         (destination / 'architecture-dependencies.json').write_text(json.dumps(result, indent=2) + '\n')

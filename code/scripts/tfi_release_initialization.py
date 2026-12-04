@@ -27,9 +27,11 @@ def initialize(engineering):
     from scripts.portal_content_install import install_engineering_content
 
     from scripts.migrations.reorganize_portal_database import migrate_imported_storage
+    from scripts.migrations.imported_projections import install as install_imported_projections
 
     instance = load()
     migrate_imported_storage(os.environ['PORTAL_DATABASE_URL'])
+    install_imported_projections(os.environ['PORTAL_DATABASE_URL'])
     with psycopg.connect(os.environ['PORTAL_DATABASE_URL'], autocommit=True) as connection:
         def prepare_target(verified_manifest):
             nonlocal manifest, directory_dependencies

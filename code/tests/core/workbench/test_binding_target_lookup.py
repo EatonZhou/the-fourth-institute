@@ -1,4 +1,4 @@
-"""Published role history uses the Resident target access path.
+"""Published role lookup uses the Resident target access path.
 
 :module: workbench.panels
 """
@@ -9,7 +9,7 @@ from management_common.portal.database import portal_database
 from management_portal.workbench.store import Store
 
 
-def test_install_indexes_existing_targets_and_keeps_published_history(monkeypatch, record_property):
+def test_install_indexes_existing_targets_and_reads_only_published_revision(monkeypatch, record_property):
     store = Store()
     store.database = portal_database(schema='bindings_' + uuid4().hex[:12])
     store.install()
@@ -45,10 +45,10 @@ def test_install_indexes_existing_targets_and_keeps_published_history(monkeypatc
     def roles():
         return sorted(row['name'] for row in store.registered_role_targets(['requested']))
 
-    assert roles() == ['current', 'history']
+    assert roles() == ['current']
     store.install()
     store.install()
-    assert roles() == ['current', 'history']
+    assert roles() == ['current']
     assert 'binding_targets_resident_idx' in json.dumps(plans[-1])
     record_property('fixture_target_count', 12005)
     for label, plan in zip(('before', 'after'), plans):

@@ -268,3 +268,18 @@ def test_recovery_loop_launches_only_active_jobs_outside_get(monkeypatch, isolat
         monkeypatch.setattr(jobs, "_launch_deep_read_business_task", lambda job: seen.append(job["job_id"]))
         job_recovery.recovery_loop(Stop())
         assert seen == ["active"]
+
+
+def test_confirmation_backoff_and_deadline_use_persisted_receipt(monkeypatch):
+    from types import SimpleNamespace
+    now = 100
+    monkeypatch.setattr(ownership, "time", SimpleNamespace(time=lambda: now))
+    error = RuntimeError("original receipt unavailable")
+    first = ownership.confirmation_patch(error, {})["resident_handoff"]
+    now = first["confirmation"]["next_at"]
+    second = ownership.confirmation_patch(error, first)["resident_handoff"]
+    assert second["confirmation"]["delay"] > first["confirmation"]["delay"]
+    assert second["confirmation"]["deadline"] == first["confirmation"]["deadline"]
+    now = second["confirmation"]["deadline"]
+    expired = ownership.confirmation_patch(error, second)
+    assert expired["status"] == "error" and "original receipt unavailable" in expired["error"]

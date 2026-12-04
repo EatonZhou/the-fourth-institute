@@ -41,7 +41,7 @@ def _user_message_rows(connection, sequences, floors, *, excluded_business_ref="
         "ORDER BY position.created_at, position.ordinal) "
         "FILTER (WHERE lower(position.actor_ref) = ANY(%s)) AS actor_requests "
         "FROM chat_positions position WHERE position.sequence_id = ANY(%s) "
-        "AND position.segment_type = 'input' AND position.source_kind <> 'sync' "
+        "AND position.segment_type = 'input' "
         "AND position.ordinal > COALESCE((%s::jsonb ->> position.sequence_id)::int, 0)"
         f"{excluded} GROUP BY position.sequence_id",
         (list(actor_spellings), list(sequences),
@@ -54,7 +54,7 @@ def _addressed_rows(connection, sequences, floor_json: str, actor: str) -> list[
     return list(connection.execute(
         "SELECT position.sequence_id, position.created_at, position.message_id "
         "FROM chat_positions position WHERE position.sequence_id = ANY(%s) "
-        "AND position.segment_type = 'model' AND position.source_kind <> 'sync' "
+        "AND position.segment_type = 'model' "
         "AND position.recipient_users @> ARRAY[lower(%s)] "
         "AND position.ordinal > COALESCE((%s::jsonb ->> position.sequence_id)::int, 0) "
         "ORDER BY position.sequence_id, position.created_at, position.ordinal",
@@ -368,7 +368,7 @@ class ChatActivity:
                 # User messages and the replies naming the input they answer,
                 # after each trace's last clear.
                 clauses = (
-                    "position.sequence_id = ANY(%s) AND position.source_kind <> 'sync' "
+                    "position.sequence_id = ANY(%s) "
                     "AND position.ordinal > COALESCE((%s::jsonb ->> position.sequence_id)::int, 0) "
                     "AND (position.segment_type = 'input' OR (position.segment_type = 'model' "
                     f"AND position.reply_to IS NOT NULL)) AND position.reply_candidate AND {SHOWN_POSITION}"

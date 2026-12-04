@@ -11,6 +11,7 @@ from management_common.location_records import located_record
 
 
 from .conversation_events import ConversationEvents
+from .conversation_settings import runtime_settings
 from .conversation_inputs import ConversationInputs
 from .conversation_messages import ConversationMessages
 from .conversation_records import ACTIVITY_CHANGED, DEFAULT_HISTORY_LIMIT, INPUT_STATES, LIVE_CHANNEL, LIVE_EVENT_TYPES, MAX_HISTORY_LIMIT, QUEUE_CHANGED, RESIDENT_CONVERSATION_SCHEMA, STATE_CHANGED, compact_json, default_state, live_activity_event, message_from_storage, normalized_state, protocol_activities, protocol_queue, required_resident_id
@@ -175,7 +176,7 @@ class ConversationProjection:
                 "state": default_state(),
                 "activities": [],
                 "queue": dict(queue),
-                "runtime_settings": self.state_store.read_resident_execution_settings(resident_id) or {},
+                "runtime_settings": runtime_settings(row),
                 "cursor": 0,
             }
         return {
@@ -189,7 +190,7 @@ class ConversationProjection:
                 located_record(row["activity_json"]),
             ),
             "queue": dict(queue),
-            "runtime_settings": self.state_store.read_resident_execution_settings(resident_id) or {},
+            "runtime_settings": runtime_settings(row),
             "cursor": int(row["cursor"] or 0),
         }
 
@@ -357,7 +358,6 @@ class ConversationProjection:
                         value["updated_at"], value["message_id"]
                     ) > (current["updated_at"], current["message_id"]):
                         latest_input_states[resident_id] = value
-        self.inputs.with_outcomes_many({resident_id: [value] for resident_id, value in latest_input_states.items()})
         live_states = self.states(selected)
         return {
             resident_id: {
@@ -412,7 +412,7 @@ class ConversationProjection:
                     "input_states": [],
                     "activities": [],
                     "queue": queue,
-                    "runtime_settings": self.state_store.read_resident_execution_settings(resident_id) or {},
+                    "runtime_settings": runtime_settings(row),
                     "cursor": 0,
                 }
             return {
@@ -430,7 +430,7 @@ class ConversationProjection:
                     located_record(row["activity_json"]),
                 ),
                 "queue": queue,
-                "runtime_settings": self.state_store.read_resident_execution_settings(resident_id) or {},
+                "runtime_settings": runtime_settings(row),
                 "cursor": int(row["cursor"] or 0),
             }
 

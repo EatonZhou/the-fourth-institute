@@ -6,8 +6,35 @@ because its receipt is missing. Recovery observes one original input only.
 from . import projection as projection
 from . import store as store
 from .resident import normalize_task_result
+from .records import _now
+from ...society_service.workflow.lineage_workflows import WorkflowFailed, WorkflowPending
 
 SCHEMA = "tfi.paper-summary-input.v1"
+CONFIRMATION_SECONDS = 900
+FIRST_RECHECK_SECONDS = 5
+MAX_RECHECK_SECONDS = 60
+
+
+def confirmation_failure(state, exc, now):
+    receipt = state.get("receipt") or {}
+    if isinstance(exc, WorkflowFailed) or (
+            isinstance(exc, projection.PaperInputIdentityError) and not receipt.get("input_message_id")):
+        reason = str(getattr(exc, "handle", {}).get("submission_reason") or exc)
+        receipt = {**receipt, "submission_reason": reason}
+        if isinstance(exc, WorkflowFailed):
+            receipt["submission_state"] = "not_submitted"
+        return {"status": "error", "step": "error", "finished_at": now, "error": reason,
+                "summary_input": {**state, "receipt": receipt}}
+    if receipt.get("input_message_id"):
+        return {"status": "running", "step": "waiting for Resident", "error": str(exc)}
+    deadline = state.get("confirmation_deadline") or now + CONFIRMATION_SECONDS
+    if now >= deadline:
+        return {"status": "error", "step": "error", "finished_at": now,
+                "error": f"Summary submission confirmation timed out: {exc}"}
+    delay = min(MAX_RECHECK_SECONDS, max(FIRST_RECHECK_SECONDS, 2 * state.get("recheck_delay", 0)))
+    return {"status": "running", "step": "confirming submission", "error": str(exc),
+            "summary_input": {**state, "confirmation_deadline": deadline,
+                              "recheck_delay": delay, "recheck_at": min(deadline, now + delay)}}
 
 
 def new_input() -> dict:
@@ -54,11 +81,15 @@ def reply(*, paper_id: str, job_id: str, actor: str, prompt: str, metadata: dict
             lineage_id=confirmed["lineage_id"], message_id=confirmed["input_message_id"],
             receipt=confirmed, on_submitted=remember)
     else:
-        save(phase="dispatching", business_ref=job_id,
+        save(phase="dispatching", business_ref=job_id, confirmation_deadline=_now() + CONFIRMATION_SECONDS,
              material_version=str(metadata.get("material_version") or ""))
-        result = projection.turn(actor=actor, prompt=prompt, resident_scope="paper:summary", cwd="",
-            business_ref=job_id, metadata={**metadata, "material_attempt": job_id},
-            on_assigned=remember, on_submitted=remember)
+        try:
+            result = projection.turn(actor=actor, prompt=prompt, resident_scope="paper:summary", cwd="",
+                business_ref=job_id, metadata={**metadata, "material_attempt": job_id},
+                on_assigned=remember, on_submitted=remember)
+        except (WorkflowPending, WorkflowFailed) as exc:
+            remember(projection.receipt_from_resident_handle(exc.handle))
+            raise
     # Cache output before artifact writes: a filesystem failure must not cause
     # another model call. Persist only this summary's content/usage/identity.
     remember(result["invocation"])

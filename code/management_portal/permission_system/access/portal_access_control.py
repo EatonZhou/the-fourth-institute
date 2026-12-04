@@ -156,6 +156,8 @@ class PortalAccessStore:
 
     def _current(self) -> dict[str, Any]:
         """The cached state; shared, so callers copy what they hand out."""
+        if self.state.in_transaction():
+            return self._read_uncached()
         signature = self._revision()
         with self._lock:
             if self._cached is not None and signature == self._signature:
@@ -245,8 +247,7 @@ class PortalAccessStore:
         normalized["updated_at"] = _now_iso()
         self.state.replace(normalized)
         with self._lock:
-            self._cached = normalized
-            self._signature = self._revision()
+            self._cached = None
 
     def upsert_user(
         self,

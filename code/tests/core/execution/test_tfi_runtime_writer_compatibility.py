@@ -25,7 +25,7 @@ from management_portal.society_service.state_store import LINEAGE_DATA_SCHEMA, L
 
 
 @pytest.mark.parametrize('store,table,tag,schema', [
-    ('AgentDataStore', 'agent_store_meta', 'tfi.agent-data.v19', 'agent'),
+    ('AgentDataStore', 'agent_store_meta', 'tfi.agent-data.v20', 'agent'),
     ('LineageDataStore', 'lineage_meta', LINEAGE_DATA_SCHEMA, 'society'),
 ])
 def test_new_marker_and_existing_alias_startup_are_distinct(store, table, tag, schema):
@@ -81,12 +81,12 @@ def test_runtime_status_reads_the_durable_marker_without_rewriting(prefix, versi
         result = runtime_status.portal_runtime_status()
         assert result['schema'] == 'tfi.portal-runtime-status.v1'
         assert result['agent_data'] == dict(
-            expected_schema='tfi.agent-data.v19', actual_schema=marker)
+            expected_schema='tfi.agent-data.v20', actual_schema=marker)
         assert result['ready'] and result['ok']
         assert row() == before
     finally:
         store.database.write(lambda connection: connection.execute(
-            "UPDATE agent_store_meta SET value='tfi.agent-data.v19' WHERE key='schema'"))
+            "UPDATE agent_store_meta SET value='tfi.agent-data.v20' WHERE key='schema'"))
 
 
 def execution_receipts(store, column):

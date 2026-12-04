@@ -213,6 +213,13 @@ def drain_event_backlog(
     _delete_exhausted_event_sources = authority.delete_exhausted_sources
 
     actor_id = _safe_actor(actor)
+    from ..graph.retirement import retire_deleted_backlog
+    from ..graph import delivery_budget
+    with _lineage_scope(lineage_id):
+        current = _read_lineage(lineage_id, actor=actor)
+        _ensure_manager(current, actor_id)
+        retire_deleted_backlog(lineage_id, _compiled_program(current))
+        delivery_budget.reconcile(lineage_id)
     lineage_program_wire_queue.refresh_owner_recovery_holds(lineage_id)
     expired_events = dispatch_expired_deliveries(
         lineage_id,

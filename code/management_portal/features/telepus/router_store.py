@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import os
 import re
 import secrets
+from functools import lru_cache
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -131,36 +133,39 @@ CREATE TABLE IF NOT EXISTS processed_updates (
 """
 
 
+@lru_cache(maxsize=8)
+def _install_schema(pid, dsn, schema):
+    with telepus_postgres.connect(dsn, schema) as conn:
+        conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", ("portal:schema:" + schema,))
+        conn.execute(f'CREATE SCHEMA IF NOT EXISTS "{schema}"')
+        if not conn.execute("SELECT to_regclass(current_schema() || '.meta')").fetchone()[0]:
+            from .notifications import DDL as NOTIFICATION_DDL
+            from .weixin_quote import DDL as QUOTE_DDL
+            from .weixin_store import init_tables
+
+            conn.executescript(SCHEMA_DDL)
+            init_tables(conn)
+            conn.executescript(NOTIFICATION_DDL)
+            conn.execute("ALTER TABLE notification_deliveries "
+                         "ADD COLUMN external_message_id TEXT NOT NULL DEFAULT '', "
+                         "ADD COLUMN quote_fingerprints JSONB NOT NULL DEFAULT '[]', "
+                         "ADD COLUMN is_summary BOOLEAN NOT NULL DEFAULT FALSE")
+            conn.executescript(QUOTE_DDL)
+            conn.execute("INSERT INTO meta(key, value) VALUES(?, ?)", ("schema_version", str(SCHEMA_VERSION)))
+
+
 class RouterStore:
     """Bridge state in the Telepus PostgreSQL schema (``telepus_postgres``)."""
 
     def __init__(self, schema: str | None = None):
         self.schema = telepus_postgres.schema_name(schema)
-        self._schema_ready = False
+        self._dsn = telepus_postgres.database_url()
 
-    def connect(self) -> telepus_postgres.Connection:
-        return telepus_postgres.connect(self.schema, "router")
+    def connect(self):
+        return telepus_postgres.connect(self._dsn, self.schema)
 
     def init_schema(self) -> None:
-        if self._schema_ready:
-            return
-        with self.connect() as conn:
-            conn.execute("BEGIN IMMEDIATE")
-            if not conn.execute("SELECT to_regclass(current_schema() || '.meta')").fetchone()[0]:
-                from .notifications import DDL as NOTIFICATION_DDL
-                from .weixin_quote import DDL as QUOTE_DDL
-                from .weixin_store import init_tables
-
-                conn.executescript(SCHEMA_DDL)
-                init_tables(conn)
-                conn.executescript(NOTIFICATION_DDL)
-                conn.execute("ALTER TABLE notification_deliveries "
-                             "ADD COLUMN external_message_id TEXT NOT NULL DEFAULT '', "
-                             "ADD COLUMN quote_fingerprints JSONB NOT NULL DEFAULT '[]', "
-                             "ADD COLUMN is_summary BOOLEAN NOT NULL DEFAULT FALSE")
-                conn.executescript(QUOTE_DDL)
-                conn.execute("INSERT INTO meta(key, value) VALUES(?, ?)", ("schema_version", str(SCHEMA_VERSION)))
-        self._schema_ready = True
+        _install_schema(os.getpid(), self._dsn, self.schema)
 
     # -- chats -------------------------------------------------------------------
 

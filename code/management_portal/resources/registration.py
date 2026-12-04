@@ -37,6 +37,7 @@ def initialize_registration_schema(connection, schema=None):
         deleted BOOLEAN NOT NULL DEFAULT FALSE,
         created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
     )''')
+    connection.execute(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS last_registration_error TEXT")
 
 
 class ResourceRegistrationStore:
@@ -171,6 +172,12 @@ class ResourceRegistrationStore:
             connection.commit()
             return str(row[0]), created
 
+    def record_failure(self, resource_id: str, error: str) -> None:
+        """Keep the replay identity even when the provider reports an error."""
+        with self._database.transaction() as conn:
+            conn.execute('UPDATE resource_registration_operations SET last_registration_error=%s '
+                         'WHERE resource_id=%s AND NOT completed AND NOT deleted', (error, resource_id))
+
     def complete(self, resource_id: str, *, connection=None) -> None:
         """Preserve the original scope for providers without a filesystem intent.
 
@@ -192,7 +199,7 @@ class ResourceRegistrationStore:
             if row['scope_id']:
                 conn.execute(f'INSERT INTO "{lifecycle.db.schema}".allocations(resource_id,scope_id) '
                              'VALUES (%s,%s) ON CONFLICT DO NOTHING', (resource_id, row['scope_id']))
-            conn.execute(f'UPDATE {table} SET completed=TRUE WHERE resource_id=%s', (resource_id,))
+            conn.execute(f'UPDATE {table} SET completed=TRUE,last_registration_error=NULL WHERE resource_id=%s', (resource_id,))
 
     def forget(self, resource_id: str) -> None:
         clean_id = str(resource_id or "").strip()

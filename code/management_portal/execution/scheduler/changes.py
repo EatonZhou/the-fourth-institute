@@ -6,6 +6,7 @@ from .channels import SCHEDULER_CHANGE_CHANNEL
 import logging
 import threading
 import time
+import weakref
 from collections import OrderedDict, defaultdict
 from collections.abc import Iterable
 from contextlib import contextmanager
@@ -35,7 +36,7 @@ def install_change_triggers(connection: Any) -> None:
                     categories TEXT := '';
                 BEGIN
                     IF TG_TABLE_NAME = 'executions' THEN
-                        categories := 'execution';
+                        categories := 'execution,id=' || COALESCE(NEW.execution_id, OLD.execution_id);
                         IF TG_OP <> 'UPDATE' OR NOT (
                             NEW.status IS NOT DISTINCT FROM OLD.status
                             AND NEW.cancel_requested IS NOT DISTINCT FROM OLD.cancel_requested
@@ -130,6 +131,10 @@ class _SchedulerTransaction:
         self.pending_events = []
 
 
+class ExecutionSignal(threading.Condition):
+    generation = 0
+
+
 class SchedulerChanges:
     """This process's execution events and the wake-ups of its waiters."""
 
@@ -140,6 +145,7 @@ class SchedulerChanges:
         # execution consistent, and capacity is admitted without a lock
         # because a briefly exceeded limit is acceptable.
         self.lock = threading.RLock()
+        self._execution_signals = weakref.WeakValueDictionary()
         self._condition = threading.Condition(self.lock)
         self._claim_changed = threading.Condition(self.lock)
         self._worker_control_changed = threading.Condition(self.lock)
@@ -147,6 +153,7 @@ class SchedulerChanges:
         self.waits_stopped = False
         self._listener_guard = threading.Lock()
         self._listener_ready = threading.Event()
+        self.listening = False
         self._listener_thread: threading.Thread | None = None
         self._listener_waiters = 0
         self._listener_idle_since = 0.0
@@ -163,6 +170,21 @@ class SchedulerChanges:
         # connect() committed what was still open.
         self.publish_events(transaction.pending_events)
 
+    def execution_signal(self, execution_id: str) -> ExecutionSignal:
+        with self.lock:
+            signal = self._execution_signals.get(execution_id)
+            if signal is None:
+                signal = ExecutionSignal(self.lock)
+                self._execution_signals[execution_id] = signal
+            return signal
+
+    def notify_execution(self, execution_id: str) -> None:
+        with self.lock:
+            signal = self._execution_signals.get(execution_id)
+            if signal is not None:
+                signal.generation += 1
+                signal.notify_all()
+
     def signal(self, kind: str) -> threading.Condition:
         return {
             "execution": self._condition,
@@ -175,6 +197,9 @@ class SchedulerChanges:
             for kind in kinds:
                 self._change_generations[kind] += 1
                 self.signal(kind).notify_all()
+                if kind == "execution":
+                    for execution_id in list(self._execution_signals):
+                        self.notify_execution(execution_id)
 
     def change_generation(self, kind: str) -> int:
         with self.lock:
@@ -208,7 +233,8 @@ class SchedulerChanges:
                 items.setdefault(sequence, event)
                 if len(items) > TRANSIENT_EVENTS_PER_EXECUTION:
                     items.popitem(last=False)
-        self.notify("execution")
+            for execution_id in {event["execution_id"] for event in events}:
+                self.notify_execution(execution_id)
 
     def transient_events(self, execution_id: str) -> list[dict[str, Any]]:
         with self.lock:
@@ -245,6 +271,7 @@ class SchedulerChanges:
                 self.database.dsn, SCHEDULER_CHANGE_CHANNEL,
                 application_name="tfi:execution-listener",
             ) as connection:
+                self.listening = True
                 self._listener_ready.set()
                 while True:
                     for payload in schema_payloads(connection, self.database.schema, timeout=3.0):
@@ -253,6 +280,10 @@ class SchedulerChanges:
                             for item in payload.split(",")
                             if item.strip()
                         }
+                        execution_id = next((item[3:] for item in categories if item.startswith("id=")), "")
+                        if execution_id:
+                            self.notify_execution(execution_id)
+                            categories.discard("execution")
                         self.notify(*(
                             kind for kind in ("execution", "claim", "control")
                             if kind in categories
@@ -265,13 +296,17 @@ class SchedulerChanges:
                         ):
                             return
         except Exception:
-            logging.getLogger(__name__).exception(
-                "Execution Scheduler PostgreSQL notification listener failed"
-            )
+            self.listening = False
+            with self._listener_guard:
+                active = self._listener_waiters > 0
+            if active and not self.waits_stopped:
+                logging.getLogger(__name__).exception("Execution Scheduler PostgreSQL notification listener failed")
+                self.notify("execution", "claim", "control")
             self._listener_ready.set()
         finally:
             with self._listener_guard:
                 if self._listener_thread is threading.current_thread():
+                    self.listening = False
                     self._listener_thread = None
 
     def event(

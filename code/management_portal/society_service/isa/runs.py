@@ -118,7 +118,7 @@ def _observe(inv: Invocation, **fields: Any) -> dict[str, Any]:
 
 def list_trigger_paths(inv: Invocation) -> dict[str, Any]:
     return _observe(inv, cursor=inv.argument("cursor"), limit=inv.argument("limit"),
-                    resident_id=inv.argument("resident_id"))
+                    resident_id=inv.argument("resident_id"), instruction_id=inv.argument("instruction_id"))
 
 
 def get_trigger_path(inv: Invocation) -> dict[str, Any]:

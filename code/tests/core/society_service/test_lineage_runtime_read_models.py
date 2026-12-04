@@ -35,6 +35,18 @@ def test_terminal_round_replaces_an_orphaned_running_input_without_overriding_re
         'execution_id': 'job-preparation', 'actor': 'CASE-A', 'user_message_id': message_id,
         'outcome': outcome, 'finished_at': '2026-10-10T00:00:01Z', 'error': 'preparation failed',
     })
+    from management_portal.society_service.resident import delivery_work
+    assert repository.input_state(RESIDENT, message_id)['state'] == 'running'
+    assert RESIDENT in delivery_work.pending_ids()
+    with monkeypatch.context() as patch:
+        def unavailable(*args):
+            raise RuntimeError("interrupted state writer")
+        patch.setattr(repository, "publish_archived_input_state", unavailable)
+        with pytest.raises(RuntimeError, match="interrupted"):
+            delivery_work.drain(RESIDENT)
+    assert RESIDENT in delivery_work.pending_ids()
+    delivery_work.drain(RESIDENT)
+    assert RESIDENT not in delivery_work.pending_ids()
     state = repository.input_state(RESIDENT, message_id)
     assert state['state'] == outcome
     if outcome == 'failed':

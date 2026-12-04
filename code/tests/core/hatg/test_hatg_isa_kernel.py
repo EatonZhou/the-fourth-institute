@@ -579,3 +579,19 @@ def test_society_tool_runs_on_its_owner_through_signed_socket(monkeypatch, tmp_p
     finally:
         catalog.instruction_catalog.cache_clear()
         catalog._catalog.cache_clear()
+
+
+def test_import_failure_before_domain_entry_can_retry_but_late_failure_is_unknown(kernel, fake, monkeypatch):
+    from management_portal.hatg.kernel import OwnerBinding
+    def fail_import(self, name):
+        raise ImportError("missing during owner preparation")
+    with monkeypatch.context() as patch:
+        patch.setattr(OwnerBinding, "handler", fail_import)
+        call = scheduler_call(idempotency_key="loading")
+        failure = kernel.execute(call, CONTEXT)
+        assert failure.error["commit_state"] == "not_committed"
+        assert failure.error["retryable"]
+    assert kernel.execute(call, CONTEXT).status == "committed"
+    fake.failures.append(ImportError("after owner entry"))
+    failure = kernel.execute(scheduler_call(idempotency_key="late"), CONTEXT)
+    assert failure.error["commit_state"] == "unknown"

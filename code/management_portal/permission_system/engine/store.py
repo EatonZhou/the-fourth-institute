@@ -18,8 +18,8 @@ keeps its own instance, every row keyed by ``scheme_id``:
 - ``state`` holds one version number.  Every change a decision cache could
   hold — rows added, changed, disabled or deleted, credentials issued or
   revoked, principals moved in the P tree, another scheme activated, rules
-  replaced — adds one in the same transaction.  Resource paths are read at
-  each decision and never cached, so the R tree changes without it.
+  replaced — adds one in the same transaction.  A separate transactionally updated path_version
+  invalidates cached paths when a tree changes without changing grant rows.
 - ``scheme_objects`` lists the Portal objects whose rules the instance has
   applied, with the relations (a Family's steward, a chatroom's members) it
   applied them with.  An object missing there is new to the instance; a
@@ -41,6 +41,8 @@ every process cache can be rebuilt from it.
 """
 from __future__ import annotations
 
+from functools import lru_cache
+from copy import deepcopy
 import json
 import secrets
 import threading
@@ -127,6 +129,19 @@ CREATE TABLE IF NOT EXISTS {s}.state (
     singleton BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (singleton),
     version BIGINT NOT NULL
 );
+ALTER TABLE {s}.state ADD COLUMN IF NOT EXISTS path_version BIGINT NOT NULL DEFAULT 0;
+CREATE OR REPLACE FUNCTION {s}.advance_path_version() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    INSERT INTO {s}.state (singleton,version,path_version) VALUES (true,0,1)
+    ON CONFLICT (singleton) DO UPDATE SET path_version={s}.state.path_version+1;
+    RETURN NULL;
+END $$;
+CREATE OR REPLACE TRIGGER path_version_changed AFTER INSERT OR UPDATE OR DELETE OR TRUNCATE
+ON {s}.scheme_nodes FOR EACH STATEMENT EXECUTE FUNCTION {s}.advance_path_version();
+CREATE OR REPLACE TRIGGER path_selection_changed AFTER INSERT OR UPDATE OR DELETE OR TRUNCATE
+ON {s}.active_scheme FOR EACH STATEMENT EXECUTE FUNCTION {s}.advance_path_version();
+CREATE OR REPLACE TRIGGER path_scheme_changed AFTER INSERT OR UPDATE OR DELETE OR TRUNCATE
+ON {s}.schemes FOR EACH STATEMENT EXECUTE FUNCTION {s}.advance_path_version();
 CREATE TABLE IF NOT EXISTS {s}.scheme_objects (
     scheme_id TEXT NOT NULL,
     object_id TEXT NOT NULL,
@@ -267,6 +282,7 @@ class Store:
                  _shared: _Shared | None = None) -> None:
         self._shared = _shared or _Shared(database, tuple(extra_ddl))
         self.scheme_id = scheme_id
+        self._cached_paths = lru_cache(maxsize=256)(self._snapshot_at_version)
 
     def scoped(self, scheme_id: str) -> "Store":
         return self if scheme_id == self.scheme_id else Store(scheme_id=scheme_id, _shared=self._shared)
@@ -350,11 +366,23 @@ class Store:
              execution_id, lifetime_seconds))
 
     def snapshot(self, principal: str, resources: Sequence[str], *, active: bool = False) -> Snapshot:
-        """In one statement: the version number, the principal's stored path and the stored paths of ``resources``.
+        """Read the current paths or reuse a snapshot with the same committed versions.
 
         The paths come from this Store's scheme, or with ``active`` from the
         scheme the permission system uses, whichever it is now.
         """
+        if self.database._current_connection() is not None:
+            return self._read_snapshot(principal, resources, active)
+        with self.read() as connection:
+            token = self.execute(connection, "SELECT version,path_version FROM {s}.state WHERE singleton").fetchone()
+        if token is None:
+            return self._read_snapshot(principal, resources, active)
+        return deepcopy(self._cached_paths(token["version"], token["path_version"], principal, tuple(resources), active))
+
+    def _snapshot_at_version(self, version, path_version, principal, resources, active):
+        return self._read_snapshot(principal, resources, active)
+
+    def _read_snapshot(self, principal, resources, active):
         with self.read() as connection:
             row = self.execute(
                 connection,

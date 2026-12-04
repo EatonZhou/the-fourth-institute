@@ -222,7 +222,8 @@ def test_terminal_wait_observes_another_scheduler_generation(
     snapshot = old.snapshot(request.execution_id, include_events=False)
     waiting = threading.Event()
     result: dict = {}
-    original_wait = old.changes.signal("execution").wait
+    signal = old.changes.execution_signal(request.execution_id)
+    original_wait = signal.wait
 
     def observed_wait(timeout=None):
         waiting.set()
@@ -235,7 +236,7 @@ def test_terminal_wait_observes_another_scheduler_generation(
         ))
 
     waiter = threading.Thread(target=observe, daemon=True)
-    with mock.patch.object(old.changes.signal("execution"), "wait", side_effect=observed_wait):
+    with mock.patch.object(signal, "wait", side_effect=observed_wait):
         try:
             waiter.start()
             assert waiting.wait(1)
@@ -411,3 +412,17 @@ def test_business_stop_reaches_quiet_execution_without_provider_output(
         server.shutdown()
         server.server_close()
         server_thread.join(timeout=2)
+
+
+def test_resident_reconciliation_uses_long_waits_during_event_bursts():
+    running = {"status": "running", "scheduler": {"updated_at": "now"}}
+    completed = {"status": "completed", "result": {"status": "completed"}}
+    client = mock.Mock()
+    client.request.side_effect = [running, running, completed]
+    checks = []
+    ExecutionService(client=client).wait(
+        "resident-execution", actor="resident", cancellation_check_seconds=30,
+        cancellation_requested=lambda: checks.append(True) or False,
+    )
+    assert len(checks) == 1
+    assert all(call.args[1]["timeout_seconds"] > 29 for call in client.request.call_args_list)

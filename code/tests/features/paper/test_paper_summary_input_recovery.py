@@ -107,6 +107,9 @@ def test_assignment_timeout_confirms_then_resumes_original(env, monkeypatch):
     with pytest.raises(TimeoutError):
         run()
     assert read_job()['status'] == 'running'
+    assert read_job()['summary_input']['recheck_at'] < read_job()['summary_input']['confirmation_deadline']
+    due = read_job()['summary_input']['recheck_at']
+    monkeypatch.setattr(summaries, '_now', lambda: due)
     confirm = Mock(return_value=RECEIPT)
     monkeypatch.setattr(projection, 'confirm_input', confirm)
     # Recovery is independent of changed/absent current paper material.
@@ -252,3 +255,38 @@ def test_delayed_error_callback_cannot_downgrade_done(env):
     before = read_job()
     business_tasks.start.call_args.kwargs['on_error'](TimeoutError('older observation'))
     assert read_job() == before
+
+
+def test_background_confirmation_expires_once_without_redelivery(env, monkeypatch):
+    sent, _ = env
+    clock = [100.0]
+    sleeps = []
+    def wait(delay):
+        sleeps.append(delay)
+        clock[0] += delay
+    monkeypatch.setattr(summaries, "_now", lambda: clock[0])
+    monkeypatch.setattr(summaries.paper_summary_input, "_now", lambda: clock[0])
+    monkeypatch.setattr(summaries.time, "sleep", wait)
+    monkeypatch.setattr(summaries.paper_summary_input, "CONFIRMATION_SECONDS", 24)
+    sent.side_effect = TimeoutError("No receipt")
+    summaries._observe_summary_until_settled(PAPER, actor=ACTOR, job_id=JOB)
+    assert sleeps == [5, 10, 9]
+    assert read_job()["status"] == "error"
+    assert "timed out" in read_job()["error"]
+    run()
+    assert sent.call_count == 1
+
+
+def test_explicit_summary_rejection_retains_locator_and_reason(env):
+    from management_portal.society_service.workflow.lineage_workflows import WorkflowFailed
+    sent, _ = env
+    sent.side_effect = WorkflowFailed({"resident_id": "summary-role", "lineage_id": "paper-lineage"},
+                                      {"instruction_id": "inst-example", "submission_reason": "binding rejected"})
+    with pytest.raises(WorkflowFailed):
+        run()
+    job = read_job()
+    assert job["status"] == "error" and job["error"] == "binding rejected"
+    assert job["summary_input"]["receipt"]["submission_reason"] == "binding rejected"
+    assert job["summary_input"]["receipt"]["instruction_id"] == "inst-example"
+    run()
+    assert sent.call_count == 1

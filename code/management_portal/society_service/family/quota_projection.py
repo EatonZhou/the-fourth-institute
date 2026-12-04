@@ -3,7 +3,7 @@
 Only durable relays, admission reviews and accepted role tasks identify owners.
 Reading never chooses a member, captures routing preferences or starts work.
 """
-from . import facade as family_facade, role_intake, task_receipts as family_task_receipts; from ..resident import access as resident_access, conversation_stream as resident_conversation_stream, execution_gate as resident_execution_gate, mailbox as resident_mailbox, record_domain as resident_record_domain, catalog as resident_catalog
+from . import facade as family_facade, role_intake, task_receipts as family_task_receipts; from ..resident import access as resident_access, conversation_stream as resident_conversation_stream, execution_gate as resident_execution_gate, record_domain as resident_record_domain, catalog as resident_catalog
 
 
 def _unfinished(state):
@@ -60,10 +60,7 @@ def quota_switch(record, actor):
                 linked.setdefault((link["resident_id"], link["message_id"]), set()).update(roots)
             elif source.get("state") in {"queued", "failed"}:
                 unlinked[mid] = roots
-        # Completed independent inputs cannot follow a Mailbox group. Their
-        # delivery outcomes suffice; only unfinished candidates need the
-        # richer grouping/work/reply projection. Nested facades are still
-        # followed below even when their routing receipt is completed.
+        # Group outcomes are already stored on each original input.
         outcomes = repository.input_statuses_by_id(list(linked)) if linked else {}
         missing = {rid for rid, _ in linked if rid not in identities}
         if missing:
@@ -71,18 +68,15 @@ def quota_switch(record, actor):
                      resident_catalog.get_catalog().get_identity_records(missing)}
             facades.update(family_facade.facade_ids(found))
             identities.update({rid: found.get(rid, {}) for rid in missing})
-        pending = [key for key, state in outcomes.items() if key[0] not in facades and _unfinished(state)]
-        work = resident_mailbox.InputProjection(pending, repository).states() if pending else {}
         nested = {}
         for (rid, mid), roots in linked.items():
             if rid in facades:
                 nested.setdefault(rid, {}).setdefault(mid, set()).update(roots)
-            elif _unfinished(work.get((rid, mid), {})):
+            elif _unfinished(outcomes.get((rid, mid), {})):
                 candidate(rid, roots)
         # A role is relevant only through its accepted task for this request.
         tasks = family_task_receipts.task_targets(facade["lineage_id"], fid, list(unlinked))
-        task_states = resident_mailbox.InputProjection(
-            [(task['target'], task['message_id']) for task in tasks], repository).states() if tasks else {}
+        task_states = repository.input_statuses_by_id([(task["target"], task["message_id"]) for task in tasks]) if tasks else {}
         for task in tasks:
             if _unfinished(task_states.get((task['target'], task['message_id']), {})):
                 candidate(task['target'], unlinked[task['facts']['message_id']])

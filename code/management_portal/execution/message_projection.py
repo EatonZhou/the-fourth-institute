@@ -230,6 +230,8 @@ def project_message(segment_id: object, facts: Mapping[str, Any], content: Any) 
         # A transformation that no longer preserves the recorded boundaries is
         # shown as its current text. Never append stale file cards to that text.
         parts = inline if inline is not None else [{"type": "text", "text": text}]
+        if inline is None:
+            parts.extend(dict(part) for part in facts["parts"] if part.get("type") not in {"text", "file"})
         message.update(segment_id=str(segment_id), content_parts=parts)
         return message
     parts: list[dict[str, Any]] = []

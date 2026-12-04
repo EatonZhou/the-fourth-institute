@@ -400,7 +400,12 @@ def delete_missing(connection: Any, lineage_id: str, current: set[str], desired:
     if not removed:
         return
     connection.execute("UPDATE lineage_nodes SET deleted_at=%s WHERE lineage_id=%s AND node_id=ANY(%s) AND node_type<>'resident' AND deleted_at IS NULL", (now,lineage_id,removed))
-    connection.execute("UPDATE lineage_edges SET deleted_at=%s WHERE lineage_id=%s AND edge_id=ANY(%s) AND deleted_at IS NULL", (now,lineage_id,removed))
+    from .retirement import retire_wires_in
+    edges = connection.execute("UPDATE lineage_edges SET deleted_at=%s WHERE lineage_id=%s "
+                               "AND edge_id=ANY(%s) AND deleted_at IS NULL RETURNING edge_id,edge_type",
+                               (now,lineage_id,removed)).fetchall()
+    retire_wires_in(connection, lineage_id, [edge["edge_id"] for edge in edges if edge["edge_type"] in WIRE_TYPES])
+    connection.execute("DELETE FROM component_work WHERE lineage_id=%s AND operator_id=ANY(%s)", (lineage_id, removed))
     blackboard_storage.delete_missing(connection, lineage_id, removed, now)
     # A departing Project leader reference can still belong to a block in its home Lineage.
     connection.execute("""DELETE FROM function_block_elements e USING function_blocks b

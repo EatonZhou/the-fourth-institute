@@ -92,7 +92,7 @@ def _start_summary_task(paper_id: str, *, actor: str = "", job_id: str = "", ret
         return
     def fail(exc: BaseException) -> None:
         with _summary_job_lock(paper_id, job_id):
-            if _paper_run_record_by_job_id(paper_id, job_id).get("status") == "done":
+            if _paper_run_record_by_job_id(paper_id, job_id).get("status") != "queued":
                 return
             _update_paper_run_record(paper_id, {
                 "job_id": job_id,
@@ -103,7 +103,7 @@ def _start_summary_task(paper_id: str, *, actor: str = "", job_id: str = "", ret
     try:
         business_tasks.start(
             f"paper-summary:{job_id}",
-            _run_summary_job,
+            _observe_summary_until_settled,
             paper_id,
             actor=actor,
             job_id=job_id,
@@ -127,8 +127,21 @@ def _summary_failure(paper_id: str, job_id: str, exc: BaseException) -> dict:
     if state.get("phase") == "generated" and not isinstance(exc, ValueError):
         return {"status": "running", "step": "saving result", "error": str(exc)}
     if state.get("phase") == "dispatching" and not isinstance(exc, ResidentInputTerminated):
-        return {"status": "running", "step": "confirming submission", "error": str(exc)}
+        return paper_summary_input.confirmation_failure(state, exc, _now())
     return {"status": "error", "step": "error", "finished_at": _now(), "error": str(exc)}
+
+
+def _observe_summary_until_settled(paper_id: str, *, actor: str, job_id: str) -> None:
+    while True:
+        try:
+            _run_summary_job(paper_id, actor=actor, job_id=job_id)
+            return
+        except Exception:
+            job = _paper_run_record_by_job_id(paper_id, job_id)
+            if job.get("status") != "running" or job.get("step") != "confirming submission":
+                raise
+            due = job["summary_input"]["recheck_at"]
+        time.sleep(max(0, due - _now()))
 
 
 def _run_summary_job(paper_id: str, actor: str = "", job_id: str = "") -> None:
@@ -148,6 +161,18 @@ def _run_summary_job(paper_id: str, actor: str = "", job_id: str = "") -> None:
         if job.get("status") == "done":
             return
         state = paper_summary_input.validate_job(job, actor)
+        if state["phase"] == "dispatching" and not (state.get("receipt") or {}).get("input_message_id"):
+            if job.get("status") == "error":
+                return
+            now = _now()
+            deadline = state.get("confirmation_deadline")
+            if deadline and now >= deadline:
+                failure = TimeoutError(job.get("error") or "No confirmed Resident input")
+                _update_paper_run_record(paper_id, {"job_id": job_id,
+                    **paper_summary_input.confirmation_failure(state, failure, now)})
+                return
+            if state.get("recheck_at", 0) > now:
+                raise paper_summary_input.projection.InputConfirmationPending("Waiting for next summary confirmation")
         if state["phase"] == "new" and job.get("status") != "queued":
             raise ValueError("Failed summary requires explicit retry; no input resubmitted")
         _run_summary_job_locked(paper_id, actor, job_id)

@@ -47,6 +47,10 @@ def recovery_lineage_ids(connection: Any) -> set[str]:
     return {row["lineage_id"] for row in connection.execute("""
         SELECT lineage_id FROM pending_event_deliveries WHERE NOT delivery_json ? 'recovery_blocked'
             OR NOT delivery_json ? 'owner_recovery_checked'
+        UNION SELECT r.lineage_id FROM wire_delivery_receipts r
+            JOIN lineage_edges e ON e.lineage_id=r.lineage_id AND e.edge_id=r.wire_id AND e.deleted_at IS NULL
+            WHERE r.status='reserved' AND EXISTS (SELECT 1 FROM conversation_input_states s
+                WHERE s.resident_id=e.target_node_id AND s.message_id=r.message_id)
         UNION SELECT lineage_id FROM pending_expiry_notices WHERE NOT notice_json ? 'recovery_blocked'
         UNION SELECT lineage_id FROM component_work
             WHERE COALESCE(checkpoint_json->'pending_deliveries','{}'::jsonb)<>'{}'::jsonb

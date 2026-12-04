@@ -148,6 +148,15 @@ def sync_mailbox_queue(connection: Any, resident_id: str, queue: object) -> None
             str(stored.get("created_at") or item.get("enqueued_at") or now),
             now, json_column(_encode_mailbox_message(stored)), json_column(item),
         ))
+    if desired:
+        connection.execute(
+            "UPDATE conversation_input_states i SET group_id=q.g,group_position=q.p "
+            "FROM unnest(%s::text[],%s::text[],%s::integer[]) q(mid,g,p) "
+            "WHERE i.resident_id=%s AND i.message_id=q.mid "
+            "AND (i.group_id,i.group_position) IS DISTINCT FROM (q.g,q.p)",
+            ([row[0] for row in desired], [row[3] or None for row in desired],
+             [row[2] if row[3] else None for row in desired], resident_id),
+        )
     if values:
         connection.executemany(
             "INSERT INTO resident_mailbox(resident_id, message_id, place, position, group_id, author_id, "
@@ -294,7 +303,16 @@ class ResidentMailboxes:
             ).fetchall()
         return [_mailbox_row(row) for row in rows]
 
-    def waiting_group_members(self, requests):
+    def input_groups(self, resident_id, message_ids):
+        if not message_ids:
+            return {}
+        with self.database.read() as connection:
+            return {row["message_id"]: row["group_id"] for row in connection.execute(
+                "SELECT message_id,group_id FROM conversation_input_states WHERE resident_id=%s "
+                "AND message_id=ANY(%s) AND group_id IS NOT NULL", (resident_id, message_ids),
+            ).fetchall()}
+
+    def group_members(self, requests):
         """Return member IDs for the exact (Resident, group) pairs in mailbox order."""
         groups = {key: [] for key in requests}
         if not groups:
@@ -302,10 +320,10 @@ class ResidentMailboxes:
         residents, group_ids = zip(*groups)
         with self.database.read() as connection:
             rows = connection.execute(
-                "SELECT m.resident_id, m.group_id, m.message_id FROM resident_mailbox m "
+                "SELECT m.resident_id, m.group_id, m.message_id FROM conversation_input_states m "
                 "JOIN unnest(%s::text[], %s::text[]) AS wanted(resident_id, group_id) "
-                "USING (resident_id, group_id) WHERE m.place IN ('group', 'pending') "
-                "ORDER BY m.resident_id, m.group_id, m.position, m.place, m.accepted_at, m.message_id",
+                "USING (resident_id, group_id) WHERE m.group_id IS NOT NULL "
+                "ORDER BY m.resident_id, m.group_id, m.group_position, m.message_id",
                 (list(residents), list(group_ids)),
             ).fetchall()
         for row in rows:
@@ -421,6 +439,15 @@ class ResidentMailboxes:
                 (resident_id, message_id, position, str(stored.get("author_id") or ""),
                  str(stored.get("created_at") or now), now, json_column(_encode_mailbox_message(stored)), details),
             )
+            # Moving an already queued input into info does not change its input state.
+            # Publish the mailbox admission even when there will be no new state event.
+            queued = connection.execute(
+                "SELECT 1 FROM conversation_input_states WHERE resident_id=%s AND message_id=%s "
+                "AND state='queued' FOR UPDATE", (resident_id, message_id),
+            ).fetchone()
+            if queued:
+                from ..graph import paths
+                paths.input_state_changed_in(connection, resident_id, message_id, "queued", now)
             return True
 
         return bool(self.database.write(write))

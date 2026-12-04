@@ -72,7 +72,8 @@ def observe(lineage_id: str, payload: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("Invalid Trigger Path page")
     if not identity:
         return trigger_paths.list_paths(lineage_id, limit=limit, cursor=payload.get("cursor"),
-                                        resident_id=str(payload.get("resident_id") or ""))
+                                        resident_id=str(payload.get("resident_id") or ""),
+                                        instruction_id=str(payload.get("instruction_id") or ""))
     artifact_key = str(payload.get("artifact_activation_key") or "")
     # One read snapshot keeps the pages, owner states and watch cursor consistent.
     with trigger_paths.data_store().database.snapshot() as connection:

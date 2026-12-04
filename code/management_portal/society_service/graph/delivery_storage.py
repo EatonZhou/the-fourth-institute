@@ -29,3 +29,5 @@ def create_schema(connection: Any) -> None:
     connection.execute(
         "CREATE INDEX wire_delivery_count_idx ON wire_delivery_receipts(lineage_id,wire_id,generation,status)"
     )
+
+    connection.execute("CREATE INDEX wire_reserved_idx ON wire_delivery_receipts(lineage_id) WHERE status='reserved'")

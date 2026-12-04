@@ -110,9 +110,14 @@ def register_owned(collection, resource_id, paths, *, scanning=False, connection
             if known != incoming or any(queue.pending_at(path) for path in paths) or is_deleted(resource_id):
                 return None
             return previous
-    context = directory_writer(collection) if connection is None else get_registry_store().writer(collection, connection=connection)
-    with context as writer:
-        queue.lock(writer.connection)
+    # stored_location resolves registered paths. Lock both the supplied entry
+    # and its storage form when they differ (e.g. an intermediate symlink).
+    from management_common.directory.paths import cleanup_path
+    registry = get_registry_store()
+    locked_paths = None if connection is not None else (*paths, *(cleanup_path(stored_location(path)) for path in paths))
+    with registry.writer(collection, connection=connection, registration_paths=locked_paths) as writer:
+        if writer.registration_paths is None:
+            queue.lock(writer.connection)
         if is_deleted(resource_id, connection=writer.connection):
             if scanning:
                 return None
@@ -134,7 +139,7 @@ def register_owned(collection, resource_id, paths, *, scanning=False, connection
             if scanning and queue.pending_at(path, connection=writer.connection):
                 return None
             try:
-                queue.assert_available(path, connection=writer.connection)
+                queue.assert_available(path, connection=writer.connection, registration_paths=writer.registration_paths)
             except FileExistsError:
                 if scanning:
                     return None

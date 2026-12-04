@@ -29,7 +29,6 @@ def view(monkeypatch):
     repository.input_statuses = repository.input_states
     repository.input_statuses_by_id = repository.input_states_by_id
     monkeypatch.setattr(projection.resident_conversation_stream, 'get_repository', lambda: repository)
-    monkeypatch.setattr(projection.resident_mailbox, '_groups_of', lambda *args: {})
     monkeypatch.setattr(projection.resident_record_domain, 'find_resident', records.get)
     monkeypatch.setattr(projection.resident_catalog, 'get_catalog', lambda: SimpleNamespace(
         get_identity_records=lambda ids: [records[rid] for rid in ids if rid in records]))
@@ -101,15 +100,10 @@ def test_finished_history_does_not_load_group_or_reply_details(view, monkeypatch
         return read(keys)
 
     monkeypatch.setattr(view.repository, 'input_statuses_by_id', observe)
-    grouped = []
-    original = projection.resident_mailbox.InputProjection
-    def selected(pairs, repository):
-        grouped.extend(pairs)
-        return original(pairs, repository)
-    monkeypatch.setattr(projection.resident_mailbox, 'InputProjection', selected)
+    from management_portal.society_service.resident import mailbox
+    monkeypatch.setattr(mailbox, 'InputProjection', lambda *_: pytest.fail("quota read expanded group history"))
     result = view.read()
     assert result[0]['request_message_ids'] == ['current']
-    assert grouped == [('worker', 'unfinished')]
     assert len(probes) == 501 and all(rid == 'worker' for rid, _ in probes)
     assert view.membership_batches == [{'worker'}]
 

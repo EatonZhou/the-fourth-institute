@@ -422,8 +422,10 @@ class InstructionKernel:
             )
             if replayed:
                 return self._replay(invocation, record)
+        from .contracts import before_domain_mutation
         try:
-            self._check_versions(invocation)
+            with before_domain_mutation():
+                self._check_versions(invocation)
         except Exception as exc:  # noqa: BLE001 - token reads can fail like handlers
             return self._settle_failure(instruction_id, call, normalize_error(exc))
         failures: list[dict[str, Any]] = []
@@ -432,7 +434,9 @@ class InstructionKernel:
             with self._identity_scope(invocation.context), self._instruction_scope(instruction_id):
                 with collect_projection_failures() as failures:
                     try:
-                        result = self.binding.handler(invocation.name)(invocation)
+                        with before_domain_mutation():
+                            handler = self.binding.handler(invocation.name)
+                        result = handler(invocation)
                     except Exception as exc:  # noqa: BLE001
                         if not failures:
                             raise

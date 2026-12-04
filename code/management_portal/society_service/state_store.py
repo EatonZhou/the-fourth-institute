@@ -64,6 +64,7 @@ LINEAGE_DATA_COLUMNS = {
     "effect_recovery_cleanup": ("lineage_id", "activation_key", "instructions_json", "instructions_identity", "created_at"),
     "resident_workspace_transfers": ("resident_id", "operation_id", "source_lineage_id", "target_lineage_id", "instruction_id"),
     "lineage_meta": ("key", "value"),
+    "lineage_snapshot_versions": ("lineage_id", "domain", "bucket", "version"),
     **program_work_storage.COLUMNS,
     **wire_delivery_storage.COLUMNS,
     **domain_work_storage.COLUMNS,
@@ -84,7 +85,7 @@ LINEAGE_DATA_COLUMNS = {
     **trigger_path_storage.COLUMNS,
     "resident_execution_work": resident_execution_storage.COLUMNS,
     "resident_execution_release_work": ("execution_id","resident_id","actor"),
-    "resident_delivery_work": ("resident_id", "message_id", "revision"),
+    "resident_delivery_work": resident_delivery_storage.COLUMNS,
     "resident_mailbox": (
         "resident_id", "message_id", "place", "position", "group_id",
         "author_id", "accepted_at", "updated_at", "message_json", "item_json",
@@ -99,10 +100,10 @@ LINEAGE_DATA_COLUMNS = {
         "last_error",
     ),
     "conversation_states": (
-        "resident_id", "cursor", "state_json", "activity_json",
+        "resident_id", "cursor", "state_json", "activity_json", "runtime_settings_json",
     ),
     "conversation_input_states": (
-        "resident_id", "message_id", "state", "error_json", "updated_at",
+        "resident_id", "message_id", "state", "error_json", "updated_at", "group_id", "group_position",
     ),
     "conversation_events": (
         "resident_id", "cursor", "event_type", "subject_id",
@@ -168,6 +169,7 @@ def create_lineage_data_schema(connection: Any) -> None:
             cursor BIGINT NOT NULL DEFAULT 0,
             state_json JSONB NOT NULL DEFAULT '{}',
             activity_json JSONB NOT NULL DEFAULT '[]',
+            runtime_settings_json JSONB,
             FOREIGN KEY (resident_id) REFERENCES residents(resident_id)
                 ON DELETE CASCADE
         );
@@ -180,10 +182,12 @@ def create_lineage_data_schema(connection: Any) -> None:
             ),
             error_json JSONB NOT NULL DEFAULT '{}',
             updated_at TIMESTAMPTZ NOT NULL,
+            group_id TEXT, group_position INTEGER,
             PRIMARY KEY (resident_id, message_id),
             FOREIGN KEY (resident_id) REFERENCES conversation_states(resident_id)
                 ON DELETE CASCADE
         );
+        CREATE INDEX conversation_input_states_group_idx ON conversation_input_states(resident_id,group_id,group_position) WHERE group_id IS NOT NULL;
         CREATE INDEX conversation_input_states_state_idx
             ON conversation_input_states(resident_id, state, updated_at);
 
@@ -204,6 +208,8 @@ def create_lineage_data_schema(connection: Any) -> None:
             ON conversation_events(resident_id, event_type, subject_id, cursor);
         """
     )
+    from .resident import conversation_settings
+    conversation_settings.install(connection)
     _create_resident_lifecycle_schema(connection)
     from .resident.workspace_storage import create_workspace_deletion_binding
     create_workspace_deletion_binding(connection)
@@ -394,6 +400,8 @@ class LineageDataStore:
             self._initialize(connection)
             install_receipts(connection)
             lineage_release_snapshot.install(connection, self.database.schema)
+            from .lineage import snapshot_cache
+            snapshot_cache.install(connection, self.database.schema)
             install_resident_deletion_view(connection)
             install_input_binding_fence(connection, self.database.schema)
 

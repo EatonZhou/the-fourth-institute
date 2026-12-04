@@ -236,3 +236,23 @@ def test_rebuilt_observation_baselines_get_distinct_stable_occurrence_keys():
     assert following["generation"] == 1
     assert following["occurrence_key"] != "2"
     assert observe("false")["occurrence_key"] == following["occurrence_key"]
+
+
+def test_mailbox_info_finishes_early_and_late_steps_once(recovery):
+    repo = resident_conversation_stream.get_repository()
+    store = trigger_paths.data_store()
+    store.mailbox_hold_info(RESIDENT, {"message_id": MESSAGE, "content_parts": [{"type": "text", "text": "info"}]},
+                            held_at=FINISHED, limit=3)
+    repo.set_input_state(RESIDENT, MESSAGE, "queued", updated_at=FINISHED)
+    event = {"id": "another-event", "type": "manual.triggered", "occurred_at": AT, "payload": {}}
+    path = trigger_paths.begin_event(LINEAGE, SOURCE, event, cause_kind="instruction", cause_id="inst-original")
+    trigger_paths.admit_resident(LINEAGE, resident_id=RESIDENT, message_id=MESSAGE, trigger_path_id=path,
+                                 source_wire_id="wire", event=event, queued_at=AT)
+    trigger_paths.event_settled(path, SOURCE, event["id"])
+    assert [p["trigger_path_id"] for p in trigger_paths.list_paths(LINEAGE, instruction_id="inst-original")["paths"]] == [path]
+    repo.set_input_state(RESIDENT, MESSAGE, "cancelled", updated_at=TODAY)
+    for path_id in (recovery.path, path):
+        saved = trigger_paths.get(LINEAGE, path_id)
+        assert saved["status"] == "completed"
+        assert saved["steps"][0]["result"]["disposition"]["delivery"] == "info"
+        assert saved["steps"][0]["finished_at"] == FINISHED

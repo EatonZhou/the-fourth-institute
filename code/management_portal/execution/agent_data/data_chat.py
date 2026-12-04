@@ -54,7 +54,7 @@ _POSITION_ROW = (
 
 CHAT_COUNT_SQL = (
     "SELECT COUNT(*) AS count FROM chat_message_positions position "
-    "WHERE position.sequence_key=sequence_key_of(%s) AND position.source_kind<>'sync' AND position.ordinal<=%s "
+    "WHERE position.sequence_key=sequence_key_of(%s) AND position.ordinal<=%s "
     f"AND {_shown_position('chat_message_positions', 'sequence_key')}"
 )
 
@@ -67,19 +67,14 @@ def chat_payload(segment_id: object, metadata_json: object, content: Any = "") -
 
 
 def chat_floor(connection: Any, sequence_id: str) -> int:
-    row = connection.execute(
-        "SELECT COALESCE(MAX(position.ordinal),0) AS ordinal FROM positioned_operations position "
-        "JOIN agent_operations operation USING(operation_id) WHERE position.sequence_id=%s AND operation.kind='context_reset'",
-        (sequence_id,),
-    ).fetchone()
-    return int(row["ordinal"])
+    row = connection.execute("SELECT chat_floor FROM sequences WHERE sequence_id=%s", (sequence_id,)).fetchone()
+    return int(row["chat_floor"]) if row else 0
 
 
 def chat_floors(connection: Any, sequence_ids: Iterable[str]) -> dict[str, int]:
     rows = connection.execute(
-        "SELECT position.sequence_id, MAX(position.ordinal) AS ordinal FROM positioned_operations position "
-        "JOIN agent_operations operation USING(operation_id) WHERE position.sequence_id=ANY(%s) "
-        "AND operation.kind='context_reset' GROUP BY position.sequence_id", (list(sequence_ids),),
+        "SELECT sequence_id,chat_floor AS ordinal FROM sequences WHERE sequence_id=ANY(%s) AND chat_floor>0",
+        (list(sequence_ids),),
     ).fetchall()
     return {str(row["sequence_id"]): int(row["ordinal"]) for row in rows}
 
@@ -102,7 +97,7 @@ def chat_rows(
 
     if not sequence_id:
         return []
-    clauses = ["position.sequence_id=%s", "position.source_kind<>'sync'", "position.ordinal>%s"]
+    clauses = ["position.sequence_id=%s", "position.ordinal>%s"]
     parameters: list[Any] = [sequence_id, int(after)]
     if before is not None:
         clauses.append("position.ordinal<%s")
@@ -136,7 +131,7 @@ def chat_member(connection: Any, sequence_id: str, message_id: str) -> Any | Non
         return None
     return connection.execute(
         f"SELECT {_POSITION_ROW} FROM chat_positions position "
-        "WHERE position.message_id=%s AND position.sequence_id=%s AND position.source_kind<>'sync' "
+        "WHERE position.message_id=%s AND position.sequence_id=%s "
         f"AND {SHOWN_POSITION} ORDER BY position.ordinal DESC LIMIT 1",
         (message_id, sequence_id),
     ).fetchone()
@@ -291,7 +286,7 @@ _QUESTION_CANDIDATES = (
     " ORDER BY sequence_id, source_kind, source_id LIMIT %s) "
     "SELECT batch.sequence_id, batch.source_kind, batch.source_id, agent.agent_id, batch.message_id, "
     "batch.segment_type='model' AND batch.source_kind='segment' AND batch.message_id IS NOT NULL "
-    "AND EXISTS (SELECT 1 FROM segments segment JOIN payloads payload ON payload.payload_key=segment.payload_key "
+    "AND EXISTS (SELECT 1 FROM segments segment JOIN payloads_read payload ON payload.payload_key=segment.payload_key "
     " WHERE segment.segment_id=batch.source_id AND EXISTS (SELECT 1 FROM unnest(%s::bytea[]) marker "
     " WHERE position(marker IN payload.body) > 0)) AS candidate "
     "FROM batch LEFT JOIN agent_trace_ids agent ON agent.trace_sequence_id=batch.sequence_id "
@@ -324,7 +319,7 @@ class ChatReads:
                 rows = connection.execute(
                     "SELECT DISTINCT position.message_id,agent.agent_id FROM chat_positions position "
                     "JOIN agent_trace_ids agent ON agent.trace_sequence_id=position.sequence_id "
-                    "WHERE position.message_id=ANY(%s) AND position.source_kind<>'sync' "
+                    "WHERE position.message_id=ANY(%s) "
                     "ORDER BY position.message_id,agent.agent_id", (chunk,),
                 ).fetchall()
                 for row in rows:
@@ -346,9 +341,9 @@ class ChatReads:
         with self.database.read() as connection:
             for chunk in in_batches(requested):
                 for row in connection.execute(
-                    "SELECT agent.agent_id, agent.trace_sequence_id, "
-                    f"{chat_position_index.behind('agent.trace_sequence_id')} AS behind "
-                    "FROM agent_trace_ids agent WHERE agent.agent_id = ANY(%s)", (list(chunk),),
+                    "SELECT agent.agent_id, s.sequence_id AS trace_sequence_id, "
+                    f"{chat_position_index.BEHIND} AS behind FROM agents agent "
+                    "JOIN sequences s ON s.sequence_key=agent.trace_sequence_key WHERE agent.agent_id=ANY(%s)", (list(chunk),),
                 ).fetchall():
                     traces[str(row["agent_id"])] = str(row["trace_sequence_id"])
                     if row["behind"]:
@@ -416,7 +411,7 @@ class ChatReads:
                 str(row["message_id"])
                 for row in connection.execute(
                     "SELECT position.message_id FROM chat_positions position "
-                    "WHERE position.sequence_id = %s AND position.source_kind <> 'sync' AND position.ordinal > %s "
+                    "WHERE position.sequence_id = %s AND position.ordinal > %s "
                     f"AND {SHOWN_POSITION} ORDER BY position.ordinal",
                     (sequence_id, floor),
                 ).fetchall()
@@ -464,7 +459,7 @@ class ChatReads:
                 f"SELECT requested.sequence_id, {_POSITION_ROW} "
                 "FROM requested CROSS JOIN LATERAL ("
                 "SELECT * FROM chat_positions position "
-                "WHERE position.sequence_id=requested.sequence_id AND position.source_kind<>'sync' "
+                "WHERE position.sequence_id=requested.sequence_id "
                 f"AND position.ordinal>requested.floor AND {SHOWN_POSITION} "
                 + ("ORDER BY position.ordinal DESC LIMIT %s" if newest else "OFFSET 0")
                 + ") position ORDER BY requested.sequence_id, position.ordinal",
@@ -507,7 +502,7 @@ class ChatReads:
             target = connection.execute(
                 "SELECT MAX(position.ordinal) AS ordinal FROM chat_positions position "
                 "WHERE position.message_id = ANY(%s) AND position.sequence_id = %s "
-                f"AND position.source_kind <> 'sync' AND {SHOWN_POSITION}",
+                f"AND {SHOWN_POSITION}",
                 (requested, sequence_id),
             ).fetchone()
             target_ordinal = int(target["ordinal"] or 0) if target else 0
@@ -528,7 +523,7 @@ class ChatReads:
             following = connection.execute(
                 "SELECT position.ordinal FROM chat_positions position "
                 "WHERE position.sequence_id = %s AND position.segment_type = 'input' AND position.ordinal > %s "
-                f"AND position.source_kind <> 'sync' AND {SHOWN_POSITION} ORDER BY position.ordinal LIMIT 1",
+                f"AND {SHOWN_POSITION} ORDER BY position.ordinal LIMIT 1",
                 (sequence_id, target_ordinal),
             ).fetchone()
             return self.messages_from_rows(chat_rows(
@@ -635,7 +630,7 @@ class ChatReads:
                     "SELECT requested.agent_id,requested.message_id,MAX(position.ordinal) AS ordinal "
                     "FROM unnest(%s::text[],%s::text[],%s::text[]) requested(agent_id,message_id,sequence_id) "
                     "JOIN chat_positions position ON position.sequence_id=requested.sequence_id "
-                    "AND position.message_id=requested.message_id AND position.source_kind<>'sync' "
+                    "AND position.message_id=requested.message_id "
                     f"WHERE {SHOWN_POSITION} GROUP BY requested.agent_id,requested.message_id",
                     tuple(list(column) for column in zip(*chunk)),
                 ).fetchall()
@@ -763,7 +758,7 @@ class ChatReads:
                     "FROM unnest(%s::text[],%s::text[],%s::text[]) requested(agent_id,message_id,sequence_id) "
                     "JOIN chat_positions position ON position.sequence_id=requested.sequence_id "
                     "AND position.message_id=requested.message_id WHERE TRUE "
-                    f"AND position.source_kind <> 'sync' AND {SHOWN_POSITION} "
+                    f"AND {SHOWN_POSITION} "
                     "ORDER BY requested.agent_id,position.message_id,position.ordinal DESC",
                     tuple(list(column) for column in zip(*chunk)),
                 ).fetchall()

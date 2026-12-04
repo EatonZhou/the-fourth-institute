@@ -127,8 +127,8 @@ class ConversationMessages:
         # A member a delivered group consumed comes back only with that
         # group (a requeued group) and waits under it, in its place, following
         # the group until it ends, like the members of any delivered group.
-        group_id = self.agent_data.message_groups(stream_id, [message_id]).get(message_id, "")
-        members = _group_member_ids(self.agent_data.chat_message(stream_id, group_id) or {}) if group_id else []
+        group_id = self.state_store.mailboxes.input_groups(stream_id, [message_id]).get(message_id, "")
+        members = self.state_store.mailboxes.group_members([(stream_id, group_id)])[(stream_id, group_id)] if group_id else []
         position = members.index(message_id) if message_id in members else 0
         with self.events.protocol_scope(stream_id), self.state_store.database.transaction() as connection:
             stored, _inserted = self.state_store.mailbox_accept(

@@ -3,8 +3,6 @@ from __future__ import annotations
 from management_common.portal.database import portal_database_url
 from management_common.runtime_configuration import configuration
 
-import hashlib
-import json
 from functools import lru_cache
 
 from management_common.domain_database import DomainDatabase
@@ -27,6 +25,21 @@ TABLES = {
 }
 DDL = '\n'.join(f'CREATE TABLE IF NOT EXISTS {table} (' + ','.join([*(key+' TEXT NOT NULL' for key in keys), *(key+' '+kind for key,kind in columns.items()), 'PRIMARY KEY('+','.join(keys)+')']) + ');'
                 for table,(keys,columns) in TABLES.items()) + """
+CREATE TABLE IF NOT EXISTS account_revision (
+    singleton BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (singleton),
+    revision BIGINT NOT NULL
+);
+INSERT INTO account_revision VALUES (true,0) ON CONFLICT DO NOTHING;
+CREATE OR REPLACE FUNCTION advance_account_revision() RETURNS trigger
+LANGUAGE plpgsql SET search_path FROM CURRENT AS $$
+BEGIN
+    INSERT INTO account_revision VALUES (true,1) ON CONFLICT (singleton)
+    DO UPDATE SET revision=account_revision.revision+1;
+    RETURN NULL;
+END $$;
+CREATE OR REPLACE TRIGGER account_revision_changed
+AFTER INSERT OR UPDATE OR DELETE OR TRUNCATE ON user_accounts
+FOR EACH STATEMENT EXECUTE FUNCTION advance_account_revision();
 CREATE INDEX IF NOT EXISTS passkey_username_idx ON passkey_credentials(username);
 """
 KINDS = {
@@ -210,5 +223,7 @@ class IdentityState:
         # Only the small account directory uses this cache token; credentials
         # and secrets never leave their owning service.
         with database().read() as connection:
-            digest = connection.execute("SELECT md5(COALESCE(string_agg(user_accounts::text,',' ORDER BY username),'')) FROM user_accounts").fetchone()[0]
-            return int(digest[:13], 16)
+            return int(connection.execute('SELECT coalesce((SELECT revision FROM account_revision WHERE singleton),0)').fetchone()[0])
+
+    def in_transaction(self):
+        return database().database._current_connection() is not None

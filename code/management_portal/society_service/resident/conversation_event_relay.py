@@ -15,7 +15,7 @@ from ..family import facade as family_facade; from . import conversation_stream 
 from ..input_progress import event_input_ids
 from .conversation_records import LIVE_CHANNEL, RESIDENT_CONVERSATION_SCHEMA, conversation_event_notification, live_activity_event
 from ..state_store import LineageDataStore
-from . import conversation_records as resident_conversation_records
+from . import conversation_records as resident_conversation_records, conversation_tail
 
 
 LOGGER = logging.getLogger(__name__)
@@ -259,12 +259,14 @@ class ResidentConversationEventRelay:
         while not self._stop.is_set():
             try:
                 events = self._events_after(self._sequence)
+                conversation_tail.relay_scanned()
                 if not events:
                     self._stop.wait(self._poll_seconds)
                     continue
                 for sequence, event in events:
                     if self._stop.is_set():
                         break
+                    conversation_tail.publish(event)
                     self._publish(event)
                     with self._lock:
                         self._remember(sequence, event)

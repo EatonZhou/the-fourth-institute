@@ -205,7 +205,7 @@ def recover_native_sessions(connection, executions):
     codex_pending = [identity for identity in pending if by_id[identity]['provider'] == 'codex']
     if codex_pending:
         for row in connection.execute('''SELECT s.execution_id,substr(p.payload_ref,9) AS content_sha256,p.body
-            FROM segments s JOIN payloads p ON p.payload_key=s.payload_key
+            FROM segments s JOIN payloads_read p ON p.payload_key=s.payload_key
             WHERE s.execution_id=ANY(%s) AND s.segment_type='model'
             AND s.metadata_json::jsonb->>'kind'='final_answer'
             AND coalesce(s.type_override,p.content_type) LIKE 'text/plain%%' AND p.byte_length>0''', (codex_pending,)):

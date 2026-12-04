@@ -146,7 +146,7 @@ def replace_initial_identity(connection, identity, root, *, protection):
     _write_entries(connection, 'identity', identity, [('', identity, root, 'owned')])
 
 
-def replace(connection, kind, object_id, entries):
+def replace(connection, kind, object_id, entries, *, registration_paths=None):
     """Replace only derived entries after the authoritative write, in its TX."""
     if not installed(connection):
         return
@@ -157,7 +157,13 @@ def replace(connection, kind, object_id, entries):
         if row and row['location'] == cleanup_location(entries[0][2]) and row['owner_id'] == entries[0][1]:
             return
     queue = _installed_queue(connection)
-    queue.lock(connection)
+    if registration_paths is None:
+        queue.lock(connection)
+    else:
+        if kind != 'resource':
+            raise ValueError('Unexpected owner for scoped registration')
+        for _, _, path, _ in entries:
+            registration_paths.require(connection, path)
     s = schema()
     migrating = connection.execute("SELECT current_setting('tfi.directory_dependency_migration',true)").fetchone()[0] == 'v1'
     old = {row['location'] for row in connection.execute(

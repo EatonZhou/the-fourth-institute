@@ -276,19 +276,25 @@ def _release_pool(key, pool):
     pool.close()
 
 
-def _configure_session(schema: str, connection: Any) -> None:
-    psycopg, row_factory, _pool = _postgres_modules()
-    connection.row_factory = row_factory
-    connection.execute("SET timezone = 'UTC'")
-    connection.execute("SET lock_timeout = '30s'")
-    connection.execute("SET statement_timeout = '360s'")
-    connection.execute("SET jit = off")
+def _bind_session_schema(schema: str, connection: Any) -> None:
+    psycopg, _, _ = _postgres_modules()
     connection.execute(
         psycopg.sql.SQL("SET search_path TO {}").format(
             psycopg.sql.Identifier(schema)
         )
     )
     connection.commit()
+    connection._portal_session_schema = schema
+
+
+def _configure_session(schema: str, connection: Any) -> None:
+    _, row_factory, _pool = _postgres_modules()
+    connection.row_factory = row_factory
+    connection.execute("SET timezone = 'UTC'")
+    connection.execute("SET lock_timeout = '30s'")
+    connection.execute("SET statement_timeout = '360s'")
+    connection.execute("SET jit = off")
+    _bind_session_schema(schema, connection)
 
 
 class PostgresDatabase:
@@ -318,8 +324,8 @@ class PostgresDatabase:
         self.identity = f"{self.dsn}#{self.schema}"
         self.display_name = f"{_display_dsn(self.dsn)}#{self.schema}"
         read_worker = configuration().society_read_worker
-        # Read workers share one bounded pool across domains. Schema belongs
-        # to a transaction/statement, not to a retained physical connection.
+        # Read workers share one bounded pool across domains. A borrowed
+        # physical session is bound to one owner for the whole checkout.
         self._shared_schemas = read_worker
         configured_max = int(
             configuration().postgres_pool_size
@@ -353,7 +359,7 @@ class PostgresDatabase:
         self._advisory_sessions = AdvisorySessions(self.dsn)
         self._lock_application_name = f"tfi:{instance}:advisory:{os.getpid()}"[:63]
         self._snapshot_application_name = f"tfi:{instance}:snapshot:{os.getpid()}"[:63]
-        self._configure = partial(_configure_session, "public" if read_worker else self.schema)
+        self._configure = partial(_configure_session, self.schema)
 
     def _current_connection(self) -> PostgresConnection | None:
         current = _CURRENT_CONNECTIONS.get()
@@ -448,7 +454,12 @@ class PostgresDatabase:
             return
         pool = self._connection_pool()
         with pool.connection() as raw:
-            connection = _SchemaConnection(raw, self.schema) if self._shared_schemas else PostgresConnection(raw)
+            if self._shared_schemas and raw._portal_session_schema != self.schema:
+                # Complete the switch before starting the caller's transaction.
+                # A rollback or an explicit commit by that caller must not
+                # change the owner of the next statement on this checkout.
+                _bind_session_schema(self.schema, raw)
+            connection = PostgresConnection(raw)
             active = dict(_CURRENT_CONNECTIONS.get() or {})
             active[self.transaction_key] = connection
             token = _CURRENT_CONNECTIONS.set(active)

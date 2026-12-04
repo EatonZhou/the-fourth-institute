@@ -133,7 +133,8 @@ def initialize_directory_owner(connection):
 class RegistryWriter:
     """Changes made inside one registry transaction."""
 
-    def __init__(self, connection: Any, collections: tuple[str, ...], schema: str) -> None:
+    def __init__(self, connection: Any, collections: tuple[str, ...], schema: str, registration_paths=None) -> None:
+        self.registration_paths = registration_paths
         self._connection = connection
         self._schema = f'"{schema}"'
         self._schema_name = schema
@@ -200,6 +201,15 @@ class RegistryWriter:
     def put(self, collection: str, document_id: str, document: Mapping[str, Any]) -> None:
         """Persist a changed JSON value; repeated values leave revisions intact."""
         self._check(collection)
+        if self.registration_paths is not None:
+            from management_common.directory.paths import cleanup_path
+            from .registry_directory_records import locations
+            # The source guard replaces the old directory dependency rows on
+            # UPDATE. Cover both versions before touching that source row.
+            previous = self.get(collection, document_id) or {}
+            for version in (previous, document):
+                for entry in locations(collection, version):
+                    self.registration_paths.require(self._connection, cleanup_path(entry['path']))
         if collection in COLLECTIONS:
             from management_common.directory.dependencies import prepare_write
             prepare_write(self._connection)
@@ -250,7 +260,8 @@ class RegistryWriter:
         self._changed.add(collection)
 
         from .registry_directory_records import refresh_directory_dependency
-        refresh_directory_dependency(self._connection, collection, str(document_id), document)
+        refresh_directory_dependency(self._connection, collection, str(document_id), document,
+                                     registration_paths=self.registration_paths)
 
     def restore_article(self, article_id, document, audit):
         """Atomic owner switch. Call only from the verified Article recovery domain.
@@ -275,6 +286,8 @@ class RegistryWriter:
 
     def delete(self, collection: str, document_id: str) -> bool:
         self._check(collection)
+        if self.registration_paths is not None:
+            raise ValueError('Scoped registration cannot remove directory records')
         deleted = self._connection.execute(
             f"DELETE FROM {self._schema}.{collection_table(collection)} WHERE collection=%s AND document_id=%s",
             (collection, str(document_id)),
@@ -526,7 +539,7 @@ class RegistryStore:
         return [str(row["document_id"]) for row in rows]
 
     @contextmanager
-    def writer(self, *collections: str, connection: Any = None) -> Iterator[RegistryWriter]:
+    def writer(self, *collections: str, connection: Any = None, registration_paths=None) -> Iterator[RegistryWriter]:
         """A transaction that holds the write lock of each named collection."""
         names_set = {str(value) for value in collections}
         names = tuple(sorted(names_set))
@@ -537,8 +550,14 @@ class RegistryStore:
         if connection is not None and not connection.in_transaction:
             raise ValueError('Borrowed registry writer requires an active owning transaction')
         context = self.database.transaction() if connection is None else nullcontext(connection)
+        if registration_paths is not None and (not outermost or len(names) != 1 or names[0] not in COLLECTIONS):
+            # A borrowed transaction can make additional, currently unknown path decisions.
+            registration_paths = None
         with context as connection:
-            if names_set.intersection(COLLECTIONS):
+            if registration_paths is not None:
+                from management_common.directory.cleanup_store import get_directory_cleanup_store
+                registration_paths = get_directory_cleanup_store().lock_registration_paths(connection, registration_paths)
+            elif names_set.intersection(COLLECTIONS):
                 from management_common.directory.dependencies import installed
                 if installed(connection):
                     from management_common.directory.cleanup_store import DirectoryCleanupStore
@@ -548,7 +567,7 @@ class RegistryStore:
                     "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
                     (self.database.schema + ":registry:" + name,),
                 )
-            writer = RegistryWriter(connection, names, self.database.schema)
+            writer = RegistryWriter(connection, names, self.database.schema, registration_paths)
             yield writer
         writer.committed = outermost
 

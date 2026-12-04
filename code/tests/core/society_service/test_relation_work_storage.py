@@ -153,3 +153,28 @@ def test_current_resident_observations_do_not_scan_completed_history(tmp_path):
         return own + sum(records_examined(child) for child in plan.get('Plans', []))
 
     assert records_examined(measured.plan) < 20, measured.plan
+
+
+def test_lineage_snapshot_cache_rollbacks_and_other_connection_changes(tmp_path, monkeypatch):
+    from management_portal.society_service.lineage import data_definitions
+    store = _store(tmp_path)
+    first = store.lineage_snapshot(LINEAGE_ID)
+    def unexpected(*args):
+        pytest.fail("An unchanged committed graph was hydrated again")
+    with monkeypatch.context() as patch:
+        patch.setattr(data_definitions, "definition_from_connection", unexpected)
+        patch.setattr(data_definitions.lineage_data_runtime, "runtime_from_connection", unexpected)
+        repeated = store.lineage_snapshot(LINEAGE_ID)
+        assert repeated == first
+        repeated[0]["nodes"].clear()
+        assert store.lineage_snapshot(LINEAGE_ID) == first
+    rid = first[0]["nodes"][0]["id"]
+    with pytest.raises(RuntimeError):
+        with store.database.transaction() as conn:
+            conn.execute("UPDATE residents SET title='rolled back' WHERE resident_id=%s", (rid,))
+            assert store.lineage_snapshot(LINEAGE_ID)[0]['nodes'][0]['title'] == 'rolled back'
+            raise RuntimeError("simulate rollback")
+    assert store.lineage_snapshot(LINEAGE_ID) == first
+    with store.database.transaction() as conn:
+        conn.execute("UPDATE residents SET title='new title' WHERE resident_id=%s", (rid,))
+    assert store.lineage_snapshot(LINEAGE_ID)[0]['nodes'][0]['title'] == 'new title'

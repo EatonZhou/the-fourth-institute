@@ -268,17 +268,17 @@ def _queue_figure_explanation(payload: dict, actor: str) -> dict:
                 and not figure.get("_job_execution")):
             figure.update(explanation_status="queued", explanation_step="confirming submission", explanation_error="")
             figure["_job_execution"] = {"stages": {"figure": {"intent": True, "receipt": figure["explanation_invocation"]}}}
-            return {"figure": _figure_public(figure, paper_id), "status": "queued"}
-        figure["explanation_status"] = "queued"
-        figure["explanation_generation_status"] = "queued"
-        figure["explanation_persistence_status"] = "pending"
-        figure["explanation_commit"] = {}
-        figure["explanation_error"] = ""
-        figure["explanation_invocation"] = {}
-        figure["_job_execution"] = {}
-        figure["explained_by"] = actor
-        figure["explain_requested_at"] = _now()
-        figure["updated_at"] = _now()
+        else:
+            figure["explanation_status"] = "queued"
+            figure["explanation_generation_status"] = "queued"
+            figure["explanation_persistence_status"] = "pending"
+            figure["explanation_commit"] = {}
+            figure["explanation_error"] = ""
+            figure["explanation_invocation"] = {}
+            figure["_job_execution"] = {}
+            figure["explained_by"] = actor
+            figure["explain_requested_at"] = _now()
+            figure["updated_at"] = _now()
     launch_error = _start_figure_explain_task(paper, figure_id, actor)
     if launch_error:
         _set_figure_fields(paper_id, figure_id, {
@@ -397,32 +397,29 @@ def _queue_figure_draft(payload: dict, actor: str) -> dict:
             if same_request and existing.get("status") == "error" and existing.get("invocation") and not existing.get("_job_execution"):
                 existing.update(status="queued", step="confirming submission", error="")
                 existing["_job_execution"] = {"stages": {"figure": {"intent": True, "receipt": existing["invocation"]}}}
-                return {"figure": _figure_public(figure, paper_id), "generated": existing, "status": "queued"}
-            if (
-                isinstance(existing, dict)
-                and str(existing.get("request") or "").strip() == request
-                and str(existing.get("source_generated_id") or "").strip() == source_generated_id
-                and [str(path) for path in extra_image_paths] == list(existing.get("extra_image_paths") or [])
-                and str(existing.get("status") or "") in {"queued", "running"}
-            ):
+                queued = existing
+                generated_id = existing["generated_id"]
+                break
+            if same_request and existing.get("status") in {"queued", "running"}:
                 return {"figure": _figure_public(figure, paper_id), "generated": existing, "status": existing.get("status") or "queued"}
-        generated_id = f"gen-{secrets.token_hex(5)}"
-        queued = {
-            "generated_id": generated_id,
-            "kind": "image",
-            "status": "queued",
-            "request": request,
-            "prompt": "",
-            "image_rel_path": "",
-            "source_generated_id": source_generated_id,
-            "extra_image_paths": [str(path) for path in extra_image_paths],
-            "usage": {},
-            "created_by": actor,
-            "created_at": _now(),
-            "updated_at": _now(),
-        }
-        generated.insert(0, queued)
-        figure["generated"] = [item for index, item in enumerate(generated) if index < 8 or item.get("status") in {"queued", "running"}]
+        else:
+            generated_id = f"gen-{secrets.token_hex(5)}"
+            queued = {
+                "generated_id": generated_id,
+                "kind": "image",
+                "status": "queued",
+                "request": request,
+                "prompt": "",
+                "image_rel_path": "",
+                "source_generated_id": source_generated_id,
+                "extra_image_paths": [str(path) for path in extra_image_paths],
+                "usage": {},
+                "created_by": actor,
+                "created_at": _now(),
+                "updated_at": _now(),
+            }
+            generated.insert(0, queued)
+            figure["generated"] = [item for index, item in enumerate(generated) if index < 8 or item.get("status") in {"queued", "running"}]
         figure["updated_at"] = _now()
     launch_error = _start_figure_draft_task(
         paper,
@@ -498,22 +495,26 @@ def delete_generated_figure(payload: dict, actor: str) -> dict:
 def _start_figure_explain_task(paper: dict, figure_id: str, actor: str) -> str:
     from management_portal.resources import business_tasks
     adapter = FigureAdapter(str(paper["id"]), figure_id)
-    business_tasks.start(f"paper-figure-explain:{paper['id']}:{figure_id}", paper_job_ownership.run,
+    business_tasks.start(f"paper-figure-explain:{paper['id']}:{figure_id}", paper_job_ownership.run_background,
                          adapter.identity, lambda identity: run_figure_explain_job(paper["id"], figure_id, actor),
                          adapter=adapter, on_error=lambda exc: print(f"[figure-owner] {exc}", flush=True))
     return ""
 
 
 def _resume_figure_tasks(paper: dict) -> None:
-    for figure in _load_figures(paper):
-        figure_id = str(figure.get("figure_id") or "")
-        if figure.get("explanation_status") in {"queued", "running"}:
-            _start_figure_explain_task(paper, figure_id, str(figure.get("explained_by") or paper.get("created_by") or ""))
-        for item in figure.get("generated") or []:
-            if item.get("status") in {"queued", "running"}:
-                _start_figure_draft_task(paper, figure_id, item["generated_id"], str(item.get("request") or ""),
-                    str(item.get("created_by") or ""), source_generated_id=str(item.get("source_generated_id") or ""),
-                    extra_image_paths=_safe_figure_input_image_paths(paper, item.get("extra_image_paths")))
+    from .figure_recovery import active_entries
+    for figure, item in active_entries(_load_figures(paper)):
+        _resume_figure_task(paper, figure, item)
+
+
+def _resume_figure_task(paper, figure, item):
+    figure_id = figure["figure_id"]
+    if item is None:
+        _start_figure_explain_task(paper, figure_id, str(figure.get("explained_by") or paper.get("created_by") or ""))
+    else:
+        _start_figure_draft_task(paper, figure_id, item["generated_id"], str(item.get("request") or ""),
+            str(item.get("created_by") or ""), source_generated_id=str(item.get("source_generated_id") or ""),
+            extra_image_paths=_safe_figure_input_image_paths(paper, item.get("extra_image_paths")))
 
 
 def _start_figure_draft_task(
@@ -527,7 +528,7 @@ def _start_figure_draft_task(
 ) -> str:
     from management_portal.resources import business_tasks
     adapter = FigureAdapter(str(paper["id"]), figure_id, generated_id)
-    business_tasks.start(f"paper-figure-draft:{generated_id}", paper_job_ownership.run, adapter.identity,
+    business_tasks.start(f"paper-figure-draft:{generated_id}", paper_job_ownership.run_background, adapter.identity,
         lambda identity: run_figure_draft_job(paper["id"], figure_id, generated_id, request, actor,
             source_generated_id=source_generated_id, extra_image_paths=[str(p) for p in extra_image_paths or []]),
         adapter=adapter, on_error=lambda exc: print(f"[figure-owner] {exc}", flush=True))
@@ -591,7 +592,7 @@ def run_figure_explain_job(paper_id: str, figure_id: str, actor: str) -> dict:
                 "explanation_step": state["step"], "explanation_error": state.get("error", "")})
         persistence_failure = isinstance(exc, FigureExplanationPersistenceError)
         return _set_figure_fields(paper_id, figure_id, {
-            "explanation_status": "error", "explanation_error": str(exc),
+            "explanation_status": "error", "explanation_error": state["error"],
             "explanation_generation_status": "generated" if persistence_failure else "error",
             "explanation_persistence_status": "error" if persistence_failure else "not_saved",
             "explanation_commit": {},

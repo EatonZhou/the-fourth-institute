@@ -159,19 +159,15 @@ def test_group_terminal_projects_before_and_after_member_receipts(grouped_family
     reply = _run_group(case)
     case.repository.set_input_state(case.member_id, case.group_id, terminal)
     case.repository.set_state(case.member_id, {"work_state": "idle"})
-    for durable in (False, True):
-        if durable:
-            record = resident_record_domain.find_resident(case.member_id)
-            resident_mailbox.finish_group(record, case.group_id, terminal)
-        messages = _messages(case)
-        for request, original_id in zip(case.requests, case.originals):
-            projected = next(item for item in messages if item["message_id"] == request["message_id"])
-            assert projected["relay"]["state"] == terminal
-            assert projected["relay"]["message_id"] == original_id
-            assert any(request["message_id"] in (item.get("family_reply") or {}).get("request_message_ids", [])
-                       and item["message_id"] == reply["message_id"] for item in messages)
-        assert family_facade.relay_activity(case.facade_id) == {"active": False}
-        assert family_facade._project_runtime(case.facade, {"state": {}}, {}) == {}
+    messages = _messages(case)
+    for request, original_id in zip(case.requests, case.originals):
+        projected = next(item for item in messages if item["message_id"] == request["message_id"])
+        assert projected["relay"]["state"] == terminal
+        assert projected["relay"]["message_id"] == original_id
+        assert any(request["message_id"] in (item.get("family_reply") or {}).get("request_message_ids", [])
+                   and item["message_id"] == reply["message_id"] for item in messages)
+    assert family_facade.relay_activity(case.facade_id) == {"active": False}
+    assert family_facade._project_runtime(case.facade, {"state": {}}, {}) == {}
 
 
 def test_independently_cancelled_member_does_not_inherit_running_group(grouped_family):
@@ -191,18 +187,13 @@ def test_independently_cancelled_member_does_not_inherit_running_group(grouped_f
     # The group's later cancellation has the same status as the independent
     # withdrawal. Status/reply equality must not manufacture a shared receipt.
     case.repository.set_input_state(case.member_id, case.group_id, "cancelled")
-    for durable in (False, True):
-        if durable:
-            resident_mailbox.finish_group(
-                resident_record_domain.find_resident(case.member_id), case.group_id, "cancelled",
-            )
-        terminal_messages = _messages(case)
-        assert not any(item.get("message_id") == reply["message_id"]
-                       and item.get("reply_to_message_id") == first["message_id"] for item in terminal_messages)
-        assert any(item.get("message_id") == reply["message_id"]
-                   and item.get("reply_to_message_id") == second["message_id"] for item in terminal_messages)
-        assert all(item["relay"]["state"] == "cancelled"
-                   for item in terminal_messages if item["role"] == "user")
+    terminal_messages = _messages(case)
+    assert not any(item.get("message_id") == reply["message_id"]
+                   and item.get("reply_to_message_id") == first["message_id"] for item in terminal_messages)
+    assert any(item.get("message_id") == reply["message_id"]
+               and item.get("reply_to_message_id") == second["message_id"] for item in terminal_messages)
+    assert all(item["relay"]["state"] == "cancelled"
+               for item in terminal_messages if item["role"] == "user")
     assert family_facade.relay_activity(case.facade_id) == {"active": False}
     assert family_facade._project_runtime(case.facade, {"state": {}}, {}) == {}
 
@@ -233,8 +224,8 @@ def test_multiple_relay_requests_batch_group_and_reply_reads(grouped_family, mon
     inputs_type = type(case.repository.inputs)
     original_rounds = repository_type.reply_blocks
     original_states = inputs_type.input_states_by_id
-    data = case.repository.agent_data
-    original_groups = data.message_groups
+    data = case.repository.state_store.mailboxes
+    original_groups = data.input_groups
 
     def rounds(self, requests, **kwargs):
         requests = list(requests)
@@ -253,7 +244,7 @@ def test_multiple_relay_requests_batch_group_and_reply_reads(grouped_family, mon
 
     monkeypatch.setattr(repository_type, "reply_blocks", rounds)
     monkeypatch.setattr(inputs_type, "input_states_by_id", states)
-    monkeypatch.setattr(data, "message_groups", groups)
+    monkeypatch.setattr(data, "input_groups", groups)
     projected = _messages(case)
     assert all(item["relay"]["state"] == "running" for item in projected if item["role"] == "user")
     expected = {(case.member_id, message_id) for message_id in (*case.originals, case.group_id)}

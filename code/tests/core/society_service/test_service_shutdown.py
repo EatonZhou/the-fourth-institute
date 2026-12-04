@@ -340,12 +340,14 @@ def test_watch_instructions_wake_when_the_owner_stops(monkeypatch, name):
         return value
 
     monkeypatch.setattr(conversation, "protocol", lambda: SimpleNamespace(
-        get_resident_events=lambda *args, **kwargs: observed({"events": [], "cursor": 0})))
+        watch_event_target=lambda *args: None, project_conversation_events=lambda *args: args[-1]))
+    monkeypatch.setattr(conversation.conversation_stream, "get_repository", lambda: SimpleNamespace(
+        events_after=lambda *args, **kwargs: observed({"events": [], "cursor": 0})))
     monkeypatch.setattr(definition, "lineage_state", lambda: SimpleNamespace(
         lineage_access_projection=lambda *args: {}, _ensure_visible=lambda *args: None))
     monkeypatch.setattr(definition, "lineage_revision", lambda *args: observed(0))
     monkeypatch.setattr(runs, "_observe", lambda *args, **kwargs: observed({"path": {"status": "active", "cursor": 0}}))
-    monkeypatch.setattr(module, "STREAM_POLL_SECONDS", 120)
+    monkeypatch.setattr(module, "STREAM_HEARTBEAT_SECONDS" if name == "conversation" else "STREAM_POLL_SECONDS", 120)
     invocation = SimpleNamespace(argument=lambda key: 0 if key == "after_cursor" else None, caller="alice")
     stopping = threading.Event()
     finished = threading.Event()

@@ -5,4 +5,4 @@ package: a router loads only what routing needs, and every source it loads
 restarts it on a publication.
 """
 
-AGENT_DATA_SCHEMA = "tfi.agent-data.v19"
+AGENT_DATA_SCHEMA = "tfi.agent-data.v20"

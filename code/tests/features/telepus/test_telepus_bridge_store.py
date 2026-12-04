@@ -22,6 +22,19 @@ def test_existing_chat_survives_concurrent_open_with_unfamiliar_marker(telepus_s
     assert store.get_meta("schema_version") == "unrelated"
 
 
+def test_returned_session_rolls_back_failed_write_and_reuses_connection(telepus_schema):
+    store = RouterStore(telepus_schema)
+    store.init_schema()
+    with pytest.raises(ValueError):
+        with store.connect() as connection:
+            pid = connection.execute("SELECT pg_backend_pid()").fetchone()[0]
+            connection.execute("INSERT INTO meta(key,value) VALUES('test-rollback','pending')")
+            raise ValueError("abort")
+    with RouterStore(telepus_schema).connect() as connection:
+        assert connection.execute("SELECT pg_backend_pid()").fetchone()[0] == pid
+        assert not connection.execute("SELECT 1 FROM meta WHERE key='test-rollback'").fetchone()
+
+
 def test_chat_state_inputs_links_and_documents_round_trip(telepus_schema):
     """Telepus 聊天状态、输入、消息对应、问题会话与按钮载荷读写一致"""
     store = RouterStore(telepus_schema)

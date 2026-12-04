@@ -9,6 +9,18 @@ from __future__ import annotations
 from management_common.portal.database import _database_schema
 
 
+def current_execution_facts():
+    return f'"{_database_schema("agent")}".current_execution_observations'
+
+
+def current_execution_versions(connection, resident_ids):
+    if not resident_ids:
+        return ()
+    rows = connection.execute(f"SELECT agent_id,version FROM {current_execution_facts()} "
+                              "WHERE agent_id=ANY(%s) ORDER BY agent_id", (resident_ids,)).fetchall()
+    return tuple((row['agent_id'], row['version']) for row in rows)
+
+
 def execution_facts():
     schema = _database_schema("agent")
     return (f'(SELECT execution_id, agent_id, status, actor_ref, created_at, started_at, '
@@ -22,7 +34,7 @@ def message_business_refs():
                  FROM "{schema}".chat_positions p
                  JOIN "{schema}".agent_trace_ids a ON a.trace_sequence_id=p.sequence_id
                 WHERE p.business_ref IS NOT NULL AND p.message_id IS NOT NULL
-                  AND p.source_kind <> 'sync')"""
+                 )"""
 
 
 def input_facts():

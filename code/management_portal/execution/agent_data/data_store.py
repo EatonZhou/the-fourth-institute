@@ -818,7 +818,7 @@ class AgentDataStore:
                        s.metadata_json #>> '{message,created_at}' AS created_at,
                        p.body
                 FROM segments s JOIN executions e USING (execution_id)
-                JOIN payloads p ON p.payload_key = s.payload_key
+                JOIN payloads_read p ON p.payload_key = s.payload_key
                 WHERE s.execution_id = %s AND e.agent_id = %s AND s.created_by_agent_id = e.agent_id
                   AND e.status IN ('failed', 'cancelled') AND s.segment_type = 'model'
                   AND s.metadata_json #>> '{message,role}' = 'agent'
@@ -847,7 +847,7 @@ class AgentDataStore:
 
         with self.database.read() as connection:
             inputs = connection.execute(
-                "SELECT p.body AS content FROM segments s JOIN payloads p ON p.payload_key=s.payload_key"
+                "SELECT p.body AS content FROM segments s JOIN payloads_read p ON p.payload_key=s.payload_key"
                 " WHERE s.execution_id=%s AND s.segment_type='input' ORDER BY s.finished_at NULLS LAST",
                 (execution_id,),
             ).fetchall()
@@ -859,7 +859,7 @@ class AgentDataStore:
             replies = final_reply_rows(connection, [execution_id])
             if replies and replies[0]["segment_id"]:
                 answer = connection.execute(
-                    "SELECT p.body AS content FROM segments s JOIN payloads p ON p.payload_key=s.payload_key"
+                    "SELECT p.body AS content FROM segments s JOIN payloads_read p ON p.payload_key=s.payload_key"
                     " WHERE s.segment_id=%s AND s.segment_type='model'",
                     (replies[0]["segment_id"],),
                 ).fetchone()
@@ -868,7 +868,7 @@ class AgentDataStore:
                 following = connection.execute(
                     "SELECT e.execution_id, e.started_at, p.body AS content FROM executions e"
                     " JOIN segments s ON s.execution_id = e.execution_id AND s.segment_type = 'input'"
-                    " JOIN payloads p ON p.payload_key=s.payload_key"
+                    " JOIN payloads_read p ON p.payload_key=s.payload_key"
                     " WHERE e.agent_id=%s AND e.started_at > %s ORDER BY e.started_at LIMIT 1",
                     (str(execution["agent_id"]), str(execution["started_at"])),
                 ).fetchone()

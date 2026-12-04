@@ -4,6 +4,7 @@ from typing import Any, Mapping
 
 from management_common.principal.principal_core import message_origin
 
+from .chat import position_index
 from .agent_data import data_segments as agent_data_segments, data_traces as agent_data_traces
 from management_common.canonical_json import canonical_json
 from .agent_data.data_store import AgentDataStore, stable_segment_id
@@ -42,10 +43,9 @@ def materialize_delivered_input(
         if execution["provider_turn_id"] != control.expected_turn_id or not execution["provider_session_ref"]:
             raise ValueError("Appended input receipt does not match its Provider execution")
         agent_id = str(execution["agent_id"])
-        trace = agent_data_traces.agent_trace(connection, agent_id)
-        if trace is None:
+        trace_id = agent_data_traces.trace_id(connection, agent_id)
+        if not trace_id or agent_data_traces.sequence_row(connection, trace_id, lock=True) is None:
             raise ValueError("Appended input execution has no Agent Trace")
-        trace_id = str(trace["sequence_id"])
 
         def ordinal(identity: str) -> int | None:
             row = connection.execute(
@@ -87,12 +87,11 @@ def materialize_delivered_input(
         if ordinal(segment_id) is None:
             if source_ordinal is not None:
                 connection.execute("UPDATE sequence_segments SET segment_id=%s WHERE sequence_id=%s AND segment_id=%s", (segment_id, trace_id, source_id))
+                position_index.replace_segments(connection, trace_id, [source_id], segment_id)
                 agent_data_traces.touch_sequence(connection, trace_id, control.actor)
-                from .chat import position_index as chat_position_index
-                chat_position_index.refresh_sequence(connection, trace_id)
             else:
                 agent_data_traces.append_sequence_ids(
-                    connection, sequence=trace, segment_ids=[segment_id], actor_ref=control.actor,
+                    connection, sequence={"sequence_id": trace_id}, segment_ids=[segment_id], actor_ref=control.actor,
                 )
         return {"segment_id": segment_id, "provider_turn_id": control.expected_turn_id}
 

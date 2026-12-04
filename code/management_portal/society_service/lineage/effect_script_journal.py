@@ -114,17 +114,22 @@ def ensure_deletion_can_settle(lineage_id: str, effect_ids: set[str] | None = No
             raise RecoveryPending("Confirm in-flight Effect instruction outcomes before deletion")
 
 
-def settle_delivery_activations(lineage_id, wire_id, event_id, *, status, reason, occurred_at):
+def settle_delivery_activations(lineage_id, wire_id, event_id, *, status, reason, occurred_at, connection=None):
     """Fence execution before closing each journal owned by the departing delivery."""
     from ..graph.disposition import activation_guard, has_unknown_calls
 
     store = get_lineage_data_store()
-    with store.database.read_current() as connection:
-        keys = connection.execute(
+    from contextlib import nullcontext
+    with (nullcontext(connection) if connection is not None else store.database.read_current()) as reader:
+        keys = reader.execute(
             "SELECT activation_key FROM effect_work WHERE lineage_id=%s "
             "AND checkpoint_json->>'source_wire_id'=%s AND checkpoint_json->>'event_id'=%s",
             (lineage_id, wire_id, event_id),
         ).fetchall()
+    if keys and connection is not None:
+        with store.database.read_current() as active:
+            if active.raw is not connection.raw:
+                raise RuntimeError("Effect retirement requires the graph owner's transaction")
     with ExitStack() as guards:
         for row in keys:
             key = row["activation_key"]

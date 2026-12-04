@@ -135,8 +135,8 @@ class TraceEdits:
                 "INSERT INTO sequence_segments(sequence_id,ordinal,segment_id) VALUES (%s,%s,%s)",
                 (sequence_id, int(members[0]["ordinal"]), segment_id),
             )
+            chat_position_index.replace_segments(connection, sequence_id, sources, segment_id)
             touch_sequence(connection, sequence_id, actor_ref)
-            chat_position_index.refresh_sequence(connection, sequence_id)
             return segment_id
 
         return self.database.write(write)

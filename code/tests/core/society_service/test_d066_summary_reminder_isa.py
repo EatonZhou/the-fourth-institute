@@ -56,7 +56,6 @@ def test_terminal_runtime_records_the_gap_before_effects_read_it(setup_work, mon
         dispatch_resident_terminal_observers=lambda *_args, **_opts: [],
     ))
     monkeypatch.setattr(backend_adapter, "_chatroom_terminal", lambda _fact: {})
-    monkeypatch.setattr(backend_adapter, "_mailbox_terminal", lambda _fact: [])
     fact = ResidentTerminalFact(resident_id=A, actor=C, message_id="one")
 
     adapter.consume_terminal(fact)

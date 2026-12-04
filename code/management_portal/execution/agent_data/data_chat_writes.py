@@ -264,8 +264,8 @@ class ChatWrites:
             connection.execute("DELETE FROM sequence_segments WHERE sequence_id=%s AND segment_id=ANY(%s)",
                                (sequence_id, [target_id, *[row["segment_id"] for row in sources]]))
             connection.execute("INSERT INTO sequence_segments VALUES (%s,%s,%s)", (sequence_id, position, target_id))
+            chat_position_index.replace_segments(connection, sequence_id, [row["segment_id"] for row in sources], target_id)
             touch_sequence(connection, sequence_id, "portal")
-            chat_position_index.refresh_sequence(connection, sequence_id)
         self.database.write(write)
 
     def update_chat_message(
@@ -347,8 +347,8 @@ class ChatWrites:
                 'UPDATE sequence_segments SET segment_id = %s WHERE sequence_id = %s AND segment_id = %s',
                 (target_segment_id, sequence_id, source_segment_id),
             )
+            chat_position_index.replace_segments(connection, sequence_id, [source_segment_id], target_segment_id)
             touch_sequence(connection, sequence_id, actor_ref)
-            chat_position_index.refresh_sequence(connection, sequence_id)
             return {**canonical, "segment_id": target_segment_id}
 
         return self.database.write(write)

@@ -47,7 +47,6 @@ def _create_sequence(connection: Any, actor_ref: str) -> Any:
         (sequence_id, at, at, actor_ref, actor_ref),
     )
     # An empty Sequence is fully projected; its appends keep it current.
-    chat_position_index.mark(connection, sequence_id)
     return sequence_row(connection, sequence_id)
 
 
@@ -170,15 +169,15 @@ def touch_sequence(
     # A writer that did not keep the projection leaves its mark behind. A
     # later append must not make that projection look current merely by
     # advancing the mark: rebuild it from the locked trace instead.
-    was_current = chat_position_index.current(connection, sequence_id)
     at = utc_now()
-    connection.execute(
-        'UPDATE sequences SET updated_at = %s, updated_by_actor_ref = %s WHERE sequence_id = %s',
+    row = connection.execute(
+        'UPDATE sequences SET updated_at=%s, updated_by_actor_ref=%s, '
+        'projected_chat_revision=CASE WHEN projected_chat_revision=chat_revision THEN chat_revision+1 '
+        'ELSE projected_chat_revision END WHERE sequence_id=%s RETURNING '
+        'projected_chat_revision=chat_revision AS current',
         (at, str(actor_ref or ""), sequence_id),
-    )
-    if was_current:
-        chat_position_index.mark(connection, sequence_id)
-    else:
+    ).fetchone()
+    if not row["current"]:
         chat_position_index.refresh_sequence(connection, sequence_id)
     return at
 

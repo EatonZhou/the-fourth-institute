@@ -824,3 +824,84 @@ def test_site_content_lists_ids_account_names_and_host_paths_without_blocking(tm
     assert report['kinds']['resident_or_lineage_id'] == {'count': 1, 'files': {'management_portal/feature.py': 1}}
     assert report['kinds']['account_or_site_name']['files'] == {'core_skills/example/SKILL.md': 1, 'management_portal/feature.py': 1}
     assert report['kinds']['absolute_path']['count'] == 1
+
+
+def test_partial_indexes_report_source_predicates_and_runtime_pages(tmp_path):
+    from scripts.portal_partial_index_audit import compare_read_paths
+
+    package = tmp_path / 'management_common'
+    package.mkdir()
+    (package / 'reader.py').write_text("""
+sql1 = 'SELECT * FROM app.nodes n WHERE n.deleted_at IS NULL AND n.owner=%s'
+sql2 = 'SELECT deleted_at FROM app.nodes WHERE owner=%s'
+sql3 = f'SELECT * FROM app.nodes WHERE {condition}'
+sql4 = "SELECT * FROM app.nodes a JOIN app.nodes b ON a.id=b.id WHERE b.deleted_at IS NULL"
+""")
+    catalog = [{'schema': 'app', 'relation': 'nodes', 'name': 'live', 'predicate': '(deleted_at IS NULL)'}]
+    rows = [{'queryid': '55', 'query': 'SELECT * FROM app.nodes n WHERE n.deleted_at IS NULL AND n.owner=$1',
+             'mean_shared_pages_read': 2.0, 'mean_shared_pages_hit': 5.0, 'calls': 10}]
+    result = compare_read_paths(check.Repository(tmp_path), catalog, {'nodes': {'app'}}, {'rows': rows})
+    paths = result['source_paths']
+    assert [p['status'] for p in paths] == [
+        'explicit', 'missing_explicit_predicate', 'undetermined', 'missing_explicit_predicate', 'explicit']
+    assert paths[0]['statistics_queryids'] == ['55']
+    assert result['statistics']['statements'] == [{
+        'queryid': '55', 'mean_shared_pages_read': 2.0, 'mean_shared_pages_hit': 5.0, 'calls': 10,
+        'candidate_relations': ['app.nodes']}]
+    assert all(p['path'] == 'management_common/reader.py' for p in paths)
+
+
+def test_stale_queue_observation_distinguishes_group_members_and_mailbox(monkeypatch):
+    from management_common.portal.database import portal_database
+    from scripts import portal_architecture_database as audit_db
+
+    monkeypatch.setattr(audit_db, '_database_schema', lambda schema: 'pg_temp')
+    query = audit_db.work_queries()['society.queued_without_mailbox_or_active_group']
+    with portal_database(schema='society').transaction() as c:
+        c.execute('''CREATE TEMP TABLE conversation_input_states(
+            resident_id text, message_id text, group_id text, state text, updated_at timestamptz) ON COMMIT DROP''')
+        c.execute('CREATE TEMP TABLE resident_mailbox(resident_id text,message_id text) ON COMMIT DROP')
+        c.execute("""INSERT INTO conversation_input_states VALUES
+            ('a','queued-elsewhere',NULL,'queued',now()-interval '2 day'),
+            ('a','stored',NULL,'queued',now()-interval '2 day'),
+            ('a','active-group',NULL,'running',now()-interval '2 day'),
+            ('a','valid','active-group','queued',now()-interval '2 day'),
+            ('a','waiting-group',NULL,'queued',now()-interval '2 day'),
+            ('a','in-waiting-group','waiting-group','queued',now()-interval '2 day'),
+            ('a','ghost-group',NULL,'queued',now()-interval '2 day'),
+            ('a','in-ghost-group','ghost-group','queued',now()-interval '2 day'),
+            ('a','orphan','old-group','queued',now()-interval '2 day'),
+            ('a','old-group',NULL,'failed',now()-interval '2 day'),
+            ('a','recent',NULL,'queued',now())""")
+        c.execute("INSERT INTO resident_mailbox VALUES ('b','queued-elsewhere'),('a','stored'),('a','waiting-group')")
+        assert c.execute(query).fetchone()[0] == 4
+
+
+def test_partial_index_observation_handles_implicit_and_unknown_filters():
+    from scripts.portal_partial_index_audit import predicate_evidence, tokens
+
+    def evidence(query, predicate):
+        return predicate_evidence(tokens(query), predicate, 'n', False)[:2]
+
+    assert evidence('select id from nodes n where n.owner=%s', '(owner IS NOT NULL)') == (
+        'implied_by_comparison', None)
+    assert evidence('select id from nodes n where n.kind=%s', "(kind = 'resident'::text)") == (
+        'undetermined', 'parameter_values')
+    assert evidence('select id from nodes n where n.deleted_at is null or public',
+                    '(deleted_at IS NULL)')[0] == 'undetermined'
+
+
+def test_database_observations_continue_after_missing_column_and_statistics(tmp_path, monkeypatch):
+    from scripts import portal_architecture_database as audit_db
+
+    def missing_extension(connection):
+        raise PermissionError
+
+    monkeypatch.setattr(audit_db, 'work_queries', lambda: {
+        'missing': 'SELECT missing_audit_column',
+        'readonly': "SELECT current_setting('transaction_read_only')='on'"})
+    monkeypatch.setattr(audit_db, 'statement_statistics', missing_extension)
+    result = audit_db.observe_database(check.Repository(tmp_path))
+    assert result['counts'] == {'readonly': True}
+    assert result['unavailable'] == {'missing': 'UndefinedColumn'}
+    assert result['partial_indexes']['statistics']['unavailable'] == 'PermissionError'

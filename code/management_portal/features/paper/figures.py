@@ -73,7 +73,15 @@ def _write_figures(paper: dict, figures: list[dict]) -> None:
     if not path:
         raise ValueError("paper has no figure store")
     path.parent.mkdir(parents=True, exist_ok=True)
+    from .figure_recovery import active_entries, mark_active
+    active = any(active_entries(figures))
+    # The file lock covers both sides of the rename. A crash can leave a
+    # redundant lookup, but never an undiscoverable active file.
+    if active:
+        mark_active(paper["id"], True)
     _write_json(path, figures)
+    if not active:
+        mark_active(paper["id"], False)
     _notify_paper_projection(
         paper.get("id"),
         fields=["figures"],

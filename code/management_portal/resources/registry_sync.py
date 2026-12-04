@@ -10,7 +10,7 @@ changed.
 """
 from __future__ import annotations
 
-from contextlib import nullcontext
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Hashable, Iterable
@@ -100,6 +100,31 @@ class RegistrySync:
         documents = (get_registry_store() if source is None else source).documents(self.collection)
         return {key: self.validated(key, value) for key, value in documents.items()}
 
+    @contextmanager
+    def _indexed_records(self, apply):
+        # Preparing scan keys may inspect many filesystem locations. Take the
+        # directory decision lock only after that work and validate the owner
+        # revision under the same collection lock used by every registry writer.
+        from management_portal.resources.directory.registrations import directory_writer
+        store = get_registry_store()
+        def indexed(source=None):
+            records = self.records(source)
+            index = {}
+            for resource_id, record in records.items():
+                for key in self.record_keys(record):
+                    index.setdefault(key, set()).add(resource_id)
+            return records, index
+
+        revision = store.revision(self.collection) if apply else None
+        records, index = indexed()
+        if not apply:
+            yield None, records, index
+            return
+        with directory_writer(self.collection, 'auto_registration_ignore') as writer:
+            if store.revision(self.collection) != revision:
+                records, index = indexed(writer)
+            yield writer, records, index
+
     def sync(
         self,
         groups: list[list[Record]],
@@ -125,16 +150,10 @@ class RegistrySync:
         changes: dict[str, str] = {}
         store = get_registry_store()
         from management_common.directory.cleanup_store import get_directory_cleanup_store
-        from management_portal.resources.directory.registrations import directory_writer
         queue = get_directory_cleanup_store()
-        with (directory_writer(self.collection, 'auto_registration_ignore') if apply else nullcontext()) as writer:
-            stored = self.records(writer)
+        with self._indexed_records(apply) as (writer, stored, index):
             if forced_id and forced_id not in stored:
                 raise KeyError(f"{kind} id is not registered: {forced_id}")
-            index: dict[Hashable, set[str]] = {}
-            for record_id, record in stored.items():
-                for key in self.record_keys(record):
-                    index.setdefault(key, set()).add(record_id)
             used_ids = set(stored)
             created: list[Record] = []
             updated: list[Record] = []

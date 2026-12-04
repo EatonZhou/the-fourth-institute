@@ -333,3 +333,16 @@ def test_instruction_interrupted_reason_is_unknown_even_with_inconsistent_commit
     rpc.record["error"] = {"code": "instruction.failed", "commit_state": "not_committed",
                            "details": {"reason": "interrupted"}}
     assert resolve()["submission_state"] == "pending"
+
+
+def test_trigger_rejected_before_record_keeps_error_without_observation(rpc):
+    rpc.submission_error = InstructionError("instruction.forbidden", "original denial",
+                                            details={"instruction_id": INSTRUCTION})
+    with pytest.raises(workflows.WorkflowFailed) as rejected:
+        handoff.invoke_and_wait(actor=ACTOR, message="task", resident_scope="scope", message_id=REQUEST,
+                                workflow_binding=BINDING)
+    handle = rejected.value.handle
+    assert handle["submission_reason"] == "original denial"
+    assert handle["submission_error"]["commit_state"] == "not_committed"
+    assert handle["instruction_id"] == INSTRUCTION
+    assert [name for name, _, _ in rpc.calls] == ["TriggerEvent"]

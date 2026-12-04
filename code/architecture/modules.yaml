@@ -1796,6 +1796,7 @@ modules:
   - management_portal/society_service/graph/memory.py
   - management_portal/society_service/graph/path_observation.py
   - management_portal/society_service/graph/path_storage.py
+  - management_portal/society_service/graph/retirement.py
   - management_portal/society_service/graph/paths.py
   - management_portal/society_service/graph/runtime.py
   - management_portal/society_service/handoff_location_owner.py
@@ -1837,6 +1838,7 @@ modules:
   - management_portal/society_service/lineage/primitive_definitions.py
   - management_portal/society_service/lineage/primitives.py
   - management_portal/society_service/lineage/read_cache.py
+  - management_portal/society_service/lineage/snapshot_cache.py
   - management_portal/society_service/lineage/reads.py
   - management_portal/society_service/lineage/recovery_policy.py
   - management_portal/society_service/lineage/recurring_schedule.py
@@ -2092,6 +2094,8 @@ modules:
   - management_common/architecture_paths.py
   - scripts/check_distribution_naming.py
   - scripts/check_portal_architecture.py
+  - scripts/portal_architecture_database.py
+  - scripts/portal_partial_index_audit.py
   - scripts/portal_architecture_dependencies.py
   - scripts/portal_architecture_http.py
   designs:
@@ -2565,8 +2569,10 @@ modules:
   - management_portal/society_service/resident/conversation_messages.py
   - management_portal/society_service/resident/conversation_projection_domain.py
   - management_portal/society_service/resident/conversation_records.py
+  - management_portal/society_service/resident/conversation_settings.py
   - management_portal/society_service/resident/conversation_state.py
   - management_portal/society_service/resident/conversation_stream.py
+  - management_portal/society_service/resident/conversation_tail.py
   - management_portal/society_service/resident/creation_recovery.py
   - management_portal/society_service/resident/deferred_restart.py
   - management_portal/society_service/resident/delivery_storage.py
@@ -4568,6 +4574,7 @@ modules:
   - tests/core/execution/test_agent_data_payload_migration.py
   - tests/core/execution/test_agent_data_projection.py
   - tests/core/execution/test_agent_data_store.py
+  - tests/core/execution/test_compaction_payloads.py
   - tests/core/execution/test_agent_harness.py
   - tests/core/execution/test_agent_segment_timing.py
   - tests/core/execution/test_agent_sequence_ownership.py
@@ -4594,6 +4601,7 @@ modules:
   - tests/core/execution/test_chat_count_notice_plan.py
   - tests/core/execution/test_chat_position_delta_writes.py
   - tests/core/execution/test_chat_position_index.py
+  - tests/core/execution/test_chat_fact_migration.py
   - tests/core/execution/test_chat_reply_blocks.py
   - tests/core/execution/test_chat_reply_lookup_cost.py
   - tests/core/execution/test_claude_account_usage.py
@@ -6252,6 +6260,7 @@ modules:
   - tests/core/society_service/test_three_platform_society_locks.py
   - tests/core/society_service/test_trigger_path_disposition_and_retention.py
   - tests/core/society_service/test_trigger_path_reconciliation.py
+  - tests/core/society_service/test_graph_delivery_history.py
   - tests/core/society_service/test_triggered_work_execution.py
   - tests/core/society_service/test_unified_id_script.py
   - tests/core/society_service/test_unified_lineage_deletion.py
@@ -7421,6 +7430,7 @@ modules:
   - management_portal/execution/input/variant_contract.py
   - management_portal/execution/context/turns.py
   - management_portal/execution/agent_data_contract.py
+  - management_portal/execution/agent_data/compaction_payloads.py
   - management_portal/execution/agent_data/record_values.py
   - management_portal/execution/activity_path.py
   - management_common/agent_data_schema.py
@@ -7446,11 +7456,14 @@ modules:
   - management_portal/execution/agent_data/data_sessions.py
   - management_portal/execution/agent_data/data_store.py
   - management_portal/execution/agent_data/data_tables.py
+  - management_portal/execution/agent_data/current_execution.py
   - management_portal/execution/agent_data/data_trace_edits.py
   - management_portal/execution/agent_data/data_traces.py
   - management_portal/execution/agent_data/data_transcripts.py
   - management_portal/execution/app_server_event_projection.py
   - management_portal/execution/chat/position_index.py
+  - management_portal/execution/chat/placement_storage.py
+  - management_portal/execution/chat/transform_index.py
   - management_portal/execution/chat/reply_placement.py
   - management_portal/execution/context/preservation.py
   - management_portal/execution/conversation_projection.py

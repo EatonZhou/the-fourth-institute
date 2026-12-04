@@ -62,6 +62,7 @@ def _record_table(kind):
 
 
 DDL = "".join(_record_table(kind) for kind in KINDS) + """
+CREATE TABLE IF NOT EXISTS active_figure_papers (paper_id TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS curated_venues (
     dblp_conf_key TEXT PRIMARY KEY,
     position BIGSERIAL NOT NULL,
@@ -140,6 +141,22 @@ def lock_key(kind):
     """Compound decisions exclude writers; single-row mutations can share the key."""
     _kind(kind)
     return "records:" + kind
+
+
+@contextmanager
+def locked_item(kind, scope, identity):
+    """Bulk operations exclude mutations, while unrelated jobs proceed together."""
+    key = lock_key(kind)
+    db = database()
+    with db.transaction(key, shared=True):
+        with db.transaction(f"{key}:{scope}:{identity}") as connection:
+            yield connection
+
+
+def mutation_lock(kind, identity):
+    if kind in {"deep_read_jobs", "exp_jobs", "review_jobs"}:
+        return locked_item(kind, "job", identity)
+    return database().transaction(lock_key(kind), shared=True)
 
 
 @contextmanager
@@ -303,7 +320,8 @@ def catalog_review_counts(paper_ids):
 
 def append(kind, record):
     values = encode(kind, record)
-    with database().transaction(lock_key(kind), shared=True) as connection:
+    identity, _fields = _kind(kind)
+    with mutation_lock(kind, record[identity]) as connection:
         row = connection.execute(
             f"INSERT INTO {kind} ({','.join(values)}) VALUES ({','.join(['%s'] * len(values))}) RETURNING *",
             tuple(values.values()),
@@ -316,7 +334,7 @@ def merge(kind, record_id, patch):
     values = encode(kind, {**patch, identity: record_id})
     changes = [key for key in values if key != identity]
     update = ",".join(f"{key}=excluded.{key}" for key in changes) or f"{identity}=excluded.{identity}"
-    with database().transaction(lock_key(kind), shared=True) as connection:
+    with mutation_lock(kind, record_id) as connection:
         row = connection.execute(
             f"INSERT INTO {kind} ({','.join(values)}) VALUES ({','.join(['%s'] * len(values))}) "
             f"ON CONFLICT ({identity}) DO UPDATE SET {update} RETURNING *", tuple(values.values()),
@@ -326,7 +344,7 @@ def merge(kind, record_id, patch):
 
 def delete(kind, record_id):
     identity, _fields = _kind(kind)
-    with database().transaction(lock_key(kind), shared=True) as connection:
+    with mutation_lock(kind, record_id) as connection:
         row = connection.execute(f"DELETE FROM {kind} WHERE {identity}=%s RETURNING *", (str(record_id),)).fetchone()
         return decode(kind, row) if row else None
 
@@ -346,11 +364,11 @@ def curated_venues():
 def admit_deep_read(record):
     """One active shared analysis per paper, serialized across Web processes.
 
-    Deliberately use the existing job-owner lock, not the global Paper lock.
+    Concurrent admissions for the same paper share an exclusive lock.
     This is a registration transaction: no catalog, files, PDF or model IO.
     """
     values = encode("deep_read_jobs", record)
-    with database().transaction(lock_key("deep_read_jobs")) as connection:
+    with locked_item("deep_read_jobs", "paper", record["paper_id"]) as connection:
         row = connection.execute(
             "SELECT * FROM deep_read_jobs WHERE paper_id=%s AND status IN ('queued','running') "
             "ORDER BY created_at DESC,job_id DESC LIMIT 1", (record['paper_id'],)).fetchone()

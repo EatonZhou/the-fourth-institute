@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import copy
 import re
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Any, Mapping
 
@@ -155,6 +156,23 @@ def normalize_error(exc: BaseException) -> InstructionError:
     return InstructionError(
         "instruction.failed", failure["message"] or type(exc).__name__, commit_state="unknown"
     )
+
+
+@contextmanager
+def before_domain_mutation():
+    """Mark local setup that precedes the first possible domain side effect."""
+    try:
+        yield
+    except ImportError as exc:
+        raise InstructionError("instruction.owner_unavailable", str(exc),
+                               retryable=True, commit_state="not_committed") from exc
+    except OperationError:
+        # Explicit owner and transport receipts retain their evidence.
+        raise
+    except Exception as exc:
+        error = normalize_error(exc)
+        error.commit_state = "not_committed"
+        raise error from exc
 
 
 def _validate_expected_version(value: Any) -> Any:

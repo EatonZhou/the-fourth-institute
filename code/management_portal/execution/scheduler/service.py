@@ -465,6 +465,7 @@ class Scheduler:
         self,
         execution_id: str,
         *,
+        actor: str | None = None,
         after_updated_at: str = "",
         after_sequence: int = 0,
         include_events: bool = True,
@@ -473,7 +474,7 @@ class Scheduler:
         quiet_reply: bool = False,
     ) -> dict[str, Any]:
         return self.views.wait_for_change(
-            execution_id, after_updated_at=after_updated_at, after_sequence=after_sequence,
+            execution_id, actor=actor, after_updated_at=after_updated_at, after_sequence=after_sequence,
             include_events=include_events, include_result=include_result,
             timeout_seconds=timeout_seconds, quiet_reply=quiet_reply,
         )

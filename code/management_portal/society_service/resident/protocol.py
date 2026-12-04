@@ -1537,6 +1537,29 @@ def get_resident_events(
         after_cursor,
         limit=limit,
     )
+    return project_conversation_events(target, actor, input_message_id, result)
+
+
+def watch_event_target(resident_id, actor, input_message_id, tail):
+    scoped = bool(input_message_id) and resident_input_scope.permits(resident_id, actor, input_message_id)
+    with tail.condition:
+        target, revision = tail.record, tail.identity_revision
+    if target is None:
+        target = resident_record_domain.resolve_resident_runtime_target(resident_id, actor, require_visible=not scoped)
+        with tail.condition:
+            if revision == tail.identity_revision:
+                tail.record = target
+    else:
+        # This shared object caches presentation data only. Verify the live
+        # identity including personal ownership before returning another batch.
+        current = resident_record_domain.resolve_resident_admission_target(resident_id, actor, require_visible=not scoped)
+        target = resident_domain_common.ResidentRuntimeTarget(
+            resident_id=resident_id, record={**target.record, **current.record},
+        )
+    return target
+
+
+def project_conversation_events(target, actor, input_message_id, result):
     state_events = [event for event in result.get("events") or []
                     if event.get("event_type") == resident_conversation_records.STATE_CHANGED
                     and isinstance((event.get("payload") or {}).get("state"), Mapping)]

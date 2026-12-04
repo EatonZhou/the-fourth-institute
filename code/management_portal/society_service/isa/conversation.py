@@ -1,19 +1,18 @@
 """Conversation and context instructions owned by SocietyService (decision_2fe6fd5367fb)."""
 from __future__ import annotations
 
-import time
 from ..resident.input_constraints import fresh_text_constraints
-from management_common.service.shutdown import wait_for_shutdown
+from management_common.service.shutdown import shutdown_requested
+from ..resident import conversation_stream, conversation_tail
 from typing import Any, Iterator
 
-from management_portal.hatg.contracts import InstructionError, invalid, not_found
+from management_portal.hatg.contracts import InstructionError, invalid, before_domain_mutation, not_found
 from management_portal.hatg.kernel import Invocation
 
 from .common import domain, lineage_branches, lineage_of_resident, protocol
 from ..resident import conversation_records as resident_conversation_records
 
 
-STREAM_POLL_SECONDS = 1.0
 STREAM_HEARTBEAT_SECONDS = 15.0
 
 
@@ -160,7 +159,8 @@ def prepare_resident_input(inv: Invocation) -> dict[str, Any]:
 
 
 def deliver_message(inv: Invocation) -> dict[str, Any]:
-    from ..resident import prepared_inputs as resident_prepared_inputs
+    with before_domain_mutation():
+        from ..resident import prepared_inputs as resident_prepared_inputs
 
     message = _delivery_message(inv)
     resident_id = inv.argument("resident_id")
@@ -337,35 +337,39 @@ def watch_conversation_events(inv: Invocation) -> Iterator[list[dict[str, Any]]]
     cursor = int(inv.argument("after_cursor") or 0)
     limit = int(inv.argument("limit") or 500)
     input_message_id = inv.argument("input_message_id") or ""
-    last_yield = time.monotonic()
+    tail = conversation_tail.subscribe(resident_id)
+    limit = max(1, min(limit, 2000))
+    revision = tail.identity_revision
     initial = True
-    while True:
-        result = protocol().get_resident_events(
-            resident_id, inv.caller, cursor, limit=limit, input_message_id=input_message_id,
-        )
-        events = result.get("events") or []
+    while not shutdown_requested():
+        # Subscribe before reading. An event committed during the read or
+        # while the consumer holds a yielded batch remains visible on resume.
+        if not initial and tail.quiet(cursor, revision):
+            yield [{"cursor": cursor, "high_watermark": cursor}]
+            tail.wait(cursor, revision, STREAM_HEARTBEAT_SECONDS)
+            continue
+        revision = tail.identity_revision
+        target = protocol().watch_event_target(resident_id, inv.caller, input_message_id, tail)
+        result = None if initial else tail.batch(cursor, limit)
+        if result is None:
+            # Initial backlog, relay interruption, stale cursor or a slow reader.
+            result = conversation_stream.get_repository().events_after(resident_id, cursor, limit=limit)
+            tail.verified(int(result["cursor"]), revision)
+        result = protocol().project_conversation_events(target, inv.caller, input_message_id, result)
         watermark = int(result["cursor"])
         snapshot_required = cursor > watermark
+        events = result.get("events") or []
         if snapshot_required:
-            # The cursor is ahead of the log (a stale or foreign cursor): waiting would
-            # never deliver. Tell the reader to take a snapshot and continue from here.
-            cursor = watermark
-            events = []
-        if snapshot_required or initial or events or time.monotonic() - last_yield >= STREAM_HEARTBEAT_SECONDS:
-            if events:
-                cursor = int(events[-1]["cursor"])
-            last_yield = time.monotonic()
-            initial = False
-            # The checkpoint reports the server's current watermark even when
-            # the log has no readable events. Its cursor remains the last event
-            # actually delivered, so reconnecting cannot skip a limited batch.
-            yield [*({"cursor": int(event["cursor"]), "event": event} for event in events),
-                   {"cursor": cursor, "high_watermark": watermark,
-                    **({"snapshot_required": True} if snapshot_required else {})}]
-            if events:
-                continue
-        if wait_for_shutdown(STREAM_POLL_SECONDS):
-            return
+            cursor, events = watermark, []
+        elif events:
+            cursor = int(events[-1]["cursor"])
+        initial = False
+        yield [*({"cursor": int(event["cursor"]), "event": event} for event in events),
+               {"cursor": cursor, "high_watermark": watermark,
+                **({"snapshot_required": True} if snapshot_required else {})}]
+        if cursor >= watermark:
+            tail.wait(cursor, revision, STREAM_HEARTBEAT_SECONDS)
+
 
 
 def get_sent_prompt(inv: Invocation) -> dict[str, Any]:
@@ -392,7 +396,8 @@ def create_context_reset(inv: Invocation) -> dict[str, Any]:
 
 
 def _reset_context(inv: Invocation, active_execution_policy: str) -> dict[str, Any]:
-    from management_portal.society_service.resident import management_domain as resident_management_domain
+    with before_domain_mutation():
+        from management_portal.society_service.resident import management_domain as resident_management_domain
 
     result = resident_management_domain.reset_resident_context(
         inv.argument("resident_id"), inv.caller,

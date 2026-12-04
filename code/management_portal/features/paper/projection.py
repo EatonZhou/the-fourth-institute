@@ -43,6 +43,10 @@ def receipt_from_resident_handle(handle: dict, *, requested_message_id: str = ""
         "reply_message_ids": list(handle.get("reply_message_ids") or []),
         "usage_message_id": str(handle.get("usage_message_id") or ""),
     })
+    if handle.get("submission_state") == "not_submitted":
+        receipt.update(submission_state="not_submitted", submission_reason=str(handle.get("submission_reason") or ""))
+        error = handle.get("submission_error") or {}
+        receipt["submission_failure_code"] = error.get("code") or handle.get("submission_failure_code") or ""
     return receipt
 
 
@@ -68,6 +72,9 @@ def input_receipt(receipt: dict) -> dict:
 def confirm_input(*, actor: str, receipt: dict) -> dict:
     """Recover the canonical input through original Event/Path/ISA reads only."""
     from ...society_service.resident.handoff import resolve_invocation_submission
+    from ...society_service.workflow.lineage_workflows import WorkflowFailed
+    if receipt.get("submission_state") == "not_submitted":
+        raise WorkflowFailed(receipt, {})
     try:
         previous = input_receipt(receipt)
     except PaperInputIdentityError as exc:
@@ -79,7 +86,7 @@ def confirm_input(*, actor: str, receipt: dict) -> dict:
         raise InputConfirmationPending("Original submission locator is incomplete; no input was resubmitted")
     observed = resolve_invocation_submission(actor=actor, handle=previous)
     if observed.get("submission_state") == "not_submitted":
-        raise PaperInputIdentityError(observed.get("submission_reason") or "Original input was not accepted")
+        raise WorkflowFailed({**previous, **observed}, {})
     if observed.get("submission_state") != "submitted" or not observed.get("message_id"):
         raise InputConfirmationPending(observed.get("submission_reason") or "Original input is not yet confirmed")
     return _merge_receipt(previous, receipt_from_resident_handle({

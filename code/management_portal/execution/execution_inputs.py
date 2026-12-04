@@ -22,7 +22,7 @@ CREATE INDEX execution_inputs_message_idx ON execution_inputs(message_id,executi
 
 
 def attach(store: Any, execution_id: str, inputs: Iterable[Mapping[str, str]]) -> None:
-    values = list(inputs)
+    values = tuple(inputs)
     store.database.write(lambda connection: attach_in(connection, execution_id, values))
 
 
@@ -33,6 +33,19 @@ def attach_reserved_inputs(connection, execution_id, values):
 
 
 def attach_in(connection: Any, execution_id: str, values: Iterable[Mapping[str, str]], *, prefix: str = "") -> None:
+    values = list(values)
+    if any(item["role"] == "primary" for item in values):
+        # Projection writers take the Agent/trace lock before the execution
+        # lock. Also serialize the first reservation with creation of a trace.
+        connection.execute(
+            f"SELECT pg_advisory_xact_lock(hashtextextended('agent:' || agent_id, 0)) "
+            f"FROM {prefix}executions WHERE execution_id=%s", (execution_id,),
+        )
+        connection.execute(
+            f"SELECT s.sequence_key FROM {prefix}executions e JOIN {prefix}agents a USING(agent_id) "
+            f"JOIN {prefix}sequences s ON s.sequence_key=a.trace_sequence_key "
+            "WHERE e.execution_id=%s FOR UPDATE OF s", (execution_id,),
+        )
     execution = connection.execute(f"SELECT status,created_at FROM {prefix}executions WHERE execution_id=%s FOR UPDATE",
                                    (execution_id,)).fetchone()
     if execution is None:

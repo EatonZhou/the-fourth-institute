@@ -627,16 +627,13 @@ def forget_event_wire(
     wire_id: str,
 ) -> None:
     clean_wire_id = _item_id(wire_id, field="event wire id")
-    with lineage_program_runtime._runtime_transaction(lineage_id) as runtime:
-        wire = runtime["event_wires"].get(clean_wire_id) or {}
-        from ..graph import paths as trigger_paths
-        for pending in wire.get("pending_events", []):
-            effect_script_journal.settle_delivery_activations(
-                lineage_id, clean_wire_id, pending["event"]["id"], status="cancelled",
-                reason="Source wire removed", occurred_at=_iso_now(),
-            )
-            trigger_paths.delivery_settled(lineage_id, clean_wire_id, pending, status="cancelled")
-        runtime["event_wires"].pop(clean_wire_id, None)
+    from ..changes import lineage_changed
+    from ..graph.retirement import discard_queued_events_in
+    from ..state_store import get_lineage_data_store
+    database = get_lineage_data_store().database
+    with database.transaction() as connection:
+        if discard_queued_events_in(connection, lineage_id, [clean_wire_id]):
+            database.after_commit(lambda: lineage_changed(lineage_id, runtime=True))
 
 
 def event_wire_runtime_view(

@@ -8,11 +8,13 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 import secrets
 import threading
+import time
 import logging
 
 from . import state_store as store
 
 LEASE_SECONDS = 90
+CONFIRMATION_SECONDS = 15 * 60
 CLAIM_KEY = "_execution_lease"
 _owner = ContextVar("paper_deep_read_owner", default=None)
 LOGGER = logging.getLogger(__name__)
@@ -33,8 +35,10 @@ class TableAdapter:
         self.column = {"deep_read_jobs": "resident_handoff", "exp_jobs": "usage",
                        "review_jobs": "process_owner"}[kind]
 
-    def locked(self):
-        return store.locked(self.kind)
+    def locked(self, identity=None):
+        if identity is None:
+            return store.locked(self.kind)
+        return store.mutation_lock(self.kind, identity)
 
     def get(self, identity):
         row = store.get(self.kind, identity)
@@ -50,6 +54,12 @@ class TableAdapter:
             patch[self.column] = {**dict(patch.get(self.column, current.get(self.column)) or {}),
                                   "_job_execution": envelope}
         return store.merge(self.kind, identity, patch)
+
+
+def _job_lock(adapter, job_id):
+    if isinstance(adapter, TableAdapter):
+        return adapter.locked(job_id)
+    return adapter.locked()  # File adapters carry the identity in their binding.
 
 
 def current_identity():
@@ -72,7 +82,7 @@ def checkpoint(key, value):
 def stage_turn(stage, *, actor, on_receipt=None, **options):
     """Observe the same stage input; a durable intent forbids blind redelivery."""
     from .projection import turn, resume, input_receipt, confirm_input, InputConfirmationPending
-    from ...society_service.workflow.lineage_workflows import WorkflowPending
+    from ...society_service.workflow.lineage_workflows import WorkflowFailed, WorkflowPending
     record = dict(metadata().get("stages", {}).get(stage) or {})
     if not record and metadata().get("legacy_unconfirmed"):
         raise InputConfirmationPending("Legacy task has no confirmed stage locator; no input resubmitted")
@@ -98,12 +108,31 @@ def stage_turn(stage, *, actor, on_receipt=None, **options):
         save(intent=True)
         try:
             result = turn(actor=actor, **options, on_assigned=remember, on_submitted=remember)
+        except WorkflowFailed as exc:
+            from .projection import receipt_from_resident_handle
+            save(receipt=receipt_from_resident_handle(exc.handle))
+            raise
         except WorkflowPending as exc:
             from .projection import receipt_from_resident_handle
             remember(receipt_from_resident_handle(exc.handle))
             raise
+    if metadata().get("confirmation"):
+        checkpoint("confirmation", {})
     save(result=result, phase="generated")
     return result
+
+
+def confirmation_patch(exc, receipt):
+    """Persist the first deadline across restarts; only observe the original request."""
+    now = time.time()
+    previous = receipt.get("confirmation") or {}
+    deadline = previous.get("deadline", now + CONFIRMATION_SECONDS)
+    if now >= deadline:
+        return {"status": "error", "step": "error", "error": f"提交确认超时：{exc}"[:2000]}
+    delay = min(120, previous.get("delay", 1) * 2)
+    return {"status": "running", "step": "confirming submission", "error": "",
+            "resident_handoff": {"confirmation": {"deadline": deadline, "delay": delay,
+                                                   "next_at": min(deadline, now + delay)}}}
 
 
 def settle_exception(exc):
@@ -116,7 +145,15 @@ def settle_exception(exc):
     if any(saved.get(key) for key in ("validated_exp", "validated_review", "validated_explanation", "validated_image")):
         return {"status": "running", "step": "saving result", "error": str(exc)[:2000]}
     if isinstance(exc, (InputConfirmationPending, WorkflowPending, TimeoutError)):
-        return {"status": "running", "step": "confirming submission", "error": ""}
+        if isinstance(exc, TimeoutError) and any(
+                stage.get("receipt", {}).get("input_message_id") and not stage.get("result")
+                for stage in (saved.get("stages") or {}).values()):
+            return {"status": "running", "step": "waiting for Resident", "error": ""}
+        patch = confirmation_patch(exc, saved)
+        schedule = patch.pop("resident_handoff", {})
+        if schedule:
+            checkpoint("confirmation", schedule["confirmation"])
+        return patch
     return {"status": "error", "step": "error", "error": str(exc)[:2000]}
 
 
@@ -147,7 +184,7 @@ def _now(connection):
 
 def claim(job_id, adapter=None):
     adapter = adapter or TableAdapter()
-    with adapter.locked() as connection:
+    with _job_lock(adapter, job_id) as connection:
         job = adapter.get(job_id)
         if not job or job.get("status") not in {"queued", "running"}:
             return None
@@ -175,7 +212,7 @@ def fenced_write(job_id):
     if owner is None or owner[0] != job_id:
         raise OwnershipLost("Deep Read worker has no execution claim")
     adapter = owner[2] if len(owner) > 2 else TableAdapter()
-    with adapter.locked() as connection:
+    with _job_lock(adapter, job_id) as connection:
         job = adapter.get(job_id) or {}
         handoff = dict(job.get("resident_handoff") or {})
         lease = handoff.get(CLAIM_KEY) or {}
@@ -211,7 +248,7 @@ def run(job_id, target, *, adapter=None):
                 try:
                     with fenced_write(job_id) as job:
                         handoff = dict(job.get("resident_handoff") or {})
-                        with adapter.locked() as connection:
+                        with _job_lock(adapter, job_id) as connection:
                             handoff[CLAIM_KEY] = {**lease, "expires_at": _now(connection) + LEASE_SECONDS}
                             adapter.merge(job_id, {"resident_handoff": handoff})
                 except Exception as exc:
@@ -242,3 +279,26 @@ def run(job_id, target, *, adapter=None):
         finally:
             _owner.reset(token)
     return True
+
+
+def run_background(job_id, target, *, adapter=None):
+    """Wake only the job that still needs observation or a save retry."""
+    adapter = adapter or TableAdapter()
+    while True:
+        job = adapter.get(job_id)
+        if not job or job.get("status") not in {"queued", "running"}:
+            return
+        handoff = job.get("resident_handoff") or {}
+        delay = float((handoff.get("confirmation") or {}).get("next_at") or 0) - time.time()
+        if delay > 0:
+            time.sleep(delay)
+        if not run(job_id, target, adapter=adapter):
+            return
+        job = adapter.get(job_id)
+        if not job or job.get("status") != "running":
+            return
+        step = job.get("explanation_step") if adapter.kind == "figure" and not adapter.generated_id else job.get("step")
+        if step not in {"confirming submission", "waiting for Resident", "saving result"}:
+            return
+        if step != "confirming submission":
+            time.sleep(30)

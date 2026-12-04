@@ -180,7 +180,6 @@ def test_requeued_member_group_advances_completed_head_without_rewriting_old_pat
     resident_execution_work.write(_record(resident_id), current)
     store.finish_execution(current["execution_id"], status="completed")
     repository.set_input_state(resident_id, group, "completed")
-    resident_mailbox.finish_group(_record(resident_id), group, "completed")
     assert resident_execution_domain._finalize_applied_execution(
         resident_id, current["continuation_id"], current) is True
     assert resident_execution_work.read(_record(resident_id))["user_message_id"] == tail
@@ -344,7 +343,6 @@ def test_a_stopped_group_goes_back_with_its_members(team):
     job["queue"] = []
     resident_execution_work.write(record, job)
     repository.set_input_state(resident_id, group_id, "cancelled")
-    resident_mailbox.finish_group(record, group_id, "cancelled")
     assert [repository.input_state(resident_id, member)["state"] for member in (a, b)] == ["cancelled", "cancelled"]
 
     result = instruction(team, "RequeueMessage", {"resident_id": resident_id, "message_id": group_id})
@@ -387,9 +385,7 @@ def test_a_group_requeued_onto_an_idle_resident_finishes_its_members(team, intak
     resident_execution_work.write(record, {"queue": []})
     repository.set_input_state(resident_id, head, "completed")
     repository.set_input_state(resident_id, group_id, "failed")
-    if terminal_source == 'mailbox':
-        resident_mailbox.finish_group(record, group_id, "failed")
-    else:
+    if terminal_source == 'execution':
         # The durable Execution receipt can finish members before Mailbox
         # materializes its separate grouped error marker.
         for member_id in (a, b):
@@ -422,7 +418,6 @@ def test_a_group_requeued_onto_an_idle_resident_finishes_its_members(team, intak
     # The group is delivered again and completes.
     repository.commit_user_message(resident_id, group_item["input_message"])
     repository.set_input_state(resident_id, group_id, "completed")
-    assert resident_mailbox.finish_group(_record(resident_id), group_id, "completed") == [a, b]
     assert [repository.input_state(resident_id, member)["state"] for member in (a, b)] == ["completed", "completed"]
     assert get_lineage_data_store().mailbox_entries([resident_id], message_ids=[group_id, a, b]) == []
 

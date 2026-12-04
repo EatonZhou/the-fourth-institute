@@ -142,7 +142,7 @@ def start_review(payload: dict, actor: str) -> dict:
 def _start_review_task(job: dict) -> dict:
     from management_portal.resources import business_tasks
     job_id = str(job.get("job_id") or "")
-    business_tasks.start(f"paper-review:{job_id}", paper_job_ownership.run, job_id, _run_review_job,
+    business_tasks.start(f"paper-review:{job_id}", paper_job_ownership.run_background, job_id, _run_review_job,
                          adapter=paper_job_ownership.TableAdapter("review_jobs"),
                          on_error=lambda exc: print(f"[paper-review-owner] {job_id}: {exc}", flush=True))
     return job

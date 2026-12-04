@@ -40,6 +40,12 @@ def test_shutdown_drains_real_rpc_long_polls_without_changing_snapshots(tmp_path
         waiting[kind].set()
         return original(kind, seen, timeout)
     monkeypatch.setattr(scheduler.changes, "wait_for_change_signal", observe)
+    signal = scheduler.changes.execution_signal(request.execution_id)
+    execution_wait = signal.wait
+    def observe_execution(timeout):
+        waiting["execution"].set()
+        return execution_wait(timeout)
+    monkeypatch.setattr(signal, "wait", observe_execution)
     snapshot = scheduler.snapshot(request.execution_id)
     calls = {
         "claim": ("scheduler.claim.wait", {"worker_id": "release:shutdown-idle", "capabilities": CAPABILITIES, "timeout_seconds": 30}),
@@ -152,3 +158,12 @@ def test_committed_claim_reply_and_mutation_drain_survive_shutdown(tmp_path, mon
         polling.join(2)
         if closing: closing.join(2)
         _close(server, serving)
+
+
+def test_event_append_wakes_only_its_execution():
+    from management_portal.execution.scheduler.changes import SchedulerChanges
+    changes = SchedulerChanges(Mock())
+    target = changes.execution_signal("execution-one")
+    other = changes.execution_signal("execution-two")
+    changes.publish_events([{"execution_id": "execution-one", "sequence": 1}])
+    assert target.generation > 0 and other.generation == 0

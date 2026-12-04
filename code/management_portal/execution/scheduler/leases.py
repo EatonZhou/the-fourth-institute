@@ -62,7 +62,7 @@ class Leases:
                 ):
                     # The handover left the turn running: a Worker stops it first.
                     connection.commit()
-                    self.changes.notify("execution", "control")
+                    self.changes.notify("control")
                     return self.views.snapshot(execution_id)
                 self.recovery.finalize_released_cancellation(
                     connection, row,
@@ -73,7 +73,7 @@ class Leases:
                     },
                 )
                 connection.commit()
-                self.changes.notify("execution", "control")
+                self.changes.notify("control")
                 return self.views.snapshot(execution_id)
             checkpoint = json_object(row["checkpoint_json"])
             if not checkpoint_resumable(checkpoint, json_object(row["request_json"])):
@@ -109,7 +109,7 @@ class Leases:
                 },
             )
             connection.commit()
-        self.changes.notify("execution", "control")
+        self.changes.notify("control")
         return self.views.snapshot(execution_id)
 
     def start(
@@ -469,5 +469,5 @@ class Leases:
                 },
             )
             connection.commit()
-        self.changes.notify("execution", "control")
+        self.changes.notify("control")
         return self.views.snapshot(result.execution_id)

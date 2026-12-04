@@ -59,7 +59,7 @@ def read_tool_evidence(store: Any, agent_id: str, *, ordinal: int | None, tool_i
             "s.created_by_agent_id, (s.execution_id='' OR EXISTS (SELECT 1 FROM executions e "
             "WHERE e.execution_id=s.execution_id AND e.agent_id=%s)) AS execution_matches "
             "FROM sequence_segments m JOIN segments s USING(segment_id) "
-            "LEFT JOIN payloads p ON p.payload_key=s.payload_key "
+            "LEFT JOIN payloads_read p ON p.payload_key=s.payload_key "
             "WHERE m.sequence_id=%s AND m.ordinal=%s", (agent_id, trace, ordinal),
         ).fetchone()
         if row is None:
@@ -95,7 +95,7 @@ def read_tool_evidence(store: Any, agent_id: str, *, ordinal: int | None, tool_i
         document = (
             "SELECT CASE WHEN p.byte_length<=%s AND coalesce(s.type_override,p.content_type)='application/json' "
             "THEN convert_from(p.body,'UTF8')::jsonb ELSE '{}'::jsonb END AS doc "
-            "FROM segments s JOIN payloads p ON p.payload_key=s.payload_key WHERE s.segment_id=%s"
+            "FROM segments s JOIN payloads_read p ON p.payload_key=s.payload_key WHERE s.segment_id=%s"
         )
         candidates = (
             "WITH source AS (" + document + "), items AS (SELECT CASE "
@@ -292,7 +292,7 @@ def read_page(store: Any, agent_id: str, *, section: str, after: Any, limit: int
             "(s.execution_id='' OR EXISTS (SELECT 1 FROM executions e "
             "WHERE e.execution_id=s.execution_id AND e.agent_id=%s)) AS execution_matches"
             + message_columns + " FROM sequence_segments member JOIN segments s USING(segment_id) "
-            "LEFT JOIN payloads p ON p.payload_key=s.payload_key "
+            "LEFT JOIN payloads_read p ON p.payload_key=s.payload_key "
             "WHERE member.sequence_id=%s AND member.ordinal>%s " + predicate
             + " ORDER BY member.ordinal LIMIT %s",
             (agent_id, *parameters, trace, boundary, limit + 1),
