@@ -283,6 +283,7 @@ def test_assets_worker_records_skip_counts_errors_and_stable_paper(monkeypatch, 
     figures = Mock(return_value={"count": 3})
     monkeypatch.setattr(paper_assets, "extract_refs", refs)
     monkeypatch.setattr(paper_assets, "extract_figures", figures)
+    paper_assets.enqueue("assets", "fixture-assets", {"paper_id": paper_id}, actor="fixture")
     result = paper_assets._run_assets_job(paper_id, actor="fixture", job_id="fixture-assets")
     assert all(identity == paper_id for identity, _patch in records)
     assert [patch["status"] for _identity, patch in records] == ["queued", "running", {"missing": "skipped", "done": "done", "partial_error": "error"}[mode]]
@@ -333,25 +334,37 @@ def test_deep_read_real_analysis_persistence_and_error_terminal(monkeypatch, tmp
 
 
 @pytest.mark.parametrize("terminal", [False, True])
-def test_exp_start_deduplicates_or_deletes_stale_job(monkeypatch, tmp_path, terminal):
+def test_exp_start_deduplicates_or_deletes_stale_job(monkeypatch, terminal):
     """启动 Exp 复用在途任务，旧时间戳不触发重投，确认终态后才新建任务"""
+    from management_common.tasks.store import list_tasks
+    from management_portal.features.paper.job_records import claim_now
+
     paper = {"id": "paper_0123456789ab", "title": "fixture"}
-    old = {"job_id": "old", "paper_id": paper["id"], "status": "error" if terminal else "running", "created_at": 1}
-    paper_state_store.append("exp_jobs", old)
+    paper_state_store.append("exp_jobs", {
+        "job_id": "old", "paper_id": paper["id"], "status": "error" if terminal else "queued",
+        "created_at": 1, "created_by": "fixture",
+    })
+    if not terminal:
+        with paper_state_store.database().transaction() as connection:
+            assert claim_now(connection, "paper-exp", "old", 90)
+    old = paper_state_store.get("exp_jobs", "old")
+    assert old["status"] == ("error" if terminal else "running")
     monkeypatch.setattr(paper_reading_jobs, "_paper_by_id", lambda _paper_id: paper)
-    start = Mock()
-    monkeypatch.setattr(paper_reading_jobs, "enqueue", start)
     result = paper_reading_jobs.start_exp({"paper_id": paper["id"]}, "fixture")
     jobs = paper_state_store.records("exp_jobs")
     if not terminal:
         assert result["job_id"] == "old" and jobs == [old]
-        start.assert_not_called()
     else:
         assert result["job_id"] != "old"
         assert jobs[0] == old
         assert [job["job_id"] for job in jobs] == ["old", result["job_id"]]
         assert jobs[1]["status"] == "queued"
-        start.assert_called_once()
+    with paper_state_store.database().read() as connection:
+        tasks = list_tasks(connection, kind="paper-exp", subject=paper["id"])
+    assert {task["task_id"]: (task["state"], task["actor"]) for task in tasks} == (
+        {"old": ("failed", "fixture"), result["job_id"]: ("queued", "fixture")}
+        if terminal else {"old": ("running", "fixture")}
+    )
 
 
 @pytest.mark.parametrize("failure", [False, True])
@@ -371,8 +384,14 @@ def test_exp_real_markdown_commit_and_write_failure(monkeypatch, tmp_path, failu
     if failure:
         path.mkdir()
     owner = paper_reading_jobs.paper_job_ownership
-    owner.run("fixture-exp", paper_reading_jobs._run_exp_job, adapter=owner.TableAdapter("exp_jobs"))
-    state = paper_state_store.get("exp_jobs", "fixture-exp")
+    state = {}
+
+    def run_and_observe(job_id):
+        paper_reading_jobs._run_exp_job(job_id)
+        # Observe the outcome before the attempt releases its lease for retry.
+        state.update(paper_state_store.get("exp_jobs", job_id))
+
+    assert owner.run("fixture-exp", run_and_observe, adapter=owner.TableAdapter("exp_jobs"))
     assert state["status"] == ("running" if failure else "done")
     if not failure:
         assert state["exp_path"] == str(path)
@@ -381,6 +400,9 @@ def test_exp_real_markdown_commit_and_write_failure(monkeypatch, tmp_path, failu
         assert state["error"]
         assert state["step"] == "saving result"
         assert not path.is_file()
+        retry = paper_state_store.get("exp_jobs", "fixture-exp")
+        assert retry["status"] == "queued" and retry["step"] == "saving result"
+        assert retry["usage"]["_job_execution"]["validated_exp"]["content"] == extraction
         path.rmdir()
         assert owner.run("fixture-exp", paper_reading_jobs._run_exp_job, adapter=owner.TableAdapter("exp_jobs"))
         assert paper_state_store.get("exp_jobs", "fixture-exp")["status"] == "done"
@@ -541,13 +563,20 @@ def test_reference_registration_reuses_or_registers_and_returns_detail(monkeypat
 
 def test_collector_job_listed_and_deleted_by_other_users_keeps_runtime_binding(monkeypatch):
     """其他用户可以查看和删除论文收集任务，创建者与 Resident、Lineage 绑定保持不变"""
+    invocation = {
+        "resident_id": "resident_fixture", "lineage_id": "lineage_fixture",
+        "input_message_id": "msg_fixture",
+    }
     state = {"job_id": "fixture", "created_by": "alice", "status": "done", "updated_at": 1700000000.0,
-             "resident_id": "resident_fixture", "lineage_id": "lineage_fixture"}
-    monkeypatch.setattr(paper_collection_jobs, "_paper_collection_job_by_id", lambda *_args: dict(state))
-    monkeypatch.setattr(paper_collection_jobs, "_all_paper_collection_jobs", lambda: [dict(state)])
-    monkeypatch.setattr(paper_collection_jobs, "_set_paper_collection_job", lambda _identity, patch: state.update(patch) or dict(state))
-    assert len(paper_collection_jobs.list_paper_collection_jobs("bob")["jobs"]) == 1
-    assert state["resident_id"] == "resident_fixture" and state["lineage_id"] == "lineage_fixture"
+             "invocation": invocation}
+    paper_state_store.append("collector_jobs", state)
+    monkeypatch.setattr(paper_collection_jobs, "_notify_paper_projection", Mock())
+    job, = paper_collection_jobs.list_paper_collection_jobs("bob")["jobs"]
+    assert job["created_by"] == "alice"
+    assert {key: job["invocation"][key] for key in invocation} == invocation
     paper_collection_jobs.delete_paper_collection_job({"job_id": "fixture"}, "bob")
-    assert state["deleted"] and state["status"] == "deleted"
+    state = paper_state_store.collection_job("fixture")
+    assert state["deleted"] and state["step"] == "deleted"
+    assert state["status"] == "cancelled"  # Canonical terminal state of a deleted shared task.
+    assert state["created_by"] == "alice" and state["invocation"] == invocation
     assert paper_collection_jobs.list_paper_collection_jobs("bob")["jobs"] == []
