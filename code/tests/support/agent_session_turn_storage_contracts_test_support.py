@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 from contextlib import contextmanager
+import json
 import socket
+from pathlib import Path
 import threading
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 import pytest
+from management_common.local_ipc import local_transport, rendezvous_path
 from management_portal.execution.accounts.accounts import ExecutionAccounts
 from management_portal.execution import service as service_module
 from management_portal.execution.agent_data.data_store import AgentDataStore
@@ -32,8 +35,19 @@ def status_reader(socket_path, instance):
 def _turn_store(tmp_path, monkeypatch):
     original_connect = socket.socket.connect
 
+    endpoints = (tmp_path / 'primary.sock', *(tmp_path / reader / 'execution-service.sock'
+                                             for reader in ('first', 'second')))
+
     def connect_local(connection, address):
-        assert connection.family == socket.AF_UNIX and str(address).startswith(str(tmp_path))
+        if connection.family == socket.AF_UNIX:
+            assert Path(address) in endpoints
+        else:
+            assert connection.family == socket.AF_INET and address[0] == '127.0.0.1'
+            # Long socket paths use an authenticated loopback listener for this endpoint.
+            ports = {json.loads(record.read_bytes())['port']
+                     for endpoint in endpoints if local_transport(endpoint) == 'tcp'
+                     for record in [rendezvous_path(endpoint)] if record.is_file()}
+            assert address[1] in ports
         return original_connect(connection, address)
 
     monkeypatch.setattr(socket.socket, 'connect', connect_local)
