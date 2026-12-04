@@ -5,7 +5,7 @@ import threading
 
 import psycopg
 
-from management_common.portal.database import _database_schema, portal_database_url, portal_database
+from management_common.portal.database import _database_schema, portal_database_url
 from management_common.postgres_notifications import listen, schema_payloads
 from .bus import get_notification_hub
 

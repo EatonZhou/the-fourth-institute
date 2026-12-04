@@ -333,6 +333,7 @@ def _portal_change_payload(
     notifications: list,
     domains: set[str],
 ) -> dict:
+    from management_portal.resources.task_reads import visible_changes
     from management_portal.runtime.portal_changes import PortalChanges, notification_target
 
     changes = PortalChanges(
@@ -340,7 +341,7 @@ def _portal_change_payload(
     )
     for notification in notifications:
         changes.add(notification, *notification_target(str(notification.subject or "")))
-    changes.authorize()
+    changes.authorize(visible_changes)
     if changes.inbox_changed:
         _forget_cached_inbox(actor)
     return changes.payload()

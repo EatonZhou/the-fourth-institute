@@ -208,15 +208,14 @@ class PortalChanges:
         if len(parts) >= 5 and parts[3] in {"resident", "lineage"}:
             self.candidates[parts[3]].add(parts[4])
 
-    def authorize(self) -> None:
+    def authorize(self, visible_task_changes: Callable) -> None:
         """Keep the Residents, Lineages, conversations and resources the subscriber may read.
 
         A failed permission lookup discloses nothing and asks for a snapshot.
         """
         if self.task_ids:
-            from management_portal.resources.task_reads import visible_changes
             try:
-                self.visible_tasks = visible_changes(self.actor, self.task_ids)
+                self.visible_tasks = visible_task_changes(self.actor, self.task_ids)
             except Exception:
                 LOGGER.warning("Cannot authorize task changes", exc_info=True)
                 self.snapshot_required = True
