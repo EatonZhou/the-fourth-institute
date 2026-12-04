@@ -1015,64 +1015,34 @@ def test_distinct_chat_message_ids_never_share_a_segment_contracts(tmp_path, sub
 
 def test_postgres_sequence_append_locks_parent_before_allocating_ordinal():
     """PostgreSQL 追加序列成员时先锁定父序列再分配序号"""
-    class Result:
-        def __init__(self, rows):
-            self.rows = rows
+    store = AgentDataStore()
+    agent_id = "resident_ordinal"
+    existing = [f"segment_ordinal_{i}" for i in range(1, 8)]
+    new = "segment_ordinal_new"
+    for segment_id in [*existing, new]:
+        _segment(store, segment_id, segment_id, agent_id=agent_id)
+    store.append_agent_segments(agent_id, existing, actor_ref="test")
+    sequence_id = store.trace_sequence_id(agent_id)
+    statements = []
+    with connect(store.database) as connection:
+        additions = agent_data_traces.append_sequence_ids(
+            guard_queries(connection, statements=statements),
+            sequence={"sequence_id": sequence_id},
+            segment_ids=[existing[-1], new],
+            actor_ref="test",
+        )
+        members = connection.execute(
+            "SELECT ordinal, segment_id FROM sequence_segments WHERE sequence_id=%s ORDER BY ordinal",
+            (sequence_id,),
+        ).fetchall()
 
-        def fetchone(self):
-            return self.rows[0] if self.rows else None
-
-        def fetchall(self):
-            return self.rows
-
-    class Connection:
-        backend = "postgresql"
-
-        def __init__(self):
-            self.statements = []
-            self.inserted = []
-
-        def execute(self, statement, parameters=()):
-            normalized = " ".join(statement.split())
-            self.statements.append(normalized)
-            if normalized.startswith("INSERT INTO sequence_members"):
-                base, additions, trace = parameters
-                self.inserted.extend((trace, base + n, item) for n, item in enumerate(additions, 1))
-            if normalized.startswith("SELECT segment_id FROM segments"):
-                return Result([{"segment_id": "segment_new"}])
-            if normalized.endswith("FOR UPDATE"):
-                return Result([{"sequence_id": "sequence_test"}])
-            if normalized.startswith("SELECT segment_id FROM sequence_segments"):
-                return Result([])
-            if "MAX(ordinal)" in normalized:
-                return Result([{"ordinal": 8}])
-            return Result([])
-
-        def executemany(self, statement, parameters):
-            self.statements.append(" ".join(statement.split()))
-            self.inserted.extend(parameters)
-
-    connection = Connection()
-    additions = agent_data_traces.append_sequence_ids(
-        connection,
-        sequence={"sequence_id": "sequence_test"},
-        segment_ids=["segment_new"],
-        actor_ref="test",
-    )
-
-    lock_index = next(
-        index
-        for index, statement in enumerate(connection.statements)
-        if statement.endswith("FOR UPDATE")
-    )
-    allocation_index = next(
-        index
-        for index, statement in enumerate(connection.statements)
-        if "MAX(ordinal)" in statement
-    )
-    assert lock_index < allocation_index
-    assert additions == ["segment_new"]
-    assert connection.inserted == [("sequence_test", 8, "segment_new")]
+    lock_index = next(i for i, sql in enumerate(statements)
+                      if "from sequences where sequence_id" in sql and sql.endswith("for update"))
+    allocation_index = next(i for i, sql in enumerate(statements) if "max(ordinal)" in sql)
+    insert_index = next(i for i, sql in enumerate(statements) if sql.startswith("insert into sequence_members"))
+    assert lock_index < allocation_index < insert_index
+    assert additions == [new]
+    assert [(row["ordinal"], row["segment_id"]) for row in members] == list(enumerate([*existing, new], 1))
 
 
 def test_conversation_summary_reuses_only_current_committed_trace_facts(monkeypatch):
