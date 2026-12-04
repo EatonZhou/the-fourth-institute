@@ -400,7 +400,7 @@ active_threads 承载未决承诺、阻塞与重要约束。归纳遗漏的旧�
 | `GetResidentSummaries` | `resident_ids`、`fields`、`include_maintenance` |
 | `RequestResidentSummaryRebuild` | `resident_id`、`reason` |
 | `GetResidentSummaryQueue` | 无 |
-| `ClaimResidentSummaryJobs` | `limit` |
+| `ClaimResidentSummaryJobs` | `renew_claim_ids`、`limit` |
 | `SubmitResidentSummary` | `claim_id`、`summary` |
 | `ReleaseResidentSummaryJob` | `claim_id`、`reason` |
 | `GetResidentSettings` | `resident_id` |

@@ -55,6 +55,7 @@ links:
 | --- | --- | --- | --- |
 | `SearchResources` | 否 | 按关键词、类型、项目和状态查找调用者可以看到的资源。 | 对“共享”有 @viewer |
 | `ResolveResource` | 否 | 把地址解析为资源记录 | 对 `address` 有 @viewer |
+| `SetBackendUseScope` | 是 | 替换 AI 接入的使用范围，保留登记人的管理权。 | 对 `resource_id` 有 @admin |
 | `GetBusinessTask` | 否 | 按种类和任务 ID 读取任务。 | 免检；核验发起者或对象读取权 |
 | `ListBusinessTasks` | 否 | 分页读取对象或发起者的任务。 | 免检；逐项核验可见性 |
 | `ReadResource` | 否 | 读取资源正文或资源内部文件 | 对 `address` 有 @viewer |
@@ -406,6 +407,9 @@ Workspace 支持 `UnregisterResource(resource_id=workspace_id)`，要求目标 W
 
 | 指令名 | arguments 参数名 |
 | --- | --- |
+| `GetBusinessTask` | `kind`、`task_id` |
+| `ListBusinessTasks` | `subject`、`actor`、`unfinished`、`limit`、`cursor` |
+| `SetBackendUseScope` | `resource_id`、`use_scope` |
 | `SearchResources` | `q`、`resource_type`、`user_id`、`project_id`、`status`、`limit`、`cursor` |
 | `ResolveResource` | `address` |
 | `ReadResource` | `address`、`max_bytes`、`meta_only`、`preview` |

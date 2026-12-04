@@ -72,30 +72,30 @@ links:
 | `GetDeviceStatus` | 否 | 读取 GPU 或磁盘状态 | 对“共享”有 @viewer |
 | `CreateTerminal` | 是 | 为调用者打开 Portal 主机 shell 或 Device 的 SSH 终端 | 对“共享”有 @admin |
 | `ListModelApis` | 否 | 列出已登记的模型接口 | 对“共享”有 @viewer |
-| `CreateModelApi` | 是 | 登记一个模型接口 | 对“Portal 运维”有 @admin |
-| `UpdateModelApi` | 是 | 修改一个模型接口的登记 | 对“Portal 运维”有 @admin |
-| `DeleteModelApi` | 是 | 删除一个模型接口的登记 | 对“Portal 运维”有 @admin |
-| `CompleteChat` | 是 | 调用一次模型接口生成文本 | 免检 |
-| `CheckModelApi` | 是 | 检测模型接口为 Agent Harness 提供哪些协议 | 对“Portal 运维”有 @admin |
+| `CreateModelApi` | 是 | 登记一个模型接口 | 免检；登记人为新接入的管理者 |
+| `UpdateModelApi` | 是 | 修改一个模型接口的登记 | 对模型 API 所属的 AI 接入有 @admin |
+| `DeleteModelApi` | 是 | 删除一个模型接口的登记 | 对模型 API 所属的 AI 接入有 @admin |
+| `CompleteChat` | 是 | 调用一次模型接口生成文本 | 对模型 API 所属的 AI 接入有 @use_backend |
+| `CheckModelApi` | 是 | 检测模型接口为 Agent Harness 提供哪些协议 | 临时接口免检；提供已登记的 api_id 时还需对该 AI 接入有 @admin |
 | `ListProviderAccounts` | 否 | 读取执行账号的额度、余额和调度设置 | 对“共享”有 @viewer |
-| `UpdateProviderAccount` | 是 | 修改一个执行账号的调度设置 | 对“共享”有 @admin |
-| `GetProviderAccountSetup` | 否 | 读取运行环境、授权、模型与声明能力 | 对“共享”有 @viewer |
-| `GetProviderAccountConfiguration` | 否 | 读取 Provider 声明的账号原生配置摘要与版本；声明支持时按需检查定义的持久会话引用 | 对“共享”有 @admin |
-| `UpdateProviderAccountConfiguration` | 是 | 按 Provider 声明的原生配置 schema 条件更新账号配置，不重启或改写已有会话 | 对“共享”有 @admin |
-| `CheckProviderAccount` | 是 | 通过 ExecutionService 提交最小模型回复测试 | 对“共享”有 @viewer |
-| `GetProviderAccountCheck` | 否 | 读取测试结果与配置有效性 | 对“共享”有 @viewer |
+| `UpdateProviderAccount` | 是 | 修改一个执行账号的调度设置 | 对执行账号所属的 AI 接入有 @admin |
+| `GetProviderAccountSetup` | 否 | 读取运行环境、授权、模型与声明能力 | 对执行账号所属的 AI 接入有 @use_backend |
+| `GetProviderAccountConfiguration` | 否 | 读取 Provider 声明的账号原生配置摘要与版本；声明支持时按需检查定义的持久会话引用 | 对执行账号所属的 AI 接入有 @admin |
+| `UpdateProviderAccountConfiguration` | 是 | 按 Provider 声明的原生配置 schema 条件更新账号配置，不重启或改写已有会话 | 对执行账号所属的 AI 接入有 @admin |
+| `CheckProviderAccount` | 是 | 通过 ExecutionService 提交最小模型回复测试 | 对执行账号所属的 AI 接入有 @use_backend |
+| `GetProviderAccountCheck` | 否 | 读取测试结果与配置有效性 | 对执行账号所属的 AI 接入有 @use_backend |
 | `ListProviders` | 否 | 列出 Provider、账号种类、能力与运行时状态 | 对“共享”有 @viewer |
-| `RegisterProviderAccount` | 是 | 登记执行账号并创建 Provider 目录与服务 | 对“共享”有 @admin |
-| `UpdateProviderAccountRegistration` | 是 | 修改执行账号的登记 | 对“共享”有 @admin |
-| `DeleteProviderAccount` | 是 | 删除空闲账号及其主机目录与服务实例 | 对“共享”有 @admin |
-| `CreateProviderAccountLogin` | 是 | 打开订阅账号的登录会话 | 对“共享”有 @admin |
-| `UpdateProviderAccountLogin` | 是 | 向已有的登录会话提交登录流程回填的一次性授权材料 | 对“共享”有 @admin |
-| `GetProviderAccountLogin` | 否 | 读取登录会话与账号认证状态 | 对“共享”有 @admin |
-| `CancelProviderAccountLogin` | 是 | 取消订阅账号登录并结束登录进程 | 对“共享”有 @admin |
+| `RegisterProviderAccount` | 是 | 登记执行账号并创建 Provider 目录与服务 | 免检；登记人为新接入的管理者 |
+| `UpdateProviderAccountRegistration` | 是 | 修改执行账号的登记 | 对执行账号所属的 AI 接入有 @admin |
+| `DeleteProviderAccount` | 是 | 删除空闲账号及其主机目录与服务实例 | 对执行账号所属的 AI 接入有 @admin |
+| `CreateProviderAccountLogin` | 是 | 打开订阅账号的登录会话 | 对执行账号所属的 AI 接入有 @admin |
+| `UpdateProviderAccountLogin` | 是 | 向已有的登录会话提交登录流程回填的一次性授权材料 | 对执行账号所属的 AI 接入有 @admin |
+| `GetProviderAccountLogin` | 否 | 读取登录会话与账号认证状态 | 对执行账号所属的 AI 接入有 @admin |
+| `CancelProviderAccountLogin` | 是 | 取消订阅账号登录并结束登录进程 | 对执行账号所属的 AI 接入有 @admin |
 | `ListBackendRoles` | 否 | 读取 Backend 角色映射 | 对“共享”有 @viewer |
 | `UpdateBackendRole` | 是 | 设置一个 Backend 角色指向的账号、模型与推理强度 | 对“共享”有 @admin |
 | `GetUsage` | 否 | 读取 token 用量统计 | 对“共享”有 @viewer |
-| `GetProviderUsageEvents` | 否 | 分页读取脱敏的 Provider 用量与额度观察 | 对“共享”有 @viewer |
+| `GetProviderUsageEvents` | 否 | 分页读取脱敏的 Provider 用量与额度观察 | 对执行账号所属的 AI 接入有 @use_backend |
 | `BrowseProviderAccountDirectories` | 否 | 分页选择本机账号目录，沿用账号注册权限。 | 对“共享”有 @admin；按 RegisterProviderAccount 的实际授权核验 |
 | `DiscoverProviderAccountDirectories` | 否 | 查找指定 Provider 的本机订阅目录，沿用账号注册权限。 | 对“共享”有 @admin；按 RegisterProviderAccount 的实际授权核验 |
 | `GetAccountResidentOverview` | 否 | 读取单个执行或 Model API 账户上的 Resident 摘要。 | 免检；核验同源网页登录与领域权限 |
@@ -366,7 +366,7 @@ Telepus 绑定、提醒及服务控制改用工具，见 decision_692a484e9bea�
 | `GetDeviceStatus` | `kind`、`device_id`、`refresh` |
 | `CreateTerminal` | `device_id`、`cwd`、`cols`、`rows` |
 | `ListModelApis` | 无 |
-| `CreateModelApi` | `api_id`、`base_url`、`kind`、`default_model`、`secret_file`、`secret`、`provider`、`routes`、`models`、`protocols`、`default_parameters`、`timeout_seconds`、`retries`、`headers`、`enabled` |
+| `CreateModelApi` | `api_id`、`base_url`、`kind`、`default_model`、`secret_file`、`secret`、`provider`、`routes`、`models`、`protocols`、`default_parameters`、`use_scope`、`timeout_seconds`、`retries`、`headers`、`enabled` |
 | `UpdateModelApi` | `api_id`、`changes`、`secret` |
 | `DeleteModelApi` | `api_id` |
 | `CompleteChat` | `api_id`、`model`、`messages`、`options`、`response_schema` |
@@ -380,7 +380,7 @@ Telepus 绑定、提醒及服务控制改用工具，见 decision_692a484e9bea�
 | `UpdateProviderAccountConfiguration` | `account_id`、`changes` |
 | `CheckProviderAccount` | `account_id`、`model` |
 | `GetProviderAccountCheck` | `account_id`、`execution_id` |
-| `RegisterProviderAccount` | `account_id`、`provider`、`kind`、`route_id`、`config`、`max_concurrency`、`reuse_existing`、`enabled`、`secret` |
+| `RegisterProviderAccount` | `account_id`、`provider`、`kind`、`route_id`、`config`、`max_concurrency`、`reuse_existing`、`enabled`、`secret`、`use_scope` |
 | `UpdateProviderAccountRegistration` | `account_id`、`changes` |
 | `DeleteProviderAccount` | `account_id` |
 | `CreateProviderAccountLogin` | `account_id`、`options` |
