@@ -24,33 +24,37 @@
 
 按 [源码安装说明](INSTALL.md) 或 [新手快速起步指南](https://eatonzhou.github.io/the-fourth-institute/guide/01-quick-start) 在本机完成安装后，在浏览器中打开安装程序生成的初始化链接（默认 `http://<安装主机IP>:<端口>/`），创建首位管理员账号并登录。
 
-> 不熟悉命令行也没关系：在线文档把所有操作命令都收进了折叠块里，支持一键复制，直接交给本机已有的 AI Agent 替你完成安装与配置即可。
+> 我们比较推荐让你自己的 AI Agent 替你完成安装与配置，我们的在线文档把所有详细的操作命令都收进了折叠块里。折叠块以外供作为人类的你宏观地了解一下项目。
 
-### 2. 连接 AI
+### 2. 连接 AI， 向 Portal 提供智能来源
 
-**推荐使用本机已有的 Agent，帮助你将 AI 账号或模型 API 注册到 Portal。** 也可以在 Portal 的「执行配置」中手动添加订阅账号或模型 API，测试连通后设为默认 AI。完整步骤见 [快速起步指南](https://eatonzhou.github.io/the-fourth-institute/guide/01-quick-start)。
+可以在 Portal 打开后的首页的「新增 AI 账号」中手动添加订阅账号或模型 API，测试连通后设为默认 AI；也可以使用你原本已有的 Agent，帮助你将 AI 账号或模型 API 注册到 Portal。 完整步骤见 [快速起步指南](https://eatonzhou.github.io/the-fourth-institute/guide/01-quick-start)。
 
-### 3. 给 Agent 一个任务
+### 3. Hello World to Your Personal Assistant 或者创建一个初始团队
 
-选择一个 Agent 或团队，加入资料，直接告诉它要做什么。例如：“阅读这些论文，比较它们的实验方法，写一份带来源链接的总结。”
+页面边缘有 3 个悬浮的、可以拖动的小浮标。从最下面的章鱼小图标可以滑动出对话框，它是你的个人助手：Ask me anything （简称 AMA）。 任何问题都可以向它寻求帮助，并且与它的对话记录是仅你可见，他人无法访问的。 向其发送消息并获得回复，你就已经基本具备了让整套设施运行起来的能力了ᕕ( ᐛ )ᕗ
 
-跑通之后，可以在 **[在线实战指南（Wiki）](https://eatonzhou.github.io/the-fourth-institute/)** 按需查阅进阶内容：
+也可以在 Society 页面创建一个 Project， 及其内部的 Lineage（可以理解为  Agent 团队）。 这是 TFI 中更常用、专业化的使用方式。 加入资料，直接告诉它要做什么。例如：“阅读这些论文，比较它们的实验方法，写一份带来源链接的总结到知识库”“根据 plan_******** 和 decision_******** 实现我们的构思” 。
 
-- **给整个团队用**：怎么把单机版升级成全员随时可连的共享服务器，让多人共用多个 AI 账号不断档，并按需接入更多工具与算力（[团队部署](https://eatonzhou.github.io/the-fourth-institute/guide/02-team-deployment) · [按需扩展](https://eatonzhou.github.io/the-fourth-institute/guide/03-optional-extensions)）。
-- **发挥日常威力**：怎样在手机上随时指挥团队的 AI、让后台 Agent 每天自动收集情报和巡检任务，以及让软件自己修 Bug 并按业务长出专属界面（[日常玩法指南](https://eatonzhou.github.io/the-fourth-institute/guide/04a-personal-and-communication)）。
-- **理念与排障**：了解系统为什么这样设计，以及新手最常遇到问题的速查解法（[设计哲学与架构](https://eatonzhou.github.io/the-fourth-institute/guide/05-philosophy-and-architecture) · [上手路线与 FAQ](https://eatonzhou.github.io/the-fourth-institute/guide/06-maturity-roadmap-and-faq)）。
+跑通之后，可以在 **[进阶指南（Wiki）](https://eatonzhou.github.io/the-fourth-institute/)** 按需查阅更多内容：
+
+- **给整个团队用**：怎么把单机版升级成全员随时可连的服务器版，让多人多 Agent 自由协作共享信息/进度，并按需接入更多工具与算力（[团队部署](https://eatonzhou.github.io/the-fourth-institute/guide/02-team-deployment) · [按需扩展](https://eatonzhou.github.io/the-fourth-institute/guide/03-optional-extensions)）。
+- **更多有趣玩法**：怎样在微信上随时指挥 Portal 团队、让后台 Resident 每天自动收集情报和巡检任务，以及让软件自己修 Bug 并按 任务长出你想要的专属界面（[日常玩法指南](https://eatonzhou.github.io/the-fourth-institute/guide/04a-personal-and-communication)）。
+- **理念与排障**：了解系统为什么这样设计，新手最常遇到问题的速查解法， bug 修理和更新（[设计哲学与架构](https://eatonzhou.github.io/the-fourth-institute/guide/05-philosophy-and-architecture) · [上手路线与 FAQ](https://eatonzhou.github.io/the-fourth-institute/guide/06-maturity-roadmap-and-faq)）。
 
 ## 你可以用它做什么
 
 ### 1. 在一个 App 中操作不同的 AI Agent
 
-通过统一的浏览器界面使用 **Codex、Claude Code、DeepSeek Harness（DSH）、OpenCode 和 Kimi Code**。可以把它理解为这些终端 Agent 的“统一皮肤”：在一个地方管理对话、账号、执行状态和用量。
+通过统一的浏览器界面使用 **Codex、Claude Code、DeepSeek、OpenCode 和 Kimi Code 等任意 AI Agent**。可以把它理解为这些终端 Agent 的“统一皮肤”：在一个地方管理对话、账号、执行状态和用量。 
 
 也可以通过接口地址（Base URL）、API Key 和模型配置，接入兼容 **OpenAI Chat Completions 协议**的云端服务或自托管模型服务。API 连接可以为支持相应接口的 Agent 后端提供模型。
 
-**一个人管理一个Agent 团队**
+上述这些 Agent 后端作为智能来源，实例化为一个个居住在 Portal 上的 Resident。 它们拥有自己的身份记忆，并共享一个跨全站的知识库系统；可以在对话记忆层面丝滑跨种类切换 Agent 后端，不必担心某个账号额度用完后迁移麻烦。
 
-![一个人管理一个Agent 团队](docs/images/one-person-agent-team-zh.png "一个人管理一个Agent 团队")
+**管理一个Agent 团队**
+
+![管理一个Agent 团队](docs/images/one-person-agent-team-zh.png "一个人管理一个Agent 团队")
 
 ### 2. 组织跨 AI Provider 的 Agent 团队
 
