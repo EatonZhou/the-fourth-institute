@@ -17,6 +17,12 @@ OTHER = 'resident_222222222222'
 @pytest.fixture
 def probe(permissions, monkeypatch, tmp_path):
     permissions.place(Fact('resident', ACTOR), Fact('resident', OTHER))
+    # The fixture account belongs to an AI backend that everyone may use, as a site account does.
+    from management_portal.execution.accounts import backends
+    from management_portal.permission_system.facts import fact_from_record
+    backend='aibackend_0123456789ab'
+    permissions.place(fact_from_record({'resource_id':backend,'grantees':['*']},'aibackend'))
+    monkeypatch.setattr(backends,'account_backends',lambda ids,arguments=None:{account_id:{'aibackend':backend} for account_id in ids})
     row={'account_id':'configured_fixture','provider':'claude','kind':'subscription_login',
          'enabled':True,'config':{},'route_id':'configured_fixture'}
     monkeypatch.setattr(account_setup,'account',lambda account_id: row if account_id==row['account_id'] else {**row,'account_id':account_id})

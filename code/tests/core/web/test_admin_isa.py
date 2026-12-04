@@ -164,7 +164,9 @@ def test_existing_grants_and_fixed_binding(portal, monkeypatch):
     grants.add(("member", "CreateUser"))
     assert output(browser("GetPortalAccessControl", session="member"))["audit"] == []
     assert browser("GetPortalNetworkSettings", session="member").status_code == 403
-    grants.update({("member", "RegisterProviderAccount"), ("member", "@viewer", "@shared")})
+    assert browser("BrowseProviderAccountDirectories", {"path": str(root)}, session="member").status_code == 403
+    grants.update({("member", "DiscoverProviderAccountDirectories"), ("member", "BrowseProviderAccountDirectories"),
+                   ("member", "@viewer", "@shared")})
     from management_portal.web import http_account_directories
     monkeypatch.setattr(http_account_directories, "discover", lambda provider: {"provider": provider})
     assert output(browser("DiscoverProviderAccountDirectories", {"provider": "codex"}, session="member")) == {

@@ -12,6 +12,8 @@ SERVICE_IDS = frozenset({"portal", "ai-socket-relay"})
 # a User called "mailbox" would read as the author of Mailbox group messages
 # (decision_15f7df737ed5).
 NON_PRINCIPAL_SENDER_IDS = frozenset({"mailbox"})
+# In a list of principals: every User and every Resident.
+EVERYONE = "*"
 
 
 def validate_user_id(value: object) -> str:

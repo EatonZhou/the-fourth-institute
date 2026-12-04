@@ -9,6 +9,7 @@ choices.
 """
 from __future__ import annotations
 
+from management_common.principal.principal_core import EVERYONE as EVERYONE
 from management_common.resource.identity import get_resource_type_registry
 
 from ..categories import CATEGORIES as USER_CATEGORIES
@@ -17,8 +18,7 @@ from ..categories import CATEGORIES as USER_CATEGORIES
 NAMED_TYPES = ("user", "project")
 # One node per User under "个人", holding that User's personal resources.
 PERSONAL_SPACE = "personal_space"
-# In an AI backend's use scope: every User and every Resident (the P tree's root).
-EVERYONE = "*"
+# ``EVERYONE`` in an AI backend's use scope names every User and every Resident: the P tree's root.
 
 RESOURCE_TYPES = frozenset(get_resource_type_registry().types) | frozenset(NAMED_TYPES)
 # The types a new object may have: a place slot's argument names one of them (RegisterResource).
@@ -80,6 +80,10 @@ PLACEMENT_TITLES = {"belongs": "所属", "owner": "所有者"}
 # (``may_be_unowned``) asks nothing for such a record, so its slot is optional beside a fixed slot.
 RECORDS: dict[str, dict] = {
     "permission_entry": {"title": "权限表项", "fields": {"r": {"title": "表项的资源（已保存的 r）"}}},
+    "provider_account": {"title": "执行账号", "fields": {
+        "aibackend": {"title": "账号所属的 AI 接入", "types": ("aibackend",)}}},
+    "model_api": {"title": "模型接口", "fields": {
+        "aibackend": {"title": "模型接口所属的 AI 接入", "types": ("aibackend",)}}},
     "instruction_execution": {"title": "指令执行回执", "fields": {
         "lineage": {"title": "回执所属的 Lineage（调用者作用域的回执没有）", "may_be_unowned": True,
                     "types": ("lineage",)}}},

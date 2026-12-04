@@ -956,7 +956,7 @@ def test_domain_elements_keep_specific_grants_denies_and_delete_admin(permission
     assert not api.allows_elements("alice", [("retired_unknown", resident)])
 
 
-def test_update_lineage_project_move_needs_target_project_admin_and_login_result_is_admin(permissions):
+def test_update_lineage_project_move_needs_target_project_admin_and_login_result_is_admin(permissions, monkeypatch):
     from management_portal import permission_system as api
     from management_portal.permission_system.facts import Fact
     lineage, target ="lineage_bbbbbbbbbbbb", "project_bbbbbbbbbbbb"
@@ -970,6 +970,11 @@ def test_update_lineage_project_move_needs_target_project_admin_and_login_result
     permissions.grant("alice", target, a="@admin")
     assert api.allows("alice", "UpdateLineage", move)
     permissions.users("bob", category="intern")
+    # The login of an account is judged on the AI backend the account belongs to.
+    from management_portal.execution.accounts import backends
+    backend = "aibackend_aaaaaaaaaaaa"
+    permissions.place(Fact("aibackend", backend))
+    monkeypatch.setattr(backends, "account_backends", lambda ids, arguments=None: {"account_a": {"aibackend": backend}})
     assert not api.allows("bob", "GetProviderAccountLogin", {"account_id": "account_a"})
     permissions.grant("bob", "@shared", a="@admin")
     assert api.allows("bob", "GetProviderAccountLogin", {"account_id": "account_a"})

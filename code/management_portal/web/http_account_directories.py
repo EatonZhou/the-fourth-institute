@@ -12,10 +12,10 @@ def discover(provider):
 
 
 def account_directories(request, parsed, actor):
-    # Keep the exact existing registration policy, including custom denies.
-    # No new ISA instruction, permission element or filesystem grant is added.
-    if not permission_system.allows(actor, 'RegisterProviderAccount', {}):
-        return http_responses._serve_json(request, 403, {'error': '没有新增执行账号的权限。', 'code': 'permission.denied'})
+    # Everyone may register an account in the directory Portal makes for it; looking
+    # through the host's directories is for those the directory instructions let through.
+    if not permission_system.allows(actor, 'BrowseProviderAccountDirectories', {}):
+        return http_responses._serve_json(request, 403, {'error': '没有浏览主机账号目录的权限。', 'code': 'permission.denied'})
     try:
         query = parse_qs(parsed.query, keep_blank_values=True)
         if set(query) - {'action', 'provider', 'path', 'limit', 'cursor'} or any(len(v) != 1 for v in query.values()):

@@ -50,9 +50,11 @@ def test_provider_catalog_does_not_probe_runtime(monkeypatch, platform, antigrav
 
 
 @pytest.mark.parametrize("register", [False, True])
-@pytest.mark.parametrize("deletion", [None, "DeleteProviderAccount", "DeleteModelApi"])
-def test_backend_viewer_identity_exposes_read_flags_without_management_write(monkeypatch, register, deletion):
+@pytest.mark.parametrize("site", [None, "BrowseProviderAccountDirectories", "UpdateBackendRole"])
+def test_backend_viewer_identity_exposes_read_flags_without_management_write(monkeypatch, register, site):
     """AI Backend 共享查看者可以发现管理入口，且不获得运维写权限。
+
+    能否管理某个账号或模型 API 由它所属的 AI 接入决定，随账号列表逐项返回，不在会话级标志里。
 
     :module: execution.providers
     :design: decision_7956d7cb4bde
@@ -63,8 +65,8 @@ def test_backend_viewer_identity_exposes_read_flags_without_management_write(mon
     permitted = {"ListProviders", "ListProviderAccounts"}
     if register:
         permitted.add("RegisterProviderAccount")
-    if deletion:
-        permitted.add(deletion)
+    if site:
+        permitted.add(site)
     monkeypatch.setattr(permission_system, "allows", lambda actor, instruction, arguments=None: instruction in permitted)
     monkeypatch.setattr(permission_system, "user_category", lambda actor: "member")
     monkeypatch.setattr(permission_system, "mode", lambda: "par")
@@ -79,8 +81,8 @@ def test_backend_viewer_identity_exposes_read_flags_without_management_write(mon
     flags = http.me(session_request('backend_viewer'), None, "")["access"]["allows"]
     assert flags["ListProviders"] is True
     assert flags["ListProviderAccounts"] is True
-    assert flags["UpdateProviderAccount"] is False
     assert flags["CreateUser"] is False
     assert flags["RegisterProviderAccount"] is register
-    assert flags["DeleteProviderAccount"] is (deletion == "DeleteProviderAccount")
-    assert flags["DeleteModelApi"] is (deletion == "DeleteModelApi")
+    assert flags["BrowseProviderAccountDirectories"] is (site == "BrowseProviderAccountDirectories")
+    assert flags["UpdateBackendRole"] is (site == "UpdateBackendRole")
+    assert not {"UpdateProviderAccount", "DeleteProviderAccount", "DeleteModelApi"} & set(flags)

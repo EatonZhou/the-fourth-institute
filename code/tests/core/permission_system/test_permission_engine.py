@@ -709,7 +709,7 @@ def test_project_admin_and_shared_administration_boundaries(store):
     assert levels(engine, scheme, RESIDENT, PROJECT) == "admin"
     assert allowed(RESIDENT, "UpdateFamily", {"lineage_id": LINEAGE})
     assert not allowed(OTHER, "UpdateFamily", {"lineage_id": LINEAGE})
-    assert not allowed(RESIDENT, "PublishRelease") and not allowed(RESIDENT, "UpdateModelApi")
+    assert not allowed(RESIDENT, "PublishRelease") and not allowed(RESIDENT, "UpdateBackendRole")
     assert allowed("alice", "PublishRelease")
     assert allowed(RESIDENT, "DeleteFamily", {"lineage_id": LINEAGE}) and not allowed("bob", "DeleteFamily", {"lineage_id": LINEAGE})
 

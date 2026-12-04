@@ -24,8 +24,8 @@ def authorize(declaration, arguments, context, *, instruction_id=""):
         )
     actor = context.caller
     if declaration.name in _DIRECTORY_OPERATIONS:
-        if not permission_system.allows(actor, "RegisterProviderAccount", {}):
-            raise InstructionError("instruction.forbidden", "没有新增执行账号的权限。")
+        if not permission_system.allows(actor, declaration.name, {}):
+            raise InstructionError("instruction.forbidden", "没有浏览主机账号目录的权限。")
     elif declaration.name == "GetKnowledgeTagsBinding":
         if not permission_system.allows_roles(actor, [("@viewer", "@shared")]):
             raise InstructionError("instruction.forbidden", "当前身份没有读取知识标签的权限")

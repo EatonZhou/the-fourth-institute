@@ -4,9 +4,19 @@ const ACTIVE_AGENT_STATUS_LOADING_RETRY_MS = 750;
 const ACTIVE_AGENT_STATUS_RETRY_BASE_MS = 1000;
 const ACTIVE_AGENT_STATUS_RETRY_MAX_MS = 30000;
 let portalUsername = "anonymous";
-let canSetScheduler = false;
+// Scheduler settings belong to each AI backend: a row says whether the reader manages it.
+let permissionsOpen = false;
 let canRegisterAccount = false;
 let agentStatusData = null;
+function canSetScheduler(accountId) {
+  // Without an account: whether the reader manages any backend shown here.
+  if (permissionsOpen) return true;
+  const rows = Array.isArray(agentStatusData?.accounts) ? agentStatusData.accounts : [];
+  const manages = row => row?.aibackend?.manage === true;
+  if (accountId === undefined) return rows.some(manages);
+  // A model API row stands for every execution route billed to it.
+  return rows.some(row => manages(row) && (row.account_id === accountId || (row.execution_account_ids || []).includes(accountId)));
+}
 let agentStatusSummaryLoaded = false;
 let agentStatusRefresh = null;
 let diskStatusRefresh = null;
@@ -41,7 +51,7 @@ const {
 } = window.PortalHomeAccounts.createAccounts({
   currentActiveAgentStatusRefresh: () => activeAgentStatusRefresh,
   currentAgentStatusData: () => agentStatusData, currentCanRegisterAccount: () => canRegisterAccount,
-  currentCanSetScheduler: () => canSetScheduler, esc, formatDateTime, homeApi, loadAgentStatus,
+  currentCanSetScheduler: canSetScheduler, esc, formatDateTime, homeApi, loadAgentStatus,
   renderAgentStatus,
 });
 
@@ -376,7 +386,7 @@ function connectHomeShell({ context, signal }) {
   context.currentUserReady = window.PortalUI.loadCurrentUser()
     .then(({ username, data }) => {
       portalUsername = username || "anonymous";
-      canSetScheduler = data?.access?.permission_system === "open" || data?.access?.allows?.UpdateProviderAccount === true;
+      permissionsOpen = data?.access?.permission_system === "open";
       canRegisterAccount = data?.access?.permission_system === "open" || data?.access?.allows?.RegisterProviderAccount === true;
       if (data && !signal.aborted) capacity.start();
       return { username: portalUsername, data };

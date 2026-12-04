@@ -159,6 +159,12 @@ DECLARATIONS = (
         R("resource_id", description="执行远端命令的设备统一 ID"), R("command", description="远端命令，最多8192字符", max_length=8192),
     ), (R("exit_code", "integer", "远端命令的退出码"), R("output", description="合并输出，最多32KiB"),
         R("truncated", "boolean", "输出是否因长度限制被截断")), mutates=True, target="resource_id"),
+    _d("SetBackendUseScope", (On("resource_id", "aibackend"),), "把一个 AI 接入的使用范围替换成给定的授权对象列表；范围已经相同时不产生变化。需要对该 AI 接入有 admin。", (
+        R("resource_id", description="AI 接入的统一 ID（aibackend_…）"),
+        R("use_scope", "array", "完整的授权对象列表：“*”（所有人，即全部 User 和 Resident）或 User、Resident、Lineage、Project 的 ID；空数组表示只有管理者可用",
+          items={"type": "string"}),
+    ), (R("resource_id", description="AI 接入的统一 ID"), R("use_scope", "array", "保存后的使用范围"),
+        R("version", "integer", "AI 接入记录的版本")), mutates=True, target="resource_id"),
     _d("AuthorizeSshHost", FIXED, "Resident 执行 ssh 时由 Portal 的 ssh 包装静默调用：按 ssh 目标找到登记的设备，判断调用者对它有没有“使用设备”权限；未登记的目标放行。", (
         R("host", description="ssh 命令里的目标（别名或主机名）"), P("hostname", description="ssh 配置解析出的实际主机名或地址"),
     ), (R("allowed", "boolean", "是否放行"), P("device_id", description="匹配到的设备 ID；未登记时为空")), target=""),

@@ -183,10 +183,59 @@ def _validate_models(models: Any) -> None:
             raise invalid(f"模型 {model['id']} 的 reasoning_efforts 必须是字符串数组")
 
 
+def _host_registration_allowed(actor: str) -> bool:
+    """Whether ``actor`` may point a registration at something of the host: an existing directory or service identity."""
+    from management_portal import permission_system
+    return permission_system.allows(actor, "BrowseProviderAccountDirectories", {})
+
+
+def _loopback(url: Any) -> bool:
+    from urllib.parse import urlsplit
+    host = (urlsplit(str(url or "").strip()).hostname or "").lower()
+    return host in {"localhost", "0.0.0.0", "::", "::1"} or host.endswith(".localhost") or host.startswith("127.")
+
+
+def _require_host_fields_allowed(actor: str, values: dict[str, Any], current: dict[str, Any] | None = None) -> None:
+    """A key file path names a file of the host, and a loopback address reaches the host's own services
+    (the site's relays among them): setting either is for those who may register host resources."""
+    current = current or {}
+    protocols = values.get("protocols") if isinstance(values.get("protocols"), dict) else {}
+    was = current.get("protocols") if isinstance(current.get("protocols"), dict) else {}
+    urls = [(values.get("base_url"), current.get("base_url")), (values.get("anthropic_base_url"), None)]
+    urls += [(setting.get("base_url"), (was.get(name) or {}).get("base_url") if isinstance(was.get(name), dict) else None)
+             for name, setting in protocols.items() if isinstance(setting, dict)]
+    key_file = values.get("secret_file") if "secret_file" in values else values.get("api_key_file")
+    changed_key_file = bool(key_file) and key_file != current.get("api_key_file")
+    if (changed_key_file or any(_loopback(new) and new != old for new, old in urls)) and not _host_registration_allowed(actor):
+        raise InstructionError("instruction.forbidden", "指定主机上的密钥文件路径，或使用本机回环地址作为接口地址，需要共享管理权限；"
+                               "请用一次性 secret 提交密钥，并填写服务商的接口地址")
+
+
+def _use_scope(inv: Invocation) -> list[str]:
+    from management_portal.resources import aibackend_store
+    try:
+        return aibackend_store.normalize_grantees(inv.argument("use_scope") or [])
+    except ValueError as exc:
+        raise invalid(str(exc)) from None
+
+
 def list_model_apis(inv: Invocation) -> dict[str, Any]:
+    from .accounts import backends
+    from management_portal.resources.aibackend_store import api_key
     entries = model_api_store.apis()
     routes = model_api_store.route_bindings_many(item["id"] for item, _version in entries)
-    return {"apis": [_public_api(item, version, routes=routes[item["id"]]) for item, version in entries]}
+    access = backends.access(inv.caller, (api_key(item["id"]) for item, _version in entries))
+    apis = []
+    for item, version in entries:
+        allowed = access[api_key(item["id"])]
+        if not (allowed["use"] or allowed["manage"]):
+            continue
+        public = _public_api(item, version, routes=routes[item["id"]])
+        if not allowed["manage"]:
+            # Where the key is kept is for those who manage the backend.
+            public.pop("secret_file", None)
+        apis.append({**public, "aibackend": allowed})
+    return {"apis": apis}
 
 
 def _api_route_transaction():
@@ -200,8 +249,10 @@ def create_model_api(inv: Invocation) -> dict[str, Any]:
     if not api_id:
         raise invalid("api_id 不能为空")
     values = {name: inv.argument(name) for name in MODEL_API_FIELDS if inv.argument(name) is not None}
+    _require_host_fields_allowed(inv.caller, values)
     item = {"id": api_id, "kind": "openai_compatible_chat", "enabled": True, **_stored_fields(values)}
     _check_api_kind(item)
+    use_scope = _use_scope(inv)
     try:
         from .providers.model_api.api_accounts import check_identity, ensure_routes
         with _api_route_transaction():
@@ -218,7 +269,7 @@ def create_model_api(inv: Invocation) -> dict[str, Any]:
     if not created:
         raise InstructionError("instruction.conflict", f"模型接口已经存在：{api_id}")
     from .accounts import backends
-    backends.api_registered(api_id, inv.caller)
+    backends.api_registered(api_id, inv.caller, use_scope)
     return {"api": _public_api(item, 1), "accounts": accounts}
 
 
@@ -230,6 +281,7 @@ def update_model_api(inv: Invocation) -> dict[str, Any]:
     try:
         changes = dict(inv.argument("changes") or {})
         secret = changes.pop("secret", inv.argument("secret"))
+        _require_host_fields_allowed(inv.caller, changes, current)
         stored = _stored_fields(changes)
         _check_api_kind({**current, **stored})
     except InstructionError:
@@ -414,6 +466,8 @@ def probe_model_api(inv: Invocation) -> dict[str, Any]:
             raise not_found(f"模型接口不存在：{api_id}")
     draft = {name: inv.argument(name) for name in ("base_url", "default_model", "secret_file", "headers")
              if inv.argument(name) is not None}
+    _require_host_fields_allowed(inv.caller, {**draft, "anthropic_base_url": inv.argument("anthropic_base_url")},
+                                 entry if api_id else None)
     try:
         entry = {**entry, **_stored_fields(draft)}
     except ValueError as exc:
@@ -449,7 +503,8 @@ def _registration_public(row, actor, *, login_states=None):
             raise
         login_state = "unavailable"
     result = {**row, "login_state": login_state}
-    if (row["kind"] == "subscription_login" or row["provider"] == "codex") and permission_system.allows(actor, "UpdateProviderAccount"):
+    if (row["kind"] == "subscription_login" or row["provider"] == "codex") and permission_system.allows(
+            actor, "UpdateProviderAccount", {"account_id": row["account_id"]}):
         result["home_path"] = str(account_home(row["provider"], row["account_id"]))
         if row["provider"] == "codex":
             result["socket_path"] = str(codex_socket_path(row["account_id"]))
@@ -463,8 +518,9 @@ def list_providers(inv):
     include_runtime = inv.argument("include_runtime") is not False
     runtime_status = provider_runtime_status(refresh=inv.argument("refresh") is True) if include_runtime else {}
     rows = registrations()
-    from management_portal.permission_system import permitted
-    can_register = next(permitted(getattr(inv, 'caller', ''), 'RegisterProviderAccount', 'account_id', ['preview']))[1]
+    # Everyone may register an account in the directory Portal makes for it; the prefix of those
+    # directories is a host path, shown to those who may choose a directory themselves.
+    can_register = _host_registration_allowed(getattr(inv, 'caller', ''))
     providers = []
     for provider, kinds in PROVIDER_KINDS.items():
         definition = AGENT_PROVIDERS.get(provider)
@@ -509,6 +565,13 @@ def register_provider_account(inv):
     data = {name: inv.argument(name) for name in
             ("account_id", "provider", "kind", "route_id", "config", "max_concurrency", "enabled")
             if inv.argument(name) is not None}
+    given = data.get("config") if isinstance(data.get("config"), dict) else {}
+    if ((inv.argument("reuse_existing") is True or given.get("account_dir") or data.get("kind") == "service")
+            and not _host_registration_allowed(inv.caller)):
+        # An existing directory may hold someone's login, and a service identity is the site's own.
+        raise InstructionError("instruction.forbidden", "使用主机上已有的目录或服务身份登记账号需要共享管理权限；"
+                               "省略 config.account_dir 可在系统生成的目录中登记自己的账号")
+    use_scope = _use_scope(inv)
     if inv.argument("reuse_existing") is True:
         from .accounts.directory_discovery import validate_reuse_directory
         validate_reuse_directory(data)
@@ -523,6 +586,10 @@ def register_provider_account(inv):
         api_id = data["config"]["api_id"]
         if model_api_store.api_version(api_id) is None:
             raise not_found("请先登记 config.api_id 对应的模型 API")
+        from management_portal import permission_system
+        if not permission_system.allows(inv.caller, "UpdateModelApi", {"api_id": api_id}):
+            # A route joins the model API's backend: it spends that API's key and capacity.
+            raise InstructionError("instruction.forbidden", "为模型 API 增加执行路线需要对它所属的 AI 接入有管理权限")
         _check_api_protocol(data["provider"], api_id)
         if secret is not None:
             _refuse_busy_codex_api_accounts(api_id)
@@ -532,7 +599,7 @@ def register_provider_account(inv):
     if row is None:
         raise InstructionError("instruction.conflict", "执行账号已经登记")
     from .accounts import backends
-    backends.account_registered(row, inv.caller)
+    backends.account_registered(row, inv.caller, use_scope)
     from .providers.updates import runtime_available
     if row["kind"] == "subscription_login":
         host.ensure_account_home(row["provider"], row["account_id"])
@@ -738,6 +805,24 @@ def list_provider_accounts(inv: Invocation) -> dict[str, Any]:
             observed = observed_by_id.get(row["account_id"])
             if observed is not None:
                 observed.update(kind=row["kind"], enabled=row["enabled"], login_state=public["login_state"])
+    from .accounts import backends
+    from management_portal.resources.aibackend_store import account_key, registration_key
+    keys = {str(item.get("account_id") or item.get("id") or ""):
+            registration_key(by_id[item.get("account_id") or item.get("id")])
+            if (item.get("account_id") or item.get("id")) in by_id
+            else account_key(str(item.get("account_id") or item.get("id") or ""))
+            for item in accounts if item.get("account_id") or item.get("id")}
+    # Accounts that are not registered (Provider built-ins) have no backend and stay as they were.
+    access = backends.access(inv.caller, (keys[account] for account in keys if account in by_id))
+    visible = []
+    for item in accounts:
+        allowed = access.get(keys.get(str(item.get("account_id") or item.get("id") or ""), ""))
+        if allowed is None:
+            visible.append(item)
+        elif allowed["use"] or allowed["manage"]:
+            item["aibackend"] = allowed
+            visible.append(item)
+    accounts = visible
     account_id = inv.argument("account_id")
     if account_id:
         accounts = [item for item in accounts if str(item.get("account_id") or item.get("id") or "") == account_id]

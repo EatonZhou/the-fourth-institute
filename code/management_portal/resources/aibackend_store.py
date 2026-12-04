@@ -18,7 +18,7 @@ from datetime import datetime, timezone
 from typing import Any, Iterable, Mapping
 
 from management_common.resource.identity import get_resource_type_registry
-from management_portal.permission_system.scheme.vocabulary import EVERYONE
+from management_common.principal.principal_core import EVERYONE
 
 from .registry_store import announce_registry_changes, get_registry_store
 
@@ -66,12 +66,14 @@ def _sync(record: Mapping[str, Any], connection: Any) -> None:
     permission_system.sync_resource(record, resource_type=RESOURCE_TYPE, connection=connection)
 
 
-def ensure(key: str, *, title: str = "", actor: str = "", grantees: Iterable[str] = (EVERYONE,)) -> dict[str, Any]:
+def ensure(key: str, *, title: str = "", actor: str = "", grantees: Iterable[str] = ()) -> dict[str, Any]:
     """The backend standing for ``key``, created when it does not exist yet.
 
     ``actor`` is the authenticated caller that registered the account or
-    model API; it becomes the registrant.  An existing backend is returned
-    as it is: its registrant and use scope never change here.
+    model API; it becomes the registrant.  ``grantees`` is the use scope the
+    new backend starts with: nobody but those who manage it unless given.
+    An existing backend is returned as it is: its registrant and use scope
+    never change here.
     """
     if not key or key.endswith(":"):
         raise ValueError("An AI backend needs the account or model API it stands for")
@@ -92,6 +94,44 @@ def ensure(key: str, *, title: str = "", actor: str = "", grantees: Iterable[str
         _sync(created, writer.connection)
     announce_registry_changes(COLLECTION, {created["resource_id"]: "created"}, resource_type=RESOURCE_TYPE)
     return created
+
+
+def normalize_grantees(values: Iterable[Any]) -> list[str]:
+    """A use scope as it is saved: ``EVERYONE``, or the IDs of existing Users, Residents, Lineages and Projects."""
+    from management_portal.permission_system.categories import accounts
+    from management_portal.permission_system.requests import resource_type
+
+    from . import project_registry
+
+    found = []
+    projects = None
+    for value in values:
+        grantee = value.strip() if isinstance(value, str) else ""
+        if grantee == EVERYONE or resource_type(grantee) in {"resident", "lineage"}:
+            found.append(grantee)
+            continue
+        if projects is None:
+            projects = {str(project.get("id") or "") for project in project_registry.projects()}
+        if not grantee or not (accounts().is_configured(grantee) or grantee in projects):
+            raise ValueError(f"使用范围只能包含“所有人”（{EVERYONE}）或已有的 User、Resident、Lineage、Project：{value!r}")
+        found.append(grantee)
+    return sorted(dict.fromkeys(found))
+
+
+def set_grantees(resource_id: str, grantees: Iterable[Any]) -> dict[str, Any]:
+    """Replace the use scope of a backend; an unchanged scope writes nothing."""
+    wanted = normalize_grantees(grantees)
+    with get_registry_store().writer(COLLECTION) as writer:
+        current = writer.get(COLLECTION, resource_id)
+        if current is None:
+            raise KeyError(resource_id)
+        if current.get("grantees", []) == wanted:
+            return current
+        record = {**current, "grantees": wanted, "version": current["version"] + 1, "updated_at": _now()}
+        writer.put(COLLECTION, resource_id, record)
+        _sync(record, writer.connection)
+    announce_registry_changes(COLLECTION, {resource_id: "updated"}, resource_type=RESOURCE_TYPE)
+    return record
 
 
 def remove(key: str) -> str:
@@ -116,7 +156,8 @@ def reconcile(wanted: Mapping[str, str]) -> dict[str, str]:
     known = {record["key"]: record["resource_id"] for record in backends()}
     for key in sorted(set(known) - set(wanted)):
         remove(key)
-    return {key: known.get(key) or ensure(key, title=title)["resource_id"] for key, title in sorted(wanted.items())}
+    return {key: known.get(key) or ensure(key, title=title, grantees=(EVERYONE,))["resource_id"]
+            for key, title in sorted(wanted.items())}
 
 
 def permission_record(record: Mapping[str, Any]) -> dict[str, Any]:

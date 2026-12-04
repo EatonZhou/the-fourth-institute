@@ -21,6 +21,7 @@ const flush = async () => { for (let i = 0; i < 5; i++) await new Promise(resolv
       if (name === 'ListProviders') return {providers: [{provider: 'provider_api', kinds: ['api_profile']}]};
       if (name === 'ListProviderAccounts') return {accounts};
       if (name === 'ListModelApis') return {apis};
+      if (name === 'SetBackendUseScope') return {resource_id: args.resource_id, use_scope: args.use_scope, version: 2};
       if (name === 'ListBackendRoles') return {roles: [{role: 'default', account_id: 'my-ai', version: 1}]};
       if (name === 'DeleteProviderAccount' || name === 'DeleteModelApi') {
         if (rejection) throw Object.assign(new Error('conflict'), {code: 'instruction.conflict', details: rejection});
@@ -89,18 +90,33 @@ const flush = async () => { for (let i = 0; i < 5; i++) await new Promise(resolv
       {account_id: 'registered-service', provider: 'kimi', kind: 'service', enabled: true, registration_version: 1},
       {account_id: 'ordinary', provider: 'provider_api', kind: 'api_profile', enabled: true, registration_version: 1}];
     apis = [{api_id: 'my-api'}];
-    panel = await w.mountBackend(h.root, {me: {access: {allows: {UpdateProviderAccount: true}}}});
+    // Each row says whether the reader manages its AI backend; using one grants no deletion.
+    const used = {aibackend_id: 'aibackend_0123456789ab', use: true, manage: false};
+    accounts = accounts.map(account => ({...account, aibackend: used})); apis = apis.map(api => ({...api, aibackend: used}));
+    panel = await w.mountBackend(h.root, {me: {access: {allows: {RegisterProviderAccount: true}}}});
     assert([...section('accounts').querySelectorAll('.backendDelete button')].filter(b => !b.hidden).every(b => b.disabled));
-    assert(deleteButton('apis').disabled, 'update permission alone does not grant delete permission');
+    assert(deleteButton('apis').disabled, 'using a backend does not grant deleting it');
+    const scopeButtons = () => [...h.root.querySelectorAll('button')].filter(b => b.textContent === '使用范围');
+    assert.equal(scopeButtons().length, 0, 'the use scope is for those who manage the backend');
+    assert(!/所有人可用|仅管理者可用/.test(h.root.textContent), 'users of a backend are not shown its use scope');
     assert.match(deleteButton('apis').title, /权限/);
     panel.destroy();
-    panel = await w.mountBackend(h.root, {me: {access: {allows: {DeleteProviderAccount: true, DeleteModelApi: true}}}});
+    const managed = {...used, manage: true, use_scope: ['*']};
+    accounts = accounts.map(account => ({...account, aibackend: managed})); apis = apis.map(api => ({...api, aibackend: managed}));
+    panel = await w.mountBackend(h.root, {me: {access: {allows: {}}}});
     assert(deleteButton('accounts').disabled, 'service identity stays read-only');
     assert.match(deleteButton('accounts').title, /Provider/);
     assert(!section('accounts').querySelector('[data-backend-account="registered-service"] .backendDelete button').disabled,
       'registered service accounts use the same server-side reference checks as other accounts');
     assert(!section('accounts').querySelector('[data-backend-account="ordinary"] .backendDelete button').disabled);
-    assert(!deleteButton('apis').disabled, 'specific delete permission is sufficient');
+    assert(!deleteButton('apis').disabled, 'managing the backend is sufficient');
+    assert(scopeButtons().length > 0 && /所有人可用/.test(h.root.textContent), 'managers see and can change the use scope');
+    scopeButtons()[0].click(); await flush();
+    const scopeForm = d.querySelector('dialog form') || d.querySelector('form');
+    scopeForm.elements.namedItem('use_scope_mode').value = 'managers';
+    scopeForm.dispatchEvent(new w.Event('submit', {cancelable: true})); await flush();
+    const scoped = calls.filter(c => c.name === 'SetBackendUseScope').pop();
+    assert.equal(JSON.stringify(scoped.args), JSON.stringify({resource_id: 'aibackend_0123456789ab', use_scope: []}));
     console.log('PASS backend deletion confirmation, refusal, recovery, retry and non-cascading success');
   } finally {
     panel?.destroy(); await h.cleanup();

@@ -28,10 +28,9 @@ from management_portal.web.views import resident_workspace_adapter
 # ActivatePermissionScheme, is always true for a
 # Portal 管理员 (decision_b820faf42218 §3.1).
 PAGE_INSTRUCTIONS = ("CreateUser", "GetExecutionSettings", "UpdateExecutionSettings", "SetPermissionSystemEnabled", "ActivatePermissionScheme",
-                     "UpdateProviderAccount", "CreateTerminal", "ListResourceTypes", "SetResourceTypeEnabled",
+                     "CreateTerminal", "ListResourceTypes", "SetResourceTypeEnabled",
                      "ListProviders", "ListProviderAccounts", "RegisterProviderAccount",
-                     "DeleteProviderAccount", "DeleteModelApi",
-                     "GetProviderAccountConfiguration", "UpdateProviderAccountConfiguration")
+                     "BrowseProviderAccountDirectories", "UpdateBackendRole")
 PAGE_ARGUMENTS = {"SetPermissionSystemEnabled": {"enabled": True}}
 
 

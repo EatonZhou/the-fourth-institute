@@ -24,6 +24,7 @@ from ...resources import device_identity_backend
 from . import disk_capacity_report, token_usage_charts
 from .agent_status_values import nonnegative_int as _nonnegative_int
 from ...execution.service import ExecutionService
+from ...execution.accounts.backends import home_rows
 from ...execution.accounts.resources import home_account_resources
 from ...society_service import get_society_service
 from ...runtime import status_cache_store; from ...execution.usage import token_usage_snapshot_cache, usage_read_model
@@ -1460,7 +1461,8 @@ def _build_agent_status_summary(actor: str = "", force_refresh: bool = False) ->
         return {"generated_at": utc_now_iso(), "refreshing": False, "accounts_error": "账号状态暂不可读取"}
     return {
         "generated_at": utc_now_iso(),
-        "accounts": home_account_resources(account_snapshot.get("accounts", []), account_snapshot.get("exchange_rates") or {}),
+        "accounts": home_rows(actor, home_account_resources(
+            account_snapshot.get("accounts", []), account_snapshot.get("exchange_rates") or {})),
         "refreshing": bool(account_snapshot.get("refreshing")),
         "refresh_retry_after_seconds": int(account_snapshot.get("refresh_retry_after_seconds") or 0),
     }

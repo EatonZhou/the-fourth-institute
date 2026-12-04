@@ -17,7 +17,7 @@ from tests.support.permission_test_support import enable, user_fact
 def web(monkeypatch):
     permissions = enable(monkeypatch)
     permissions.users('registrar', 'viewer')
-    permissions.grant('registrar', '@shared', 'RegisterProviderAccount')
+    permissions.grant('registrar', '@shared', 'BrowseProviderAccountDirectories')
     permissions.grant('viewer', '@shared', '@viewer')
     monkeypatch.setattr(http.http_responses, '_serve_json', lambda request, status, body: (status, body))
     monkeypatch.setattr(http.http_responses, '_serve_exception_json', lambda request, exc: (400, {'error': str(exc)}))
@@ -28,7 +28,7 @@ def query(value, actor='registrar'):
     return http.account_directories(None, urlparse('/api/management/account-directories?' + value), actor)
 
 
-def test_http_discovery_excludes_all_registrations_and_requires_registration_permission(web, monkeypatch):
+def test_http_discovery_excludes_all_registrations_and_requires_directory_permission(web, monkeypatch):
     calls = []
     monkeypatch.setattr(account_registrations, 'registrations', lambda: [{'config': {'account_dir': '/host/used'}}, {'config': {}}, {'config': {'account_dir': '/host/other'}}])
     monkeypatch.setattr(discovery, 'discover', lambda provider, **kw: calls.append((provider, kw)) or {'candidates': [], 'truncated': False, 'warnings': []})
@@ -37,26 +37,26 @@ def test_http_discovery_excludes_all_registrations_and_requires_registration_per
     for actor in ('viewer', ''):
         assert query('action=discover&provider=codex', actor)[0] == 403
     assert len(calls) == 1
-    web.deny('registrar', '@shared', 'RegisterProviderAccount')
+    web.deny('registrar', '@shared', 'BrowseProviderAccountDirectories')
     assert query('action=discover&provider=codex')[0] == 403
 
 
-def test_existing_custom_scheme_and_deny_apply_without_new_instruction(web, monkeypatch, tmp_path):
+def test_custom_scheme_and_deny_apply_to_directory_browsing(web, monkeypatch, tmp_path):
     implementation = web.implementation
     document = copy.deepcopy(builtin_documents()['default'])
     document.update(scheme_id='directory_http', title='directory HTTP fixture')
-    document['instructions']['RegisterProviderAccount'] = {'a': '@viewer', 'r': '@shared'}
+    document['instructions']['BrowseProviderAccountDirectories'] = {'a': '@viewer', 'r': '@shared'}
     implementation.manage('CreatePermissionScheme', {'scheme_id': 'directory_http', 'rules': document}, actor='portal', enforce=False, collect_facts=lambda: [user_fact('viewer')])
     implementation.schemes.activate('directory_http', actor='portal')
     implementation.regenerate([user_fact('viewer')]); implementation.forget()
-    web.grant('viewer', '@shared', 'RegisterProviderAccount')
+    web.grant('viewer', '@shared', 'BrowseProviderAccountDirectories')
     for name in ('first', 'second'):
         (tmp_path / name).mkdir()
     arguments = {'action': 'browse', 'path': str(tmp_path), 'limit': 1}
     status, page = query(urlencode(arguments), 'viewer')
     assert status == 200
     assert page['next_cursor']
-    web.deny('viewer', '@shared', 'RegisterProviderAccount')
+    web.deny('viewer', '@shared', 'BrowseProviderAccountDirectories')
     arguments['cursor'] = page['next_cursor']
     monkeypatch.setattr(discovery, 'browse', lambda *a, **kw: pytest.fail('denied continuation read filesystem'))
     assert query(urlencode(arguments), 'viewer')[0] == 403

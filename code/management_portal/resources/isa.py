@@ -425,6 +425,17 @@ def run_device_command(inv: Invocation) -> dict[str, Any]:
     return _service().run_device_command(inv.argument("resource_id"), inv.argument("command"), actor=inv.caller)
 
 
+def set_backend_use_scope(inv: Invocation) -> dict[str, Any]:
+    from . import aibackend_store
+    try:
+        record = aibackend_store.set_grantees(inv.argument("resource_id"), inv.argument("use_scope"))
+    except KeyError:
+        raise not_found(f"AI 接入不存在：{inv.argument('resource_id')}") from None
+    except ValueError as exc:
+        raise invalid(str(exc)) from None
+    return {"resource_id": record["resource_id"], "use_scope": record["grantees"], "version": record["version"]}
+
+
 def update_workbench_page(inv: Invocation) -> dict[str, Any]:
     return _service().update_workbench_page(inv.argument("resource_id"), inv.argument("job_id"),
         inv.argument("base_revision"), inv.argument("html"), actor=inv.caller,
@@ -1180,6 +1191,7 @@ HANDLERS = {
     "UpdateDeviceSshCredential": update_device_ssh_credential,
     "DeleteDeviceSshCredential": delete_device_ssh_credential,
     "RunDeviceCommand": run_device_command,
+    "SetBackendUseScope": set_backend_use_scope,
     "AuthorizeSshHost": authorize_ssh_host,
     "UpdateWorkbenchPage": update_workbench_page,
     "UpdateWorkbenchReversePlan": update_workbench_reverse_plan,

@@ -316,7 +316,7 @@
       return window.PortalI18n.html`<div class="agent-status-account-limit" data-account-limit-account="${esc(accountId)}">
     <span class="agent-status-account-name">${esc(accountId)}
       ${account.enabled === false ? window.PortalI18n.html`<small>已停用</small>` : ""}
-      ${account.login_state === "login_expired" ? window.PortalI18n.html`<button class="portalButton is-compact" type="button" data-account-relogin="${esc(accountId)}" ${currentCanSetScheduler() ? "" : "disabled"}>重新登录</button>` : ""}
+      ${account.login_state === "login_expired" ? window.PortalI18n.html`<button class="portalButton is-compact" type="button" data-account-relogin="${esc(accountId)}" ${currentCanSetScheduler(accountId) ? "" : "disabled"}>重新登录</button>` : ""}
     </span>
     <div class="agent-status-account-windows">
       <div class="agent-status-account-rate-windows">${accountLimitContent(account)}</div>
@@ -340,12 +340,12 @@
       return window.PortalI18n.html`<section class="account-concurrency account-dispatch-interval"><h4>派发间隔（秒）</h4>${accountConcurrencyRows(account).map(row => {
         const edit = accountIntervalEdits.get(row.account_id);
         const known = [row.dispatch_interval_min_seconds, row.dispatch_interval_max_seconds].every(Number.isFinite);
-        const disabled = !currentCanSetScheduler() || !known || accountSettingsPending(row.account_id);
+        const disabled = !currentCanSetScheduler(row.account_id) || !known || accountSettingsPending(row.account_id);
         return window.PortalI18n.html`<form data-account-interval="${esc(row.account_id)}">
           ${account.details_scope === "model_api" ? window.PortalI18n.html`<span class="account-settings-route">${esc(row.account_id)}</span>` : ""}
           <label><span>最小秒数</span><input type="number" name="minimum" min="0" max="3600" step="any" required value="${esc(edit?.minimum ?? row.dispatch_interval_min_seconds ?? '')}" ${disabled ? 'disabled' : ''}></label>
           <label><span>最大秒数</span><input type="number" name="maximum" min="0" max="3600" step="any" required value="${esc(edit?.maximum ?? row.dispatch_interval_max_seconds ?? '')}" ${disabled ? 'disabled' : ''}></label>
-          ${currentCanSetScheduler() ? window.PortalI18n.html`<button type="submit" class="portalButton is-compact" ${disabled ? 'disabled' : ''}>${window.PortalI18n.t(edit?.pending ? '保存中…' : '保存')}</button>` : ''}
+          ${currentCanSetScheduler(row.account_id) ? window.PortalI18n.html`<button type="submit" class="portalButton is-compact" ${disabled ? 'disabled' : ''}>${window.PortalI18n.t(edit?.pending ? '保存中…' : '保存')}</button>` : ''}
           ${edit?.feedback ? window.PortalI18n.html`<p role="${edit.error ? 'alert' : 'status'}">${esc(edit.feedback)}</p>` : ''}
         </form>`;
       }).join('')}</section>`;
@@ -357,7 +357,7 @@
 
     async function saveAccountInterval(form) {
       const id = form.dataset.accountInterval;
-      if (!currentCanSetScheduler() || accountSettingsPending(id) || !form.reportValidity()) return;
+      if (!currentCanSetScheduler(id) || accountSettingsPending(id) || !form.reportValidity()) return;
       const minimum = Number(form.elements.minimum.value), maximum = Number(form.elements.maximum.value);
       if (![minimum, maximum].every(v => Number.isFinite(v) && v >= 0 && v <= 3600) || minimum > maximum) {
         accountIntervalEdits.set(id, {minimum: form.elements.minimum.value, maximum: form.elements.maximum.value, error: true, feedback: window.PortalI18n.t('最小派发间隔不能大于最大派发间隔')});
@@ -390,8 +390,8 @@
         const pending = accountSettingsPending(row.account_id);
         const label = account.details_scope === "model_api" ? row.account_id : window.PortalI18n.t("最大并行数");
         return window.PortalI18n.html`<form data-account-concurrency="${esc(row.account_id)}">
-          <label><span>${esc(label)}</span><input type="number" name="max_concurrency" min="2" max="256" step="1" required aria-label="${esc(window.PortalI18n.text`${row.account_id} 最大并行数`)}" value="${esc(edit?.value ?? (known ? row.max_concurrency : ""))}" ${!currentCanSetScheduler() || !known || pending ? "disabled" : ""}></label>
-          ${currentCanSetScheduler() ? window.PortalI18n.html`<button type="submit" class="portalButton is-compact" ${!known || pending ? "disabled" : ""}>${edit?.pending ? window.PortalI18n.t("保存中…") : window.PortalI18n.t("保存")}</button>` : ""}
+          <label><span>${esc(label)}</span><input type="number" name="max_concurrency" min="2" max="256" step="1" required aria-label="${esc(window.PortalI18n.text`${row.account_id} 最大并行数`)}" value="${esc(edit?.value ?? (known ? row.max_concurrency : ""))}" ${!currentCanSetScheduler(row.account_id) || !known || pending ? "disabled" : ""}></label>
+          ${currentCanSetScheduler(row.account_id) ? window.PortalI18n.html`<button type="submit" class="portalButton is-compact" ${!known || pending ? "disabled" : ""}>${edit?.pending ? window.PortalI18n.t("保存中…") : window.PortalI18n.t("保存")}</button>` : ""}
           ${edit?.feedback ? window.PortalI18n.html`<p role="${edit.error ? "alert" : "status"}">${esc(edit.feedback)}</p>` : !known ? window.PortalI18n.markup('<p role="status">并行数暂不可用，请刷新</p>') : ""}
         </form>`;
       }).join("")}</section>`;
@@ -399,7 +399,7 @@
 
     async function saveAccountConcurrency(form) {
       const id = form.dataset.accountConcurrency;
-      if (!currentCanSetScheduler() || accountSettingsPending(id) || !form.reportValidity()) return;
+      if (!currentCanSetScheduler(id) || accountSettingsPending(id) || !form.reportValidity()) return;
       const value = Number(form.elements.max_concurrency.value);
       if (!Number.isInteger(value) || value < 2 || value > 256) return;
       const edit = {value, pending: true, feedback: "", error: false};
@@ -442,10 +442,10 @@
         const known = threshold?.supported && Number.isFinite(threshold.value) && ["percent", "balance"].includes(threshold.metric) && threshold.unit;
         const label = threshold?.metric === "balance" ? window.PortalI18n.t("剩余余额") : window.PortalI18n.t("剩余额度");
         const changedUnit = edit?.value !== undefined && (edit.metric !== threshold?.metric || edit.unit !== threshold?.unit);
-        const disabled = !currentCanSetScheduler() || !known || state?.loading || accountSettingsPending(row.account_id);
+        const disabled = !currentCanSetScheduler(row.account_id) || !known || state?.loading || accountSettingsPending(row.account_id);
         return window.PortalI18n.html`<form data-account-threshold="${esc(row.account_id)}" data-threshold-metric="${esc(threshold?.metric)}" data-threshold-unit="${esc(threshold?.unit)}">
           <label><span>${account.details_scope === "model_api" ? window.PortalI18n.html`${esc(row.account_id)} · ` : ""}${esc(label)}${threshold?.unit ? window.PortalI18n.html` (${esc(threshold.unit)})` : ""}</span><input type="number" name="close_threshold" min="0" ${threshold?.metric === "percent" ? 'max="100"' : ""} step="any" required aria-label="${esc(window.PortalI18n.text`${row.account_id} Close 阈值 (${threshold?.unit || "—"})`)}" value="${esc(edit?.value ?? (known ? threshold.value : ""))}" ${disabled ? "disabled" : ""}></label>
-          ${currentCanSetScheduler() ? window.PortalI18n.html`<button type="submit" class="portalButton is-compact" ${disabled || changedUnit ? "disabled" : ""}>${edit?.pending ? window.PortalI18n.t("保存中…") : window.PortalI18n.t("保存")}</button>` : ""}
+          ${currentCanSetScheduler(row.account_id) ? window.PortalI18n.html`<button type="submit" class="portalButton is-compact" ${disabled || changedUnit ? "disabled" : ""}>${edit?.pending ? window.PortalI18n.t("保存中…") : window.PortalI18n.t("保存")}</button>` : ""}
           ${route.provider === "codex" && route.kind === "subscription_login" && route.credits_supported === true ? window.PortalI18n.html`<label class="account-credits-toggle"><input type="checkbox" name="allow_credits" aria-label="允许使用 credits" ${(edit?.allowCredits ?? route.allow_credits ?? false) ? "checked" : ""} ${disabled ? "disabled" : ""}><span>允许使用 credits</span></label>` : ""}
           ${state?.error ? window.PortalI18n.html`<p role="alert">${esc(state.error)}</p>` : !known && !state?.loading ? window.PortalI18n.markup('<p role="status">当前账号的阈值设置暂不可用，请刷新</p>') : changedUnit ? window.PortalI18n.markup('<p role="alert">阈值单位已变化，请重新输入</p>') : edit?.feedback ? window.PortalI18n.html`<p role="${edit.error ? "alert" : "status"}">${esc(edit.feedback)}</p>` : ""}
         </form>`;
@@ -476,7 +476,7 @@
 
     async function saveAccountThreshold(form, creditsOnly = false) {
       const id = form.dataset.accountThreshold;
-      if (!currentCanSetScheduler() || accountSettingsPending(id) || form.elements.close_threshold.disabled || (!creditsOnly && !form.reportValidity())) return;
+      if (!currentCanSetScheduler(id) || accountSettingsPending(id) || form.elements.close_threshold.disabled || (!creditsOnly && !form.reportValidity())) return;
       const value = Number(form.elements.close_threshold.value);
       const {thresholdMetric: metric, thresholdUnit: unit} = form.dataset;
       if (!creditsOnly && (!Number.isFinite(value) || value < 0 || (metric === "percent" && value > 100))) return;
@@ -570,7 +570,7 @@
           button.disabled = true;
           try { (await import("/static/portal_management_backend.js")).openLogin(button.dataset.accountRelogin); }
           catch (error) { window.PortalUI.toast(error.message, "error"); }
-          finally { button.disabled = !currentCanSetScheduler(); }
+          finally { button.disabled = !currentCanSetScheduler(button.dataset.accountRelogin); }
         });
       }
       for (const button of document.querySelectorAll("[data-account-details]")) {

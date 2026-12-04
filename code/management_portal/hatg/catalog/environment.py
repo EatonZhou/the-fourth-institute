@@ -10,7 +10,11 @@ from management_common.service.components import RESTART_COMPONENTS as COMPONENT
 
 from ..configuration_contracts import RETENTION_DAYS
 
-from ..declarations import FIXED, InstructionDeclaration as D, P, R
+from ..declarations import FIXED, Fixed, InstructionDeclaration as D, On, P, R
+
+# An account or model API is judged as the AI backend it belongs to (decision_09ddd61a51e4).
+ACCOUNT = (On("account_id", via="provider_account.aibackend"),)
+MODEL_API_BACKEND = (On("api_id", via="model_api.aibackend"),)
 
 
 def _d(name, decides, description, parameters=(), result=(), *, mutates=False, target="", owner="web"):
@@ -85,21 +89,23 @@ DECLARATIONS = (
         P("protocols", "object", "上游原生支持的附加协议：openai_chat（可声明 supports_prompt_cache_key 布尔值；Google默认不接收此缓存路由提示，业务字段原样保留）、openai_responses（{}）、"
           "anthropic_messages（可含 base_url 与 auth=bearer|x-api-key）；google_genai（必填 base_url，SDK 根地址不含 v1beta；Kimi/OpenCode 使用原生 Google SDK 保留工具思考签名）。Claude Code 与 Codex 可经本机转换使用其他协议，无需虚报原生支持"),
         P("default_parameters", "object", "协议允许的默认生成参数"),
+        P("use_scope", "array", "新 AI 接入的使用范围：“*”（所有人）或 User、Resident、Lineage、Project 的 ID；省略时只有管理者可用",
+          items={"type": "string"}),
         P("timeout_seconds", "number", "单次请求超时秒数，默认 360", minimum=1),
         P("retries", "integer", "请求失败后的重试次数，默认 0", minimum=0),
         P("headers", "object", "不含密钥"), P("enabled", "boolean", "是否启用，默认 true；停用后不能调用"),
     ), (MODEL_API, P("accounts", "array", "该接口可用的执行路线登记", items={"type": "object"})), mutates=True, owner="execution"),
-    _d("UpdateModelApi", FIXED, "修改模型接口并补齐缺少的协议兼容执行路线；保留现有路线和停用设置。", (
+    _d("UpdateModelApi", MODEL_API_BACKEND, "修改模型接口并补齐缺少的协议兼容执行路线；保留现有路线和停用设置。", (
         R("api_id", description="模型接口 ID"),
         R("changes", "object", "要修改的登记字段，如 base_url、default_model、models、protocols、enabled；不能改 api_id"),
         P("secret", description="一次性密钥")), (
         MODEL_API, R("version", "integer", "修改后的登记版本"),
         P("accounts", "array", "该接口可用的执行路线登记", items={"type": "object"}),
     ), mutates=True, target="api_id", owner="execution"),
-    _d("DeleteModelApi", FIXED, "删除一个模型接口的登记；仍有执行账号使用时拒绝。", (R("api_id", description="模型接口 ID"),),
+    _d("DeleteModelApi", MODEL_API_BACKEND, "删除一个模型接口的登记；仍有执行账号使用时拒绝。", (R("api_id", description="模型接口 ID"),),
        (R("api_id", description="被删除的模型接口"),),
        mutates=True, target="api_id", owner="execution"),
-    _d("CompleteChat", FIXED, "调用一个已登记的模型接口，完成一次无状态的文本生成。", (
+    _d("CompleteChat", MODEL_API_BACKEND, "调用一个已登记的模型接口，完成一次无状态的文本生成。", (
         R("api_id", description="模型接口 ID"), P("model", description="省略时使用接口的 default_model"),
         R("messages", "array", "OpenAI 兼容的对话消息，每项含 role 与 content", items={"type": "object"}),
         P("options", "object", "生成选项；typesafe_system_one 接口必须提供 questions（choice、score、noul）"),
@@ -107,7 +113,7 @@ DECLARATIONS = (
     ), (R("message", "object", "模型的回答消息：OpenAI 兼容的 role、content…"),
         R("usage", "object", "接口返回的 token 用量；未返回时为空"),
         P("structured", "any", "提供 response_schema 时的校验结果，或 typesafe_system_one 的结构化答案")), mutates=True, target="api_id", owner="execution"),
-    _d("CheckModelApi", FIXED, "向模型接口的各协议地址各发一次很短的请求，检测它为 Agent Harness 提供哪些协议；不保存任何内容。", (
+    _d("CheckModelApi", (Fixed(), On("api_id", via="model_api.aibackend", optional=True)), "向模型接口的各协议地址各发一次很短的请求，检测它为 Agent Harness 提供哪些协议；不保存任何内容。", (
         P("api_id", description="已登记的模型接口；其余参数覆盖它的登记值"),
         P("base_url", description="接口基础地址"), P("default_model", description="检测请求使用的模型"),
         P("secret_file", description="密钥文件路径"), P("secret", description="一次性密钥，只用于本次检测，不保存、不回显"),
@@ -138,38 +144,38 @@ DECLARATIONS = (
         P("include_runtime", "boolean", "默认 true；false 只读接入目录，不探测版本或准备状态，并忽略 refresh"),
     ), (R("providers", "array", "Provider：provider、title、kinds（当前主机可新增的账号种类）、capabilities、runtime（已装与可用版本）、"
           "default_route_id、account_count；capabilities.account 列出按账号类型声明的操作和字段 schema；允许新增账号时附订阅账号的 account_directory_prefix（含末尾路径分隔符）"),), owner="execution"),
-    _d("GetProviderAccountSetup", FIXED, "读取账号的运行环境、授权、模型与声明能力。", (
+    _d("GetProviderAccountSetup", ACCOUNT, "读取账号的运行环境、授权、模型与声明能力。", (
         R("account_id", description="执行账号 ID"),
     ), (R("setup", "object", "运行环境、准备进度、授权状态、模型目录与工具能力；尚未执行测试"),), owner="execution"),
-    _d("GetProviderAccountConfiguration", FIXED, "读取 Provider 声明的原生账号配置摘要与版本；跳过密钥和完整配置。", (
+    _d("GetProviderAccountConfiguration", ACCOUNT, "读取 Provider 声明的原生账号配置摘要与版本；跳过密钥和完整配置。", (
         R("account_id", description="已登记且支持原生配置的账号"),
         P("include_provider_references", "boolean", "在能力支持时检查相关原生持久会话引用。默认不查"),
     ), (R("configuration", "object", "账号标识、配置版本与 Provider 声明的可公开字段"),), owner="execution"),
-    _d("UpdateProviderAccountConfiguration", FIXED, "按调用信封 expected_version 条件更新 Provider 声明的原生账号配置。版本取配置读取结果。", (
+    _d("UpdateProviderAccountConfiguration", ACCOUNT, "按调用信封 expected_version 条件更新 Provider 声明的原生账号配置。版本取配置读取结果。", (
         R("account_id", description="已登记且支持原生配置的账号"),
         R("changes", "object", "仅包含 Provider 声明的可写字段，按账号原生配置 schema 进行验证"),
     ), (R("configuration", "object", "写入后回读的原生配置摘要与版本"),
         R("changed", "boolean", "是否执行了原生写入")), mutates=True, target="account_id", owner="execution"),
-    _d("CheckProviderAccount", FIXED, "通过实际执行层发送最小测试消息；返回可观察的持久执行 ID。", (
+    _d("CheckProviderAccount", ACCOUNT, "通过实际执行层发送最小测试消息；返回可观察的持久执行 ID。", (
         R("account_id", description="已登记的执行账号"), P("model", description="测试模型，省略时使用默认模型"),
     ), (R("execution_id", description="测试执行 ID"), R("status", description="queued")), mutates=True, target="account_id", owner="execution"),
-    _d("GetProviderAccountCheck", FIXED, "读取账号测试结果；账号登记或模型 API 配置改变后原测试失效。", (
+    _d("GetProviderAccountCheck", ACCOUNT, "读取账号测试结果；账号登记或模型 API 配置改变后原测试失效。", (
         R("account_id", description="执行账号"), R("execution_id", description="CheckProviderAccount 返回的执行 ID"),
     ), (R("check", "object", "status、passed、model、configuration_current 与脱敏提示"),), owner="execution"),
-    _d("CreateProviderAccountLogin", FIXED, "打开订阅账号登录会话。", (
+    _d("CreateProviderAccountLogin", ACCOUNT, "打开订阅账号登录会话。", (
         R("account_id", description="执行账号 ID"),
         P("options", "object", "此次登录的选项，按 GetProviderAccountLogin 的 login_options.schema 验证"),
     ), (R("session", "object", LOGIN_SESSION),
         P("login_options", "object", "Provider 声明的封闭 JSON Schema（schema）及当前选项（values）")), mutates=True, target="account_id", owner="execution"),
-    _d("UpdateProviderAccountLogin", FIXED, "向已有登录会话提交所需的一次性授权材料。", (
+    _d("UpdateProviderAccountLogin", ACCOUNT, "向已有登录会话提交所需的一次性授权材料。", (
         R("account_id", description="执行账号 ID"), R("authorization_code", description="格式由 Provider 声明，可为授权码或完整回调地址。只送到当前登录进程，不保存或回显"),
     ), (R("session", "object", "提交授权材料后的" + LOGIN_SESSION),), mutates=True, target="account_id", owner="execution"),
-    _d("GetProviderAccountLogin", FIXED, "读取登录会话和账号认证状态。", (R("account_id", description="执行账号 ID"),),
+    _d("GetProviderAccountLogin", ACCOUNT, "读取登录会话和账号认证状态。", (R("account_id", description="执行账号 ID"),),
        (R("session", "any", "登录会话；尚未开始时为 null"),
         R("login_state", description="账号认证状态：logged_in、login_expired 或 logged_out"),
         P("login_options", "object", "Provider 声明的封闭 JSON Schema（schema）及当前选项（values）")),
        owner="execution"),
-    _d("CancelProviderAccountLogin", FIXED, "取消订阅账号登录并结束登录进程。", (R("account_id", description="执行账号 ID"),),
+    _d("CancelProviderAccountLogin", ACCOUNT, "取消订阅账号登录并结束登录进程。", (R("account_id", description="执行账号 ID"),),
        (R("session", "any", "取消后的会话；尚未开始时为 null"),), mutates=True, target="account_id", owner="execution"),
     _d("RegisterProviderAccount", FIXED, "登记执行账号并创建 Provider 目录与服务。", (
         R("account_id", description="新执行账号 ID：小写字母开头，可含数字、_ 和 -"),
@@ -182,13 +188,15 @@ DECLARATIONS = (
           minimum=MIN_ACCOUNT_CONCURRENCY, maximum=MAX_ACCOUNT_CONCURRENCY),
         P("reuse_existing", "boolean", "默认 false；为 true 时仅复用显式指定的现有订阅登录目录，禁止空值落到默认新建目录"),
         P("enabled", "boolean", "是否启用，默认 true"), P("secret", description="api_profile 的一次性密钥"),
+        P("use_scope", "array", "新 AI 接入的使用范围：“*”（所有人）或 User、Resident、Lineage、Project 的 ID；省略时只有管理者可用",
+          items={"type": "string"}),
     ), (R("registration", "object", REGISTRATION),), mutates=True, owner="execution"),
-    _d("UpdateProviderAccountRegistration", FIXED, "修改账号登记；调用信封的 expected_version 给出登记版本时按它比较，省略时直接更新。调度设置仍由 UpdateProviderAccount 修改。", (
+    _d("UpdateProviderAccountRegistration", ACCOUNT, "修改账号登记；调用信封的 expected_version 给出登记版本时按它比较，省略时直接更新。调度设置仍由 UpdateProviderAccount 修改。", (
         R("account_id", description="执行账号 ID"),
         R("changes", "object", "要修改的登记字段：config、route_id、enabled、"
           f"max_concurrency（{MIN_ACCOUNT_CONCURRENCY}–{MAX_ACCOUNT_CONCURRENCY}）"),
     ), (R("registration", "object", "修改后的" + REGISTRATION),), mutates=True, target="account_id", owner="execution"),
-    _d("DeleteProviderAccount", FIXED, "取消该账号尚未认领的接入测试，再删除空闲账号登记及其服务实例，保留主机账号目录。", (R("account_id", description="执行账号 ID"),),
+    _d("DeleteProviderAccount", ACCOUNT, "取消该账号尚未认领的接入测试，再删除空闲账号登记及其服务实例，保留主机账号目录。", (R("account_id", description="执行账号 ID"),),
        (R("account_id", description="被删除的执行账号"),), mutates=True, target="account_id", owner="execution"),
     _d("ListBackendRoles", FIXED, "读取 Backend 角色映射。", (),
        (R("roles", "array", "Backend 角色：role、account_id、model、reasoning_effort、version…"),), owner="execution"),
@@ -202,7 +210,7 @@ DECLARATIONS = (
         P("verification_execution_id", description="接入流程测试回执；提供时必须匹配当前账号、模型及登记与模型 API 版本"),
     ), (R("role", "object", "写入后的角色：role、account_id、model、reasoning_effort、version…"),),
        mutates=True, target="backend_role", owner="execution"),
-    _d("GetProviderUsageEvents", FIXED, "分页读取声明了用量事件能力的账号的脱敏记录；不返回消息正文或凭证。", (
+    _d("GetProviderUsageEvents", ACCOUNT, "分页读取声明了用量事件能力的账号的脱敏记录；不返回消息正文或凭证。", (
         R("account_id", description="执行账号 ID"), R("since", description="含时区的 ISO 时间，包含起点"),
         R("until", description="含时区的 ISO 时间，不含终点；窗口最多 60 天"),
         P("cursor", description="上一页结果的 next_cursor，原样交回；不填时读第一页"),
@@ -210,7 +218,7 @@ DECLARATIONS = (
     ), (R("account_id", description="被读取的执行账号"),
         R("records", "array", "Provider 声明的脱敏记录投影"),
         R("next_cursor", description="还有后续记录时交回 cursor 读下一页；读完时为空")), owner="execution"),
-    _d("UpdateProviderAccount", FIXED, "修改一个执行账号的调度设置：并发上限、相邻派发间隔与暂停阈值。", (
+    _d("UpdateProviderAccount", ACCOUNT, "修改一个执行账号的调度设置：并发上限、相邻派发间隔与暂停阈值。", (
         R("account_id", description="执行账号 ID"),
         P("max_concurrency", "integer", "并发上限，省略保留当前值",
           minimum=MIN_ACCOUNT_CONCURRENCY, maximum=MAX_ACCOUNT_CONCURRENCY),

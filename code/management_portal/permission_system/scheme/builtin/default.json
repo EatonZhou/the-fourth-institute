@@ -161,8 +161,13 @@
           "title": "公共内容"
         },
         {
-          "id": "@backends",
+          "id": "@ai_backends",
           "parent": "@shared",
+          "title": "AI 接入"
+        },
+        {
+          "id": "@backends",
+          "parent": "@ai_backends",
           "title": "每个 AI 接入",
           "each": "aibackend"
         },
@@ -1152,9 +1157,12 @@
     "GetPromptInjectionPreview": {
       "a": "@viewer"
     },
-    "CheckModelApi": {
-      "a": "@admin",
-      "r": "@operations"
+    "CheckModelApi:fixed": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "CheckModelApi:api_id": {
+      "a": "@admin"
     },
     "PromoteSeed": {
       "a": "@contributor"
@@ -1248,6 +1256,9 @@
     },
     "RunDeviceCommand": {
       "a": "@use_device"
+    },
+    "SetBackendUseScope": {
+      "a": "@admin"
     },
     "AuthorizeSshHost": {
       "a": "@free",
@@ -1375,60 +1386,48 @@
       "a": "@contributor"
     },
     "UpdateProviderAccount": {
-      "a": "@admin",
-      "r": "@shared"
+      "a": "@admin"
     },
     "CreateProviderAccountLogin": {
-      "a": "@admin",
-      "r": "@shared"
+      "a": "@admin"
     },
     "UpdateProviderAccountLogin": {
-      "a": "@admin",
-      "r": "@shared"
+      "a": "@admin"
     },
     "CancelProviderAccountLogin": {
-      "a": "@admin",
-      "r": "@shared"
+      "a": "@admin"
     },
     "GetProviderAccountLogin": {
-      "a": "@admin",
-      "r": "@shared"
+      "a": "@admin"
     },
     "RegisterProviderAccount": {
-      "a": "@admin",
-      "r": "@shared"
+      "a": "@free",
+      "r": "@portal"
     },
     "UpdateProviderAccountRegistration": {
-      "a": "@admin",
-      "r": "@shared"
+      "a": "@admin"
     },
     "DeleteProviderAccount": {
-      "a": "@admin",
-      "r": "@shared"
+      "a": "@admin"
     },
     "UpdateBackendRole": {
       "a": "@admin",
       "r": "@shared"
     },
     "CheckProviderAccount": {
-      "a": "@viewer",
-      "r": "@shared"
+      "a": "@use_backend"
     },
     "GetProviderAccountCheck": {
-      "a": "@viewer",
-      "r": "@shared"
+      "a": "@use_backend"
     },
     "GetProviderAccountSetup": {
-      "a": "@viewer",
-      "r": "@shared"
+      "a": "@use_backend"
     },
     "GetProviderAccountConfiguration": {
-      "a": "@admin",
-      "r": "@shared"
+      "a": "@admin"
     },
     "UpdateProviderAccountConfiguration": {
-      "a": "@admin",
-      "r": "@shared"
+      "a": "@admin"
     },
     "UpdateSharedState": {
       "a": "@contributor"
@@ -1479,8 +1478,7 @@
       "a": "@admin"
     },
     "CompleteChat": {
-      "a": "@free",
-      "r": "@portal"
+      "a": "@use_backend"
     },
     "CreateChatroom": {
       "a": "@free",
@@ -1490,8 +1488,8 @@
       "a": "@contributor"
     },
     "CreateModelApi": {
-      "a": "@admin",
-      "r": "@operations"
+      "a": "@free",
+      "r": "@portal"
     },
     "CreateNotification": {
       "a": "@message",
@@ -1558,8 +1556,7 @@
       "a": "@admin"
     },
     "DeleteModelApi": {
-      "a": "@admin",
-      "r": "@operations"
+      "a": "@admin"
     },
     "DeleteReply": {
       "a": "@free",
@@ -1657,8 +1654,7 @@
       "a": "@viewer"
     },
     "GetProviderUsageEvents": {
-      "a": "@viewer",
-      "r": "@shared"
+      "a": "@use_backend"
     },
     "GetPulse": {
       "a": "@admin"
@@ -1929,8 +1925,7 @@
       "r": "@portal"
     },
     "UpdateModelApi": {
-      "a": "@admin",
-      "r": "@operations"
+      "a": "@admin"
     },
     "UpdateResearchMapLayout": {
       "a": "@contributor"

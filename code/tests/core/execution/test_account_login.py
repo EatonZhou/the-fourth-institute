@@ -498,7 +498,8 @@ def test_login_receipt_and_permissions_do_not_contain_authorization_code():
     assert mappings["CreateProviderAccountLogin"] == mappings["UpdateProviderAccount"]
     assert mappings["UpdateProviderAccountLogin"] == mappings["UpdateProviderAccount"]
     assert mappings["CancelProviderAccountLogin"] == mappings["UpdateProviderAccount"]
-    assert mappings["GetProviderAccountLogin"] == {"a": "@admin", "r": "@shared"}
+    # Judged on the AI backend the account belongs to: its registrant and Portal administrators.
+    assert mappings["GetProviderAccountLogin"] == mappings["UpdateProviderAccount"] == {"a": "@admin"}
     assert mappings["ListProviderAccounts"] == {"a": "@viewer", "r": "@shared"}
 
 

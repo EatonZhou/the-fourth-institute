@@ -143,9 +143,11 @@ class PARPermissions:
 
     def _readers(self) -> dict[str, Any]:
         """Who reads each record a ``via`` slot names (vocabulary.RECORDS): the code that keeps it."""
+        from management_portal.execution.accounts.backends import account_backends, api_backends
         from management_portal.hatg.kernel import receipt_scopes
 
-        return {"permission_entry": self._entries, "instruction_execution": receipt_scopes}
+        return {"permission_entry": self._entries, "instruction_execution": receipt_scopes,
+                "provider_account": account_backends, "model_api": api_backends}
 
     def _entries(self, entry_ids: list[str], arguments: Mapping[str, Any]) -> dict[str, dict[str, str]]:
         """Saved entries of the scheme the call names (the active one when omitted), for ``via: permission_entry.r``."""

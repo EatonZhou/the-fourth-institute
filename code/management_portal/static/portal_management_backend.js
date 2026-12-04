@@ -570,17 +570,19 @@ export async function mount(root, {me = {}, accountId = ""} = {}) {
   let destroyed = false, busy = false, editor = null, login = null;
   let pendingAccountId = accountId;
   const abort = new AbortController();
-  const canWrite = me.access?.permission_system === "open" || me.access?.allows?.UpdateProviderAccount === true;
-
-  const canRegister = me.access?.permission_system === "open" || me.access?.allows?.RegisterProviderAccount === true;
-  const canDeleteAccount = me.access?.permission_system === "open" || me.access?.allows?.DeleteProviderAccount === true;
-  const canDeleteApi = me.access?.permission_system === "open" || me.access?.allows?.DeleteModelApi === true;
+  // Each account and model API is an AI backend: its row says whether the caller manages it.
+  // Registering one is open to everyone; choosing a host directory and site-wide settings are not.
+  const permissionsOpen = me.access?.permission_system === "open";
+  const canRegister = permissionsOpen || me.access?.allows?.RegisterProviderAccount === true;
+  const canAdminister = permissionsOpen || me.access?.allows?.UpdateBackendRole === true;
+  const canChooseDirectory = permissionsOpen || me.access?.allows?.BrowseProviderAccountDirectories === true;
+  const manages = item => permissionsOpen || item?.aibackend?.manage === true;
   const execute = (name, args = {}, options = {}) => call(name, args, {...options, signal: abort.signal});
   const state = {providers: [], accounts: [], apis: []};
   let providersReady = false;
   const addAccount = button("新增执行账号", () => accountEditor(), true);
   const addSubscription = button("接入订阅帐号", () => accountEditor("subscription_login"), true);
-  const addApi = button("新增模型 API", () => apiEditor(), !canWrite);
+  const addApi = button("新增模型 API", () => apiEditor(), !canRegister);
   function syncAccountButton() {
     addAccount.disabled = !canRegister || busy || !providersReady || !state.providers.some(p => p.kinds.length);
     addSubscription.disabled = !canRegister || busy || !providersReady || !state.providers.some(p => p.kinds.includes("subscription_login"));
@@ -692,7 +694,7 @@ export async function mount(root, {me = {}, accountId = ""} = {}) {
     return {default_model: defaultModel, models};
   }
   function claudeCatalogEditor(account, requestedModel = "") {
-    if (!canWrite || account?.provider !== "claude" || account.kind !== "subscription_login" ||
+    if (!manages(account) || account?.provider !== "claude" || account.kind !== "subscription_login" ||
         !Number.isInteger(account.registration_version)) return;
     const {view, form} = newEditor("编辑 Claude 模型目录");
     claudeCatalogFields(form, {...(account.config || {}), default_model: account.config?.default_model || requestedModel});
@@ -794,6 +796,7 @@ export async function mount(root, {me = {}, accountId = ""} = {}) {
     form.addEventListener("submit", event => event.preventDefault());
     function setButtons() {
       authorize.hidden = !setup || ["logged_in", "succeeded", "not_applicable"].includes(setup.login_state);
+      const canWrite = manages(state.accounts.find(account => account.account_id === accountId));
       authorize.disabled = !canWrite || !setup?.runtime_ready || working || checking;
       test.disabled = !canWrite || !setup?.enabled || !setup?.runtime_ready || setupFailed ||
         ["logged_out", "login_expired", "pending", "awaiting_user"].includes(setup?.login_state) || working || checking;
@@ -902,7 +905,7 @@ export async function mount(root, {me = {}, accountId = ""} = {}) {
         t(loginStates[setup.login_state] || setup.login_state), t(setup.preparation?.message || ""), t(setup.catalog_error || "")].filter(Boolean).join(" · ");
       if (status.textContent !== statusText) status.textContent = statusText;
       clearTimeout(timer);
-      if (!setup.runtime_ready && canWrite) {
+      if (!setup.runtime_ready && canAdminister) {
         if (["preparing", "pending"].includes(setup.preparation?.status)) {
           preparationRequested = true;
           schedulePoll(pollPreparation, 2000);
@@ -990,7 +993,9 @@ export async function mount(root, {me = {}, accountId = ""} = {}) {
     const renderFields = () => {
       scanGeneration++; directoryBrowser?.close(); directoryBrowser = null;
       extra.replaceChildren();
-      if (kind.value === "subscription_login") {
+      if (kind.value === "subscription_login" && !canChooseDirectory) {
+        extra.append(node("p", t("保存后由系统创建账号目录并引导登录。"), {class: "backendHint"}));
+      } else if (kind.value === "subscription_login") {
         const reuse = field(extra, "使用本机已有登录", "reuse_existing", "", {type: "checkbox"});
         reuse.parentElement.classList.add("backendReuse");
         reuse.checked = reuseProviders.has(provider.value);
@@ -1047,7 +1052,7 @@ export async function mount(root, {me = {}, accountId = ""} = {}) {
         extra.append(button("新建模型 API 并接入", () => {
           if (id.value && !id.reportValidity()) return;
           apiEditor(null, {newProvider: provider.value});
-        }, !canWrite));
+        }, !canRegister));
         if (compatible.length) {
           const api = select(extra, "使用已有模型 API", "api_id", compatible.map(api => [api.api_id, `${api.api_id} · ${api.default_model}`]));
           api.required = true;
@@ -1061,17 +1066,21 @@ export async function mount(root, {me = {}, accountId = ""} = {}) {
       }
     };
     const renderKinds = () => {
-      kind.replaceChildren(...(state.providers.find(p => p.provider === provider.value)?.kinds || []).map(value => node("option", t(kinds[value] || value), {value})));
+      // A service identity is the site's own: it is offered to those who administer shared backends.
+      kind.replaceChildren(...(state.providers.find(p => p.provider === provider.value)?.kinds || [])
+        .filter(value => value !== "service" || canChooseDirectory).map(value => node("option", t(kinds[value] || value), {value})));
       if (preferredKind) kind.value = preferredKind;
       kind.parentElement.hidden = kind.options.length < 2;
       renderFields();
     };
+    const shareAll = field(form, "所有人可用", "use_scope_everyone", "", {type: "checkbox"}); shareAll.checked = canAdminister;
+    hint(shareAll, "勾选后全系统的 User 和 Resident 都可以使用这个账号；不勾选时只有你和管理员可用，之后可在“使用范围”中调整。接入已有模型 API 的执行账号沿用该 API 的使用范围。");
     saveButton(form); id.addEventListener("input", syncDirectory); provider.addEventListener("change", renderKinds); kind.addEventListener("change", renderFields); renderKinds();
     form.addEventListener("submit", event => {
       event.preventDefault(); if (busy) return;
       const value = name => form.elements.namedItem(name)?.value || "";
       const config = {};
-      if (kind.value === "subscription_login") {
+      if (kind.value === "subscription_login" && canChooseDirectory) {
         config.account_dir = value("account_dir").trim();
         if (reuseProviders.has(provider.value) && !config.account_dir) { form.elements.namedItem("account_dir").reportValidity(); return; }
       }
@@ -1084,7 +1093,8 @@ export async function mount(root, {me = {}, accountId = ""} = {}) {
         if (!config.api_id) return;
       }
       const args = {account_id: id.value.trim(), provider: provider.value, kind: kind.value, config};
-      if (kind.value === "subscription_login" && reuseProviders.has(provider.value)) args.reuse_existing = true;
+      if (kind.value !== "api_profile" && form.elements.namedItem("use_scope_everyone")?.checked) args.use_scope = ["*"];
+      if (kind.value === "subscription_login" && canChooseDirectory && reuseProviders.has(provider.value)) args.reuse_existing = true;
       void run(async () => {
         await execute("RegisterProviderAccount", args);
         view.close(); await refresh("accounts"); setupEditor(args.account_id);
@@ -1173,13 +1183,15 @@ export async function mount(root, {me = {}, accountId = ""} = {}) {
         if (results.anthropic_messages?.auth) anthropicAuth.value = results.anthropic_messages.auth;
         showAnthropic(); renderHarnesses();
       } catch (error) { probeResults.replaceChildren(node("li", errorText(error), {role: "alert"})); }
-      finally { probe.disabled = !canWrite; }
-    })(), !canWrite);
+      finally { probe.disabled = !canRegister; }
+    })(), !canRegister);
     probe.name = "probe_protocols"; options.append(probe);
     hint(probe, "向三种协议各发一次很短的请求并按结果勾选上面的协议，可再修改；会调用模型，可能产生少量费用。");
     options.append(probeResults);
     const enabled = field(options, "启用此接口", "enabled", "", {type: "checkbox"}); enabled.checked = api?.enabled !== false;
-    const register = !api && canWrite ? field(options, "保存后继续接入与测试", "register_account", "", {type: "checkbox"}) : null;
+    const everyone = api ? null : field(options, "所有人可用", "use_scope_everyone", "", {type: "checkbox"});
+    if (everyone) { everyone.checked = canAdminister; hint(everyone, "勾选后全系统的 User 和 Resident 都可以使用这个接入；不勾选时只有你和管理员可用，之后可在“使用范围”中调整。"); }
+    const register = !api && canRegister ? field(options, "保存后继续接入与测试", "register_account", "", {type: "checkbox"}) : null;
     if (register) { register.checked = true; hint(register, "保存后自动提供所有协议兼容的运行器，创建 Resident 时均可选择。这里选择一个继续测试；测试会发起模型调用，可能产生费用。"); }
     const harness = register ? select(form, "Agent 运行器", "harness", []) : null;
     if (harness) hint(harness, "Claude Code 和 Codex 可通过 Portal 转换 OpenAI 与 Anthropic 协议，工具仍由所选运行器执行。");
@@ -1240,7 +1252,7 @@ export async function mount(root, {me = {}, accountId = ""} = {}) {
       void run(async () => {
         try {
           if (!createdId || retryApiRoutes) {
-            const saved = await execute(api || retryApiRoutes ? "UpdateModelApi" : "CreateModelApi", api || retryApiRoutes ? {api_id: api?.api_id || createdId, changes} : {api_id: apiId, ...changes});
+            const saved = await execute(api || retryApiRoutes ? "UpdateModelApi" : "CreateModelApi", api || retryApiRoutes ? {api_id: api?.api_id || createdId, changes} : {api_id: apiId, ...changes, ...(everyone?.checked ? {use_scope: ["*"]} : {})});
             retryApiRoutes = false;
             provisionedAccounts = saved.accounts || [];
             if (!api) { createdId = apiId; id.value = apiId; }
@@ -1284,7 +1296,7 @@ export async function mount(root, {me = {}, accountId = ""} = {}) {
       const current = configuration.model_provider;
       const choices = [...new Set([current, "openai", ...configuration.model_providers].filter(Boolean))];
       const provider = select(form, "模型 Provider", "model_provider", choices.map(value => [value, value]), current);
-      const canEdit = me.access?.allows?.UpdateProviderAccountConfiguration === true;
+      const canEdit = manages(account);
       provider.disabled = !canEdit;
       if (!canEdit) return false;
       saveButton(form);
@@ -1302,21 +1314,51 @@ export async function mount(root, {me = {}, accountId = ""} = {}) {
     }, false, {errorTarget: alert});
   }
 
+  // The use scope is shown to those who manage the backend; others only know they may use it.
+  function useScopeLabel(backend) {
+    const scope = backend?.use_scope;
+    if (!Array.isArray(scope)) return "";
+    if (scope.includes("*")) return t("所有人可用");
+    return scope.length ? t("{p0} 个对象可用", {p0: scope.length}) : t("仅管理者可用");
+  }
+  function useScopeEditor(backend, name) {
+    const {view, form} = newEditor(t("使用范围：{p0}", {p0: name}));
+    const scope = backend.use_scope || [];
+    const mode = select(form, "谁可以使用", "use_scope_mode", [["everyone", t("所有人")], ["managers", t("仅管理者")], ["named", t("指定对象")]],
+      scope.includes("*") ? "everyone" : scope.length ? "named" : "managers");
+    hint(mode, "“所有人”指全系统的 User 和 Resident；登记人和 Portal 管理员始终可以使用和管理。");
+    const named = field(form, "授权对象", "use_scope_named", scope.filter(item => item !== "*").join("\n"), {autocomplete: "off"});
+    hint(named, "每行或用逗号分隔一个对象：用户名、Resident ID、Lineage ID 或 Project ID。授权给 Project 或 Lineage 即授权给其中全部 Resident。");
+    const sync = () => { named.parentElement.hidden = mode.value !== "named"; named.required = mode.value === "named"; };
+    mode.addEventListener("change", sync); sync(); saveButton(form);
+    form.addEventListener("submit", event => {
+      event.preventDefault(); if (busy) return;
+      const use_scope = mode.value === "everyone" ? ["*"] : mode.value === "managers" ? []
+        : named.value.split(/[\n,，、]+/).map(item => item.trim()).filter(Boolean);
+      void run(async () => {
+        await execute("SetBackendUseScope", {resource_id: backend.aibackend_id, use_scope});
+        view.close(); await refresh("apis"); await refresh("accounts");
+      });
+    });
+  }
+
   function accountRows(accounts, linked = false) {
     return accounts.map(a => {
       const identity = node("div", a.account_id);
+      const canWrite = manages(a);
       const readonly = !canWrite || a.kind === "service" || !Number.isInteger(a.registration_version);
       const reload = async () => { await refresh("providers"); await refresh("accounts"); };
       return {id: a.account_id, cells: [linked ? runnerTitle(a.provider) : identity,
         linked ? identity : [t(kinds[a.kind] || a.kind || "—"), runnerTitle(a.provider)].filter(Boolean).join(" · "),
         [t(a.enabled === false ? "已停用" : "已启用"), a.kind === "subscription_login" ? t(loginStates[a.login_state] || a.login_state || "—") : "",
-          ""].filter(Boolean).join(" · "),
+          linked ? "" : useScopeLabel(a.aibackend)].filter(Boolean).join(" · "),
         actions(...(a.kind === "subscription_login" ? [button(a.login_state === "login_expired" ? "重新登录" : "登录", () => { login = openLogin(a.account_id, {onChanged: () => void refresh("accounts")}); }, !canWrite)] : []),
           button("设置与测试", () => setupEditor(a.account_id), !canWrite),
-          ...(me.access?.allows?.GetProviderAccountConfiguration === true && accountConfigurationOperation(a)?.schema?.properties?.model_provider
+          ...(!linked && canWrite && a.aibackend?.aibackend_id ? [button("使用范围", () => useScopeEditor(a.aibackend, a.account_id))] : []),
+          ...(canWrite && accountConfigurationOperation(a)?.schema?.properties?.model_provider
             ? [button("原生账号配置", () => accountConfigurationEditor(a))] : []),
           ...(a.provider === "claude" && a.kind === "subscription_login" ? [button("编辑模型目录", () => claudeCatalogEditor(a), readonly)] : []),
-          deleteControl("删除执行账号？", a.account_id, "DeleteProviderAccount", "account_id", reload, !canDeleteAccount || !Number.isInteger(a.registration_version),
+          deleteControl("删除执行账号？", a.account_id, "DeleteProviderAccount", "account_id", reload, !canWrite || !Number.isInteger(a.registration_version),
             !Number.isInteger(a.registration_version) ? "Provider 内置身份没有可删除的账号登记。" : "当前身份没有删除权限。"))]};
     });
   }
@@ -1346,8 +1388,9 @@ export async function mount(root, {me = {}, accountId = ""} = {}) {
       const otherModels = (api?.models || []).filter(model => model.enabled !== false && model.id !== api.default_model).map(model => model.id);
       if (otherModels.length) identity.append(node("small", t("其他模型：{p0}", {p0: otherModels.join("、")})));
       const controls = actions();
-      if (api) controls.append(node("span", "API Key · " + t(api.enabled === false ? "已停用" : "已启用"), {class: "backendHint"}),
-        button("编辑连接", () => apiEditor(api), !canWrite));
+      if (api) controls.append(node("span", ["API Key · " + t(api.enabled === false ? "已停用" : "已启用"), useScopeLabel(api.aibackend)].filter(Boolean).join(" · "), {class: "backendHint"}),
+        ...(manages(api) && api.aibackend?.aibackend_id ? [button("使用范围", () => useScopeEditor(api.aibackend, apiId))] : []),
+        button("编辑连接", () => apiEditor(api), !manages(api)));
       header.append(identity, controls); connection.append(header);
       connection.append(node("p", t("运行器：{p0}", {p0: [...new Set(accounts.map(account => runnerTitle(account.provider)))].join("、")}), {class: "backendHint"}));
       const details = node("details", undefined, {"data-backend-api-accounts": apiId, open: expanded.has(apiId)});
@@ -1370,10 +1413,11 @@ export async function mount(root, {me = {}, accountId = ""} = {}) {
         try { await execute("CompleteChat", {api_id: api.api_id, model: api.default_model, messages: [{role: "user", content: "Reply OK."}], options: {max_tokens: 8}}); result.textContent = t("连接成功"); }
         catch (_) { result.textContent = t("连接失败，请检查模型与凭据配置。"); }
         finally { test.disabled = false; }
-      }, !canWrite || api.enabled === false);
-      return {cells: [api.api_id, api.provider, api.base_url, api.default_model, t(api.enabled === false ? "已停用" : "已启用"), actions(
-        button("编辑", () => apiEditor(api), !canWrite), test, result,
-        deleteControl("删除模型 API？", api.api_id, "DeleteModelApi", "api_id", () => refresh("apis"), !canDeleteApi))]};
+      }, api.enabled === false);
+      return {cells: [api.api_id, api.provider, api.base_url, api.default_model, [t(api.enabled === false ? "已停用" : "已启用"), useScopeLabel(api.aibackend)].filter(Boolean).join(" · "), actions(
+        button("编辑", () => apiEditor(api), !manages(api)), test, result,
+        ...(manages(api) && api.aibackend?.aibackend_id ? [button("使用范围", () => useScopeEditor(api.aibackend, api.api_id))] : []),
+        deleteControl("删除模型 API？", api.api_id, "DeleteModelApi", "api_id", () => refresh("apis"), !manages(api)))]};
     })),
   };
   const instructions = {providers: "ListProviders", accounts: "ListProviderAccounts", apis: "ListModelApis"};
@@ -1396,10 +1440,10 @@ export async function mount(root, {me = {}, accountId = ""} = {}) {
   const checkUpdates = button("检查更新", async () => {
     checkUpdates.disabled = true;
     try { await refresh("providers", {refresh: true}); }
-    finally { if (!destroyed) checkUpdates.disabled = !canWrite; }
-  }, !canWrite);
+    finally { if (!destroyed) checkUpdates.disabled = !canAdminister; }
+  }, !canAdminister);
   sections.providers.actions.append(checkUpdates);
-  sections.apis.actions.append(button("新增模型 API", () => apiEditor(), !canWrite));
+  sections.apis.actions.append(button("新增模型 API", () => apiEditor(), !canRegister));
   for (const key of Object.keys(sections)) sections[key].actions.append(button("刷新", () => void refresh(key)));
   // Opening registration needs the catalog, not runtime probes or account health.
   const catalogReady = refresh("providers", {include_runtime: false});
