@@ -21,7 +21,9 @@ def pruning():
     schema = configuration().database_namespace + '_prune_' + secrets.token_hex(3)
     db = PostgresDatabase(configuration().database_url, schema=schema)
     with db.install_schema() as c:
-        c.execute('CREATE TABLE executions(execution_id TEXT PRIMARY KEY,status TEXT,acknowledged_at TIMESTAMPTZ,updated_at TIMESTAMPTZ)')
+        c.execute("""CREATE TABLE executions(
+            execution_id TEXT PRIMARY KEY, status TEXT, acknowledged_at TIMESTAMPTZ,
+            updated_at TIMESTAMPTZ, result_json JSONB NOT NULL DEFAULT '{}')""")
         c.execute('CREATE TABLE execution_store_meta(key TEXT PRIMARY KEY,value TEXT)')
         c.execute('CREATE TABLE child(execution_id TEXT REFERENCES executions ON DELETE CASCADE)')
     statements, forgotten, notifications = [], [], []
@@ -42,7 +44,7 @@ def pruning():
 
     queue = ExecutionQueue.__new__(ExecutionQueue)
     queue.changes = SimpleNamespace(connect=connect, forget_transient_events=lambda ids: forgotten.extend(ids),
-                                    notify=lambda *kinds: notifications.append(kinds))
+                                    notify_execution=notifications.append)
     yield db, queue, statements, forgotten, notifications
     with db.connect() as c: c.execute(f'DROP SCHEMA "{schema}" CASCADE')
     db.close()
@@ -63,11 +65,14 @@ def test_terminal_batch_retains_boundaries_and_unrelated_metadata(pruning, count
                  ('queued', 'queued', None, '2020-01-01'),
                  ('fresh', 'completed', '2026-11-11', '2026-11-11'),
                  ('unack', 'failed', None, '2026-11-05'),
+                 ('pending-binding', 'completed', '2020-01-01', '2020-01-01'),
                  ('boundary', 'cancelled', '2026-11-10', '2026-11-10')]
     with db.connect() as c:
-        c.executemany('INSERT INTO executions VALUES(%s,%s,%s,%s)',
+        c.executemany('INSERT INTO executions(execution_id,status,acknowledged_at,updated_at) VALUES(%s,%s,%s,%s)',
             [(identity, ['completed','failed','cancelled'][n % 3], '2020-01-01' if n % 2 else None, '2020-01-01')
              for n, identity in enumerate(ids)] + protected)
+        c.execute("""UPDATE executions SET result_json='{"session_binding":"pending"}'
+                     WHERE execution_id='pending-binding'""")
         all_ids = ids + [p[0] for p in protected]
         c.executemany('INSERT INTO execution_store_meta VALUES(%s,%s)',
             [('self_started_usage:old','2020-01-01T00:00:00.000Z'), ('self_started_usage:new','2099-01-01T00:00:00.000Z'), ('other','value')])
@@ -76,7 +81,7 @@ def test_terminal_batch_retains_boundaries_and_unrelated_metadata(pruning, count
     deletes = [sql for sql in statements if sql.startswith('DELETE')]
     assert len(deletes) == (2 if count else 1)
     assert set(forgotten) == set(ids)
-    assert notifications == ([('execution',)] if count else [])
+    assert sorted(notifications) == sorted(ids)
     with db.read() as c:
         assert {r['execution_id'] for r in c.execute('SELECT execution_id FROM executions').fetchall()} == {p[0] for p in protected}
         assert len(c.execute('SELECT * FROM child').fetchall()) == len(protected)
