@@ -9,7 +9,7 @@ import pytest
 from management_portal.society_service.resident import backend as resident_backend, domain as resident_domain, execution_domain as resident_execution_domain, execution_work as resident_execution_work, initialization as resident_initialization, initialization_credits as resident_initialization_credits, input_queue_domain as resident_input_queue_domain, intake_domain as resident_intake_domain, record_domain as resident_record_domain, session_backend_domain as resident_session_backend_domain
 from management_portal.society_service.domain_ports import execution_port
 from tests.support.agent_data_test_support import register_session
-from tests.support.isa_test_support import isolated_instruction_store, run
+from tests.support.isa_test_support import reset_kernels, run
 from tests.support.resident_creation_test_support import future_creation_store, _new_session_payload, _activate_created_resident
 from tests.support.resident_fork_context_delivery_test_support import _record_provider_turn
 from tests.support.resident_initialization_recovery_test_support import compacted_child, fail_initialization, candidate_backend, execute
@@ -59,7 +59,10 @@ def confirm(record, **changes):
 
 
 def test_human_resumes_same_initialization_and_keeps_original_queued_input(
-        isolated_instruction_store, pending_child, consent_io, monkeypatch):
+        pending_child, consent_io, request):
+    # pending_child already owns the isolated instance and its Execution server.
+    reset_kernels()
+    request.addfinalizer(reset_kernels)
     rid = pending_child['resident_id']
     mid = 'msg_' + 'd1' * 16
     resident_intake_domain.persist_resident_input(rid, 'sample_admin', 'first real question', message_id=mid)
