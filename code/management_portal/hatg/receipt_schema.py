@@ -5,6 +5,7 @@ from management_common.portal.database import _database_schema
 
 
 TABLE = "instruction_executions"
+STAGE_VIEW = "instruction_guard_stage_one"
 RETRY_GUARDS = "instruction_retry_guards"
 PROJECTION_PENDING_CODE = "instruction.projection_pending"
 SERVICE_SCHEMAS = {
@@ -53,6 +54,7 @@ def create_schema(connection):
     # the partial index keeps the maintenance read off the primary-key scan.
     connection.execute(f"CREATE INDEX IF NOT EXISTS {TABLE}_pending_idx ON {TABLE}(instruction_id) "
                        f"WHERE (error_json ->> 'code') = '{PROJECTION_PENDING_CODE}'")
+    connection.execute(f"CREATE INDEX IF NOT EXISTS {TABLE}_expired_idx ON {TABLE}(updated_at) WHERE status='expired'")
     connection.execute(f"CREATE INDEX IF NOT EXISTS {RETRY_GUARDS}_expiry_idx ON {RETRY_GUARDS}(expired_at)")
 
 

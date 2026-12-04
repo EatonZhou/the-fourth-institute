@@ -22,7 +22,7 @@ from management_common.json_columns import json_text
 from management_common.location_records import located_record
 
 from .contracts import InstructionCall, InstructionError
-from .receipt_schema import PROJECTION_PENDING_CODE, RETRY_GUARDS, TABLE, create_schema
+from .receipt_schema import PROJECTION_PENDING_CODE, RETRY_GUARDS, STAGE_VIEW, TABLE, create_schema
 
 
 RETENTION_DAYS = 7
@@ -235,10 +235,32 @@ class ExecutionStore:
         def reserve(connection: Any) -> tuple[dict[str, Any], bool]:
             if request_key:
                 connection.execute(
-                    "SELECT pg_advisory_xact_lock(hashtextextended(current_schema() || "
+                    "SELECT set_config('portal.hatg_guard_reader','dual_v1',true), "
+                    "pg_advisory_xact_lock(hashtextextended(current_schema() || "
                     "':hatg-instruction:' || %s, 0))",
                     (_request_identity(caller, call.instruction, request_key),),
                 )
+                digest = _request_digest(caller, call.instruction, request_key)
+                # Both physical stores remain authoritative throughout the overlap.
+                cutoff = datetime.fromisoformat(now.replace("Z", "+00:00")) - timedelta(days=RETENTION_DAYS)
+                old_guard = connection.execute(
+                    f"SELECT 1 FROM {RETRY_GUARDS} WHERE request_digest=%s AND expired_at >= %s",
+                    (digest, cutoff),
+                ).fetchone()
+                new_guard = connection.execute(
+                    f"SELECT instruction_id, updated_at >= %s AS fenced FROM {TABLE} "
+                    "WHERE caller='' AND instruction='' AND request_key=%s AND request_key<>'' "
+                    "AND status='expired' FOR UPDATE", (cutoff, digest),
+                ).fetchone()
+                if old_guard or (new_guard and new_guard["fenced"]):
+                    raise InstructionError(
+                        "instruction.conflict",
+                        "这次请求的执行记录已超出恢复窗口；请先核对业务结果，确认后使用新的幂等键提交",
+                        details={"reason": "idempotency_window_expired", "retention_days": RETENTION_DAYS},
+                        commit_state="unknown",
+                    )
+                if new_guard:
+                    connection.execute(f"DELETE FROM {TABLE} WHERE instruction_id=%s", (new_guard["instruction_id"],))
                 existing = connection.execute(
                     f"SELECT * FROM {TABLE} WHERE caller=%s AND instruction=%s AND request_key=%s FOR UPDATE",
                     (caller, call.instruction, request_key),
@@ -272,16 +294,6 @@ class ExecutionStore:
                             commit_state="unknown",
                         )
                     return _record(existing), True
-                if connection.execute(
-                    f"SELECT 1 FROM {RETRY_GUARDS} WHERE request_digest=%s",
-                    (_request_digest(caller, call.instruction, request_key),),
-                ).fetchone():
-                    raise InstructionError(
-                        "instruction.conflict",
-                        "这次请求的执行记录已超出恢复窗口；请先核对业务结果，确认后使用新的幂等键提交",
-                        details={"reason": "idempotency_window_expired", "retention_days": RETENTION_DAYS},
-                        commit_state="unknown",
-                    )
             connection.execute(
                 f"INSERT INTO {TABLE}(instruction_id, instruction, scope_kind, scope_id, caller, entry, "
                 "request_key, fingerprint, status, created_at, updated_at, references_json, error_json, recovery_key) "
@@ -303,7 +315,6 @@ class ExecutionStore:
         cutoff_text = cutoff.astimezone(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
         eligible = ("updated_at < %s AND updated_at::timestamptz < %s::timestamptz "
                     "AND status IN ('committed','failed') AND recovery_key='' "
-                    "AND (request_key='' OR error_json->>'commit_state' IS DISTINCT FROM 'unknown') "
                     "AND coalesce(error_json ->> 'code','') <> 'instruction.projection_pending'")
 
         def remove(connection: Any) -> tuple[int, int]:
@@ -311,6 +322,14 @@ class ExecutionStore:
                 f"SELECT instruction_id,caller,instruction,request_key FROM {TABLE} WHERE {eligible} "
                 "ORDER BY updated_at,instruction_id LIMIT %s", (cutoff_text, cutoff_text, PRUNE_BATCH_SIZE),
             ).fetchall()
+            if not rows:
+                return 0, 0
+            # Serialize mode selection with the activation transaction. Existing
+            # pruners finish writing legacy keys before the leaf views appear.
+            connection.execute(f"LOCK TABLE {RETRY_GUARDS} IN ROW EXCLUSIVE MODE")
+            dual = connection.execute(
+                "SELECT to_regclass(current_schema() || %s) IS NOT NULL", ("." + STAGE_VIEW,),
+            ).fetchone()[0]
             count = 0
             for row in rows:
                 if row["request_key"] and not connection.execute(
@@ -318,6 +337,15 @@ class ExecutionStore:
                     "':hatg-instruction:' || %s, 0))",
                     (_request_identity(row["caller"], row["instruction"], row["request_key"]),),
                 ).fetchone()[0]:
+                    continue
+                if dual and row["request_key"]:
+                    digest = _request_digest(row["caller"], row["instruction"], row["request_key"])
+                    count += connection.execute(
+                        f"UPDATE {TABLE} SET status='expired',updated_at=%s,request_key=%s,"
+                        "caller='',instruction='',scope_kind='',scope_id='',entry='',fingerprint='',"
+                        f"references_json='null',error_json='null' WHERE instruction_id=%s AND {eligible}",
+                        (now, digest, row["instruction_id"], cutoff_text, cutoff_text),
+                    ).rowcount
                     continue
                 removed = connection.execute(
                     f"DELETE FROM {TABLE} WHERE instruction_id=%s AND {eligible} RETURNING instruction_id",
@@ -327,7 +355,7 @@ class ExecutionStore:
                     continue
                 if row["request_key"]:
                     connection.execute(f"INSERT INTO {RETRY_GUARDS}(request_digest,expired_at) VALUES (%s,%s) "
-                                       "ON CONFLICT(request_digest) DO NOTHING",
+                                       "ON CONFLICT(request_digest) DO UPDATE SET expired_at=excluded.expired_at",
                                        (_request_digest(row["caller"], row["instruction"], row["request_key"]), now))
                 count += 1
             return count, len(rows)
@@ -361,12 +389,20 @@ class ExecutionStore:
                 "AND coalesce(error_json ->> 'code','') <> 'instruction.projection_pending'",
                 (hold_cutoff,),
             )
-            return connection.execute(
+            expired = connection.execute(
+                f"DELETE FROM {TABLE} WHERE instruction_id IN ("
+                f"SELECT instruction_id FROM {TABLE} WHERE status='expired' AND updated_at < %s "
+                "ORDER BY updated_at LIMIT %s FOR UPDATE SKIP LOCKED)",
+                (guard_cutoff, PRUNE_BATCH_SIZE * PRUNE_MAX_BATCHES),
+            ).rowcount
+            legacy = connection.execute(
                 f"DELETE FROM {RETRY_GUARDS} WHERE ctid IN ("
                 f"SELECT ctid FROM {RETRY_GUARDS} WHERE expired_at < %s::timestamptz "
                 "ORDER BY expired_at LIMIT %s FOR UPDATE SKIP LOCKED)",
                 (guard_cutoff, PRUNE_BATCH_SIZE * PRUNE_MAX_BATCHES),
             ).rowcount
+
+            return max(expired, legacy)
 
         if self.database.write(sweep) == PRUNE_BATCH_SIZE * PRUNE_MAX_BATCHES:
             # Drain an existing backlog in bounded passes at the maintenance cadence.
@@ -445,7 +481,7 @@ class ExecutionStore:
         self.database.write(lambda connection: connection.execute(
             f"UPDATE {TABLE} SET status=%s, updated_at=%s, references_json=CASE "
             "WHEN %s AND references_json ? 'owner_result' THEN references_json ELSE %s::jsonb END, error_json=%s "
-            "WHERE instruction_id=%s",
+            "WHERE instruction_id=%s AND status<>'expired'",
             (
                 status, now, bool(error and error.get("commit_state") == "unknown"),
                 json_text(refs, ensure_ascii=False, separators=(",", ":")),
@@ -475,7 +511,7 @@ class ExecutionStore:
             return ""
         with self.database.read() as connection:
             row = connection.execute(
-                f"SELECT instruction_id FROM {TABLE} WHERE caller=%s AND instruction=%s AND request_key=%s",
+                f"SELECT instruction_id FROM {TABLE} WHERE caller=%s AND instruction=%s AND request_key=%s AND status<>'expired'",
                 (caller, instruction, request_key),
             ).fetchone()
         return str(row["instruction_id"]) if row is not None else ""
@@ -483,6 +519,6 @@ class ExecutionStore:
     def get(self, instruction_id: str) -> dict[str, Any] | None:
         with self.database.read() as connection:
             row = connection.execute(
-                f"SELECT * FROM {TABLE} WHERE instruction_id=%s", (instruction_id,),
+                f"SELECT * FROM {TABLE} WHERE instruction_id=%s AND status<>'expired'", (instruction_id,),
             ).fetchone()
         return _record(row) if row is not None else None
