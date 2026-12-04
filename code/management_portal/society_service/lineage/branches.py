@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import ExitStack
 import hashlib
 import secrets
 from typing import Any
@@ -176,7 +177,9 @@ def create_lineage_branch(
     )
 
     from .. import invariant_locks
-    with invariant_locks.resident_lifecycle_lock(f"fork-attach:{lineage_id}:{edge_id}") as owned, lineage_aggregate.lineage_scope(lineage_id):
+    with ExitStack() as after_attachment, invariant_locks.resident_lifecycle_lock(
+        f"fork-attach:{lineage_id}:{edge_id}"
+    ) as owned, lineage_aggregate.lineage_scope(lineage_id):
         if not owned:
             raise LineageConflictError("Fork edge is already being attached")
         previous = lineage_aggregate.read_lineage(lineage_id, actor=actor)
@@ -252,11 +255,19 @@ def create_lineage_branch(
             from ..resident import record_domain
             db = lineage_aggregate.lineage_catalog_store().state_store.database
             with db.transaction() as c:
-                record_domain.lifecycle_operations().enqueue_cleanup(created_resident_id, [{
+                operation_id = record_domain.lifecycle_operations().enqueue_cleanup(created_resident_id, [{
                     "kind": "discard_unattached_branch", "lineage_id": lineage_id,
                     "resident_id": created_resident_id, "actor": actor_id, "edge_id": edge_id, "source": source_node_id,
                 }])
                 followup_tasks.settle_attachment(c, created_resident_id)
+            # The durable operation also covers process loss. Try it once after
+            # the attachment scope unwinds, using the scanner's ownership fence.
+            from ..resident.lifecycle_steps_domain import resume_resident_lifecycle_operation
+            after_attachment.callback(
+                db.after_commit, lambda: invariant_locks.defer_until_state_unlock(
+                    lambda: resume_resident_lifecycle_operation(operation_id)
+                ),
+            )
             raise
         return _lineage_branch_response(
             lineage,

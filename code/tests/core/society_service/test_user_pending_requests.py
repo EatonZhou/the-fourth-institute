@@ -32,10 +32,13 @@ def test_question_batch_keeps_holder_identity_and_answer_slots(resident_record, 
         asked = resident_input_queue_domain.build_message('agent', CARD, holder, message_id='msg_' + 'e' * 32)
         asked['reply_to_message_id'] = request['message_id']
         sources.append(repo.append_message(holder, asked))
+    from threading import get_ident
+    reader = get_ident()
     queries = []
     execute = PostgresConnection.execute
     def counted(self, statement, *args, **kwargs):
-        queries.append(statement)
+        if get_ident() == reader:
+            queries.append(statement)
         return execute(self, statement, *args, **kwargs)
     monkeypatch.setattr(PostgresConnection, 'execute', counted)
     keys = [(holder, source['message_id']) for holder, source in zip(holders, sources)]
