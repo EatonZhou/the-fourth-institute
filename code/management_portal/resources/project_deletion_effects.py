@@ -145,6 +145,9 @@ def _resume_current(project_id, actor, deleted_at, deletion_id):
 def _apply_pending(registry, project_id, entry):
     effects = entry['effects']
     effects['attempts'] += 1
+    # A reader may observe the receipt while the first owner is still working.
+    with registry.writer(COLLECTION) as writer:
+        writer.put(COLLECTION, project_id, entry)
     for name, apply in _effects():
         if name in effects['completed']:
             continue

@@ -134,6 +134,53 @@ def test_project_receipt_replay_is_scoped_to_original_actor(deletion):
     assert error.value.code == 'instruction.not_found'
 
 
+def test_delete_project_reads_package_manifests_and_reports_inflight_attempt(tmp_path, monkeypatch, record_property):
+    from time import monotonic
+    from management_common.directory.cleanup_store import get_directory_cleanup_store
+    from management_portal.features.paper import store as paper_store
+    from tests.support.isa_test_support import ok
+
+    root, _, _, _ = _configure_project(monkeypatch, tmp_path)
+    papers = paper_store.PaperStore(tmp_path / 'papers')
+    monkeypatch.setattr(paper_store, 'PAPER_STORE', papers)
+    package = papers.items_root / '2026' / 'sample'
+    attachment = package / 'experiment' / 'data'
+    attachment.mkdir(parents=True)
+    manifest = {'paper_id': 'paper_aaaaaaaaaaaa', 'relations': {'projects': [
+        {'project_id': 'Example'}, {'project_id': 'Keep'}]}}
+    original = json.dumps(manifest)
+    for directory in (package, attachment):
+        (directory / 'manifest.json').write_text(original)
+
+    read_manifest = papers.read_manifest
+    def observe(path):
+        assert path == package / 'manifest.json'
+        receipt = effects.status_for_actor('Example', 'sample_admin')
+        assert receipt['effects']['status'] == 'pending' and receipt['effects']['attempts'] == 1
+        return read_manifest(path)
+    monkeypatch.setattr(papers, 'read_manifest', observe)
+
+    args = {'project_id': 'Example'}
+    start = monotonic()
+    result = ok('DeleteProject', args, key='delete-sample')
+    record_property('delete_seconds', monotonic() - start)
+    receipt = ok('GetProjectDeletion', args)
+    assert receipt['deletion_id'] == result['deletion_id']
+    assert receipt['effects']['status'] == 'complete', receipt['effects']
+    assert receipt['effects']['completed']['relation:paper'] == [manifest['paper_id']]
+    assert read_manifest(package / 'manifest.json')['relations']['projects'] == [{'project_id': 'Keep'}]
+    assert (attachment / 'manifest.json').read_text() == original
+    queue = get_directory_cleanup_store()
+    item, = queue.status(owner_id='Example')
+    assert item['operation_id'] == receipt['deletion_id']
+    queue.run_pending(cleanup_id=item['cleanup_id'])
+    assert queue.status(cleanup_id=item['cleanup_id'])[0]['status'] == 'completed'
+    assert not root.exists()
+    record_property('deletion_id', receipt['deletion_id'])
+    record_property('completed_effects', sorted(receipt['effects']['completed']))
+    record_property('cleanup_id', item['cleanup_id'])
+
+
 def test_project_provider_refuses_unregistration_of_live_project(monkeypatch):
     from management_portal.resources.providers import project as provider
     providers = {}

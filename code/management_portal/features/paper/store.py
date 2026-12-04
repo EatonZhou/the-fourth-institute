@@ -168,10 +168,15 @@ class PaperStore:
         for year in self.items_root.iterdir():
             check_scan_cancelled()
             if year.is_dir():
-                for directory, _, files in os.walk(year):
-                    check_scan_cancelled()
-                    if "manifest.json" in files:
-                        yield Path(directory) / "manifest.json"
+                # The package manifest lives directly under items/year/package.
+                # Attachment and experiment trees can contain their own manifests.
+                with os.scandir(year) as packages:
+                    for package in packages:
+                        check_scan_cancelled()
+                        if package.is_dir(follow_symlinks=False):
+                            manifest = Path(package.path) / "manifest.json"
+                            if not manifest.is_symlink() and manifest.is_file():
+                                yield manifest
 
     def manifest_paths(self) -> list[Path]:
         from management_common.directory.cleanup_store import get_directory_cleanup_store
