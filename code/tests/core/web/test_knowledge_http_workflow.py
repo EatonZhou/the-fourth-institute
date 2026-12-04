@@ -608,17 +608,17 @@ def test_catalog_search_instructions_reuse_saved_knowledge_search(monkeypatch):
     from management_portal.resources import semantic_search_jobs as jobs, semantic_search_runtime
 
     started = []
+
     def complete(job):
-        started.append(job["run_generation"])
-        return jobs.set_search("knowledge", job["search_id"], {"status": "completed"})
+        generation = job["run_generation"]
+        started.append(generation)
+        jobs.set_search("knowledge", job["search_id"], {"status": "done", "step": "done", "progress": 100},
+                        expected_generation=generation, expected_status=("queued",))
+        return jobs.search_by_id("knowledge", job["search_id"])
 
     monkeypatch.setattr(jobs, "start_task", complete)
     cancel = mock.Mock()
-    monkeypatch.setattr(semantic_search_runtime, "runtime", lambda: SimpleNamespace(
-        resume_pending_observation=lambda job, start: job,
-        start_refreshed_run=lambda old, job, start: start(job),
-        cancel_run=cancel,
-    ))
+    monkeypatch.setattr(semantic_search_runtime, "runtime", lambda: SimpleNamespace(cancel_run=cancel))
     notify = mock.Mock()
     monkeypatch.setattr(web_resources, "_notify_resource_index", notify)
 
@@ -630,6 +630,7 @@ def test_catalog_search_instructions_reuse_saved_knowledge_search(monkeypatch):
     args = {"query": "fixture knowledge search"}
     hit = run("StartCatalogSemanticSearch", args, key="create")
     assert hit["created_by"] == "reader" and hit["resource_scope"] == "knowledge"
+    assert (hit["status"], hit["step"], hit["progress"]) == ("done", "done", 100)
     assert run("StartCatalogSemanticSearch", args, key="create") == hit
     assert hit in run("ListCatalogSemanticSearches", {"resource_scope": "knowledge"})["searches"]
     target = {"search_id": hit["search_id"]}
