@@ -73,9 +73,21 @@ def test_recovery_after_binding_withdrawal_observes_original_receipt_without_dis
     jobs = surface_jobs
     connect(runtime, jobs, monkeypatch)
     job = jobs.create()
-    shared_search_adapter.run_search_job(job['search_id'], jobs.surface, 1)
+    class InterruptedPublication(BaseException):
+        pass
+
+    set_search = shared_search_adapter.semantic_search_jobs.set_search
+
+    def interrupt_before_done(surface, search_id, patch, **kwargs):
+        if patch.get("status") == "done":
+            raise InterruptedPublication
+        return set_search(surface, search_id, patch, **kwargs)
+
+    with monkeypatch.context() as boundary:
+        boundary.setattr(shared_search_adapter.semantic_search_jobs, "set_search", interrupt_before_done)
+        with pytest.raises(InterruptedPublication):
+            shared_search_adapter.run_search_job(job['search_id'], jobs.surface, 1)
     first = REAL_READ(job=jobs.getter(job['search_id']), surface=jobs.surface)
-    jobs.setter(job['search_id'], {'status': 'running'})
     runtime.registry.resolve.side_effect = PermissionError('new invocation grant withdrawn')
     shared_search_adapter.run_search_job(job['search_id'], jobs.surface, 1)
     current = jobs.getter(job['search_id'])
@@ -134,7 +146,7 @@ def test_complete_paper_catalog_reaches_formal_owner_and_replays_without_redispa
     if candidate_count == 3417:
         assert len(requests[0].prompt) > 2_000_000
     assert [row for request in requests for row in prompt_rows(request.prompt)] == jobs.candidates[ACTOR]
-    jobs.setter(job['search_id'], {'status': 'running'})
-    shared_search_adapter.run_search_job(job['search_id'], 'paper', 1)
+    from management_portal.society_service.runtime.context_task_handlers import run_search
+    run_search(job['search_id'], {'search_id': job['search_id'], 'surface': 'paper', 'run_generation': 1})
     assert len(runtime.executions.submitted) == len(requests)
     assert REAL_READ(job=jobs.getter(job['search_id']), surface=jobs.surface)['plan_fingerprint'] == receipt['plan_fingerprint']
