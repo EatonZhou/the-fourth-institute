@@ -192,6 +192,7 @@
 - [Portal 本地文件变化观察与投影失效机制](/r/decision_f55bac7fc199)
 - [LineageData：当前事实、领域工作与长期运行记录](/r/decision_71aa039e3211)
 - [Portal 领域数据所有权与数据库分区](/r/decision_86aed2f0e8c7)
+- [Portal 状态协议](/r/decision_a09704861d9f)
 - [Portal 内部本地 RPC、服务身份与错误语义](/r/decision_96a887d83e8a)
 - [Portal 共享文件状态的锁、原子替换与不变量作用域](/r/decision_0e043d5f81be)
 - [Portal ASGI、同步 HTTP Handler 与长连接边界](/r/decision_ecf0f2b2de28)

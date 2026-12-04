@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-08-05'
 version:
-  number: 66
+  number: 67
   created_at: "2026-08-05"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T04:31:27Z"
+  updated_at: "2026-12-04T17:39:00Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_9edb49ed68fb"
 importance: 10
 metaness: 3
 ai_generated: false
@@ -140,7 +140,7 @@ Lineages 导航展示 Project 和 Lineage，卡片打开其 Leader 对话与画�
 | --- | --- |
 | `resident_id`、`title`、`description`、`title_origin`、创建与修改审计字段 | `residents`；Resident 身份与生命周期领域。ID 不变。 |
 | `lineage_id` | `lineage_nodes(node_id=resident_id)`；唯一成员归属，Resident API 按 ID 读取投影。跨图画布使用 `lineage_node_references`。 |
-| `deleted_at`、`deleted_by` | `residents`；Resident 生命周期领域。`deleted_at` 为空表示正常，有值表示已删除；运行状态与删除状态分别管理，不另存第二份删除状态。 |
+| 删除记录 | `resource_registry.deleted_identities`；Resident 删除时由 Resident 生命周期领域在删除事务里写入一条：标题、所属 Lineage、项目、所有者、删除时间、删除人、起因。身份行随之删除，不另存第二份删除状态（decision_a09704861d9f）。 |
 | `historical_project_id` | `residents`；删除领域只保留删除时有证据的 Project ID，使原 Lineage 清理后的历史仍能关联 Project；正常 `project_id` 由当前 Lineage 派生。 |
 | `backend` | `residents` 的身份列；Provider 配置和执行读取同一份 Backend 身份。 |
 | `principal_hierarchy`、`personal_owner_id` | `residents` 的明确列；组织身份及个人 AMA 归属。个人入口用 `personal_owner_id` 保存明确关联。权限判定由权限领域负责。 |
@@ -225,15 +225,15 @@ ResourceService 保存的协作描述按当前领域事实投影关系：Residen
 - **删除 Leader 时自动选出新的 Leader。** 服务从该 Lineage 剩下的 Resident 中随机选一个（担任算子执行者的 Resident 除外）作为新 Leader；`ApplyLineageChanges` 调用者通过 `GetLineage` 读取当前 Leader；没有剩下的 Resident 时，Lineage 暂时没有 Leader。需要指定继任者时，先用 `UpdateLineage` 更换 Leader，再删除原 Leader。
 - **Family 门面、steward 与 Router 不能单独删除。** Resident 删除领域统一检查内置角色；完整实例一并删除时按实例规则处理（decision_44cf587c1721）。
 - **删除整个 Lineage 使用 `DeleteLineage`**（decision_4637ca4a69e2）。
-- **删除只改变同一份 Resident 身份的状态。** `residents` 永久保留原 ID、创建事实、名称、成员归属、Fork 来源及对应领域记录；第一次删除在该行填入 `deleted_at` 与 `deleted_by`。不再有另一张身份删除表或整份删除快照。重复删除保持首次删除事实，仍检查当前调用者权限。
-- **正式删除保留同 ID Agent、主 trace Sequence、Segments 与 Execution。** 删除前确保 Agent 存在。活动 graph 节点、Family 路由和调度退出；清理工作区和执行资源不删除 AgentData 历史（decision_b1ab45c4b3ec）。删除整个 Lineage 也不能级联删除已保留的 Resident 身份。
-- **正常读取统一排除已删除 Resident。** 普通目录、搜索、成员列表、初始化恢复、调度及消息投递不把已删除对象视为可用。需要已删除 Resident 的历史时，使用显式历史读取接口按同一 ID 查找身份和对话、Execution 与 trace；读取仍检查权限，身份保留不授予访问权。原 Lineage 或工作目录已清理时，历史身份读取仍可用。
+- **删除写一条删除记录并删除身份行。** 第一次删除在删除事务里写删除记录，删除 `residents` 行和随它级联的配置、会话、Mailbox 等派生行；对话的会话头、事件、输入状态和问题收尾不随之删除。没有整份删除快照。重复删除保持首次的删除记录，仍检查当前调用者权限（decision_a09704861d9f）。
+- **正式删除保留同 ID Agent、主 trace Sequence、Segments 与 Execution。** 删除前确保 Agent 存在。活动 graph 节点、Family 路由和调度退出；清理工作区和执行资源不删除 AgentData 历史（decision_b1ab45c4b3ec）。删除整个 Lineage 时，其中的 Resident 由这次删除的清理任务逐个删除，每个同样写删除记录，保留对话和 AgentData。
+- **正常读取统一排除已删除 Resident。** 普通目录、搜索、成员列表、初始化恢复、调度及消息投递不把已删除对象视为可用。需要已删除 Resident 的历史时，使用显式历史读取接口按同一 ID 从删除记录读取身份，并读取对话、Execution 与 trace；读取仍检查权限，身份保留不授予访问权。原 Lineage 或工作目录已清理时，历史身份读取仍可用。
 - **已删历史通过 `GetDeletedResidentHistory` 显式读取。** 接口仅接受已删除的精确 Resident ID，每页按当前调用者重新核对目标管理权限及个人空间规则；普通 viewer、历史作者和旧成员关系不授予访问权。身份、对话、执行及 Segment 引用按有界页面返回，原 Lineage 或目录缺失不妨碍读取已有事实。分页游标不能改变目标或页面类别，也不能保存授权。读取不创建 Conversation 或运行目录、不恢复模型会话、不重新投递消息；附件引用和外部来源不附带读取权限。
 - 精确工具取证使用同一接口的 `tool_evidence` 类别。调用者先按原 trace 中的 `ordinal` 读取无正文索引，再以索引返回的工具项 ID、位置和内容 hash 读取单项。只有权威类型为 `tool`、归属可证且符合标准工具结构的 Segment 可展开；普通消息中的同形 JSON 和未有写入契约的 native 封装保持证据缺口。返回原始 Segment 类型与记录状态，不凭正文存在判定成功。每次读取继续核验当前管理权限；限额、省略和附件独立授权均适用。保留的工具记录可作恢复核查材料，但不会自行恢复登记、授予资源权限或复活 Resident。
 
 生命周期为“正常 → 已删除”。系统不提供回收站或恢复已删除 Resident 的接口。删除确认仍用于防止误操作。
 
-生命周期清理步骤只携带目标身份、按 owner 取得的 Workspace 关系、已冻结的清理与保留边界，以及释放后端所需的有限字段。身份及关系注销、凭证撤销意图与目录清理意图同事务提交；凭证失效与外部文件回收沿既有持久副作用完成，不把文件 I/O 放入注销事务；后台不得重新发现或扩大范围。AgentData 历史按本领域规则保留。Resident 状态修改、资源 tombstone 投影请求和清理意图在同一事务登记。ResourceService 确认已删除投影后才返回成功；确认暂时失败时返回 `instruction.projection_pending`，删除状态已经提交，按同一操作重试补完剩余同步。重复删除确认既有 tombstone，不覆盖首次删除审计，不再分配清理任务，也不创建新身份或删除 AgentData 历史。
+删除事务写删除记录、删除身份行和同一服务里的派生行，并登记这次删除的清理任务（decision_a09704861d9f）。清理任务只携带目标身份、按 owner 取得的 Workspace 关系和已冻结的清理范围，经各负责服务的接口撤销凭证、清理 Workspace 与目录、删除资源描述和索引；文件 I/O 不放进删除事务，后台不重新发现或扩大范围。AgentData 历史按本领域规则保留。重复删除不覆盖首次的删除记录，不再登记清理任务，也不创建新身份或删除 AgentData 历史。
 
 ## 权限
 
@@ -251,7 +251,7 @@ ResourceService 保存的协作描述按当前领域事实投影关系：Residen
 6. Composite Channel 不自动成为 Resident 或权限主体。
 7. 普通 Lineage 的 Resident 节点与正常成员集合一致；Project 层 Lineage 额外包含对子 Lineage Leader 的引用，这些引用不能在上层删除。
 8. 登记与恢复成功前完成同 ID Agent 和主 trace 检查；执行入口再次检查。
-9. 删除永久保留同一份 Resident 身份和 AgentData，首次写入 `deleted_at` 与 `deleted_by`；活动成员、调度和投递排除已删除身份，没有恢复入口。
+9. 删除写一条删除记录、删除身份行，对话和 AgentData 永久保留；删除后的 ID 不再出现在活动成员、调度和投递里，没有恢复入口。
 
 ## 字段命名
 
