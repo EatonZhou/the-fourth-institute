@@ -8150,6 +8150,22 @@ protocols:
     管理开关以本站配置映射到真实组件，读写 component_runtime.paused；发行消费纯定义映射，缺失或冲突不得视为已关闭。
   example: portal.release_published 进入事件源 → Effect 调 RunScript → script.finished 包含报告与状态
     → Filter 将偏离交给架构成员。
+- id: portal-state
+  title: Portal 状态协议
+  modules:
+  - postgres
+  - web
+  - resources
+  - lineage
+  - execution
+  designs:
+  - decision_a09704861d9f
+  related_designs:
+  - decision_86aed2f0e8c7
+  - decision_86721bb4e8c8
+  - decision_abaedeefca6f
+  description: 各服务和扩展声明自己负责的表与对象。协议规定写入方怎样在事务中记录变化、删除、指令回执和后台任务，以及读取方怎样续读变化并保存阅读位置。
+  example: 按协议，写入方更新对象并在同一事务内记录变化；提交后监听进程收到通知，使相关缓存过期，需要续读的客户端按修订号读取变化。
 - id: database-schema
   title: 数据库 schema 与领域事务协议
   modules:
@@ -9139,9 +9155,12 @@ protocols:
   - interface.shell
   - interface.home
   - web.identity
-  designs: []
+  - resources
+  - resources.permissions
+  designs:
+  - decision_09ddd61a51e4
   related_designs: []
-  description: Execution 拥有账号登记、启停、登录会话和 Backend 角色映射；账号适配器按 Provider 能力与模型 API 条目派生执行账号，Provider
+  description: Execution 登记账号时将凭据对应到 AI 接入资源；同一模型 API 的多条执行路线共用该身份。ResourceService 保存接入记录，PAR 依据登记人和使用范围生成权限表项。Execution 拥有账号登记、启停、登录会话和 Backend 角色映射；账号适配器按 Provider 能力与模型 API 条目派生执行账号，Provider
     登录工具维护各自的认证目录。账号配置通过 changes、登录通过 options 传入，由各 Provider 声明 schema、可选值与输入提示，未支持能力明确拒绝；共享页面不解释
     Provider 专有字段。Web 会话接口提供指令权限摘要，管理页据此呈现入口，并经指令读取和修改登记。Home 账号详情中的 AI Backend 入口定位当前账号的管理页，重新登录复用管理页的登录组件；凭据正文不进入返回值，页面权限摘要不替代指令执行时的授权。
   example: Home 显示账号登录已过期 → 用户打开共享登录组件 → 组件经指令请求 Execution 打开登录会话并轮询状态 → Provider
