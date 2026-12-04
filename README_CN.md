@@ -50,21 +50,21 @@
 
 也可以通过接口地址（Base URL）、API Key 和模型配置，接入兼容 **OpenAI Chat Completions 协议**的云端服务或自托管模型服务。API 连接可以为支持相应接口的 Agent 后端提供模型。
 
-上述这些 Agent 后端作为智能来源，实例化为一个个居住在 Portal 上的 Resident。 它们拥有自己的身份记忆，并共享一个跨全站的知识库系统；可以在对话记忆层面丝滑跨种类切换 Agent 后端，不必担心某个账号额度用完后迁移麻烦。
-
 **管理一个Agent 团队**
 
 ![管理一个Agent 团队](docs/images/one-person-agent-team-zh.png "一个人管理一个Agent 团队")
 
+上述这些 Agent 后端作为智能来源，实例化为一个个居住在 Portal 上的 Resident。 它们拥有自己的身份记忆，并共享一个跨全站的知识库系统；可以在对话记忆层面丝滑跨种类切换 Agent 后端，不必担心某个账号额度用完后迁移麻烦。
+
 ### 2. 组织跨 AI Provider 的 Agent 团队
 
-使用不同后端的 Agent 可以参与同一个项目，共享资源、分工并交换结果。例如，让 Codex Agent 负责实现，Claude Code Agent 负责审查，DeepSeek Harness Agent 负责实验分析。
+使用不同后端的 Agent 可以参与同一个项目，共享资源、分工并交换结果。目前有以下组织概念：
 
 - **Resident** 为 Agent 保留持续存在的身份、工作区和记录，让工作跨会话延续。
-- **Lineage** 组织成员，通过事件和任务交接连接工作，也可以分出不同路线并行探索。
+- **Lineage** 由 Resident 组织形成的部族。通过事件和任务交接连接工作，也可以分出不同路线并行探索。
 - **Family** 为紧密协作的成员提供统一入口，让你直接与整个团队协作。
 
-人类通过对话和可视化工作台指导工作；Agent 使用 HATG ISA（Human-Agent Trajectory Graph 指令集）访问资源、协调任务。共享论文、知识条目、代码和工作区，让一次工作的发现成为下一次任务的基础。
+人类 与 Agent 共同使用一套 HATG ISA（Human-Agent Trajectory Graph 指令集）来访问资源、协调任务。共享论文、知识条目、代码和工作区，让一次工作的发现成为下一次任务的基础。同时支持图像化交互、手动编程，以及以与 Resident 对话达成的 vibe coding。
 
 **Human-AI协作台**
 
