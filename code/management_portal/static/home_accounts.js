@@ -62,7 +62,10 @@
         windows = [...exhausted, ...windows.filter(item => !exhausted.some(reading => reading.id === item.id))];
       }
       if (claudeSubscription) {
-        const ordered = [["five_hour", "5 小时"], ["seven_day", "每周"]];
+        // The adapter can supply an empty five_hour placeholder for weekly-only plans.
+        windows = windows.filter(item => item.id !== "five_hour" || item.remaining_percent != null || item.resets_at);
+        const ordered = [["seven_day", "每周"]];
+        if (windows.some(item => item.id === "five_hour")) ordered.unshift(["five_hour", "5 小时"]);
         const fable = "seven_day_overage_included";
         const {id, name} = account.subscription?.tier || {};
         const plan = String(id || name || "").trim().toLowerCase();

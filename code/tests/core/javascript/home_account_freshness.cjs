@@ -19,6 +19,11 @@ try {
     rate_limits: [{id: 'seven_day', remaining_percent: 60}, {id: 'five_hour', remaining_percent: 70}]};
   const quotaRows = input => Array.from(context.accountSummaryQuotaWindows(input), row => [row.id, row.remaining_percent]);
   assert.deepEqual(quotaRows(claude), [['five_hour', 70], ['seven_day', 60], ['seven_day_overage_included', null]]);
+  const weeklyReading = claude.rate_limits[0];
+  for (const rate_limits of [[weeklyReading], [weeklyReading, {id: 'five_hour', remaining_percent: null}]]) {
+    assert.deepEqual(quotaRows({...claude, rate_limits}), [['seven_day', 60], ['seven_day_overage_included', null]]);
+  }
+  assert.equal(quotaRows({...claude, rate_limits: [weeklyReading, {id: 'five_hour', remaining_percent: 0}]})[0][1], 0);
   const pro = {...claude, subscription: {tier: {id: 'pro'}}};
   assert.deepEqual(quotaRows(pro), [['five_hour', 70], ['seven_day', 60]]);
   pro.rate_limits = [{id: 'seven_day_overage_included', remaining_percent: 25}, ...pro.rate_limits];
