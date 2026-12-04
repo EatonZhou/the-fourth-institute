@@ -204,10 +204,14 @@ const server = http.createServer((req, res) => {
         projectCardHtml: () => '<div class="agentItem">示例项目</div>' });
       factory.createSidebarFavorites(dependencies).renderFavoriteList();
     });
-    const entries = page.locator('[data-resource-favorites] .resourceFavoriteOpen');
-    await page.waitForFunction(() => document.querySelectorAll('[data-resource-favorites] .resourceFavoriteOpen').length === 3);
-    assert.equal(await page.locator('[data-resource-favorite-count]').innerText(), '3');
-    assert.deepEqual(await page.locator('#favoriteAgentList .residentGroupName').allTextContents(), ['Projects 与 Lineages', 'Knowledge']);
+    const residents = page.locator('[data-resource-favorites="resident"]');
+    const residentRow = residents.getByRole('button', {name: records[2].title, exact:true});
+    await residentRow.waitFor();
+    assert.equal(await residents.locator('[data-resource-favorite-count]').innerText(), '1');
+    const entries = page.locator('[data-resource-favorites=""] .resourceFavoriteOpen');
+    await page.waitForFunction(() => document.querySelectorAll('[data-resource-favorites=""] .resourceFavoriteOpen').length === 3);
+    assert.equal(await page.locator('[data-resource-favorites=""] [data-resource-favorite-count]').innerText(), '3');
+    assert.deepEqual(await page.locator('#favoriteAgentList .residentGroupName').allTextContents(), ['Projects 与 Lineages', 'Residents', 'Knowledge']);
     assert.equal(await entries.filter({hasText: 'decision_aaaaaaaaaaaa'}).isDisabled(), true, 'revoked knowledge can still be removed');
     assert.equal(await entries.filter({hasText: '知识条目附属文件'}).count(), 1, 'nested knowledge file follows root identity');
     assert.equal(await entries.filter({hasText: '工作区文件'}).count(), 0);
@@ -225,7 +229,7 @@ const server = http.createServer((req, res) => {
       }, {width, scale});
       const geometry = await page.locator('#favoriteAgentList').evaluate(root => {
         const bounds = root.getBoundingClientRect();
-        const title = root.querySelector('.resourceFavoriteTitle');
+        const title = root.querySelector('[data-resource-favorites=""] .resourceFavoriteTitle');
         const text = getComputedStyle(title);
         const headings = [...root.querySelectorAll('.residentGroupHead')].map(n => getComputedStyle(n));
         return {
@@ -245,7 +249,7 @@ const server = http.createServer((req, res) => {
       assert(geometry.singleLine && geometry.ellipsis && geometry.normalWeight && geometry.controlsFit && geometry.originalHeadings, JSON.stringify(geometry));
       assert((await saved.getAttribute('title')).includes(records[1].title), 'hover retains the full title');
       assert((await saved.getAttribute('title')).includes('thinking'), 'type remains available on hover');
-      const summary = page.locator('.resourceFavorites > summary');
+      const summary = page.locator('[data-resource-favorites=""] .resourceFavorites > summary');
       await summary.click(); assert.equal(await saved.isVisible(), false, 'Knowledge collapses');
       await summary.focus(); await page.keyboard.press('Enter'); assert.equal(await saved.isVisible(), true, 'keyboard reopens Knowledge');
       if (output && scale === 1.5 && width === 220) await page.screenshot({path: path.join(output, 'favorites-narrow-150.png')});
@@ -256,7 +260,7 @@ const server = http.createServer((req, res) => {
       document.querySelector('#navigationHost').style.height = 'calc(100vh - 32px)';
     });
     const projects = page.locator('[data-favorite-group="favorite_lineage"] > summary');
-    const knowledge = page.locator('.resourceFavorites > summary');
+    const knowledge = page.locator('[data-resource-favorites=""] .resourceFavorites > summary');
     const marker = locator => locator.evaluate(node => getComputedStyle(node, '::before').content);
     await projects.click();
     await page.waitForFunction(() => window.savedFavoriteState?.favoriteGroups.favorite_lineage === true);
@@ -285,7 +289,7 @@ const server = http.createServer((req, res) => {
     assert.equal(await previewStar.getAttribute('aria-pressed'), 'true');
     if (output) await page.screenshot({ path: path.join(output, 'knowledge-favorites-preview.png') });
     await previewStar.click();
-    await page.waitForFunction(() => document.querySelectorAll('[data-resource-favorites] .resourceFavoriteOpen').length === 2);
+    await page.waitForFunction(() => document.querySelectorAll('[data-resource-favorites=""] .resourceFavoriteOpen').length === 2);
     assert.deepEqual([...favorites], retained, 'unfavorite removes only selected knowledge, preserving other categories');
     // Without a workspace host, previewable bookmarks use the shared document dialog.
     await page.evaluate(() => controller.destroy());
@@ -293,7 +297,7 @@ const server = http.createServer((req, res) => {
     const standalone = page.locator('dialog.portalDetailSurface[open]');
     await standalone.getByText('预览正文来自所选资源 thinking_111111111111', {exact:true}).waitFor();
     await standalone.locator('.portalDetailClose').click();
-    await Promise.all([page.waitForURL('**/destination/resident_333333333333'), page.evaluate(() => PortalResourceFavorites.open('resident_333333333333'))]);
+    await Promise.all([page.waitForURL('**/destination/resident_333333333333?open_chat=1'), residentRow.click()]);
     assert.deepEqual(errors, []);
     console.log('PASS real Navigation/My Favorite host: 310/220px × 100/125/150% CSS zoom; original headings, normal-weight single-line ellipsis, full hover text, visible stars, no overflow, mouse/keyboard collapse; persisted Knowledge -> actual Preview -> unfavorite sync; retained other categories and permission states.');
   } finally { await browser.close(); await new Promise(resolve => server.close(resolve)); }

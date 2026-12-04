@@ -212,11 +212,7 @@ window.PortalLineageWorkbenchSidebarTargets ??= (() => {
     }
 
     function isFavoriteLineageSidebarItem(item) {
-      const selectionId = lineageFavoriteSelectionId(item);
-      if (isFavoriteAgent(selectionId)) return true;
-      const lineageResidents = lineageSidebarResidentsForItem(item);
-      const candidates = lineageResidents.length ? lineageResidents : (item ? [item] : []);
-      return candidates.some(member => isFavoriteAgent(residentSelectionId(member)));
+      return isFavoriteAgent(lineageFavoriteSelectionId(item));
     }
 
     function favoriteLineageRootByResidentId(residentId) {

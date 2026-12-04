@@ -6,7 +6,9 @@ export default (() => {
     .filter(route => route.detail_kind === "knowledge").map(route => route.resource_type));
   const isKnowledge = address => knowledgeTypes.has(window.PortalResourceChips.resourceTypeFromAddress(address));
   const isArticle = address => /^article_[0-9a-f]{12}$/.test(address || "");
+  const isResident = address => /^resident_[0-9a-f]{12}$/.test(address || "");
   const groups = {
+    resident: { matches: isResident, title: "Residents", empty: "暂无内容" },
     knowledge: { matches: isKnowledge, title: "Knowledge", empty: "暂无知识收藏。在知识条目或其文件旁点击星标即可添加。" },
     article: { matches: isArticle, title: "收藏的 Article", empty: "暂无 Article 收藏。点击当前文章旁的星标即可添加。" },
   };
@@ -75,6 +77,7 @@ export default (() => {
   function mountButton(container, address = container.dataset.resourceFavorite) {
     if (container.dataset.resourceFavorite !== address) container.dataset.resourceFavorite = address;
     container.hidden = !(isKnowledge(address) || isArticle(address)
+      || (isResident(address) && container.closest('[data-resource-favorites="resident"]'))
       || (container.hasAttribute("data-workspace-favorite") && window.PortalResourceChips.isRootId(address)));
     if (container.hidden) {
       removeButton(container); container.replaceChildren();
@@ -110,12 +113,19 @@ export default (() => {
       && await window.PortalPreview?.request({ resourceAddress: address, title: reference.title, source: "resource", mode: "new-tab" })) return;
     if (owner !== identity) return;
     if (!reference.url) throw new Error(text("此资源没有可打开的页面"));
-    window.location.assign(reference.url);
+    const destination = new URL(reference.url, window.location.href);
+    if (isResident(address)) destination.searchParams.set("open_chat", "1");
+    window.location.assign(destination.href);
   }
 
   function renderList(root, body) {
     const group = groupFor(root);
-    const favorites = items.filter(item => group.matches(item.address));
+    const favorites = items.filter(item => {
+      if (!group.matches(item.address)) return false;
+      if (group !== groups.resident) return true;
+      const deletion = window.PortalResidentService?.deletionState?.(item.address);
+      return !deletion?.deletion_pending && !deletion?.deleted;
+    });
     const count = root.querySelector("[data-resource-favorite-count]");
     count.textContent = String(favorites.length);
     count.hidden = !favorites.length;
@@ -133,7 +143,8 @@ export default (() => {
       const row = node("div", "portalNavRow resourceFavoriteRow");
       const button = node("button", "portalNavRowMain resourceFavoriteOpen"); button.type = "button";
       const title = item.title || item.address;
-      const status = item.status === "denied" ? text("无访问权限") : item.status === "missing" ? text("资源不存在") : "";
+      const status = item.status === "denied" ? text("无访问权限") : item.status === "missing" ? text("资源不存在")
+        : item.status === "unavailable" ? text("暂时无法确认状态") : "";
       button.append(node("span", "portalNavRowLabel resourceFavoriteTitle", status ? `${status} · ${title}` : title));
       const resourceType = item.resource_type || window.PortalResourceChips?.resourceTypeFromAddress?.(item.address);
       const meta = [resourceType, item.project || item.project_id, status].filter(Boolean).join(" · ");

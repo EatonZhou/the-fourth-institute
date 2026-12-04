@@ -8,10 +8,10 @@ window.PortalLineageWorkbenchSidebarFavorites ??= (() => {
 
   const DEPENDENCIES = Object.freeze([
     "$id", "bindAgentCardControls", "consoleStateHtml", "esc", "favoriteStar", "isFavoriteAgent",
-    "isFavoriteLineageSidebarItem", "lineageFavoriteSelectionId", "lineageSidebarResidentsForItem",
+    "isFavoriteLineageSidebarItem", "lineageFavoriteSelectionId",
     "lineageSidebarRoots", "projectCardHtml", "projectFavoriteSelectionId", "renderActivityRecentRail",
-    "renderAgentFloatingMenu", "renderRegisteredResidentItem", "residentByMenuId", "residentNavigationShortcutsHtml",
-    "residentSelectionId", "state", "toggleResidentProjectGroup", "writeLineageUiState",
+    "renderAgentFloatingMenu", "renderRegisteredResidentItem", "residentNavigationShortcutsHtml",
+    "state", "toggleResidentProjectGroup", "writeLineageUiState",
   ]);
 
   function createSidebarFavorites(dependencies) {
@@ -19,9 +19,9 @@ window.PortalLineageWorkbenchSidebarFavorites ??= (() => {
     if (missing.length) throw new Error(`PortalLineageWorkbenchSidebarFavorites is missing: ${missing.join(", ")}`);
     const {
       $id, bindAgentCardControls, consoleStateHtml, esc, favoriteStar, isFavoriteAgent, isFavoriteLineageSidebarItem,
-      lineageFavoriteSelectionId, lineageSidebarResidentsForItem, lineageSidebarRoots, projectCardHtml,
+      lineageFavoriteSelectionId, lineageSidebarRoots, projectCardHtml,
       projectFavoriteSelectionId, renderActivityRecentRail, renderAgentFloatingMenu, renderRegisteredResidentItem,
-      residentByMenuId, residentNavigationShortcutsHtml, residentSelectionId, state, toggleResidentProjectGroup,
+      residentNavigationShortcutsHtml, state, toggleResidentProjectGroup,
       writeLineageUiState,
     } = dependencies;
 
@@ -39,10 +39,6 @@ window.PortalLineageWorkbenchSidebarFavorites ??= (() => {
         const selectionId = lineageFavoriteSelectionId(item);
         if (!selectionId || representedSelections.has(selectionId) || !isFavoriteLineageSidebarItem(item)) continue;
         representedSelections.add(selectionId);
-        lineageSidebarResidentsForItem(item)
-          .map(member => residentSelectionId(member))
-          .filter(Boolean)
-          .forEach(memberSelectionId => representedSelections.add(memberSelectionId));
         targets.push({
           selectionId,
           target: { type: "resident", item },
@@ -50,13 +46,9 @@ window.PortalLineageWorkbenchSidebarFavorites ??= (() => {
       }
       for (const selectionId of state.favoriteAgentIds) {
         if (representedSelections.has(selectionId)) continue;
-        const deletion = window.PortalResidentService?.deletionState?.(selectionId.startsWith("resident:")
-          ? selectionId.slice("resident:".length) : "");
-        if (deletion?.deletion_pending || deletion?.deleted) continue;
+        if (selectionId.startsWith("resident:")) continue;
         const status = state.favoriteStatuses[selectionId] || { status: "unavailable" };
-        const resident = residentByMenuId(selectionId);
-        if (resident) targets.push({ selectionId, target: { type: "resident", item: resident } });
-        else if (selectionId.startsWith("project:") && status.status === "denied") targets.push({ selectionId, target: { type: "project", item: {
+        if (selectionId.startsWith("project:") && status.status === "denied") targets.push({ selectionId, target: { type: "project", item: {
           id: selectionId, project_id: selectionId.slice(8), title: selectionId.slice(8), items: [],
           accessible: false, unavailable: true, favoriteSelectionId: selectionId,
         } } });
@@ -148,7 +140,7 @@ window.PortalLineageWorkbenchSidebarFavorites ??= (() => {
       const content = state.favoriteLoadError
         ? consoleStateHtml("收藏加载失败，请点击刷新重试。", { state: "error" })
         : favoriteResidentGroups().map(renderFavoriteResidentGroup).join("");
-      root.innerHTML = window.PortalI18n.html`<div class="agentList favoriteAgentList">${residentNavigationShortcutsHtml()}${content}<div data-resource-favorites></div></div>`;
+      root.innerHTML = window.PortalI18n.html`<div class="agentList favoriteAgentList">${residentNavigationShortcutsHtml()}${content}<div data-resource-favorites="resident"></div><div data-resource-favorites></div></div>`;
       void window.PortalUIPrimitives.paintAvatars(root);
       renderActivityRecentRail();
       root.querySelectorAll("details[data-favorite-group]").forEach(section => {

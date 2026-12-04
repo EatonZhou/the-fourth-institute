@@ -174,9 +174,9 @@ window.PortalLineageWorkbenchSidebar ??= (() => {
     });
     const { renderFavoriteList } = PortalLineageWorkbenchSidebarFavorites.createSidebarFavorites({
       $id, bindAgentCardControls, consoleStateHtml, esc, favoriteStar, isFavoriteAgent, isFavoriteLineageSidebarItem,
-      lineageFavoriteSelectionId, lineageSidebarResidentsForItem, lineageSidebarRoots, projectCardHtml,
+      lineageFavoriteSelectionId, lineageSidebarRoots, projectCardHtml,
       projectFavoriteSelectionId, renderActivityRecentRail, renderAgentFloatingMenu, renderRegisteredResidentItem,
-      residentByMenuId, residentNavigationShortcutsHtml, residentSelectionId, state, toggleResidentProjectGroup,
+      residentNavigationShortcutsHtml, state, toggleResidentProjectGroup,
       writeLineageUiState,
     });
     const {
