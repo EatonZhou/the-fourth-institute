@@ -101,5 +101,8 @@ def prune(directory, state_dir, state, *, apply):
         return {"skipped": f"runtime inventory incomplete: {type(exc).__name__}"}
     if apply:
         for path in paths:
+            if path.name.startswith("antigravity-cli-"):
+                # Validated CLI packages are write-protected against the native updater.
+                path.chmod(path.stat().st_mode | 0o200)
             shutil.rmtree(path)
     return {"removed" if apply else "candidates": [p.name for p in paths]}

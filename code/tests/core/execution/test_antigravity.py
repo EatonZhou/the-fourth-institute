@@ -8,6 +8,7 @@ from tests.support.antigravity_test_support import FAKE, agent, context, invocat
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
 import sys
 import threading
@@ -770,7 +771,15 @@ def test_installer_verifies_official_cli_before_activation(monkeypatch, tmp_path
     env = {"HOME": str(tmp_path), "GEMINI_HOME": str(tmp_path / "account")}
     assert runtime.command(env) == [str(runtime.binary_path(target)), "acp", "--process-per-session",
                                     "--gemini-dir", "account", "--app-data-dir", "antigravity-acp"]
-    runtime.binary_path(target).write_bytes(b"other build")
+    binary = runtime.binary_path(target)
+    if os.name == "posix":
+        assert not (target.stat().st_mode & 0o222 or binary.stat().st_mode & 0o222)
+        if os.geteuid() != 0:
+            with pytest.raises(PermissionError):
+                binary.rename(target / "agy.123.old")
+        # The integrity check must also reject damage by a privileged writer.
+        binary.chmod(0o755)
+    binary.write_bytes(b"other build")
     with pytest.raises(runtime.NativeAgentUnavailable):
         runtime.command(env)
     release["sha512"] = "0" * 128

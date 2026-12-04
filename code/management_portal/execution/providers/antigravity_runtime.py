@@ -1,6 +1,7 @@
 """Stage Google’s CLI using its platform-specific official release manifest."""
 from __future__ import annotations
 
+from contextlib import contextmanager
 from functools import lru_cache
 import hashlib
 import json
@@ -55,6 +56,26 @@ def latest_distribution():
 
 def binary_path(root):
     return root / ("agy.exe" if sys.platform == "win32" else "agy")
+
+
+def protect_installation(root):
+    """A standalone CLI invocation can start its updater outside the managed ACP environment."""
+    if os.name == "posix":
+        binary = binary_path(root)
+        binary.chmod(binary.stat().st_mode & ~0o222)
+        root.chmod(root.stat().st_mode & ~0o222)
+
+
+@contextmanager
+def _installing(root):
+    root.mkdir(parents=True, exist_ok=True)
+    if os.name == "posix":
+        root.chmod(root.stat().st_mode | 0o200)
+    try:
+        yield
+    finally:
+        if (root / ".portal-validated").is_file() and binary_path(root).is_file():
+            protect_installation(root)
 
 
 def _digest(path):
@@ -117,10 +138,11 @@ class AntigravityRuntime(updates.ProviderRuntime):
         root = updates.RUNTIMES / f"antigravity-cli-{self.version_label(versions)}"
         existing = self._record(root)
         if existing.get("version") == version and existing["sha512"] == item["sha512"] and _digest(binary_path(root)) == existing.get("binary_sha256"):
-            self.mark_edition(root, version)
+            with _installing(root):
+                self.mark_edition(root, version)
             return root
-        root.mkdir(parents=True, exist_ok=True)
-        with tempfile.TemporaryDirectory(dir=root) as scratch:
+        root.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=root.parent) as scratch:
             stage = Path(scratch)
             binary = binary_path(stage)
             with tempfile.TemporaryFile() as archive:
@@ -160,9 +182,10 @@ class AntigravityRuntime(updates.ProviderRuntime):
             record = {"version": version, "sha512": item["sha512"], "binary_sha256": _digest(binary)}
             (stage / "distribution.json").write_text(json.dumps(record) + "\n")
             (stage / ".portal-validated").write_text(version + "\n")
-            for file in (binary, stage / "distribution.json", stage / ".portal-validated"):
-                file.replace(root / file.name)
-            self.mark_edition(root, version)
+            with _installing(root):
+                for file in (binary, stage / "distribution.json", stage / ".portal-validated"):
+                    file.replace(root / file.name)
+                self.mark_edition(root, version)
         return root
 
 
