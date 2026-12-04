@@ -137,11 +137,18 @@ def test_page_mutations_use_real_rpc_and_one_resource_lifecycle(lifecycle, monke
     assert resources._index().project_updated.call_args.args[1]["published_revision"] == 2
     notify.assert_not_called()
 
-    forget = mock.Mock(wraps=resources._registrations.forget)
-    monkeypatch.setattr(resources._registrations, "forget", forget)
+    from management_portal.resources.directory import registrations
+    unregister = mock.Mock(wraps=registrations.unregister_identity)
+    monkeypatch.setattr(registrations, "unregister_identity", unregister)
     monkeypatch.setattr(service, "isa", lambda *args, **kwargs: pytest.fail("Deleting a page must not change Lineage"))
     assert http.post("/api/workbenches/delete", {"id": app_id}, "alice") == {"deleted": app_id}
-    forget.assert_called_once_with(app_id)
+    unregister.assert_called_once_with(app_id, connection=mock.ANY, actor="alice")
+    assert registrations.is_deleted(app_id)
+    with resources._registrations._database.read() as connection:
+        receipt = connection.execute(
+            "SELECT deleted FROM resource_registration_operations WHERE resource_id=%s", (app_id,)
+        ).fetchone()
+    assert receipt and receipt["deleted"] is True
     resources._index().project_unregistered.assert_called_once_with("workbench", app_id)
     notify.assert_not_called()
     with pytest.raises(ResourceOperationError) as raised:
