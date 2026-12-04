@@ -99,7 +99,10 @@ def initialize_directory_dependencies(connection):
     from management_portal.resources.registry_store import initialize_directory_owner
     from management_portal.resources.content_directories import import_restored
     from management_common.portal.database import portal_database
+    from management_common.tasks.schema import install_schema as install_task_schema, schema as task_schema
     wrapped = PostgresConnection(connection)
+    wrapped.execute(f"CREATE SCHEMA IF NOT EXISTS {task_schema()}")
+    install_task_schema(wrapped)
     initialize_directory_owner(wrapped)
     from management_portal.resources.registry_store import initialize_current_owner_tables
     from management_portal.resources.repo_store import import_restored as import_repos
