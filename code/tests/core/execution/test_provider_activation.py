@@ -393,7 +393,7 @@ def test_committed_release_handles_worker_loss_and_rollback():
             assert not list(listener.notifies(timeout=0.05))
             update("completed", "{}")
             writer.commit()
-            assert [event.payload for event in listener.notifies(timeout=2, stop_after=1)] == [db.schema + ":execution,claim,control"]
+            assert [event.payload for event in listener.notifies(timeout=2, stop_after=1)] == [f"{db.schema}:execution,id={request.execution_id},claim,control"]
             assert not updates._active_executions("codex")
     finally:
         db.close()

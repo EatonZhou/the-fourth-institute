@@ -38,7 +38,10 @@ def test_catalog_default_path_visible_only_to_account_registrars(tmp_path, monke
     from management_portal.execution import isa
     from management_portal import permission_system
     monkeypatch.setattr(store, 'registrations', lambda: [])
-    monkeypatch.setattr(permission_system, 'permitted', lambda *args: iter([('preview', allowed)]))
+    def allows(actor, action, target):
+        assert (actor, action, target) == ('test', 'BrowseProviderAccountDirectories', {})
+        return allowed
+    monkeypatch.setattr(permission_system, 'allows', allows)
     monkeypatch.setattr(paths, 'default_account_directory_prefix', lambda p: str(tmp_path / p) + '/')
     rows = isa.list_providers(SimpleNamespace(caller='test', argument={'include_runtime': False}.get))['providers']
     for row in rows:
