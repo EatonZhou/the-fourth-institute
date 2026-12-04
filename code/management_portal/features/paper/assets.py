@@ -10,7 +10,7 @@ from typing import Any
 
 from .asset_status import _latest_assets_job, assets_job_status
 from management_common.file.lock import lock_stream
-from .task_queue import enqueue
+from .task_queue import WAIT_FOR_EXPIRY, enqueue
 from management_portal.features.paper.figures import extract_figures
 from management_portal.features.paper.records import _now
 from management_portal.features.paper.refs import extract_refs
@@ -86,7 +86,7 @@ def _admit_attempt(attempt_id, payload):
 def run_task(task_id, payload):
     paper_id, job_id = payload["paper_id"], payload["job_id"]
     if payload.get("legacy"):
-        return 60
+        return WAIT_FOR_EXPIRY
     if not _paper_by_id(paper_id):
         return
     with _admission_path(paper_id).open("a+b") as stream, lock_stream(stream):

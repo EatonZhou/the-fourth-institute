@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from .task_queue import WAIT_FOR_EXPIRY
 from contextvars import ContextVar
 import hashlib
 import http.client
@@ -449,7 +450,7 @@ def _run_ccf_web_enrichment_job(cache_path: Path, paper: dict, actor: str = "") 
 
 def run_task(task_id, payload):
     if payload.get("legacy"):
-        return 60
+        return WAIT_FOR_EXPIRY
     paper = payload["paper"]
     path = _ccf_enrichment_cache_path(paper)
     with path.with_suffix(".lock").open("a+b") as stream, lock_stream(stream):

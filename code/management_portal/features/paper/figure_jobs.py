@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+from .task_queue import WAIT_FOR_EXPIRY
 from io import BytesIO
 import json
 import os
@@ -471,7 +472,7 @@ def _enqueue_figure(paper_id, figure_id, actor, entry, generated_id=""):
 
 def run_task(task_id, payload):
     if payload.get("legacy"):
-        return 60
+        return WAIT_FOR_EXPIRY
     adapter = FigureAdapter(payload["paper_id"], payload["figure_id"], payload["generated_id"])
     job = adapter.get(adapter.identity)
     if not job or job.get("task_id") != task_id:

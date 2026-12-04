@@ -179,3 +179,40 @@ def test_migrated_table_deadline_uses_creation_time(store):
     job_ownership.expire_task("old-exp", {}, "late callback", adapter=adapter)
     assert state_store.get("exp_jobs", "old-exp")["error"] == "deadline"
     assert state_store.get("exp_jobs", "adopt")["status"] == "running"
+
+
+def test_migration_preserves_admitted_task_and_its_actor(store):
+    from management_portal.features.paper import state_store, task_migration, task_queue
+    from management_portal.resources import business_tasks_store
+
+    business_tasks_store.install()
+    state_store.append("collector_jobs", {
+        "job_id": "collector-admitted", "created_at": 1, "created_by": "alice", "status": "running",
+    })
+    task_queue.enqueue("collection", "collector-admitted", {"actor": "alice"})
+    assert task_migration.migrate(apply=True)["inserted"] == {}
+    with business_tasks_store.database().read() as conn:
+        row = conn.execute("SELECT payload FROM tasks WHERE kind='paper-collection' AND task_id='collector-admitted'").fetchone()
+    assert row["payload"] == {"actor": "alice"}
+
+
+def test_migrated_passive_jobs_wait_until_their_original_deadline(store):
+    from datetime import datetime, timezone
+    from management_portal.features.paper import task_queue
+    from management_portal.resources import business_tasks_runtime, business_tasks_store
+
+    business_tasks_store.install()
+    task_queue.register_handlers()
+    kinds = ("translation", "ccf", "summary", "assets", "registration-draft", "figure")
+    with business_tasks_store.database().transaction() as conn:
+        for kind in kinds:
+            task_queue.enqueue(kind, "old", {"legacy": True, "paper_id": "paper-old", "job_id": "old"}, connection=conn,
+                               created_at=datetime.now(timezone.utc).timestamp() - 3600)
+        jobs = business_tasks_store.claim(conn, "fixture", ["paper-" + k for k in kinds],
+                                          expired=False, limit=len(kinds), lease_seconds=30)
+        assert len(jobs) == len(kinds)
+        for job in jobs:
+            run, _ = business_tasks_runtime._HANDLERS[job["kind"]]
+            delay = run(job["task_id"], job["payload"])
+            business_tasks_store.finish(conn, job, delay=delay)
+        assert conn.execute("SELECT count(*) FROM tasks WHERE next_attempt_at=deadline_at").fetchone()[0] == len(kinds)

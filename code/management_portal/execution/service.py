@@ -13,7 +13,7 @@ import threading
 import time
 from dataclasses import replace
 from pathlib import Path
-from typing import Any, Callable, cast
+from typing import Any
 
 from management_common import loaded_modules
 from management_common.instance.manifest import load as load_instance

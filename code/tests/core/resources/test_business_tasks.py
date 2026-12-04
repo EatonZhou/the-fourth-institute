@@ -189,4 +189,3 @@ def test_installed_domains_register_on_cold_and_repeated_web_start(monkeypatch):
     assert "workbench.generation" in first
     assert "society.resident_terminal" in first
     assert all(callable(run) and callable(expire) for run, expire in first.values())
-

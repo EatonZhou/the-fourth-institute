@@ -6,8 +6,8 @@ from contextlib import nullcontext
 from typing import Any
 
 from management_common.process.observation import process_identity, process_is_alive
-from .business_tasks_runtime import register
-from .business_tasks_store import enqueue
+from .business_tasks_runtime import register as register
+from .business_tasks_store import enqueue as enqueue
 
 _LOCK = threading.RLock()
 _ACTIVE: set[str] = set()

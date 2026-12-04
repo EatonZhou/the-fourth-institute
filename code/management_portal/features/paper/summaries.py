@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from .task_queue import WAIT_FOR_EXPIRY
 from pathlib import Path
 from contextlib import contextmanager, nullcontext
 import hashlib
@@ -93,7 +94,7 @@ def _start_summary_task(paper_id: str, *, actor: str, job_id="", retry_of="", co
 def run_task(job_id, payload):
     paper_id = payload["paper_id"]
     if payload.get("legacy"):
-        return 60  # No authenticated admission for this file. Expiry settles the record.
+        return WAIT_FOR_EXPIRY
     if not _paper_by_id(paper_id):
         return None
     actor = payload["actor"]

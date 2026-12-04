@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 
 from management_common.instance.locations import located_path
+from ...resources.business_tasks_store import database as task_database
 from ...resources.registry_store import get_registry_store
 from . import state_store as store
 from .figures import _figures_json_path, _read_figure_extraction_metadata
@@ -109,9 +110,8 @@ def pending():
 
 
 def verify():
-    from ...resources.business_tasks_store import database
     states = Counter()
-    with database().read() as connection:
+    with task_database().read() as connection:
         for kind, identity, _, _ in pending():
             row = connection.execute("SELECT state FROM tasks WHERE kind=%s AND task_id=%s",
                                      ("paper-" + kind, identity)).fetchone()
@@ -125,7 +125,14 @@ def migrate(*, apply=False):
     for kind, identity, payload, timestamp in pending():
         candidates[kind] += 1
         if apply:
-            with store.database().transaction() as connection:
+            with task_database().transaction() as connection:
+                # This offline migration only fills gaps. Live admission already
+                # recorded the original actor, lifecycle and deadline for this ID.
+                existing = connection.execute(
+                    "SELECT 1 FROM tasks WHERE kind=%s AND task_id=%s", ("paper-" + kind, identity)
+                ).fetchone()
+                if existing:
+                    continue
                 if enqueue(kind, identity, payload, connection=connection, created_at=timestamp):
                     inserted[kind] += 1
     return {"apply": apply, "candidates": dict(candidates), "inserted": dict(inserted)}

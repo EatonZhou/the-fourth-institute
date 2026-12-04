@@ -3,6 +3,7 @@
 No Resident route, daemon scheduler, browser identity, or provider credentials.
 Only the existing ExecutionService executes DeepSeek model requests.
 """
+from .task_queue import WAIT_FOR_EXPIRY
 from management_common.runtime_configuration import configuration as process_configuration
 import hashlib
 from dataclasses import asdict
@@ -399,7 +400,7 @@ class ReaderTranslationService:
 
 def run_task(task_id, payload):
     if payload.get("legacy"):
-        return 60
+        return WAIT_FOR_EXPIRY
     from management_common.principal.principal_core import actor_principal
     principal = actor_principal(payload["actor"])
     context = {"type": "agent" if principal.kind == "resident" else "user", "id": principal.id,
