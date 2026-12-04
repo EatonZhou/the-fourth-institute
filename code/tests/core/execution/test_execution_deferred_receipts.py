@@ -33,7 +33,7 @@ def test_failed_turn_recovers_provider_receipts_and_session_from_the_committed_c
                          "pending_session_binding": {"context_injection_count": 1}}, **owner)
     scheduler.finish(ExecutionResult(execution_id, status="failed", error="failed turn"), **owner)
     assert [scheduler.input_control(control.control_id)["status"] for control in controls] == ["delivered", "failed"]
-    assert dict(contributions("business_tasks.handlers"))["execution"] is durable_tasks.register_handlers
+    assert dict(contributions("business_tasks.handlers.ExecutionService"))["execution"] is durable_tasks.register_handlers
     with business_tasks_store.database().read() as connection:
         row = connection.execute("SELECT payload FROM tasks WHERE kind=%s AND task_id=%s",
                                  (durable_tasks.BIND, execution_id)).fetchone()
