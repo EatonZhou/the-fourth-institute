@@ -109,7 +109,9 @@ class TranslationCache:
     def get(self, context, task_id):
         actor = self._actor(context)
         with self.database.read() as db:
-            row = db.execute(f"""SELECT t.payload->'descriptor',t.state,r.result,t.last_error,r.outcome
+            row = db.execute(f"""SELECT t.payload->'descriptor',
+                CASE WHEN t.state='queued' AND coalesce(t.progress->>'phase','new') <> 'new'
+                     THEN 'running' ELSE t.state END AS status,r.result,t.last_error,r.outcome
                 FROM reader_translation_tasks r JOIN {job_records.tasks()} t
                 ON t.kind='paper-translation' AND t.task_id=r.task_id WHERE r.task_id=%s""", (task_id,)).fetchone()
         if not row: raise KeyError('translation task missing')
