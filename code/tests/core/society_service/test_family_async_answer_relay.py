@@ -54,7 +54,7 @@ def nested_answer(quota_family, monkeypatch):
     from management_portal.society_service.family import direct_delivery as family_direct_delivery
     # Pause only the automatic next hop while admitting the inner facade.
     with monkeypatch.context() as boundary:
-        boundary.setattr(family_direct_delivery, "resume", lambda *_: None)
+        boundary.setattr(family_direct_delivery, "deliver", lambda *_: None)
         first = relay_domain.relay_message(f.facade, answer_id, f.member, ACTOR)
     assert first["message_id"] == answer_id
     assert family_facade.relay_source_of(f.member, answer_id) == (f.facade, answer_id)

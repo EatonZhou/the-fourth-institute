@@ -244,9 +244,11 @@ def drain_event_backlog(
     results: list[dict[str, Any]] = []
     # Read again only after a delivery attempt; a claim that finds nothing
     # changes no state, so the remaining wires are chosen from the same read.
-    lineage: dict[str, Any] = {}
-    stale = True
+    lineage = current
+    stale = bool(expired_events)
     # Nothing is left that this drain could deliver.
+    plan = _compiled_program(lineage)
+    runtime_view = _program_invoke_wire_runtime_view(lineage)
     complete = False
     for _index in range(max(1, min(128, int(max_events or 32)))):
         with _lineage_scope(lineage_id):

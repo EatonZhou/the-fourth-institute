@@ -50,7 +50,7 @@ DOMAIN_RPC_WRITES = {
     # Registering the deadline wakes observers inside the Society owner.
     "lineage": {"register_provider_validation", "set_validation_stage", "finish_validation",
                 "create_lineage_resident", "ensure_personal_ama", "delete_personal_ama", "ensure_personal_assistant",
-                "provision_project_principal", "retry_lineage_projections"},
+                "provision_project_principal", "retry_lineage_projections", "delete_scoped_script_run"},
     "service_invocation": {
         "prepare_batches", "submit_batch", "get_batch", "get_invocation", "cancel_invocation", "fail_invocation",
     },
