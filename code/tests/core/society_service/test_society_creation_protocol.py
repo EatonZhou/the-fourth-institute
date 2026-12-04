@@ -389,18 +389,22 @@ def test_fork_recovers_published_files_and_frozen_identity(future_creation_store
     _append_conversation_turn(source['resident_id'], 0)
     attempted = []
     save = resident_record_domain.save_resident_record
+    class ForkInterrupted(BaseException):
+        """Simulate losing the process before registration can handle an error."""
+
     def fail(record, **kwargs):
         if record['resident_id'] != source['resident_id']:
             attempted.append(dict(record))
             save(record, **kwargs)
-            raise RuntimeError('fork commit interrupted')
+            raise ForkInterrupted('fork commit interrupted')
         return save(record, **kwargs)
     with creation_operation('fork-recovery'):
         with monkeypatch.context() as patch:
             patch.setattr(resident_record_domain, 'save_resident_record', fail)
-            with pytest.raises(RuntimeError, match='fork commit'):
+            with pytest.raises(ForkInterrupted, match='fork commit'):
                 resident_domain.create_resident_full_context_fork(source['resident_id'], 'sample_admin')
         folder = resident_record_domain.resident_folder_path(attempted[0])
+        assert (folder / 'resident.md').is_file()
         (folder / 'resident.md').write_text('edited after interruption')
         recovered = resident_domain.create_resident_full_context_fork(source['resident_id'], 'sample_admin')
         assert recovered['resident_id'] == attempted[0]['resident_id']

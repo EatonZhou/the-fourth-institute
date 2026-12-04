@@ -83,9 +83,18 @@ def recover_registration(step):
                     raise LifecycleStepPending('Registration instruction is still active')
                 receipt = store.get(instruction_id)
                 if (not receipt or receipt['instruction_id'] != instruction_id
-                        or receipt['caller'] != actor or receipt['status'] != 'failed'
-                        or not terminal_failure(receipt.get('error') or {})):
+                        or receipt['caller'] != actor or receipt['status'] != 'failed'):
                     raise LifecycleStepPending('Registration has no definitive failure receipt')
-                result = cancel_failed_registration(intent, actor, receipt['error'])
+                failure = receipt.get('error') or {}
+                cleanup = (failure.get('details') or {}).get('creation_cleanup') or {}
+                # Journal preparation can commit even when registration does not.
+                # Use the registration owner's disposition only for this allocation.
+                if (failure.get('commit_state') == 'unknown' and cleanup.get('operation_id') == key
+                        and cleanup.get('resource_id') == resource_id
+                        and cleanup.get('registration_rejected') is True):
+                    failure = {**failure, 'commit_state': 'not_committed'}
+                if not terminal_failure(failure):
+                    raise LifecycleStepPending('Registration has no definitive failure receipt')
+                result = cancel_failed_registration(intent, actor, failure)
         if not result['cleanup_complete']:
             raise LifecycleStepPending('Registration directory cleanup is pending')

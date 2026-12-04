@@ -185,7 +185,8 @@ def _cleanup_failed_registration(intent, actor, error):
             'errors': [str(cleanup_error)],
         }
     if isinstance(error, OperationError):
-        error.details['creation_cleanup'] = cleanup
+        error.details['creation_cleanup'] = {**cleanup, 'operation_id': intent.key,
+                                             'registration_rejected': True}
     else:
         error.add_note('Creation cleanup: ' + str(cleanup))
 
