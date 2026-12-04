@@ -6,6 +6,7 @@
 import psycopg
 import pytest
 
+from management_common.directory.cleanup_store import get_directory_cleanup_store
 from management_common.directory.dependencies import prepare_write
 from management_portal.society_service import workspace_dependencies as deps
 from tests.support.isa_test_support import isolated_instruction_store  # noqa: F401
@@ -83,6 +84,7 @@ def test_fixed_snapshot_binding_requires_missing_epoch_storage(setup):
         with pytest.raises(psycopg.errors.UndefinedTable, match='lineage_meta'):
             with db.transaction() as conn:
                 conn.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ')
+                get_directory_cleanup_store().lock(conn)
                 prepare_write(conn)
                 conn.execute('INSERT INTO resident_workspace_bindings VALUES (%s,%s,%s)',
                              (rid, OTHER, 'must fail'))

@@ -8,6 +8,7 @@ This regression remains red until the binding owner supplies that guarantee.
 import pytest
 import psycopg
 
+from management_common.directory.cleanup_store import get_directory_cleanup_store
 from management_common.directory.dependencies import prepare_write
 from management_common.directory.move_store import DirectoryMoveStore
 from management_portal.resources.workspace.store import get_workspace_store
@@ -34,6 +35,7 @@ def test_old_binding_writer_is_rejected_while_move_source_is_reserved(registrati
     store.ensure(other, str(tmp_path / 'outside'))
     if mutation in ('delete', 'rebind'):
         with database.transaction() as conn:
+            get_directory_cleanup_store().lock(conn)
             prepare_write(conn)
             conn.execute('INSERT INTO resident_workspace_bindings VALUES (%s,%s,%s)',
                          (rid, moving, 'retained purpose'))
