@@ -220,6 +220,37 @@ def test_stewards_new_assignment_keeps_its_author_across_a_correlated_facade(rel
     assert family_facade.relay_holder(f.facade, f.message)[1] == (f.steward, outer["message_id"])
     assert family_facade.relay_holder(f.member, mid)[1] == (f.spare, copy["message_id"])
 
+    # A fresh assignment may cite the Steward's own earlier assignment in
+    # this facade while quoting the missing-material receipt.
+    missing = _message("agent", "Missing materials", f.member)
+    repo.append_message(f.member, missing)
+    followup = run("DeliverMessage", {
+        "resident_id": f.member, "business_ref": family_facade.relay_mark(f.member, mid),
+        "message": {"content_parts": [{"type": "text", "text": "Continue with the supplied materials"}],
+                    "quote": {"message_id": missing["message_id"]}},
+    }, actor=f.steward).raise_for_error()
+    args = {"resident_id": f.member, "message_id": followup["message_id"], "member_id": f.spare}
+    continued = run("RelayMessage", args, actor=ACTOR).raise_for_error()
+    assert continued["status"] == "relayed"
+    assert run("RelayMessage", args, actor=ACTOR).raise_for_error()["message_id"] == continued["message_id"]
+    received = repo.message(f.spare, continued["message_id"])
+    assert received["author_id"] == f.steward
+    assert received["content_parts"] == repo.message(f.member, followup["message_id"])["content_parts"]
+    assert family_facade.relay_holder(f.member, mid)[1] == (f.spare, copy["message_id"])
+
+    # Seed a withdrawn source without letting the fixture router consume it.
+    cancelled = _message("user", "Withdraw this", f.steward)
+    repo.append_message(f.member, cancelled)
+    repo.set_input_state(f.member, cancelled["message_id"], "queued")
+    repo.set_input_state(f.member, cancelled["message_id"], "cancelled")
+    stale = _message("user", "Late continuation", f.steward)
+    stale["origin"] = message_origin(f.steward, initiated_by=f.steward)
+    stale["business_ref"] = family_facade.relay_mark(f.member, cancelled["message_id"])
+    repo.append_message(f.member, stale)
+    repo.set_input_state(f.member, stale["message_id"], "queued")
+    with pytest.raises(PermissionError, match="来源已撤回"):
+        family_facade.relay_sender((f.member, stale["message_id"]), stale)
+
     # A copy claiming the outer author's identity still requires the exact
     # parent link. A business reference to a different holder cannot grant it.
     original = repo.message(f.facade, f.message)

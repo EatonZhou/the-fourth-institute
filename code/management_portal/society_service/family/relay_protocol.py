@@ -115,8 +115,16 @@ def relay_sender(source: tuple[str, str] | None, message: Mapping[str, Any] | No
             initiator = origin.get("initiated_by") or sender
             upstream = repository.message(*mark)
             if (sender == initiator and sender.get("id") == stored.get("author_id")
-                    and upstream and upstream.get("author_id") != stored.get("author_id")):
-                break
+                    and upstream):
+                if upstream.get("author_id") != stored.get("author_id"):
+                    break
+                # A directly signed follow-up may cite the same author's
+                # earlier request at this facade. It carries its own authority.
+                if (mark[0] == current[0] and mark != current
+                        and origin.get("initiated_by") == sender):
+                    if repository.input_state(*mark).get("state") == "cancelled":
+                        raise PermissionError("Family 附件转交来源已撤回")
+                    break
         if parent != mark or not relay_delegates(parent, current[0]):
             raise PermissionError("Family 附件转交来源关联已失效")
         original = repository.message(*parent)
