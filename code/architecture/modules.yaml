@@ -3223,6 +3223,7 @@ modules:
   - management_portal/features/paper/figure_extraction.py
   - management_portal/features/paper/figure_jobs.py
   - management_portal/features/paper/figure_ownership.py
+  - management_portal/features/paper/figure_recovery.py
   - management_portal/features/paper/figures.py
   - management_portal/features/paper/highlights.py
   - management_portal/features/paper/instructions.py
