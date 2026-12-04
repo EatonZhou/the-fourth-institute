@@ -132,7 +132,10 @@ def test_uncertain_relay_cannot_open_another_holder(team, monkeypatch):
     message_id = _request(facade, "核对转交回执")
     original_delivery = outward_messages.deliver_to_resident
 
+    deliveries = []
+
     def unknown(*args, **kwargs):
+        deliveries.append((args, kwargs))
         raise ExecutionResponseUnknown("delivery response unavailable")
 
     monkeypatch.setattr(outward_messages, "deliver_to_resident", unknown)
@@ -140,9 +143,17 @@ def test_uncertain_relay_cannot_open_another_holder(team, monkeypatch):
         relay_domain.relay_message(facade, message_id, MEMBER, ACTOR)
     with pytest.raises(ValueError, match="待确认"):
         relay_domain.relay_message(facade, message_id, SPARE, ACTOR)
-    monkeypatch.setattr(outward_messages, "deliver_to_resident", original_delivery)
+    from management_portal.hatg.contracts import InstructionError
+
+    with pytest.raises(InstructionError) as unresolved:
+        relay_domain.relay_message(facade, message_id, MEMBER, ACTOR)
+    assert unresolved.value.code == "instruction.in_progress"
+    (args, kwargs), = deliveries
+    accepted = original_delivery(*args, **kwargs)
     receipt = relay_domain.relay_message(facade, message_id, MEMBER, ACTOR)
     assert receipt["member_id"] == MEMBER
+    assert receipt["message_id"] == accepted["message_id"]
+    assert len(deliveries) == 1
     assert not store.family_relays.get("lineage_000000000001", facade).get("pending_deliveries")
 
 

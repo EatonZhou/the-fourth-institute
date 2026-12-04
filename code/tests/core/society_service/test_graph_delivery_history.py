@@ -1,17 +1,39 @@
 """Exercise deletion cleanup and the quiescent migration against isolated owner tables."""
 
+from uuid import uuid4
+
 import pytest
 
 from management_portal.society_service import state_store
 from management_portal.society_service.graph import graph_storage, paths, retirement
 from management_portal.society_service.lineage import program_wire_queue
-from management_portal.society_service.service_invocation_store import (
-    ServiceInvocationStore,
-)
+from management_common.portal.database import _database_schema
 from scripts import migrate_graph_delivery_history as migration
 from tests.support.lineage_program_runtime_claims_test_support import _event, lineage_id
 
 WIRE = "wire_expired"
+
+
+@pytest.fixture
+def plan_183_invocations(lineage_id, monkeypatch):
+    """The offline Plan 183 input predates moving invocation state into tasks."""
+    schema = _database_schema("hist_" + uuid4().hex[:12])
+    database = state_store.get_lineage_data_store().database
+    with database.transaction() as connection:
+        connection.execute(f'CREATE SCHEMA "{schema}"')
+        connection.execute(f'''CREATE TABLE "{schema}".service_invocations (
+            actor TEXT, surface TEXT, search_id TEXT, generation BIGINT, status TEXT,
+            batches_json JSONB NOT NULL, PRIMARY KEY(actor,surface,search_id,generation))''')
+        connection.execute(f'''CREATE TABLE "{schema}".service_run_fences (
+            actor TEXT, surface TEXT, search_id TEXT, generation BIGINT, reason TEXT,
+            PRIMARY KEY(actor,surface,search_id,generation))''')
+    monkeypatch.setattr(migration, "_database_schema",
+                        lambda name: schema if name == "service_invocations" else _database_schema(name))
+    try:
+        yield schema
+    finally:
+        with database.transaction() as connection:
+            connection.execute(f'DROP SCHEMA "{schema}" CASCADE')
 
 
 def pending(lid):
@@ -24,9 +46,8 @@ def pending(lid):
     return path
 
 
-def test_migration_retires_only_reviewed_wires_and_is_repeatable(lineage_id):
+def test_migration_retires_only_reviewed_wires_and_is_repeatable(lineage_id, plan_183_invocations):
     database = state_store.get_lineage_data_store().database
-    ServiceInvocationStore().install()
     path = pending(lineage_id)
     with database.transaction() as c:
         c.execute(
@@ -75,17 +96,15 @@ def test_deleted_wire_recovery_preserves_live_unknown_delivery(lineage_id):
 
 
 @pytest.mark.parametrize("recovery_key", ["effect-awaiting-decision", ""])
-def test_offline_reconciliation_preserves_manual_and_pending_evidence(lineage_id, recovery_key, monkeypatch):
+def test_offline_reconciliation_preserves_manual_and_pending_evidence(lineage_id, recovery_key, monkeypatch, plan_183_invocations):
     from management_portal.society_service.graph import delivery_budget
     from management_portal.society_service.resident import conversation_stream
     from tests.support.canonical_domain_fixture import canonical_projection
-    from management_common.portal.database import _database_schema
 
     rid = "resident_83c43fe38c41"
     canonical_projection(rid, lineage_id=lineage_id)
-    ServiceInvocationStore().install()
     database = state_store.get_lineage_data_store().database
-    svc = '"' + _database_schema("service_invocations") + '"'
+    svc = '"' + plan_183_invocations + '"'
     with database.transaction() as c:
         c.execute(
             "INSERT INTO lineage_edges(edge_id,lineage_id,edge_type,source_node_id,target_node_id) "
@@ -143,7 +162,7 @@ def test_offline_reconciliation_preserves_manual_and_pending_evidence(lineage_id
         ]
 
 
-def test_info_migration_only_finishes_the_reviewed_step(lineage_id, monkeypatch, tmp_path):
+def test_info_migration_only_finishes_the_reviewed_step(lineage_id, monkeypatch, tmp_path, plan_183_invocations):
     import json
     import sys
 
@@ -154,7 +173,6 @@ def test_info_migration_only_finishes_the_reviewed_step(lineage_id, monkeypatch,
     rid = "resident_83c43fe38c41"
     canonical_projection(rid, lineage_id=lineage_id)
     store = state_store.get_lineage_data_store()
-    ServiceInvocationStore().install()
     definition = store.lineage_definition(lineage_id)
     definition["nodes"] = [{"id": rid}]
     source = "event_source_watch_info"

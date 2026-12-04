@@ -308,6 +308,7 @@ def test_failed_creation_does_not_block_lineage_directory_cleanup(lineage_store,
             lineage_handoffs.execute_handoff(lid, handoff['id'], 'sample_admin')
     lineage_lifecycle.delete_lineage(lid, 'sample_admin')
     directory_maintenance.run(test_roots=[])
+    run_directory_tasks(get_directory_cleanup_store())
     assert not folder.exists(), cleanup_evidence()
     with portal_database(schema='directory_lifecycle').read() as conn:
         row = conn.execute('SELECT aborted,cleanup_complete FROM resource_creations WHERE actor=%s', (lid,)).fetchone()
