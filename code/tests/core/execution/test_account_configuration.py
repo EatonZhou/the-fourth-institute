@@ -149,12 +149,30 @@ def test_only_registered_codex_subscriptions_can_be_configured(monkeypatch, prov
     assert error.value.details["reason"] == "provider.capability_unsupported"
 
 
-def test_configuration_instructions_require_shared_admin():
+def test_configuration_instructions_require_shared_admin(monkeypatch):
     import json
+    from management_portal import permission_system
+    from management_portal.execution.accounts import backends
     from management_portal.hatg.catalog.environment import DECLARATIONS
+    from tests.support.permission_test_support import enable
+
+    permissions = enable(monkeypatch)
+    manager = 'backend_manager'
+    permissions.users(manager)
+    accounts = {key: {'account_id': key, 'kind': 'subscription_login'} for key in ('first', 'second')}
+    monkeypatch.setattr(backends.registration_store, 'registration', accounts.get)
+    first = backends.account_registered(accounts['first'], manager)
+    backends.account_registered(accounts['second'], '', use_scope=[manager])
     root = Path(__file__).resolve().parents[3]
     default = json.loads((root / 'management_portal/permission_system/scheme/builtin/default.json').read_text())
     declarations = {d.name: d for d in DECLARATIONS}
     for name in owner.HANDLERS:
-        assert default['instructions'][name] == {'a': '@admin', 'r': '@shared'}
+        assert default['instructions'][name] == {'a': '@admin'}
+        assert permission_system.allows(manager, name, {'account_id': 'first'})
+        assert not permission_system.allows(manager, name, {'account_id': 'second'})
         assert declarations[name].owner == 'execution'
+    permissions.administrator(manager)
+    for name in owner.HANDLERS:
+        assert permission_system.allows(manager, name, {'account_id': 'second'})
+        permissions.deny(manager, first['resource_id'], name)
+        assert not permission_system.allows(manager, name, {'account_id': 'first'})

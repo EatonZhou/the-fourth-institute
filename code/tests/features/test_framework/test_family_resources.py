@@ -45,8 +45,23 @@ def test_tau_family_cleanup_uses_domain_owner_and_preserves_existing_member(line
     assert made['facade_resident_id'] not in nodes
 
 
+@pytest.fixture
+def family_index(future_creation_store, monkeypatch):
+    from management_portal.workbench.integration import resource_index_backend
+    from management_portal.workbench.integration.resource_index_registries import CollaborationRegistryAdapter
+
+    # Exercise the collaboration publisher and its real index without starting
+    # unrelated site-wide scans against the same disposable database.
+    index = resource_index_backend.ResourceIndexService(adapters=[CollaborationRegistryAdapter()])
+    monkeypatch.setattr(resource_index_backend, "get_service", lambda: index)
+    try:
+        yield index
+    finally:
+        index.adapter_layer.stop()
+
+
 @pytest.fixture(autouse=True)
-def family_publication(lineage, monkeypatch):
+def family_publication(family_index, lineage, monkeypatch):
     # Creation fixtures stub resource publication; exercise the real owner here.
     monkeypatch.setattr(lineage_state, "_sync_lineage_resource_identity", REAL_SYNC_LINEAGE)
     # In production the ResourceService dispatcher authenticates SocietyService
