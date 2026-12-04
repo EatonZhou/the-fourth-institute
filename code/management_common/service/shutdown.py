@@ -129,12 +129,30 @@ def serve_until_stopped(server, *, shutdown_seconds: float = SHUTDOWN_SECONDS):
     """
     previous = signal.getsignal(signal.SIGTERM)
 
+    reader, writer = socket.socketpair()
+    writer.setblocking(False)
+
     def stop(*_):
-        raise KeyboardInterrupt
+        # Python can run this handler inside a GC callback or finalizer.
+        # Exceptions there are unraisable; leave a persistent wakeup instead.
+        try:
+            writer.send(b"T")
+        except (BlockingIOError, BrokenPipeError, ConnectionResetError):
+            pass  # An earlier wakeup is already buffered.
+
+    stopping = threading.Event()
+
+    def request_shutdown():
+        with reader:
+            if reader.recv(1):
+                stopping.set()
+                # BaseServer.shutdown must run outside its serving thread.
+                server.shutdown()
 
     def deadline():
         # Keep this daemon alive even after main returns: the interpreter may
         # still be joining a non-cooperative executor callback at that point.
+        stopping.wait()
         started = time.monotonic()
         if shutdown_seconds > SLOW_SHUTDOWN_SECONDS:
             # A stop normally ends within a second; show what a slow one waits for.
@@ -148,6 +166,8 @@ def serve_until_stopped(server, *, shutdown_seconds: float = SHUTDOWN_SECONDS):
         finally:
             os._exit(0)
 
+    threading.Thread(target=deadline, name="service-shutdown-deadline", daemon=True).start()
+    threading.Thread(target=request_shutdown, name="service-shutdown-request", daemon=True).start()
     signal.signal(signal.SIGTERM, stop)
     # `kill -USR2 <pid>` logs where this service's CPU goes for the next 30 s.
     cpu_profile.install()
@@ -158,7 +178,8 @@ def serve_until_stopped(server, *, shutdown_seconds: float = SHUTDOWN_SECONDS):
     finally:
         # A repeated TERM must not interrupt cleanup or restart the deadline.
         signal.signal(signal.SIGTERM, signal.SIG_IGN)
-        threading.Thread(target=deadline, name="service-shutdown-deadline", daemon=True).start()
+        stopping.set()
+        writer.close()
         server.begin_shutdown()
         server.server_close()
         signal.signal(signal.SIGTERM, previous)

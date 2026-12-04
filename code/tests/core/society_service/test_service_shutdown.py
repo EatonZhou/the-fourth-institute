@@ -467,3 +467,40 @@ def test_full_reconcile_stops_between_lineages_when_the_coordinator_stops(monkey
     result = polling.poll_all_system_events(ports=ports)
     assert result["stopped"] is False
     assert result["checked"] == len(seen) == len(lineages)
+
+
+def test_term_during_collector_callback_drains_owner(tmp_path):
+    """A SIGTERM delivered inside cyclic GC must survive callback return."""
+    script = """
+import gc
+import os
+import signal
+import socketserver
+import sys
+from management_common.service.shutdown import DrainingStreamServer, serve_until_stopped
+
+class Owner(DrainingStreamServer):
+    def serve_forever(self):
+        def callback(phase, info):
+            if phase == "start":
+                os.kill(os.getpid(), signal.SIGTERM)
+                print("callback returned", flush=True)
+        gc.callbacks.append(callback)
+        try:
+            gc.collect()
+        finally:
+            gc.callbacks.remove(callback)
+        super().serve_forever(poll_interval=.01)
+
+    def server_close(self):
+        assert self.stopping.is_set()
+        super().server_close()
+        print("owner closed", flush=True)
+
+serve_until_stopped(Owner(sys.argv[1], socketserver.StreamRequestHandler))
+"""
+    result = subprocess.run([sys.executable, "-c", script, str(tmp_path / "gc.sock")],
+                            capture_output=True, text=True, timeout=6, check=True)
+    assert "callback returned" in result.stdout
+    assert "owner closed" in result.stdout
+    assert "Exception ignored" not in result.stderr
