@@ -56,7 +56,9 @@ def run_web_scenario(examples):
                                  str(root), examples, str(manifest_path)],
                                 cwd=installed, env=environment,
                                 capture_output=True, text=True, timeout=240)
-        assert result.returncode == 0, result.stdout[-4000:] + result.stderr[-18000:]
+        diagnostic = root / "instance/runtime/command-error.log"
+        assert result.returncode == 0, (result.stdout[-4000:] + result.stderr[-18000:]
+                                        + (diagnostic.read_text()[-8000:] if diagnostic.is_file() else ""))
         print(result.stdout)
 
 

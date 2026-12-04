@@ -65,7 +65,7 @@ def install_group_schema(db):
                "ADD COLUMN IF NOT EXISTS group_position integer")
     db.execute("CREATE INDEX IF NOT EXISTS conversation_input_states_group_idx ON "
                "society.conversation_input_states(resident_id,group_id,group_position) WHERE group_id IS NOT NULL")
-    db.execute("ALTER TABLE society.resident_delivery_work ADD COLUMN IF NOT EXISTS terminal_pending boolean NOT NULL DEFAULT false")
+    db.execute("ALTER TABLE IF EXISTS society.resident_delivery_work ADD COLUMN IF NOT EXISTS terminal_pending boolean NOT NULL DEFAULT false")
 
 
 def bind_groups(cur, groups):
