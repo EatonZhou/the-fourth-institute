@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-08-05'
 version:
-  number: 67
+  number: 68
   created_at: "2026-08-05"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-12-04T17:39:00Z"
+  updated_at: "2026-12-04T18:48:19Z"
   updated_by:
     user: ""
     agent: "resident_9edb49ed68fb"
@@ -141,7 +141,7 @@ Lineages 导航展示 Project 和 Lineage，卡片打开其 Leader 对话与画�
 | `resident_id`、`title`、`description`、`title_origin`、创建与修改审计字段 | `residents`；Resident 身份与生命周期领域。ID 不变。 |
 | `lineage_id` | `lineage_nodes(node_id=resident_id)`；唯一成员归属，Resident API 按 ID 读取投影。跨图画布使用 `lineage_node_references`。 |
 | 删除记录 | `resource_registry.deleted_identities`；Resident 删除时由 Resident 生命周期领域在删除事务里写入一条：标题、所属 Lineage、项目、所有者、删除时间、删除人、起因。身份行随之删除，不另存第二份删除状态（decision_a09704861d9f）。 |
-| `historical_project_id` | `residents`；删除领域只保留删除时有证据的 Project ID，使原 Lineage 清理后的历史仍能关联 Project；正常 `project_id` 由当前 Lineage 派生。 |
+| 删除记录里的项目 | 删除时有证据的 Project ID 记在删除记录里，原 Lineage 清理后历史仍能关联 Project；正常 `project_id` 由当前 Lineage 派生。 |
 | `backend` | `residents` 的身份列；Provider 配置和执行读取同一份 Backend 身份。 |
 | `principal_hierarchy`、`personal_owner_id` | `residents` 的明确列；组织身份及个人 AMA 归属。个人入口用 `personal_owner_id` 保存明确关联。权限判定由权限领域负责。 |
 | `backend_route_id`、`execution_settings`、`harness_config`、`quota_reserve_override` | `resident_execution_configuration`；配置领域。所有后端通过同一配置接口读写；账号或模型 API 路由使用 `backend_route_id`，模型只存于 `execution_settings.model`。业务提示上下文 `prompt_context` 和后端专用参数 `backend_options` 是 execution_settings 内的有界结构；未知字段和不支持的能力拒绝，见 decision_8b2fa224616b。 |
@@ -219,13 +219,13 @@ ResourceService 保存的协作描述按当前领域事实投影关系：Residen
 
 删除类别与目录边界统一遵守 decision_4aa13bc21e8e「Resident 删除清单」。创建、登记和交接维护明确的归属及删除依赖；删除只按目标 ID 取得自身对象，不扫描全站 Workspace、资源登记或用路径包含关系推断所有权。独立 Article、Repo、Paper、知识条目和 Report 保留；借用 Workspace 只解绑，自有 Workspace 依 owner 随删，绑定人数不改变该判断。
 
-- **单项或批量删除 Resident 均通过 `ApplyLineageChanges` 提交。**Resident 删除标记、活动成员节点、相关连线和引用在一个事务中提交，自有工作区的删除和模型会话的释放作为生命周期步骤登记在同一事务中，之后由后台完成，中断后可以继续。任一目标不能删除时，整批保持原样。
+- **单项或批量删除 Resident 均通过 `ApplyLineageChanges` 提交。**删除记录、身份行、活动成员节点、相关连线和引用在一个事务中提交，自有工作区的删除和模型会话的释放由这次删除的清理任务完成，中断后可以继续（decision_a09704861d9f）。任一目标不能删除时，整批保持原样。
 - **Resident 还有排队或执行中的消息、或还有未完成的 Fork 时不能删除。** 报错“Resident … 仍有消息任务或 Fork 创建任务正在排队/处理，完成或停止后再删除”。
 - **删除时 Mailbox 一起关闭。** 等待随下一条请求送达的 info，以及没有任何工作在处理、只留在 Mailbox 的请求（例如早期版本队列丢下的请求，decision_15f7df737ed5），不算排队中的工作，不阻止删除；删除后也没有人能再处理或撤回它们。所有删除路径都经过 `ResidentCatalog.remove`，它在写入删除标记的同一事务中、写入之前，把这个 Resident 仍为 `queued` 或 `running` 的输入结束为 `cancelled`（错误码 `resident_deleted`，说明“Resident 已删除，这条消息不会被处理”），并删除它在 `resident_mailbox` 中的全部行（decision_15f7df737ed5）。重复删除时 Mailbox 已经关闭。10-10 之前删除留下的 33 行已用一次性脚本按同样语义处理。
 - **删除 Leader 时自动选出新的 Leader。** 服务从该 Lineage 剩下的 Resident 中随机选一个（担任算子执行者的 Resident 除外）作为新 Leader；`ApplyLineageChanges` 调用者通过 `GetLineage` 读取当前 Leader；没有剩下的 Resident 时，Lineage 暂时没有 Leader。需要指定继任者时，先用 `UpdateLineage` 更换 Leader，再删除原 Leader。
 - **Family 门面、steward 与 Router 不能单独删除。** Resident 删除领域统一检查内置角色；完整实例一并删除时按实例规则处理（decision_44cf587c1721）。
 - **删除整个 Lineage 使用 `DeleteLineage`**（decision_4637ca4a69e2）。
-- **删除写一条删除记录并删除身份行。** 第一次删除在删除事务里写删除记录，删除 `residents` 行和随它级联的配置、会话、Mailbox 等派生行；对话的会话头、事件、输入状态和问题收尾不随之删除。没有整份删除快照。重复删除保持首次的删除记录，仍检查当前调用者权限（decision_a09704861d9f）。
+- **删除写一条删除记录并删除身份行。** 第一次删除在删除事务里写删除记录，删除 `residents` 行和随它级联的配置、会话、Mailbox 等派生行；对话的会话头、事件、输入状态和问题收尾记录都不随之删除。没有整份删除快照。重复删除保持首次的删除记录，仍检查当前调用者权限（decision_a09704861d9f）。
 - **正式删除保留同 ID Agent、主 trace Sequence、Segments 与 Execution。** 删除前确保 Agent 存在。活动 graph 节点、Family 路由和调度退出；清理工作区和执行资源不删除 AgentData 历史（decision_b1ab45c4b3ec）。删除整个 Lineage 时，其中的 Resident 由这次删除的清理任务逐个删除，每个同样写删除记录，保留对话和 AgentData。
 - **正常读取统一排除已删除 Resident。** 普通目录、搜索、成员列表、初始化恢复、调度及消息投递不把已删除对象视为可用。需要已删除 Resident 的历史时，使用显式历史读取接口按同一 ID 从删除记录读取身份，并读取对话、Execution 与 trace；读取仍检查权限，身份保留不授予访问权。原 Lineage 或工作目录已清理时，历史身份读取仍可用。
 - **已删历史通过 `GetDeletedResidentHistory` 显式读取。** 接口仅接受已删除的精确 Resident ID，每页按当前调用者重新核对目标管理权限及个人空间规则；普通 viewer、历史作者和旧成员关系不授予访问权。身份、对话、执行及 Segment 引用按有界页面返回，原 Lineage 或目录缺失不妨碍读取已有事实。分页游标不能改变目标或页面类别，也不能保存授权。读取不创建 Conversation 或运行目录、不恢复模型会话、不重新投递消息；附件引用和外部来源不附带读取权限。
@@ -262,7 +262,7 @@ ResourceService 保存的协作描述按当前领域事实投影关系：Residen
 
 ## 删除后的资源投影
 
-Resident 删除后，资源目录保留其描述符并标记为已删除。若删除与最后一次活动投影同秒发生，且当前描述符与资源目录记录的最后活动来源完全一致，认证的 SocietyService 删除投影可以只更新生命周期；已独立修改的描述符仍拒绝同秒删除投影。被删除 Resident 的投影任务成功处理后应从待处理队列移除。
+Resident 删除后，资源目录里它的描述符和索引由这次删除的清理任务删除；需要显示已删除 Resident 时读删除记录（decision_a09704861d9f）。
 
 ### 实现来源与入口定位
 
