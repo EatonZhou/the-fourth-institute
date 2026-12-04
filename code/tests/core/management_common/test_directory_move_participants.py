@@ -5,6 +5,7 @@
 import pytest
 import psycopg
 
+from management_common.directory.cleanup_store import get_directory_cleanup_store
 from management_common.directory.dependencies import prepare_write
 from management_common.directory.move_store import DirectoryMoveStore
 from management_common.operation.errors import OperationError
@@ -29,6 +30,7 @@ def moving(registration, tmp_path):
 
     def bind():
         with database.transaction() as c:
+            get_directory_cleanup_store().lock(c)
             prepare_write(c)
             c.execute('INSERT INTO resident_workspace_bindings VALUES (%s,%s,%s)', (rid, WID, 'late'))
 

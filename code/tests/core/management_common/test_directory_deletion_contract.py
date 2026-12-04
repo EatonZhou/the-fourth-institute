@@ -211,6 +211,7 @@ def test_workspace_identity_deletion_enlists_binding_cleanup_and_projection(futu
     )
     store = get_lineage_data_store()
     with store.database.transaction() as connection:
+        get_directory_cleanup_store().lock(connection)
         workspace.store.mark_deleted(WID, deleted_at=now(), deleted_by='sample_admin', connection=connection)
         assert not connection.execute('SELECT 1 FROM resident_workspace_bindings WHERE workspace_id=%s', (WID,)).fetchall()
         row = connection.execute('SELECT payload_json FROM resident_lifecycle_operations WHERE resident_id=%s', (resident['resident_id'],)).fetchone()
