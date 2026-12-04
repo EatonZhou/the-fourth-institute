@@ -60,7 +60,7 @@ def test_validated_pins_commit_before_file_operation_even_if_write_fails(version
 
 def make_eligible(store,changes):
     ids=[r['change_id'] for r in changes]
-    probe=lambda _:{'status':'completed','request':{'agent_id':ACTOR}}
+    probe=lambda _:{'status':'completed','agent_id':ACTOR}
     policy.acknowledge(store,'execution-original',ACTOR,ids,'card',probe)
     with store.database.connect() as c:
         # Exercise the race even for a synthetic pre-classification version chain.
