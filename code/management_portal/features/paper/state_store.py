@@ -412,7 +412,9 @@ def delete_paper(kind, paper_id):
         raise ValueError(f"Paper record kind has no paper: {kind}")
     with database().transaction(lock_key(kind)) as connection:
         if kind in jobs.KINDS:
-            rows = records(kind, paper_id=paper_id)
+            rows = connection.execute(
+                f"SELECT job_id FROM {jobs.relation(kind)} WHERE paper_id=%s ORDER BY job_id", (paper_id,)
+            ).fetchall()
             for row in rows:
                 delete(kind, row["job_id"])
             return len(rows)
