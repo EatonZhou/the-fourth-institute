@@ -3,6 +3,8 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any, Protocol, TypedDict
 
+from .requests import RecordReader
+
 
 Record = Mapping[str, Any]
 
@@ -48,9 +50,18 @@ class SocietyFacts:
     input_prepared: Callable[[str, str, str], bool]
 
 
+_backend_readers: dict[str, RecordReader] = {}
 _resources: ResourceFacts | None = None
 _society: SocietyFacts | None = None
 _mode: Callable[[], bool] | None = None
+
+
+def bind_backend_readers(*, provider_account: RecordReader, model_api: RecordReader) -> None:
+    _backend_readers.update(provider_account=provider_account, model_api=model_api)
+
+
+def backend_readers() -> Mapping[str, RecordReader]:
+    return _backend_readers
 
 
 def bind_resource_facts(provider: ResourceFacts) -> None:

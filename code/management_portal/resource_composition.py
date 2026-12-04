@@ -64,6 +64,15 @@ def install_permission_ports():
             return getattr(runtime_ports.society_facts(), name)(*args, **kwargs)
         return call
 
+    def account_backends(ids, arguments):
+        from .execution.accounts import backends
+        return backends.account_backends(ids, arguments)
+
+    def api_backends(ids, arguments):
+        from .execution.accounts import backends
+        return backends.api_backends(ids, arguments)
+
+    runtime_ports.bind_backend_readers(provider_account=account_backends, model_api=api_backends)
     settings = None
 
     def permission_enabled():
