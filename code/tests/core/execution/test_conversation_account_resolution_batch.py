@@ -7,6 +7,7 @@ from __future__ import annotations
 from tests.support.conversation_account_resolution_batch_test_support import ACTOR, catalog, populate
 import json
 import time
+from threading import get_ident
 
 import pytest
 
@@ -23,13 +24,18 @@ from management_portal.society_service.server import LocalSocietyService
 
 
 def count_reads(monkeypatch):
+    # LocalSocietyService resolves the page synchronously. Execution maintenance
+    # independently reads the same model catalog on its background thread.
+    request_thread = get_ident()
     counts = {"builds": 0, "model_api_reads": 0}
     build, read = accounts.default_execution_accounts, model_api_store.apis
     def counted_build(**kwargs):
-        counts["builds"] += 1
+        if get_ident() == request_thread:
+            counts["builds"] += 1
         return build(**kwargs)
     def counted_read():
-        counts["model_api_reads"] += 1
+        if get_ident() == request_thread:
+            counts["model_api_reads"] += 1
         return read()
     monkeypatch.setattr(accounts, "default_execution_accounts", counted_build)
     monkeypatch.setattr(model_api_store, "apis", counted_read)

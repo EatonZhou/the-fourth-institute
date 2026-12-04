@@ -313,33 +313,26 @@ def test_projection_outbox_uses_society_owner_with_original_actor(projection, mo
         return InstructionResult('inst_lin_ok', call.instruction, 'committed', result)
 
     monkeypatch.setattr(socket_rpc, 'call_remote', remote)
-    worker = resource_lifecycle.ResourceProjectionCleanup.__new__(resource_lifecycle.ResourceProjectionCleanup)
-    worker.collection = 'projection_releases'
-    entries = {resource_id: {'resource_id': resource_id, 'actor': caller, 'attempts': 0}}
-    connection = Mock()
-    connection.execute.return_value.fetchone.return_value = (42,)
-    writer = SimpleNamespace(put=lambda _, key, value: entries.__setitem__(key, value),
-                             delete=lambda _, key: entries.pop(key))
-    monkeypatch.setattr(worker, 'pending', lambda: list(entries.values()))
-    worker.store = SimpleNamespace(
-        get=lambda _, key: copy.deepcopy(entries.get(key)),
-        writer=lambda _: nullcontext(writer), database=SimpleNamespace(
-            schema='test', read=lambda: nullcontext(connection), advisory_lock=lambda _: nullcontext()),
-    )
+    from management_portal.resources.directory.registrations import request_projection_release
+
+    worker = resource_lifecycle.ResourceProjectionCleanup()
+    with worker.store.database.transaction() as connection:
+        request_projection_release(resource_id, actor=caller, connection=connection)
     before = copy.deepcopy(projection.graph)
 
     result, = worker.run_pending()
 
     assert 'ApplyLineageChanges' in remote_calls
     associations = projection.store.list_namespace(resident_handoff.INVOCATION_ASSOCIATION_NAMESPACE)
+    entry = worker.store.get(worker.collection, resource_id)
     if allowed:
         assert result['status'] == 'completed'
-        assert not entries and not associations
+        assert entry is None and not associations
         assert all(node['id'] != RID for node in projection.graph['nodes'])
     else:
         assert result['status'] == 'retry'
-        assert entries[resource_id]['error_code'] == 'instruction.forbidden'
-        assert entries[resource_id]['attempts'] == 1
+        assert entry['error_code'] == 'instruction.forbidden'
+        assert entry['actor'] == caller and entry['attempts'] == 1
         assert associations and projection.graph == before
 
 
