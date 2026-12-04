@@ -377,6 +377,7 @@
       return {
         schema: "portal.chat_workspace.v3",
         workspace_key: `chatroom:${this.chatroomId}`,
+        target: { kind: "chatroom", id: this.chatroomId },
         title: String(this.options.title?.(room) || room.title || "Chatroom"),
         subtitle: subtitleParts.map(part => part.text).join(" · "),
         header: { subtitle_parts: subtitleParts },

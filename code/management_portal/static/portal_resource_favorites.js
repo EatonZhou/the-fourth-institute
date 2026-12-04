@@ -27,7 +27,9 @@ window.PortalResourceFavorites ??= (() => {
     for (const [container, button] of buttons) {
       const address = container.dataset.resourceFavorite;
       const selected = contains(address);
-      const label = selected ? "取消收藏此资源" : isArticle(address) ? "收藏此 Article" : "收藏此资源到 My Favorite";
+      const label = container.hasAttribute("data-workspace-favorite")
+        ? (selected ? "取消收藏" : "收藏")
+        : selected ? "取消收藏此资源" : isArticle(address) ? "收藏此 Article" : "收藏此资源到 My Favorite";
       button.textContent = selected ? "★" : "☆";
       button.title = text(label); button.setAttribute("aria-label", text(label));
       button.setAttribute("aria-pressed", String(selected));
@@ -72,7 +74,8 @@ window.PortalResourceFavorites ??= (() => {
 
   function mountButton(container, address = container.dataset.resourceFavorite) {
     if (container.dataset.resourceFavorite !== address) container.dataset.resourceFavorite = address;
-    container.hidden = !(isKnowledge(address) || isArticle(address));
+    container.hidden = !(isKnowledge(address) || isArticle(address)
+      || (container.hasAttribute("data-workspace-favorite") && window.PortalResourceChips.isRootId(address)));
     if (container.hidden) {
       removeButton(container); container.replaceChildren();
       return () => removeButton(container);
@@ -83,10 +86,10 @@ window.PortalResourceFavorites ??= (() => {
     button.addEventListener("click", async event => {
       event.preventDefault(); event.stopPropagation();
       const owner = identity;
+      const target = container.dataset.resourceFavorite;
       try {
         if (!loaded) { await refresh(); if (!loaded) throw new Error(error); }
-        if (owner !== identity) return;
-        const target = container.dataset.resourceFavorite;
+        if (owner !== identity || target !== container.dataset.resourceFavorite || !container.isConnected) return;
         await set(target, !contains(target));
       } catch (error) { notifyError(error); }
     });
