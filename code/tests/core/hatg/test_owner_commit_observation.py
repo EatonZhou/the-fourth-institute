@@ -78,11 +78,32 @@ def test_commit_acknowledgement_loss_is_unknown():
         assert evidence.commit_unconfirmed and not evidence.committed
 
 
-def test_unknown_request_never_becomes_a_fresh_key_after_retention(kernel, fake):
+def test_unknown_request_never_becomes_a_fresh_key_after_retention(kernel, fake, monkeypatch):
+    now = "2026-10-01T00:00:00.000Z"
+    monkeypatch.setattr("management_portal.hatg.kernel.now_iso", lambda: now)
     call = scheduler_call(idempotency_key="persistent-unknown")
     fake.failures.append(TimeoutError("remote outcome unknown"))
     first = kernel.execute(call, CONTEXT)
-    kernel.store.prune(now="2100-01-01T00:00:00Z")
+    now = "2026-10-08T00:00:00.000Z"
+    assert kernel.store.prune(now=now) == 0
     assert kernel.store.get(first.instruction_id)["error"]["commit_state"] == "unknown"
     assert kernel.execute(call, CONTEXT).replayed
     assert len(fake.calls) == 1
+
+    now = "2026-10-08T00:00:00.001Z"
+    assert kernel.store.prune(now=now) == 1
+    assert kernel.store.get(first.instruction_id) is None
+    now = "2026-10-15T00:00:00.001Z"
+    fenced = kernel.execute(call, CONTEXT)
+    assert not fenced.replayed
+    assert fenced.error["code"] == "instruction.conflict"
+    assert fenced.error["commit_state"] == "unknown"
+    assert fenced.error["details"]["reason"] == "idempotency_window_expired"
+    assert fenced.error["details"]["retention_days"] == 7
+    assert len(fake.calls) == 1
+
+    now = "2026-10-15T00:00:00.002Z"
+    fresh = kernel.execute(call, CONTEXT)
+    assert fresh.error is None and not fresh.replayed
+    assert fresh.instruction_id != first.instruction_id
+    assert len(fake.calls) == 2
