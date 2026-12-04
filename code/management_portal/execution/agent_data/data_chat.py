@@ -168,9 +168,35 @@ def _chat_input_contents(
     connection: Any, metadata: dict[str, Any], contents: dict[str, Any],
 ) -> dict[str, Any]:
     """Locate an unwrapped message body inside a recorded Provider input."""
+    # Older Harness continuations transformed the Chat member in place.
+    # Follow only provider composition edges with the same message identity;
+    # stop at the admitted message, including any edits made before admission.
+    recovered = {sid: facts["message"]["message_id"] for sid, facts in metadata.items()
+                 if facts.get("author") == "agent_harness"
+                 and facts.get("kind") in {"provider_input", "effective_provider_input"}
+                 and (facts.get("message") or {}).get("message_id")}
+    if recovered:
+        origins = connection.execute("""
+            WITH RECURSIVE inputs(target_id, message_id, segment_id) AS (
+                SELECT target_id, message_id, target_id FROM unnest(%s::text[], %s::text[]) AS t(target_id,message_id)
+                UNION
+                SELECT i.target_id, i.message_id, s.segment_id FROM inputs i
+                JOIN segment_relation_ids r ON r.target_segment_id=i.segment_id
+                JOIN segments s ON s.segment_id=r.source_segment_id
+                WHERE r.relation_type='transformed_from'
+                  AND r.operation_type IN ('provider_input.compose','agent_harness.prepare_invocation','provider_input.append')
+                  AND s.metadata_json#>>'{message,message_id}'=i.message_id
+            )
+            SELECT i.target_id, i.segment_id FROM inputs i JOIN segments s USING(segment_id)
+            WHERE i.segment_id<>i.target_id
+              AND coalesce(s.metadata_json->>'kind','') NOT IN ('provider_input','effective_provider_input','appended_provider_input')
+            """, (list(recovered), list(recovered.values()))).fetchall()
+        source_contents = message_contents(connection, [row["segment_id"] for row in origins])
+        for row in origins:
+            contents[row["target_id"]] = source_contents[row["segment_id"]]
     unwrapped = {}
     for segment_id, facts in metadata.items():
-        if facts.get("kind") not in {"provider_input", "effective_provider_input", "appended_provider_input"}:
+        if segment_id in recovered or facts.get("kind") not in {"provider_input", "effective_provider_input", "appended_provider_input"}:
             continue
         if (facts.get("message") or {}).get("role") != "user":
             continue

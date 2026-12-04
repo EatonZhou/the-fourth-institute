@@ -48,7 +48,9 @@ class InputCapture:
             return
         content = (request.metadata.get("fork_context_input") or {}).get("prompt", request.prompt)
         portal_message_id = input_message_id(request)
-        source = self.store.chat_message(agent_id, portal_message_id) if portal_message_id else None
+        # A successor still owns the original input receipt. Its control prompt
+        # is a new trace entry and must not replace the user's Chat member.
+        source = self.store.chat_message(agent_id, portal_message_id) if portal_message_id and not continuation else None
         if source:
             self.store.transform_agent_segments(
                 agent_id, [source["segment_id"]], segment_id=input_segment_id,

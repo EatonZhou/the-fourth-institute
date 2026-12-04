@@ -746,3 +746,38 @@ def test_changed_group_text_preserves_mailbox_members_without_stale_file_cards()
     assert project_message("segment", facts, "changed")["content_parts"] == [
         {"type": "text", "text": "changed"}, group,
     ]
+
+
+@pytest.mark.parametrize("historical", [False, True])
+def test_continuation_keeps_admitted_chat_body(historical):
+    store = AgentDataStore()
+    agent_id = "resident_aaaaaaaaaaaa"
+    message_id = "msg_" + "e" * 32
+    parts = [{"type": "text", "text": "Check the experiment design."}]
+    original = store.display_chat_message(agent_id, {
+        "message_id": message_id, "role": "user", "author_id": "CASE-A", "content_parts": parts,
+    })
+    request = replace(_turn_request(agent_id), prompt="continue", metadata={
+        "user_message_id": message_id, "execution_continuation": {"reason": "missing_final_response"},
+    })
+    prepared = "<resident-runtime-identity>test</resident-runtime-identity>\n\ncontinue"
+    if historical:
+        source = original["segment_id"]
+        for kind, operation, body in (("provider_input", "provider_input.compose", "continue"),
+                                     ("effective_provider_input", "agent_harness.prepare_invocation", prepared)):
+            target = stable_segment_id("legacy", kind)
+            store.transform_agent_segments(
+                agent_id, [source], segment_id=target, content=body, actor_ref="agent_harness",
+                operation_id=request.execution_id, operation_type=operation,
+                metadata={"role": "user", "author": "agent_harness", "kind": kind, "source": "harness_output"},
+            )
+            source = target
+    else:
+        session = _runtime_session(request, "continued-session")
+        projector = AgentDataProjector(store)
+        projector.begin(request, session)
+        projector.observe_invocation(request.execution_id, replace(_invocation(request, session), user_prompt=prepared))
+        assert store.chat_message(agent_id, message_id)["segment_id"] == original["segment_id"]
+    shown = store.chat_message(agent_id, message_id)
+    assert shown["author_id"] == "CASE-A"
+    assert shown["content_parts"] == parts
