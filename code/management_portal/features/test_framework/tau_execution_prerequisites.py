@@ -29,6 +29,7 @@ def _execution_account(instruction, account_id, *, refresh=False):
 
 
 def read_execution_prerequisite(instruction, resident_id: str, *, new_context: bool = False,
+                                required_account_id: str | None = None,
                                 require_native_quota: bool = False, require_api_availability: bool = False):
     if not re.fullmatch(r'resident_[0-9a-f]{12}', resident_id):
         raise ValueError('Expected an exact Resident ID')
@@ -56,6 +57,12 @@ def read_execution_prerequisite(instruction, resident_id: str, *, new_context: b
         raise ValueError('Resident has no declared execution account')
     state = states[0]
     gate = state.get('execution_gate') or {}
+    if required_account_id is not None and (
+            account_id != required_account_id or gate.get('account_id') != required_account_id):
+        return {'resident_id': resident_id, 'account_id': account_id,
+                'scope': 'independent_context' if new_context else 'current_session',
+                'ready': False, 'reason': 'required_account_mismatch',
+                'initialization': initialization, 'execution_gate': gate, 'recovery': None}
     reason = ''
     recovery = None
     native_quota = None
@@ -118,7 +125,7 @@ def read_execution_prerequisite(instruction, resident_id: str, *, new_context: b
     return result
 
 
-def prepare_execution_prerequisite(instruction, resident_id: str, *, new_context=False,
+def prepare_execution_prerequisite(instruction, resident_id: str, *, new_context=False, required_account_id=None,
                                    require_native_quota=False, require_api_availability=False, interact=None):
     """An optional authenticated interaction owns any human decision.
 
@@ -126,14 +133,14 @@ def prepare_execution_prerequisite(instruction, resident_id: str, *, new_context
     here. A callback may open the actual Session/init UI; its return value is
     not evidence of success. Always re-read the authoritative state afterwards.
     """
-    before = read_execution_prerequisite(instruction, resident_id, new_context=new_context,
+    before = read_execution_prerequisite(instruction, resident_id, new_context=new_context, required_account_id=required_account_id,
                                         require_native_quota=require_native_quota, require_api_availability=require_api_availability)
     if before['ready'] or interact is None or before['reason'] in {
-            'intake_closed', 'account_disabled', 'account_login_required',
+            'required_account_mismatch', 'intake_closed', 'account_disabled', 'account_login_required',
             'native_quota_unavailable', 'api_balance_unavailable', 'family_facade_not_executing'}:
         return before
     interact(before)
-    after = read_execution_prerequisite(instruction, resident_id, new_context=new_context,
+    after = read_execution_prerequisite(instruction, resident_id, new_context=new_context, required_account_id=required_account_id,
                                        require_native_quota=require_native_quota, require_api_availability=require_api_availability)
     if after['account_id'] != before['account_id']:
         return {**after, 'ready': False, 'reason': 'execution_account_changed'}

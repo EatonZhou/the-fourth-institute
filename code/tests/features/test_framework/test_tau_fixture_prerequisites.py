@@ -265,6 +265,23 @@ def execution():
     return call, state, init, account
 
 
+@pytest.mark.parametrize('required,actual,ready', [
+    ('codex_fixture', 'codex_fixture', True),
+    ('codex_other', 'codex_fixture', False),
+    ('codex_fixture', 'codex_other', False),
+    ('codex_fixture', None, False),
+])
+def test_constrained_business_recipient_requires_matching_account(execution, required, actual, ready):
+    call, state, _, _ = execution
+    state['execution_gate']['account_id'] = actual
+    interact = Mock()
+    result = prepare_execution_prerequisite(call, R, required_account_id=required, interact=interact)
+    assert result['ready'] is ready
+    if not ready:
+        assert result['reason'] == 'required_account_mismatch'
+    interact.assert_not_called()
+
+
 def test_open_intake_allows_independent_context_with_stale_observation(execution):
     call, state, init, account = execution
     assert read_execution_prerequisite(call, R)['ready']

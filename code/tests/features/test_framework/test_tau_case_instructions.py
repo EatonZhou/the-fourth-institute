@@ -39,12 +39,15 @@ def test_run_constraints_are_scoped_frozen_and_reach_prompt(monkeypatch, tmp_pat
     prompt = tau.build_prompt(selected, tau.TauConfig(tmp_path / 'state.json'), tmp_path,
                               _verified_dev_target(), 'testrun_0000000000000001')
     assert note in prompt
+    assert "此限制也适用于固定业务成员和间接路由" in prompt
+    assert "停在提交前记录原因" in prompt
     assert '除本轮补充要求明确限定的例外步骤外' in prompt
     assert '全部 Codex Resident 必须使用账号 two' in prompt
     other = tau.build_prompt({**plan['selected'][1], 'resident_account_id': 'two'},
                              tau.TauConfig(tmp_path / 'state.json'), tmp_path,
                              _verified_dev_target(), 'testrun_0000000000000001')
     assert note not in other
+    assert "此限制也适用于固定业务成员和间接路由" not in other
     assert '除本轮补充要求明确限定的例外步骤外' not in other
     assert '禁止使用其他账号作为失败后的备用路线' in other
 

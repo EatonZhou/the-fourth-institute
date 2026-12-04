@@ -15,13 +15,13 @@
 
 发布、重启及短暂网络中断是正常运行情况。等待一会或刷新后继续，记录恢复过程；只有恢复后仍卡死、丢数据或需要人工处理才记产品问题。模型没有按步骤操作归执行偏差；辅助工具报错归工具问题，修好工具后继续；步骤与设计不符归用例问题并修改正文。缺权限或账号不可用时说明流程停在哪，不冒充其他身份。
 
-输出采用 PORTAL_TAU_RESULT: 后跟 JSON，对象平铺包含 status:"reported"、summary、evidence，以及 process{status:completed|blocked|not_started,steps,stopped_at,reason}、issues[{category:product|case|tool|execution,severity:blocking|impact|minor,symptom,step,evidence}]、performance 数组和 evidence_gaps 数组。process.status 描述用户流程是否走完，reported 是保留的协议状态，表示执行回执已交付；它们都不是由证据完整性决定的通过或失败。
+输出采用 PORTAL_TAU_RESULT: 后跟 JSON，对象平铺包含 status:"reported"、summary、evidence，以及 process{status:completed|blocked|not_started,steps,stopped_at,reason}、issues[{category:product|case|tool|execution,severity:blocking|impact|minor,symptom,step,evidence}]、performance 数组和 evidence_gaps 数组。顶层 evidence 的每一项只填写本 Case 证据目录内一个实际留存文件的相对路径，例如 ["run-context.json", "summary.png"]。多份材料逐文件列出。目录、回执 ID、截图说明和跨 Run 对照写入步骤或说明；缺失材料写入 evidence_gaps。process.status 描述用户流程是否走完，reported 是保留的协议状态，表示执行回执已交付；它们都不是由证据完整性决定的通过或失败。
 
 使用共享浏览器启动器 tau_browser.js 和 tau_evidence.js 中所需函数。frameworkRoot 取本轮环境所列「浏览器助手」绝对路径的父目录。助手的 ready 表示当前控件可操作或观察条件已出现，不是整例判定。可省略可选材料采集；辅助定位错误应修工具，不升级为产品缺陷。账号、资源归属和清理边界仍遵守运行配置，只处理本轮创建的临时对象。
 
 共享 Workbench 可能自动恢复与本例无关的 Chat。首次采集前先确认可见面板，只对本例目标业务 region 或准确 Resident Chat 做正文快照和截图，避免整页采集带入其他对话。确需整页布局图时，先用原生控件收起无关 Chat，结束后恢复其原可见性；不读取、发送、标记或改写这些对话来准备材料。误采的无关正文或截图不纳入本例报告，记录工具偏差后收窄观察范围继续。
 
-执行前提由 `tau_execution_prerequisites.prepare_execution_prerequisite` 统一读取。传入本次身份的正式 ISA 调用函数和目标 resident_id；Fork、重建或迁移后重新读取 GetResident、GetResidentInitialization、ListResidentStates，不以 SetIntakeOpen、绑定已打开或回调返回 true 代替初始化/Session 执行许可。未完成 Fork 用 RetryResidentInitialization 和原 expected_initialization_id 恢复；普通 Session 重建用当前 RestartSession 的精确目标与 preserve 策略。需要 credits 时，只能由真实人类在支持入口确认精确账号和初始化/Session；服务主体、测试用户 profile、自动点击与自报 confirmed:true 都不构成人类许可。可传 interact 回调打开真实交互入口，之后助手正式回读；缺前提报告流程受阻，不擅换账号或重复创建。
+临时 Python 助手在运行环境列出的 Python 下启动，将该环境列出的仓库根目录加入助手进程的 PYTHONPATH，通过 `from management_portal.features.test_framework.tau_execution_prerequisites import prepare_execution_prerequisite` 导入执行前提检查。若本次指令限制下游执行账号，将许可的已登记完整账号 ID 作为 required_account_id 传入；对需路由的请求，在确认可能承接本请求的各执行成员均符合账号限制后再发送。传入本次身份的正式 ISA 调用函数和目标 resident_id；Fork、重建或迁移后重新读取 GetResident、GetResidentInitialization、ListResidentStates，不以 SetIntakeOpen、绑定已打开或回调返回 true 代替初始化/Session 执行许可。未完成 Fork 用 RetryResidentInitialization 和原 expected_initialization_id 恢复；普通 Session 重建用当前 RestartSession 的精确目标与 preserve 策略。需要 credits 时，只能由真实人类在支持入口确认精确账号和初始化/Session；服务主体、测试用户 profile、自动点击与自报 confirmed:true 都不构成人类许可。可传 interact 回调打开真实交互入口，之后助手正式回读；缺前提报告流程受阻，不擅换账号或重复创建。
 
 本次运行明确禁止付费 credits 时，每次向 Codex 成员发送业务消息或触发 AI 工作前，必须调用上述助手并传 `require_native_quota=True`，包括复用的固定共享业务成员。它刷新并核对原账号的新鲜、正数原生额度，同时核对当前 Resident 已开放接单；旧 Session 的 ready、开放 gate 或 override 不是本轮许可。原生额度耗尽、未知或陈旧时停在发送前，记录前提缺口，不迁移共享角色、确认 credits 或修改保护。普通 API 业务的登记 Provider 与计费配置保持原契约，不把这项 Codex 原生额度检查误用于不提供该额度的 API。
 
@@ -54,7 +54,8 @@ WALL 工程使用本例 fixture_dir 内独占的新子目录。启动工作前�
 - GetMessage 的正文在 message.content_parts。HATG 组件身份在 ApplyLineageChanges 的 result.created_ids（按操作的 ref 对应见 result.refs），GetLineage 中对应组件字段是 id。
 - 查看 Trigger Path 的执行关联时展开实际 summary；这里的关联是普通文本，不是可点击链接。
 - 先等待页面完成挂载，再使用正常 Fit、滚动和缩放查看。画布集合、截图和计时都可作为观察材料，不要求完整原始基线。
-- 写请求超时后先读当前状态或同一幂等调用回执再决定下一步，避免重复创建。只读终态查询可以跨越短暂断线继续等待。
+- 夹具创建键按本次 Run、Case 和具体对象区分，同一逻辑创建重试时沿用原键。
+- 写请求超时后先读当前状态或同一幂等调用回执再决定下一步，避免重复创建。页面有自动重试时，单次 HTTP 409 或一次列表查无对象不能确认原逻辑操作失败。先在原页面等候提交结算并沿原请求核对；仍不明确时保留待确认状态，勿刷新再提交。只读终态查询可以跨越短暂断线继续等待。
 - 下方刷新示例适用于已找到对应控件的页面，preflight 是可选定位检查；可按实际恢复过程刷新或重新定位，不要求原窗口一次完成。
 
 ```js
