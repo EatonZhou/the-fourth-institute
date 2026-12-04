@@ -8,6 +8,7 @@ from typing import Any
 @dataclass(frozen=True)
 class ResourceServicePorts:
     execution_status: Callable[..., dict[str, Any]]
+    execution_owner_state: Callable[[str], dict[str, Any]]
     relocate_provider_sessions: Callable[[Path, Path], dict[str, Any]]
     resolve_application_lineage: Callable[..., str]
     resource_index: Callable[[], Any]

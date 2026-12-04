@@ -27,6 +27,18 @@ def execution_facts():
             f'finished_at, final_message_id FROM "{schema}".executions)')
 
 
+def execution_owner_state(execution_id):
+    """Durable owner and outcome, including executions retired by the scheduler."""
+    from management_common.portal.database import portal_database
+
+    with portal_database(schema="agent").read() as connection:
+        row = connection.execute(
+            f"SELECT agent_id, status FROM {execution_facts()} WHERE execution_id=%s",
+            (execution_id,),
+        ).fetchone()
+    return {"agent_id": row["agent_id"], "status": row["status"]} if row else {}
+
+
 def message_business_refs():
     """Placed messages and their owning Resident, for exact business-reference reads."""
     schema = _database_schema("agent")

@@ -186,7 +186,9 @@ def install_resource_and_permission_ports():
 
         return install_mutation_provider(service)
 
+    from management_portal.execution.transaction_facts import execution_owner_state
     bind_resource_service_ports(ResourceServicePorts(
+        execution_owner_state=execution_owner_state,
         execution_status=execution_status,
         relocate_provider_sessions=relocate_provider_sessions,
         resolve_application_lineage=resolve_application_lineage,

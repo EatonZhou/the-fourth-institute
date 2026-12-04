@@ -27,7 +27,7 @@ def store():
 def pin(store,ids):return store.protect_validated_recovery(ids,lambda rows:rows)
 
 
-def probe(identity):return {'status':'completed','request':{'agent_id':ACTOR}}
+def probe(identity):return {'status':'completed','agent_id':ACTOR}
 
 
 def add(store,*,version=None,refs=None):
@@ -189,7 +189,7 @@ def test_authenticated_society_only_and_owner_acknowledgement(store,monkeypatch)
     from management_portal.resources import service_ports
     server=object.__new__(ResourceServiceServer)
     server.service=object.__new__(ResourceService)
-    monkeypatch.setattr(service_ports,'service_ports',lambda:SimpleNamespace(execution_status=lambda x,**kw:probe(x)))
+    monkeypatch.setattr(service_ports,'service_ports',lambda:SimpleNamespace(execution_owner_state=probe))
     identity=add(store)
     params={'execution_id':'e','resident_id':ACTOR,'message_id':'msg_card','change_ids':[identity]}
     with pytest.raises(PermissionError):server.dispatch('resource.content_changes.committed',params,actor=ACTOR)
@@ -223,9 +223,9 @@ def test_restore_equal_backup_reprotects_and_legacy_ack_is_honest(store,tmp_path
 
 def test_cli_is_readonly_by_default_and_backup_restore_is_explicit(store,tmp_path,monkeypatch,capsys):
     from scripts import retain_content_changes as cli
-    from management_portal.execution import service as execution
     identity=add(store);acknowledge(store,[identity]);age([identity])
-    monkeypatch.setattr(execution,'get_execution_service',lambda:SimpleNamespace(status=lambda x,**kw:probe(x)))
+    from management_portal.resources import service_ports
+    monkeypatch.setattr(service_ports,'service_ports',lambda:SimpleNamespace(execution_owner_state=probe))
     import sys
     monkeypatch.setattr(sys,'argv',['retain_content_changes'])
     cli.main();assert json.loads(capsys.readouterr().out)['eligible'][0]['change_id']==identity

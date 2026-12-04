@@ -357,7 +357,7 @@ class ResourceService(SocietyFacts):
         from .content_retention import acknowledge
         from .service_ports import service_ports
         return acknowledge(ContentChangeStore(),execution_id,resident_id,change_ids,message_id,
-            lambda identity: service_ports().execution_status(identity,include_events=False,include_result=False))
+            service_ports().execution_owner_state)
 
     def execution_content_changes(self, execution_id: str, *, actor: str) -> list[dict[str, Any]]:
         return service_mutations.execution_content_changes(self, execution_id, actor=actor)

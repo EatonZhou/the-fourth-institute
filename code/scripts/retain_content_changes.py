@@ -20,8 +20,8 @@ def main():
     if args.prepare_index:result=prepare_recovery_index()
     elif args.restore:result=restore(store,args.restore)
     else:
-        from management_portal.execution.service import get_execution_service
-        def probe(identity):return get_execution_service().status(identity,include_events=False,include_result=False)
+        from management_portal.resources.service_ports import service_ports
+        probe = service_ports().execution_owner_state
         if args.apply:
             if not args.backup:p.error('--apply requires a new durable --backup file')
             result=reclaim(store,days=args.days,limit=args.limit,probe=probe,backup_path=args.backup,writers_upgraded=args.writers_upgraded)

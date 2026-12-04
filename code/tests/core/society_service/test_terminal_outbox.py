@@ -72,9 +72,9 @@ def test_failed_confirmation_backfill_uses_committed_chat_and_verified_owner(mon
     from management_common.resource.turn_artifacts import segment_id
     from management_portal.execution.agent_data.data_store import get_agent_data_store
     from management_portal.resources.content_changes import ContentChangeStore
-    from management_portal.resources import content_retention
+    from management_portal.resources.service import ResourceService
     from management_portal.society_service.resident import resource_changes, conversation_stream
-    from tests.core.resources.test_content_retention import ACTOR, add, probe
+    from tests.core.resources.test_content_retention import ACTOR, add
 
     receipt_store = ContentChangeStore()
     change = add(receipt_store)
@@ -98,12 +98,11 @@ def test_failed_confirmation_backfill_uses_committed_chat_and_verified_owner(mon
     chat = {}
     data = SimpleNamespace(chat_message=lambda *_: chat.get("row"), operation_record=lambda _: {"content": part})
     monkeypatch.setattr(conversation_stream, "get_repository", lambda: SimpleNamespace(agent_data=data))
-    def confirm(eid, rid, mid, changes):
-        return content_retention.acknowledge(receipt_store, eid, rid, changes, mid,
-                                              lambda _: {**probe(eid), "status":"failed"})
+    # This execution only has Agent facts. The scheduler has no live request for it.
+    service = object.__new__(ResourceService)
     monkeypatch.setattr(resource_changes, "get_resource_service", lambda: SimpleNamespace(
         execution_content_changes=lambda eid, actor: receipt_store.for_execution(eid, actor),
-        content_changes_committed=confirm))
+        content_changes_committed=service.content_changes_committed))
     with pytest.raises(RuntimeError, match="message_missing"):
         outbox.consume(key)
     chat["row"] = {"message_id": "msg_" + segment.removeprefix("segment_"), "role": "agent",

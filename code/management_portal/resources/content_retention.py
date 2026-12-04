@@ -105,7 +105,7 @@ def acknowledge(store,execution_id,actor,change_ids,message_id,probe):
     if not message_id or not isinstance(change_ids,list) or not change_ids or len(change_ids)>10000 or any(not isinstance(x,str) or not x for x in change_ids):raise ValueError('Committed card identity and bounded IDs required')
     snapshot=probe(execution_id)
     status=snapshot.get('status')
-    if status not in TERMINAL_STATUSES or (snapshot.get('request') or {}).get('agent_id')!=actor:
+    if status not in TERMINAL_STATUSES or snapshot.get('agent_id')!=actor:
         raise ValueError('Execution is not a verified terminal execution for this actor')
     state,_=tables()
     with LAYOUT.connection(store.database) as (c,table):
@@ -153,7 +153,7 @@ def candidates(store,*,days=MIN_DAYS,limit=MAX_BATCH,probe):
     result=[];protected=[]
     for row in rows:
         snapshot=probe(row['execution_id'])
-        if snapshot.get('status') not in TERMINAL_STATUSES or (snapshot.get('request') or {}).get('agent_id')!=row['actor']:
+        if snapshot.get('status') not in TERMINAL_STATUSES or snapshot.get('agent_id')!=row['actor']:
             protected.append(row['change_id']);continue
         result.append({k:v for k,v in row.items() if k!='payload'})
     return {'eligible':result,'execution_protected':protected,'limit':limit,'retention_days':days,'scope':'bounded window, not total table count'}
