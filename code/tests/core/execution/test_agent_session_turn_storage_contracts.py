@@ -4,7 +4,10 @@
 """
 from __future__ import annotations
 
-from tests.support.agent_session_turn_storage_contracts_test_support import active_request, isolated_rpc
+from tests.support.agent_session_turn_storage_contracts_test_support import (
+    active_request, isolated_rpc, isolated_turn_store, status_reader,
+)
+from tests.support.execution_endpoint_test_support import execution_endpoint
 import json
 import threading
 from concurrent.futures import ThreadPoolExecutor
@@ -117,17 +120,24 @@ def test_round4_leaving_synthetic_worker_keeps_claim_and_cannot_claim_more(isola
         assert scheduler.snapshot(queued.execution_id)['status'] == 'queued'
 
 
-def test_round4_missing_notifications_do_not_hide_committed_status_from_two_readers(isolated_rpc):
+def test_round4_missing_notifications_do_not_hide_committed_status_from_two_readers(isolated_turn_store):
     """缺少完成通知时两个服务端读取执行状态都得到已提交的完成状态"""
-    request, owner = active_request(isolated_rpc)
-    second = isolated_rpc.start('second-status.sock')
+    case = isolated_turn_store
+    request, owner = active_request(case)
     params = {'execution_id': request.execution_id, 'actor': request.actor}
-    assert second.client.request('execution.status', params)['status'] == 'running'
-    isolated_rpc.scheduler.finish(ExecutionResult(execution_id=request.execution_id, status='completed',
-                                                 output={'message': 'committed without notification'}), **owner)
-    first_snapshot = isolated_rpc.service.client.request('execution.status', params)
-    assert first_snapshot['status'] == 'completed'
-    assert second.client.request('execution.status', params) == first_snapshot
+    # Both readers observe the database without access to the writer's transient events.
+    with (
+        execution_endpoint(case.tmp_path, 'first', open_server=status_reader) as first,
+        execution_endpoint(case.tmp_path, 'second', open_server=status_reader) as second,
+    ):
+        assert second.request('execution.status', params)['status'] == 'running'
+        case.scheduler.finish(ExecutionResult(execution_id=request.execution_id, status='completed',
+                                             output={'message': 'committed without notification'}), **owner)
+        first_snapshot = first.request('execution.status', params)
+        assert first_snapshot['status'] == 'completed'
+        assert first_snapshot['result']['output'] == {'message': 'committed without notification'}
+        assert any(event['type'] == 'started' for event in first_snapshot['events'])
+        assert second.request('execution.status', params) == first_snapshot
 
 
 def test_round4_concurrent_event_sequences_remain_unique_after_recursive_redaction(isolated_rpc, monkeypatch):

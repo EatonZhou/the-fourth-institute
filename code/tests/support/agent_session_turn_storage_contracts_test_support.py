@@ -1,10 +1,11 @@
 """Shared test fixtures for wall08 round4 session gaps."""
 
 from __future__ import annotations
+from contextlib import contextmanager
 import socket
 import threading
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 import pytest
 from management_portal.execution.accounts.accounts import ExecutionAccounts
 from management_portal.execution import service as service_module
@@ -16,8 +17,19 @@ from management_portal.execution.session.manager import SessionManager
 from management_portal.execution.transport import ExecutionServiceClient
 
 
-@pytest.fixture
-def isolated_rpc(tmp_path, monkeypatch):
+@contextmanager
+def status_reader(socket_path, instance):
+    from tests.support.isolated_owner_test_support import local_connections_only
+
+    with (
+        local_connections_only(unix_paths=[socket_path]),
+        patch.object(service_module, "get_notification_publisher", return_value=Mock()),
+        ExecutionServiceServer(socket_path, Scheduler(accounts=ExecutionAccounts(())), instance=instance) as server,
+    ):
+        yield server
+
+
+def _turn_store(tmp_path, monkeypatch):
     original_connect = socket.socket.connect
 
     def connect_local(connection, address):
@@ -30,25 +42,30 @@ def isolated_rpc(tmp_path, monkeypatch):
     scheduler = Scheduler(accounts=ExecutionAccounts(()), capacity_limits={'codex:round4-fixture': 2},
                           dispatch_interval_min_seconds=0, dispatch_interval_max_seconds=0)
     manager = SessionManager(agent_data=store)
-    preparation = ExecutionPreparation(session_manager=manager, accounts=ExecutionAccounts(()))
-    servers = []
+    return SimpleNamespace(store=store, scheduler=scheduler, manager=manager, tmp_path=tmp_path)
 
-    def start(name):
-        server = ExecutionServiceServer(tmp_path / name, scheduler, agent_data=store, preparation=preparation)
+
+@pytest.fixture
+def isolated_turn_store(tmp_path, monkeypatch):
+    return _turn_store(tmp_path, monkeypatch)
+
+
+@pytest.fixture
+def isolated_rpc(tmp_path, monkeypatch):
+    case = _turn_store(tmp_path, monkeypatch)
+    preparation = ExecutionPreparation(session_manager=case.manager, accounts=case.scheduler.accounts)
+    path = case.tmp_path / 'primary.sock'
+    with ExecutionServiceServer(path, case.scheduler, agent_data=case.store, preparation=preparation) as server:
         thread = threading.Thread(target=lambda: server.serve_forever(poll_interval=0.01), daemon=True)
         thread.start()
-        assert server.started.wait(2)
-        servers.append((server, thread))
-        return ExecutionService(client=ExecutionServiceClient(tmp_path / name, timeout=2))
-
-    service = start('primary.sock')
-    try:
-        yield SimpleNamespace(store=store, scheduler=scheduler, manager=manager, service=service,
-                              tmp_path=tmp_path, start=start)
-    finally:
-        for server, thread in servers:
-            server.shutdown()
-            server.server_close()
+        try:
+            assert server.started.wait(2)
+            service = ExecutionService(client=ExecutionServiceClient(path, timeout=2))
+            case.service = service
+            yield case
+        finally:
+            if server.started.is_set():
+                server.shutdown()
             thread.join(2)
             assert not thread.is_alive()
 
