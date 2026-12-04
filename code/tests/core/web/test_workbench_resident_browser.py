@@ -17,7 +17,6 @@ from management_portal.web import asgi, serve_management_portal as portal; from 
 from management_portal.web import http_auth, user_preferences
 from management_portal.workbench import http as workbench_http, native
 from management_portal.workbench.service import ProjectionService
-from management_portal.workbench.service import ProjectionService
 from tests.support.security_http_support import server
 from tests.support.portal_asgi_test_support import _request
 
