@@ -97,6 +97,11 @@ class ReaderExecutionSupport:
 
     def drain_society(self, resident_id):
         """Wake only this isolated Resident using its real persisted work."""
+        from tests.support.society_publication_test_support import drain
+
+        # Admission commits an outbox task. Publish its input into the trace
+        # before preparing a turn whose history ends at that message.
+        drain(resident_id)
         self.wakeups.discard(resident_id)
         return resident_execution_domain.resume_resident_execution(resident_id)
 

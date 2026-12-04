@@ -18,7 +18,7 @@ def finish_turn(owners, support):
         "message": {"message_id": message_id, "role": "user",
                     "content_parts": [{"type": "text", "text": "Backbone test input."}]},
     }, ACTOR)
-    assert accepted
+    assert accepted["message_id"] == message_id and accepted["accepted"]
     control = support.run_until_idle(owners.resident_id)
     state = control["input_state"]
     assert state["state"] == "completed"
