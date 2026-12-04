@@ -70,6 +70,9 @@ def decode(row):
     record = {k: row[k] for k in (*TEXT, "deleted", "search_id") if row[k] is not None}
     record.update({k: row[k + "_json"] for k in JSON if row[k + "_json"] is not None})
     record.update(row["task_progress"])
+    if record.get("deleted"):
+        # The search is gone even if its worker still holds the cancellation lease.
+        record.update(step="deleted", progress=100)
     state = row["state"]
     record["status"] = (
         "deleted"
