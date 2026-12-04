@@ -685,6 +685,10 @@ export default (async () => {
           ) {
             initialResidentWorkspaceRequest = selectResident(targetResidentSelection.id, {
               lineageId: targetResidentSelection.lineage_id,
+              favoriteLineageId: loadSeq === 1 && !openingNavigation.openChat
+                && history.state?.lineageFavoriteSelection?.residentId === targetResidentSelection.id
+                && history.state.lineageFavoriteSelection.lineageId === targetResidentSelection.lineage_id
+                ? targetResidentSelection.lineage_id : "",
               forceView: !restoredProjection,
             });
           }

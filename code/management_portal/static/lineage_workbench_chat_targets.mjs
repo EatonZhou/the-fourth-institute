@@ -65,6 +65,7 @@ export default (() => {
     function commitChatTarget(chatTarget) {
       if (!chatTarget) {
         state.chatTarget = null;
+        state.favoriteNavigationAddress = "";
         currentPersonalWorkspaces()?.controller.setResident();
         return null;
       }
@@ -82,6 +83,7 @@ export default (() => {
         currentPersonalWorkspaces()?.controller.setResident({ id: residentIdForSelection(canonical) });
       }
       state.chatTarget = canonical;
+      if (state.favoriteNavigationAddress !== canonical.lineage_id) state.favoriteNavigationAddress = canonical.id;
       state.chatNavigationError = "";
       return canonical;
     }

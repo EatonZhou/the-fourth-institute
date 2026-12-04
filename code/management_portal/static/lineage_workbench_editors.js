@@ -214,7 +214,7 @@ window.PortalLineageWorkbenchEditors ??= (() => {
             const target = runtime?.target?.();
             void activateLineageChatWorkspace(runtime, target?.resident_id
               ? target
-              : currentLineageEditorResource("chat"))
+              : currentLineageEditorResource("chat"), { preserveFavoriteContext: true })
               .catch(error => window.PortalUI?.toast?.(error?.message || error, "error"));
           },
           openResource: (nextResource, intent, panel) => {

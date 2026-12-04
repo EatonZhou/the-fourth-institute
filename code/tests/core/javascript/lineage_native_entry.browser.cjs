@@ -280,6 +280,82 @@ async function checkPreviewHistory(page) {
   assert.ok((await page.locator('#previewPath').textContent()).endsWith('/current.md'));
 }
 
+async function checkFavoriteSelection(browser, origin) {
+  const residents = ['a', 'b'].map((digit, index) => ({
+    resident_id: 'resident_' + digit.repeat(12), lineage_id: 'lineage_' + digit.repeat(12),
+    title: index ? 'Franka' : 'franka',
+  }));
+  const lineages = residents.map(r => ({...team, ...r, leader_resident_id:r.resident_id, lineage_node_ids:[r.resident_id]}));
+  const saved = new Set([...residents.map(r => r.lineage_id), residents[1].resident_id]);
+  const page = await browser.newPage({viewport:{width:1600,height:900}});
+  try {
+    await page.route('**/api/instructions/execute', async route => {
+      const {instruction, arguments:args} = route.request().postDataJSON();
+      const resident = residents.find(r => r.resident_id === args.resident_id);
+      let result;
+      switch (instruction) {
+        case 'GetResidentSidebar':
+          result = {ready:true, residents, lineages, principal_hierarchy:{projects:[], user_residents:[]}}; break;
+        case 'GetNavigationFavoriteStatuses':
+          result = {favorites:lineages.filter(l => saved.has(l.lineage_id)).map(l => 'lineage:' + l.lineage_id)}; break;
+        case 'ListResourceFavorites':
+          result = {items:[...saved].map(address => ({address, status:'available', title:residents.find(r => r.resident_id === address)?.title || address}))}; break;
+        case 'SetResourceFavorite':
+          if (args.favorite) saved.add(args.address); else saved.delete(args.address);
+          result = args; break;
+        case 'GetResidentNavigationTarget': case 'GetResident':
+          result = {...resident, resident}; break;
+        case 'GetResidentChatProjection':
+          result = {resident, resident_id:resident.resident_id, chat_workspace:{schema:'portal.chat_workspace.v3',
+            target:{kind:'resident', id:resident.resident_id, lineage_id:resident.lineage_id},
+            title:resident.title, messages:[], composer:{can_send:false}}}; break;
+        case 'GetConversation':
+          result = {resident, cursor:1, state:{work_state:'idle'}, controls:{can_send:true}, queue:{items:[]},
+            messages:[{message_id:'msg_' + resident.resident_id, role:'user', content_parts:[{type:'text', text:resident.title}]}]}; break;
+        case 'GetLineage': result = {lineage:lineages.find(l => l.lineage_id === args.lineage_id)}; break;
+        default: return route.fallback();
+      }
+      await route.fulfill({json:{status:'committed', result}});
+    });
+    await page.goto(origin + '/lineage');
+    await page.waitForFunction(() => window.PortalWorkbench?.get('lineage')?.getPanel('chat'));
+    await page.evaluate(() => {
+      const workbench = PortalWorkbench.get('lineage'), model = PortalWorkbench.model;
+      workbench.applyWorkspace({name:'Favorites', layout:model.split('horizontal',
+        ['navigation','hatg','chat'].map(id => model.stack([id])), [350,380,800])});
+    });
+    const list = page.locator('#favoriteAgentList'), tab = page.locator('[data-activity-view="favorites"]');
+    await tab.click();
+    const showList = async () => { if (!await list.isVisible()) await tab.click(); await list.waitFor(); };
+    const headerStar = page.locator('[data-workspace-favorite]:visible button');
+    async function check(resident, address, selected) {
+      await page.locator(`[data-message-key="msg_${resident.resident_id}"]:visible`).waitFor();
+      await page.locator(`[data-workspace-favorite][data-resource-favorite="${address}"] button[aria-pressed="${selected}"]:visible`).waitFor();
+      assert.equal(new URL(page.url()).searchParams.get('resident'), resident.resident_id);
+    }
+    const [first, second] = residents;
+    for (const resident of [second, first]) {
+      await showList();
+      await list.locator(`[data-lineage-open="${resident.lineage_id}"]`).click();
+      await check(resident, resident.lineage_id, true);
+      await list.locator(`[data-lineage-card="${resident.lineage_id}"] .principalLineageCard.is-active`).waitFor({state:'attached'});
+    }
+    await page.reload();
+    await check(first, first.lineage_id, true);
+    await headerStar.click();
+    await check(first, first.lineage_id, false);
+    assert(!saved.has(first.lineage_id) && !saved.has(first.resident_id));
+    await showList();
+    await list.locator(`[data-favorite-resident="${second.resident_id}"] .resourceFavoriteOpen`).click();
+    await check(second, second.resident_id, true);
+    assert.equal(await list.locator('.principalLineageCard.is-active').count(), 0);
+    await list.locator(`[data-favorite-resident="${second.resident_id}"].is-active`).waitFor({state:'attached'});
+    await headerStar.click();
+    await check(second, second.resident_id, false);
+    assert(saved.has(second.lineage_id));
+  } finally { await page.close(); }
+}
+
 async function checkWorkbenchPointer(browser, origin) {
   const projectId = 'project_333333333333';
   const child = {...team, project_id:projectId};
@@ -367,7 +443,9 @@ async function checkWorkbenchPointer(browser, origin) {
   const hiddenPanels = process.argv.includes('--hidden-panels');
   const browser = await (hiddenPanels ? webkit : chromium).launch();
   try {
-    if (process.argv.includes('--pointer')) {
+    if (process.argv.includes('--favorites') || process.argv.includes('--pointer')) {
+      await checkFavoriteSelection(browser, `http://127.0.0.1:${server.address().port}`);
+      if (process.argv.includes('--favorites')) return;
       await checkWorkbenchPointer(browser, `http://127.0.0.1:${server.address().port}`);
       return;
     }

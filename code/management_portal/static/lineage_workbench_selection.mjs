@@ -183,6 +183,7 @@ export default (() => {
             lineage_id: chatTarget.lineage_id,
             title: chatTarget.title,
             backend: chatTarget.backend,
+            favorite_lineage_id: options.favoriteLineageId,
             reveal_in_graph: options.revealInGraph === true,
           },
         });
@@ -207,12 +208,18 @@ export default (() => {
           ) syncChatTargetLocation(state.chatTarget);
         });
       };
+      const favoriteController = currentAgentChatWorkspace()?.controller;
+      if (!options.preserveFavoriteContext) {
+        favoriteController?.setFavoriteLineage?.(chatTarget.id, options.favoriteLineageId);
+      }
+      state.favoriteNavigationAddress = favoriteController?.favoriteAddressFor?.(chatTarget) || chatTarget.id;
       const sameSelection = activeChatTargetId() === selectionId;
       const sameReadyPanel = sameSelection && currentAgentChatPanel()?.isReadyFor?.({
         resident_id: chatTarget.id,
         lineage_id: chatTarget.lineage_id,
       });
       if (sameReadyPanel) {
+        syncResidentNavigationSelection();
         publishConversationSelection(chatTarget, "resident-reselect");
         const routingChanged = String(state.chatTarget?.lineage_id || "") !== chatTarget.lineage_id;
         if (routingChanged) {
@@ -329,6 +336,8 @@ export default (() => {
         lineageId: String(target.lineage_id || ""),
         title: String(target.title || ""),
         backend: String(target.backend || ""),
+        favoriteLineageId: target.favorite_lineage_id,
+        preserveFavoriteContext: intent.preserveFavoriteContext === true,
         revealInGraph: target.reveal_in_graph === true
           || intent.revealInGraph === true,
       }).then(opened => {

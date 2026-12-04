@@ -881,12 +881,19 @@
         && !(textRequiredByContract && !String(text || "").trim())
         && !localSendBlocked;
     };
+    let favoriteLineage = null;
     const favoriteSlot = root.querySelector("[data-workspace-favorite]");
     const setFavoriteTarget = address => {
       const target = resourceChips.isRootId?.(address) ? address : "";
       if (favoriteSlot.dataset.resourceFavorite === target) return;
       favoriteSlot.hidden = true;
       favoriteSlot.dataset.resourceFavorite = target;
+    };
+    const favoriteAddressFor = target => {
+      const address = target?.resident_id || target?.id;
+      const matchesLineage = favoriteLineage && target?.kind === "resident"
+        && address === favoriteLineage.residentId && target.lineage_id === favoriteLineage.lineageId;
+      return matchesLineage ? favoriteLineage.lineageId : address;
     };
     const setWorkspaceLoading = (message = "正在加载…", title) => {
       conversationSearch?.close();
@@ -1173,6 +1180,11 @@
       },
     });
     const controller = {
+      favoriteAddressFor,
+      setFavoriteLineage(residentId, lineageId) {
+        favoriteLineage = lineageId ? { residentId, lineageId } : null;
+        if (!state.loading) setFavoriteTarget(favoriteAddressFor(state.contract?.target));
+      },
       captureReadingPosition,
       restoreReadingPosition(position) {
         if (position) setFollowing(position.followTail);
@@ -1411,7 +1423,7 @@
       applyContract(contract, renderOptions = {}) {
         if (!contract || typeof contract !== "object") return;
         state.contract = contract;
-        setFavoriteTarget(contract.target?.resident_id || contract.target?.id);
+        setFavoriteTarget(favoriteAddressFor(contract.target));
         followContractResident();
         const runtime = contract.runtime && typeof contract.runtime === "object" ? contract.runtime : {};
         const rendering = contract.rendering && typeof contract.rendering === "object" ? contract.rendering : {};

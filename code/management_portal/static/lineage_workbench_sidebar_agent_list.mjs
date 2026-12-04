@@ -209,10 +209,9 @@ export default (() => {
       ).size;
       const memberCount = Math.max(listedCount, Number(item._lineageSidebarResidentCount || 0));
       const memberLabel = window.PortalI18n.text`${memberCount} 个 Resident`;
-      const selectedResident = selectedResidentId();
       const active = isPersonalAma
         ? selected && selected === activeChatTargetId()
-        : (item?.lineage_node_ids || item?.lineage?.lineage_node_ids || []).includes(selectedResident);
+        : (options.favoriteSelectionId ? state.favoriteNavigationAddress : activeLineageId()) === lineageId;
       const menuOpen = menuId === state.agentMenuId;
       if (!isPersonalAma) {
         const title = item.lineage?.title || item.lineage_title || item.title || lineageId;
@@ -375,10 +374,18 @@ export default (() => {
       for (const rootId of ["agentList", "favoriteAgentList"]) {
         const root = $id(rootId);
         if (!root) continue;
+        const favorites = root.querySelector('[data-resource-favorites="resident"]');
+        if (favorites) {
+          const address = state.favoriteNavigationAddress || residentId;
+          favorites.dataset.activeResident = address;
+          favorites.querySelectorAll("[data-favorite-resident]").forEach(row =>
+            row.classList.toggle("is-active", row.dataset.favoriteResident === address));
+        }
         root.querySelectorAll(".residentCardWrap").forEach(card => {
           const lineageRow = card.querySelector(".principalLineageCard");
           if (lineageRow) {
-            lineageRow.classList.toggle("is-active", Boolean(lineageId && card.dataset.lineageCard === lineageId));
+            const selected = rootId === "favoriteAgentList" ? state.favoriteNavigationAddress : lineageId;
+            lineageRow.classList.toggle("is-active", Boolean(selected && card.dataset.lineageCard === selected));
             return;
           }
           card.querySelector(".principalResidentCard")?.classList.toggle("is-active", card.dataset.residentCard === residentId);

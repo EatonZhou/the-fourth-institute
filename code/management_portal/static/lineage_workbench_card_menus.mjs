@@ -185,7 +185,7 @@ export default (() => {
       }
       if (!currentLineageWorkbench()?.isPanelVisible("hatg")) currentLineageWorkbench()?.showPanel("hatg", { zone: "right" });
       if (!currentLineageWorkbench()?.isPanelVisible("chat")) currentLineageWorkbench()?.showPanel("chat");
-      selectResident(residentId, { lineageId, forceView: true, revealInGraph: true }).catch(error => window.PortalUI.toast(error.message, "error"));
+      selectResident(residentId, { lineageId, favoriteLineageId: lineageId, forceView: true, revealInGraph: true }).catch(error => window.PortalUI.toast(error.message, "error"));
     }
 
     function bindAgentCardControls(root) {

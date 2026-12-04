@@ -33,7 +33,11 @@ export default (() => {
         ? (selected ? "取消收藏" : "收藏")
         : selected ? "取消收藏此资源" : isArticle(address) ? "收藏此 Article" : "收藏此资源到 My Favorite";
       button.textContent = selected ? "★" : "☆";
-      button.title = text(label); button.setAttribute("aria-label", text(label));
+      const type = container.hasAttribute("data-workspace-favorite")
+        ? window.PortalResourceChips.resourceTypeFromAddress(address) : "";
+      const scope = { lineage: "Lineage", resident: "Resident" }[type];
+      const description = scope ? `${text(label)} · ${scope}` : text(label);
+      button.title = description; button.setAttribute("aria-label", description);
       button.setAttribute("aria-pressed", String(selected));
       button.disabled = pending.has(address) || (!loaded && !!loading);
     }
@@ -141,6 +145,10 @@ export default (() => {
     }
     for (const item of favorites) {
       const row = node("div", "portalNavRow resourceFavoriteRow");
+      if (group === groups.resident) {
+        row.dataset.favoriteResident = item.address;
+        row.classList.toggle("is-active", root.dataset.activeResident === item.address);
+      }
       const button = node("button", "portalNavRowMain resourceFavoriteOpen"); button.type = "button";
       const title = item.title || item.address;
       const status = item.status === "denied" ? text("无访问权限") : item.status === "missing" ? text("资源不存在")
@@ -150,7 +158,14 @@ export default (() => {
       const meta = [resourceType, item.project || item.project_id, status].filter(Boolean).join(" · ");
       button.title = [title, meta, item.address].filter(Boolean).join("\n");
       button.disabled = !!status;
-      button.addEventListener("click", () => open(item.address).catch(notifyError));
+      button.addEventListener("click", () => {
+        if (group === groups.resident) {
+          const request = { entry: { surface: "lineage", url: `/lineage?resident=${item.address}&open_chat=1` }, handled: false };
+          window.dispatchEvent(new CustomEvent("portal:agent-conversation-open", { detail: request }));
+          if (request.handled) return;
+        }
+        open(item.address).catch(notifyError);
+      });
       const star = node("span"); star.dataset.resourceFavorite = item.address;
       row.append(button, star); body.append(row);
     }

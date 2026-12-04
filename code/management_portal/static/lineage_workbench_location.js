@@ -79,7 +79,13 @@ window.PortalLineageWorkbenchLocation ??= (() => {
       target.searchParams.set("resident", chatTarget.id);
       if (chatTarget.lineage_id) target.searchParams.set("lineage", chatTarget.lineage_id);
       else target.searchParams.delete("lineage");
-      history.replaceState(history.state || {}, "", `${target.pathname}${target.search}${target.hash}`);
+      const entry = { ...history.state };
+      if (chatTarget.lineage_id && state.favoriteNavigationAddress === chatTarget.lineage_id) {
+        entry.lineageFavoriteSelection = { residentId: chatTarget.id, lineageId: chatTarget.lineage_id };
+      } else {
+        delete entry.lineageFavoriteSelection;
+      }
+      history.replaceState(entry, "", `${target.pathname}${target.search}${target.hash}`);
     }
 
     function clearDeletedLineageLocation(lineageId, residentIds) {
