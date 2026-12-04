@@ -240,5 +240,8 @@ def test_directory_maintenance_converges_direct_deletion(tmp_path, monkeypatch):
                         root if area == 'uploads' else resolve(area, *args, **kwargs))
     report = run(test_roots=[])
     assert report['uploads']['released'] == 1 and not report['uploads']['errors']
-    assert report['ok'] and not directory.exists()
+    assert report['ok']
+    cleanup, = report['pending_cleanup']
+    result, = run_directory_tasks(RetentionStore().queue, cleanup_id=cleanup['cleanup_id'])
+    assert result['status'] == 'completed' and not directory.exists()
     assert registered(root) == set()
