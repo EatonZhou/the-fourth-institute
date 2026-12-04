@@ -3266,6 +3266,7 @@ modules:
   - management_portal/features/wall/backend.py
   - management_portal/features/wall/documents.py
   - management_portal/features/wall/feature.py
+  - management_portal/features/wall/fixture_lifecycle.py
   - management_portal/features/wall/replay_views.py
   - management_portal/features/wall/tool_handlers.py
   - management_portal/features/wall/tools.py
@@ -4311,6 +4312,7 @@ modules:
   - management_portal/features/test_framework/tau_fixture_access.py
   - management_portal/features/test_framework/tau_fixture_paths.py
   - management_portal/features/test_framework/tau_fixtures.py
+  - management_portal/features/test_framework/tau_history_fixture.py
   - management_portal/features/test_framework/tau_legacy_access.py
   - management_portal/features/test_framework/tau_function_block_card_evidence.js
   - management_portal/features/test_framework/tau_function_block_menu_evidence.js
