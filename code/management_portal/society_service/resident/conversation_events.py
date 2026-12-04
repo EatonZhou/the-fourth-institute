@@ -294,6 +294,7 @@ class ConversationEvents:
         for resident_id, (message_ids, _inputs) in wanted.items():
             stored = self.agent_data.trace_chat_messages(resident_id, sorted(message_ids)) if message_ids else {}
             messages = {message_id: message_from_storage(message) for message_id, message in stored.items()}
+            self.repository.messages.project_question_closures(resident_id, messages.values())
             resident_domain_port.project_messages(resident_id, list(messages.values()), repository=self.repository)
             found[resident_id] = (messages, finals.get(resident_id, {}))
         for event in events:

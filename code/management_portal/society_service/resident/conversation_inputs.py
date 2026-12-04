@@ -8,14 +8,14 @@ from collections.abc import Mapping, Sequence
 from datetime import datetime, timedelta
 from typing import Any
 
-from management_common.async_questions import QUESTION_SET_CLOSED, question_set
+from management_common.async_questions import question_set
 from management_common.database.time import iso_time, instant
 
 from management_common.clock import utc_now_iso_millis as utc_now
 
 from .conversation_events import ConversationEvents
 from .conversation_messages import ConversationMessages
-from .conversation_records import INPUT_STATES, INPUT_STATE_CHANGED, MESSAGE_UPDATED, TERMINAL_INPUT_STATES, compact_json, final_reply, input_state_value, message_from_storage, required_resident_id
+from .conversation_records import INPUT_STATES, INPUT_STATE_CHANGED, MESSAGE_UPDATED, TERMINAL_INPUT_STATES, compact_json, final_reply, input_state_value, message_from_storage, message_header, required_resident_id
 from ..graph import paths as trigger_paths
 from ..state_store import LineageDataStore
 
@@ -53,7 +53,7 @@ class ConversationInputs:
         A set is answered once its answer message exists and stays open until
         then: later messages, a person's included, and later question sets
         leave it answerable.  A person may close it unanswered instead; its
-        answer slot then holds a cancelled input state.  The Chat derives the
+        closure belongs only to the card.  The Chat derives the
         same state.
         """
 
@@ -118,42 +118,47 @@ class ConversationInputs:
             else:
                 unanswered[key] = answer
         if unanswered:
-            # Only the answer slot's cancellation code determines closure.
-            # Work/reply projections cannot change this state and are not read.
+            slots = list(unanswered.values())
             with self.state_store.database.read() as connection:
-                rows = connection.execute(
-                    'SELECT resident_id,message_id,error_json FROM conversation_input_states '
-                    'JOIN unnest(%s::text[],%s::text[]) requested(resident_id,message_id) '
-                    'USING(resident_id,message_id)',
-                    ([resident for resident, _ in unanswered.values()], [message for _, message in unanswered.values()]),
-                ).fetchall()
-            from management_common.location_records import located_record
-            outcomes = {(row['resident_id'], row['message_id']): located_record(row['error_json']).get('code')
-                        for row in rows}
+                closed = self.messages.closed_answer_slots(connection, slots)
+                withdrawn = set()
+                if include_withdrawn:
+                    rows = connection.execute(
+                        "SELECT resident_id,message_id FROM conversation_input_states "
+                        "JOIN unnest(%s::text[],%s::text[]) requested(resident_id,message_id) "
+                        "USING(resident_id,message_id) WHERE error_json->>'code'='queue_withdrawn'",
+                        ([resident for resident, _ in slots], [message for _, message in slots]),
+                    ).fetchall()
+                    withdrawn = {(row["resident_id"], row["message_id"]) for row in rows}
             for key, slot in unanswered.items():
-                code = outcomes.get(slot)
-                if code == QUESTION_SET_CLOSED:
-                    result[key] = 'closed'
-                elif include_withdrawn and code == 'queue_withdrawn':
-                    result[key] = 'withdrawn'
-                else:
-                    result[key] = 'open'
+                result[key] = "closed" if slot in closed else "withdrawn" if slot in withdrawn else "open"
         return result
 
     def close_question_set(self, resident_id: object, message_id: object, *, actor: str) -> str:
         """Close an open question set unanswered; nothing is sent to the Resident."""
 
-        state = self.question_set_state(resident_id, message_id)
-        if state == "answered":
-            raise ValueError("这组问题已回答")
-        if state == "open":
-            questions = question_set(self.messages.message(resident_id, message_id))
-            self.set_input_state(resident_id, questions["answer_message_id"], "cancelled", error={
-                "code": QUESTION_SET_CLOSED, "message": "这组问题已关闭，不再回答", "closed_by": str(actor or ""),
-            })
-            # The answer slot is no relayed input: announce the asking message too,
-            # so its Conversation and the facades showing it see the change.
-            self.messages.announce_message_changed(resident_id, message_id)
+        stream_id = required_resident_id(resident_id)
+        with self.events.protocol_scope(stream_id):
+            state = self.question_set_state(stream_id, message_id)
+            if state == "answered":
+                raise ValueError("这组问题已回答")
+            if state == "open":
+                message = self.messages.message(stream_id, message_id)
+                slot = question_set(message)["answer_message_id"]
+
+                def write(connection):
+                    inserted = connection.execute(
+                        "INSERT INTO conversation_question_closures "
+                        "(resident_id,answer_message_id,closed_by,closed_at) VALUES (%s,%s,%s,now()) "
+                        "ON CONFLICT DO NOTHING RETURNING answer_message_id",
+                        (stream_id, slot, str(actor or "")),
+                    ).fetchone()
+                    if inserted:
+                        self.events.record_event(connection, stream_id, MESSAGE_UPDATED,
+                                                 {"message": message_header(message), "question_card_closed": True},
+                                                 subject_id=message_id)
+
+                self.state_store.database.write(write)
         return "closed"
 
     def _record_input_change(self, connection, resident_id: str, value: dict[str, Any], **metadata) -> None:

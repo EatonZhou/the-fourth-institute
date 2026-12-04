@@ -429,6 +429,18 @@ class LineageDataStore:
         family_storage.install_projection_queue(connection)
         workspace_dependencies.install_workspace_binding_fence(connection)
         workspace_dependencies.install_workspace_move_fence(connection)
+        if connection.execute("SELECT to_regclass('conversation_question_closures')").fetchone()[0] is None:
+            connection.execute("""CREATE TABLE conversation_question_closures (
+                resident_id TEXT NOT NULL REFERENCES residents(resident_id) ON DELETE CASCADE,
+                answer_message_id TEXT NOT NULL, closed_by TEXT NOT NULL, closed_at TIMESTAMPTZ NOT NULL,
+                PRIMARY KEY (resident_id, answer_message_id))""")
+            # Move only synthetic answer-slot markers. Actual cancelled inputs keep their history.
+            connection.execute("""WITH markers AS (
+                DELETE FROM conversation_input_states WHERE state='cancelled'
+                AND error_json->>'code'='question_set_closed'
+                RETURNING resident_id,message_id,error_json,updated_at)
+                INSERT INTO conversation_question_closures
+                SELECT resident_id,message_id,COALESCE(error_json->>'closed_by',''),updated_at FROM markers""")
         user_pending_question_storage.create_schema(connection)
         # Blackboards joined the store after installation; their tables are created when absent.
         from .family import maintenance_store

@@ -141,7 +141,8 @@ def test_facade_closes_member_question_without_sending_or_stopping_work(question
     projected = family_facade.projected_reply(facade, message['message_id'])
     assert projected['content_parts'][0]['state'] == 'closed'
     assert projected['content_parts'][0]['answer_message_id'] == answer_id
-    assert repo.input_state(MEMBER, answer_id)['error']['code'] == 'question_set_closed'
+    with pytest.raises(KeyError):
+        repo.input_state(MEMBER, answer_id)
     assert repo.input_state(MEMBER, inner['message_id'])['state'] == 'running'
     assert repo.queues([facade_id, MEMBER]) == queues_before
     assert {rid: repo.read_messages(rid) for rid in [facade_id, MEMBER]} == messages_before

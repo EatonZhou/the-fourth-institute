@@ -370,7 +370,29 @@ class ConversationMessages:
             ))
         return members
 
+    @staticmethod
+    def closed_answer_slots(connection, slots):
+        rows = connection.execute(
+            "SELECT resident_id,answer_message_id FROM conversation_question_closures "
+            "JOIN unnest(%s::text[],%s::text[]) requested(resident_id,answer_message_id) "
+            "USING(resident_id,answer_message_id)",
+            ([resident for resident, _ in slots], [mid for _, mid in slots]),
+        ).fetchall()
+        return {(row["resident_id"], row["answer_message_id"]) for row in rows}
+
+    def project_question_closures(self, resident_id, messages):
+        cards = [(part["answer_message_id"], part) for message in messages
+                 for part in message.get("content_parts") or []
+                 if part.get("type") == "async_questions" and part.get("answer_message_id")]
+        if cards:
+            with self.state_store.database.read() as connection:
+                closed = self.closed_answer_slots(connection, [(resident_id, mid) for mid, _ in cards])
+            for mid, part in cards:
+                if (resident_id, mid) in closed:
+                    part["state"] = "closed"
+
     def tool_status_messages(self, messages: list[dict[str, Any]], *, resident_id: str) -> list[dict[str, Any]]:
+        self.project_question_closures(resident_id, messages)
         self.project_tool_statuses((resident_id, message) for message in messages)
         return messages
 

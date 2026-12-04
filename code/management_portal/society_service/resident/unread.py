@@ -13,6 +13,8 @@ def project_event(repository, connection, event):
 
     kind, resident_id = event['event_type'], event['resident_id']
     payload = event['payload']
+    if kind == resident_conversation_records.MESSAGE_UPDATED and payload.get('question_card_closed'):
+        return
     key = 'resident:' + resident_id
     if kind == resident_conversation_records.CONTEXT_CLEARED:
         conversation_receipt_store.catch_up(connection, key)

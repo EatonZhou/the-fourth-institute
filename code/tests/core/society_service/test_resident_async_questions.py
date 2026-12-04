@@ -234,6 +234,7 @@ def test_a_person_closes_a_set_unanswered_without_telling_the_resident(resident_
         resident_id, resident_input_queue_domain.build_message("agent", CARD_OUTPUT),
     )
     answer_id = question_answer_id(resident_id, source["message_id"])
+    before = repository.state_snapshots([resident_id])[resident_id]
     with mock.patch.object(resident_protocol.resident_access, "can_manage_resident", return_value=True):
         with pytest.raises(ValueError, match="CancelResidentRequest"):
             resident_protocol.respond_resident_user_input(resident_id, "CASE-A", {
@@ -248,16 +249,23 @@ def test_a_person_closes_a_set_unanswered_without_telling_the_resident(resident_
             "message_id": source["message_id"], "action": "cancel",
         }) == {"status": "cancelled"}
     assert repository.question_set_state(resident_id, source["message_id"]) == "closed"
-    slot = repository.input_state(resident_id, answer_id)
-    assert (slot["state"], slot["error"]["code"]) == ("cancelled", "question_set_closed")
+    after = repository.state_snapshots([resident_id])[resident_id]
+    assert after["latest_input_state"] == before["latest_input_state"]
+    assert after["state"] == before["state"]
+    changes = repository.events_after(resident_id, before["cursor"])["events"]
+    assert [e["event_type"] for e in changes] == ["conversation.message.updated"]
+    assert changes[0]["payload"]["question_card_closed"]
+    with pytest.raises(KeyError):
+        repository.input_state(resident_id, answer_id)
     # Nothing reaches the Resident: no answer message, no queued input.
     assert repository.message(resident_id, answer_id) is None
     assert repository.queues([resident_id])[resident_id]["items"] == []
     with pytest.raises(ValueError, match="已关闭"):
         prepare_question_answer(resident_id, reply(resident_id, source), repository)
     snapshot = repository.snapshot(resident_id)
-    assert any(item["message_id"] == answer_id and item["error"]["code"] == "question_set_closed"
-               for item in snapshot["input_states"])
+    assert all(item["message_id"] != answer_id for item in snapshot["input_states"])
+    card = next(m for m in snapshot["messages"] if m["message_id"] == source["message_id"])
+    assert next(p for p in card["content_parts"] if p["type"] == "async_questions")["state"] == "closed"
 
 
 def test_an_answered_set_cannot_be_closed(resident_record):
