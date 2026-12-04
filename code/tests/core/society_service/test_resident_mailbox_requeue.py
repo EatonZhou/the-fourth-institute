@@ -480,6 +480,8 @@ def test_requeue_repairs_an_existing_headless_waiting_list_without_reordering_or
     # Asking about the tail must repair the original head, not promote the tail.
     recovered = instruction(team, 'RequeueMessage', {'resident_id': resident_id, 'message_id': later_id})
     assert recovered.status == 'committed', recovered.error
+    from tests.support.society_publication_test_support import drain
+    assert drain(resident_id)
     prepared = resident_execution_work.read(_record(resident_id))
     assert prepared['user_message_id'] == failed
     assert [item['user_message_id'] for item in prepared['queue']] == [later_id]

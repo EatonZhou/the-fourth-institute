@@ -202,7 +202,11 @@ class ResidentExecutions:
                 status = "cancelled" if payload.get("execution_terminal_status") == "cancelled" else "completed"
                 terminal_outbox.enqueue_terminal(connection, resident_id, payload, status, payload["completion_applied_at"])
             if previous.get('execution_id') and not same_execution:
-                self._release_execution(connection, resident_id, previous, next_input=payload.get("user_message_id"))
+                from ..resident.execution_work import input_items
+                previous_input = previous.get("user_message_id")
+                input_retained = any(item.get("user_message_id") == previous_input
+                                     for item in input_items({**payload, "queue": queue}))
+                self._release_execution(connection, resident_id, previous, input_retained=input_retained)
             revision = int(connection.execute("SELECT nextval('resident_execution_revision')").fetchone()[0])
             if resident_execution_storage.pending(payload):
                 resident_execution_storage.put(connection,resident_id,revision,payload)
@@ -217,7 +221,7 @@ class ResidentExecutions:
         revision,committed = self.database.write(write)
         return (revision,committed) if return_state else revision
 
-    def _release_execution(self, connection, resident_id, value, *, next_input=None):
+    def _release_execution(self, connection, resident_id, value, *, input_retained=False):
         identity = str(value.get('execution_id') or '')
         if not identity:
             return
@@ -243,7 +247,7 @@ class ResidentExecutions:
             # The reservation may end here without a Resident terminal callback.
             # Publish its original input after the replacement job is committed.
             message_id = value.get("user_message_id")
-            if message_id and message_id != next_input and status not in resident_execution_storage.TERMINAL:
+            if message_id and not input_retained and status not in resident_execution_storage.TERMINAL:
                 resident_delivery_storage.enqueue_terminal(connection, resident_id, message_id,
                     str(value.get("actor") or ""), confirm=True)
             return
