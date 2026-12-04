@@ -258,7 +258,15 @@ def test_index_restart_reuses_unchanged_output_and_bounds_reprojection(saved_kin
             assert state["projection_code_fingerprint"] == resource_index_adapters._adapter_projection_code_fingerprint(adapter)
             if adapter is paper and saved_kind == "offline-edit":
                 assert result["incremental"] and result["upserted"] == 1
-        assert calls == (["paper"] if saved_kind == "unknown" else []), {name: prior[name] for name in calls}
+        # Legacy checkpoints predate Knowledge v2's multiline previews. Skill and
+        # Paper still accept their v1 output, unless Paper's fingerprint is unknown.
+        expected_scans = {
+            "current": [],
+            "legacy": ["project_knowledge"],
+            "unknown": ["paper", "project_knowledge"],
+            "offline-edit": [],
+        }
+        assert calls == expected_scans[saved_kind], {name: prior[name] for name in calls}
         if saved_kind == "offline-edit":
             assert projected == [manifests[0]]
         assert sorted(row["title"] for row in reopened.records_for_adapter("paper")) == (
@@ -266,3 +274,14 @@ def test_index_restart_reuses_unchanged_output_and_bounds_reprojection(saved_kin
         )
     finally:
         layer.stop()
+
+    # Reopening the upgraded checkpoint must not repeat either full scan.
+    if saved_kind in ("legacy", "unknown"):
+        calls.clear()
+        next_layer = refresh.AdapterLayer(backend.IndexStore(), adapters, start_worker=False)
+        try:
+            for adapter in adapters:
+                next_layer.refresh_now(adapter.name)
+            assert calls == []
+        finally:
+            next_layer.stop()
