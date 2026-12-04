@@ -47,17 +47,3 @@ def start_task_listener():
         thread.join(timeout=5)
 
     return close
-
-
-def visible_changes(actor, keys):
-    from management_portal.resources import get_resource_service
-    from management_portal.resources.task_reads import _visible
-
-    kinds, ids = zip(*sorted(keys))
-    with portal_database(schema="business_tasks").read() as connection:
-        rows = connection.execute("""
-            SELECT t.kind,t.task_id,t.subject,t.actor FROM tasks t
-            JOIN unnest(%s::text[],%s::text[]) AS k(kind,task_id) USING(kind,task_id)
-            ORDER BY t.kind,t.task_id""", (list(kinds), list(ids))).fetchall()
-    return [{key: row[key] for key in ("kind", "task_id", "subject")}
-            for row in _visible(rows, actor, get_resource_service())]

@@ -214,7 +214,7 @@ class PortalChanges:
         A failed permission lookup discloses nothing and asks for a snapshot.
         """
         if self.task_ids:
-            from management_portal.notifications.task_changes import visible_changes
+            from management_portal.resources.task_reads import visible_changes
             try:
                 self.visible_tasks = visible_changes(self.actor, self.task_ids)
             except Exception:
