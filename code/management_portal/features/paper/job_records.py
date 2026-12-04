@@ -54,6 +54,8 @@ def relation(table):
         extra = " AND COALESCE(t.result_ref->>'removed','false') <> 'true'"
     else:
         columns = "r.*"
+        if table == "collector_jobs":
+            columns += ", t.result_ref->'collector_process_owner' AS process_owner"
         source += f" t JOIN {table} r ON r.job_id=t.task_id"
     if table == "review_jobs":
         source += " t"
@@ -95,6 +97,8 @@ def change(connection, kind, identity, patch):
         for k in ("review_id", "analysis_path", "exp_path", "result_path")
         if patch.get(k)
     }
+    if kind == "collection" and "process_owner" in patch:
+        result["collector_process_owner"] = patch["process_owner"]
     new_state = TERMINAL.get(patch.get("status"))
     fields = []
     args = []

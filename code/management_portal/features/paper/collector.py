@@ -13,6 +13,7 @@ import json
 
 from management_common.operation.identity import current_operation_identity, operation_identity_scope
 from management_common.principal.principal_core import OperationIdentity, authenticated_principal
+from management_common.tasks.attempts import current_attempt
 
 from . import projection as paper_projection
 
@@ -57,7 +58,11 @@ def require_job_input(job: dict) -> None:
     if job.get("invocation"):
         return  # The worker validates the original receipt and snapshot before using it.
     requested = job.get("requested_message_id")
-    if job.get("status") != "queued" or not isinstance(requested, str) or not requested.strip():
+    attempt = current_attempt()
+    first = (job.get("status") == "queued" if attempt is None else
+             attempt["kind"] == "paper-collection" and attempt["task_id"] == job["job_id"]
+             and attempt["state"] == "running" and attempt["attempts"] == 1)
+    if not first or not isinstance(requested, str) or not requested.strip():
         raise RuntimeError("Collector job lacks a safe input locator; no resubmission")
 
 
@@ -132,7 +137,6 @@ def run(job_id: str, *, backend) -> None:
         latest = backend._paper_collection_job_by_id(job_id) or {}
         if not latest or latest.get("deleted") or latest.get("status") in {"cancelled", "deleted"}:
             return True
-        from management_common.tasks.attempts import current_attempt
         from . import job_records, state_store
         if current_attempt():
             with state_store.database().read() as db:

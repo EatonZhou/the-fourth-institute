@@ -8,6 +8,8 @@ import sys
 
 from management_common.database.time import instant
 from management_common.directory.retention import RetentionStore
+from management_common.process.observation import process_is_alive
+from management_common.tasks.store import read_task
 from management_portal.features.paper import state_store as paper_state_store
 from .state_store import collection_job as _paper_collection_job_by_id
 from management_portal.features.paper.records import _now
@@ -52,15 +54,36 @@ def _set_paper_collection_job(job_id: str, patch: dict) -> dict:
 
 def _reconcile_paper_collection_retention(job: dict, *, connection) -> dict:
     """Finish only terminal work with no remaining writer, using its stored clock."""
-    if not job.get("deleted") and job.get("status") not in _TERMINAL_STATUSES:
-        return job
     if job.get("status") not in _TERMINAL_STATUSES:
         return job
-    ended_at = job.get("updated_at")
-    if not ended_at or ended_at <= 0:
+    task = read_task(connection, "paper-collection", job["job_id"])
+    ended_at = task["ended_at"] if task else None
+    if job.get("process_owner"):
+        if process_is_alive(job["process_owner"]):
+            return job
+        ended_at = _confirm_collector_end(job["job_id"], connection=connection)
+        job = _paper_collection_job_by_id(job["job_id"])
+    if ended_at is None or ended_at <= instant(0):
         raise ValueError(f"Collector {job['job_id']} has no confirmed terminal time")
-    RetentionStore().finish(job['job_id'], at=instant(ended_at), connection=connection)
+    RetentionStore().finish(job['job_id'], at=ended_at, connection=connection)
     return job
+
+
+def _confirm_collector_end(job_id, *, connection):
+    from .job_records import tasks
+
+    ended_at = instant(_now())
+    # A terminal transition clears the task lease. Confirm the final writer
+    # clock under the same Paper transaction without reacquiring that lease.
+    updated = connection.execute(
+        f"""UPDATE {tasks()} SET ended_at=%s, updated_at=%s,
+            result_ref=jsonb_set(result_ref, '{{collector_process_owner}}', '{{}}'::jsonb)
+            WHERE kind='paper-collection' AND task_id=%s AND state IN ('succeeded','failed','cancelled')""",
+        (ended_at, ended_at, job_id),
+    )
+    if not updated.rowcount:
+        raise ValueError(f"Collector {job_id} has no terminal task")
+    return ended_at
 
 
 def _finish_paper_collection_job(job_id: str) -> None:
@@ -77,8 +100,11 @@ def _finish_paper_collection_job(job_id: str) -> None:
             # A failed terminal-state commit is not an end receipt. The task
             # host must persist its outcome before retention can release files.
             return
-        RetentionStore().finish(
-            job_id, at=instant(found['updated_at']), connection=connection)
+        task = read_task(connection, "paper-collection", job_id)
+        ended_at = task["ended_at"] if task else None
+        if found.get("process_owner") or ended_at is None or ended_at <= instant(0):
+            ended_at = _confirm_collector_end(job_id, connection=connection)
+        RetentionStore().finish(job_id, at=ended_at, connection=connection)
 
 
 def reconcile_collection_retention() -> dict:

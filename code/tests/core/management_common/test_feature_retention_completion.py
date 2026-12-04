@@ -20,7 +20,9 @@ import pytest
 from management_common.database.time import instant
 from management_common.directory.retention import RetentionStore
 from management_common.resource.lifecycle import LifecycleStore, current_lifecycle, lifecycle_scope
+from management_common.tasks.attempts import attempt_scope
 from management_portal.resources import business_tasks; from management_portal.features.paper import collection_jobs as jobs, state_store as paper_state_store
+from management_portal.features.paper import job_records
 from tests.support.retention_consumers_test_support import artifact
 
 
@@ -35,7 +37,8 @@ def test_deep_read_real_thread_holds_test_lease_and_tracks_files(tmp_path, monke
     seen = []
     path = tmp_path / 'reading-work'
     job = {'job_id': 'deep-read-feature', 'status': 'queued', 'created_by': 'alice'}
-    paper_state_store.append('deep_read_jobs', job)
+    with lifecycle_scope(scope, actor='alice'):
+        paper_state_store.append('deep_read_jobs', job)
     monkeypatch.setattr(reading, '_latest_deep_read_job', lambda **kw: job)
 
     def work(job_id):
@@ -56,29 +59,28 @@ def test_deep_read_real_thread_holds_test_lease_and_tracks_files(tmp_path, monke
     monkeypatch.setattr(business_tasks_runtime, "_HANDLERS", {})
     business_tasks_store.install()
     task_queue.register_handlers()
-    pool = ThreadPoolExecutor(1)
-    try:
-        with lifecycle_scope(scope, actor='alice'):
-            task_queue.enqueue("deep-read", job["job_id"], {})
-        with business_tasks_store.database().read() as db:
-            payload, = db.execute("SELECT payload FROM tasks WHERE task_id=%s", (job["job_id"],)).fetchone()
+    with business_tasks_store.database().read() as db:
+        task = business_tasks_store.read_task(db, 'paper-deep-read', job['job_id'])
+    assert task['actor'] == 'alice' and task['payload']['lifecycle_id'] == scope
+    payload = task['payload']
+    with ThreadPoolExecutor(1) as pool:
         future = pool.submit(business_tasks_runtime._HANDLERS["paper-deep-read"][0], job["job_id"], payload)
-        assert entered.wait(5)
-        assert seen[0][0] == scope
-        assert artifact(path)['test_run_id'] == run_id
-        assert store.pending(scope) == [seen[0][1]]
-        with pytest.raises(TimeoutError, match='active requests'):
-            store.seal(scope, timeout=0.1)
-        assert len(seen) == 1
-    finally:
-        release.set()
-        future.result(timeout=5)
-        pool.shutdown()
-        assert done.wait(5)
-        store.seal(scope, timeout=5)
-        for identifier in store.pending(scope):
-            store.released(scope, identifier)  # Allocated identity only; no Paper object exists.
-        finish_run(run_id)
+        try:
+            assert entered.wait(5)
+            assert seen[0][0] == scope
+            assert artifact(path)['test_run_id'] == run_id
+            assert store.pending(scope) == [seen[0][1]]
+            with pytest.raises(TimeoutError, match='active requests'):
+                store.seal(scope, timeout=0.1)
+            assert len(seen) == 1
+        finally:
+            release.set()
+            future.result(timeout=5)
+    assert done.wait(5)
+    store.seal(scope, timeout=5)
+    for identifier in store.pending(scope):
+        store.released(scope, identifier)  # Allocated identity only; no Paper object exists.
+    finish_run(run_id)
     assert not path.exists()
 
 
@@ -131,6 +133,28 @@ def test_presentation_occupied_work_is_durable_and_retryable(tmp_path, monkeypat
     assert not list(tmp_path.rglob('document.pptx'))
 
 
+def _claim_collector(job, *, expired=False):
+    with paper_state_store.database().transaction() as connection:
+        attempt = job_records.claim_now(connection, 'paper-collection', job['job_id'], 90, expired=expired)
+    assert attempt is not None
+    return attempt
+
+
+def _without_terminal_clock(job_id):
+    # The migration preserves historical unknown terminal clocks as epoch.
+    with paper_state_store.database().transaction() as connection:
+        connection.execute(f"UPDATE {job_records.tasks()} SET ended_at=%s WHERE kind='paper-collection' AND task_id=%s",
+                           (instant(0), job_id))
+
+
+def _collector_input(job):
+    from management_portal.features.paper.collector import CONTRACT
+    return paper_state_store.merge('collector_jobs', job['job_id'], {
+        'collector_contract': CONTRACT, 'direction': 'fixture', 'max_papers': 1,
+        'requested_message_id': 'msg_fixture',
+    })
+
+
 @pytest.fixture
 def collection(tmp_path, monkeypatch):
     monkeypatch.setattr(jobs, '_notify_paper_projection', lambda *a, **kw: None)
@@ -141,6 +165,8 @@ def collection(tmp_path, monkeypatch):
                'created_at': 1, 'updated_at': updated_at, 'deleted': deleted,
                'process_owner': owner or {}}
         paper_state_store.append('collector_jobs', job)
+        if updated_at is None and status in jobs._TERMINAL_STATUSES:
+            _without_terminal_clock(job_id)
         path = tmp_path / job_id
         path.mkdir()
         (path / 'stdout.json').write_text('fixture')
@@ -171,6 +197,7 @@ def test_collector_terminal_entry_persists_deadline_atomically(collection, monke
 
 def test_retention_failure_rolls_back_terminal_transition(collection, monkeypatch):
     job, path = collection()
+    _claim_collector(job)
     def fail(*args, **kwargs):
         raise RuntimeError('fixture retention unavailable')
     monkeypatch.setattr(RetentionStore, 'finish', fail)
@@ -194,7 +221,8 @@ def test_terminal_read_reconciles_missing_deadline_without_mtime(collection, mon
 
 
 def test_delete_preserves_live_collector_until_writer_finishes(collection, monkeypatch):
-    job, path = collection(owner=business_tasks.process_identity())
+    job, path = collection()
+    attempt = _claim_collector(job)
     jobs.delete_paper_collection_job({'job_id': job['job_id']})
     jobs.reconcile_collection_retention()
     retention = RetentionStore()
@@ -202,9 +230,12 @@ def test_delete_preserves_live_collector_until_writer_finishes(collection, monke
     assert retention.sweep(now=instant(9000000000))['queued'] == 0
     assert path.exists()
     monkeypatch.setattr(jobs, '_now', lambda: 300000)
+    with attempt_scope(attempt):
+        jobs.cancel_task(job['job_id'], attempt['payload'])
     jobs._finish_paper_collection_job(job['job_id'])
     assert artifact(path)['eligible_at'] == instant(300000) + timedelta(days=7)
-    assert paper_state_store.get('collector_jobs', job['job_id'])['status'] == 'deleted'
+    state = paper_state_store.get('collector_jobs', job['job_id'])
+    assert state['deleted'] and state['status'] == 'cancelled'
     monkeypatch.setattr(jobs, '_now', lambda: 400000)
     jobs._finish_paper_collection_job(job['job_id'])
     assert artifact(path)['eligible_at'] == instant(300000) + timedelta(days=7)
@@ -232,6 +263,7 @@ def test_maintenance_reconciles_hidden_terminal_writer_without_list_read(collect
 
 def test_maintenance_keeps_unfinished_and_unobservable_writers(collection):
     job, path = collection(status='running', updated_at=1)
+    _claim_collector(job)
     result = jobs.reconcile_collection_retention()
     assert result == {'checked': 0, 'errors': []}
     assert artifact(path)['eligible_at'] is None
@@ -246,8 +278,9 @@ def test_maintenance_isolates_unknown_terminal_clock(collection):
     job, path = collection(status='done', updated_at=200000)
     paper_state_store.append('collector_jobs', {
         'job_id': 'collector-unknown-clock', 'status': 'deleted', 'deleted': True,
-        'process_owner': {}, 'updated_at': None, 'created_at': None,
+        'process_owner': {},
     })
+    _without_terminal_clock('collector-unknown-clock')
     result = jobs.reconcile_collection_retention()
     assert result['checked'] == 1
     assert len(result['errors']) == 1 and 'collector-unknown-clock' in result['errors'][0]
@@ -277,12 +310,8 @@ def test_dead_process_terminal_reconciliation_persists_observed_end(collection, 
 def test_collector_process_exit_skips_finally_then_stale_owner_finishes(collection, monkeypatch):
     import subprocess
     import sys
-    from management_portal.features.paper import collector as paper_collector
     job, path = collection()
-    paper_state_store.merge('collector_jobs', job['job_id'], {
-        'status': 'queued', 'collector_contract': paper_collector.CONTRACT, 'direction': 'fixture',
-        'max_papers': 1, 'requested_message_id': 'msg_fixture',
-    })
+    _collector_input(job)
     program = r"""
 from tests.support.runtime_configuration_support import bind_child_database
 bind_child_database()
@@ -309,9 +338,18 @@ with paper_collector.authenticated_request({'type': 'human', 'id': 'alice'}):
     assert current['status'] == 'running'
     assert not business_tasks.process_is_alive(current['process_owner'])
     assert artifact(path)['eligible_at'] is None
-    confirmed_at = current['updated_at'] + jobs.COLLECTOR_STALE_SECONDS + 1
+    # Move only this attempt past its canonical lease and task deadline.
+    with paper_state_store.database().transaction() as connection:
+        connection.execute(f"""UPDATE {job_records.tasks()} SET
+            lease_until=clock_timestamp()-interval '1 second',
+            deadline_at=clock_timestamp()-interval '1 second'
+            WHERE kind='paper-collection' AND task_id=%s""", (job['job_id'],))
+    attempt = _claim_collector(job, expired=True)
+    assert attempt['attempts'] == 2
+    confirmed_at = current['updated_at'] + 91
     monkeypatch.setattr(jobs, '_now', lambda: confirmed_at)
-    jobs.expire_task(job['job_id'], {}, 'deadline')
+    with attempt_scope(attempt):
+        jobs.expire_task(job['job_id'], attempt['payload'], 'deadline')
     assert jobs.list_paper_collection_jobs()['jobs'][0]['status'] == 'error'
     assert artifact(path)['eligible_at'] == instant(confirmed_at) + timedelta(days=7)
 
@@ -340,13 +378,9 @@ def test_unknown_remote_writer_is_not_expired(collection):
 
 
 def test_real_collector_deleted_during_turn_finishes_only_after_last_file_write(collection, monkeypatch):
-    from management_portal.features.paper import collector as paper_collector, projection as paper_projection
-    from time import monotonic, sleep
-    job, path = collection(owner=business_tasks.process_identity())
-    job = paper_state_store.merge('collector_jobs', job['job_id'], {
-        'status': 'queued', 'collector_contract': paper_collector.CONTRACT, 'direction': 'fixture',
-        'max_papers': 1, 'requested_message_id': 'msg_fixture',
-    })
+    from management_portal.features.paper import projection as paper_projection
+    job, path = collection()
+    job = _collector_input(job)
     entered, release = Event(), Event()
     monkeypatch.setattr(jobs, 'resource_index_papers', lambda **kw: [])
     def turn(**options):
@@ -361,7 +395,8 @@ def test_real_collector_deleted_during_turn_finishes_only_after_last_file_write(
         assert entered.wait(5)
         jobs.delete_paper_collection_job({'job_id': job['job_id']})
         jobs._set_paper_collection_job(job['job_id'], {'status': 'running', 'step': 'late progress'})
-        assert paper_state_store.get('collector_jobs', job['job_id'])['status'] == 'deleted'
+        state = paper_state_store.get('collector_jobs', job['job_id'])
+        assert state['deleted'] and state['status'] == 'running'
         assert artifact(path)['eligible_at'] is None
         assert RetentionStore().sweep(now=instant(9000000000))['queued'] == 0
         monkeypatch.setattr(jobs, '_now', lambda: 600000)
@@ -371,8 +406,14 @@ def test_real_collector_deleted_during_turn_finishes_only_after_last_file_write(
             future.result(timeout=5)
         pool.shutdown()
     assert (path / 'stderr.log').read_text() == 'fixture turn stopped after deletion'
+    assert artifact(path)['eligible_at'] is None
+    attempt = _claim_collector(job)
+    assert attempt['cancel_requested_at'] is not None
+    with attempt_scope(attempt):
+        jobs.cancel_task(job['job_id'], attempt['payload'])
     assert artifact(path)['eligible_at'] == instant(600000) + timedelta(days=7)
-    assert paper_state_store.get('collector_jobs', job['job_id'])['status'] == 'deleted'
+    state = paper_state_store.get('collector_jobs', job['job_id'])
+    assert state['deleted'] and state['status'] == 'cancelled'
 
 
 def test_expiry_releases_unclaimed_collector_work(collection, monkeypatch):
@@ -384,11 +425,9 @@ def test_expiry_releases_unclaimed_collector_work(collection, monkeypatch):
 
 
 def test_terminal_write_failure_does_not_expire_running_collector(collection, monkeypatch):
-    from management_portal.features.paper import collector as paper_collector, projection as paper_projection
+    from management_portal.features.paper import projection as paper_projection
     job, path = collection()
-    paper_state_store.merge('collector_jobs', job['job_id'], {
-        'status': 'queued', 'collector_contract': paper_collector.CONTRACT, 'direction': 'fixture',
-        'max_papers': 1, 'requested_message_id': 'msg_fixture'})
+    _collector_input(job)
     monkeypatch.setattr(jobs, 'resource_index_papers', lambda **k: [])
     original = jobs._set_paper_collection_job
     def set_job(identifier, patch):
@@ -400,12 +439,12 @@ def test_terminal_write_failure_does_not_expire_running_collector(collection, mo
     def turn(**kw):
         raise RuntimeError('business failed')
     monkeypatch.setattr(paper_projection, 'turn', turn)
-    with paper_collector.authenticated_request({'type': 'human', 'id': 'alice'}):
+    attempt = _claim_collector(job)
+    with attempt_scope(attempt):
         with pytest.raises(RuntimeError, match='terminal write unavailable'):
-            jobs._run_paper_collection_job(job['job_id'])
+            jobs.run_task(job['job_id'], attempt['payload'])
     current = paper_state_store.get('collector_jobs', job['job_id'])
     row = artifact(path)
-    print({'status': current['status'], 'process_owner': current['process_owner'], 'eligible_at': str(row['eligible_at'])})
     assert current['status'] == 'running'
     assert row['eligible_at'] is None, 'nonterminal job received durable expiry'
 
@@ -419,11 +458,20 @@ def test_collection_fixture_does_not_bypass_current_input_guard(collection, monk
             'direction': 'fixture', 'max_papers': 1, 'requested_message_id': 'msg_fixture'})
     if defect == 'actor_mismatch':
         job = paper_state_store.merge('collector_jobs', job['job_id'], {'status': 'queued'})
-    before = paper_state_store.get('collector_jobs', job['job_id'])
     def forbidden(*args, **kwargs):
         pytest.fail('Unsafe collection input must not start or resubmit work')
     monkeypatch.setattr(business_tasks, 'start', forbidden)
     actor = 'bob' if defect == 'actor_mismatch' else 'alice'
-    jobs.run_task(job["job_id"], {"actor": actor})
+    if defect == 'running_without_receipt':
+        first = _claim_collector(job)
+        with paper_state_store.database().transaction() as connection:
+            job_records.release(connection, first)
+        retry = _claim_collector(job)
+        assert retry['attempts'] == 2
+        monkeypatch.setattr(paper_collector.paper_projection, 'turn', forbidden)
+        with attempt_scope(retry):
+            jobs.run_task(job["job_id"], retry['payload'])
+    else:
+        jobs.run_task(job["job_id"], {"actor": actor})
     assert paper_state_store.get("collector_jobs", job["job_id"])["status"] == "error"
     assert artifact(path)["eligible_at"] is not None

@@ -74,7 +74,9 @@ def _copy(
     if "actor" in prior_facts and prior_facts["actor"] != actor:
         raise ValueError(f"Paper principal mismatch: {kind}/{identity}")
     created = instant(created) or (old and old["created_at"])
-    updated = instant(updated) or (old and old["updated_at"]) or created
+    updated = instant(updated)
+    collector_end = (old and old["ended_at"]) or updated
+    updated = updated or (old and old["updated_at"]) or created
     # Some early translation results have no timestamps on any source row.
     # Mark the missing evidence without treating them as newly started work.
     if not created:
@@ -99,6 +101,9 @@ def _copy(
             ("paper-" + kind, identity, created + timedelta(hours=18), created),
         )
     ended = None if active else updated
+    if kind == "collection" and not active:
+        # An admission or migration timestamp cannot prove the writer ended.
+        ended = collector_end or instant(0)
     facts = {**prior_facts, **facts}
     written = db.execute(
         f"""UPDATE {table} SET subject=%s,actor=%s,payload=%s,progress=progress || %s,
@@ -189,6 +194,8 @@ def _jobs(db):
                 for k in ("analysis_path", "exp_path", "review_id", "result_path")
                 if row.get(k)
             }
+            if kind == "collection" and row.get("process_owner"):
+                result["collector_process_owner"] = row["process_owner"]
             _copy(
                 db,
                 kind,
