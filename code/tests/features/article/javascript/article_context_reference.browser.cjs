@@ -1,4 +1,5 @@
 'use strict';
+const { articleFixtureScripts } = require('../../../support/article_fixture_scripts.cjs');
 const { staticPath: fixtureStaticPath } = require("../../../support/frontend_fixture_paths.cjs");
 
 // Use the real Article layout, event handler, Chat panel and composer.
@@ -22,7 +23,7 @@ const modules = ['portal_state.js', 'portal_page_state.js', 'portal_text.js', 'p
   'article_workspace_monaco.js', 'article_workspace_pdf.js', 'article_workspace_tools.js', 'article_workspace_layout.js', 'article_workspace_chat.js', 'article_workspace_events.js'];
 const html = fs.readFileSync(path.resolve(__dirname, "../../../../management_portal/features/article/templates/article_workspace.html"), 'utf8')
   .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
-  .replace('</body>', '<script src="/routes.js"></script>' + modules.map(n => `<script src="/static/${n}"></script>`).join('') + '</body>');
+  .replace('</body>', () => '<script src="/routes.js"></script>' + articleFixtureScripts(modules) + '</body>');
 
 (async () => {
   const server = http.createServer((req, res) => {

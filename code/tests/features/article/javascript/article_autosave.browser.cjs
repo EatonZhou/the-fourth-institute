@@ -1,4 +1,5 @@
 'use strict';
+const { articleFixtureScripts } = require('../../../support/article_fixture_scripts.cjs');
 // Real Article input callbacks, document sessions and Monaco; isolated files.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -12,7 +13,7 @@ const modules = ['portal_code_editor.js', 'portal_state.js', 'portal_text.js', '
   'article_workspace_syntax.js', 'article_workspace_monaco.js', 'article_workspace_events.js'];
 const html = fs.readFileSync(path.join(STATIC, '../features/article/templates/article_workspace.html'), 'utf8')
   .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '').replace(/<link\b[^>]*>/gi, '')
-  .replace('</body>', modules.map(n => `<script src="/static/${n}"></script>`).join('') + '</body>');
+  .replace('</body>', () => articleFixtureScripts(modules) + '</body>');
 
 (async () => {
   let disk = 'old', writes = 0, builds = 0, browser;

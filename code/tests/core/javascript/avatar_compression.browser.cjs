@@ -1,11 +1,16 @@
 'use strict';
 const assert = require('node:assert/strict');
 const path = require('node:path');
+const fs = require('node:fs');
+const os = require('node:os');
 const {execFileSync} = require('node:child_process');
 const root = path.resolve(__dirname, '../../..');
 const playwright = require(process.env.PORTAL_UI_PLAYWRIGHT || path.resolve(__dirname, "../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright"));
+const fixtureDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avatar-compression-'));
+const largePath = path.join(fixtureDir, 'large.png');
+process.on('exit', () => fs.rmSync(fixtureDir, {recursive: true, force: true}));
 const fixtures = JSON.parse(execFileSync(process.env.PORTAL_TEST_PYTHON || 'python3', ['-c', `
-import base64, io, json, random
+import base64, io, json, random, sys
 from PIL import Image, PngImagePlugin
 result = {}
 def add(name, image, fmt, **kwargs):
@@ -16,7 +21,7 @@ noise = Image.frombytes('RGB', (1200, 900), random.Random(1).randbytes(1200*900*
 noise.putalpha(128)
 metadata = PngImagePlugin.PngInfo()
 metadata.add_text('private-original', 'never-upload-this-metadata')
-add('large', noise, 'PNG', pnginfo=metadata)
+noise.save(sys.argv[1], 'PNG', pnginfo=metadata)
 exif = Image.Exif()
 exif[274] = 6
 add('rotated', Image.new('RGB', (600, 400), 'red'), 'JPEG', exif=exif)
@@ -26,7 +31,7 @@ for fmt in ('PNG', 'WEBP'):
     add('animated'+fmt, Image.new('RGBA', (32, 32), 'red'), fmt, save_all=True,
         append_images=[Image.new('RGBA', (32, 32), 'blue')], duration=100, loop=0)
 print(json.dumps(result))
-`], {maxBuffer: 8 * 1024 * 1024}));
+`, largePath], {maxBuffer: 8 * 1024 * 1024}));
 const input = (key, type) => ({name: key + '.image', mimeType: type, buffer: Buffer.from(fixtures[key], 'base64')});
 
 (async () => {
@@ -68,13 +73,13 @@ const input = (key, type) => ({name: key + '.image', mimeType: type, buffer: Buf
       };
       const save = () => page.locator('[data-avatar-save]').click();
       const status = page.locator('[data-avatar-status]');
-      assert.ok(input('large', 'image/png').buffer.length > 2 * 1024 * 1024);
+      assert.ok(fs.statSync(largePath).size > 2 * 1024 * 1024);
       for (const [key, type, width, height, alpha] of [
         ['large', 'image/png', 256, 192, 128], ['rotated', 'image/jpeg', 171, 256, 255],
         ['webp', 'image/webp', 256, 128, 128], ['tiny', 'image/png', 1, 1, 128],
       ]) {
         const before = await page.evaluate(() => saved.length);
-        await pick(input(key, type));
+        await pick(key === 'large' ? largePath : input(key, type));
         assert.equal(await page.evaluate(() => uploads.length), before, 'selection remains local');
         await save(); await page.waitForFunction(n => saved.length === n + 1, before);
         const upload = await page.evaluate(() => uploads.at(-1));

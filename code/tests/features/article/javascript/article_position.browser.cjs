@@ -1,4 +1,5 @@
 'use strict';
+const { articleFixtureScripts } = require('../../../support/article_fixture_scripts.cjs');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -13,7 +14,7 @@ const modules = ['portal_code_editor.js', 'portal_state.js', 'portal_page_state.
   'article_workspace_syntax.js', 'article_workspace_monaco.js', 'article_workspace_pdf.js', 'article_workspace_build.js', 'article_workspace_events.js'];
 const html = fs.readFileSync(path.join(STATIC, '../features/article/templates/article_workspace.html'), 'utf8')
   .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '').replace(/<link\b[^>]*>/gi, '')
-  .replace('</body>', modules.map(n => `<script src="/static/${n}"></script>`).join('') + '</body>');
+  .replace('</body>', () => articleFixtureScripts(modules) + '</body>');
 (async () => {
   const text = Array.from({ length: 200 }, (_, i) => `Line ${i + 1} of the source`).join('\n');
   const files = { 'main.tex': text, 'intro.tex': text };
