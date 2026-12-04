@@ -309,17 +309,17 @@ def test_real_socket_domain_projection_and_canonical_reads(canonical, projection
     configure_runtime(component='resource' if str('0') == '1' else '')
     path = tmp_path / 'canonical.sock'
     load_rpc_signing_key(required=True, create=True, path=resource_rpc_signing_key_file(socket_path=path))
-    server = ResourceServiceServer(path, service=projection.service, publisher=FakePublisher())
-    thread = threading.Thread(target=server.serve_forever, daemon=True); thread.start()
-    assert server.started.wait(2)
-    client = ResourceServiceClient(path, timeout=3)
-    try:
-        result = client.sync_collaboration_resources([payload(canonical, 'resident'), payload(canonical, 'lineage')])
-        assert all('acl' not in item for item in result['resources'])
-        got = client.get(R, actor=principal)
-        assert 'owner_ids' not in got['attributes'] and 'lineage_owner_ids' not in got['attributes']
-    finally:
-        server.shutdown(); thread.join(2)
+    with ResourceServiceServer(path, service=projection.service, publisher=FakePublisher()) as server:
+        thread = threading.Thread(target=server.serve_forever, daemon=True); thread.start()
+        assert server.started.wait(2)
+        client = ResourceServiceClient(path, timeout=3)
+        try:
+            result = client.sync_collaboration_resources([payload(canonical, 'resident'), payload(canonical, 'lineage')])
+            assert all('acl' not in item for item in result['resources'])
+            got = client.get(R, actor=principal)
+            assert 'owner_ids' not in got['attributes'] and 'lineage_owner_ids' not in got['attributes']
+        finally:
+            server.shutdown(); thread.join(2)
 
 
 @pytest.mark.parametrize('later', [False, True])
