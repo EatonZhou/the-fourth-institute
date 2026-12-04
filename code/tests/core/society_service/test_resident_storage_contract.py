@@ -28,6 +28,13 @@ def test_schema_has_explicit_owners_and_no_document_catch_all():
         columns = {(row['table_name'], row['column_name']) for row in connection.execute(
             'SELECT table_name,column_name FROM information_schema.columns WHERE table_schema=current_schema()'
         ).fetchall()}
+        projection_sources = {(r['table_name'], r['tgname']) for r in connection.execute("""
+            SELECT c.relname AS table_name, t.tgname FROM pg_trigger t
+            JOIN pg_class c ON c.oid = t.tgrelid
+            WHERE c.relnamespace = current_schema()::regnamespace
+              AND t.tgfoid = 'project_conversation_settings()'::regprocedure
+              AND t.tgenabled IN ('O', 'A')
+        """)}
     assert ('residents', 'lineage_id') not in columns
     assert ('lineage_nodes', 'lineage_id') in columns
     assert ('resident_execution_configuration', 'execution_settings_json') in columns
@@ -39,7 +46,12 @@ def test_schema_has_explicit_owners_and_no_document_catch_all():
     assert not any(column in {'profile_json', 'present_fields_json', 'membership_json', 'derivation_json', 'runtime_json'}
                    or table == 'resident_memberships' for table, column in columns)
     assert not any(table in {'resident_deletions', 'resident_watchboards'} for table, _ in columns)
-    assert ('conversation_states', 'runtime_settings_json') not in columns
+    assert ('conversation_states', 'runtime_settings_json') in columns
+    assert projection_sources == {
+        ('residents', 'conversation_settings_identity'),
+        ('resident_execution_configuration', 'conversation_settings_registration'),
+        ('resident_execution_configuration', 'conversation_settings_configuration'),
+    }
 
 
 @pytest.mark.parametrize('field', ['watchboard', 'extensions', 'extra', 'metadata', 'profile_json', 'lineage_membership', 'native_codex_fork', 'runtime_settings', 'visibility', 'fork_context', 'fork_method', 'context_seed_applied_at'])

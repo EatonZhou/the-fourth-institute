@@ -113,13 +113,21 @@ def test_recovery_never_restarts_other_states(family, monkeypatch, state):
 def test_saved_recovery_intent_survives_interruption_and_ignores_old_failure(family, failed_route, monkeypatch):
     from management_portal.society_service import outward_messages
     root, repo = failed_route
+    from functools import partial
+
+    original = outward_messages.deliver_to_resident
+    deliveries = []
     def interrupted(*args, **kwargs):
-        raise RuntimeError("interrupted after reopen")
+        deliveries.append(partial(original, *args, **kwargs))
+        raise RuntimeError("member acknowledgement unavailable")
     _requeue(family, root).raise_for_error()
     with monkeypatch.context() as patch:
         patch.setattr(outward_messages, "deliver_to_resident", interrupted)
         with pytest.raises(RuntimeError):
             _relay(family, root).raise_for_error()
+    assert len(deliveries) == 1
+    monkeypatch.setattr(outward_messages, "deliver_to_resident",
+                        lambda *a, **kw: pytest.fail("accepted input delivered twice"))
     assert repo.input_state(family["facade"], root)["state"] == "queued"
     stale_route = run("RelayMessage", {"resident_id": family["facade"], "message_id": root,
         "member_id": family["wrong"]})
@@ -136,6 +144,9 @@ def test_saved_recovery_intent_survives_interruption_and_ignores_old_failure(fam
     failed = repo.input_state(family["facade"], root)
     assert failed["state"] == "failed" and failed["error"]["message"] == "本次 Router 失败"
     assert _requeue(family, root).raise_for_error()["requeued"]
+    assert _relay(family, root).error["code"] == "instruction.in_progress"
+    # The original delivery reaches its member after the Router has recovered.
+    deliveries[0]()
     assert _relay(family, root).raise_for_error()["status"] == "relayed"
 
 
