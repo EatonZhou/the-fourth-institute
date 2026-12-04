@@ -283,6 +283,18 @@ def _finalize_applied_execution(
             # Promotion keeps the continuation; a second finalizer of the same
             # completion must not clear the job another runner already advanced.
             return False
+        # Publication can trail a fast successful turn. Finish its original
+        # input while this exact job still owns the immutable message.
+        mid = job.get("user_message_id")
+        completed_at = job.get("completion_applied_at")
+        if (completed_at and mid and job.get("input_message") and not job.get("operation")
+                and job.get("execution_terminal_status") != "cancelled"
+                and job.get("outcome") not in {"failed", "cancelled"}):
+            repository = resident_conversation_stream.get_repository()
+            waiting = repository.state_store.mailbox_entry(resident_id, mid)
+            if waiting and waiting["place"] == "pending":
+                resident_execution_work.materialize_conversation_input(record, job)
+            repository.set_input_state(resident_id, mid, "completed")
         now = resident_domain_common.now_iso()
         queue = resident_execution_work.waiting_input_queue(job)
         if queue:

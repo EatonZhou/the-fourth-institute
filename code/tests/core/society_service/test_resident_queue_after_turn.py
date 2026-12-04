@@ -61,3 +61,8 @@ def test_messages_queued_during_the_first_turn_run_after_it(resident_record):  #
     assert sorted(f["message_id"] for f in pending_terminal_facts()) == sorted(sent)
     assert get_lineage_data_store().mailbox_entries([resident_id]) == []
     assert resident_execution_work.read(resident_record) == {}
+    from management_portal.society_service.resident.conversation_stream import get_repository
+    repository = get_repository()
+    assert [m["message_id"] for m in repository.read_messages(resident_id)
+            if m["message_id"] in waiting] == waiting
+    assert all(repository.input_state(resident_id, mid)["state"] == "completed" for mid in waiting)
