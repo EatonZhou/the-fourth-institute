@@ -2510,8 +2510,13 @@ def test_a_fork_that_cannot_attach_its_child_deletes_the_child(
     An HTTP error from ForkResident leaves no child behind (TAU resident.fork-handoff)."""
     lineage = lineage_lifecycle.create_lineage(sample_lineage_payload(), "sample_admin")
     source = lineage["nodes"][0]["id"]
-    monkeypatch.setattr(lineage_test_support, "LINEAGE_BRANCH_FORK_CREATOR", lambda *_args: {
-        "resident_id": "resident_700000000001", "label": "分支", "state": "active"})
+    child_id = "resident_700000000001"
+    def create_child(*_args):
+        lineage_test_support.publish_registered_lineage_members(
+            {**lineage, "nodes": [{"id": child_id, "title": "分支"}]}, "sample_admin",
+        )
+        return {"resident_id": child_id, "label": "分支", "state": "active"}
+    monkeypatch.setattr(lineage_test_support, "LINEAGE_BRANCH_FORK_CREATOR", create_child)
     error = (
         lineage_state.LineageConflictError("edges 已被另一条指令删除")
         if failure == "conflict" else ValueError("Lineage 图无效")
@@ -2526,11 +2531,11 @@ def test_a_fork_that_cannot_attach_its_child_deletes_the_child(
     discarded = []
     monkeypatch.setattr(lineage_state, "_persist_lineage_state", persist)
     monkeypatch.setattr(lineage_graph_edits, "delete_lineage_graph_objects",
-                        lambda lineage_id, payload, actor: discarded.append((lineage_id, payload, actor)))
+                        lambda lineage_id, payload, actor, *, require_unattached_fork: discarded.append((lineage_id, payload, actor, require_unattached_fork)))
     with pytest.raises(type(error)):
         lineage_branches.create_lineage_branch(lineage["lineage_id"], {
             "source_resident_id": source, "edge_id": "edge_failed_branch", "mode": "full",
         }, "sample_admin")
-    assert discarded == [(lineage["lineage_id"], {"resident_ids": ["resident_700000000001"]}, "sample_admin")]
+    assert discarded == [(lineage["lineage_id"], {"resident_ids": [child_id]}, "sample_admin", child_id)]
     assert "edge_failed_branch" not in {
         edge["id"] for edge in lineage_reads.get_lineage(lineage["lineage_id"], "sample_admin")["edges"]}

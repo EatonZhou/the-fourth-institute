@@ -145,7 +145,7 @@ def relay_sender(source: tuple[str, str] | None, message: Mapping[str, Any] | No
 def complete_relay(source: tuple[str, str], member_id: str, member_message_id: str) -> None:
     """Close the facade message and remember which member message carries it; repeatable."""
 
-    if invariant_locks.lock_held():
+    if invariant_locks.effects_deferred():
         from .. import followup_tasks
         task = get_lineage_data_store().database.write(lambda c: followup_tasks.stage(
             c, "relay", [*source, member_id, member_message_id], source=source,

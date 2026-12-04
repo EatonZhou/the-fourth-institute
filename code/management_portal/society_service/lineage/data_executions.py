@@ -231,7 +231,7 @@ class ResidentExecutions:
                 (json_text(error, ensure_ascii=False), resident_id, value["user_message_id"]),
             )
         if value.get("user_message_id") and value.get("outcome") in resident_execution_storage.TERMINAL:
-            resident_delivery_storage.enqueue_terminal(connection, resident_id, value["user_message_id"], str(value.get("actor") or ""))
+            resident_delivery_storage.enqueue_terminal(connection, resident_id, value["user_message_id"], str(value.get("actor") or ""), confirm=True)
         status = value.get("outcome")
         # The Resident's submission timestamp can precede scheduler admission.
         # Check the durable admission while releasing its last work reference.

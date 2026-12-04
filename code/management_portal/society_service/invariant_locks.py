@@ -109,6 +109,10 @@ def _depths() -> dict[str, int]:
     return depths
 
 
+def effects_deferred() -> bool:
+    return bool(_callback_frames())
+
+
 def lock_held() -> bool:
     return any(depth > 0 for depth in _depths().values())
 

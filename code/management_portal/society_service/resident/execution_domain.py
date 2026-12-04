@@ -1367,6 +1367,19 @@ def _build_resident_execution_request_unrestricted(
     # leaves the Resident's session alone.
     fresh_context = bool(scope) or bool(delivery.get("isolated"))
     if resident_backend.execution_backend(record) == "provider_api":
+        # The ordered publication worker may still have the admitted input in
+        # the Mailbox when the first API turn needs its exact history boundary.
+        if not fresh_context and job.get("input_message"):
+            rid = resident_domain_common.record_resident_id(record)
+            mid = str(job["user_message_id"])
+            repository = resident_conversation_stream.get_repository()
+            with resident_record_domain.state_lock(rid):
+                waiting = repository.state_store.mailbox_entry(rid, mid)
+                if waiting and waiting["place"] == "pending":
+                    current = resident_execution_work.read(record)
+                    if (current.get("execution_id"), current.get("user_message_id")) != (job["execution_id"], mid):
+                        raise resident_domain_common.ResidentTurnCancelled("Input changed before API history preparation")
+                    resident_execution_work.materialize_conversation_input(record, current)
         return execution_request.build_model_api_request(
             record, job, scoped=bool(scope), fresh_context=fresh_context,
             system_instructions=resident_prompt_domain.resident_system_instructions,

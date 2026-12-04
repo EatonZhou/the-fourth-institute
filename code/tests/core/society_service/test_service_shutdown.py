@@ -17,6 +17,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from tests.support.feature_storage_installation_support import database_environment
 from management_common.service.shutdown import stop_workers
 from management_common.service.socket import connect_service
 from management_portal.society_service.server import LineageReadProcessPool
@@ -304,7 +305,7 @@ def test_worker_stops_share_a_single_grace_period():
         release.set()
 
 
-def test_running_workers_keep_their_lease_until_they_exit(monkeypatch):
+def test_running_workers_keep_their_lease_until_they_exit(database_environment):
     """仍在运行的工作线程直到退出前继续持有租约"""
     from management_portal.society_service.resident_context.worker import ResidentContextWorker
     from management_portal.society_service.script_runs import worker as scripts
@@ -318,11 +319,33 @@ def test_running_workers_keep_their_lease_until_they_exit(monkeypatch):
     resident_worker._thread = thread
     resident_worker.stop(timeout=0)
     assert resident_worker._stop.is_set()
-    script_worker = scripts.Worker()
-    script_worker.thread = thread
-    monkeypatch.setattr(scripts.store, "release_lease", unexpected)
-    script_worker.stop()
-    assert script_worker.stop_event.is_set()
+    from management_common.tasks import store
+    from management_portal.resources.business_tasks_runtime import Scanner
+    entered, release = threading.Event(), threading.Event()
+
+    def running(*args):
+        entered.set()
+        assert release.wait(20)
+
+    kind = scripts.tasks.RUN
+    store.install()
+    scanner = Scanner({kind: (running, unexpected)}, "SocietyService")
+    with scanner.database.transaction() as connection:
+        store.enqueue(connection, kind=kind, task_id="shutdown-script", payload={})
+    assert scanner.advance(kind, "shutdown-script")
+    scanner.start()
+    try:
+        assert entered.wait(5)
+        scanner.stop()
+        with scanner.database.read() as connection:
+            job = store.read_task(connection, kind, "shutdown-script")
+        assert (job["state"], job["lease_owner"]) == ("running", scanner.owner)
+    finally:
+        release.set()
+        for _, worker in scanner.workers:
+            worker.join(5)
+    with scanner.database.read() as connection:
+        assert store.read_task(connection, kind, "shutdown-script")["state"] == "succeeded"
 
 
 @pytest.mark.parametrize("name", ["conversation", "definition", "runs"])

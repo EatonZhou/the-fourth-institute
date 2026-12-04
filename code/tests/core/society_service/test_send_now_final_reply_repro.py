@@ -21,7 +21,7 @@ from management_portal.execution.scheduler.service import Scheduler, SchedulerCl
 from management_portal.society_service.resident import execution_engine_domain as resident_execution_engine_domain, execution_work as resident_execution_work, input_queue_domain as resident_input_queue_domain, intake_domain as resident_intake_domain, protocol as resident_protocol, record_domain as resident_record_domain
 from management_portal.society_service.resident import domain as backend
 from management_portal.society_service.resident import execution_domain as resident_execution_domain
-from tests.support.execution_layer_test_support import _stack, _close
+from management_portal.society_service import execution_client
 from tests.support.resident_execution_test_support import resident_record  # noqa: F401
 
 
@@ -35,7 +35,9 @@ def test_send_now_uses_next_turn_if_final_reply_closed_input(
     final_answer_seen = close_phase != "open"
     resident_id = str(resident_record["resident_id"])
     message_id = "msg_" + "b" * 32
-    _scheduler, server, thread, client, service = _stack(tmp_path)
+    service = execution_client.service()
+    client = service.client
+    agent_data = get_agent_data_store()
     worker = SchedulerClient(
         worker_id="explore-1:send-now-repro", build_id="test-build",
         capabilities=["agent_session:codex"], service_client=client,
@@ -58,21 +60,21 @@ def test_send_now_uses_next_turn_if_final_reply_closed_input(
             "provider": "codex", "backend_session_id": "thread-repro",
             "backend_route_id": "zero", "turn_id": "turn-repro", "resumable": True,
         })
-        server.agent_data.begin_execution(
+        agent_data.begin_execution(
             execution_id=request.execution_id, agent_id=resident_id,
             actor_ref="CASE-A", provider="codex", started_at="2026-09-24T00:00:00Z",
         )
-        session = server.agent_data.ensure_provider_session(
+        session = agent_data.ensure_provider_session(
             provider="codex", backend_route_id="zero", backend_session_id="thread-repro",
             agent_id=resident_id, actor_ref="CASE-A",
         )
-        server.agent_data.bind_execution_provider_session(
+        agent_data.bind_execution_provider_session(
             request.execution_id, provider_session_ref=session["provider_session_ref"],
         )
-        server.agent_data.record_input_acceptance(
+        agent_data.record_input_acceptance(
             request.execution_id, agent_id=resident_id, provider_turn_id="turn-repro",
         )
-        server.agent_data.display_chat_message(resident_id, {
+        agent_data.display_chat_message(resident_id, {
             "message_id": "msg_" + "a" * 32, "role": "user", "author_id": "CASE-A",
             "content_parts": [{"type": "text", "text": "initial task"}],
             "created_at": "2026-09-24T00:00:00Z",
@@ -193,7 +195,6 @@ def test_send_now_uses_next_turn_if_final_reply_closed_input(
             assert next_job == {}
     finally:
         provider.close()
-        _close(server, thread)
 
 
 @pytest.fixture
@@ -344,7 +345,9 @@ def test_send_now_receipt_from_peer_scheduler_updates_live_queue(
 
     A quiet, still-running turn must not need a local delivery event."""
     resident_id, message_id, job = queued_send_now
-    scheduler, server, thread, client, service = _stack(tmp_path)
+    service = execution_client.service()
+    client = service.client
+    agent_data = get_agent_data_store()
     peer = Scheduler()
     worker = SchedulerClient(
         worker_id="explore-1:peer-receipt", build_id="test-build",
@@ -382,7 +385,7 @@ def test_send_now_receipt_from_peer_scheduler_updates_live_queue(
         claim = worker.claim(wait_seconds=0.1)
         token = claim["claim_token"]
         worker.start(request.execution_id, token)
-        server.agent_data.begin_execution(
+        agent_data.begin_execution(
             execution_id=request.execution_id, agent_id=resident_id,
             actor_ref="CASE-A", provider="codex", started_at="2026-09-24T00:00:00Z",
         )
@@ -403,7 +406,7 @@ def test_send_now_receipt_from_peer_scheduler_updates_live_queue(
         )
         assert reconciled.wait(2), "receipt was hidden until turn completion or a local event"
         assert not errors
-        snapshot = scheduler.snapshot(request.execution_id)
+        snapshot = client.request("execution.status", {"execution_id": request.execution_id, "actor": "CASE-A", "include_events": True})
         assert snapshot["status"] == "running"
         assert not any(e["type"] in {"input_control_delivered", "input_control_failed"}
                        for e in snapshot["events"])
@@ -426,7 +429,6 @@ def test_send_now_receipt_from_peer_scheduler_updates_live_queue(
         if waiter is not None:
             waiter.join(timeout=3)
             assert not waiter.is_alive()
-        _close(server, thread)
 
 
 def test_send_now_preserves_dispatch_across_recovery_and_queue_clear(

@@ -70,10 +70,12 @@ def test_recovered_request_consumes_the_info_it_already_carries(resident_record,
     restored = resident_execution_work.read(resident_record)
     assert "background fact" in restored["execution_request"]["prompt"]
     monkeypatch.setattr(resident_held_infos, "attach", lambda *_: pytest.fail("request must be recovered unchanged"))
+    monkeypatch.setattr(resident_held_infos, "consume", consume)
+    retain = resident_execution_domain._retain_request_inputs
     def consume_and_stop(*args, **kwargs):
-        consume(*args, **kwargs)
+        retain(*args, **kwargs)
         raise RuntimeError("stop before model submission")
-    monkeypatch.setattr(resident_held_infos, "consume", consume_and_stop)
+    monkeypatch.setattr(resident_execution_domain, "_retain_request_inputs", consume_and_stop)
     with pytest.raises(RuntimeError, match="stop before model submission"):
         resident_execution_domain._send_resident_execution(resident_record, restored)
     assert resident_held_infos.peek(resident_record) == []
@@ -390,7 +392,6 @@ def test_restart_recovery_isolates_one_broken_resident(
         "residents": 1,
         "active": 0,
         "errors": 1,
-        "released_executions": 0,
         "failed_work_recoveries": 0,
     }
     assert read_many_calls == [[broken_id, healthy_id]]

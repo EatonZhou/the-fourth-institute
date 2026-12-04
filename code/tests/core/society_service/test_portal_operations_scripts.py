@@ -349,6 +349,9 @@ def test_release_cli_reports_progress_before_a_failure(monkeypatch, tmp_path, ca
     monkeypatch.setattr(portal_seed_build, "install_generated", lambda *_: None)
     monkeypatch.setattr(portal_content_install, "install_published_content", lambda *_, **kwargs: {})
     monkeypatch.setattr(portal_git, "changed_paths", lambda *_: ["code/SPEC.md"])
+    from scripts import portal_dev_commit, repo_guard
+    monkeypatch.setattr(repo_guard, "ensure_pair", lambda *_: {})
+    monkeypatch.setattr(portal_dev_commit, "prepare_revision", lambda *_, **kw: ("dev-sha", dev, dev))
     calls = []
 
     def git(root, *args):
