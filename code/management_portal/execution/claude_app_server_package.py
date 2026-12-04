@@ -54,6 +54,7 @@ MODULES = {
     ),
     "management_common/postgres": (
         "advisory_sessions",
+        "commit_observation",
         "database",
     ),
     "management_common/process": (
