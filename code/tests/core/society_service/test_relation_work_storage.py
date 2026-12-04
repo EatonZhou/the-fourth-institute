@@ -162,7 +162,7 @@ def test_lineage_snapshot_cache_rollbacks_and_other_connection_changes(tmp_path,
     def unexpected(*args):
         pytest.fail("An unchanged committed graph was hydrated again")
     with monkeypatch.context() as patch:
-        patch.setattr(data_definitions, "definition_from_connection", unexpected)
+        patch.setattr(data_definitions, "_read_definition", unexpected)
         patch.setattr(data_definitions.lineage_data_runtime, "runtime_from_connection", unexpected)
         repeated = store.lineage_snapshot(LINEAGE_ID)
         assert repeated == first

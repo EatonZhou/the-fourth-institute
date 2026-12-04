@@ -452,18 +452,20 @@ class LineageDefinitions:
         from .snapshot_cache import versions
         with self.database.snapshot() as connection:
             def definition():
-                return definition_from_connection(connection, lineage_id)
+                return _read_definition(connection, lineage_id)
 
             def runtime():
                 return lineage_data_runtime.runtime_from_connection(connection, lineage_id)
 
             tokens = versions(connection, lineage_id)
             if tokens is None:
-                return definition(), runtime()
-            from management_portal.execution.transaction_facts import current_execution_versions
-            graph = self.snapshot_cache.read((lineage_id, "graph"), tokens[0], definition)
-            observations = current_execution_versions(connection, [node["id"] for node in graph["nodes"]])
-            return graph, self.snapshot_cache.read((lineage_id, "runtime"), (tokens[1], observations), runtime)
+                graph, state = definition(), runtime()
+            else:
+                from management_portal.execution.transaction_facts import current_execution_versions
+                graph = self.snapshot_cache.read((lineage_id, "graph"), tokens[0], definition)
+                observations = current_execution_versions(connection, [node["id"] for node in graph["nodes"]])
+                state = self.snapshot_cache.read((lineage_id, "runtime"), (tokens[1], observations), runtime)
+        return lineage_state_domains.definition_projection(graph), state
 
 
 def terminal_observers(connection, resident_id, event_type):
