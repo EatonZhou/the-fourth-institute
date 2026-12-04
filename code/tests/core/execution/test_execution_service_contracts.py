@@ -7,6 +7,7 @@ notifications, health and maintenance.
 from __future__ import annotations
 
 from tests.support.execution_test_support import run_worker_once
+from tests.support.execution_endpoint_test_support import execution_endpoint
 
 import hashlib
 import json
@@ -490,35 +491,10 @@ def test_dev_and_release_endpoints_share_one_execution_queue(
     tmp_path: Path,
 ) -> None:
     """Dev 与 Release 执行服务端点共用一个队列，重复提交得到同一执行"""
-    agent_data = AgentDataStore()
-    dev_server = ExecutionServiceServer(
-        tmp_path / "dev.sock",
-        Scheduler(),
-        instance="dev",
-        build_id="dev-build",
-        preparation=ExecutionPreparation(),
-        agent_data=agent_data,
-    )
-    release_server = ExecutionServiceServer(
-        tmp_path / "release.sock",
-        Scheduler(),
-        instance="release",
-        build_id="release-build",
-        preparation=ExecutionPreparation(),
-        agent_data=agent_data,
-    )
-    dev_thread = threading.Thread(target=dev_server.serve_forever, daemon=True)
-    release_thread = threading.Thread(
-        target=release_server.serve_forever,
-        daemon=True,
-    )
-    dev_thread.start()
-    release_thread.start()
-    assert dev_server.started.wait(1)
-    assert release_server.started.wait(1)
-    dev_client = ExecutionServiceClient(tmp_path / "dev.sock", timeout=2)
-    release_client = ExecutionServiceClient(tmp_path / "release.sock", timeout=2)
-    try:
+    with (
+        execution_endpoint(tmp_path, "dev") as dev_client,
+        execution_endpoint(tmp_path, "release") as release_client,
+    ):
         request = ExecutionRequest.new(
             actor="sample_admin",
             prompt="continue across a release rollout",
@@ -546,9 +522,6 @@ def test_dev_and_release_endpoints_share_one_execution_queue(
         assert observed["execution_id"] == request.execution_id
         assert claim["claimed"] is True
         assert claim["execution"]["execution_id"] == request.execution_id
-    finally:
-        _close(release_server, release_thread)
-        _close(dev_server, dev_thread)
 
 
 def test_execution_activity_notification_keeps_request_actor(
