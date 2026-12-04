@@ -48,6 +48,8 @@ def test_registration_rejects_unavailable_local_pdf_before_creating_paper(tmp_pa
 
 def test_empty_summary_material_records_failure_without_calling_model_or_writing_summary(tmp_path):
     """空材料使摘要任务明确失败，不请求模型，不留下可复用的摘要文件。"""
+    from management_portal.features.paper.task_queue import enqueue
+    enqueue("summary", "summary-source-test", {"actor": "alice", "paper_id": "paper_012345abcdef"})
     path = tmp_path / "summary.md"
     paper = {"id": "paper_012345abcdef", "title": "No source", "abstract": ""}
     with (
@@ -159,6 +161,8 @@ def test_registration_draft_extracts_editable_metadata(
             return_value=(ai_metadata, {"model": "fixture"}),
         ) as extract,
     ):
+        from management_portal.features.paper.task_queue import enqueue
+        enqueue("registration-draft", upload_id, {"actor": "alice"})
         result = paper_registration._run_paper_registration_draft(upload_id)
 
     assert result["status"] == "done"
@@ -357,6 +361,8 @@ def test_identifier_metadata_is_preserved_while_model_enriches_classification(
             }, {"total_tokens": 42}),
         ) as ai,
     ):
+        from management_portal.features.paper.task_queue import enqueue
+        enqueue("registration-draft", upload_id, {"actor": "alice"})
         result = paper_registration._run_paper_registration_draft(upload_id)
 
     assert result["status"] == "done"

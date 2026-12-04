@@ -48,7 +48,7 @@ def test_public_collector_keeps_missing_receipt_missing(receipt):
 
 
 @pytest.fixture
-def collector(monkeypatch, tmp_path):
+def collector_state(monkeypatch, tmp_path):
     job = {"job_id": "collector-fixture", "direction": "TAU-test Attention 只查原库，不重复登记，不联网",
            "created_by": ACTOR, "created_at": 100, "max_papers": 1, "status": "queued",
            "collector_contract": paper_collector.CONTRACT, "requested_message_id": "msg_planned"}
@@ -68,6 +68,13 @@ def collector(monkeypatch, tmp_path):
     monkeypatch.setattr(paper_pdf.subprocess, "run", Mock(side_effect=AssertionError("legacy subprocess")))
     with paper_collector.authenticated_request({"type": "human", "id": ACTOR}):
         yield job, updates, library, index
+
+
+@pytest.fixture
+def collector(collector_state):
+    job = collector_state[0]
+    paper_state_store.append("collector_jobs", deepcopy(job))
+    return collector_state
 
 
 def output(job, **overrides):
@@ -236,7 +243,7 @@ def test_resume_observes_confirmed_input_without_new_turn(monkeypatch, collector
 
 
 @pytest.mark.parametrize("has_process_owner", [True, False])
-def test_listing_recovers_original_collector_input_after_web_restart(monkeypatch, collector, has_process_owner):
+def test_listing_recovers_original_collector_input_after_web_restart(monkeypatch, collector_state, has_process_owner):
     """Collector 在 Web 重启后恢复原输入并保存结果
 
     认证后的原请求者读取列表时恢复观察已确认输入，重复轮询不重复执行；保留原回复与论文登记结果。
@@ -244,7 +251,7 @@ def test_listing_recovers_original_collector_input_after_web_restart(monkeypatch
     :importance: P1
     """
     from management_portal.resources import business_tasks
-    job, *_ = collector
+    job, *_ = collector_state
     job.update(invocation=paper_projection.receipt_from_resident_handle(HANDLE),
                existing_paper_ids=[PAPER], status="running")
     if has_process_owner:
@@ -253,7 +260,7 @@ def test_listing_recovers_original_collector_input_after_web_restart(monkeypatch
     paper_state_store.append("collector_jobs", deepcopy(job))
     from management_portal.features.paper.job_records import claim_now
     with paper_state_store.database().transaction() as db:
-        assert claim_now(db, "paper-collection", job["job_id"], 30)
+        attempt = claim_now(db, "paper-collection", job["job_id"], 30)
     native = Mock(side_effect=AssertionError("recovery must not submit another input"))
     monkeypatch.setattr(paper_projection.native, "turn", native)
     entered, release, finished = threading.Event(), threading.Event(), threading.Event()
@@ -264,7 +271,11 @@ def test_listing_recovers_original_collector_input_after_web_restart(monkeypatch
         assert release.wait(2)
         return raw_result(json.dumps(output(job)))
     monkeypatch.setattr(resident_handoff, "resume_and_wait", resume)
-    worker = threading.Thread(target=paper_collection_jobs.run_task, args=(job["job_id"], {"actor": ACTOR}))
+    def run_claimed():
+        from management_common.tasks.attempts import attempt_scope
+        with attempt_scope(attempt):
+            paper_collection_jobs.run_task(job["job_id"], {"actor": ACTOR})
+    worker = threading.Thread(target=run_claimed)
     worker.start()
     try:
         assert entered.wait(2)
@@ -279,7 +290,7 @@ def test_listing_recovers_original_collector_input_after_web_restart(monkeypatch
 
 
 @pytest.mark.parametrize("condition", ["untrusted", "other_owner", "live_process", "unconfirmed", "no_snapshot", "invalid_job"])
-def test_listing_does_not_recover_collector_without_trusted_confirmed_input(monkeypatch, collector, condition):
+def test_listing_does_not_recover_collector_without_trusted_confirmed_input(monkeypatch, collector_state, condition):
     """Collector 恢复要求可信调用者和已确认输入
 
     缺少认证、原请求者不匹配、原进程存活、输入未确认、缺少库快照或必要任务字段时，列表读取不会重新启动任务。
@@ -287,7 +298,7 @@ def test_listing_does_not_recover_collector_without_trusted_confirmed_input(monk
     :importance: P1
     """
     from management_portal.resources import business_tasks
-    job, *_ = collector
+    job, *_ = collector_state
     job.update(invocation=paper_projection.receipt_from_resident_handle(HANDLE),
                existing_paper_ids=[PAPER], status="running", updated_at=paper_records._now())
     context = nullcontext()

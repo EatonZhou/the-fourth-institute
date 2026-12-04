@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from .job_records import effect_guard
 from .task_queue import WAIT_FOR_EXPIRY
 from contextvars import ContextVar
 import hashlib
@@ -66,9 +67,11 @@ def _write_ccf_enrichment_state(
             current = _load_json(cache_path, {})
             if current.get("business_task_id") != task_id or current.get("status") == "error":
                 return
-            _write_json(cache_path, payload)
+            with effect_guard():
+                _write_json(cache_path, payload)
     else:
-        _write_json(cache_path, payload)
+        with effect_guard():
+            _write_json(cache_path, payload)
     _notify_paper_projection(
         cache_path.stem,
         fields=["ccf_enrichment"],

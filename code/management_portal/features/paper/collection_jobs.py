@@ -295,4 +295,7 @@ def _public_paper_collection_job(job: dict) -> dict:
 def _run_paper_collection_job(job_id: str) -> None:
     from management_portal.features.paper.collector import run
 
-    run(str(job_id or "").strip(), backend=sys.modules[__name__])
+    from .job_records import claimed
+    with claimed("paper-collection", job_id) as attempt:
+        if attempt:
+            run(job_id, backend=sys.modules[__name__])

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from management_common.feature_contributions import contribution
 
+from contextlib import nullcontext
 import logging
 import time
 
@@ -188,9 +189,10 @@ def execution_bindings(name: str, options: dict, backend: str) -> dict:
         if cancelled():
             raise InterruptedError("业务调用已取消，未发送输入")
         try:
-            if identity is None:
-                identity = binding(name, options, backend, create_role=create_role)
-            workflow = WorkflowBindings().install(actor=options["actor"], **identity, **definition)
+            with options.get("submission_guard", nullcontext)():
+                if identity is None:
+                    identity = binding(name, options, backend, create_role=create_role)
+                workflow = WorkflowBindings().install(actor=options["actor"], **identity, **definition)
             if cancelled():
                 raise InterruptedError("业务调用已取消，未发送输入")
             return {"resident_binding": identity, "workflow_binding": workflow}

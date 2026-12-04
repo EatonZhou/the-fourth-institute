@@ -1,7 +1,6 @@
 from contextlib import contextmanager
 from contextvars import ContextVar
 import time
-from management_common.tasks.attempts import current_attempt
 from . import job_records
 
 from . import state_store as store
@@ -182,6 +181,8 @@ def fenced_write(job_id):
     with store.database().transaction() as connection, _job_lock(adapter, job_id):
         job_records.lock_attempt(connection, attempt)
         job = adapter.get(job_id)
+        if not isinstance(adapter, TableAdapter) and job and job.get("task_id") != attempt["task_id"]:
+            raise OwnershipLost("Figure task was replaced")
         if not job or job.get("status") not in {"queued", "running"}:
             raise OwnershipLost("Paper job has ended")
         yield job
@@ -200,27 +201,20 @@ def worker_write(job_id, patch):
 
 def run(job_id, target, *, adapter=None):
     adapter = adapter or TableAdapter()
-    attempt = current_attempt()
-    inline = attempt is None
-    if inline:
-        kind = "paper-" + job_records.KINDS.get(adapter.kind, adapter.kind)
-        identity = job_id if isinstance(adapter, TableAdapter) else (adapter.get(job_id) or {}).get("task_id")
-        with store.database().transaction() as connection:
-            attempt = job_records.claim_now(connection, kind, identity, 90)
+    kind = "paper-" + job_records.KINDS.get(adapter.kind, adapter.kind)
+    identity = job_id if isinstance(adapter, TableAdapter) else (adapter.get(job_id) or {}).get("task_id")
+    with job_records.claimed(kind, identity) as attempt:
         if attempt is None:
             return False
-    token = _owner.set((job_id, attempt, adapter))
-    try:
-        with fenced_write(job_id):
+        token = _owner.set((job_id, attempt, adapter))
+        try:
+            with fenced_write(job_id):
+                pass
+            target(job_id)
+        except OwnershipLost:
             pass
-        target(job_id)
-    except OwnershipLost:
-        pass
-    finally:
-        _owner.reset(token)
-        if inline:
-            with store.database().transaction() as connection:
-                job_records.release(connection, attempt)
+        finally:
+            _owner.reset(token)
     return True
 
 

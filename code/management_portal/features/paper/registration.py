@@ -183,6 +183,14 @@ def _run_paper_registration_draft(upload_id: str) -> dict:
     draft = _load_json(_paper_registration_draft_state_path(upload_id), {})
     if not draft:
         raise KeyError("paper registration upload not found")
+    from .job_records import claimed
+    with claimed("paper-registration-draft", upload_id) as attempt:
+        if attempt is None:
+            return _public_paper_registration_draft(draft)
+        return _extract_registration_draft(upload_id, draft)
+
+
+def _extract_registration_draft(upload_id, draft):
     pdf_path = _paper_registration_draft_pdf(upload_id)
     warnings: list[str] = []
     _set_paper_registration_draft(upload_id, {

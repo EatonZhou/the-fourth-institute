@@ -301,6 +301,8 @@ def _claim_kind(c, owner, owner_service, kind, task_id, expired, seconds):
 
 
 def claim_one(connection, owner, kind, task_id, *, owner_service, lease_seconds, expired=False):
+    if not isinstance(task_id, str) or not task_id.strip():
+        raise ValueError("An exact task ID is required")
     return _claim_kind(connection, owner, owner_service, kind, task_id, expired, lease_seconds)
 
 

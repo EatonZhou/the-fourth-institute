@@ -11,7 +11,9 @@ import json
 from copy import deepcopy
 
 from psycopg.types.json import Jsonb
-from management_common.tasks.attempts import current_attempt
+from management_common.tasks.attempts import attempt_scope
+from management_common.tasks.store import current_attempt
+from .job_ownership import OwnershipLost
 from . import job_records
 from management_portal.features.paper.translation_cache import TranslationCache
 from management_portal.features.paper.translation_google import GoogleTransport, GoogleTimeout
@@ -182,11 +184,24 @@ class ReaderTranslationService:
         claimed = self.cache.claim(context, task, lease_seconds=360)
         if not claimed: return self.view(context, task, cache=cache)
         token, payload = claimed
+        inline = current_attempt() is None
+        try:
+            with attempt_scope(token):
+                result = self._drive_claimed(context, task, token, payload, allow_start, cache)
+        finally:
+            if inline:
+                with self.cache.database.transaction() as db:
+                    job_records.release(db, token)
+
+        return result if result is not None else self.view(context, task, cache=cache)
+
+    def _drive_claimed(self, context, task, token, payload, allow_start, cache):
         try:
             state = self._state(task)
             if state['cancel']:
                 if state['request']:
-                    self.execution.cancel(state['request']['execution_id'], actor=self.authenticate(context), reason='Reader translation cancelled')
+                    with job_records.effect_guard(token, database=self.database):
+                        self.execution.cancel(state['request']['execution_id'], actor=self.authenticate(context), reason='Reader translation cancelled')
                 return self._complete(context, task, token, error={'code':'cancelled', 'message':'翻译已取消。'})
             mode = payload['model']['model']
             if state['phase'] == 'google':
@@ -196,6 +211,8 @@ class ReaderTranslationService:
             if state['phase'] == 'new' and mode not in ('deepseek', 'kimi'):
                 self._save(task, token, progress={"phase": "google"})
                 if self.before_google: self.before_google()
+                with job_records.effect_guard(token, database=self.database):
+                    pass
                 try:
                     result = self.google.translate(payload, timeout=self.google_timeout,
                         cancelled=lambda: self._cancelled(context, task))
@@ -225,7 +242,8 @@ class ReaderTranslationService:
                     if self._cancelled(context, task): raise InterruptedError('cancelled')
                     # ExecutionService owns persistent idempotence on this exact
                     # saved execution_id, including accepted-before-receipt crashes.
-                    self.execution.submit(request)
+                    with job_records.effect_guard(token, database=self.database):
+                        self.execution.submit(request)
                     self._save(task, token, progress={"submitted": True})
                 snapshot = self.execution.status(request.execution_id, actor=request.actor, include_events=False)
                 status = snapshot.get('status')
@@ -263,7 +281,7 @@ class ReaderTranslationService:
                         continue
                     return self._complete(context, task, token, error={'code':('kimi_failed' if state['phase'] == 'kimi' else 'deepseek_failed'), 'message':self._failure_message(task, state['phase'], self._terminal_reason(snapshot))})
                 break
-        except PermissionError:
+        except (OwnershipLost, PermissionError):
             # Never publish or observe through a privileged identity after revoke.
             raise
         except InterruptedError:
@@ -280,11 +298,7 @@ class ReaderTranslationService:
                 message = self._failure_message(task, 'google', reason)
                 return self._complete(context, task, token, error={'code':'google_failed', 'message':message})
             # Unknown acceptance/control-plane errors retain exact binding.
-        finally:
-            if current_attempt() is None:
-                with self.cache.database.transaction() as db:
-                    job_records.release(db, token)
-        return self.view(context, task, cache=cache)
+        return None
 
     @staticmethod
     def _failure_chain(value):

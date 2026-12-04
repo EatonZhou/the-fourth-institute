@@ -154,22 +154,34 @@ def _run_summary_job(paper_id: str, actor: str = "", job_id: str = "") -> None:
         if job.get("status") == "done":
             return
         state = paper_summary_input.validate_job(job, actor)
-        if state["phase"] == "dispatching" and not (state.get("receipt") or {}).get("input_message_id"):
-            if job.get("status") == "error":
+        receipt = state.get("receipt") or {}
+        if job.get("status") == "error" and receipt.get("input_message_id"):
+            # A terminal job may still observe the original input's failure.
+            confirmed = paper_summary_input.projection.confirm_input(actor=actor, receipt=receipt)
+            paper_summary_input.projection.resume(
+                actor=actor, resident_id=confirmed["resident_id"], lineage_id=confirmed["lineage_id"],
+                message_id=confirmed["input_message_id"], receipt=confirmed)
+            return
+        from .job_records import claimed
+        with claimed("paper-summary", job_id) as attempt:
+            if attempt is None:
                 return
-            now = _now()
-            deadline = state.get("confirmation_deadline")
-            if deadline and now >= deadline:
-                failure = TimeoutError(job.get("error") or "No confirmed Resident input")
-                _update_paper_run_record(paper_id, {"job_id": job_id,
-                    **paper_summary_input.confirmation_failure(state, failure, now)})
-                return
-            if state.get("recheck_at", 0) > now:
-                raise paper_summary_input.projection.InputConfirmationPending("Waiting for next summary confirmation")
-        if (state["phase"] == "new" and job.get("status") != "queued"
-                and not (job.get("durable_task") and job.get("status") == "running")):
-            raise ValueError("Failed summary requires explicit retry; no input resubmitted")
-        _run_summary_job_locked(paper_id, actor, job_id)
+            if state["phase"] == "dispatching" and not (state.get("receipt") or {}).get("input_message_id"):
+                if job.get("status") == "error":
+                    return
+                now = _now()
+                deadline = state.get("confirmation_deadline")
+                if deadline and now >= deadline:
+                    failure = TimeoutError(job.get("error") or "No confirmed Resident input")
+                    _update_paper_run_record(paper_id, {"job_id": job_id,
+                        **paper_summary_input.confirmation_failure(state, failure, now)})
+                    return
+                if state.get("recheck_at", 0) > now:
+                    raise paper_summary_input.projection.InputConfirmationPending("Waiting for next summary confirmation")
+            if (state["phase"] == "new" and job.get("status") != "queued"
+                    and not (job.get("durable_task") and job.get("status") == "running")):
+                raise ValueError("Failed summary requires explicit retry; no input resubmitted")
+            _run_summary_job_locked(paper_id, actor, job_id)
 
 
 def _run_summary_job_locked(
@@ -227,12 +239,8 @@ def _ensure_paper_summary(paper: dict, *, actor: str = "", force: bool = False, 
         return path
     summary, usage = _generate_paper_summary(paper, actor=actor, **({"job_id": job_id} if job_id else {}))
     with _paper_run_lock(paper["id"], job_id) if job_id else nullcontext():
-        from . import job_records, state_store
-        from management_common.tasks.attempts import current_attempt
-        attempt = current_attempt()
-        with state_store.database().transaction() if attempt else nullcontext() as db:
-            if attempt:
-                job_records.lock_attempt(db, attempt)
+        from .job_records import effect_guard
+        with effect_guard():
             if job_id and _paper_run_record_by_job_id(str(paper["id"]), job_id).get("task_expired"):
                 raise TimeoutError("Summary task expired before publication")
             path.parent.mkdir(parents=True, exist_ok=True)

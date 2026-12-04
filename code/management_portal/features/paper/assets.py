@@ -151,6 +151,15 @@ def _run_assets_job(paper_id: str, *, actor: str = "", job_id: str = "",
             "step": "queued",
             "errors": [],
         })
+    from .job_records import claimed
+    identity = attempt_id or (existing or {}).get("attempt_id") or job_id
+    with claimed("paper-assets", identity) as attempt:
+        if attempt is None:
+            return {"paper_id": paper_id, "skipped": True, "reason": "task already owned or ended"}
+        return _extract_assets(paper_id, actor, job_id, attempt_id, reauthorize)
+
+
+def _extract_assets(paper_id, actor, job_id, attempt_id, reauthorize):
     lock_path = _paper_asset_lock_path()
     try:
         with lock_path.open("a+b") as lock_file, lock_stream(lock_file):

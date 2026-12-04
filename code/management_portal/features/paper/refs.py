@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from .job_records import effect_guard
 from management_portal.features.paper.detail import get_paper_detail
 from management_portal.features.paper.records import _now, _slugify
 from management_portal.features.paper.references import _guess_ref_title, _looks_like_bad_ref_title, _looks_like_reference_fragment, _match_registered_paper, _parse_references_from_text, _trim_reference_entry
@@ -58,7 +59,7 @@ def extract_refs(payload: dict, actor: str) -> dict:
             "created_by": actor,
             "created_at": _now(),
         })
-    with LOCK:
+    with LOCK, effect_guard():
         _write_store_refs(paper_id, refs)
     return {"refs": refs, "count": len(refs)}
 

@@ -5,6 +5,8 @@ created_by field to manufacture authentication or launch the standalone crawler.
 """
 from __future__ import annotations
 
+from .job_records import effect_guard
+from .job_ownership import OwnershipLost
 from contextlib import contextmanager
 from copy import deepcopy
 import json
@@ -136,7 +138,7 @@ def run(job_id: str, *, backend) -> None:
             with state_store.database().read() as db:
                 row = db.execute(f"SELECT cancel_requested_at FROM {job_records.tasks()} "
                                  "WHERE kind='paper-collection' AND task_id=%s", (job_id,)).fetchone()
-                return row is None or row[0] is not None
+                return row is None or row["cancel_requested_at"] is not None
         return False
 
     def remember(receipt: dict) -> None:
@@ -174,7 +176,8 @@ def run(job_id: str, *, backend) -> None:
                           "conversation_index": False},
             )
         raw = str(result.get("message") or "")
-        stdout_path.write_text(raw, encoding="utf-8")
+        with effect_guard():
+            stdout_path.write_text(raw, encoding="utf-8")
         invocation = result.get("invocation") or {}
         if not invocation.get("input_message_id") or not invocation.get("reply_message_ids"):
             raise ValueError("Collector result lacks a confirmed Resident input and linked reply")
@@ -197,8 +200,11 @@ def run(job_id: str, *, backend) -> None:
             "results": results, "summary": str(parsed.get("summary") or ""), "error": "",
             "result_path": str(stdout_path), "usage": deepcopy(result.get("usage") or {}),
         })
+    except OwnershipLost:
+        raise
     except Exception as exc:
-        stderr_path.write_text(str(exc), encoding="utf-8")
+        with effect_guard():
+            stderr_path.write_text(str(exc), encoding="utf-8")
         if not cancelled():
             backend._set_paper_collection_job(job_id, {
                 "status": "error", "step": "error", "progress": 100, "error": str(exc)[-2000:],

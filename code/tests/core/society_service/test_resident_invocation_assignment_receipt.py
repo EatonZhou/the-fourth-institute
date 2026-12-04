@@ -147,3 +147,30 @@ def test_assignment_receipt_is_saved_before_delivery(
     else:
         assignment.delivery.assert_not_called()
         assignment.trigger.assert_called_once()
+
+
+@pytest.mark.parametrize("workflow_binding", [None, WORKFLOW])
+def test_lost_attempt_after_assignment_blocks_delivery(isolated_assignment, workflow_binding):
+    from management_portal.features.paper import job_ownership, job_records
+    from management_portal.features.paper.task_queue import enqueue
+    from management_portal.features.paper.state_store import database
+    from management_common.tasks.attempts import attempt_scope
+
+    key = "submission-before-delivery"
+    enqueue("collection", key, {})
+    with database().transaction() as db:
+        first = job_records.claim_now(db, "paper-collection", key, 30)
+
+    def reassign(_):
+        with database().transaction() as db:
+            db.execute(f"UPDATE {job_records.tasks()} SET lease_until=now() WHERE kind=%s AND task_id=%s",
+                       (first["kind"], key))
+            assert job_records.claim_now(db, first["kind"], key, 30)
+
+    with attempt_scope(first), pytest.raises(job_ownership.OwnershipLost):
+        resident_handoff.submit_invocation(
+            actor="test-actor", message="input", resident_scope="paper:collector",
+            workflow_binding=workflow_binding, message_id="msg_assignment_test",
+            on_assigned=reassign, submission_guard=job_records.effect_guard)
+    isolated_assignment.delivery.assert_not_called()
+    isolated_assignment.trigger.assert_not_called()

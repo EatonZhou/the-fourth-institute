@@ -30,3 +30,37 @@ def test_rolled_back_nested_update_leaves_no_result_or_task(isolated_portal_case
         assert state_store.get("deep_read_jobs", "job") is None
         with state_store.database().read() as db:
             assert not db.execute(f"SELECT 1 FROM {job_records.tasks()} WHERE task_id='job'").fetchall()
+
+
+def test_scanner_reclaim_fences_paper_file_and_inline_execution(isolated_portal_case, tmp_path, monkeypatch):
+    from management_common.tasks import store as tasks
+    from management_common.tasks.attempts import attempt_scope
+    from management_portal.features.paper import job_ownership, registration_drafts, task_queue
+
+    path = tmp_path / "draft.json"
+    initial = '{"status":"queued"}'
+    path.write_text(initial)
+    monkeypatch.setattr(registration_drafts, "_paper_registration_draft_state_path", lambda _: path)
+    kind, key = "paper-registration-draft", "original"
+    with isolated_portal_case():
+        task_queue.enqueue("registration-draft", key, {})
+        db = state_store.database()
+        def claim(owner):
+            with db.transaction() as connection:
+                return tasks.claim_one(connection, owner, kind, key, owner_service="Web", lease_seconds=60)
+        first = claim("scanner")
+        with job_records.claimed(kind, key) as inline:
+            assert inline is None
+        with db.transaction() as connection:
+            connection.execute(f"UPDATE {job_records.tasks()} SET lease_until=now() WHERE kind=%s AND task_id=%s", (kind, key))
+        second = claim("scanner")
+        assert second["attempts"] == first["attempts"] + 1
+        with attempt_scope(first):
+            tasks.current_attempt()["attempts"] = second["attempts"]
+            with pytest.raises(job_ownership.OwnershipLost):
+                registration_drafts._set_paper_registration_draft(key, {"step": "stale"})
+            assert path.read_text() == initial
+        with attempt_scope(second):
+            registration_drafts._set_paper_registration_draft(key, {"step": "current"})
+        assert '"current"' in path.read_text()
+        assert tasks.current_attempt() is None

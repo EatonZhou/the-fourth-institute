@@ -1,6 +1,10 @@
 """Paper's SQL projection of shared task rows and domain results."""
 
+from contextlib import contextmanager
 from uuid import uuid4
+
+from management_common.tasks.attempts import attempt_scope
+from management_common.tasks.store import current_attempt
 
 from psycopg.types.json import Jsonb
 
@@ -148,6 +152,47 @@ def lock_attempt(connection, attempt):
         raise OwnershipLost("Paper task lease expired or superseded")
 
 
+@contextmanager
+def effect_guard(attempt=None, *, database=None):
+    """Keep the claimed row locked through a Paper effect; ordinary non-task calls pass through."""
+    attempt = current_attempt() if attempt is None else attempt
+    if attempt is None:
+        yield
+        return
+    from . import state_store
+    with (database or state_store.database()).transaction() as connection:
+        lock_attempt(connection, attempt)
+        yield
+
+
+@contextmanager
+def claimed(kind, identity, *, lease_seconds=90):
+    """Reuse the scanner claim, or compete for this exact row for inline execution."""
+    from . import state_store
+    from .job_ownership import OwnershipLost
+    attempt = current_attempt()
+    if attempt is not None:
+        if (attempt["kind"], attempt["task_id"]) != (kind, identity):
+            raise OwnershipLost("Paper task identity changed")
+        with effect_guard(attempt):
+            pass
+        yield attempt
+        return
+    if not identity:
+        raise OwnershipLost("Paper task identity missing")
+    with state_store.database().transaction() as db:
+        attempt = claim_now(db, kind, identity, lease_seconds)
+    if attempt is None:
+        yield None
+        return
+    try:
+        with attempt_scope(attempt):
+            yield attempt
+    finally:
+        with state_store.database().transaction() as db:
+            release(db, attempt)
+
+
 def claim_now(connection, kind, identity, lease_seconds):
     """Inline callers compete for the same row as the Web scanner."""
     from management_common.tasks.store import claim_one
@@ -166,7 +211,7 @@ def release(connection, attempt, delay=0):
     connection.execute(
         f"""UPDATE {tasks()} SET state='queued',lease_owner=NULL,lease_until=NULL,
         next_attempt_at=least(deadline_at,clock_timestamp()+%s*interval '1 second'),updated_at=clock_timestamp()
-        WHERE kind=%s AND task_id=%s AND lease_owner=%s AND attempts=%s AND state='running'""",
+        WHERE kind=%s AND task_id=%s AND lease_owner=%s AND attempts=%s AND state='running' AND lease_until>clock_timestamp()""",
         (
             delay,
             attempt["kind"],

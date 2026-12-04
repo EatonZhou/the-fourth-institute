@@ -3,6 +3,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from copy import deepcopy
 
+from .job_records import effect_guard
 from . import job_ownership as ownership, state_store as paper_state_store
 
 _documents = ContextVar("paper_figure_documents", default={})
@@ -36,7 +37,8 @@ class FigureAdapter:
                 with paper_state_store.database().read() as connection:
                     yield connection
                 if self.document != original:
-                    _write_figures(paper, self.document)
+                    with effect_guard():
+                        _write_figures(paper, self.document)
             finally:
                 _documents.reset(token)
 

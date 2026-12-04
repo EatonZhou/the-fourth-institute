@@ -2,6 +2,7 @@ from __future__ import annotations
 
 """Reusable Resident input delivery and service bindings."""
 
+from contextlib import nullcontext
 import hashlib
 import secrets
 import time
@@ -445,6 +446,7 @@ def submit_invocation(
     additional_skills: Sequence[str] = (),
     message_id: str = "",
     metadata: Mapping[str, Any] | None = None,
+    submission_guard=nullcontext,
     on_assigned: Callable[[dict[str, str]], None] | None = None,
     resident_binding: Mapping[str, str] | None = None,
     workflow_binding: Mapping[str, str] | None = None,
@@ -494,7 +496,8 @@ def submit_invocation(
         if cancellation_requested is not None and cancellation_requested():
             raise InterruptedError("Resident invocation cancelled before delivery")
         try:
-            identity = ensure_invocation_resident(**preparation)
+            with submission_guard():
+                identity = ensure_invocation_resident(**preparation)
             break
         except (SocietyServiceUnavailable, ResourceServiceUnavailable):
             pass
@@ -539,19 +542,21 @@ def submit_invocation(
         return submission_handle(prepared, state="not_submitted", reason="调用在发送前取消，未执行提交指令")
     if workflow_binding is not None:
         try:
-            handle = WorkflowBindings().trigger(dict(workflow_binding), actor=actor,
-                prompt=str(message or ""), content_parts=parts[1:], request_id=clean_message_id,
-                message_metadata={'business_context':metadata['business_context']} if metadata and 'business_context' in metadata else None)
+            with submission_guard():
+                handle = WorkflowBindings().trigger(dict(workflow_binding), actor=actor,
+                    prompt=str(message or ""), content_parts=parts[1:], request_id=clean_message_id,
+                    message_metadata={'business_context':metadata['business_context']} if metadata and 'business_context' in metadata else None)
         except (WorkflowPending, WorkflowFailed) as error:
             return dict(error.handle)
         return submission_handle({**prepared, **handle}, state="submitted", message_id=str(handle["message_id"]))
     try:
-        acknowledgement = deliver_resident_message(
-            actor=actor, identity=identity, idempotency_key=prepared["idempotency_key"],
-            business_ref=clean_business_ref,
-            message={"message_id": clean_message_id, "role": "user", "content_parts": parts,
-                     **({'metadata':{'business_context':metadata['business_context']}} if metadata and 'business_context' in metadata else {})},
-        )
+        with submission_guard():
+            acknowledgement = deliver_resident_message(
+                actor=actor, identity=identity, idempotency_key=prepared["idempotency_key"],
+                business_ref=clean_business_ref,
+                message={"message_id": clean_message_id, "role": "user", "content_parts": parts,
+                         **({'metadata':{'business_context':metadata['business_context']}} if metadata and 'business_context' in metadata else {})},
+            )
     except PermissionError:
         raise
     except (InstructionError, SocietyServiceUnavailable, ResourceServiceUnavailable, OSError) as error:
@@ -986,6 +991,7 @@ def invoke_and_wait(
     metadata: Mapping[str, Any] | None = None,
     cancellation_requested: Callable[[], bool] | None = None,
     on_submitted: Callable[[dict[str, str]], None] | None = None,
+    submission_guard=nullcontext,
     on_assigned: Callable[[dict[str, str]], None] | None = None,
     resident_binding: Mapping[str, str] | None = None,
     workflow_binding: Mapping[str, str] | None = None,
@@ -1011,7 +1017,7 @@ def invoke_and_wait(
         additional_skills=additional_skills,
         message_id=message_id,
         metadata=metadata,
-        on_assigned=on_assigned,
+        on_assigned=on_assigned, submission_guard=submission_guard,
         cancellation_requested=cancellation_requested,
     )
     if handle.get("submission_state") in {"pending", "not_submitted"}:
@@ -1049,6 +1055,7 @@ def run_resident_turn(
     metadata: Mapping[str, Any] | None = None,
     cancellation_requested: Callable[[], bool] | None = None,
     on_submitted: Callable[[dict[str, str]], None] | None = None,
+    submission_guard=nullcontext,
     on_assigned: Callable[[dict[str, str]], None] | None = None,
     resident_binding: Mapping[str, str] | None = None,
     workflow_binding: Mapping[str, str] | None = None,
@@ -1077,7 +1084,7 @@ def run_resident_turn(
         input_media=input_media, context_refs=context_refs, additional_skills=additional_skills,
         message_id=message_id, metadata=metadata,
         cancellation_requested=cancellation_requested, on_submitted=on_submitted,
-        on_assigned=on_assigned,
+        on_assigned=on_assigned, submission_guard=submission_guard,
     )
 
 

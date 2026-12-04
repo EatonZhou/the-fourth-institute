@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+from .job_records import effect_guard
 from .task_queue import WAIT_FOR_EXPIRY
 from io import BytesIO
 import json
@@ -133,12 +134,14 @@ def _run_figure_resident(prompt: str, paper: dict, figure: dict, kind: str, imag
         for source in sources:
             if not source.is_file() or not source.is_relative_to(paper_root.resolve(strict=True)):
                 raise PermissionError("Figure input image is outside this paper's artifacts")
-        identity = ensure("paper", actor=actor, resident_scope=resident_role, cwd=str(WORKSPACE_ROOT))
+        with effect_guard():
+            identity = ensure("paper", actor=actor, resident_scope=resident_role, cwd=str(WORKSPACE_ROOT))
         for source in sources:
-            uploaded = get_society_service().workspace.save_workspace_pasted_image({
-                "resident_id": identity["resident_id"], "filename": source.name,
-                "data_base64": base64.b64encode(source.read_bytes()).decode("ascii"),
-            }, actor=actor)
+            with effect_guard():
+                uploaded = get_society_service().workspace.save_workspace_pasted_image({
+                    "resident_id": identity["resident_id"], "filename": source.name,
+                    "data_base64": base64.b64encode(source.read_bytes()).decode("ascii"),
+                }, actor=actor)
             input_media.append({
                 "media_type": "image", "source_type": "local_path",
                 "source": uploaded["path"], "name": source.name,

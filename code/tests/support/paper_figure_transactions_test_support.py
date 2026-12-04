@@ -26,6 +26,10 @@ def run_figure(figure_store, target, *args, generated_id="", **kwargs):
 
     paper, _ = figure_store
     adapter = FigureAdapter(paper["id"], "fig-001", generated_id)
+    with adapter.locked():
+        entry = adapter.entry()
+        if not entry.get("task_id"):
+            paper_figure_jobs._enqueue_figure(paper["id"], "fig-001", "alice", entry, generated_id)
     results = []
     assert paper_job_ownership.run(adapter.identity, lambda _: results.append(target(*args, **kwargs)), adapter=adapter)
     return results[0]

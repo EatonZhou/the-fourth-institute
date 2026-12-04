@@ -288,3 +288,26 @@ def test_durable_translation_dispatch_reauthorizes_before_progress(owner, monkey
     assert run(task_id, row["payload"]) is None
     assert owner.get("a", task_id)["status"] == "succeeded"
     assert owner.execution.submits == 1
+
+
+def test_reclaimed_attempt_cannot_start_google_or_publish(owner):
+    from management_common.tasks.attempts import attempt_scope
+    from management_common.tasks.store import current_attempt
+    from management_portal.features.paper.job_ownership import OwnershipLost
+
+    admitted = owner.cache.request('a', operation_id='stale-before-send', request=request())
+    task_id = admitted['task_id']
+    original, _ = owner.cache.claim('a', task_id)
+    def reclaim():
+        with owner.database.transaction() as db:
+            db.execute(f"UPDATE {tasks()} SET lease_until=now() WHERE task_id=%s", (task_id,))
+            from management_common.tasks.store import claim_one
+            successor = claim_one(db, original['lease_owner'], original['kind'], task_id,
+                                  owner_service='Web', lease_seconds=30)
+            assert successor['attempts'] == original['attempts'] + 1
+    owner.before_google = reclaim
+    with attempt_scope(original), pytest.raises(OwnershipLost):
+        owner._drive('a', task_id, allow_start=True)
+    assert current_attempt() is None
+    assert owner.google.calls == owner.execution.submits == 0
+    assert owner.view('a', task_id)['text'] is None

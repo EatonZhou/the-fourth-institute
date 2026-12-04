@@ -195,7 +195,8 @@ def test_installed_domains_register_on_cold_and_repeated_web_start(monkeypatch):
     assert first == second
     assert "workbench.generation" in first
     assert "society.resident_terminal" not in first
-    assert all(callable(run) and callable(expire) for run, expire in first.values())
+    for handlers in first.values():
+        assert len(handlers) in (2, 3) and all(callable(callback) for callback in handlers)
 
 
 def test_owner_handles_cancellation_and_uninstalled_kind_at_deadline(database_environment):

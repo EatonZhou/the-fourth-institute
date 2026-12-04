@@ -160,6 +160,8 @@ def _call(method, options: dict) -> dict:
         "本次交付约定优先于普通成员之间的消息回复方式。\n\n"
         + str(options.get("prompt") or "")
     )}
+    from management_common.tasks.store import current_attempt
+    from .job_records import effect_guard
     from .agent_materials import TASK_SCOPES, prepare_task_input
     material = None
     material_observer = options.pop('on_material_prepared', None)
@@ -173,8 +175,9 @@ def _call(method, options: dict) -> dict:
     subject = metadata.get('material_subject') or metadata.get('paper_id')
     attempt = options.get('business_ref') or metadata.get('material_attempt')
     if options['resident_scope'] in TASK_SCOPES and subject and attempt:
-        full, reference, material = prepare_task_input(actor=options['actor'],scope=options['resident_scope'],
-            subject=subject,attempt=attempt,full_prompt=options['prompt'])
+        with effect_guard():
+            full, reference, material = prepare_task_input(actor=options['actor'],scope=options['resident_scope'],
+                subject=subject,attempt=attempt,full_prompt=options['prompt'])
         if material_observer:
             material_observer(material['provenance'])
         options = {**options,'prompt':full,'business_ref':attempt,'context_refs':{**context,'structured_reference':reference}}
@@ -195,6 +198,8 @@ def _call(method, options: dict) -> dict:
         if callback:
             callback(deepcopy(latest))
 
+    if current_attempt() is not None:
+        options["submission_guard"] = effect_guard
     result = method("paper", workflow=_workflow(options["resident_scope"]), **{
         **options, "on_assigned": lambda handle: remember(handle, assignment=True), "on_submitted": remember,
     })

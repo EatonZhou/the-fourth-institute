@@ -34,11 +34,19 @@ class GoogleTransport:
         if not self.slots.acquire(blocking=False): raise RuntimeError('Google transport capacity unavailable')
         started, done = threading.Event(), threading.Event()
         state = {}
+        from management_common.tasks.store import current_attempt
+        from .job_records import effect_guard
+        attempt = current_attempt()
+        from .state_store import database
+        claim_database = database() if attempt is not None else None
         def network():
             # Budget begins HERE, immediately before the real HTTP transport.
-            state['start'] = time.monotonic(); started.set()
             try:
-                with self.opener(request, timeout=timeout) as response:
+                with effect_guard(attempt, database=claim_database):
+                    state['start'] = time.monotonic()
+                    started.set()
+                    opened = self.opener(request, timeout=timeout)
+                with opened as response:
                     if response.status != 200: raise RuntimeError('Google HTTP error')
                     chunks, size = [], 0
                     while True:
@@ -56,12 +64,14 @@ class GoogleTransport:
             except Exception as exc:
                 state['error'] = exc
             finally:
-                state['finish'] = time.monotonic(); done.set(); self.slots.release()
+                state['finish'] = time.monotonic(); done.set(); started.set(); self.slots.release()
         try:
             threading.Thread(target=network, name='paper-google-http', daemon=True).start()
         except BaseException:
             self.slots.release(); raise
         started.wait()
+        if 'start' not in state:
+            raise state['error']
         deadline = state['start'] + timeout
         while not done.wait(max(0, min(.05, deadline - time.monotonic()))):
             if cancelled(): raise InterruptedError('translation cancelled')

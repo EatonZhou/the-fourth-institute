@@ -13,6 +13,8 @@ from management_portal.features.paper import assets as paper_assets
 @pytest.fixture
 def assets_job(monkeypatch, tmp_path):
     paper = {"id": "paper_0123456789ab", "pdf_path": ""}
+    from management_portal.features.paper.task_queue import enqueue
+    enqueue("assets", "assets-fixture", {"job_id": "assets-fixture", "paper_id": paper["id"]})
     updates = []
     monkeypatch.setattr(paper_assets, "_paper_by_id", lambda _: paper)
     monkeypatch.setattr(paper_assets, "_paper_run_record_by_job_id", lambda *_: {"status": "queued"})

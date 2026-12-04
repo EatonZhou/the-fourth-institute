@@ -3,6 +3,7 @@ from pathlib import Path
 import re
 
 from management_common.principal.principal_core import is_user_or_resident
+from .job_records import effect_guard
 from . import store
 from .records import _now
 from .store import LOCK, _load_json, _write_json
@@ -44,7 +45,7 @@ def _paper_registration_draft(upload_id: object, *, actor: str) -> dict:
 def _set_paper_registration_draft(upload_id: object, patch: dict) -> dict:
     path = _paper_registration_draft_state_path(upload_id)
     from management_portal.runtime.shared_state import exclusive_file_lock
-    with LOCK, exclusive_file_lock(path.with_suffix(".lock")):
+    with LOCK, exclusive_file_lock(path.with_suffix(".lock")), effect_guard():
         current = _load_json(path, {})
         if not current:
             raise KeyError("paper registration upload not found")

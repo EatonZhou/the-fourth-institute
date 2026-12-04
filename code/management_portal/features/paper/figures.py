@@ -17,6 +17,7 @@ from PIL import Image
 from management_common.directory.paths import cleanup_path, contains
 from management_common.directory.retention import RetentionStore
 from management_common.portal.database import portal_database
+from .job_records import effect_guard
 from management_portal.features.paper.figure_extraction import _crop_figure_above_caption, _extract_embedded_pdf_images, _extract_figure_caption_blocks, _figure_number_sort_key, _figure_pixel_digest, _prepare_figure_caption_blocks, _render_pdf_page_png
 from management_portal.features.paper.records import _now
 from management_portal.features.paper.store import LOCK, _load_json, _local_pdf_for_paper, _notify_paper_projection, _paper_bundle_path, _paper_by_id, _paper_job_store_lock, _paper_root, _paper_store_file, _write_json
@@ -433,7 +434,7 @@ def extract_figures(payload: dict, actor: str) -> dict:
         try:
             generation.mkdir(parents=True)
             figures = _render_extracted_figures(pdf_path, generation, paper_root, paper_id, actor)
-            with LOCK, _paper_job_store_lock(metadata_path):
+            with LOCK, _paper_job_store_lock(metadata_path), effect_guard():
                 current = _paper_by_id(paper_id)
                 if not current or _paper_root(current) != paper_root:
                     raise RuntimeError("Paper changed during figure extraction")

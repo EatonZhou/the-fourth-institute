@@ -77,5 +77,7 @@ def _extract_pdf_text(pdf_path: Path, *, cache_path: Path | None = None, raw=Fal
     text = proc.stdout.decode("utf-8", errors="replace")
     text = re.sub(r"\n{4,}", "\n\n\n", text).strip()
     if cache_path:
-        cache_path.write_text(text, encoding="utf-8")
+        from .job_records import effect_guard
+        with effect_guard():
+            cache_path.write_text(text, encoding="utf-8")
     return text
