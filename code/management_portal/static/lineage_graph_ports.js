@@ -246,8 +246,7 @@ export const PortalHatgGraphPorts = (() => {
         ))
         .attr("title", null)
         .attr("data-portal-tooltip", port => (
-          port.tooltip
-          || `${port.direction === "out" ? "从这里开始建立连线" : "把兼容连线接到这里"}。`
+          `${port.label} · ${port.tooltip || `${port.direction === "out" ? "从这里开始建立连线" : "把兼容连线接到这里"}。`}`
         ))
         .property("disabled", state.model.readOnly)
         .style("position", "absolute")

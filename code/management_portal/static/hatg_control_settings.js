@@ -7,11 +7,11 @@ const esc = value => window.PortalUIPrimitives.escapeHtml(String(value));
 
 function gateSvg(node) {
   const {width, height, left, right, inputs, outputs} = gateGeometry(node);
-  const stubs = (pins, start, end) => pins.map(y =>
-    `<path d="M ${start} ${y} H ${end}"/><circle cx="${end}" cy="${y}" r="2.5"/>`).join("");
+  const stubs = (pins, start, end, names) => pins.map((y, i) =>
+    `<path d="M ${start} ${y} H ${end}"/><circle cx="${end}" cy="${y}" r="2.5"><title>${esc(names[i])}</title></circle>`).join("");
   return `<svg aria-hidden="true" class="hatgGateBody" viewBox="0 0 ${width} ${height}">
     <polygon points="16,${left} ${width-16},${right} ${width-16},${height-right} 16,${height-left}"/>
-    ${stubs(inputs,16,4)}${stubs(outputs,width-16,width-4)}
+    ${stubs(inputs,16,4,inputs.map((_,i)=>"in_"+(i+1)))}${stubs(outputs,width-16,width-4,node.control_settings?.branches || program.controlPresets[node.control_kind].branches)}
     ${node.control_kind === "loop" ? `<text x="${width}" y="${outputs.at(-1)-4}" text-anchor="end">done</text>` : ""}</svg>`;
 }
 
@@ -40,7 +40,7 @@ export function mountControlInspector(host, node, {apply, close, review, live=fa
     <div class="gateModes" role="group" aria-label="${esc(t("执行方式"))}">${modeButton("effect","terminal","Effect · "+t("程序"))}${modeButton("resident","user","Resident · "+t("语义"))}</div>
     ${loop ? stepper("maximum",t("最大轮数"),settings.maximum,1000) :
       `<div class="gateRatio">${stepper("input_count",t("输入"),settings.input_count,16)}<span class="gateMini"></span>${stepper("output_count",t("输出"),settings.output_count,16)}</div>
-      <div class="gateBranches"></div>`}
+      `}
     ${loop || kind === "reducer" ? `<label class="templateField">${esc(t(loop?"次数分组":"汇合组"))}<input name="group" maxlength="80" value="${esc(settings.group || node.id)}"></label>` : ""}
     <label class="templateField">${esc(t("用途说明"))}<textarea name="description" maxlength="20000" rows="2">${esc(settings.description)}</textarea></label>
     <div data-effect-tools><select data-effect-instruction aria-label="${esc(t("插入指令"))}"></select>
@@ -57,7 +57,7 @@ export function mountControlInspector(host, node, {apply, close, review, live=fa
     ${apply ? `<div class="gateActions"><button type="button" class="portalButton is-primary" data-save>${esc(t("保存设置"))}</button></div>` : ""}</section>`;
   const card = host.firstElementChild, q = sel => card.querySelector(sel);
   const input = name => q(`[name="${name}"]`);
-  const chips = () => Array.from(card.querySelectorAll("[data-branch]"), el=>el.value.trim());
+  let branches = [...settings.branches];
   const draftKey = () => mode === "effect" ? "program_script" : "semantic_prompt";
   const notify = message => {q('[role="alert"]').textContent = message;};
   function renderMode() {
@@ -71,7 +71,7 @@ export function mountControlInspector(host, node, {apply, close, review, live=fa
       "保存将迁移触发线到新 Effect；原 Resident 保留会话与工作区。" : "保存将创建 Resident，替换原 Effect 并迁移触发线。") : "";
   }
   function renderPins(names) {
-    q(".gateBranches").innerHTML = names.map((key,i)=>`<input data-branch aria-label="${esc(t("输出"))} ${i+1}" required maxlength="64" value="${esc(key)}">`).join("");
+
     q(".gateMini").innerHTML = gateSvg({control_kind:kind,control_settings:{input_count:input("input_count").valueAsNumber,branches:names}});
   }
   if (!loop) renderPins(settings.branches);
@@ -82,8 +82,9 @@ export function mountControlInspector(host, node, {apply, close, review, live=fa
   card.oninput = event => {
     card.dataset.dirty = "true";
     if (!["input_count","output_count"].includes(event.target.name) || !event.target.validity.valid) return;
-    const names = chips().slice(0,input("output_count").valueAsNumber);
+    const names = branches.slice(0,input("output_count").valueAsNumber);
     for (let i=1; names.length < input("output_count").valueAsNumber; i++) if (!names.includes("out_"+i)) names.push("out_"+i);
+    branches = names;
     renderPins(names);
   };
   card.onclick = async event => {
@@ -114,7 +115,7 @@ export function mountControlInspector(host, node, {apply, close, review, live=fa
       if (input("group")) settings.group=input("group").value.trim();
       if (loop) settings.maximum=input("maximum").valueAsNumber;
       else {
-        settings.branches=chips();
+        settings.branches=branches;
         settings.input_count=input("input_count").valueAsNumber;
         settings.output_count=input("output_count").valueAsNumber;
         if (settings.branches.length!==settings.output_count || new Set(settings.branches).size!==settings.output_count ||

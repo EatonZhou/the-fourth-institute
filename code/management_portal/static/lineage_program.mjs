@@ -574,6 +574,13 @@ export default (function (global) {
       ...components,
       ...functionBlocks,
     ];
+    // Definitions created before branch metadata was recorded still own their wire ports.
+    for (const node of nodes) {
+      if (!node.control_kind || node.control_settings?.branches?.length) continue;
+      const names = [...new Set(program.wires.filter(w => w.source === node.id && w.source_port?.startsWith("output:")).map(w => w.source_port.slice(7)))];
+      const legacy = {filter:["pass"], selector:["left","right"], reducer:["result"], loop:["continue","done"]}[node.control_kind] || [];
+      node.control_settings = {...node.control_settings, branches:[...new Set([...legacy, ...names])]};
+    }
     const judges = new Set(nodes.filter(node => node.control_kind === "loop").map(node => node.id));
     const nodeIds = new Set(nodes.map(node => text(node?.id)).filter(Boolean));
     const programWiresById = new Map(
@@ -642,15 +649,15 @@ export default (function (global) {
   // Decision nodes are ordinary producers. Their branch keys name Packet
   // outputs and their limits and joins are authored on actual route wires.
   const controlPresets = deepFreeze({
-    filter: {description:"过滤上游输入，仅放行符合条件的内容。", title:"Filter", icon:"filter", branches:["pass"],
-      prompt:"检查输入，只让符合任务条件的内容通过。通过时用 pass 端口回复，否则不选择输出。",
-      script:'if [ -n "${packet.message.text}" ]; then\n  output pass="${packet.message.text}"\nfi'},
-    selector: {description:"按条件选择命名出口，将输入送往对应分支。", title:"Selector", icon:"branch", branches:["left", "right"],
-      prompt:"根据任务内容选择一个命名出口，回复选择的 Packet。",
-      script:'if [ "${packet.key}" = "right" ]; then\n  output right="${packet.message.text}"\nelse\n  output left="${packet.message.text}"\nfi'},
-    reducer: {description:"等待全部输入到齐后合并整理，输出一次结果。", title:"Reducer", icon:"inbox", branches:["result"],
-      prompt:"合并这一组已经到齐的输入，沿 result 端口给出一次结果。",
-      script:'output result:=${arguments.packets}'},
+    filter: {description:"过滤上游输入，仅放行符合条件的内容。", title:"Filter", icon:"filter", branches:["out_1"],
+      prompt:"检查输入，只让符合任务条件的内容通过。通过时用 out_1 端口回复，否则不选择输出。",
+      script:'if [ -n "${packet.message.text}" ]; then\n  output out_1="${packet.message.text}"\nfi'},
+    selector: {description:"按条件选择命名出口，将输入送往对应分支。", title:"Selector", icon:"branch", branches:["out_1", "out_2"],
+      prompt:"根据任务内容选择 out_1 或 out_2 出口，回复选择的 Packet。",
+      script:'if [ "${packet.key}" = "out_2" ]; then\n  output out_2="${packet.message.text}"\nelse\n  output out_1="${packet.message.text}"\nfi'},
+    reducer: {description:"等待全部输入到齐后合并整理，输出一次结果。", title:"Reducer", icon:"inbox", branches:["out_1"],
+      prompt:"合并这一组已经到齐的输入，沿 out_1 端口给出一次结果。",
+      script:'output out_1:=${arguments.packets}'},
     loop: {description:"检查本轮结果，完成时从 done 退出，否则从 continue 进入下一轮。", title:"Loop", icon:"refresh", branches:["continue", "done"],
       prompt:"判断任务是否完成，完成时选择 done，否则选择 continue 并说明下一轮工作。",
       script:'if [ "${packet.key}" = "done" ]; then\n  output done="${packet.message.text}"\nelse\n  output continue="${packet.message.text}"\nfi'},
@@ -660,7 +667,8 @@ export default (function (global) {
     const preset = controlPresets[node.control_kind];
     if (!preset) return null;
     const settings = object(node.control_settings);
-    const branches = settings.branches?.length ? settings.branches : preset.branches;
+    const legacyBranches = {filter:["pass"], selector:["left", "right"], reducer:["result"], loop:["continue", "done"]};
+    const branches = settings.branches?.length ? settings.branches : legacyBranches[node.control_kind];
     return {branches: [...branches], input_count: settings.input_count ?? (["filter", "reducer"].includes(node.control_kind) ? 2 : 1),
       output_count: branches.length, group: settings.group || "",
       description: settings.description ?? preset.description,

@@ -289,6 +289,7 @@
       </div>
       <div class="paneTitle" data-workspace-pending-title hidden></div>
       <div class="paneHeadActions actionGroup">
+        <span data-workspace-favorite data-resource-favorite="" hidden></span>
         <button class="portalButton is-icon is-quiet iconBtn" type="button" data-workspace-history-search aria-label="查找当前对话" title="浏览当前对话片段，输入关键词查找并跳转" aria-expanded="false">${window.PortalUIPrimitives.iconHtml("search")}</button>
         ${refreshId ? window.PortalI18n.html`<button class="portalButton is-icon is-quiet iconBtn" id="${escapeHtml(refreshId)}" type="button" aria-label="刷新 Chat Workspace" title="刷新">${iconSvg("refresh")}</button>` : ""}
         ${options.extraActionsHtml || ""}
@@ -880,8 +881,16 @@
         && !(textRequiredByContract && !String(text || "").trim())
         && !localSendBlocked;
     };
+    const favoriteSlot = root.querySelector("[data-workspace-favorite]");
+    const setFavoriteTarget = address => {
+      const target = resourceChips.isRootId?.(address) ? address : "";
+      if (favoriteSlot.dataset.resourceFavorite === target) return;
+      favoriteSlot.hidden = true;
+      favoriteSlot.dataset.resourceFavorite = target;
+    };
     const setWorkspaceLoading = (message = "正在加载…", title) => {
       conversationSearch?.close();
+      setFavoriteTarget("");
       root.querySelector("[data-workspace-history-search]").disabled = true;
       saveActiveDraft({ immediate: true });
       state.loading = true;
@@ -1402,6 +1411,7 @@
       applyContract(contract, renderOptions = {}) {
         if (!contract || typeof contract !== "object") return;
         state.contract = contract;
+        setFavoriteTarget(contract.target?.resident_id || contract.target?.id);
         followContractResident();
         const runtime = contract.runtime && typeof contract.runtime === "object" ? contract.runtime : {};
         const rendering = contract.rendering && typeof contract.rendering === "object" ? contract.rendering : {};

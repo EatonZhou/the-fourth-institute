@@ -1,3 +1,4 @@
+import program from "/static/lineage_program.mjs";
 import {mountControlInspector} from "/static/hatg_control_settings.js";
 import { default as PortalLineageElementFields } from "/static/lineage_element_fields.mjs";
 export const PortalHatgProgramInspectorRender = (() => {
@@ -81,7 +82,8 @@ export const PortalHatgProgramInspectorRender = (() => {
     function renderProgramInspector({ panel = $id("programInspectorPanel"), objectId = state.selectedProgramObjectId, onClose = null, onSaved = null } = {}) {
       if (!panel) return;
       const component = objectId ? displayProgramComponentById(objectId) : null;
-      const gate = component?.control_kind ? component : objectId && displayNodeById(objectId);
+      const rawGate = component?.control_kind ? component : objectId && displayNodeById(objectId);
+      const gate = rawGate?.control_kind ? program.projectGraph(state.lineage.program, state.lineage.nodes).nodes.find(n => n.id === objectId) || rawGate : rawGate;
       if (gate?.control_kind) {
         const revision = state.lineage.revision, lineageId = state.lineage.lineage_id;
         const card = panel.firstElementChild;

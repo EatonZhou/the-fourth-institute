@@ -1033,7 +1033,7 @@ export const LineageTemplateGraph = (() => {
 
   function controlComponent(kind, key) {
     const preset = PortalLineageProgram.controlPresets[kind];
-    return {key, kind:'effect', title:preset.title, control_kind:kind, config:{script:preset.script, endpoints:[]}};
+    return {key, kind:'effect', title:preset.title, control_kind:kind, control_settings:{branches:[...preset.branches],output_count:preset.branches.length}, config:{script:preset.script, endpoints:[]}};
   }
   function authoringItems({includeResident=false} = {}) {
     const items = [], body = (list,row) => ({roles:[],components:[],wires:[],match:[],[list]:[row]});
