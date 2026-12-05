@@ -686,7 +686,9 @@ def test_project_admin_and_shared_administration_boundaries(store):
     """
     from management_portal.permission_system.requests import requests
 
-    document = copy.deepcopy(builtin_documents()["default"])
+    from management_portal.permission_system.scheme.repository import installed
+
+    document = installed(builtin_documents()["default"])
     del document["instructions"]["RestartPortal"]
     scheme = compile_scheme(document)
     build(scheme, store, portal_facts(), administrators=("alice",), interns=("bob",))
@@ -709,41 +711,9 @@ def test_project_admin_and_shared_administration_boundaries(store):
     assert levels(engine, scheme, RESIDENT, PROJECT) == "admin"
     assert allowed(RESIDENT, "UpdateFamily", {"lineage_id": LINEAGE})
     assert not allowed(OTHER, "UpdateFamily", {"lineage_id": LINEAGE})
-    assert not allowed(RESIDENT, "PublishRelease") and not allowed(RESIDENT, "UpdateBackendRole")
+    assert not allowed(RESIDENT, "PublishRelease") and not allowed(RESIDENT, "ActivatePermissionScheme")
     assert allowed("alice", "PublishRelease")
     assert allowed(RESIDENT, "DeleteFamily", {"lineage_id": LINEAGE}) and not allowed("bob", "DeleteFamily", {"lineage_id": LINEAGE})
-
-
-def test_lifecycle_correction_keeps_target_read_permission(store, default):
-    """生命周期纠正的固定入口不能豁免 Workspace 读权限或扩大到删除权限。
-
-    :design: decision_600ae27b0538
-    :risk: no-external-side-effects
-    :profiles: local.fixture
-    """
-    from management_portal.permission_system.requests import requests
-
-    workspace = "workspace_111111111111"
-    instruction = "CorrectResourceLifecycleAssociation"
-    assert default.describe(instruction) == {"required": True, "requirements": [
-        {"element": instruction + ":fixed", "a": "@free", "resource": "@portal"},
-        {"element": instruction + ":resource_id", "argument": "resource_id",
-         "a": "@viewer", "types": ["workspace"]},
-    ]}
-    build(default, store, portal_facts(), interns=["bob"])
-    engine = engine_for(default, store)
-    asked = [(r.action, r.resource) for r in requests(default, instruction, {
-        "scope_id": "fixture-scope", "resource_id": workspace, "reason": "verified dependency",
-    })]
-    for principal in ("bob", OTHER):
-        assert levels(engine, default, principal, workspace) == "viewer"
-        assert all(d.allowed for d in engine.decide(principal, asked))
-        assert not engine.decide(principal, [("@contributor", workspace)])[0].allowed
-        with store.transaction() as connection:
-            store.add(connection, [Entry(new_entry_id(), DENY, principal, "@viewer", workspace)])
-        decisions = engine.decide(principal, asked)
-        assert decisions[0].allowed  # The fixed slot alone is insufficient.
-        assert not decisions[1].allowed
 
 
 def test_a_free_argument_slot_passes_an_object_the_instance_does_not_hold(store):
@@ -873,3 +843,22 @@ def test_a_via_slot_judges_the_object_its_saved_record_names():
     with pytest.raises(Unresolved):
         requests(scheme, "UpdatePermissionEntry", {"entry_id": "entry_aaaaaaaaaaaa"})
 
+
+
+def test_rolled_back_grants_do_not_escape_when_a_later_commit_reuses_the_version(store):
+    from management_portal.permission_system.scheme.repository import Schemes
+
+    default = Schemes(store).compiled("default")
+    build(default, store, portal_facts())
+    engine = engine_for(default, store)
+    assert levels(engine, default, OTHER, LINEAGE) == "viewer"
+    with pytest.raises(ValueError, match="rollback"):
+        with store.transaction() as conn:
+            store.add(conn, [Entry(new_entry_id(), PERMIT, OTHER, "@admin", LINEAGE)])
+            assert levels(engine, default, OTHER, LINEAGE) == "admin"
+            raise ValueError("rollback")
+    # No intervening decision at the rolled-back version.
+    with store.transaction() as conn:
+        store.add(conn, [Entry(new_entry_id(), PERMIT, OTHER, "@admin", OTHER_LINEAGE)])
+    assert levels(engine, default, OTHER, LINEAGE) == "viewer"
+    assert levels(engine, default, OTHER, OTHER_LINEAGE) == "admin"

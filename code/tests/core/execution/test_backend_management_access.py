@@ -50,7 +50,7 @@ def test_provider_catalog_does_not_probe_runtime(monkeypatch, platform, antigrav
 
 
 @pytest.mark.parametrize("register", [False, True])
-@pytest.mark.parametrize("site", [None, "BrowseProviderAccountDirectories", "UpdateBackendRole"])
+@pytest.mark.parametrize("site", [None, "BrowseProviderAccountDirectories", "CreateModelApi"])
 def test_backend_viewer_identity_exposes_read_flags_without_management_write(monkeypatch, register, site):
     """AI Backend 共享查看者可以发现管理入口，且不获得运维写权限。
 
@@ -84,5 +84,5 @@ def test_backend_viewer_identity_exposes_read_flags_without_management_write(mon
     assert flags["CreateUser"] is False
     assert flags["RegisterProviderAccount"] is register
     assert flags["BrowseProviderAccountDirectories"] is (site == "BrowseProviderAccountDirectories")
-    assert flags["UpdateBackendRole"] is (site == "UpdateBackendRole")
+    assert flags["CreateModelApi"] is (site == "CreateModelApi")
     assert not {"UpdateProviderAccount", "DeleteProviderAccount", "DeleteModelApi"} & set(flags)

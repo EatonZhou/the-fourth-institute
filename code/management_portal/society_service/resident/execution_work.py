@@ -1051,7 +1051,7 @@ def _confirm_state_publication(record, job, revision, snapshot, task_id):
 
     def project(key, payload):
         with get_lineage_data_store().database.read() as connection:
-            live = connection.execute("SELECT 1 FROM residents WHERE resident_id=%s AND deleted_at IS NULL",
+            live = connection.execute("SELECT 1 FROM residents WHERE resident_id=%s",
                                       (payload["resident_id"],)).fetchone()
         if not live:
             return

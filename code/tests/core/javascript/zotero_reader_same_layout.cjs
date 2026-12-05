@@ -10,8 +10,8 @@ await page.evaluate(()=>host.setFullscreen(true));
 // otherwise finish during the repeated layout assertions on a busy runner.
 let releaseSave, failSave = true;
 const saveGate=new Promise(resolve=>{releaseSave=resolve;});
-await page.route('**/paper/api/reader/annotations',async route=>{
- if(route.request().method()!=='POST')return route.continue();
+await page.route('**/api/tools/execute',async route=>{
+ if(route.request().postDataJSON().operation!=='CommitPaperAnnotations')return route.continue();
  await saveGate;
  if(failSave)return route.fulfill({status:503,contentType:'application/json',body:'{"error":"unavailable"}'});
  return route.continue();

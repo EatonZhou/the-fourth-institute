@@ -87,7 +87,7 @@ def _first_batch(
     return value, kind == "end"
 
 
-def run_instruction(caller: str, arguments: dict[str, Any], *, call_id: str = "", execution_id: str = "") -> dict[str, Any]:
+def run_instruction(caller: str, arguments: dict[str, Any], *, call_id: str = "", execution_id: str = "", resource_lifecycle_id: str = "") -> dict[str, Any]:
     """Execute one tool call as the Resident and return the v2 result payload."""
 
     from management_portal.hatg import routing
@@ -100,7 +100,7 @@ def run_instruction(caller: str, arguments: dict[str, Any], *, call_id: str = ""
     )
     from management_portal.hatg.kernel import new_instruction_id
 
-    context = InstructionContext(caller=caller, entry="harness", execution_id=execution_id)
+    context = InstructionContext(caller=caller, entry="harness", execution_id=execution_id, resource_lifecycle_id=resource_lifecycle_id)
     try:
         call = InstructionCall.from_payload({
             key: arguments[key]
@@ -171,9 +171,11 @@ class ResidentIsaTool:
 
 
     def tool(self, caller: str, execution_id: str = "") -> HarnessTool:
+        from management_common.resource.lifecycle import LifecycleStore
+        scope = LifecycleStore().for_actor(caller)
         def handler(arguments: dict[str, Any]) -> str:
             return _dumps(run_instruction(caller, dict(arguments or {}), call_id=current_tool_call_id(),
-                                          execution_id=execution_id))
+                                          execution_id=execution_id, resource_lifecycle_id=scope))
 
         return HarnessTool(
             name=ISA_TOOL_NAME,

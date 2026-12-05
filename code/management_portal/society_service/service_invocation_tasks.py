@@ -140,3 +140,11 @@ def register_handlers():
 
     register(KIND, advance, expire, on_cancel=cancel_invocation)
     register(CANCEL, cancel_inputs, expire_cancellation)
+
+
+def cleanup_search(objects, cause):
+    """Fence every frozen search generation and schedule pending child cancellations."""
+    from .service_invocation_store import get_store
+    for obj in objects:
+        job = {**obj, "search_id":obj["resource_id"]}
+        get_store().cancel(job, obj["surface"], deleted=True)

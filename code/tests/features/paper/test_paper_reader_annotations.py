@@ -27,14 +27,9 @@ def store():
 
 
 
-def test_pg_replay_conflict_and_isolation(store):
+def test_pg_revision_conflict_and_isolation(store):
     payload = batch()
-    # Discard response after real COMMIT to simulate response loss.
-    response = store.commit('account-a', payload)
-    assert store.commit('account-a', payload) == response
-    changed = batch(); changed['upserts'][0]['comment'] = 'different'
-    with pytest.raises(Conflict, match='different body'):
-        store.commit('account-a', changed)
+    assert store.commit('account-a', payload)['acknowledged_operation_id'] == payload['operation_id']
     with pytest.raises(Conflict, match='revision'):
         store.commit('account-a', batch('op2'))
     assert store.read('account-a', selector())['revision'] == '1'
@@ -72,8 +67,6 @@ def test_pg_atomic_rollback(store):
             store.commit('account-a', payload)
         assert store.read('account-a', selector())['revision'] == '1'
         assert store.read('account-a', selector())['annotations'][0]['id'] == 'NOTE0001'
-        with store.database.transaction() as db:
-            assert db.execute("SELECT count(*) FROM reader_annotation_operations WHERE operation_id='atomic'").fetchone()[0] == 0
     finally:
         with store.database.transaction() as db:
             db.execute('ALTER TABLE reader_annotations DROP CONSTRAINT reader_test_reject')

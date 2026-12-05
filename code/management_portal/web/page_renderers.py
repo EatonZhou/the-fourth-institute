@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 import re
+from html import escape
 
 
 PORTAL_ROOT = Path(__file__).resolve().parents[2]
@@ -10,6 +11,7 @@ PORTAL_ROOT = Path(__file__).resolve().parents[2]
 def render_knowledge_html(
     *,
     resource_category: str = "knowledge",
+    archive_resident: str = "",
     hide_detail_graph: bool = False,
     portal_root: Path = PORTAL_ROOT,
 ) -> bytes:
@@ -41,7 +43,7 @@ def render_knowledge_html(
         f'data-resource-tabs data-resource-category="{category}"',
         1,
     )
-    body_attributes: list[str] = []
+    body_attributes = [f'data-archive-resident="{escape(archive_resident, quote=True)}"']
     if hide_detail_graph:
         body_attributes.append('data-resource-detail-hide-graph="1"')
     if body_attributes:

@@ -1,4 +1,4 @@
-"""Typed storage helpers and chat-fragment relations.
+"""Typed storage helpers for Lineage definitions.
 
 Writes reconcile stable IDs, so editing one item leaves other items and their
 indexes alone. Public dictionaries are read models, not stored documents.
@@ -11,16 +11,6 @@ from typing import Any
 from management_common.database.time import instant, iso_time
 from management_common.json_columns import json_text
 from management_common.location_records import located_record
-
-
-FRAGMENT_FIELDS = {
-    "content": "text", "created_at": "instant", "created_by": "text",
-    "updated_at": "instant", "updated_by": "text",
-}
-ATTACHMENT_FIELDS = {
-    "file_id": "text", "kind": "text", "name": "text", "path": "text",
-    "preview_url": "text", "content_type": "text", "size": "integer",
-}
 
 
 def column(field: str, kind: str) -> str:
@@ -101,58 +91,3 @@ def validate_fields(item: Mapping[str, Any], allowed: set[str], domain: str) -> 
     unknown = set(item) - allowed
     if unknown:
         raise ValueError(f"Unknown {domain} fields: {', '.join(sorted(unknown))}")
-
-
-COLUMNS = {
-    "lineage_fragments": ("fragment_id", "lineage_id", *FRAGMENT_FIELDS),
-    "lineage_fragment_attachments": ("fragment_id", "attachment_id", "position", *ATTACHMENT_FIELDS),
-}
-
-
-def create_schema(connection: Any) -> None:
-    connection.execute(f"""CREATE TABLE lineage_fragments (
-        fragment_id TEXT PRIMARY KEY, lineage_id TEXT NOT NULL REFERENCES lineages(lineage_id),
-        {declarations(FRAGMENT_FIELDS)})""")
-    connection.execute("CREATE INDEX lineage_fragments_lineage_idx ON lineage_fragments(lineage_id)")
-    connection.execute(f"""CREATE TABLE lineage_fragment_attachments (
-        fragment_id TEXT NOT NULL REFERENCES lineage_fragments(fragment_id) ON DELETE CASCADE,
-        attachment_id TEXT NOT NULL, position INTEGER NOT NULL,
-        {declarations(ATTACHMENT_FIELDS)}, PRIMARY KEY(fragment_id,attachment_id))""")
-
-
-def put(connection: Any, lineage_id: str, value: Mapping[str, Any]) -> None:
-    for collection, table, id_column, fields, derived in (
-        ("fragments", "lineage_fragments", "fragment_id", FRAGMENT_FIELDS, {"attachments"}),
-    ):
-        items = value.get(collection) or []
-        ids = [item["id"] for item in items]
-        if len(ids) != len(set(ids)):
-            raise ValueError(f"Duplicate {collection} ID")
-        connection.execute(f"DELETE FROM {table} WHERE lineage_id=%s AND NOT ({id_column}=ANY(%s))", (lineage_id, ids))
-        for item in items:
-            validate_fields(item, {"id", *fields, *derived}, collection)
-            upsert(connection, table, {id_column: item["id"]}, {"lineage_id": lineage_id, **typed_values(item, fields)})
-            if collection == "fragments":
-                attachments = item.get("attachments") or []
-                attachment_ids = [a["id"] for a in attachments]
-                if len(attachment_ids) != len(set(attachment_ids)):
-                    raise ValueError("Duplicate fragment attachment")
-                connection.execute("DELETE FROM lineage_fragment_attachments WHERE fragment_id=%s AND NOT (attachment_id=ANY(%s))", (item["id"], attachment_ids))
-                for position, attachment in enumerate(attachments):
-                    validate_fields(attachment, {"id", *ATTACHMENT_FIELDS}, "fragment attachment")
-                    upsert(connection, "lineage_fragment_attachments", {"fragment_id": item["id"], "attachment_id": attachment["id"]}, {"position": position, **typed_values(attachment, ATTACHMENT_FIELDS)})
-
-
-def read_many(connection: Any, lineage_ids: list[str]) -> dict[str, dict[str, list[dict[str, Any]]]]:
-    result = {lid: {"fragments": []} for lid in lineage_ids}
-    if not lineage_ids:
-        return result
-    fragments = {}
-    for row in connection.execute("SELECT * FROM lineage_fragments WHERE lineage_id=ANY(%s) ORDER BY created_at,fragment_id", (lineage_ids,)).fetchall():
-        fragment = {"id": row["fragment_id"], **decode(row, FRAGMENT_FIELDS), "attachments": []}
-        fragments[row["fragment_id"]] = fragment
-        result[row["lineage_id"]]["fragments"].append(fragment)
-    if fragments:
-        for row in connection.execute("SELECT * FROM lineage_fragment_attachments WHERE fragment_id=ANY(%s) ORDER BY fragment_id,position,attachment_id", (list(fragments),)).fetchall():
-            fragments[row["fragment_id"]]["attachments"].append({"id": row["attachment_id"], **decode(row, ATTACHMENT_FIELDS)})
-    return result

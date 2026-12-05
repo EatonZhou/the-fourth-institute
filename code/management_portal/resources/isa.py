@@ -1130,11 +1130,6 @@ PERMISSION_INSTRUCTIONS = (
 from .directory import isa as directory_isa
 
 
-def correct_resource_lifecycle_association(inv):
-    from .lifecycle_associations import correct
-    return correct(inv, _service())
-
-
 def query_resource_catalog(inv):
     args = page_arguments(inv.arguments)
     page = _service().query(actor=inv.caller, **args)
@@ -1167,7 +1162,6 @@ HANDLERS = {
     "GetCatalogRecord": catalog_record,
     "GetResourceIndexStatus": lambda inv: _service().status(),
     "RefreshResourceIndex": refresh_resource_index,
-    'CorrectResourceLifecycleAssociation': correct_resource_lifecycle_association,
     "CreateWorkspace": lambda inv: directory_isa.create_workspace(inv, _service()),
     "RegisterWorkspace": lambda inv: directory_isa.create_workspace(inv, _service()),
     "GetDirectoryCleanup": lambda inv: directory_isa.cleanup_status(inv, _service()),

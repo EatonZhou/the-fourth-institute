@@ -185,7 +185,7 @@ def personal_folders() -> list[tuple[str, str, str]]:
     with get_lineage_data_store().database.read() as connection:
         rows = connection.execute(
             "SELECT lineage_id, project_id, created_by FROM lineages "
-            "WHERE lineage_membership='personal' AND deleted_at IS NULL",
+            "WHERE lineage_membership='personal'",
         ).fetchall()
     return [(str(lineage_folder_for_project(row["lineage_id"], row["project_id"] or "").resolve(strict=False)),
              row["lineage_id"], _text(row["created_by"], 120))

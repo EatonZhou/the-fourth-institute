@@ -90,10 +90,6 @@ def _discard_unattached_branch(operation_id: str, step: dict[str, Any]) -> None:
                               edge_id=step.get("edge_id"), source=step.get("source"))
 
 
-def _lineage_tombstone(operation_id: str, step: dict[str, Any]) -> None:
-    resident_lineage_host_port.project_lineage_deletion(step)
-
-
 def _resident_detach(operation_id: str, step: dict[str, Any]) -> None:
     resident_lineage_host_port.finalize_deleted_resident_detach(step["lineage_id"])
 
@@ -179,7 +175,6 @@ STEPS: dict[str, Callable[[str, dict[str, Any]], None]] = {
     "release": _release,
     "forget_deleted": _forget_deleted,
     "discard_unattached_branch": _discard_unattached_branch,
-    "lineage_tombstone": _lineage_tombstone,
     "resident_detach": _resident_detach,
     "workspace_document": _workspace_document,
     "directory_dependencies": _directory_dependencies,

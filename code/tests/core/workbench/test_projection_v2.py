@@ -267,3 +267,31 @@ def test_projection_resolves_evidence_as_current_actor(monkeypatch, subtests):
     with pytest.raises(PermissionError, match="workbench forbidden"):
         http.post("/api/workbenches/resource", payload, "outsider")
     assert calls[-1] == (APP, "outsider")
+
+
+def test_saved_revision_pruning_and_reading_state_replacement():
+    from management_common.state import reads
+
+    store = Store()
+    store.create(APP, page(), "alice")
+    store.publish(APP, "alice", 1)
+    for revision in range(1, 5):
+        store.update(APP, {"title": str(revision)}, "alice", revision)
+    assert store.get_revision(APP, "alice", 1)["title"] == page()["title"]
+    assert store.get_revision(APP, "alice", 4)["title"] == "3"
+    with pytest.raises(ProjectionError):
+        store.get_revision(APP, "alice", 3)
+    store.publish(APP, "alice", 5)
+    with pytest.raises(ProjectionError):
+        store.get_revision(APP, "alice", 1)
+    panel = {"reading": {"read": ["a"]}, "progress": {"product": {"v1": {
+        "selected_period": "week", "seen_report_refs": ["b"], "reading_position": None
+    }}}}
+    store.state(APP, "alice", panel, panel="progress")
+    assert store.state(APP, "alice", panel="progress") == panel
+    with store.connect() as conn:
+        stored = conn.execute("SELECT data FROM preferences WHERE app_id=%s AND actor='alice'", (APP,)).fetchone()[0]
+        assert stored["panels"]["progress"] == {"progress": {"product": {"v1": {"selected_period": "week"}}}}
+        assert reads.read_data(conn, "Alice", "workbench:" + APP)["workbench"]
+    store.state(APP, "alice", {})
+    assert store.state(APP, "alice") == {}

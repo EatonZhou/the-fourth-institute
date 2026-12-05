@@ -7,7 +7,6 @@ from pathlib import Path, PureWindowsPath
 import pytest
 
 from management_common import skill_paths
-from management_portal.features.backup import backend as resource_backup_backend
 
 
 def test_windows_skill_file_path_uses_native_separator(monkeypatch):
@@ -36,15 +35,6 @@ def test_skill_symlink_cannot_escape_root(tmp_path):
         skill_paths.normalize_additional_skills([str(root / "escape" / "SKILL.md")], skill_root=str(root))
 
 
-@pytest.mark.parametrize("value", [r"C:\Backups", r"\\server\share\Backups"])
-def test_windows_backup_target_is_an_absolute_native_path(monkeypatch, value):
-    monkeypatch.setattr(resource_backup_backend, "Path", PureWindowsPath)
-    # The selector is pure: it must not touch a live backup repository.
-    owner = next(value for value in vars(resource_backup_backend).values()
-                 if isinstance(value, type) and "_target_path" in vars(value))
-    assert owner._target_path({"path": value}, {}) == value
-    assert owner._target_path({"path": r"C:relative"}, {}) == ""
-    assert owner._target_path({"path": r"\relative"}, {}) == ""
 @pytest.mark.parametrize("root", ["C:/work/project", r"\\server\share\project"])
 def test_workspace_save_allows_uses_native_absolute_root(monkeypatch, root):
     import sys

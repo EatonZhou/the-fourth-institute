@@ -7,7 +7,6 @@ from management_common.portal.database import _database_schema
 from management_common.tasks import store as tasks
 
 SUMMARY = "resident-summary"
-EMBEDDING = "resident-embedding"
 ACTIVE = "('queued','running','expiring')"
 
 

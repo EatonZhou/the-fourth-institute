@@ -112,7 +112,16 @@ def _prepare_knowledge_html(
     resource_category: str = "knowledge",
     hide_detail_graph: bool = False,
 ) -> bytes:
+    archive_resident = ""
+    if resource_category == "knowledge":
+        from management_portal.tools import application_targets
+
+        try:
+            archive_resident = application_targets.resident("knowledge_archive")["resident_id"]
+        except application_targets.ApplicationUnconfigured:
+            pass
     return render_knowledge_html(
+        archive_resident=archive_resident,
         resource_category=resource_category,
         hide_detail_graph=hide_detail_graph,
         portal_root=WORKSPACE_ROOT,

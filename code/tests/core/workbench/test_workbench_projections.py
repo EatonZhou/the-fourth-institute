@@ -170,7 +170,7 @@ def test_project_deny_hides_native_workbench_and_blocks_direct_routes(store, per
     place_workbenches(permissions)
     store.publish(APP, "alice", 1)
     with store.connect() as connection:
-        connection.execute("INSERT INTO native_entrypoints (name, app_id) VALUES ('development', %s)", (APP,))
+        connection.execute("UPDATE apps SET native_entrypoint='development' WHERE id=%s", (APP,))
     runtime = service.ProjectionService(store)
     monkeypatch.setattr(http, "get_service", lambda: runtime)
     assert [app["workbench_id"] for app in store.list("bob")] == [APP]
@@ -215,7 +215,8 @@ def test_only_who_the_permission_system_lets_change_a_workbench(store, permissio
     assert store.get(APP, "alice")["revision"] == 1
     assert store.update(APP, {"title": "Alice"}, "alice", 1)["title"] == "Alice"
     assert store.publish(APP, "admin", 2)["published_revision"] == 2
-    monkeypatch.setattr(permission_system, "configured_mode", lambda: permission_system.OPEN)
+    from tests.support.permission_test_support import install_domain_test_backend
+    install_domain_test_backend(monkeypatch)
     assert store.update(APP, {"title": "bob"}, "bob", 2)["revision"] == 3
 
 
@@ -276,7 +277,7 @@ def test_directory_stars_are_personal_and_leave_with_the_workbench(store, permis
     for app_id in (paper, other):
         store.publish(app_id, "alice", store.create(app_id, {"title": app_id, "html": "<p>page</p>", "project_ids": ["Readable"]}, "alice")["revision"])
     with store.connect() as connection:
-        connection.execute("INSERT INTO native_entrypoints (name, app_id) VALUES ('paper', %s)", (paper,))
+        connection.execute("UPDATE apps SET native_entrypoint='paper' WHERE id=%s", (paper,))
     assert http.post("/api/workbenches/favorite", {"id": other, "favorite": True}, "bob") == {"favorites": [other]}
     assert runtime.set_favorite(paper, True, "bob") == {"favorites": [other, paper]}
     catalog = runtime.catalog("bob")

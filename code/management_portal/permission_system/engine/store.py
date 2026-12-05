@@ -2,7 +2,7 @@
 
 A permission scheme is its rules plus the instance saved with it.  Custom
 rules are documents in ``schemes`` (built-in rules ship with the code);
-``active_scheme`` names the scheme the permission system uses.  Each scheme
+``state.scheme_id`` names the scheme the permission system uses.  Each scheme
 keeps its own instance, every row keyed by ``scheme_id``:
 
 - ``scheme_nodes`` places elements in the P and R trees: one row per
@@ -27,7 +27,7 @@ keeps its own instance, every row keyed by ``scheme_id``:
 - ``scheme_instances`` records which rules the instance was generated from
   (``rules_digest``, and the whole ``rules`` as the basis the next release of
   a built-in scheme compares against) and when.
-- ``scheme_sources`` records where a copy came from; ``scheme_merges`` the
+- ``scheme_sources`` records where a copy came from; its merge report records the
   last merge of its source's changes (automatic, or saved with
   ``source_digest``) or, for a built-in scheme, the last time a release's
   rules were applied to its instance: the conflicts it kept, the edits it
@@ -51,6 +51,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any, Iterator
 
+from ..versions import VersionReader, invalidate_after_commit
 from .model import DENY, PERMIT, Entry
 
 SCHEMA = "permission"
@@ -63,14 +64,6 @@ CREATE TABLE IF NOT EXISTS {s}.published_builtins (
     decisions JSONB NOT NULL,
     digest TEXT NOT NULL
 );
-CREATE TABLE IF NOT EXISTS {s}.scheme_migrations (
-    migration_id TEXT PRIMARY KEY,
-    applied_at TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-CREATE TABLE IF NOT EXISTS {s}.scheme_migration_history (
-    migration_id TEXT PRIMARY KEY,
-    records JSONB NOT NULL
-);
 CREATE TABLE IF NOT EXISTS {s}.schemes (
     scheme_id TEXT PRIMARY KEY,
     document JSONB NOT NULL,
@@ -79,12 +72,6 @@ CREATE TABLE IF NOT EXISTS {s}.schemes (
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_by TEXT NOT NULL,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-CREATE TABLE IF NOT EXISTS {s}.active_scheme (
-    singleton BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (singleton),
-    scheme_id TEXT NOT NULL,
-    selected_by TEXT NOT NULL,
-    selected_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE TABLE IF NOT EXISTS {s}.scheme_instances (
     scheme_id TEXT PRIMARY KEY,
@@ -127,9 +114,19 @@ CREATE INDEX IF NOT EXISTS scheme_entries_expiry ON {s}.scheme_entries (expires_
 CREATE INDEX IF NOT EXISTS scheme_entries_message ON {s}.scheme_entries (message_id, p_node) WHERE message_id <> '';
 CREATE TABLE IF NOT EXISTS {s}.state (
     singleton BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (singleton),
-    version BIGINT NOT NULL
+    version BIGINT NOT NULL,
+    scheme_id TEXT NOT NULL DEFAULT 'default',
+    selected_by TEXT,
+    selected_at TIMESTAMPTZ
 );
 ALTER TABLE {s}.state ADD COLUMN IF NOT EXISTS path_version BIGINT NOT NULL DEFAULT 0;
+CREATE OR REPLACE FUNCTION {s}.notify_permission_state() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    PERFORM pg_notify('tfi_changes',TG_TABLE_SCHEMA || ':permission:*');
+    RETURN NULL;
+END $$;
+CREATE OR REPLACE TRIGGER permission_state_changed AFTER INSERT OR UPDATE OR DELETE OR TRUNCATE
+ON {s}.state FOR EACH STATEMENT EXECUTE FUNCTION {s}.notify_permission_state();
 CREATE OR REPLACE FUNCTION {s}.advance_path_version() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
     INSERT INTO {s}.state (singleton,version,path_version) VALUES (true,0,1)
@@ -138,8 +135,6 @@ BEGIN
 END $$;
 CREATE OR REPLACE TRIGGER path_version_changed AFTER INSERT OR UPDATE OR DELETE OR TRUNCATE
 ON {s}.scheme_nodes FOR EACH STATEMENT EXECUTE FUNCTION {s}.advance_path_version();
-CREATE OR REPLACE TRIGGER path_selection_changed AFTER INSERT OR UPDATE OR DELETE OR TRUNCATE
-ON {s}.active_scheme FOR EACH STATEMENT EXECUTE FUNCTION {s}.advance_path_version();
 CREATE OR REPLACE TRIGGER path_scheme_changed AFTER INSERT OR UPDATE OR DELETE OR TRUNCATE
 ON {s}.schemes FOR EACH STATEMENT EXECUTE FUNCTION {s}.advance_path_version();
 CREATE TABLE IF NOT EXISTS {s}.scheme_objects (
@@ -150,23 +145,11 @@ CREATE TABLE IF NOT EXISTS {s}.scheme_objects (
 );
 CREATE TABLE IF NOT EXISTS {s}.scheme_sources (
     scheme_id TEXT PRIMARY KEY,
-    source_scheme_id TEXT NOT NULL,
-    rules JSONB NOT NULL,
-    digest TEXT NOT NULL,
-    recorded_at TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-CREATE TABLE IF NOT EXISTS {s}.scheme_merges (
-    scheme_id TEXT PRIMARY KEY,
-    source_scheme_id TEXT NOT NULL,
-    from_digest TEXT NOT NULL,
-    to_digest TEXT NOT NULL,
-    conflicts JSONB NOT NULL DEFAULT '[]',
-    unrestored JSONB NOT NULL DEFAULT '[]',
-    merged_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-    deleted_again JSONB NOT NULL DEFAULT '[]',
-    merged_by TEXT NOT NULL DEFAULT 'portal',
-    auth_diff JSONB,
-    regenerated BOOLEAN NOT NULL DEFAULT TRUE
+    source_scheme_id TEXT,
+    rules JSONB,
+    digest TEXT,
+    recorded_at TIMESTAMPTZ,
+    merge_report JSONB
 );
 CREATE TABLE IF NOT EXISTS {s}.user_authorizations (
     resident_id TEXT NOT NULL,
@@ -282,6 +265,7 @@ class Store:
                  _shared: _Shared | None = None) -> None:
         self._shared = _shared or _Shared(database, tuple(extra_ddl))
         self.scheme_id = scheme_id
+        self._version_reader = None
         self._cached_paths = lru_cache(maxsize=256)(self._snapshot_at_version)
 
     def scoped(self, scheme_id: str) -> "Store":
@@ -373,11 +357,16 @@ class Store:
         """
         if self.database._current_connection() is not None:
             return self._read_snapshot(principal, resources, active)
-        with self.read() as connection:
-            token = self.execute(connection, "SELECT version,path_version FROM {s}.state WHERE singleton").fetchone()
+        if self._version_reader is None:
+            self._version_reader = VersionReader(self.database, "permission", self._read_versions)
+        token = self._version_reader.get()
         if token is None:
             return self._read_snapshot(principal, resources, active)
         return deepcopy(self._cached_paths(token["version"], token["path_version"], principal, tuple(resources), active))
+
+    def _read_versions(self):
+        with self.read() as connection:
+            return self.execute(connection, "SELECT version,path_version FROM {s}.state WHERE singleton").fetchone()
 
     def _snapshot_at_version(self, version, path_version, principal, resources, active):
         return self._read_snapshot(principal, resources, active)
@@ -386,7 +375,7 @@ class Store:
         with self.read() as connection:
             row = self.execute(
                 connection,
-                "WITH chosen AS (SELECT CASE WHEN %s THEN coalesce((SELECT scheme_id FROM {s}.active_scheme), %s)"
+                "WITH chosen AS (SELECT CASE WHEN %s THEN coalesce((SELECT scheme_id FROM {s}.state), %s)"
                 "   ELSE %s END AS scheme_id)"
                 " SELECT chosen.scheme_id,"
                 " coalesce((SELECT version FROM {s}.schemes s WHERE s.scheme_id = chosen.scheme_id), 0) AS scheme_version,"
@@ -526,6 +515,15 @@ class Store:
         """Add one to the version number, in the caller's transaction: every process drops its decision cache."""
         self.execute(connection, "INSERT INTO {s}.state (singleton, version) VALUES (TRUE, 1)"
                                  " ON CONFLICT (singleton) DO UPDATE SET version = {s}.state.version + 1")
+        invalidate_after_commit(self.database, "permission", connection)
+
+    def _nodes_changed(self, connection, *, principal_changed: bool) -> None:
+        # SQL triggers advance path_version. A P move also changes which grant
+        # rows a principal inherits. R moves only invalidate the path snapshot.
+        if principal_changed:
+            self.bump(connection)
+        else:
+            invalidate_after_commit(self.database, "permission", connection)
 
     def place(self, connection, tree: str, element: str, parent_path: Sequence[str], *, kind: str = "") -> bool:
         """Put ``element`` under the last node of ``parent_path``; its stored descendants move with it.
@@ -553,8 +551,7 @@ class Store:
             " AND path[1:%s] IS DISTINCT FROM %s::text[]",
             (path, element, self.scheme_id, tree, element, element, len(path), path),
         )
-        if tree == "P":
-            self.bump(connection)
+        self._nodes_changed(connection, principal_changed=tree == "P")
         return True
 
     def remove(self, connection, tree: str, element: str) -> list[Entry]:
@@ -575,8 +572,8 @@ class Store:
             )
         column = "p_node" if tree == "P" else "r_node"
         removed = self.delete(connection, where=f"{column} = %s", parameters=(element,))
-        if tree == "P" and row is not None:
-            self.bump(connection)
+        if row is not None:
+            self._nodes_changed(connection, principal_changed=tree == "P")
         return removed
 
     def add(self, connection, entries: Iterable[Entry]) -> list[Entry]:
@@ -691,6 +688,7 @@ class Store:
         """Delete this scheme's instance (the scheme itself is deleted)."""
         for table in INSTANCE_TABLES:
             self.execute(connection, f"DELETE FROM {{s}}.{table} WHERE scheme_id = %s", (self.scheme_id,))
+        invalidate_after_commit(self.database, "permission", connection)
 
     def copy_to(self, connection, target: str) -> None:
         """Copy this scheme's instance — elements, lasting rows, relations — to scheme ``target``, keeping row IDs."""
@@ -703,6 +701,7 @@ class Store:
         self.execute(connection, "INSERT INTO {s}.scheme_objects (scheme_id, object_id, relations)"
                                  " SELECT %s, object_id, relations FROM {s}.scheme_objects WHERE scheme_id = %s",
                      (target, self.scheme_id))
+        invalidate_after_commit(self.database, "permission", connection)
 
     def insert_nodes(self, connection, rows: Sequence[tuple[str, str, str, str, Sequence[str]]]) -> None:
         """Insert ``(tree, id, parent, kind, path)`` rows in one statement."""
@@ -714,8 +713,7 @@ class Store:
                 " FROM unnest(%s::text[], %s::text[], %s::text[], %s::text[], %s::text[]) AS n(t, i, p, k, x)",
                 (self.scheme_id, [row[0] for row in rows], [row[1] for row in rows], [row[2] for row in rows],
                  [row[3] for row in rows], [chr(31).join(row[4]) for row in rows]))
-            if any(row[0] == "P" for row in rows):
-                self.bump(connection)
+            self._nodes_changed(connection, principal_changed=any(row[0] == "P" for row in rows))
 
     def update_nodes(self, connection, rows: Sequence[tuple[str, str, str, str, Sequence[str]]]) -> None:
         """Set parent, kind and path of stored ``(tree, id, parent, kind, path)`` rows in one statement."""
@@ -727,8 +725,7 @@ class Store:
                 " WHERE n.scheme_id = %s AND n.tree = u.t AND n.id = u.i",
                 ([row[0] for row in rows], [row[1] for row in rows], [row[2] for row in rows], [row[3] for row in rows],
                  [chr(31).join(row[4]) for row in rows], self.scheme_id))
-            if any(row[0] == "P" for row in rows):
-                self.bump(connection)
+            self._nodes_changed(connection, principal_changed=any(row[0] == "P" for row in rows))
 
     def delete_nodes(self, connection, keys: Sequence[tuple[str, str]]) -> int:
         """Delete stored elements ``(tree, id)`` with every row naming them on that side; returns the rows deleted."""
@@ -737,8 +734,7 @@ class Store:
         trees, ids = [key[0] for key in keys], [key[1] for key in keys]
         self.execute(connection, "DELETE FROM {s}.scheme_nodes n USING unnest(%s::text[], %s::text[]) AS d(t, i)"
                                  " WHERE n.scheme_id = %s AND n.tree = d.t AND n.id = d.i", (trees, ids, self.scheme_id))
-        if "P" in trees:
-            self.bump(connection)
+        self._nodes_changed(connection, principal_changed="P" in trees)
         removed = self.delete(connection, where="p_node = ANY(%s) OR r_node = ANY(%s)",
                               parameters=([key[1] for key in keys if key[0] == "P"], [key[1] for key in keys if key[0] == "R"]))
         return len(removed)

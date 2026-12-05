@@ -16,7 +16,7 @@ from typing import Any
 
 from ..contracts import ExecutionControlSignal
 from .core import HARNESS_FEATURES, HARNESS_TIMING_AFTER_TOOL_BATCH, HARNESS_TIMING_BEFORE_TURN, AgentLoopProviderEventProcessor, AgentLoopToolBatch, AgentLoopToolBatchProcessor, AgentLoopToolBatchTransform, HarnessFeature, capabilities_of, feature_supports_operation, harness_timing_includes
-from .effectiveness import classify_failure
+from collections.abc import Mapping
 from .observer import ContextSavingsObserver
 
 LOGGER = logging.getLogger(__name__)
@@ -273,8 +273,6 @@ class HarnessTurn:
             details["failure_kind"] = classify_failure("failed", error)
         if self.decision is not None:
             self._observe_adaptive(details, result)
-        else:
-            self._observe_manual(details, result)
         return details
 
     def _without_input_rewrites(
@@ -395,22 +393,6 @@ class HarnessTurn:
             details["adaptive_policy"]["state_updated"] = False
             details["adaptive_policy"]["state_error"] = type(exc).__name__
 
-    def _observe_manual(self, details: dict[str, Any], result: Any) -> None:
-        # A hand-set plan's component reports are kept as well; the
-        # completion event itself is not stored anywhere.
-        observe_manual = getattr(self._controller, "observe_manual", None)
-        if not callable(observe_manual):
-            return
-        try:
-            observe_manual(
-                invocation=self.invocation,
-                features=self.feature_configs,
-                details=details,
-                result=result,
-            )
-        except Exception:
-            # The Provider has already returned; its completion report stands.
-            LOGGER.warning("Harness could not record the manual plan's component reports", exc_info=True)
 
 
 class ToolBatchPipeline:
@@ -696,3 +678,51 @@ def _accumulate_numeric_metrics(
             target[key] = value
             continue
         target[key] = target.get(key, 0) + value
+
+
+def classify_failure(status: str, result: object) -> str:
+    from management_portal.execution.providers.failures import is_usage_limit_failure
+
+    if str(status).casefold() == "completed":
+        return "none"
+    if isinstance(result, Mapping):
+        text = " ".join(
+            str(result.get(key) or "")
+            for key in ("error", "message", "status", "code", "result")
+        ).casefold()
+    else:
+        text = str(result or "")[:4096].casefold()
+    if isinstance(result, BaseException):
+        # A worker that stops cancels its turns with an empty CancelledError.
+        text = f"{type(result).__name__.casefold()} {text}"
+    if "timeout" in text or str(status).casefold() == "timeout":
+        return "timeout"
+    if any(marker in text for marker in (
+        "rate limit", "too many requests", "429",
+    )):
+        return "provider_rate_limit"
+    if is_usage_limit_failure(result):
+        return "provider_usage_limit"
+    if any(marker in text for marker in (
+        "auth", "unauthorized", "invalid api key", "permission", "401", "403",
+    )):
+        return "provider_authentication"
+    if any(marker in text for marker in (
+        "service unavailable", "backend unavailable", "connection refused",
+        "overloaded", "internal server error", "bad gateway",
+    )):
+        return "provider_unavailable"
+    if "worker lease expired" in text:
+        return "infrastructure_worker_lease_expired"
+    if any(marker in text for marker in (
+        "prompt is too long", "context_length_exceeded", "context length",
+        "context window",
+    )):
+        return "context_overflow"
+    if any(marker in text for marker in (
+        "bad request", "invalid_request_error", "invalid request", "http 400",
+    )):
+        return "provider_bad_request"
+    if any(marker in text for marker in ("cancel", "interrupted", "aborted")):
+        return "cancelled"
+    return "execution_failure"

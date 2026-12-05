@@ -30,7 +30,9 @@ def event_stream(tmp_path, monkeypatch):
     monkeypatch.setattr(resident_record_domain, "resolve_resident_admission_target",
                         resident_record_domain.resolve_resident_runtime_target)
 
-    def idle(*_args):
+    monkeypatch.setattr(resident_record_domain, "find_resident", lambda rid: {"resident_id": rid})
+
+    def idle(*_args, **_kwargs):
         raise Drained()
 
     monkeypatch.setattr(conversation.conversation_tail.ConversationTail, 'wait', idle)

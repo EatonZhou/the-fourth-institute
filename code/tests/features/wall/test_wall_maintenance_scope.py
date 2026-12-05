@@ -33,15 +33,10 @@ def test_tick_does_not_materialize_terminal_jobs_or_reading_history(history, mon
     """有大量历史时维护不走整状态读取；到期清理和调度仍执行。"""
     monkeypatch.setattr(wall, 'WALL_LOCK_ROOT', tmp_path)
     monkeypatch.setattr(wall.time, 'time', lambda: 6000)
-    # Future cleanup stays future relative to this controlled tick.
-    with wall_store.database().transaction() as c:
-        c.execute("UPDATE wall_resident_cleanup SET retry_at=to_timestamp(9000) WHERE cleanup_key='later'")
-    cleanups, actions = [], []
-    monkeypatch.setattr(wall, '_try_resident_cleanup', lambda key, actor: cleanups.append((key, actor)))
+    actions = []
     monkeypatch.setattr(wall, 'action', lambda payload, actor: actions.append((payload, actor)))
     monkeypatch.setattr(wall, '_read_state', lambda: pytest.fail('maintenance loaded all history'))
     wall._tick()
-    assert set(cleanups) == {('sample', 'fixture'), ('unset', 'fixture')}
     assert actions == [({'project': 'sample', 'action': 'verify', 'backend_route_id': ''}, 'fixture')]
     wall._tick()
     assert len(actions) == 1
@@ -70,20 +65,13 @@ def test_maintenance_projection_filters_in_sql_and_keeps_job_bodies_unread(histo
     monkeypatch.setattr(db, 'read', read)
     snapshot = wall_store.WallState().read_maintenance(now=100)
     assert not any(any(table in sql for table in ('wall_jobs', 'wall_reads', 'wall_readers', 'wall_reviews', 'wall_discussions')) for sql in statements)
-    assert snapshot['cleanup'] == {('sample', 'fixture'), ('unset', 'fixture')}
-    wall_store.WallState().set_scheduling_enabled(False)
-    disabled = wall_store.WallState().read_maintenance(now=100)
-    assert not disabled['scheduling_enabled'] and not disabled['projects']
-    assert disabled['cleanup'] == snapshot['cleanup']
+    assert set(snapshot) == {"projects"}
 
 
 def test_schedule_claim_respects_latest_switch_deletion_and_due_time(history):
     """认领在原WALL事务锁内复核当前设置，重复或已撤销计划不产生第二次调度。"""
     store = wall_store.WallState()
     before = deepcopy(store.read())
-    store.set_scheduling_enabled(False)
-    assert not store.claim_schedule('sample', 'verify', now=6000)
-    store.set_scheduling_enabled(True)
     assert store.claim_schedule('sample', 'verify', now=6000)
     assert not store.claim_schedule('sample', 'verify', now=6001)
     after = store.read()

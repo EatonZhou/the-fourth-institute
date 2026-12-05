@@ -96,8 +96,7 @@ def test_metadata_changes_still_write_once_and_trigger_summary_and_embedding():
         row = connection.execute('SELECT title,lineage_id,lineage_title,lineage_description,project_id,status '
                                  'FROM residents WHERE resident_id=%s', (A,)).fetchone()
         assert tuple(row) == ('after', 'lineage_bbbbbbbbbbbb', 'new team', 'new responsibility', 'new-project', 'idle')
-        for kind in (work.SUMMARY,work.EMBEDDING):
-            assert work.latest(connection,kind,A)['payload']['reason'] == 'metadata_changed'
+        assert work.latest(connection,work.SUMMARY,A)['payload']['reason'] == 'metadata_changed'
     stable = physical(store, A)
     store.upsert_catalog([record])
     assert physical(store, A) == stable

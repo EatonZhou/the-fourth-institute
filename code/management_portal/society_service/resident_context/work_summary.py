@@ -61,7 +61,7 @@ def _family(record: dict) -> tuple[dict, dict]:
         raise ValueError("Resident 不属于 Family")
     store = get_lineage_data_store()
     with store.database.read_current() as connection:
-        row = connection.execute(f"SELECT {','.join(family_storage.COLUMNS['families'])} FROM families WHERE family_id=%s AND deleted_at IS NULL", (fid,)).fetchone()
+        row = connection.execute(f"SELECT {','.join(family_storage.COLUMNS['families'])} FROM families WHERE family_id=%s", (fid,)).fetchone()
         roles = family_storage.roles_of(connection, fid)
     if not row:
         raise ValueError("Family 已解除")

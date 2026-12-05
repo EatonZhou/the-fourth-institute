@@ -123,7 +123,7 @@ def terminate_resident_work(record, *, performed_by='', service=None):
     store = get_lineage_data_store()
     rid = record['resident_id']
     store.database.write(lambda c: c.execute(
-        'UPDATE residents SET intake_open=FALSE WHERE resident_id=%s AND deleted_at IS NULL', (rid,),
+        'UPDATE residents SET intake_open=FALSE WHERE resident_id=%s', (rid,),
     ))
     _cancel_resident_execution(record, performed_by=performed_by, service=service)
 

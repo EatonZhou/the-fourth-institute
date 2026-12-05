@@ -20,7 +20,7 @@ from management_common.instance.locations import current_instance
 from management_common.portal.paths import path as portal_path
 from management_common.scan_cancellation import check_scan_cancelled
 from management_portal.features.paper import state_store as paper_state_store
-from management_portal.notifications import publish_local_projection_change
+from management_portal.notifications import publish_projection_change
 from management_portal.features.paper.pdf import _extract_pdf_text_file, _has_pdf_header
 from management_portal.features.paper.records import _arxiv_id_from_text, _coerce_timestamp, _is_non_project_tag, _is_project_relation_id, _is_project_tag, _is_url, _merge_paper_relations, _merge_project_tags, _normalize_fingerprint_text, _normalize_list, _normalize_venue, _now, _paper_authors_list, _paper_authors_string, _project_ids_from_paper, _safe_year, _slugify
 from management_portal.resources import get_resource_service
@@ -52,7 +52,7 @@ def _notify_paper_projection(
     target = str(target_id or "").strip()
     if not target:
         return
-    publish_local_projection_change(
+    publish_projection_change(
         "paper",
         target,
         actors=(

@@ -64,73 +64,7 @@ def test_normal_primary_update_uses_server_version_and_creation_audit(version_ca
     assert knowledge_versions.stamp_knowledge_version("# Unversioned text\n") == "# Unversioned text\n"
 
 
-def test_resource_update_recovers_retained_high_water_once_and_keeps_original_receipts(version_case, monkeypatch):
-    """凭变更回执修复版本号回退时接续原最高版本，只能修复一次且原回执不变
-
-    :design-point:"""
-    primary, original, damaged, store, service, changes = version_case
-    from management_portal.resources import content_changes
-    monkeypatch.setattr(content_changes, "service_ports", lambda: SimpleNamespace(
-        execution_status=lambda *a, **k: {"status": "running", "request": {"agent_id": ACTOR}}))
-    before = copy.deepcopy(store.for_execution("execution-original", ACTOR))
-    payload = {"text": damaged, "expected_version": 1,
-               "version_recovery_change_ids": [c["change_id"] for c in changes]}
-    with execution_scope("execution-repair"):
-        updated = service.update(KNOWLEDGE_ID, payload, actor=ACTOR)
-    assert updated["version"]["number"] == 15
-    assert _frontmatter(updated["text"])["version"]["created_by"] == _frontmatter(original)["version"]["created_by"]
-    assert updated["text"].split("---", 2)[2] == damaged.split("---", 2)[2]
-    prior_meta, new_meta = _frontmatter(damaged), _frontmatter(updated["text"])
-    prior_meta.pop("version"); new_meta.pop("version")
-    assert prior_meta == new_meta
-    assert store.for_execution("execution-original", ACTOR) == before
-    receipt, = store.for_execution("execution-repair", ACTOR)
-    assert receipt["before"]["text"] == damaged
-    assert receipt["after"]["text"] == primary.read_text()
-    assert receipt["version_recovery_change_ids"] == payload["version_recovery_change_ids"]
-    with pytest.raises(ResourceVersionConflict):
-        service.update(KNOWLEDGE_ID, payload, actor=ACTOR)
-    with pytest.raises(ValueError, match="proven version regression"):
-        service.update(KNOWLEDGE_ID, {**payload, "expected_version": 15, "text": primary.read_text(),
-                       "version_recovery_change_ids": payload["version_recovery_change_ids"] + [receipt["change_id"]]}, actor=ACTOR)
-
-
-@pytest.mark.parametrize("defect", ["missing", "reversed", "duplicate", "broken_chain", "hash", "foreign",
-                                    "version", "stale_content", "new_content", "no_cas", "too_many", "unauthenticated"])
-def test_version_recovery_rejects_unproven_or_unscoped_changes_before_writing(version_case, defect):
-    """版本修复的回执无法证明回退、超出范围或缺少 CAS 与身份时，写入前即拒绝
-
-    :design-point:"""
-    primary, _, damaged, store, service, changes = version_case
-    payload = {"text": damaged, "expected_version": 1,
-               "version_recovery_change_ids": [c["change_id"] for c in changes]}
-    actor = ACTOR
-    if defect == "missing": payload["version_recovery_change_ids"] = ["3" * 32]
-    elif defect == "reversed": payload["version_recovery_change_ids"].reverse()
-    elif defect == "duplicate": payload["version_recovery_change_ids"] *= 2
-    elif defect == "new_content": payload["text"] += "unrelated change"
-    elif defect == "no_cas": payload.pop("expected_version")
-    elif defect == "too_many": payload["version_recovery_change_ids"] = [f"{i:032x}" for i in range(9)]
-    elif defect == "unauthenticated": actor = ""
-    elif defect == "stale_content":
-        primary.write_text(damaged + "outside edit")
-        payload["text"] = primary.read_text()
-    else:
-        # A malformed stored receipt must fail closed. Only this disposable
-        # test database is modified; production immutable evidence is never edited.
-        corrupted = copy.deepcopy(changes[1])
-        if defect == "broken_chain":
-            corrupted["before"]["text"] += "gap"
-            corrupted["before"]["sha256"] = hashlib.sha256(corrupted["before"]["text"].encode()).hexdigest()
-        elif defect == "hash": corrupted["after"]["sha256"] = "0" * 64
-        elif defect == "foreign": corrupted["resource_id"] = "thinking_abcdef012345"
-        elif defect == "version": corrupted["after"]["version"]["number"] = 99999
-        store.database.write(lambda db: db.execute("UPDATE content_changes SET payload=%s WHERE change_id=%s",
-                              (json.dumps(corrupted), corrupted["change_id"])))
-    before = primary.read_text()
-    with pytest.raises((ValueError, PermissionError)):
-        service.update(KNOWLEDGE_ID, payload, actor=actor)
-    assert primary.read_text() == before
-    from management_portal.resources.content_retention import tables
-    with store.database.connect() as connection:
-        assert connection.execute(f'SELECT count(*) FROM {tables()[1]}').fetchone()[0] == 0
+def test_proof_from_old_version_cannot_restore_or_pin_content():
+    from management_portal.resources.providers import knowledge
+    with pytest.raises(ValueError,match="unsupported Knowledge update fields"):
+        knowledge._update_knowledge(KNOWLEDGE_ID, {"text":"private body","version_recovery_change_ids":["old"]}, actor=ACTOR)

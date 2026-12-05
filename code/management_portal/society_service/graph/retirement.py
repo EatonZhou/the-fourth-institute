@@ -41,7 +41,7 @@ def retire_wires_in(connection, lineage_id, wire_ids):
             (lineage_id, list(wire_ids)),
         )
     connection.execute(
-        "DELETE FROM pending_expiry_notices WHERE lineage_id=%s AND wire_id=ANY(%s)",
+        "DELETE FROM lineage_program_work WHERE lineage_id=%s AND collection='expired_deliveries' AND key=ANY(%s)",
         (lineage_id, list(wire_ids)),
     )
 
@@ -58,12 +58,10 @@ def retire_deleted_backlog(lineage_id, program):
     with get_lineage_data_store().database.transaction() as connection:
         rows = connection.execute(
             """
-            SELECT DISTINCT d.wire_id FROM pending_event_deliveries d
-            WHERE d.lineage_id=%s AND NOT (d.wire_id=ANY(%s)) AND NOT EXISTS (
-                SELECT FROM lineage_edges e WHERE (e.lineage_id,e.edge_id)=(d.lineage_id,d.wire_id)
-                AND e.deleted_at IS NULL)
-            AND NOT EXISTS (SELECT FROM lineage_blackboard_bindings b WHERE
-                (b.lineage_id,b.wire_id)=(d.lineage_id,d.wire_id) AND b.deleted_at IS NULL)
+            SELECT DISTINCT d.key AS wire_id FROM lineage_program_work d
+            WHERE d.collection='event_wires' AND d.lineage_id=%s AND NOT (d.key=ANY(%s)) AND NOT EXISTS (
+                SELECT FROM lineage_edges e WHERE (e.lineage_id,e.edge_id)=(d.lineage_id,d.key)
+)
         """,
             (lineage_id, list(live_wires)),
         ).fetchall()

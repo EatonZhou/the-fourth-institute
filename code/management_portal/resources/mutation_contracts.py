@@ -153,30 +153,9 @@ def prepare_mutation_contract(schema: Mapping[str, Any]) -> dict[str, Any]:
                node.get("additionalProperties") is False or "const" in node or "enum" in node
                for _path, node in nodes):
         raise ValueError("mutation contract must declare its payload fields")
-    # An effect-mode annotation is legal only at the root or a top-level
-    # exclusive branch, including local references used by those branches.
-    allowed = {id(node) for node in _chain(schema, schema)}
-    for root_node in _chain(schema, schema):
-        for branch in root_node.get("oneOf", []):
-            allowed.update(id(node) for node in _chain(schema, branch))
-    for _path, node in nodes:
-        if _MODE in node and (node[_MODE] != "legacy-replay-only" or id(node) not in allowed):
-            raise ValueError("legacy-replay-only is allowed only on the root or a top-level oneOf branch")
+    if any(_MODE in node for _, node in nodes):
+        raise ValueError("A mutation contract cannot change the operation mode")
     return schema
-
-
-def has_replay_contract(contract):
-    return any(_MODE in node for _path, node in _nodes(contract))
-
-
-class ResourceMutationValidationError(ResourceOperationError):
-    commit_state = "not_committed"
-
-    def __init__(self, resource_type, operation, errors):
-        super().__init__("invalid_argument", errors[0]["message"], 400, details={
-            "resource_type": resource_type, "operation": operation, "errors": errors,
-            "domain_committed": False,
-        })
 
 
 def _pointer(path):
@@ -226,13 +205,11 @@ def _errors(error, prefix):
                "message": f"{prefix}{_pointer(field_path)}: expected {field_expected}"}
 
 
-def validate_mutation_payload(contract, payload, *, resource_type, operation) -> Literal['write', 'legacy-replay-only']:
+def validate_mutation_payload(contract, payload, *, resource_type, operation) -> Literal['write']:
     if operation not in {"register", "update"}:
         raise ValueError("unsupported mutation contract operation")
     if contract is None:
         raise ValueError("mutation provider has no contract")
-    if operation == "update" and has_replay_contract(contract):
-        raise ValueError("update contract cannot declare legacy replay")
     prefix = "fields" if operation == "register" else "changes"
     if not isinstance(payload, Mapping) or not _json_value(payload):
         raise ResourceMutationValidationError(resource_type, operation, [{
@@ -245,11 +222,4 @@ def validate_mutation_payload(contract, payload, *, resource_type, operation) ->
     if errors:
         errors.sort(key=lambda item: (item['path'], item['schema_path'], item['keyword']))
         raise ResourceMutationValidationError(resource_type, operation, errors)
-    for node in _chain(contract, contract):
-        if node.get(_MODE) == 'legacy-replay-only':
-            return 'legacy-replay-only'
-        for branch in node.get('oneOf', []):
-            if validator.evolve(schema=_validation_schema(branch)).is_valid(dict(payload)):
-                if any(part.get(_MODE) == 'legacy-replay-only' for part in _chain(contract, branch)):
-                    return 'legacy-replay-only'
     return 'write'

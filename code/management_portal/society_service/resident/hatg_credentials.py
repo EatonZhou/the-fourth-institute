@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from management_common.state import deletions
 from management_common.portal.paths import path as portal_path
 
 from management_portal.identity import agent_token_auth
@@ -49,6 +50,9 @@ def ensure_resident_credential(
     token_path = credential_path(normalized_resident)
     store = agent_token_auth.get_agent_token_store()
     with store.transaction(normalized_resident):
+        with store.database.read_current() as conn:
+            if deletions.get(conn, "resident", normalized_resident) is not None:
+                return None
         existing = store.get(normalized_resident) or {}
         token = _read_token(token_path)
         stored_hash = str(existing.get("token_hash") or "")
@@ -72,24 +76,24 @@ def ensure_resident_credential(
 
 
 def revoke_resident_credential(resident_id: str) -> bool:
-    """Stop a deleted Resident's bearer from authenticating (decision_fb910c43ab07).
-
-    The token record stays for audit with ``enabled`` false, and the token file
-    Portal issued is removed. Returns whether the record was still enabled.
-    """
-
+    """Remove the database credential and issued token file."""
     normalized = str(resident_id or "").strip().lower()
     if not is_valid_id(normalized, "resident"):
         return False
     store = agent_token_auth.get_agent_token_store()
-    changed = False
     with store.transaction(normalized):
-        existing = store.get(normalized)
-        if existing is not None and existing.get("enabled") is not False:
-            store.put(normalized, {**existing, "enabled": False})
-            changed = True
-    try:
-        credential_path(normalized).unlink()
-    except FileNotFoundError:
-        pass
+        changed = store.remove(normalized)
+        credential_path(normalized).unlink(missing_ok=True)
     return changed
+
+
+def cleanup_credential_files(objects, cause):
+    """Remove local bearer files for the exact committed Resident deletion."""
+    store = agent_token_auth.get_agent_token_store()
+    for item in objects:
+        rid = item["resource_id"]
+        with store.transaction(rid):
+            with store.database.read_current() as conn:
+                decision = deletions.get(conn, "resident", rid)
+            if item["kind"] == "resident" and decision and decision["cause"] == cause:
+                credential_path(rid).unlink(missing_ok=True)

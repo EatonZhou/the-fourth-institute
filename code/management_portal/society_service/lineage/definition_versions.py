@@ -43,7 +43,7 @@ def check_definition_version(connection: Any, lineage_id: str) -> None:
             return
     current = connection.execute(
         "SELECT revision, pg_current_xact_id()::text AS transaction_id FROM lineages "
-        "WHERE lineage_id=%s AND deleted_at IS NULL FOR NO KEY UPDATE", (lineage_id,),
+        "WHERE lineage_id=%s FOR NO KEY UPDATE", (lineage_id,),
     ).fetchone()
     revision = int(current["revision"]) if current else 0
     expected = context.expected[lineage_id]

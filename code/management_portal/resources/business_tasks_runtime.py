@@ -60,7 +60,11 @@ class Scanner:
         # worker_lock serializes scanner and immediate claims on this list. Worker threads own their
         # business I/O and acknowledge their own attempt on a separate connection.
         self.workers = []
+        self.completed = set()
         self.renew_at = 0.0
+        self.leader = False
+        self.subscribed = threading.Event()
+        self.due_at = 0.0
 
     def start(self):
         self.thread.start()
@@ -78,6 +82,7 @@ class Scanner:
         while not self.stopping.is_set():
             try:
                 with listen(portal_database_url(), channel, connect_timeout=3) as connection:
+                    self.subscribed.set()
                     self.woken.set()
                     while not self.stopping.is_set():
                         with notifications(connection, timeout=1, stop_after=1) as events:
@@ -85,33 +90,58 @@ class Scanner:
                                 if event.payload == wanted:
                                     self.woken.set()
             except Exception as exc:
+                self.subscribed.clear()
+                self.woken.set()
                 _LOG.warning("Task wakeup unavailable (%s)", type(exc).__name__)
                 self.stopping.wait(POLL_SECONDS)
 
     def _loop(self):
         try:
             while not self.stopping.is_set():
-                self.woken.clear()
+                requested = self.woken.is_set()
+                if requested:
+                    self.woken.clear()
+                now = time.monotonic()
                 try:
                     with self.worker_lock:
-                        self._scan()
+                        became_leader = self._renew(now)
+                        if self.leader and (requested or became_leader or now >= self.due_at):
+                            self._scan()
                 except Exception as exc:
                     _LOG.error("Business task scan failed (%s)", type(exc).__name__)
-                self.woken.wait(POLL_SECONDS)
+                    self.stopping.wait(POLL_SECONDS)
+                now = time.monotonic()
+                timeout = max(0, self.renew_at - now)
+                if self.leader:
+                    timeout = min(timeout, max(0, self.due_at - now))
+                self.woken.wait(timeout)
         finally:
             with self.database.transaction() as connection:
                 store.release_scanner(connection, self.owner, owner_service=self.owner_service)
 
+    def _renew(self, now):
+        if now < self.renew_at:
+            return False
+        previous = self.leader
+        self.leader = False
+        with self.database.transaction() as connection:
+            active = [job for job, worker in self.workers if worker.is_alive()]
+            if active:
+                store.renew(connection, active, LEASE_SECONDS)
+            elected = store.elect(connection, self.owner, LEASE_SECONDS, owner_service=self.owner_service)
+        self.leader = elected
+        self.renew_at = now + LEASE_SECONDS / 3
+        return elected and not previous
+
     def _scan(self):
-        self.workers = [(job, worker) for job, worker in self.workers if worker.is_alive()]
+        self._renew(time.monotonic())
+        if not self.leader:
+            return
+        self.workers = [(job, worker) for job, worker in self.workers if worker.is_alive() and worker not in self.completed]
+        self.completed.clear()
         expiry_count = sum(job["state"] == "expiring" for job, _ in self.workers)
         run_count = len(self.workers) - expiry_count
         with self.database.transaction() as connection:
-            if self.workers and time.monotonic() >= self.renew_at:
-                store.renew(connection, [job for job, _ in self.workers], LEASE_SECONDS)
-                self.renew_at = time.monotonic() + LEASE_SECONDS / 3
-            if not store.elect(connection, self.owner, LEASE_SECONDS, owner_service=self.owner_service):
-                return
             # Default cancellation needs no callback. A live attempt resolves its
             # own request through fenced finish(); abandoned attempts are reclaimable.
             connection.execute(
@@ -132,6 +162,10 @@ class Scanner:
                                limit=max(0, EXPIRY_SLOTS - expiry_count), lease_seconds=LEASE_SECONDS, owner_service=self.owner_service)
             jobs.extend(store.claim(connection, self.owner, self.handlers, expired=False,
                                     limit=RUN_SLOTS - run_count, lease_seconds=LEASE_SECONDS, owner_service=self.owner_service))
+            delay = store.next_wakeup(connection, self.owner_service)
+            if not self.subscribed.is_set():
+                delay = min(POLL_SECONDS, delay)
+            self.due_at = time.monotonic() + delay
         for job in jobs:
             if self.stopping.is_set():
                 break
@@ -159,6 +193,14 @@ class Scanner:
             return True
 
     def _work(self, job):
+        try:
+            self._run_job(job)
+        finally:
+            with self.worker_lock:
+                self.completed.add(threading.current_thread())
+                self.woken.set()
+
+    def _run_job(self, job):
         cancel = self.cancel_handlers.get(job["kind"])
         if cancel is None:
             self._execute(job)
@@ -195,6 +237,9 @@ class Scanner:
             else:
                 with attempt_scope(job):
                     delay = handlers[0](job["task_id"], job["payload"])
+            from management_common.tasks.attempts import TaskRetry
+            if isinstance(delay, TaskRetry):
+                delay, error = delay.delay, delay.reason
             if delay is not None and (
                 isinstance(delay, bool) or not isinstance(delay, (int, float))
                 or not math.isfinite(delay) or delay <= 0
@@ -239,6 +284,8 @@ def service_lifespan(owner_service, contributors=None):
         cleanup_kind = {"Web": "directory-cleanup.web", "ResourceService": "directory-cleanup.resource",
                         "SocietyService": "directory-cleanup.society", "ExecutionService": "directory-cleanup.execution"}
         register(cleanup_kind[owner_service], run_cleanup, expire_cleanup)
+        from management_common.state.deletions import register_handlers as register_deletions
+        register_deletions(owner_service)
         for _, register_handlers in contributors:
             register_handlers()
     finally:

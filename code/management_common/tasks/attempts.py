@@ -1,6 +1,7 @@
 """The leased attempt executing on this worker thread."""
 
 from contextlib import contextmanager
+from dataclasses import dataclass
 from contextvars import ContextVar
 
 
@@ -20,3 +21,9 @@ def attempt_scope(job):
         yield
     finally:
         _attempt.reset(token)
+
+
+@dataclass(frozen=True)
+class TaskRetry:
+    delay: float
+    reason: str

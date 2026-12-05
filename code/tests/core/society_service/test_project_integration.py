@@ -64,6 +64,7 @@ def test_workspace_document_does_not_resurrect_missing_folder(future_creation_st
 
 
 def test_workspace_document_failure_retries_existing_outbox(future_creation_store, monkeypatch):
+    from management_portal.society_service.resident.lifecycle import table
     from management_portal.society_service.resident import record_domain as resident_record_domain, lifecycle_steps_domain as resident_lifecycle_steps_domain
     from management_portal.society_service.resident.lifecycle import ResidentLifecycleOperations
     child, _ = project_with_child()
@@ -77,11 +78,11 @@ def test_workspace_document_failure_retries_existing_outbox(future_creation_stor
     monkeypatch.setattr(resident_workspace_domain.os, 'replace', fail)
     assert not operations.run(operation, resident_lifecycle_steps_domain.apply_resident_lifecycle_step)
     with store.database.read() as connection:
-        row = connection.execute('SELECT last_error FROM resident_lifecycle_operations WHERE operation_id=%s', (operation,)).fetchone()
+        row = connection.execute(f"SELECT last_error FROM {table()} WHERE kind='society.workspace_document' AND task_id=%s", (operation,)).fetchone()
     assert 'disk unavailable' in row['last_error']
     monkeypatch.setattr(resident_workspace_domain.os, 'replace', replace)
     store.database.write(lambda connection: connection.execute(
-        "UPDATE resident_lifecycle_operations SET available_at=clock_timestamp() WHERE operation_id=%s", (operation,)))
+        f"UPDATE {table()} SET next_attempt_at=clock_timestamp() WHERE kind='society.workspace_document' AND task_id=%s", (operation,)))
     assert operations.run(operation, resident_lifecycle_steps_domain.apply_resident_lifecycle_step) == rid
     assert (resident_record_domain.resident_folder_path(child) / 'workspaces.md').exists()
 

@@ -137,11 +137,10 @@ def _creation_writer(db, key, *, cleanup=False):
 
 @contextmanager
 def _creation_session(db, key, *, cleanup=False):
-    import psycopg
     lock = int.from_bytes(hashlib.sha256(key.encode()).digest()[:8], 'big', signed=True)
-    with psycopg.connect(db.dsn, autocommit=True, connect_timeout=30) as session:
-        session.execute("SET lock_timeout = '90s'")
-        session.execute('SELECT pg_advisory_lock(%s)', (lock,))
+    with db.advisory_lock(lock, timeout=90, yield_session=True) as session:
+        if session is None:
+            raise RuntimeError('Creation writer ownership is active or unknown')
         writer = _CreationWriter(db, key, session, cleanup=cleanup)
         try:
             yield writer
@@ -314,7 +313,7 @@ def initialize_creation_schema(connection, schema):
         workspace_dependencies JSONB
     )''')
     connection.execute(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT now(), "
-                       "ADD COLUMN IF NOT EXISTS expiry_review TEXT")
+                       "ADD COLUMN IF NOT EXISTS expiry_review TEXT, ADD COLUMN IF NOT EXISTS society_checkpoint JSONB")
 
 
 def _identity(path):
@@ -369,14 +368,11 @@ class Creation:
     def _check_identity(self, connection):
         """Normal creation never reuses a deleted identity."""
         from .directory.registrations import is_deleted
-        from .registry_store import collection_table, get_registry_store
+        from management_common.tasks.store import read_task
         deleted = is_deleted(self.resource_id, connection=connection)
-        registry = get_registry_store()
-        table = collection_table("retired_resource_creations")
-        if connection.execute(f'SELECT 1 FROM "{registry.database.schema}".{table} '
-                              'WHERE collection=%s AND document_id=%s',
-                              ('retired_resource_creations', self.key)).fetchone():
-            raise ValueError('Creation operation belongs to a retired instance')
+        task = read_task(connection, "resource-creation", self.key)
+        if task and task["result_ref"].get("retired"):
+            raise ValueError("Creation operation belongs to a retired instance")
         if deleted:
             raise KeyError(self.resource_id)
 
@@ -391,7 +387,6 @@ class Creation:
         This owner excludes the old writer/cleanup and preserves operation
         identity forever, including its arguments and filesystem receipts.
         """
-        from .registry_store import get_registry_store
         with self.db.read() as conn:
             row = conn.execute(f'SELECT operation_id FROM {self.table} WHERE resource_id=%s',
                                (self.resource_id,)).fetchone()
@@ -415,9 +410,8 @@ class Creation:
                         path = cleanup_path(location)
                         assert_missing_location(path)
                         self.queue.assert_available(path, connection=connection)
-                registry = get_registry_store()
-                with registry.writer('retired_resource_creations', connection=connection) as writer:
-                    writer.put('retired_resource_creations', key, decode_times(previous, ('created_at',)))
+                from .lifecycle_tasks import archive_completed_creation
+                archive_completed_creation(connection, decode_times(previous, ("created_at",)))
                 connection.execute(f'DELETE FROM {self.table} WHERE operation_id=%s', (key,))
             yield archive
 

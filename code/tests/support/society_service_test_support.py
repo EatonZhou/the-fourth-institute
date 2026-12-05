@@ -201,7 +201,7 @@ def install_resource_boundary(monkeypatch, *, synthetic_residents=True, test_pro
                         workspaces = get_workspace_store()
                         # Real registration already prepared its own Workspace;
                         # it will insert the Resident before the outer commit.
-                        if connection.execute(f"SELECT 1 FROM {workspaces.table} WHERE path=%s AND deleted_at IS NULL", (owned['path'],)).fetchone():
+                        if connection.execute(f"SELECT 1 FROM {workspaces.table} WHERE path=%s", (owned['path'],)).fetchone():
                             continue
                         wid = workspaces.ensure(owned["workspace_id"], owned["path"],
                                                 owner_id=rid, connection=connection)

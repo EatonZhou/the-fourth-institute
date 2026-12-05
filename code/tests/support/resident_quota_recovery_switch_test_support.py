@@ -2,7 +2,6 @@
 
 from types import SimpleNamespace
 import pytest
-from management_portal.execution.accounts import registrations as account_registrations
 from management_portal.society_service.resident import record_domain as records, restart_domain as restart
 from management_portal.society_service.domain_ports import execution_port
 from tests.support.cross_owner_storage_test_support import owners
@@ -21,7 +20,6 @@ def exhausted(team, monkeypatch):
     accounts = [_account("codex", "one", 0, used_up=True, automatic_paused=True),
                 _account("codex", "two", 80)]
     order = ["codex:subscription_login"]
-    monkeypatch.setattr(account_registrations, "resolve_role", lambda _: ({"backend_priority": order}, False))
     monkeypatch.setattr(execution_port, "service", lambda: SimpleNamespace(accounts=lambda: {"accounts": accounts}))
     calls = []
     monkeypatch.setattr(restart, "restart_resident_session", lambda *a, **kw: calls.append(a[2]) or {"status": "accepted"})

@@ -33,15 +33,20 @@ def test_deleted_component_and_wire_keep_ids_and_reject_late_writes(lineage):
     removed = copy.deepcopy(value); removed['program']['components']=[];removed['program']['wires']=[]
     store.put_lineage_definition(lineage,removed,{})
     with store.database.read() as c:
-        assert c.execute('SELECT deleted_at FROM lineage_nodes WHERE node_id=%s',(component['id'],)).fetchone()['deleted_at']
-        assert c.execute("SELECT deleted_at FROM lineage_edges WHERE edge_id='wire_001122334455'").fetchone()['deleted_at']
+        from management_common.state import deletions
+        assert deletions.get(c, 'node', component['id'])['parent_id'] == lineage
+        assert c.execute('SELECT 1 FROM lineage_nodes WHERE node_id=%s',(component['id'],)).fetchone() is None
+        assert deletions.get(c, 'edge', 'wire_001122334455')['parent_id'] == lineage
+        assert c.execute("SELECT 1 FROM lineage_edges WHERE edge_id='wire_001122334455'").fetchone() is None
         assert rid in graph_storage.active_objects(c,lineage)
-    with pytest.raises(ValueError,match='Deleted graph IDs'):
+    with pytest.raises(ValueError,match='deleted graph identity'):
         store.put_lineage_definition(lineage,value,{})
     for namespace, key in [('edges','wire_001122334455')]:
         stale = copy.deepcopy(expected);stale[namespace][key]={'status':'done'}
         with pytest.raises(RuntimeCASConflict,match='deleted or moved'):
             store.put_lineage_runtime_cas(lineage,expected,stale)
+    from tests.support.resident_creation_test_support import _delete_member
+    _delete_member(rid)
     store.remove_lineage(lineage,deleted_by='sample_admin')
     with pytest.raises(RuntimeCASConflict,match='Lineage has been deleted'):
         store.put_lineage_runtime_cas(lineage,{},runtime)
@@ -90,3 +95,53 @@ def test_watch_coalesces_to_current_revision_and_reconnects(monkeypatch):
     assert next(stream)==[{'cursor':23,'lineage_id':args['lineage_id']}]
     monkeypatch.setattr(definition,'lineage_revision',lambda _:(_ for _ in ()).throw(not_found('Lineage deleted')))
     with pytest.raises(StopIteration):next(stream)
+
+
+def test_resident_record_cache_observes_committed_notifications(lineage, monkeypatch):
+    import psycopg
+    from psycopg import sql
+    from management_common.state import notifications
+
+    rid = resident(lineage, "Notification owner")
+    state = get_lineage_data_store()
+    records = state.residents
+    observed = []
+    clock = notifications.GenerationClock()
+    clock._healthy()
+    monkeypatch.setattr(notifications, "generations", lambda: clock)
+    loader = records._load_record
+
+    def load(rid, include_deleted):
+        observed.append(rid)
+        return loader(rid, include_deleted)
+
+    monkeypatch.setattr(records, "_load_record", load)
+    first = records.resident_record(rid)
+    first["title"] = "client copy"
+    assert records.resident_record(rid)["title"] == "Notification owner"
+    assert observed == [rid]
+    with psycopg.connect(state.database.dsn, autocommit=True) as subscriber:
+        subscriber.execute("LISTEN tfi_changes")
+        with state.database.transaction() as conn:
+            writer_pid = conn.execute("SELECT pg_backend_pid()").fetchone()[0]
+            conn.execute("UPDATE residents SET title=%s WHERE resident_id=%s", ("Edited", rid))
+            assert records.resident_record(rid)["title"] == "Edited"
+            committed_title = subscriber.execute(
+                sql.SQL("SELECT title FROM {} WHERE resident_id=%s").format(
+                    sql.Identifier(state.database.schema, "residents")
+                ), (rid,),
+            ).fetchone()[0]
+            assert committed_title == "Notification owner"
+        # The title belongs to the Resident and contributes to the Lineage graph snapshot.
+        expected = {f"{state.database.schema}:resident:{rid}", f"{state.database.schema}:snapshot:{lineage}"}
+        received = set()
+        for notice in subscriber.notifies(timeout=2):
+            if notice.pid != writer_pid:
+                continue
+            received.add(notice.payload)
+            clock._receive(notice.payload)
+            if expected <= received:
+                break
+        assert expected <= received
+    assert records.resident_record(rid)["title"] == "Edited"
+    assert observed == [rid, rid, rid]

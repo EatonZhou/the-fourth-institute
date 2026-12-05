@@ -29,7 +29,6 @@ LINEAGE_DEFINITION_FIELDS = frozenset({
     "edges",
     "program",
     "function_blocks",
-    "fragments",
     "revision",
     "layout_revision",
     "created_at",

@@ -3,6 +3,7 @@
 :module: lineage.team
 :design: decision_0f57656a2acd
 """
+from tests.support.resident_lifecycle_operations_test_support import task_relation
 from tests.support import society_publication_test_support as pub
 from unittest.mock import Mock
 
@@ -31,8 +32,6 @@ def test_delete_resident_skips_unused_view_but_keeps_committed_effects(deletion_
     agent_data = get_agent_data_store()
     agent = agent_data.agent(target)
     trace = agent_data.sequence_segment_ids(agent['trace_sequence_id'])
-    confirmation = Mock(wraps=resident_workspace_domain._confirm_deleted_resident_resources)
-    monkeypatch.setattr(resident_workspace_domain, '_confirm_deleted_resident_resources', confirmation)
     view = Mock(side_effect=AssertionError('ApplyLineageChanges must not build a discarded full graph response'))
     monkeypatch.setattr(lineage_state, '_verified_lineage_view', view)
     release = Mock(side_effect=AssertionError('Provider cleanup must remain in the durable lifecycle worker'))
@@ -47,7 +46,6 @@ def test_delete_resident_skips_unused_view_but_keeps_committed_effects(deletion_
     assert 'lineage' not in result.result
     view.assert_not_called()
     release.assert_not_called()
-    confirmation.assert_called_once()
     tombstone = store.resident_record(target, include_deleted=True)
     assert tombstone['deleted_at'] and tombstone['deleted_by'] == 'sample_admin'
     with pytest.raises(KeyError):
@@ -62,8 +60,12 @@ def test_delete_resident_skips_unused_view_but_keeps_committed_effects(deletion_
     assert agent_data.agent(target) == agent
     assert agent_data.sequence_segment_ids(agent['trace_sequence_id']) == trace
     with store.database.read() as connection:
-        assert connection.execute(f"SELECT count(*) FROM {pub.tasks.table()} WHERE kind='{pub.tasks.PROJECTION}' AND state IN {pub.tasks.ACTIVE} AND subject=%s", (target,)).fetchone()[0] == 0
-        operation = connection.execute('SELECT payload_json FROM resident_lifecycle_operations WHERE resident_id=%s', (target,)).fetchone()
+        from management_common.state import deletions
+        deletion = deletions.get(connection, 'resident', target)
+        assert deletion['cause'] and deletion['parent_id'] == lineage_id
+        assert not connection.execute('SELECT 1 FROM residents WHERE resident_id=%s', (target,)).fetchone()
+        assert connection.execute(f"SELECT count(*) FROM {pub.tasks.table()} WHERE kind='{pub.tasks.PROJECTION}' AND state IN {pub.tasks.ACTIVE} AND cancel_requested_at IS NULL AND subject=%s", (target,)).fetchone()[0] == 0
+        operation = connection.execute(f'SELECT payload_json FROM {task_relation()} WHERE resident_id=%s', (target,)).fetchone()
     assert operation is not None
     steps = json_value(operation['payload_json'])['steps']
     assert {'release', 'forget_deleted'} <= {step['kind'] for step in steps}

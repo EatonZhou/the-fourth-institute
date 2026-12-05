@@ -112,7 +112,8 @@ def test_workspace_files_inside_a_personal_ama_folder_answer_only_to_that_ama(wo
     from management_portal.permission_system import temporary
     monkeypatch.setattr(permission_system.active(), "current", lambda: (None, None, None), raising=False)
     monkeypatch.setattr(temporary, "delegated_ids", lambda *_args, **_kwargs: set())
-    monkeypatch.setattr(permission_system, "configured_mode", lambda: permission_system.OPEN)
+    from tests.support.permission_test_support import install_domain_test_backend
+    install_domain_test_backend(monkeypatch)
     ama_lineage, ama = "lineage_aaaaaaaaaaaa", "resident_aaaaaaaaaaaa"
     workspace.descriptors.put({"schema": COLLABORATION_DESCRIPTOR_SCHEMA, "resource_id": ama, "title": "AMA",
                                "status": "active", "attributes": {"personal_owner_id": "owner"}})

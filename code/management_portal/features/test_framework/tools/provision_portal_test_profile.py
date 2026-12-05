@@ -71,13 +71,6 @@ def provision(
         os.replace(temporary, output)
     finally:
         temporary.unlink(missing_ok=True)
-    access.audit(
-        "test-actor-profile-provisioner",
-        "test_browser_session_provisioned",
-        target=account,
-        details={"deployment": deployment.deployment_id, "storage_state": str(output),
-                 "user_category": user.get("category", "")},
-    )
     return {"account": account, "deployment": deployment.deployment_id, "storage_state": str(output),
             "user_category": user.get("category", "")}
 

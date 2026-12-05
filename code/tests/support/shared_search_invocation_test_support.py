@@ -20,7 +20,15 @@ LINEAGE = "lineage_0123456789ab"
 RESIDENT = "resident_0123456789ab"
 
 
-def job(actor="alice", generation=1, surface="knowledge", search_id="search-one"):
+def activate_search(job):
+    from management_portal.resources.semantic_search_store import KNOWLEDGE_SEARCHES
+    with KNOWLEDGE_SEARCHES.locked():
+        KNOWLEDGE_SEARCHES.save({**job, "status":"running"})
+    return job
+
+
+def job(actor="alice", generation=1, surface="knowledge", search_id=None):
+    search_id = search_id or ("search-one" if actor == "alice" else "search-" + actor)
     return {"created_by": actor, "surface": surface, "search_id": search_id, "run_generation": generation}
 
 
@@ -67,6 +75,8 @@ class Executions:
 
 @pytest.fixture
 def runtime(tmp_path, monkeypatch):
+    activate_search(job())
+    activate_search(job("bob"))
     facade = LocalSocietyService()
     # The holder of the Portal duty search.knowledge, as semantic_search_surfaces reports it.
     binding = {"surface": "knowledge", "resident_id": RESIDENT,

@@ -2,6 +2,7 @@
 :module: lineage.service
 """
 from __future__ import annotations
+from tests.support.resident_lifecycle_operations_test_support import task_relation
 
 from tests.support.resident_creation_test_support import future_creation_store  # noqa: F401 - fixture dependencies
 
@@ -107,7 +108,7 @@ def test_batch_commit_failure_rolls_back_identities_graph_and_cleanup(deletion_s
     pending = resident_domain.ready_resident_lifecycle_operations()
     def fail(*args, **kwargs):
         assert store.database.write(lambda connection: connection.execute(
-            'SELECT count(*) FROM resident_lifecycle_operations WHERE resident_id IN (%s,%s)', ids,
+            f'SELECT count(*) FROM {task_relation()} WHERE resident_id IN (%s,%s)', ids,
         ).fetchone()[0]) == len(ids)
         raise RuntimeError("graph write failed")
     monkeypatch.setattr(lineage_state, "_persist_lineage_state", fail)

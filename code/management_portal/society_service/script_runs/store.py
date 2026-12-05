@@ -26,37 +26,36 @@ DDL = 'CREATE TABLE IF NOT EXISTS runs (script_run_id TEXT PRIMARY KEY,' + ','.j
 CREATE INDEX IF NOT EXISTS script_lineage_lookup ON runs(lineage_id);
 CREATE UNIQUE INDEX IF NOT EXISTS script_admission_idx ON runs(admission) WHERE admission<>'';
 CREATE INDEX IF NOT EXISTS script_exclusive_lookup ON runs(lineage_id,exclusive_key);
-CREATE TABLE IF NOT EXISTS failure_episodes (
-    lineage_id TEXT NOT NULL, effect_id TEXT NOT NULL, script_key TEXT NOT NULL,
-    fingerprint TEXT NOT NULL, first_run_id TEXT NOT NULL, observed_at TIMESTAMPTZ NOT NULL,
-    PRIMARY KEY (lineage_id, effect_id, script_key));
+CREATE INDEX IF NOT EXISTS script_effect_runs ON runs(lineage_id,effect_id,path);
 """
 
 
-def failure_episode(record, script_key, fingerprint):
-    """Persist the first run of an unchanged failure; retries retain its identity.
-
-    A success closes the episode. Cancellation and administrative closure never
-    enter here, so they cannot manufacture recovery or a fresh failure.
-    """
-    key = (record['lineage_id'], record['effect_id'], script_key)
-    with domain().transaction() as c:
-        succeeded = record['status'] == 'succeeded'
-        # Retain the success watermark so delayed old results cannot reopen
-        # an already recovered episode. Same-episode retries keep the first
-        # timestamp, allowing its unsent notification to be retried safely.
-        row = c.execute('''INSERT INTO failure_episodes VALUES (%s,%s,%s,%s,%s,COALESCE(%s,CURRENT_TIMESTAMP))
-            ON CONFLICT (lineage_id,effect_id,script_key) DO UPDATE SET
-              first_run_id=CASE WHEN failure_episodes.fingerprint=EXCLUDED.fingerprint
-                THEN failure_episodes.first_run_id ELSE EXCLUDED.first_run_id END,
-              observed_at=CASE WHEN failure_episodes.fingerprint=EXCLUDED.fingerprint
-                THEN failure_episodes.observed_at ELSE EXCLUDED.observed_at END,
-              fingerprint=EXCLUDED.fingerprint
-            WHERE EXCLUDED.observed_at >= failure_episodes.observed_at
-            RETURNING first_run_id''',
-            (*key, '' if succeeded else fingerprint, '' if succeeded else record['script_run_id'],
-             record.get('finished_at') or None)).fetchone()
-        return bool(row and not succeeded and row['first_run_id'] == record['script_run_id'])
+def first_distinct_failure(record):
+    """Read the committed outcome and its neighbors from one statement snapshot."""
+    with domain().read() as conn:
+        row = conn.execute(f"""
+            WITH current AS (
+                SELECT * FROM {tasks.runs()} run WHERE script_run_id=%s
+            ), neighbors AS (
+                SELECT r.script_run_id, r.finished_at,
+                       (r.status,r.error_code,r.exit_code,r.stderr_tail,r.sha256)
+                       IS DISTINCT FROM (c.status,c.error_code,c.exit_code,c.stderr_tail,c.sha256) AS differs,
+                       (r.finished_at,r.script_run_id) < (c.finished_at,c.script_run_id) AS older
+                FROM {tasks.runs()} r JOIN current c ON
+                    (r.lineage_id,r.effect_id,r.path)=(c.lineage_id,c.effect_id,c.path)
+                    AND r.argv IS NOT DISTINCT FROM c.argv
+                    AND r.arguments IS NOT DISTINCT FROM c.arguments
+                WHERE r.script_run_id<>c.script_run_id AND r.finished_at IS NOT NULL
+                    AND r.finished_at >= c.finished_at - (%s * interval '1 day')
+                    AND (r.status='succeeded' OR (r.status IN ('failed','timed_out','lost')
+                         AND r.error_code IS DISTINCT FROM 'script.orphan_recovered'))
+            )
+            SELECT NOT EXISTS (SELECT FROM neighbors WHERE NOT older AND differs)
+                AND coalesce((SELECT differs FROM neighbors WHERE older
+                              ORDER BY finished_at DESC,script_run_id DESC LIMIT 1),true)
+            FROM current WHERE finished_at IS NOT NULL""",
+            (record["script_run_id"], RECORD_RETENTION_DAYS)).fetchone()
+    return bool(row and row[0])
 
 
 @lru_cache(maxsize=8)

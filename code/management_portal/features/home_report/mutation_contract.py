@@ -9,46 +9,26 @@ QUALITY = {
 }
 
 REGISTER_CONTRACT = {
-    "description": "登记已编写的固定解释包，或按原请求重放已提交的历史登记。",
-    "oneOf": [
-        {
+    "type": "object",
+    "description": "登记由 Workspace 中的固定文件和完整内容指纹定义的解释包。",
+    "required": ["explanation_target"],
+    "properties": {
+        "explanation_target": {
+            "description": "解释包清单的固定文件引用。文件可读性、路径安全及内容指纹由汇报领域复核。",
             "type": "object",
-            "description": "登记由 Workspace 中的固定文件和完整内容指纹定义的解释包。",
-            "required": ["explanation_target"],
-            "properties": {
-                "explanation_target": {
-                    "description": "解释包清单的固定文件引用。文件可读性、路径安全及内容指纹由汇报领域复核。",
-                    "type": "object",
-                    "required": ["address", "sha256"],
-                    "additionalProperties": False,
-                    "properties": {
-                        "address": {"description": "正式 Workspace 文件地址。", "type": "string",
-                                    "pattern": r"^workspace_[0-9a-f]{12}/file/.+$", "maxLength": 2048},
-                        "sha256": {"description": "清单字节的完整小写 SHA-256。", "type": "string",
-                                   "pattern": "^[0-9a-f]{64}$", "minLength": 64, "maxLength": 64},
-                    },
-                },
-                "origin_key": {"description": "可省略。给出时须等于服务按解释包引用派生的来源键。",
-                               "type": "string", "pattern": "^home-message/v1:[0-9a-f]{64}$", "maxLength": 80},
-            },
+            "required": ["address", "sha256"],
             "additionalProperties": False,
-        },
-        {
-            "type": "object",
-            "description": "仅以原操作 ID、原调用者和原始请求重放已提交的历史登记。此分支不会创建汇报。",
-            "x-resource-mode": "legacy-replay-only",
             "properties": {
-                "target": {"description": "原需求的任务、Lineage 或 Project 目标。", "type": ["object", "null"]},
-                "version": {"description": "原请求的来源版本。", "type": ["string", "null"]},
-                "import_job": {"description": "原请求的媒体导入任务 ID。", "type": ["string", "null"]},
-                "origin_key": {"description": "原请求的来源键。", "type": ["string", "null"]},
-                "quality": {**QUALITY, "description": "历史请求的原质量，重放不得修改。"},
-                "origin_context": {"description": "历史来源上下文，按原 JSON 参与请求指纹。",
-                                   "type": ["object", "array", "string", "number", "boolean", "null"]},
+                "address": {"description": "正式 Workspace 文件地址。", "type": "string",
+                            "pattern": r"^workspace_[0-9a-f]{12}/file/.+$", "maxLength": 2048},
+                "sha256": {"description": "清单字节的完整小写 SHA-256。", "type": "string",
+                           "pattern": "^[0-9a-f]{64}$", "minLength": 64, "maxLength": 64},
             },
-            "additionalProperties": False,
         },
-    ],
+        "origin_key": {"description": "可省略。给出时须等于服务按解释包引用派生的来源键。",
+                       "type": "string", "pattern": "^home-message/v1:[0-9a-f]{64}$", "maxLength": 80},
+    },
+    "additionalProperties": False,
 }
 
 

@@ -90,11 +90,6 @@ def retry_lineage_projections(
                 str(failure.get("resident_id") or ""), actor,
             )
             continue
-        if failure.get("projection") == "resident.resource_tombstone":
-            resident_domain.confirm_resident_deletion_projection(
-                str(failure.get("resident_id") or "")
-            )
-            continue
         if failure.get("projection") != "lineage.resource_identity":
             raise ValueError("未知 Lineage 投影")
         lineage_id = str(failure.get("lineage_id") or "")

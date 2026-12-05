@@ -56,20 +56,12 @@ def _readiness(status, reason):
 
 
 def relay_message(resident_id, message_id, member_id, actor, *, notice=False,
-                  continue_previous=False, reassign=False, reason=""):
+                  continue_previous=False, reason=""):
     """Transfer an already stored request or keep it as a notice."""
-    from .family import reassign as family_reassign
-
-    if notice and (member_id or reassign or continue_previous):
-        raise ValueError("notice 不和 member_id、reassign 或 continue_previous 同用")
-    if reassign and continue_previous:
-        raise ValueError("reassign 不和 continue_previous 同用")
+    if notice and (member_id or continue_previous):
+        raise ValueError("notice 不和 member_id 或 continue_previous 同用")
     if not message_id:
         raise ValueError("转交要求门面的原 message_id")
-    if reassign:
-        if not member_id:
-            raise ValueError("改派要求 member_id")
-        return family_reassign.reassign_request(resident_id, message_id, member_id, actor, reason=reason, legacy_relay=True)
     with invariant_locks.family_reassignment_lock(resident_id, message_id) as owned:
         if not owned:
             raise InstructionError("instruction.in_progress", "门面请求正在转交", retryable=True)

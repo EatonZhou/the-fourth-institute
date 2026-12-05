@@ -9,7 +9,6 @@ from management_portal.execution.accounts.adapters import CodexRoutes
 def register_codex(monkeypatch, root, *, names=("zero", "one"), default="one", limit=2, fallbacks=()):
     from management_portal.execution.accounts.registrations import database
     with database().transaction("fixture") as c:
-        c.execute("DELETE FROM backend_roles WHERE account_id IN (SELECT account_id FROM registrations WHERE provider='codex')")
         c.execute("DELETE FROM registrations WHERE provider='codex'")
     from tests.support.instance_test_support import write_instance
     instance = Path(root).with_name(Path(root).name + "-fixture-instance")

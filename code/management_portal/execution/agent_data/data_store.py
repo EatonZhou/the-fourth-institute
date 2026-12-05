@@ -797,16 +797,10 @@ class AgentDataStore:
         return self.chat_activity.chat_message_headers(agent_ids, message_ids=message_ids)
 
     def health(self) -> dict[str, Any]:
-        with self.database.read() as connection:
-            has_metadata = connection.execute(
-                "SELECT to_regclass(current_schema() || '.agent_store_meta')"
-            ).fetchone()[0] is not None
-            schema = connection.execute(
-                "SELECT value FROM agent_store_meta WHERE key = 'schema'"
-            ).fetchone() if has_metadata else None
+        from management_common.agent_data_schema import AGENT_DATA_SCHEMA
         return {
             "enabled": True,
-            "schema": str(schema["value"] if schema else ""),
+            "schema": AGENT_DATA_SCHEMA,
             "database": self.database.display_name,
         }
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Sequence
 from typing import Any
 
+from management_common.state.notifications import GenerationCache, generations
 from management_common.location_records import located_record
 
 from .data_messages import chat_role
@@ -324,6 +325,7 @@ class ChatReads:
 
     def __init__(self, database: Any) -> None:
         self.database = database
+        self._trace_cache = GenerationCache()
 
     def message_agent_ids(self, message_id: str) -> list[str]:
         """Candidate Chats for an exact identity, never proof of visibility.
@@ -362,6 +364,17 @@ class ChatReads:
         snapshot must open after it.
         """
         requested = list(dict.fromkeys(str(item) for item in agent_ids if str(item)))
+        if self.database._current_connection() is not None:
+            return self._read_chat_traces(requested)
+        schema = self.database.schema
+        def dependencies(traces):
+            return (*(f"{schema}:trace:{agent}" for agent in requested),
+                    *(f"{schema}:sequence:{seq}" for seq in traces.values()))
+        return self._trace_cache.read_dynamic(tuple(requested), (f"{schema}:trace:*", f"{schema}:sequence:*"),
+                                              lambda: self._read_chat_traces(requested), dependencies,
+                                              clock=generations(self.database.dsn)).copy()
+
+    def _read_chat_traces(self, requested):
         traces: dict[str, str] = {}
         behind: list[str] = []
         with self.database.read() as connection:
@@ -388,6 +401,14 @@ class ChatReads:
 
     def bring_chat_current(self) -> None:
         """Bring every Agent trace's message projection current, before a listing reads them all."""
+        if self.database._current_connection() is not None:
+            self._refresh_all()
+            return
+        schema = self.database.schema
+        self._trace_cache.read(None, (f"{schema}:sequence:*", f"{schema}:trace:*"), self._refresh_all,
+                               clock=generations(self.database.dsn))
+
+    def _refresh_all(self):
         with self.database.read() as connection:
             behind = chat_position_index.lagging(connection)
         self._bring_current(behind)

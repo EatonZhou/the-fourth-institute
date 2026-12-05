@@ -78,8 +78,8 @@ def test_installation_view_respects_instance_and_existing_entry(tmp_path, monkey
     owner = Store()
     if registered:
         with owner.connect() as connection:
-            connection.execute('INSERT INTO native_entrypoints(name,app_id) VALUES(%s,%s)',
-                               ('development', 'workbench_aaaaaaaaaaaa'))
+            connection.execute("""INSERT INTO apps(id,actor,builtin,revision,created_at,updated_at,navigation,native_entrypoint)
+                VALUES (%s,'fixture','fixture',1,now(),now(),'','development')""", ('workbench_aaaaaaaaaaaa',))
     for packaging in (False, True):
         result = entry('fixture-user', packaging=packaging)
         if minimal and not registered:
@@ -89,7 +89,7 @@ def test_installation_view_respects_instance_and_existing_entry(tmp_path, monkey
         else:
             assert result is None
     with owner.connect() as connection:
-        rows = connection.execute('SELECT name,app_id FROM native_entrypoints').fetchall()
+        rows = connection.execute('SELECT native_entrypoint,id AS app_id FROM apps WHERE native_entrypoint IS NOT NULL').fetchall()
         assert len(rows) == int(registered)
         if registered:
             assert rows[0]['app_id'] == 'workbench_aaaaaaaaaaaa'

@@ -59,8 +59,8 @@ def read_history(
     # Repeated on every page, before revealing whether a tombstone exists.
     if not caller or not permission_system.allows(caller, ACTION, {"resident_id": resident_id}):
         raise PermissionError("Deleted Resident history requires target management access")
-    record = resident_catalog.get_catalog().get_historical(resident_id)
-    if not record.get("deleted_at"):
+    record = resident_catalog.get_catalog().state_store.resident_deletion(resident_id)
+    if record is None:
         raise KeyError("deleted resident not found")
     if not personal_ama.reaches(
         caller, record.get("personal_owner_id"), resident_id,

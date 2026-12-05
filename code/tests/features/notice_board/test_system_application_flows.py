@@ -8,7 +8,6 @@ from types import SimpleNamespace
 import pytest
 
 from management_portal.hatg import isa_client; from management_portal.society_service.workflow import system_application_flows as flows
-from management_portal.features.notice_board import classifier as classifier
 from management_portal.web.views import resident_recommendation_backend as recommendation
 from management_portal.hatg.contracts import InstructionCall, InstructionContext
 from management_portal.society_service.isa import build_kernel
@@ -92,7 +91,7 @@ def test_effect_preserves_candidate_context_and_authenticated_service(applicatio
     }}}
     flows.submit("resident_discovery", actor=ACTOR, prompt="route", request_id="candidate-context", content_parts=[context])
     assert context in received[0][0]["message"]["content_parts"]
-    flows.submit("notice_classifier", actor="portal", entry="system", prompt="classify", request_id="service")
+    flows.submit("resident_discovery", actor="portal", entry="system", prompt="classify", request_id="service")
     assert str(received[1][1]) == "portal"
 
 
@@ -100,35 +99,17 @@ def test_binding_fails_closed_on_retarget_disconnect_and_survives_rename(applica
     """应用流程绑定在组件改名后不变，目标 Resident 变更或连线断开时拒绝使用"""
     target, sent = application_graph
     graph = call(ACTOR, "GetLineage", {"lineage_id": target["lineage_id"]})["lineage"]
-    original = flows.component_binding("notice_classifier", target, graph)
+    original = flows.component_binding("resident_discovery", target, graph)
     for item in graph["program"]["components"]:
         item["title"] = "用户改名"
-    assert flows.component_binding("notice_classifier", target, graph) == original
+    assert flows.component_binding("resident_discovery", target, graph) == original
     with pytest.raises(flows.ApplicationFlowUnavailable):
-        flows.component_binding("notice_classifier", {**target, "resident_id": "resident_bbbbbbbbbbbb"}, graph)
+        flows.component_binding("resident_discovery", {**target, "resident_id": "resident_bbbbbbbbbbbb"}, graph)
     broken = deepcopy(graph)
     broken["program"]["wires"] = [w for w in broken["program"]["wires"] if w["source"] != original["event_source_id"]]
     with pytest.raises(flows.ApplicationFlowUnavailable):
-        flows.component_binding("notice_classifier", target, broken)
+        flows.component_binding("resident_discovery", target, broken)
     assert not sent
-
-
-def test_classifier_pause_retains_budget_and_service_identity(monkeypatch):
-    """流程关闭时公告分类保持待处理、不计尝试次数，并沿用原请求 ID 和 portal 身份"""
-    source = {"post_id": "notice_test", "fingerprint": "unchanged", "category": "other", "title": "title", "content": "body"}
-    worker = classifier.NoticeBoardClassifier(SimpleNamespace(classification_source=lambda _: source))
-    updates, submitted = [], []
-    monkeypatch.setattr(worker, "_update_item", lambda *args, **kwargs: updates.append(kwargs))
-    def submit(*args, **kwargs):
-        submitted.append(kwargs)
-        raise flows.ApplicationFlowUnavailable("closed")
-    monkeypatch.setattr(flows, "submit", submit)
-    item = {"post_id": source["post_id"], "source_fingerprint": source["fingerprint"], "attempts": 4}
-    worker._submit(item)
-    worker._submit(item)
-    assert all(u["status"] == "pending" and "attempts" not in u for u in updates)
-    assert all(s["actor"] == "portal" and s["entry"] == "system" for s in submitted)
-    assert submitted[0]["request_id"] == submitted[1]["request_id"]
 
 
 def test_recommendation_paused_graph_uses_authorized_directory_without_invocation(application_graph, monkeypatch):
@@ -154,7 +135,7 @@ def test_close_after_read_keeps_one_event_and_recovery_observes_only(application
     """读取绑定后 Effect 被暂停时只产生一个事件，恢复组件后才投递一次"""
     from management_portal.society_service.lineage import domain as lineage_domain
     target, sent = application_graph
-    flow = flows.binding("notice_classifier", actor=ACTOR)
+    flow = flows.binding("resident_discovery", actor=ACTOR)
     event_ids = []
     def close_before_trigger(actor, instruction, arguments=None, **options):
         if instruction == "TriggerEvent":
@@ -165,7 +146,7 @@ def test_close_after_read_keeps_one_event_and_recovery_observes_only(application
         return result
     monkeypatch.setattr(isa_client, "call", close_before_trigger)
     with pytest.raises(WorkflowPending) as pending:
-        flows.submit("notice_classifier", actor=ACTOR, prompt="one request", request_id="race")
+        flows.submit("resident_discovery", actor=ACTOR, prompt="one request", request_id="race")
     handle = pending.value.handle
     for _ in range(2):
         with pytest.raises(WorkflowPending):
@@ -258,12 +239,6 @@ def test_failed_path_stays_pending_and_rejected_submission_is_terminal(monkeypat
     monkeypatch.setattr(isa_client, "call", read_rejection)
     with pytest.raises(WorkflowFailed, match="event source paused"):
         WorkflowBindings().observe(rejected, actor=ACTOR)
-    worker = classifier.NoticeBoardClassifier(SimpleNamespace())
-    changes = []
-    monkeypatch.setattr(worker, "_update_item", lambda *args, **kwargs: changes.append(kwargs))
-    worker._observe_workflow({"post_id": "notice1", "workflow_handle": rejected})
-    assert changes[0]["status"] == "failed" and "event source paused" in changes[0]["last_error"]
-    assert seen == ["GetInstructionExecution", "ListTriggerPaths"] * 2
 
 
 def test_delivery_before_later_script_failure_remains_observable(application_graph):

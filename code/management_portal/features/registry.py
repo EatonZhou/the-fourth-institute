@@ -33,6 +33,9 @@ Hooks:
 ``web.lifespan`` ``() -> stop | None``
     Start the feature's background work when Web starts; the returned
     callable stops it when Web stops.
+``state.declarations`` ``StateDeclaration``
+    Declare owned tables, notifications, objects, streams, reads, tasks and cleanup.
+
 ``business_tasks.handlers`` ``() -> None``
     Register Web-owned task callbacks. Other owners load business_tasks.handlers.<owner_service>.
 ``watchboard.application``
@@ -96,9 +99,10 @@ Hooks:
     stable across releases: completed/errors in saved receipts use these keys,
     not feature keys. ``write=False`` previews without mutations. Core journals
     each callback independently and retries failures from the same receipt.
-``user.deleted`` ``(username) -> object``
-    Remove what the feature keeps for a deleted User; a truthy result means
-    something was removed.
+``state.cleanup.<Service>.<domain>:<kind>`` ``(objects, cause) -> None``
+    A service-owned, idempotent deletion step. The deleting service freezes matching
+    step names from the installed manifests. Only the receiver imports the callback.
+
 ``mailbox.source``
     A ``mailbox_sources.MailboxSource``: the feature's items in Users' Mailboxes.
 ``permission.records`` ``() -> Iterable[dict]``
@@ -208,13 +212,15 @@ CORE_AREAS = (
         key='presentation',
         title='Presentation preferences',
         order=13,
-        contributions={'project.deletion_effects': 'management_portal.identity.presentation_project_deletion:PROJECT_DELETION_EFFECTS'},
+        contributions={'state.declarations': 'management_portal.identity.state_inventory:STATE',
+                       'project.deletion_effects': 'management_portal.identity.presentation_project_deletion:PROJECT_DELETION_EFFECTS'},
     ),
     PortalFeature(
         key='workbench',
         title='Workbench',
         order=14,
-        contributions={'project.deletion_transaction': 'management_portal.workbench.project_deletion:prepare',
+        contributions={'state.declarations': 'management_portal.workbench.tables:STATE',
+                       'project.deletion_transaction': 'management_portal.workbench.project_deletion:prepare',
          'instance.update': 'management_portal.workbench.instance_update:update',
          'business_tasks.handlers': 'management_portal.workbench.durable_tasks:register',
          'workflow.script_migration': 'management_portal.workbench.studio_credentials:migrate_studio_script',
@@ -225,17 +231,49 @@ CORE_AREAS = (
     ),
 )
 _CORE_CONTRIBUTORS = (*CORE_AREAS,
+    PortalFeature(key='release-events', title='Release events', order=15,
+                  contributions={'state.declarations': 'management_common.portal.state_inventory:STATE'}),
+    PortalFeature(key='identity-state', title='identity-state', order=15,
+                  contributions={'state.cleanup.Web.identity:resident': 'management_portal.permission_system.state_declaration:cleanup_resident_tokens',
+                       'state.declarations': 'management_portal.permission_system.state_declaration:IDENTITY'}),
+    PortalFeature(key='permission-state', title='permission-state', order=15,
+                  contributions={'state.declarations': 'management_portal.permission_system.state_declaration:PERMISSIONS'}),
+    PortalFeature(key='receipt-state', title='receipt-state', order=15,
+                  contributions={'state.declarations': 'management_portal.permission_system.state_declaration:RECEIPTS'}),
+    PortalFeature(key='lifecycle-state', title='lifecycle-state', order=15,
+                  contributions={'state.declarations': 'management_portal.permission_system.state_declaration:LIFECYCLE'}),
+    PortalFeature(key='user-cleanup', title='user-cleanup', order=15,
+                  contributions={'state.cleanup.Web.reading:resident': 'management_common.state.reads:cleanup_residents',
+                       'state.cleanup.Web.web:user': 'management_portal.web.web_accounts:cleanup_deleted_users',
+                       'state.declarations': 'management_portal.permission_system.state_declaration:WEB_CLEANUP'}),
+    PortalFeature(key='semantic_search_jobs', title='semantic_search_jobs', order=61,
+                  contributions={'state.declarations':'management_portal.society_service.research_state:SEARCH'}),
+    PortalFeature(key='service_invocations', title='service_invocations', order=62,
+                  contributions={'state.cleanup.SocietyService.service-invocations:search': 'management_portal.society_service.service_invocation_tasks:cleanup_search',
+                       'state.declarations':'management_portal.society_service.research_state:INVOCATIONS'}),
+    PortalFeature(key='script_runs', title='script_runs', order=63,
+                  contributions={'state.declarations':'management_portal.society_service.research_state:SCRIPTS'}),
     PortalFeature(
         key='resources', title='ResourceService', order=15,
-        contributions={'business_tasks.handlers.ResourceService': 'management_portal.resources.lifecycle_tasks:register_handlers'},
+        contributions={'state.cleanup.ResourceService.resource:project': 'management_portal.resources.project_deletion_effects:cleanup_projects',
+                       'state.cleanup.ResourceService.resource:*': 'management_portal.resources.state_declaration:cleanup_resources',
+                       'state.declarations': 'management_portal.resources.state_inventory:STATE',
+                       'business_tasks.handlers.ResourceService': 'management_portal.resources.lifecycle_tasks:register_handlers'},
     ),
     PortalFeature(
         key='society', title='SocietyService', order=15,
-        contributions={'business_tasks.handlers.SocietyService': 'management_portal.society_service.startup:register_business_tasks'},
+        contributions={'state.cleanup.SocietyService.SocietyService:edge': 'management_portal.society_service.graph.deletions:cleanup_edges',
+                       'state.cleanup.SocietyService.SocietyService:resident': 'management_portal.society_service.resident.hatg_credentials:cleanup_credential_files',
+                       'state.cleanup.SocietyService.SocietyService:user': 'management_portal.society_service.principal_hierarchy_domain:cleanup_deleted_users',
+                       'state.cleanup.SocietyService.SocietyService:workspace': 'management_portal.society_service.resident.workspace_storage:cleanup_deleted_workspace_bindings',
+                       'state.declarations': 'management_portal.society_service.state_inventory:STATE',
+                       'business_tasks.handlers.SocietyService': 'management_portal.society_service.startup:register_business_tasks'},
     ),
     PortalFeature(
         key='execution', title='Execution', order=15,
-        contributions={'business_tasks.handlers.ExecutionService': 'management_portal.execution.durable_tasks:register_handlers'},
+        contributions={'state.cleanup.ExecutionService.execution:resident': 'management_portal.execution.state:cleanup_residents',
+                       'state.declarations': 'management_portal.execution.state:EXECUTION_STATE',
+                       'business_tasks.handlers.ExecutionService': 'management_portal.execution.durable_tasks:register_handlers'},
     ),
     PortalFeature(
         key='distribution',
@@ -244,6 +282,9 @@ _CORE_CONTRIBUTORS = (*CORE_AREAS,
         contributions={'workbench.installation_view': 'management_portal.distribution.seed_site:entry',
          'workbench.packaging_context': 'management_portal.distribution.page:context',
          'workbench.packaging_state': 'management_portal.distribution.page:state',
+         'state.declarations': 'management_portal.distribution.store:STATE',
+         'workbench.save_release_configuration': 'management_portal.distribution.api:save_configuration',
+         'workbench.start_release_run': 'management_portal.distribution.api:start_release_run',
          'workbench.packaging_dispatch': 'management_portal.distribution.api:dispatch',
          'workbench.packaging_asset': 'management_portal.distribution.page:serve_asset',
          'workbench.packaging_publication': 'management_portal.distribution.page:PublishedPackaging'},
@@ -277,6 +318,16 @@ def _module_installed(reference: str) -> bool:
 @cache
 def contributions(hook: str) -> tuple[tuple[str, Any], ...]:
     """``(feature key, part)`` of every installed feature contributing to ``hook``, in ``FEATURES`` order."""
+    if hook == 'state.cleanups':
+        from management_common.state.registry import Cleanup
+        routes = []
+        for feature in (*FEATURES, *_CORE_CONTRIBUTORS):
+            for key, target in feature.contributions.items():
+                if key.startswith('state.cleanup.'):
+                    service, name = key.removeprefix('state.cleanup.').split('.', 1)
+                    owner, kind = name.split(':')
+                    routes.append((name, Cleanup(kind, service, target)))
+        return tuple(routes)
     if hook == 'features.manifest':
         return tuple((feature.key, feature) for feature in FEATURES)
     inventory = hook == 'distribution.workbench'
@@ -301,6 +352,8 @@ def contributions(hook: str) -> tuple[tuple[str, Any], ...]:
                 continue
         part = _load(reference)
         if part is None:
+            if hook == "state.declarations":
+                raise RuntimeError(f"Missing installed state declaration {feature.key}: {reference}")
             LOGGER.info('feature %s is not installed; %s goes on without it', feature.key, hook)
             continue
         found.append((feature.key, part))

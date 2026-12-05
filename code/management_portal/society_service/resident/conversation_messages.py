@@ -373,9 +373,10 @@ class ConversationMessages:
     @staticmethod
     def closed_answer_slots(connection, slots):
         rows = connection.execute(
-            "SELECT resident_id,answer_message_id FROM conversation_question_closures "
+            "SELECT e.resident_id,e.subject_id AS answer_message_id FROM conversation_events e "
             "JOIN unnest(%s::text[],%s::text[]) requested(resident_id,answer_message_id) "
-            "USING(resident_id,answer_message_id)",
+            "ON (e.resident_id,e.subject_id)=(requested.resident_id,requested.answer_message_id) "
+            "WHERE e.event_type='conversation.message.updated' AND e.payload_json @> '{\"question_card_closed\":true}'",
             ([resident for resident, _ in slots], [mid for _, mid in slots]),
         ).fetchall()
         return {(row["resident_id"], row["answer_message_id"]) for row in rows}

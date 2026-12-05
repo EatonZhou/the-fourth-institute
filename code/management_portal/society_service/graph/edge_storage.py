@@ -27,12 +27,12 @@ COLUMNS = {
 
 def create_schema(connection: Any) -> None:
     connection.execute(f'''CREATE TABLE lineage_handoff_items (
-        edge_id TEXT NOT NULL REFERENCES lineage_edges(edge_id), item_id TEXT NOT NULL,
+        edge_id TEXT NOT NULL REFERENCES lineage_edges(edge_id) ON DELETE CASCADE, item_id TEXT NOT NULL,
         position INTEGER NOT NULL, {declarations(ITEM_FIELDS)}, PRIMARY KEY(edge_id,item_id),
         CHECK(transfer_mode IN ('direct','copy')),
         CHECK(transfer_method IN ('direct','filesystem_copy','git_worktree')))''')
     connection.execute(f'''CREATE TABLE lineage_handoff_invocations (
-        edge_id TEXT PRIMARY KEY REFERENCES lineage_edges(edge_id), {declarations(INVOCATION_FIELDS)})''')
+        edge_id TEXT PRIMARY KEY REFERENCES lineage_edges(edge_id) ON DELETE CASCADE, {declarations(INVOCATION_FIELDS)})''')
 
 
 def put_many(connection: Any, edges: list[dict]) -> None:

@@ -93,7 +93,6 @@ def test_portal_system_prompt_uses_one_skill_entry_and_explicit_role() -> None:
     from management_common.skill_paths import CORE_SKILLS_ROOT
     assert prompt.count(str(CORE_SKILLS_ROOT / "tfi-agent-rule/SKILL.md")) == 1
     assert 'role="resident"' in prompt
-    assert "tfi-agent-portal-review-solver" not in prompt
 
 
 def test_shared_chat_context_resolver_adds_inline_resources(monkeypatch) -> None:

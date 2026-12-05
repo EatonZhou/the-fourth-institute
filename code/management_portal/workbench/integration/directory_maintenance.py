@@ -46,15 +46,13 @@ def run(*, now=None, test_roots=None):
         report['errors'].append(f'claimed deletions: {error}')
     # Recover ownership transfers before any queued old path can be removed.
     from management_portal.society_service.directory_relocation import recover_pending_moves
-    from management_portal.resources.project_deletion_effects import run_pending as project_effects
-    for name, perform in (('moves', recover_pending_moves), ('projects', project_effects)):
-        try:
-            report[name] = perform()
-            for item in report[name]:
-                if item.get('error') or item.get('phase') in {'prepared', 'files_ready', 'committed'} or item.get('effects', {}).get('status') == 'pending':
-                    report['errors'].append(f'{name}: {item}')
-        except Exception as error:
-            report['errors'].append(f'{name}: {error}')
+    try:
+        report['moves'] = recover_pending_moves()
+        for item in report['moves']:
+            if item.get('error') or item.get('phase') in {'prepared', 'files_ready', 'committed'}:
+                report['errors'].append(f'moves: {item}')
+    except Exception as error:
+        report['errors'].append(f'moves: {error}')
     cleanup_ccf = contribution("maintenance.paper_ccf")
     if cleanup_ccf is not None:
         try:

@@ -10,15 +10,9 @@ from management_common.portal.database import _database_schema
 
 
 def current_execution_facts():
-    return f'"{_database_schema("agent")}".current_execution_observations'
-
-
-def current_execution_versions(connection, resident_ids):
-    if not resident_ids:
-        return ()
-    rows = connection.execute(f"SELECT agent_id,version FROM {current_execution_facts()} "
-                              "WHERE agent_id=ANY(%s) ORDER BY agent_id", (resident_ids,)).fetchall()
-    return tuple((row['agent_id'], row['version']) for row in rows)
+    from .agent_data.current_execution import COLUMNS
+    fields = ", ".join(f"current_{name} AS {name}" for name, _ in COLUMNS)
+    return f'(SELECT agent_id,{fields} FROM "{_database_schema("agent")}".agents WHERE current_execution_id IS NOT NULL)'
 
 
 def execution_facts():

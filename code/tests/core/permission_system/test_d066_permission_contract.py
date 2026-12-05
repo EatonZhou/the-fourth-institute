@@ -53,7 +53,7 @@ def prepared_loan(permissions, monkeypatch):
 
     def create(**changes):
         return permissions.implementation.manage("CreateTemporaryCredential", {**args, **changes},
-                                                actor=issuer, enforce=False)
+                                                actor=issuer)
 
     return permissions, issuer, recipient, args, state, calls, create
 
@@ -119,7 +119,7 @@ def test_approved_credentials_reject_mismatched_or_dead_set_without_writes(prepa
             store.execute(con, "UPDATE {s}.prepared_task_credentials SET state='ended' WHERE credential_id=%s",
                           (first["credential_id"],))
         elif damage == "scheme":
-            store.execute(con, "UPDATE {s}.active_scheme SET scheme_id='default'")
+            store.execute(con, "UPDATE {s}.state SET scheme_id='default'")
         elif damage == "no_receipt":
             store.execute(con, "DELETE FROM {s}.prepared_task_credentials WHERE credential_id=%s",
                           (first["credential_id"],))
@@ -455,7 +455,7 @@ def prepared_admission(delivery_resident, monkeypatch):
     message = {"message_id": args["message_id"], "content_parts": [{"type": "text", "text": "Exact prepared task"}]}
 
     def create(**changes):
-        return p.implementation.manage("CreateTemporaryCredential", {**args, **changes}, actor=issuer, enforce=False)
+        return p.implementation.manage("CreateTemporaryCredential", {**args, **changes}, actor=issuer)
 
     return p, issuer, recipient, args, message, create
 
@@ -804,7 +804,7 @@ def snapshot(store):
     with store.read() as con:
         return {table: sorted((dict(r) for r in store.execute(con, f"SELECT * FROM {{s}}.{table}").fetchall()), key=repr)
                 for table in ("schemes", "scheme_instances", "scheme_sources", "scheme_nodes", "scheme_entries",
-                              "scheme_migrations", "scheme_migration_history", "state", "user_authorizations")}
+                              "state", "user_authorizations")}
 
 
 
@@ -815,7 +815,7 @@ def test_builtin_classifies_installed_contract_and_no_retired_aliases():
     mapped = document()["instructions"]
     assert mapped["UpdateDeviceSshCredential"] == {"a": "@admin"}
     assert mapped["CheckDeviceSsh"] == {"a": "@viewer"}
-    assert mapped["RelayMessage:reply"] == {"a": "@message"}
+    assert mapped["ReplyToFacadeMessage"] == {"a": "@message"}
     assert "RunResourceAction" not in mapped
 
 
@@ -882,7 +882,6 @@ def test_catalog_split_modes_and_entry_ids_only():
 def test_operation_selection_requires_owner_derived_apply_requirements():
     from management_portal.permission_system.operation_elements import arguments
     from management_portal.permission_system.requests import Unresolved
-    assert arguments("RelayMessage", {"resident_id": "resident_aaaaaaaaaaaa", "reply_to_message_id": "m"}) == {"reply": "resident_aaaaaaaaaaaa"}
     with pytest.raises(Unresolved):
         arguments("ApplyLineageChanges", {"lineage_id": "lineage_aaaaaaaaaaaa"})
     assert arguments("ApplyLineageChanges", {"_permission_operations": [
@@ -936,11 +935,11 @@ def test_domain_elements_keep_specific_grants_denies_and_delete_admin(permission
     lineage, resident = "lineage_aaaaaaaaaaaa", "resident_aaaaaaaaaaaa"
     permissions.users("alice", category="intern")
     permissions.place(Fact("lineage", lineage), Fact("resident", resident, owners={"lineage": lineage}))
-    permissions.grant("alice", resident, a="RelayMessage:reply")
-    assert api.allows("alice", "RelayMessage", {"resident_id": resident, "reply_to_message_id": "original"})
-    assert not api.allows("alice", "RelayMessage", {"resident_id": resident, "message_id": "original"})
-    permissions.grant("alice", resident, a="RelayMessage:reply", effect="deny")
-    assert not api.allows_elements("alice", [("RelayMessage:reply", resident)])
+    permissions.grant("alice", resident, a="ReplyToFacadeMessage")
+    assert api.allows("alice", "ReplyToFacadeMessage", {"resident_id": resident, "reply_to_message_id": "original"})
+    assert not api.allows("alice", "RelayRequest", {"resident_id": resident, "message_id": "original"})
+    permissions.grant("alice", resident, a="ReplyToFacadeMessage", effect="deny")
+    assert not api.allows_elements("alice", [("ReplyToFacadeMessage", resident)])
     permissions.grant("alice", lineage, a="ApplyLineageChanges:create_component")
     payload = {"_permission_operations": [{"element": "ApplyLineageChanges:create_component", "resource_id": lineage}]}
     assert api.allows("alice", "ApplyLineageChanges", payload)
@@ -1023,7 +1022,7 @@ def test_check_modes_temp_projection_and_entry_array(permissions):
         store.add(con, [Entry("temporary-one", "permit", "alice", "@viewer", "@shared", issued_by="bob", expires_at=time.time()+300)])
     effective = manager.effective("alice", {"principal_id": "alice"})
     assert [r["credential_id"] for r in effective["temporary"]] == ["temporary-one"]
-    context = permissions.implementation._context(enforce=False)
+    context = permissions.implementation._context()
     with pytest.raises(ValueError, match="entry_ids"):
         schemes.delete_entries(context, "alice", {"entry_id": "temporary-one"})
 

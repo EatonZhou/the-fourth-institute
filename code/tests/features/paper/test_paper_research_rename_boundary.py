@@ -13,7 +13,7 @@ def test_rename_keeps_identity_history_and_rejects_invalid_authority(owners, mon
     from tests.support.permission_test_support import enable
     from management_portal.permission_system.facts import collect_portal_facts
     monkeypatch.setattr(tempfile, 'tempdir', str(owners.root))
-    monkeypatch.setattr(portal_ui_state.get_portal_ui_state_store(), 'key_lock_root', owners.root/'rename-locks')
+
     personal = get_society_service().lineage.ensure_personal_ama(ACTOR, ACTOR)
     portal_ui_state.get_portal_ui_state_store().put(ACTOR, personal_ama.NAMESPACE, personal_ama.KEY, personal)
     reserved = research.reserve_slot(actor=ACTOR, operation_id='rename-boundary', title='Before rename')

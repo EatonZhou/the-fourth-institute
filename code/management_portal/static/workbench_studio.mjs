@@ -422,7 +422,7 @@ export default (() => {
     refresh.onclick = event => busy(event.currentTarget, () => refreshGeneration(job));
     status.append(notice, refresh);
     sessionStorage.setItem("portal.projection.generation", JSON.stringify({ id: job.id, workbench_id: job.workbench_id }));
-    polling = setTimeout(() => refreshGeneration(job), 3000);
+    polling = setTimeout(() => refreshGeneration(job), 120000);
   }
   function planEditor(container, job, applyButton) {
     const details = document.createElement("details");

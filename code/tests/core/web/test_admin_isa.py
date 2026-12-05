@@ -129,18 +129,13 @@ def test_instance_and_area_calls_use_the_existing_job_owner(portal, monkeypatch)
 
 def test_switches_use_the_installation_contributions_and_actor(portal, monkeypatch):
     browser, _, _ = portal
-    state = {"enabled": False}
-    owners = {
-        "web.wall_scheduling_status": lambda: dict(state),
-        "web.wall_set_scheduling_enabled": lambda enabled: state.update(enabled=enabled) or dict(state),
-    }
+    owners = {"web.wall_scheduling_status": lambda: {"enabled": True}}
     monkeypatch.setattr(admin_isa, "contribution", owners.get)
     switch = admin_isa.portal_feature_switches
     monkeypatch.setattr(switch, "status", lambda name, actor: {"name": name, "actor": actor})
     monkeypatch.setattr(switch, "set_enabled", lambda name, enabled, actor: {"name": name, "enabled": enabled, "actor": actor})
-    assert output(browser("GetPortalWallScheduling")) == {"enabled": False}
-    assert output(browser("SetPortalWallScheduling", {"enabled": True})) == {"enabled": True}
-    assert browser("SetPortalWallScheduling", {"enabled": "false"}).status_code == 400
+    assert output(browser("GetPortalWallScheduling")) == {"enabled": True}
+    assert "SetPortalWallScheduling" not in admin_isa.HANDLERS
     owners.clear()
     assert browser("GetPortalWallScheduling").status_code == 404
     assert output(browser("GetPortalFeatureSwitch", {"name": "pulse"})) == {"name": "pulse", "actor": "admin"}

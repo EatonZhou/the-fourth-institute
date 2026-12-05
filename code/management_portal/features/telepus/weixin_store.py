@@ -27,9 +27,33 @@ CREATE TABLE IF NOT EXISTS weixin_bindings (
 CREATE TABLE IF NOT EXISTS platform_message_ids (
  id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
  channel TEXT NOT NULL, chat_id TEXT NOT NULL, external_id TEXT NOT NULL,
+ quote_chat TEXT, at_ms BIGINT, shown TEXT, carried TEXT, quote_created_at TIMESTAMPTZ,
  UNIQUE(channel, chat_id, external_id)
 );
+CREATE INDEX IF NOT EXISTS quote_time ON platform_message_ids(quote_chat, at_ms) WHERE at_ms IS NOT NULL;
+CREATE INDEX IF NOT EXISTS quote_expiry ON platform_message_ids(quote_created_at) WHERE quote_created_at IS NOT NULL;
 """
+
+
+def install_route_notifications(conn, schema):
+    from psycopg import sql
+    # No credentials or user content leave the owning transaction.
+    name = sql.Identifier(schema, "wake_telepus")
+    conn.execute(sql.SQL("""CREATE OR REPLACE FUNCTION {}() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN PERFORM pg_notify('tfi_changes',TG_TABLE_SCHEMA || ':telepus:' || TG_ARGV[0]); RETURN NULL; END $$""").format(name))
+    for table, domain, operations, condition in (
+        ("weixin_accounts","accounts","INSERT OR DELETE",""),
+        ("weixin_accounts","accounts","UPDATE","WHEN (OLD.status IS DISTINCT FROM NEW.status OR OLD.ilink_bot_id IS DISTINCT FROM NEW.ilink_bot_id)"),
+        ("notification_preferences","preferences","INSERT OR UPDATE OR DELETE",""),
+        ("chat_state","routes","INSERT",""),
+        ("chat_state","routes","UPDATE","WHEN ((OLD.watch_resident_id,OLD.portal_actor) IS DISTINCT FROM (NEW.watch_resident_id,NEW.portal_actor))"),
+        ("inputs","routes","INSERT",""),
+    ):
+        target = sql.Identifier(schema, table)
+        trigger = sql.Identifier("wake_" + domain + ("_update" if operations == "UPDATE" else ""))
+        conn.execute(sql.SQL("DROP TRIGGER IF EXISTS {} ON {}").format(trigger, target))
+        conn.execute(sql.SQL("CREATE TRIGGER {} AFTER {} ON {} FOR EACH ROW {} EXECUTE FUNCTION {}({})")
+                     .format(trigger, sql.SQL(operations), target, sql.SQL(condition), name, sql.Literal(domain)))
 
 
 def chat_key(bot_id):
@@ -41,8 +65,8 @@ def chat_key(bot_id):
 def init_tables(connection):
     """Additive schema shared by new installs and the coordinated upgrade."""
     connection.executescript(DDL)
-    for table in ('chat_state', 'inputs', 'delivered_messages', 'message_links',
-                  'question_sessions', 'callback_tokens', 'attachment_deliveries', 'audit_events'):
+    for table in ('chat_state', 'inputs', 'message_links',
+                  'question_sessions', 'attachment_deliveries'):
         connection.execute(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS channel TEXT GENERATED ALWAYS AS "
                            "(CASE WHEN left(chat_id,7)='weixin:' THEN 'weixin' ELSE 'telegram' END) STORED")
     connection.execute("ALTER TABLE processed_updates ADD COLUMN IF NOT EXISTS channel TEXT NOT NULL DEFAULT 'telegram'")
@@ -78,10 +102,19 @@ class WeixinStore:
         return dict(row) if row else None
 
     def active_actors(self):
-        """Scheduling identities only; workers read current credentials under their own lock."""
+        """Only scheduling identities are cached; sending rechecks the current binding."""
+        from management_common.state.notifications import generations
         self.router.init_schema()
+        clock = generations(self.router._dsn)
+        saved = getattr(self, "_active", None)
+        if saved and clock.current(saved[0]):
+            return saved[1]
+        token = clock.snapshot(self.router.schema + ":telepus:accounts")
         with self.router.connect() as c:
-            return [r["portal_actor"] for r in c.execute("SELECT portal_actor FROM weixin_accounts WHERE status='active'").fetchall()]
+            actors = tuple(r["portal_actor"] for r in c.execute(
+                "SELECT portal_actor FROM weixin_accounts WHERE status='active'").fetchall())
+        self._active = (token, actors)
+        return actors
 
     def public_accounts(self):
         """The shared binding list never loads credentials or scanner identifiers."""
@@ -153,8 +186,7 @@ class WeixinStore:
                              (outbound.WEIXIN, account[0], account[0])).fetchone():
                     return
             if item.get('delivery') and not task_id:
-                parts = [chat, item['delivery'], item.get('question_session') or 'text']
-                task_id = hashlib.sha256(document(parts).encode()).hexdigest()
+                task_id = outbound.delivery_id(chat, item, 0)
                 if c.execute(f"SELECT 1 FROM {outbound.table()} WHERE kind=? AND task_id=?",
                              (outbound.WEIXIN, task_id)).fetchone():
                     return

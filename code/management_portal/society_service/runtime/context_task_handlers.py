@@ -30,14 +30,6 @@ def expire_summary(task_id, payload, reason):
     return None
 
 
-def run_embedding(task_id, payload):
-    resident_context().embed(payload)
-
-
-def expire_embedding(task_id, payload, reason):
-    return None
-
-
 def run_search(task_id, payload):
     try:
         job = shared_search_adapter.authoritative_job(
@@ -83,7 +75,6 @@ def register():
     from management_portal.resources import business_tasks
 
     business_tasks.register(work.SUMMARY, run_summary, expire_summary)
-    business_tasks.register(work.EMBEDDING, run_embedding, expire_embedding)
     business_tasks.register(
         search.KIND, run_search, expire_search, on_cancel=cancel_search
     )

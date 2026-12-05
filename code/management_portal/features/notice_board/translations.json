@@ -1,12 +1,4 @@
 {
-  "Notice Board image not found": {
-    "en": "Notice Board image not found",
-    "zh-CN": "未找到公告板图片"
-  },
-  "classifier returned an invalid category": {
-    "en": "classifier returned an invalid category",
-    "zh-CN": "分类器返回了无效类别"
-  },
   "featured must be a boolean": {
     "en": "featured must be a boolean",
     "zh-CN": "featured 必须是布尔值"
@@ -14,10 +6,6 @@
   "invalid notice board category": {
     "en": "invalid notice board category",
     "zh-CN": "无效的公告板分类"
-  },
-  "invalid notice board image ID": {
-    "en": "invalid notice board image ID",
-    "zh-CN": "无效的公告板图片 ID"
   },
   "invalid notice board post ID": {
     "en": "invalid notice board post ID",
@@ -34,10 +22,6 @@
   "notice board has reached its post limit": {
     "en": "notice board has reached its post limit",
     "zh-CN": "公告板已达到发帖上限"
-  },
-  "notice board image not found": {
-    "en": "notice board image not found",
-    "zh-CN": "未找到公告板图片"
   },
   "notice board moderation storage has an invalid featured_posts map": {
     "en": "notice board moderation storage has an invalid featured_posts map",

@@ -215,7 +215,7 @@ def test_admission_activates_staged_permission_and_terminal_input_revokes_it(par
     arguments = {"principal_id": recipient, "message_id": MID, "a": "@admin", "resource_id": "@shared"}
 
     def issue():
-        return permissions.implementation.manage("CreateTemporaryCredential", arguments, actor=issuer, enforce=False)
+        return permissions.implementation.manage("CreateTemporaryCredential", arguments, actor=issuer)
 
     pending = issue()
     assert pending["state"] == "pending"

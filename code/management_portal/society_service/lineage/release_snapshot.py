@@ -5,7 +5,7 @@ import hashlib
 
 from psycopg import sql
 
-from .. import blackboard_storage, definition_collections
+from .. import blackboard_storage
 from ..family import storage as family_storage
 from ..graph import duty_storage, graph_storage
 from ..resident import storage as resident_storage
@@ -16,16 +16,12 @@ from . import data_definitions, metadata_storage, state_domains
 # state, account bindings, and Blackboard entries are outside this surface.
 _GRAPH_COLUMNS = {
     **{name: columns for name, columns in graph_storage.COLUMNS.items() if name != "lineage_handoff_invocations"},
-    **definition_collections.COLUMNS,
     **duty_storage.COLUMNS,
     "lineages": tuple(name for name in metadata_storage.COLUMNS["lineages"] if not name.startswith("runtime_")),
-    "project_lineage_entries": metadata_storage.COLUMNS["project_lineage_entries"],
     "lineage_layout_positions": ("lineage_id", "object_id", "x", "y"),
-    "residents": ("resident_id", "title", "backend", "created_at", "updated_at", "deleted_at"),
+    "residents": ("resident_id", "title", "backend", "created_at", "updated_at"),
     "families": family_storage.COLUMNS["families"],
     "family_residents": family_storage.COLUMNS["family_residents"],
-    "lineage_blackboards": blackboard_storage.TABLE_COLUMNS["lineage_blackboards"],
-    "lineage_blackboard_bindings": blackboard_storage.TABLE_COLUMNS["lineage_blackboard_bindings"],
 }
 
 
@@ -33,11 +29,11 @@ _GRAPH_COLUMNS = {
 # definition rows, including Lineage revision metadata, outside graph hydration.
 STRUCTURE_COLUMNS = {
     **{name: columns for name, columns in _GRAPH_COLUMNS.items() if name not in {
-        "lineage_handoff_items", "lineage_blackboards", "lineage_blackboard_bindings",
+        "lineage_handoff_items",
     }},
     "lineages": metadata_storage.COLUMNS["lineages"],
     **{name: tuple(dict.fromkeys(("resident_id", *resident_storage.columns(resident_storage.DOMAIN_TABLES[name]))))
-       for name in ("residents", "resident_execution_configuration", "resident_derivations")},
+       for name in ("residents",)},
     "resident_workspace_bindings": ("resident_id", "workspace_id", "purpose"),
 }
 
@@ -68,16 +64,6 @@ def install(connection, lineage_schema: str) -> None:
     sources = {_structure_view(table, columns): table for table, columns in STRUCTURE_COLUMNS.items()}
     for view, columns in views.items():
         projection = sql.SQL(", ").join(map(sql.Identifier, columns))
-        if view == "lineage_resident_nodes" and connection.execute("""
-            SELECT 1 FROM pg_attribute a
-            JOIN pg_class v ON v.oid=a.attrelid
-            JOIN pg_namespace n ON n.oid=v.relnamespace
-            WHERE n.nspname=%s AND v.relname=%s AND v.relkind='v'
-              AND a.attname='operator_executor_json' AND NOT a.attisdropped
-        """, (schema, view)).fetchone():
-            # PostgreSQL preserves a view's row type, ACL and dependents on replacement.
-            # An upgraded view keeps the retired slot empty for existing SQL readers.
-            projection += sql.SQL(", NULL::jsonb AS operator_executor_json")
         if view == "families":
             old = connection.execute("""
                 SELECT attname FROM pg_attribute
@@ -121,8 +107,6 @@ def read_structure_rows(connection, lineage_schema: str, table: str, predicates:
     if not predicates or not all(predicates.values()):
         return []
     conditions = [sql.SQL("{} = ANY(%s)").format(sql.Identifier(key)) for key in predicates]
-    if "deleted_at" in columns:
-        conditions.append(sql.SQL("deleted_at IS NULL"))
     query = sql.SQL("SELECT {} FROM {} WHERE {}").format(
         sql.SQL(", ").join(map(sql.Identifier, columns)),
         sql.Identifier(_view_schema(lineage_schema), _structure_view(table, columns)),

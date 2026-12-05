@@ -53,12 +53,12 @@ def test_notice_cannot_opt_into_continuation():
 @pytest.mark.parametrize("value", [True, False, None])
 def test_isa_forwards_only_boolean_positive(monkeypatch, value):
     from management_portal.society_service import relay_domain
-    from management_portal.society_service.isa.conversation import relay_message
+    from management_portal.society_service.isa.conversation import relay_request
     received = []
     monkeypatch.setattr(relay_domain, "relay_message", lambda *args, **kwargs: received.append(kwargs) or {})
     arguments = {"resident_id": "facade", "message_id": "message", "member_id": "member",
                  "continue_previous": value}
-    relay_message(SimpleNamespace(name="RelayRequest", argument=arguments.get, caller="router"))
+    relay_request(SimpleNamespace(name="RelayRequest", argument=arguments.get, caller="router"))
     assert received[0]["continue_previous"] is (value is True)
 
 
@@ -72,16 +72,14 @@ def test_isa_disallows_continuation_parameter_for_notice_or_reassign(real_family
     monkeypatch.setattr(family_facade, 'keep_notice', lambda *a, **k: calls.append('notice') or {'status': 'kept'})
     monkeypatch.setattr(family_reassign, 'reassign_request', lambda *a, **k: calls.append('reassign') or {'status': 'reassigned'})
     arguments = {'resident_id': family['facade'], 'message_id': 'msg_0123456789abcdef',
-                 flag: True, 'continue_previous': value}
+                 'continue_previous': value}
     if flag == 'reassign':
         arguments['member_id'] = family['members'][0]
-    result = run('RelayMessage', arguments, actor=family['router'])
-    if value:
-        assert result.status == 'failed' and 'continue_previous' in result.error['message']
-        assert calls == []
-    else:
-        result.raise_for_error()
-        assert calls == [flag]  # Explicit false does not opt into continuation.
+    name = 'ReassignRequest' if flag == 'reassign' else 'KeepFacadeNotice'
+    result = run(name, arguments, actor=family['router'])
+    assert result.error['code'] == 'instruction.invalid_arguments'
+    assert 'continue_previous' in result.error['message']
+    assert calls == []
 
 
 @pytest.mark.parametrize("value", ["", "true", 1, [], {}])
@@ -90,7 +88,7 @@ def test_isa_rejects_non_boolean_values(real_family, monkeypatch, value):
     _, block = real_family
     family = block['family']
     monkeypatch.setattr(relay_domain, 'relay_message', lambda *a, **k: pytest.fail('invalid boolean reached owner'))
-    result = run('RelayMessage', {'resident_id': family['facade'], 'message_id': 'msg_0123456789abcdef',
+    result = run('RelayRequest', {'resident_id': family['facade'], 'message_id': 'msg_0123456789abcdef',
                                 'member_id': family['members'][0], 'continue_previous': value}, actor=family['router'])
     assert result.status == 'failed' and 'continue_previous' in result.error['message']
 

@@ -323,9 +323,10 @@ rebuild of a valid parser index. Existing incremental defaults remain in force.
 
 ### Historical Native Identity
 
-Subscription runtime now writes immutable `subscription_native_link` operations
-to AgentData, separately from logical sessions
-and runtime requests/checkpoints. Eligibility is the account registration's
+AgentData stores the subscription native identity in `agent.executions.subscription_native_link`
+on the execution row. Each entry is keyed by its original operation ID and retains the
+original receipt metadata and link payload. The audit considers every matching
+provider receipt and reports a conflict if there are distinct nonempty native session IDs. Eligibility is the account registration's
 `subscription_login` kind, not the provider's name; API profiles/services are not
 included. Records retain execution/provider/account/route/native session/turn,
 requested model (not a claim about the served model), and an account-relative raw

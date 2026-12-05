@@ -28,8 +28,7 @@ window.PortalInstructionClient = {execute: async (name, args) => {
       {provider: 'dsh', title: 'DeepSeek Harness', kinds: ['api_profile'], api_protocol: 'anthropic_messages'},
       {provider: 'provider_api', title: 'Model API', kinds: ['api_profile'], api_protocol: ''}]};
     case 'ListProviderAccounts': return {accounts: []};
-    case 'ListBackendRoles': return {roles: []};
-    case 'ListModelApis': return {apis};
+    case 'ListModelApis': return {apis: apis.map(api => ({...api, aibackend: {manage: true}}))};
     case 'CreateModelApi': {
       apis = [{...args, harness_protocols: offered(args.protocols, args.kind), version: 1}];
       if (failRoutes) throw Object.assign(new Error('routes unavailable'), {details: {reason: 'model_api.routes_incomplete', api_id: args.api_id}});
@@ -58,7 +57,7 @@ const choices = select => [...select.options].map(option => option.value);
 const enabledChoices = select => [...select.options].filter(option => !option.disabled).map(option => option.value);
 const last = name => calls.filter(c => c.name === name).at(-1).args;
 (async () => {
-  const panel = await context.mount(window.document.querySelector('main'), {me: {access: {permission_system: 'open'}}});
+  const panel = await context.mount(window.document.querySelector('main'), {me: {access: {user_category: 'portal_admin', allows: {RegisterProviderAccount: true, CreateModelApi: true, CheckModelApi: true, BrowseProviderAccountDirectories: true}}}});
   click('新增模型 API');
   let form = window.document.querySelector('dialog form');
   form.elements.api_id.value = 'gateway'; form.elements.base_url.value = 'https://gateway.invalid/v1';

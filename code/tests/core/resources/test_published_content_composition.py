@@ -123,7 +123,6 @@ def test_new_empty_owner_schemas_accept_verified_content(engineering_tool_bundle
     root = write_instance(tmp_path / 'new-instance')
     instance = load(root)
     monkeypatch.setenv('PORTAL_INSTANCE_ROOT', str(root))
-    monkeypatch.setattr(permission_system, 'configured_mode', lambda: permission_system.PAR)
     permission_system.forget_implementation()
     project = instance.area('projects') / 'SeedProject'
     project.mkdir(parents=True)

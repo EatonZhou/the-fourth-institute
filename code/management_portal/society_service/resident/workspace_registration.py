@@ -7,11 +7,13 @@ from management_common.text_values import unique_texts
 
 def paths_from_rows(ids, rows, *, include_deleted):
     missing = set(ids) - rows.keys()
+    if not include_deleted:
+        missing.update(wid for wid, row in rows.items() if row['status'] == 'deleted')
     if missing:
         if include_deleted:
             raise KeyError('Workspace registration does not exist')
         raise KeyError('Missing or deleted Workspace: ' + ', '.join(sorted(missing)))
-    return {wid: '' if row['deleted_at'] else row['path'] for wid, row in rows.items()}
+    return {wid: '' if row['status'] == 'deleted' else row['path'] for wid, row in rows.items()}
 
 
 def registered_paths(workspace_ids: Iterable[object], *, connection, include_deleted=False):
@@ -36,7 +38,7 @@ def ensure_workspaces(record: Mapping[str, Any], *, connection: Any) -> None:
         raise ValueError('Resident owned Workspace identity mismatch')
     if own.get('status') == 'deleted':
         row = store.rows([own_id], connection=connection, include_deleted=True).get(own_id)
-        if row is None or not row['deleted_at'] or own.get('path'):
+        if row is None or row['status'] != 'deleted' or (row.get('owner_id') and row['owner_id'] != record['resident_id']) or own.get('path'):
             raise ValueError('Resident deleted Workspace projection differs from its registration')
     else:
         store.ensure(own_id, canonical_path(own['path']), connection=connection, move=True,

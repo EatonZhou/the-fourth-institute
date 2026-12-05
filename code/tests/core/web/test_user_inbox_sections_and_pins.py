@@ -487,72 +487,41 @@ def test_clear_instruction_only_changes_selected_section(monkeypatch, mode):
     )
 
 
-def test_watch_interprets_the_browser_contract_without_exposing_other_sources():
-    """Mailbox 监听从浏览器变更提取键且过滤无关事件
+def test_watch_uses_reader_changes_and_resumes_across_consumers(monkeypatch, isolated_portal_case):
+    from management_portal.notifications import mailbox
+    from management_common.state import changes
+    from management_common.portal.database import portal_database
 
-    :design-point:"""
-    keys, snapshot = web_isa.inbox_change_keys({
-        "resident_events": [{"resident_id": "resident_a", "event_type": "resident.message.appended"},
-                            {"resident_id": "resident_b", "event_type": "resident.activity.changed"}],
-        "projection_changes": {"agent-conversation-index": {"current": ["unread"]}},
-        "projection_details": {"agent-conversation-index": {"current": {"keys": ["notice:n"]}}},
-    })
-    assert keys == ["notice:n", "resident:resident_a"]
-    assert not snapshot
-    assert web_isa.inbox_change_keys({"projection_changes": {"agent-conversation-index": {"current": []}}}) == ([], True)
+    monkeypatch.setattr(web_isa, "_named_user", lambda inv: inv.argument("user_id"))
+    monkeypatch.setattr(web_isa, "_require_inbox_read_target", lambda *args: None)
+    def read(cursor):
+        stream = web_isa.watch_inbox(invocation(user_id="CASE-A", after_cursor=cursor, timeout_seconds=1))
+        try:
+            return next(stream)[0]
+        finally:
+            stream.close()
 
-
-def test_watch_uses_authorized_browser_changes_and_resumable_checkpoints(monkeypatch):
-    """Mailbox 监听按当前授权推送且支持游标恢复
-
-    :design-point:"""
-    from management_portal import notifications
-    from management_portal.notifications.bus import NotificationHub
-
-    hub = NotificationHub()
-    monkeypatch.setattr(notifications, "get_notification_hub", lambda: hub)
-    calls = []
-
-    def authorized_payload(actor, batch, domains):
-        calls.append((actor, domains))
-        return {"resident_events": [notification.payload["event"] for notification in batch
-                                    if notification.payload["actor"] == actor]}
-
-    monkeypatch.setattr(web_isa, "web", lambda _module: SimpleNamespace(
-        _portal_change_payload=authorized_payload, _PORTAL_ACCESS=SimpleNamespace(user=lambda name: {"configured": True})))
-    monkeypatch.setattr(web_isa, "_inbox_entries", lambda *_: pytest.fail("WatchMailbox must not poll GetMailbox"))
-    stream = web_isa.watch_inbox(invocation(user_id="CASE-A", timeout_seconds=1))
-    first = next(stream)[0]
-    assert first["snapshot_required"] and first["keys"] == []
-    assert first["cursor"].startswith("mailbox-watch-v1:")
-    stream.close()
-    invalid_cursor = first["cursor"].rsplit(":", 1)[0] + ":invalid"
-    with pytest.raises(InstructionError, match="无效的 WatchMailbox 游标"):
-        next(web_isa.watch_inbox(invocation(user_id="CASE-A", after_cursor=invalid_cursor, timeout_seconds=1)))
-    hub.publish("portal.resident.release.resident_private.events", {
-        "actor": "sample_admin", "event": {"resident_id": "resident_private", "event_type": "resident.message.appended"}})
-    hub.publish("portal.resident.release.resident_visible.events", {
-        "actor": "CASE-A", "event": {"resident_id": "resident_visible", "event_type": "resident.message.appended"}})
-    resumed = web_isa.watch_inbox(invocation(user_id="CASE-A", after_cursor=first["cursor"], timeout_seconds=1))
-    change = next(resumed)[0]
-    resumed.close()
-    assert change["keys"] == ["resident:resident_visible"]
-    assert not change["snapshot_required"]
-    assert change["cursor"] != first["cursor"]
-    assert calls == [("CASE-A", {"resident", "projection"})]
-    # A restart or evicted cursor tells the consumer to re-read, never silently
-    # advancing past changes it has not seen.
-    monkeypatch.setattr(notifications, "get_notification_hub", lambda: NotificationHub())
-    restarted = web_isa.watch_inbox(invocation(user_id="CASE-A", after_cursor=change["cursor"], timeout_seconds=1))
-    assert next(restarted)[0]["snapshot_required"]
-    restarted.close()
-    gap_hub = NotificationHub(max_items=32)
-    for position in range(40):
-        gap_hub.publish("test", {"position": position})
-    monkeypatch.setattr(notifications, "get_notification_hub", lambda: gap_hub)
-    gapped = web_isa.watch_inbox(invocation(user_id="CASE-A", after_cursor=first["cursor"], timeout_seconds=1))
-    assert next(gapped)[0]["snapshot_required"]
-    gapped.close()
+    with isolated_portal_case():
+        visible = "resident:resident_111111111111"
+        private = "resident:resident_222222222222"
+        read_state.alert(["CASE-A"], visible, "first")
+        first = read("mailbox-watch-v1:old-process:100")
+        assert first["snapshot_required"] and not first["keys"]
+        assert first["cursor"].startswith(mailbox.PREFIX)
+        read_state.alert(["sample_admin"], private, "private")
+        read_state.set_pinned("CASE-A", visible, True)
+        mailbox._store.cache_clear()
+        change = read(first["cursor"])
+        assert change["keys"] == [visible] and not change["snapshot_required"]
+        same = read(change["cursor"])
+        assert same == {**change, "keys": []}
+        with portal_database(schema="portal_ui").transaction() as connection:
+            connection.execute("DELETE FROM conversation_states WHERE actor=%s AND conversation_key=%s",
+                               ("case-a", visible))
+        with portal_database(schema="portal_changes").transaction() as connection:
+            connection.execute("UPDATE changes SET changed_at=now()-interval '10 days' WHERE NOT present")
+            changes.prune(connection)
+        assert read(change["cursor"])["snapshot_required"]
 
 
 def test_muted_conversations_keep_unread_and_pins_but_leave_badge_summary(monkeypatch, isolated_portal_case):

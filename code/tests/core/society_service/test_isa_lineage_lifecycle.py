@@ -218,27 +218,13 @@ def test_shared_state_compare_and_set_can_claim_an_unset_cell_with_null(lineage)
     assert missing.error["code"] == "instruction.invalid_arguments"
 
 
-def test_fragments_are_saved_through_update_lineage_under_the_definition_revision(lineage):
-    """UpdateLineage 按定义版本保存 Lineage 碎片
-
-    :design: decision_4637ca4a69e2
-    """
-    revision = graph(lineage)["revision"]
-    saved = ok("UpdateLineage", {"lineage_id": lineage, "changes": {"fragments": [{"content": "- [ ] 第一件事"}]}},
-               key="fragments-create", version=revision)
-    [fragment] = saved["lineage"]["fragments"]
-    assert fragment["content"] == "- [ ] 第一件事" and fragment["created_by"] == ACTOR
-    current = graph(lineage)
-    assert current["fragments"] == [fragment] and current["revision"] > revision
-    # A page that read the old definition cannot overwrite the newer notes.
-    stale = run("UpdateLineage", {"lineage_id": lineage, "changes": {"fragments": []}}, key="fragments-stale", version=revision)
-    assert stale.error["code"] == "instruction.conflict"
-    edited = ok("UpdateLineage", {"lineage_id": lineage, "changes": {"fragments": [{**fragment, "content": "- [x] 第一件事"}]}},
-                key="fragments-edit", version=current["revision"])
-    assert [(item["id"], item["content"]) for item in edited["lineage"]["fragments"]] == [(fragment["id"], "- [x] 第一件事")]
-    assert ok("UpdateLineage", {"lineage_id": lineage, "changes": {"fragments": []}}, key="fragments-clear")["lineage"]["fragments"] == []
-    invalid = run("UpdateLineage", {"lineage_id": lineage, "changes": {"fragments": "note"}}, key="fragments-invalid")
-    assert invalid.error["code"] == "instruction.invalid_arguments"
+def test_retired_fragment_write_leaves_definition_untouched(lineage):
+    before = graph(lineage)
+    result = run("UpdateLineage", {"lineage_id": lineage, "changes": {"fragments": [{"content": "note"}]}},
+                 key="retired-fragments", version=before["revision"])
+    assert result.error["code"] == "instruction.invalid_arguments"
+    assert "fragments" not in before
+    assert graph(lineage)["revision"] == before["revision"]
 
 
 def test_layout_is_saved_through_its_own_instruction_without_touching_the_definition(lineage):

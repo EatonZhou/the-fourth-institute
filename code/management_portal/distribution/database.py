@@ -29,32 +29,33 @@ from management_portal.society_service.lineage.release_snapshot import STRUCTURE
 from . import archive_sql
 from .sanitize import scrub
 
-SCHEMAS = ("society", "agent", "resident_context", "resource_registry", "workspace", "templates", "permission", "workbenches", "execution_accounts", "execution_account_usage", "article", "portal_notice", "instruction_receipts")
+SCHEMAS = ("society", "agent", "resident_context", "resource_registry", "workspace", "templates", "permission", "workbenches", "execution_accounts", "execution_account_usage", "article", "portal_notice", "instruction_receipts", "portal_changes")
 STRUCTURE = frozenset(STRUCTURE_COLUMNS)
-SOCIETY_WORK_QUEUES = {"resident_terminal_outbox", "society_followups"}
-NEVER_ROWS = SOCIETY_WORK_QUEUES | {"resident_resource_projection_outbox", "instruction_executions", "instruction_retry_guards",
-              "worker_lease", "resident_workspace_transfers", "resident_lifecycle_operations", "effect_recovery_cleanup"}
-METADATA = {"lineage_meta", "agent_store_meta", "registry_meta"}
 
 
 def _private_runtime_fact(schema, table, row):
-    # The two writer addresses share private monitor rows; the transition
-    # ledger is target-local. Export their DDL, never live or frozen rows.
-    if schema == 'business_tasks' or (schema == 'society' and table in SOCIETY_WORK_QUEUES):
-        return True
-    if schema == 'execution_account_usage' or (
-        schema == 'execution_accounts' and table in {'accounts', 'daily_usage', 'account_usage_partition_state'}
-    ):
+    # A collection revision shares a table with portable collection revisions.
+    if (schema, table) == ("resource_registry", "registry_collections") and row.get("collection") == "resident_tool_prompt_receipts":
         return True
     from management_common.feature_contributions import contributions
-    if any(exclude(schema,table,row) for _,exclude in contributions('distribution.exclude_row')):
-        return True
-    # Delivery state and pending deletion effects never travel as selected resources.
-    return ((schema == 'resource_registry' and (table in {'content_change_retention','content_change_pins','content_changes','file_change_intents','projection_release_records','registration_control_records','project_deletion_records','project_instance_history_records','retired_creation_records','knowledge_move_records','domain_quarantine_records'}
-                or (table == 'registry_documents' and row.get('collection') in {'resource_projection_releases','auto_registration_ignore','repo_registration_recoveries','project_deletions','project_instance_history','retired_resource_creations','knowledge_moves','domain_tombstone_quarantines'})))
-            or (schema == 'agent' and table in {'tool_prompt_receipts', 'tool_prompt_revision'})
-            or (schema == 'resource_registry' and table in {'registry_documents', 'registry_collections'}
-                and row.get('collection') in {'resident_tool_prompt_receipts', 'retired_resource_creations'}))
+    return any(exclude(schema, table, row) for _, exclude in contributions('distribution.exclude_row'))
+
+
+def _portable_row(tables, policies, schema, name, row):
+    key = schema, name
+    if key not in tables or _private_runtime_fact(schema, name, row):
+        return None
+    policy = policies.get(key)
+    if policy is None or policy.export != "keep":
+        return None
+    if key == ("article", "build_settings") and row.get("compiler") is None:
+        return None
+    if key == ("society", "lineage_program_work"):
+        if row.get("collection") != "event_sources" or row.get("secondary", ""):
+            return None
+        row = {**row, "payload": {"paused": True}}
+    return {column: value for column, value in row.items()
+            if column in tables[key].columns and column not in policy.redact}
 
 
 @dataclass
@@ -228,11 +229,9 @@ class DatabaseSnapshot:
         # Identity authority, not index completeness, defines the human set.
         # Select only public primary keys on the same readonly SQL snapshot.
         schema = _database_schema("portal_identity")
-        for table, column in (("user_accounts", "username"), ("directory_users", "id")):
-            if not self.connection.execute("SELECT to_regclass(%s) AS name", (schema+"."+table,)).fetchone()["name"]:
-                continue
-            query = sql.SQL("SELECT {} AS identity FROM {}.{}").format(sql.Identifier(column), sql.Identifier(schema), sql.Identifier(table))
-            names.update(row["identity"] for row in self.connection.execute(query))
+        query = sql.SQL("SELECT username FROM {}.user_accounts").format(sql.Identifier(schema))
+        if self.connection.execute("SELECT to_regclass(%s) AS name", (schema + ".user_accounts",)).fetchone()["name"]:
+            names.update(row["username"] for row in self.connection.execute(query))
         self._source_identity_names = tuple(sorted(names))
         return list(self._source_identity_names)
 
@@ -291,19 +290,17 @@ class DatabaseSnapshot:
             output["society", name] = live
             return live
 
-        for name in ("lineages", "project_lineage_entries", "lineage_layout_positions",
+        for name in ("lineages", "lineage_layout_positions",
                      "lineage_nodes", "lineage_node_references", "lineage_edges",
-                     "function_blocks", "families", "lineage_fragments"):
+                     "function_blocks", "families"):
             take(name, lineage_id=lineage_ids)
         nodes = output.get(("society", "lineage_nodes"), [])
         resident_ids = {row["node_id"] for row in nodes if row.get("node_type") == "resident"}
         active = {row["resident_id"] for row in take("residents", resident_id=resident_ids)}
         stale = resident_ids - active
         owned = {row["node_id"] for row in nodes} - stale
-        for name in ("lineage_resident_nodes", "lineage_components", "lineage_decision_nodes"):
-            take(name, node_id=owned)
-        for name in ("resident_execution_configuration", "resident_derivations", "resident_workspace_bindings"):
-            take(name, resident_id=active)
+        take("lineage_components", node_id=owned)
+        take("resident_workspace_bindings", resident_id=active)
 
         def identities(name, column):
             return {row[column] for row in output.get(("society", name), [])}
@@ -313,8 +310,6 @@ class DatabaseSnapshot:
         }
         for name in ("function_block_elements", "function_block_duties"):
             take(name, function_block_id=blocks)
-        take("lineage_observation_targets", edge_id=identities("lineage_edges", "edge_id"))
-        take("lineage_fragment_attachments", fragment_id=identities("lineage_fragments", "fragment_id"))
         take("family_residents", family_id=identities("families", "family_id"), resident_id=active)
 
         for key, rows in output.items():
@@ -355,9 +350,16 @@ class DatabaseSnapshot:
             return result
         def values(rows, field):
             return {r[field] for r in rows if isinstance(r.get(field), str) and r[field]}
+        policies = self.export_policies()
         # Direct business ownership takes precedence over reused message IDs.
         for (schema, name), table in self.tables.items():
-            if schema not in {'society', 'resident_context'} or (schema == 'society' and name in STRUCTURE) or name in NEVER_ROWS | METADATA:
+            if schema not in {'society', 'resident_context'} or (schema == 'society' and name in STRUCTURE):
+                continue
+            policy = policies.get((schema, name))
+            if policy is None:
+                continue
+            # Freezing an active trigger path reads its checkpoint before discarding it.
+            if policy.export != "keep" and (schema, name) != ("society", "trigger_path_work"):
                 continue
             if 'resident_id' in table.columns:
                 take(schema, name, resident_id=resident_ids)
@@ -420,8 +422,22 @@ class DatabaseSnapshot:
                 take('agent', table, sequence_id=sequences)
         return output
 
+    def export_policies(self):
+        from management_common.state.registry import declarations
+        return {tuple(table.name.split(".")): table for owner in declarations() for table in owner.tables}
+
     def prepare_references(self, selected, archive):
         """Validate every real FK before writing SQL; detach known control refs."""
+        policies = self.export_policies()
+        # Archive the historical execution after stripping the source session identity.
+        portable_executions = [
+            clean for row in selected.get(("agent", "executions"), ())
+            if row.get("provider_session_ref") is not None
+            and (clean := _portable_row(self.tables, policies, "agent", "executions", row)) is not None
+        ]
+        for (schema, name), rows in list(selected.items()):
+            selected[schema, name] = [clean for row in rows
+                                      if (clean := _portable_row(self.tables, policies, schema, name, row)) is not None]
         constraints = self.connection.execute('''SELECT sn.nspname AS source_schema,sc.relname AS source_table,c.conname,
             tn.nspname AS target_schema,tc.relname AS target_table,
             ARRAY(SELECT a.attname FROM unnest(c.conkey) WITH ORDINALITY k(n,o) JOIN pg_attribute a ON a.attrelid=c.conrelid AND a.attnum=k.n ORDER BY k.o) AS source_columns,
@@ -442,12 +458,9 @@ class DatabaseSnapshot:
             if source == ('agent', 'executions') and target == ('agent', 'provider_sessions') and columns == ['provider_session_ref']:
                 if any(constraint['not_null']):
                     raise ValueError('Source execution provider session is not nullable; cannot detach safely')
-                count = 0
-                for row in rows:
-                    if row.get('provider_session_ref') is not None:
-                        archive.append({'source_schema':source[0], 'source_table':source[1], 'row':deepcopy(row)})
-                        row['provider_session_ref'] = None
-                        count += 1
+                count = len(portable_executions)
+                archive.extend({'source_schema': source[0], 'source_table': source[1], 'row': row}
+                               for row in portable_executions)
                 repairs.append({'table':'.'.join(source), 'column':'provider_session_ref', 'action':'detach_nullable_source_control', 'rows':count})
             targets = {tuple(row.get(column) for column in constraint['target_columns']) for row in selected.get(target, [])}
             absent = sum(1 for row in rows if all(row.get(column) is not None for column in columns)
@@ -510,6 +523,7 @@ class DatabaseSnapshot:
                 raise RuntimeError(f"Source schema export failed ({Path(argv[0]).name}): {diagnostic[-800:]}")
             return result.stdout
 
+        policies = self.export_policies()
         # Catalog object identities from this MVCC snapshot match the archive TOC.
         with tempfile.TemporaryDirectory(prefix="release-schema-") as folder:
             archive = Path(folder) / "schema.dump"
@@ -517,6 +531,31 @@ class DatabaseSnapshot:
                        "--snapshot", snapshot_id, "--format=custom", "--file", archive]
             for schema in self.schemas.values():
                 command.extend(["--schema", schema])
+            omitted = [sql.Identifier(self.schemas[schema], table).as_string(self.connection)
+                       for schema, table in sorted(self.tables)
+                       if (policy := policies.get((schema, table))) is None or policy.export == "omit"]
+            # A feature can share its SQL schema with core tables. A retained view
+            # over an omitted table makes the archive unrestorable. Owner install
+            # reconstructs composed views for the features present on the recipient.
+            if omitted:
+                dependencies = self.connection.execute("""
+                    WITH RECURSIVE excluded(oid) AS (
+                        SELECT to_regclass(name)::oid FROM unnest(%s::text[]) name
+                        UNION
+                        SELECT rewrite.ev_class FROM excluded
+                        JOIN pg_depend d ON d.refclassid = 'pg_class'::regclass AND d.refobjid = excluded.oid
+                        JOIN pg_rewrite rewrite ON d.classid = 'pg_rewrite'::regclass AND d.objid = rewrite.oid
+                        JOIN pg_class view_rel ON view_rel.oid = rewrite.ev_class
+                        WHERE view_rel.relkind IN ('v', 'm')
+                    )
+                    SELECT n.nspname, c.relname FROM excluded JOIN pg_class c ON c.oid = excluded.oid
+                    JOIN pg_namespace n ON n.oid = c.relnamespace
+                    WHERE c.relkind IN ('v', 'm') AND n.nspname = ANY(%s) ORDER BY 1, 2
+                """, (omitted, list(self.schemas.values())))
+                omitted.extend(sql.Identifier(r["nspname"], r["relname"]).as_string(self.connection)
+                               for r in dependencies)
+            for relation in omitted:
+                command.extend(["--exclude-table", relation])
             output(command)
             entries = []
             for line in output([restore, "--list", archive]).splitlines():
@@ -572,16 +611,14 @@ class DatabaseSnapshot:
         pieces = [_archive_pre_data(ddl["pre-data"])]
         pieces.append("CREATE SCHEMA distribution_history; CREATE TABLE distribution_history.records(sequence BIGINT PRIMARY KEY,source_schema TEXT NOT NULL,source_table TEXT NOT NULL,original_row JSONB NOT NULL);")
         for sequence, item in enumerate(frozen_history, 1):
-            if _private_runtime_fact(item["source_schema"], item["source_table"], item["row"]):
+            row = _portable_row(self.tables, policies, item["source_schema"], item["source_table"], item["row"])
+            if row is None:
                 continue
-            historical = json.loads(json.dumps(scrub(item["row"], mappings=mappings, source_usernames=source_usernames), default=str))
-            pieces.append(sql.SQL("INSERT INTO distribution_history.records VALUES ({},{},{},{});").format(
+            historical = json.loads(json.dumps(scrub(row, mappings=mappings, source_usernames=source_usernames), default=str))
+            pieces.append(sql.SQL('INSERT INTO "distribution_history"."records" ("sequence","source_schema","source_table","original_row") VALUES ({},{},{},{});').format(
                 sql.Literal(sequence), sql.Literal(item["source_schema"]), sql.Literal(item["source_table"]), sql.Literal(Jsonb(historical))).as_string(self.connection))
-        if ("execution_accounts", "backend_roles") in self.tables:
-            # New-site roles retain their names while waiting for a new account.
-            pieces.append("ALTER TABLE execution_accounts.backend_roles ALTER COLUMN account_id DROP NOT NULL;")
         for (schema, name), rows in sorted(selected.items()):
-            rows = [row for row in rows if not _private_runtime_fact(schema, name, row)]
+            rows = [clean for row in rows if (clean := _portable_row(self.tables, policies, schema, name, row)) is not None]
             if not rows:
                 continue
             if (schema, name) == ('agent', 'chat_actor_activity'):

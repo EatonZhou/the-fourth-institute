@@ -162,8 +162,8 @@
     const interval = () => {
       const configured = Math.max(250, Number(
         document.hidden
-          ? (typeof options.hiddenInterval === "function" ? options.hiddenInterval() : (options.hiddenInterval || 15000))
-          : (typeof options.interval === "function" ? options.interval() : (options.interval || 2000))
+          ? (typeof options.hiddenInterval === "function" ? options.hiddenInterval() : (options.hiddenInterval || 120000))
+          : (typeof options.interval === "function" ? options.interval() : (options.interval || 120000))
       ));
       return configured;
     };
@@ -262,7 +262,7 @@
       });
     };
     const refresh = async ({ force = false } = {}) => {
-      if (stopped || (!force && document.hidden && options.pauseWhenHidden !== false)) {
+      if (stopped || (!force && ((document.hidden && options.pauseWhenHidden !== false) || options.shouldRefresh?.() === false))) {
         schedule();
         return null;
       }
@@ -379,7 +379,7 @@
             if (!isCurrent()) return;
             closeStream();
             options.onError?.(error, { source: "subscription" });
-            schedule(0);
+            schedule(options.disconnectDelay ?? 0);
             scheduleReconnect(error);
           },
         });
@@ -391,21 +391,21 @@
         streamCleanup = typeof cleanup === "function" ? cleanup : null;
         if (streamCleanup && streamOpened) scheduleRepair();
         if (!streamCleanup) {
-          schedule(0);
+          schedule(options.disconnectDelay ?? 0);
           scheduleReconnect(new Error("Portal realtime subscription unavailable"));
         } else if (!streamOpened) {
           streamConnectTimer = setTimeout(() => {
             streamConnectTimer = null;
             if (stopped || requestKey !== key() || !streamCleanup) return;
             closeStream();
-            schedule(0);
+            schedule(options.disconnectDelay ?? 0);
             scheduleReconnect(new Error("Portal realtime connection timed out"));
           }, Math.max(250, Number(options.streamConnectTimeout || 3000)));
         }
       } catch (error) {
         if (!isCurrent()) return;
         options.onError?.(error, { source: "subscription" });
-        schedule(0);
+        schedule(options.disconnectDelay ?? 0);
         scheduleReconnect(error);
       }
     };
@@ -480,8 +480,10 @@
       resetReconnectBudget();
       connect();
     };
-    const recoverEvents = () => {
-      if (!stopped && reconnectExhausted) reconnect();
+    const recoverEvents = event => {
+      if (stopped || !options.subscribe || streamCleanup) return;
+      reconnect();
+      if (event.detail?.snapshot_required) invalidate();
     };
     window.addEventListener("portal:events-ready", recoverEvents);
     return { start, stop, refresh, invalidate, reconnect, destroy, isRefreshing: () => !!inFlight };
@@ -539,7 +541,34 @@
     };
   }
 
+  // Projection deltas carry object IDs as keys. An omitted key selector
+  // subscribes to all authorized changes for that topic.
+  function contentOptions(topic, objectId) {
+    return {
+      interval: 120000,
+      disconnectDelay: 120000,
+      repairInterval: 120000,
+      subscribe: portalSubscription({
+        domains: ["projection"],
+        refreshOnAttach: false,
+        matches: detail => {
+          if (detail.snapshot_required) return true;
+          const changes = detail.projection_changes?.[topic];
+          return changes && (!objectId || Object.hasOwn(changes, objectId()));
+        },
+      }),
+    };
+  }
+
+  function watchContent(topic, objectId, fetch) {
+    const owner = create({ ...contentOptions(topic, objectId), fetch });
+    owner.start();
+    return owner.destroy;
+  }
+
   window.PortalRefreshCoordinator = {
+    contentOptions,
+    watchContent,
     create,
     createSharedFetcher,
     portalSubscription,

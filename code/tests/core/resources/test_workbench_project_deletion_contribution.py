@@ -72,7 +72,7 @@ def test_contribution_joins_caller_transaction_with_current_members_and_actor(mo
         assert receipt['workbench_ids'] == [APP]
         assert receipt['deleted_by'] == registry.get(PROJECTION_RELEASES, APP)['actor'] == 'alice'
     with store.connect() as connection:
-        for table, key in [('apps', 'id'), ('versions', 'app_id'), ('projects', 'app_id'),
+        for table, key in [('apps', 'id'), ('versions', 'app_id'),
                            ('preferences', 'app_id'), ('role_requests', 'workbench_id')]:
             exists = connection.execute(f'SELECT 1 FROM {table} WHERE {key}=%s', (APP,)).fetchone()
             assert bool(exists) == rollback
@@ -81,7 +81,7 @@ def test_contribution_joins_caller_transaction_with_current_members_and_actor(mo
 def test_contribution_propagates_entrypoint_rejection_and_rolls_back_caller_write(monkeypatch, tmp_path):
     _, store = setup_project(monkeypatch, tmp_path)
     with store.connect() as connection:
-        connection.execute('INSERT INTO native_entrypoints VALUES (%s,%s)', ('test-entry', APP))
+        connection.execute('UPDATE apps SET native_entrypoint=%s WHERE id=%s', ('test-entry', APP))
     registry = get_registry_store()
     delete = prepared_deletion()
     with pytest.raises(ProjectionError) as failure:

@@ -75,7 +75,7 @@ def _family_note_context(
         family_actor = family_familize.facade_for_family_state(lineage, effect_id, cell)
         return replace(context, caller=family_actor) if family_actor else context
 
-    if instruction in {"RelayMessage", "RelayRequest"} and key == "router":
+    if instruction == "RelayRequest" and key == "router":
         direct = family_facade.facade_for_arrival_call(
             lineage, effect_id, instruction, arguments, event, context.caller, lineage_id=lineage_id,
         )
@@ -83,7 +83,7 @@ def _family_note_context(
 
     if (key == "route_relay" and event_type == "resident.work_finished"
             and subject == roles["router"] and resident_id == facade
-            and instruction in {"RelayMessage", "RelayRequest", "KeepFacadeNotice", "CheckRelayTarget"}):
+            and instruction in {"RelayRequest", "KeepFacadeNotice", "CheckRelayTarget"}):
         ref = str(event_payload.get("input_business_ref") or "")
         source = family_facade.parse_relay_mark(ref.removeprefix("family-route/"))
         if not ref.startswith("family-route/") or not source or source[0] != facade:
@@ -93,7 +93,7 @@ def _family_note_context(
         if (not input_message or not same_actor(input_message.get("author_id"), facade)
                 or repository.message_business_ref(subject, message_id) != ref):
             return context
-        if (instruction in {"RelayMessage", "RelayRequest", "KeepFacadeNotice"}
+        if (instruction in {"RelayRequest", "KeepFacadeNotice"}
                 and (arguments.get("message_id") != source[1] or arguments.get("reassign") is not None
                      or arguments.get("reply_to_message_id") is not None)):
             return context

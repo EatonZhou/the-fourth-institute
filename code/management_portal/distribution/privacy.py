@@ -160,10 +160,6 @@ def _standalone_test_identity(text, path, users):
         if path.endswith('/tau_campaign.py'):
             for user in users:
                 text = text.replace('"account": '+json.dumps(user), '"account": '+py_actor)
-    if path.endswith(('/harness_evolution_offline.py','/harness_evolution_evaluation.py')):
-        for user in users:
-            text = text.replace('TEST_ACTORS = frozenset({'+json.dumps(user)+'})',
-                'TEST_ACTORS = frozenset(filter(None, __import__("os").environ.get("PORTAL_TEST_ACTOR", "").split(",")))')
     return text
 
 

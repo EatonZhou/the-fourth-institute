@@ -12,12 +12,19 @@ _REBUILT_TRIGGERS = {
     for schema in ("lineage", "society")
     for table in ("lineage_nodes", "lineages", "residents")
 } | {
-    ("resource_registry", "registry_documents", "directory_dependency_guard", "guard_resource"),
     ("resource_registry", "content_directory_records", "directory_dependency_guard", "guard_resource"),
     ("resource_registry", "repo_records", "directory_dependency_guard", "guard_resource"),
     ("resource_registry", "article_registration_records", "directory_dependency_guard", "guard_resource"),
     ("resource_registry", "report_records", "directory_dependency_guard", "guard_resource"),
     ("workspace", "workspaces", "directory_dependency_guard", "guard_workspace"),
+}
+
+
+
+# Old, already generated SQL can contain this guard. Remove only its DDL when
+# materializing such an archive; the current source catalog has no such table.
+_ARCHIVE_TRIGGERS = _REBUILT_TRIGGERS | {
+    ("resource_registry", "registry_documents", "directory_dependency_guard", "guard_resource"),
 }
 
 
@@ -49,7 +56,7 @@ _TRIGGER = re.compile(
     rf' FOR EACH ROW EXECUTE (?:FUNCTION|PROCEDURE) (?P<directory>{_IDENTIFIER})\.(?P<function>{_IDENTIFIER})\(\);'
 )
 _FENCE = re.compile(
-    rf'CREATE FUNCTION (?:"(?:lineage|society)"|lineage|society)\.(?:workspace_binding_active_v2|workspace_binding_move_v3)'
+    rf'CREATE FUNCTION (?:"(?:lineage|society)"|lineage|society)\.(?:workspace_binding_active_v[23]|workspace_binding_move_v3)'
     rf'\(\)\s+RETURNS trigger\s+LANGUAGE plpgsql\s+AS (?P<delimiter>{_DOLLAR})'
 )
 _LOCK_KEY = re.compile(rf"""(hashtextextended\(')"{_DIRECTORY}"(\.cleanup:paths',\s*0\))""")
@@ -95,7 +102,7 @@ def portable_restore_sql(text: str) -> str:
         elif value == "CREATE TRIGGER " and (trigger := _TRIGGER.match(text, token.start())):
             fields = {key: _identifier(field) for key, field in trigger.groupdict().items()}
             rule = tuple(fields[key] for key in ("schema", "relation", "trigger", "function"))
-            if rule in _REBUILT_TRIGGERS and re.fullmatch(_DIRECTORY, fields["directory"]):
+            if rule in _ARCHIVE_TRIGGERS and re.fullmatch(_DIRECTORY, fields["directory"]):
                 pieces.append(text[emitted:token.start()])
                 position = emitted = trigger.end()
         elif value == "CREATE FUNCTION " and (fence := _FENCE.match(text, token.start())):

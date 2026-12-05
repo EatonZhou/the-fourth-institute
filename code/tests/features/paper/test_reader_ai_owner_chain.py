@@ -23,7 +23,7 @@ from tests.support.cross_owner_storage_test_support import owners, ACTOR
 
 def test_reader_discussion_real_binding(owners, monkeypatch):
     from management_portal.web.portal_ui_state import get_portal_ui_state_store
-    monkeypatch.setattr(get_portal_ui_state_store(), 'key_lock_root', owners.root / 'ui-locks')
+
     from management_portal.web.views import resident_workspace_adapter as adapter
     native = bind_paper(owners, monkeypatch)
     scope=adapter._workspace_identity(ACTOR, 'paper', 'paper-reader:paper_0123456789ab:00000000-0000-4000-8000-000000000001')
@@ -38,7 +38,7 @@ def test_reader_legacy_prepare_http_scope_isolation(owners, monkeypatch, tmp_pat
     import json, tempfile
     monkeypatch.setattr(tempfile, 'tempdir', str(tmp_path))
     from management_portal.web.portal_ui_state import get_portal_ui_state_store
-    monkeypatch.setattr(get_portal_ui_state_store(), 'key_lock_root', owners.root / 'ui-locks')
+
     monkeypatch.setenv('TMPDIR', str(tmp_path))
     from starlette.applications import Starlette
     from starlette.routing import Route

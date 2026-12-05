@@ -17,7 +17,6 @@ export const WEB_OBJECT_ENTRIES = Object.freeze({
   'interface.conversation': entry('web.m.resident-cursors'),
   'interface.content': entry('web.m.document-edit'),
   'interface.home': entry('web.m.home-activation'),
-  'delivery.backup': entry('web.m.backup-receipt'),
   'http-interface': entry('web.m.http-stream'),
   'interface.shell.api-client': entry('web.m.http-stream'),
   'interface.shell.instruction-client': entry('web.m.instruction-retry'),
@@ -40,9 +39,6 @@ export const WEB_OBJECT_ENTRIES = Object.freeze({
   'web.workflows.business-task': entry('web.m.business-task'),
   'web.workflows.paper-jobs': entry('web.m.paper-recovery'),
   'web.workflows.wall-actions': entry('web.m.wall-action'),
-  'web.workflows.archive-client': entry('web.m.archive-errors'),
-  'delivery.backup.lineage-binding': entry('web.m.backup-receipt'),
-  'delivery.backup.status-projection': entry('web.m.backup-receipt'),
 });
 
 export function getWebObjectModes(objectId, content) {

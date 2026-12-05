@@ -9,7 +9,6 @@ from .tool_storage import get_tool_store, install_tool_storage
 from .errors import ResourceOperationError, ResourceVersionConflict
 
 COLLECTION = "tool"
-AUDIT_COLLECTION = "tool_versions"
 
 
 @lru_cache(maxsize=64)
@@ -93,7 +92,7 @@ def ensure_builtin_tools(declarations):
     """
     content = normalized_definitions(declarations)
     store = get_tool_store()
-    with store.writer(COLLECTION, AUDIT_COLLECTION) as writer:
+    with store.writer(COLLECTION) as writer:
         records = writer.documents(COLLECTION)
         by_key = {record['tool_key']: record for record in records.values() if record.get('tool_key')}
         for key, fields in content.items():
@@ -107,7 +106,6 @@ def ensure_builtin_tools(declarations):
                       'version': current['version'] + 1 if current else 1,
                       'created_at': current['created_at'] if current else now, 'updated_at': now}
             writer.put(COLLECTION, identifier, record)
-            _audit(writer, record, actor='service:resource', operation='builtin_update' if current else 'builtin_register')
             records[identifier] = by_key[key] = record
     return by_key
 
@@ -117,19 +115,12 @@ def _mutable(record):
         raise ResourceOperationError("resource.tool_builtin_readonly", "Portal 内置工具由代码维护，不能修改或撤销", 403)
 
 
-def _audit(writer, record, *, actor, operation):
-    writer.put(AUDIT_COLLECTION, f"{record['resource_id']}:{record['version']}", {
-        "resource_id": record["resource_id"], "version": record["version"],
-        "actor": actor, "operation": operation, "record": record,
-    })
-
-
 def register_tool(fields, *, resource_id, actor):
     from .tool_contracts import normalize_fields
     content = normalize_fields(fields)
     get_resource_type_registry().validate(resource_id, "tool")
     store = get_tool_store()
-    with store.writer(COLLECTION, AUDIT_COLLECTION) as writer:
+    with store.writer(COLLECTION) as writer:
         from .registration import complete_reserved
         complete_reserved(resource_id, writer.connection)
         existing = writer.get(COLLECTION, resource_id)
@@ -140,7 +131,6 @@ def register_tool(fields, *, resource_id, actor):
         record = {"resource_id": resource_id, "resource_type": "tool", **content,
                   "version": 1, "created_at": now, "updated_at": now}
         writer.put(COLLECTION, resource_id, record)
-        _audit(writer, record, actor=actor, operation="register")
         from management_common.resource.lifecycle import record_allocation
         record_allocation(resource_id, connection=writer.connection)
     return record
@@ -149,7 +139,7 @@ def register_tool(fields, *, resource_id, actor):
 def update_tool(resource_id, changes, *, actor):
     from .tool_contracts import normalize_fields
     store = get_tool_store()
-    with store.writer(COLLECTION, AUDIT_COLLECTION) as writer:
+    with store.writer(COLLECTION) as writer:
         current = writer.get(COLLECTION, resource_id)
         if current is None:
             raise KeyError(resource_id)
@@ -164,23 +154,21 @@ def update_tool(resource_id, changes, *, actor):
         record = {key: value for key, value in current.items() if key != "mount"}
         record.update(content, version=current["version"] + 1, updated_at=datetime.now(timezone.utc).isoformat())
         writer.put(COLLECTION, resource_id, record)
-        _audit(writer, record, actor=actor, operation="update")
     return record
 
 
 def unregister_tool(resource_id, *, actor):
     store = get_tool_store()
-    with store.writer(COLLECTION, AUDIT_COLLECTION) as writer:
+    with store.writer(COLLECTION) as writer:
         current = writer.get(COLLECTION, resource_id)
         if current is None:
             raise KeyError(resource_id)
         _mutable(current)
         record = {**current, "version": current["version"] + 1,
                   "updated_at": datetime.now(timezone.utc).isoformat()}
-        _audit(writer, record, actor=actor, operation="unregister")
         writer.delete(COLLECTION, resource_id)
-        from .registration import ResourceRegistrationStore
-        ResourceRegistrationStore().forget(resource_id, connection=writer.connection)
+        from .directory.registrations import record_removal
+        record_removal(writer.connection, "tool", resource_id, actor=actor, title=current.get("name",""))
     return record
 
 

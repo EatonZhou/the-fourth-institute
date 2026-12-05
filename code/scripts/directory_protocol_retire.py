@@ -38,7 +38,7 @@ def external_owned_directories(connection, instance):
             found[str(absolute)] = owner
     workspace = '"' + _database_schema('workspace') + '".workspaces'
     if connection.execute('SELECT to_regclass(%s)', (workspace,)).fetchone()[0]:
-        for row in connection.execute(f'SELECT owner_id,path FROM {workspace} WHERE deleted_at IS NULL').fetchall():
+        for row in connection.execute(f'SELECT owner_id,path FROM {workspace}').fetchall():
             collect(row['owner_id'], row['path'])
     registry = '"' + _database_schema('resource_registry') + '".current_resource_documents'
     if connection.execute('SELECT to_regclass(%s)', (registry,)).fetchone()[0]:

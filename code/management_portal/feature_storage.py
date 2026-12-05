@@ -19,7 +19,7 @@ def install_feature_storage():
     from .execution.providers import model_api_store
     from .identity import avatar_database, presentation_store
     from .resources import mailbox_todos, semantic_search_store
-    from .society_service.conversation import receipt_store
+    from management_common.state import reads as receipt_store
 
     installed = dict(contributions("resource.storage"))
     install_identity_storage()

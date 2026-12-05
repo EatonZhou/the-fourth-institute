@@ -6,6 +6,8 @@ the User come back; everything else stays in Portal until ``/history``.
 """
 from __future__ import annotations
 
+from . import outbound_tasks as outbound
+
 import hashlib
 import json
 import re
@@ -44,7 +46,7 @@ HISTORY_MAX_ROUNDS = 10
 HISTORY_INPUT_CHARS = 200
 HISTORY_REPLY_CHARS = 1000
 # Open inputs are re-read at least this often even when no event arrives.
-INPUT_RECHECK_SECONDS = 20.0
+INPUT_RECHECK_SECONDS = 60.0
 CREDENTIAL_APPROVE = "同意交出这些权限"
 CREDENTIAL_DECLINE = "不交出"
 
@@ -99,6 +101,7 @@ class RouterCore:
         self.portal = portal or PortalClient()
         self.presentation = presentation or TelegramPresentation()
         self.waiting = WaitingNotices(self.store)
+        self.watches = None
         self._last_input_check: dict[str, float] = {}
 
     def init(self) -> dict[str, Any]:
@@ -332,12 +335,16 @@ class RouterCore:
         proactive = []
         finished = []
         cursor = None
-        changed = False
+        changed_inputs = {}
         if watched:
-            events, cursor = self.portal.events(actor, watched, int(state.get("watch_cursor") or 0))
-            changed = bool(events)
+            start = int(state.get("watch_cursor") or 0)
+            events, cursor = (self.watches.events(self.portal, actor, watched, start) if self.watches else
+                              self.portal.events(actor, watched, start))
             for item in events:
                 event = item["event"]
+                input_state = (event.get("payload") or {}).get("input_state") or {}
+                if input_state.get("message_id"):
+                    changed_inputs[input_state["message_id"]] = input_state
                 if event.get("event_type") != "conversation.message.appended":
                     continue
                 message = (event.get("payload") or {}).get("message") or {}
@@ -349,9 +356,10 @@ class RouterCore:
         now = time.monotonic()
         recheck = force or now - self._last_input_check.get(chat_id, 0.0) >= INPUT_RECHECK_SECONDS
         for entry in self.store.open_inputs(chat_id, with_version=True):
-            if not (recheck or (changed and entry["resident_id"] == watched)):
+            observed = changed_inputs.get(entry["message_id"]) if entry["resident_id"] == watched else None
+            if not (recheck or observed):
                 continue
-            result = self._observe_input(state, entry)
+            result = self._observe_input(state, entry, observed)
             if result is not None:
                 finished.append((entry, result))
         return ChatObservation(proactive, finished, cursor, now if recheck else None)
@@ -386,10 +394,15 @@ class RouterCore:
         if observation.checked_at is not None:
             self._last_input_check[state["chat_id"]] = observation.checked_at
 
-    def _observe_input(self, state: dict[str, Any], entry: dict[str, Any]):
+    def _observe_input(self, state: dict[str, Any], entry: dict[str, Any], observed=None):
         actor, resident_id, message_id = state["portal_actor"], entry["resident_id"], entry["message_id"]
         try:
-            input_state = self.portal.input_state(actor, resident_id, message_id)
+            if observed and not is_terminal(str(observed.get("state") or "")):
+                return None
+            # Facades may redirect GetInputState to a member; a terminal event
+            # without work/reply facts is only a wakeup for that authority.
+            input_state = observed if observed and observed.get("work") and "reply_message_ids" in observed else (
+                self.portal.input_state(actor, resident_id, message_id))
         except Exception as exc:  # noqa: BLE001
             if _not_found(exc):
                 return [], "这条消息所在的对话已不可用。"
@@ -438,7 +451,7 @@ class RouterCore:
             if item.get('solo_notice_key'):
                 self.store.set_meta(item['solo_notice_key'], '')
             if item.get("delivery"):
-                self.store.release_delivery(chat_id, str(item["delivery"]))
+                outbound.release_delivery(self.store, chat_id, item)
             if item.get("input"):
                 self.store.reopen_input(str(item["input"]))
             if item.get("question_session"):
@@ -470,7 +483,8 @@ class RouterCore:
                         reply_to: int = 0, proactive: bool = False) -> list[dict[str, Any]]:
         """A Portal message as Telegram messages; each Portal message is sent once per chat."""
         message_id = str(message.get("message_id") or "")
-        if not message_id or not self.store.claim_delivery(state["chat_id"], message_id):
+        generation = outbound.delivery_generation(self.store, state["chat_id"], message_id) if message_id else None
+        if generation is None:
             return []
         text = self.reply_text(message, proactive)
         family = message.get("family_reply")
@@ -485,7 +499,7 @@ class RouterCore:
         if questions and str(questions.get("state") or "open") == "open":
             outgoing.extend(self._open_questions(state, resident_id, message, questions, member_owned=bool(family)))
         for item in outgoing:
-            item["delivery"] = message_id
+            item.update(delivery=message_id, generation=generation)
         return outgoing
 
     def _attachment_keyboard(self, state: dict[str, Any], resident_id: str, message: dict[str, Any]) -> dict[str, Any] | None:
@@ -497,20 +511,19 @@ class RouterCore:
         answer_id = str(part.get("answer_message_id") or "")
         if not questions or not answer_id:
             return []
+        family = message.get('family_reply') or {}
         session = self.store.open_question_session(
             chat_id=state["chat_id"], resident_id=resident_id, source_message_id=str(message["message_id"]),
-            answer_message_id=answer_id, questions=questions, lendable=not member_owned)
+            answer_message_id=answer_id, questions=questions, lendable=not member_owned,
+            question_source={'resident_id': family.get('resident_id') or resident_id,
+                             'message_id': family.get('message_id') or message['message_id']})
         if not session:
             return []
-        family = message.get('family_reply') or {}
-        self.store.set_meta('question-source:' + session['session_id'], json.dumps({
-            'resident_id': family.get('resident_id') or resident_id,
-            'message_id': family.get('message_id') or message['message_id']}))
         return [self._question_prompt(session)]
 
     def _question_prompt(self, session: dict[str, Any]) -> dict[str, Any]:
         return {**self.presentation._question_prompt(self, session), 'question_step': session['step'],
-                'question_source': json.loads(self.store.get_meta('question-source:' + session['session_id'], '{}')),
+                'question_source': session['question_source'],
                 'link': {'resident_id': session['resident_id'], 'message_id': session['source_message_id']}}
 
     def _answer_question(self, state: dict[str, Any], session: dict[str, Any], step: int, answer: str, *,

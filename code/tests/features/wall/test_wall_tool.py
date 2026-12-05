@@ -268,7 +268,8 @@ def test_align_design_keeps_terminal_receipt_across_maintenance_and_executor_rel
         backend._run_job(job["id"])
     done = backend._read_state()["jobs"][job["id"]]
     assert done["status"] == "completed" and done["summary"] == "Updated design"
-    backend._tick()
+    for task_id, payload in backend._read_state()["resident_cleanup"].items():
+        backend._run_cleanup(task_id, payload)
     assert releases and not roles
     assert backend._run_job(job["id"]) is None
     assert backend._read_state()["jobs"][job["id"]] == done

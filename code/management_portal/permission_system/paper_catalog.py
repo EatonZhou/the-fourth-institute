@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 from hashlib import sha256
 import json
 import re
+from management_common.state import changes
 
 INSTRUCTION = "ResolveResource"
 PAGE_SIZE = 64  # One page for edits and one for expirations.
@@ -18,20 +19,6 @@ PAPER_ID = r"^paper_[0-9a-f]{12}$"
 # as Store methods. The clock row serializes publication in commit order,
 # after the writer has finished its usual permission and resource updates.
 DDL = """
-CREATE TABLE IF NOT EXISTS {s}.paper_access_clock (
-    singleton BOOLEAN PRIMARY KEY CHECK (singleton),
-    revision BIGINT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS {s}.paper_access_changes (
-    scheme_id TEXT NOT NULL,
-    p_node TEXT NOT NULL,
-    a_node TEXT NOT NULL,
-    r_node TEXT NOT NULL,
-    revision BIGINT NOT NULL,
-    PRIMARY KEY (scheme_id, p_node, a_node, r_node)
-);
-CREATE INDEX IF NOT EXISTS paper_access_changes_delta
-    ON {s}.paper_access_changes (scheme_id, p_node, a_node, revision);
 CREATE INDEX IF NOT EXISTS paper_access_expiry
     ON {s}.scheme_entries (scheme_id, p_node, a_node, expires_at, entry_id)
     WHERE NOT disabled AND expires_at IS NOT NULL;
@@ -42,14 +29,8 @@ CREATE INDEX IF NOT EXISTS paper_access_scope_page
 CREATE OR REPLACE FUNCTION {s}.mark_paper_access_change(
     scheme TEXT, p TEXT, a TEXT, r TEXT
 ) RETURNS void LANGUAGE plpgsql AS $$
-DECLARE tick BIGINT;
 BEGIN
-    INSERT INTO {s}.paper_access_clock VALUES (TRUE, 1)
-    ON CONFLICT (singleton) DO UPDATE SET revision = {s}.paper_access_clock.revision + 1
-    RETURNING revision INTO tick;
-    INSERT INTO {s}.paper_access_changes VALUES (scheme, p, a, r, tick)
-    ON CONFLICT (scheme_id, p_node, a_node, r_node)
-    DO UPDATE SET revision = EXCLUDED.revision;
+    PERFORM {changes_schema}.record('paper-access',scheme,jsonb_build_array(p,a,r)::text,true);
 END $$;
 
 CREATE OR REPLACE FUNCTION {s}.track_paper_access_grant() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -165,8 +146,10 @@ def _events(store, connection, clock, cursor, principals, actions, globals_):
     if since == clock:
         return [], "", since
     rows = store.execute(connection, """
-        SELECT e.revision, e.r_node, e.a_node FROM {s}.paper_access_changes e
-        WHERE e.scheme_id = %s AND e.revision > %s
+        SELECT e.revision,e.r_node,e.a_node FROM (
+          SELECT revision,scope AS scheme_id,key::jsonb->>0 AS p_node,key::jsonb->>1 AS a_node,key::jsonb->>2 AS r_node
+          FROM """ + changes.schema() + """.changes WHERE stream='paper-access' AND key<>'') e
+        WHERE e.scheme_id=%s AND e.revision > %s
           AND ((e.p_node = ANY(%s) AND e.a_node = ANY(%s)) OR e.p_node = '')
         """ + _RELEVANT_SCOPE + " ORDER BY e.revision LIMIT %s",
         (store.scheme_id, since, principals, actions, globals_, PAPER_ID, PAGE_SIZE + 1)).fetchall()
@@ -249,12 +232,12 @@ def page(actor, cursor, implementation, mode):
         principals, actions, global_scopes, resolve_paths = _scope(scheme, engine, actor, connection)
         key = _fingerprint([*base, scheme_id, principals, resolve_paths])
         now = datetime.fromtimestamp(engine.clock(), timezone.utc)
-        row = store.execute(connection, "SELECT revision FROM {s}.paper_access_clock WHERE singleton").fetchone()
-        clock = row[0] if row else 0
+        feed = changes.page(connection, "paper-access", scheme_id, after=_position(cursor, "edit", 2)[0], limit=1)
+        clock = feed.head
         # NULL marks a fully consumed timestamp in the SQL row comparison.
         cutoff = [now.isoformat(), None]
         baseline = {"policy": key, "edit": [clock, None], "expiry": [*cutoff, None]}
-        if cursor.get("policy") != key:
+        if cursor.get("policy") != key or feed.reset:
             return _finish(baseline, reset=True)
 
         global_resources = sorted({resource for _, resource in global_scopes})

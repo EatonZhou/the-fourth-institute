@@ -1,5 +1,6 @@
 """Lineage definitions: their rows, layout positions, and the queries over them."""
 from __future__ import annotations
+from copy import deepcopy
 
 from collections import defaultdict
 from collections.abc import Iterable, Mapping, MutableMapping
@@ -7,7 +8,7 @@ from typing import Any
 
 from management_common.database.time import iso_time
 from ..read_snapshot import request_cached
-from .. import blackboard_storage, definition_collections, program_work_storage; from ..graph import duty_storage, graph_storage, path_storage as trigger_path_storage, delivery_storage as wire_delivery_storage; from ..family import storage as family_storage; from . import data_runtime as lineage_data_runtime, metadata_storage as lineage_metadata_storage, state_domains as lineage_state_domains
+from .. import blackboard_storage, program_work_storage; from ..graph import duty_storage, graph_storage, path_storage as trigger_path_storage, delivery_storage as wire_delivery_storage; from ..family import storage as family_storage; from . import data_runtime as lineage_data_runtime, metadata_storage as lineage_metadata_storage, state_domains as lineage_state_domains
 from .data_columns import now_iso_millis
 from .data_runtime import RuntimeCASConflict
 
@@ -60,7 +61,6 @@ def _read_definitions(connection: Any, lineage_ids: list[str] | None = None) -> 
     headers = lineage_metadata_storage.read_many(connection, lineage_ids)
     ids = [row['lineage_id'] for row in headers]
     graphs = graph_storage.read_many(connection, ids)
-    collections = definition_collections.read_many(connection, ids)
     family_storage.hydrate_programs(connection, graphs)
     duty_storage.hydrate_programs(connection, graphs)
     positions = {(r['lineage_id'],r['object_id']): (r['x'],r['y']) for r in connection.execute(
@@ -68,7 +68,7 @@ def _read_definitions(connection: Any, lineage_ids: list[str] | None = None) -> 
     result = []
     for header in headers:
         lid = header['lineage_id']
-        value = {**header, **graphs[lid], **collections[lid]}
+        value = {**header, **graphs[lid]}
         for items in (value['nodes'],value['program']['components']):
             for item in items:
                 position = positions.get((lid,item['id']))
@@ -108,10 +108,9 @@ def write_definition(
     family_storage.store_program(connection, lineage_id, value, now)
     graph_storage.put(connection, lineage_id, value)
     duty_storage.store_program(connection, lineage_id, value)
-    graph_storage.delete_missing(connection, lineage_id, set(current), set(desired), now)
-    definition_collections.put(connection, lineage_id, value)
+    graph_storage.delete_missing(connection, lineage_id, set(current), set(desired), now, actor=value.get("updated_by") or "")
     connection.execute('DELETE FROM lineage_layout_positions WHERE lineage_id=%s AND NOT (object_id=ANY(%s))', (lineage_id,list(desired)))
-    connection.execute("DELETE FROM workspace_handoff_work WHERE lineage_id=%s AND NOT (edge_id=ANY(%s))", (lineage_id,list(desired)))
+    connection.execute("DELETE FROM workspace_handoff_work WHERE kind='handoff' AND lineage_id=%s AND NOT (edge_id=ANY(%s))", (lineage_id,list(desired)))
     initialize_layout_positions(connection, lineage_id, value)
     return _hierarchy_projects(previous_row, value)
 
@@ -138,12 +137,15 @@ def _appoint_missing_leader(connection: Any, value: MutableMapping[str, Any]) ->
     # still registered in its old Lineage, and one being created has no
     # record yet; it is the newest member.
     rows = connection.execute(
-        'SELECT resident_id, deleted_at FROM residents WHERE resident_id = ANY(%s) '
+        'SELECT resident_id FROM residents WHERE resident_id = ANY(%s) '
         'ORDER BY created_at, resident_id',
         (sorted(nodes),),
     ).fetchall()
     registered = [str(row["resident_id"]) for row in rows]
-    deleted = {str(row["resident_id"]) for row in rows if row["deleted_at"]}
+    from management_common.state import deletions
+    deleted = {r["resource_id"] for r in connection.execute(
+        f"SELECT resource_id FROM {deletions.table()} WHERE kind='resident' AND resource_id=ANY(%s)",
+        (sorted(nodes),)).fetchall()}
     members = [
         resident_id
         for resident_id in [*registered, *(item for item in nodes if item not in registered)]
@@ -199,12 +201,11 @@ class LineageDefinitions:
     ``project_graphs`` in the same transaction.
     """
 
-    def __init__(self, database: Any, *, project_graphs: Any, deletions: Any) -> None:
+    def __init__(self, database: Any, *, project_graphs: Any) -> None:
         self.database = database
         self.project_graphs = project_graphs
-        self.deletions = deletions
-        from .snapshot_cache import SnapshotCache
-        self.snapshot_cache = SnapshotCache()
+        from management_common.state.notifications import GenerationCache
+        self.snapshot_cache = GenerationCache(max_entries=64)
 
     def lineage_listing_records(self) -> list[dict[str, Any]]:
         with self.database.read() as connection:
@@ -227,10 +228,10 @@ class LineageDefinitions:
                 summary['node_count'] = len(summary['lineage_node_ids'])
                 summary['statuses'] = {'idle': summary['node_count']} if summary['node_count'] else {}
             for row in connection.execute("""SELECT e.lineage_id,COUNT(*) n FROM lineage_edges e
-                WHERE e.deleted_at IS NULL AND e.lineage_id=ANY(%s) AND e.edge_type=ANY(%s) GROUP BY e.lineage_id""", (ids,list(graph_storage.RELATION_TYPES))).fetchall():
+                WHERE e.lineage_id=ANY(%s) AND e.edge_type=ANY(%s) GROUP BY e.lineage_id""", (ids,list(graph_storage.RELATION_TYPES))).fetchall():
                 result[row['lineage_id']]['edge_count'] = int(row['n'])
             for row in connection.execute("""SELECT n.lineage_id,COUNT(*) n FROM lineage_nodes n JOIN lineage_components c USING(node_id)
-                WHERE n.deleted_at IS NULL AND n.lineage_id=ANY(%s) AND n.node_type='seed' AND COALESCE(c.config_json->>'status','') IN ('active','','0') GROUP BY n.lineage_id""", (ids,)).fetchall():
+                WHERE n.lineage_id=ANY(%s) AND n.node_type='seed' AND COALESCE(c.config_json->>'status','') IN ('active','','0') GROUP BY n.lineage_id""", (ids,)).fetchall():
                 result[row['lineage_id']]['active_seed_count'] = int(row['n'])
         return result
 
@@ -267,12 +268,9 @@ class LineageDefinitions:
 
         with self.database.read() as connection:
             row = connection.execute(
-                "SELECT n.lineage_id FROM lineage_nodes n LEFT JOIN residents r ON r.resident_id=n.node_id WHERE n.node_id=%s AND n.deleted_at IS NULL AND (n.node_type<>'resident' OR r.deleted_at IS NULL) UNION ALL SELECT lineage_id FROM lineage_edges WHERE edge_id=%s AND deleted_at IS NULL",
+                "SELECT n.lineage_id FROM lineage_nodes n LEFT JOIN residents r ON r.resident_id=n.node_id WHERE n.node_id=%s  UNION ALL SELECT lineage_id FROM lineage_edges WHERE edge_id=%s",
                 (object_id,object_id),
             ).fetchone()
-            if row is None:
-                found = blackboard_storage.lineage_for_object(connection, object_id)
-                return found
         return str(row["lineage_id"]) if row is not None else ""
 
     def lineage_revision(self, lineage_id: str) -> int:
@@ -280,7 +278,7 @@ class LineageDefinitions:
 
         with self.database.read() as connection:
             row = connection.execute(
-                'SELECT revision FROM lineages WHERE lineage_id=%s AND deleted_at IS NULL', (lineage_id,),
+                'SELECT revision FROM lineages WHERE lineage_id=%s', (lineage_id,),
             ).fetchone()
         if row is None:
             raise KeyError(lineage_id)
@@ -294,10 +292,10 @@ class LineageDefinitions:
             members = defaultdict(list)
             for row in connection.execute("""
                 SELECT n.lineage_id,n.node_id FROM lineage_nodes n
-                JOIN residents r ON r.resident_id=n.node_id AND r.deleted_at IS NULL
+                JOIN residents r ON r.resident_id=n.node_id
                 WHERE n.node_type='resident' AND n.lineage_id=ANY(%s)
                 UNION SELECT ref.lineage_id,ref.node_id FROM lineage_node_references ref
-                JOIN residents r ON r.resident_id=ref.node_id AND r.deleted_at IS NULL
+                JOIN residents r ON r.resident_id=ref.node_id
                 WHERE ref.lineage_id=ANY(%s)
             """, (ids,ids)).fetchall():
                 members[row['lineage_id']].append(row['node_id'])
@@ -380,12 +378,6 @@ class LineageDefinitions:
         initial_runtime: Mapping[str, Any],
     ) -> None:
         def write(connection: Any) -> None:
-            deleting = connection.execute(
-                "SELECT 1 FROM lineage_deletion_operations WHERE lineage_id=%s",
-                (lineage_id,),
-            ).fetchone()
-            if deleting is not None:
-                raise RuntimeCASConflict("Lineage deletion is in progress")
             self.project_graphs.synchronize(
                 connection, write_definition(connection, lineage_id, value),
             )
@@ -402,32 +394,40 @@ class LineageDefinitions:
             lineage_data_runtime.lock_live_lineage(connection, lineage_id)
             from .definition_versions import check_definition_version
             check_definition_version(connection, lineage_id)
+            from .effect_script_journal import ensure_deletion_can_settle
+            ensure_deletion_can_settle(lineage_id)
             projects = self.project_graphs.lineage_projects(connection, [lineage_id])
             deleted_at = now_iso_millis()
             from ..directory_owner import delete_folder
             from .storage import lineage_folders
-            delete_folder(connection, table='lineages', identity=lineage_id,
-                          folder=lineage_folders([lineage_id], connection=connection)[lineage_id], actor=deleted_by)
-            connection.execute('UPDATE lineages SET deleted_at=%s,deleted_by=%s WHERE lineage_id=%s AND deleted_at IS NULL', (deleted_at,deleted_by,lineage_id))
-            from ..family import relay_storage
-            relay_storage.purge_lineage(connection, lineage_id)
-            connection.execute("DELETE FROM collaboration_projection_work WHERE resource_id=%s", (lineage_id,))
-            family_storage.store_program(connection, lineage_id, {"function_blocks": []}, deleted_at)
-            # The deletion intent can contain a graph already detached from its Families.
-            # Keep each tombstone publishable independently of that graph snapshot.
-            connection.execute("""INSERT INTO collaboration_projection_work(resource_id)
-                SELECT resource_id FROM families WHERE lineage_id=%s ORDER BY resource_id
-                ON CONFLICT(resource_id) DO UPDATE SET lease_token='',available_at=now()""", (lineage_id,))
+            from ..graph.deletions import deletion_scope, remove_graph_objects
+            from management_portal.resources.directory.registrations import record_removal
+            lineage = connection.execute("SELECT title,project_id FROM lineages WHERE lineage_id=%s FOR UPDATE",
+                                         (lineage_id,)).fetchone()
+            if connection.execute("SELECT 1 FROM lineage_nodes n JOIN residents r ON r.resident_id=n.node_id "
+                                  "WHERE n.lineage_id=%s LIMIT 1", (lineage_id,)).fetchone():
+                raise ValueError("Retire the member Residents before removing their Lineage")
+            with deletion_scope(connection):
+                record_removal(connection, "lineage", lineage_id, actor=deleted_by, title=lineage["title"],
+                               parent_id=lineage["project_id"] or "", project_id=lineage["project_id"] or "", deleted_at=deleted_at)
+                delete_folder(connection, table="lineages", identity=lineage_id,
+                              folder=lineage_folders([lineage_id], connection=connection)[lineage_id], actor=deleted_by)
+                from ..family import relay_storage
+                relay_storage.purge_lineage(connection, lineage_id)
+                family_storage.store_program(connection, lineage_id, {"function_blocks": [], "updated_by": deleted_by}, deleted_at)
+                owned = connection.execute("""SELECT node_id AS id FROM lineage_nodes WHERE lineage_id=%s
+                    UNION ALL SELECT edge_id FROM lineage_edges WHERE lineage_id=%s""", (lineage_id,lineage_id))
+                remove_graph_objects(connection, lineage_id, [r["id"] for r in owned.fetchall()],
+                                     actor=deleted_by, at=deleted_at, include_residents=True)
             for path in connection.execute(
                 "SELECT trigger_path_id FROM trigger_path_work WHERE lineage_id=%s ORDER BY trigger_path_id",
                 (lineage_id,),
             ).fetchall():
                 trigger_path_storage.cancel(connection, path["trigger_path_id"], at=deleted_at)
-            for table in (*program_work_storage.COLUMNS, *wire_delivery_storage.COLUMNS, "lineage_shared_state", "lineage_drafts"):
+            for table in (*program_work_storage.COLUMNS, *wire_delivery_storage.COLUMNS, "lineage_shared_state"):
                 connection.execute(f'DELETE FROM {table} WHERE lineage_id=%s', (lineage_id,))
-            blackboard_storage.purge_lineage(connection, lineage_id)
-            self.deletions.delete(lineage_id)
-            connection.execute('DELETE FROM project_lineage_entries WHERE lineage_id=%s', (lineage_id,))
+            blackboard_storage.clear_entries(connection, lineage_id)
+            connection.execute('DELETE FROM lineages WHERE lineage_id=%s', (lineage_id,))
             self.project_graphs.synchronize(connection, projects)
         self.database.write(write)
 
@@ -438,7 +438,7 @@ class LineageDefinitions:
     def lineage_ids_for_resident(self, resident_id: str) -> list[str]:
         with self.database.read() as connection:
             rows = connection.execute(
-                '\n                SELECT n.lineage_id FROM residents r JOIN lineage_nodes n ON n.node_id=r.resident_id WHERE r.resident_id=%s AND r.deleted_at IS NULL\n                ORDER BY lineage_id\n                ',
+                '\n                SELECT n.lineage_id FROM residents r JOIN lineage_nodes n ON n.node_id=r.resident_id WHERE r.resident_id=%s\n                ORDER BY lineage_id\n                ',
                 (resident_id,),
             ).fetchall()
         return [str(row["lineage_id"]) for row in rows]
@@ -449,39 +449,44 @@ class LineageDefinitions:
     ) -> tuple[dict[str, Any], dict[str, Any]]:
         """Read definition and runtime from one PostgreSQL snapshot."""
 
-        from .snapshot_cache import versions
-        with self.database.snapshot() as connection:
-            def definition():
-                return _read_definition(connection, lineage_id)
+        from management_common.portal.database import _database_schema
+        from management_common.state.notifications import generations
+        from ..read_snapshot import display_read
 
-            def runtime():
-                return lineage_data_runtime.runtime_from_connection(connection, lineage_id)
+        def load():
+            with self.database.snapshot() as connection:
+                graph = _read_definition(connection, lineage_id)
+                runtime = lineage_data_runtime.runtime_from_connection(connection, lineage_id)
+            return graph, runtime
 
-            tokens = versions(connection, lineage_id)
-            if tokens is None:
-                graph, state = definition(), runtime()
-            else:
-                from management_portal.execution.transaction_facts import current_execution_versions
-                graph = self.snapshot_cache.read((lineage_id, "graph"), tokens[0], definition)
-                observations = current_execution_versions(connection, [node["id"] for node in graph["nodes"]])
-                state = self.snapshot_cache.read((lineage_id, "runtime"), (tokens[1], observations), runtime)
-        return lineage_state_domains.definition_projection(graph), state
+        if not display_read(self.database):
+            graph, runtime = load()
+            return lineage_state_domains.definition_projection(graph), runtime
+        graph_key = f"{self.database.schema}:snapshot:{lineage_id}"
+        agent = _database_schema("agent")
+
+        def dependencies(pair):
+            return (graph_key, *(f"{agent}:observation:{node['id']}" for node in pair[0]["nodes"]))
+
+        graph, runtime = deepcopy(self.snapshot_cache.read_dynamic(
+            lineage_id, (graph_key, f"{agent}:observation:*"), load, dependencies, clock=generations(self.database.dsn)))
+        return lineage_state_domains.definition_projection(graph), runtime
 
 
 def terminal_observers(connection, resident_id, event_type):
     rows = connection.execute("""
         SELECT n.lineage_id, n.node_id
         FROM lineage_nodes n JOIN lineage_components c ON c.node_id=n.node_id
-        JOIN lineages l ON l.lineage_id=n.lineage_id AND l.deleted_at IS NULL
-        WHERE n.node_type='event_source' AND n.deleted_at IS NULL
+        JOIN lineages l ON l.lineage_id=n.lineage_id
+        WHERE n.node_type='event_source'
           AND lower(c.config_json->>'event_type')=%s
           AND (c.config_json->>'resident_scope'='system'
             OR EXISTS (SELECT 1 FROM lineage_edges e WHERE e.lineage_id=n.lineage_id
-        AND e.edge_type='watch' AND e.deleted_at IS NULL
+        AND e.edge_type='watch'
         AND e.target_node_id=%s AND e.source_node_id=n.node_id)
             OR (c.config_json->>'resident_scope'='lineage' AND (
         EXISTS (SELECT 1 FROM lineage_nodes m WHERE m.lineage_id=n.lineage_id
-            AND m.node_id=%s AND m.node_type='resident' AND m.deleted_at IS NULL)
+            AND m.node_id=%s AND m.node_type='resident')
         OR EXISTS (SELECT 1 FROM lineage_node_references r
             WHERE r.lineage_id=n.lineage_id AND r.node_id=%s))))
         ORDER BY n.lineage_id,n.node_id

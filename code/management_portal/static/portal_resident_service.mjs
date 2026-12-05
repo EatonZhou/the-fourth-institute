@@ -541,8 +541,6 @@ export default (function () {
       if (args.resident_id && /^(Get|List|Search|Preview)/.test(name)) return readResident(args.resident_id, operation);
       return operation();
     };
-    const watch = options.watch
-      || ((name, args, onBatch, controls) => window.PortalInstructionClient.watch(name, args, onBatch, controls));
     const watchboardRuns = new Map();
     const inputArguments = payload => ({
       resident_id: required(payload.resident_id, "resident_id"),
@@ -657,32 +655,12 @@ export default (function () {
           include_inherited_context: true,
         }).then(result => result?.inheritance || null);
       },
-      // One read of the events after a cursor: the first batch of
-      // WatchConversationEvents, which the server sends at once with a checkpoint.
       events(residentId, { afterCursor = 0, limit = 500 } = {}) {
         const id = required(residentId, "resident_id");
-        const cursor = Math.max(0, Number(afterCursor || 0));
-        const size = Math.max(1, Number(limit || 500));
-        return new Promise((resolve, reject) => {
-          let settled = false;
-          const subscription = watch("WatchConversationEvents", { resident_id: id, after_cursor: cursor, limit: size }, items => {
-            if (settled) return;
-            settled = true;
-            subscription.close("first_batch_read");
-            const checkpoint = [...items].reverse().find(item => item?.high_watermark !== undefined) || {};
-            resolve({
-              resident_id: id,
-              events: items.filter(item => item?.event).map(item => item.event),
-              cursor: Number(checkpoint.cursor ?? cursor),
-              high_watermark: Number(checkpoint.high_watermark ?? cursor),
-            });
-          }, { includeEmptyBatches: true });
-          subscription.done.then(() => {
-            if (!settled) { settled = true; reject(new Error("WatchConversationEvents ended before its first batch")); }
-          }, error => {
-            if (!settled) { settled = true; reject(error); }
-          });
-        });
+        return execute("GetConversationEvents", {
+          resident_id: id, after_cursor: Math.max(0, Number(afterCursor || 0)),
+          limit: Math.max(1, Number(limit || 500)),
+        }).then(page => ({ ...page, resident_id: id }));
       },
       deliveryExecution(idempotencyKey) {
         return execute("GetInstructionExecution", {instruction: "DeliverMessage", idempotency_key: idempotencyKey});

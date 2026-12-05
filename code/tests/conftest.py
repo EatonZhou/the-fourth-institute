@@ -252,17 +252,10 @@ def isolate_portal_databases(request, monkeypatch, tmp_path, process_configurati
 
 
 @pytest.fixture(autouse=True)
-def permission_system_off(isolate_portal_databases, monkeypatch: pytest.MonkeyPatch):
-    """Cases run with the permission system switched off unless they ask for it.
-
-    A case of permissions turns it on with ``permission_test_support.permissions``
-    (the default scheme on an instance the case builds).
-    """
-
-    del isolate_portal_databases  # set up first, so it is torn down after monkeypatch
-    from management_portal import permission_system
-
-    monkeypatch.setattr(permission_system, "configured_mode", lambda: permission_system.OPEN)
+def domain_permission_backend(isolate_portal_databases, monkeypatch):
+    """Use a test double for business-domain cases, or the real PAR fixture for authorization cases."""
+    from tests.support.permission_test_support import install_domain_test_backend
+    install_domain_test_backend(monkeypatch)
 
 
 @pytest.fixture

@@ -9,7 +9,7 @@
   const DEPENDENCIES = Object.freeze([
     "alertError", "assetsJobRunning", "cancelPdfRendering", "ccfPaperEnrichment", "ensureCcfPaperEnrichment",
     "loadCollectorJobs", "loadDetailSections", "refreshAssetsProjection", "refreshDeepReadProjection",
-    "refreshExpProjection", "refreshFigureProjection", "resumePaperRegistrationPolling", "resumeReviewPolling", "state",
+    "loadReviewStatus", "refreshExpProjection", "refreshFigureProjection", "resumePaperRegistrationPolling", "resumeReviewPolling", "state",
   ]);
 
   function createProjection(dependencies) {
@@ -18,7 +18,7 @@
     const {
       alertError, assetsJobRunning, cancelPdfRendering, ccfPaperEnrichment, ensureCcfPaperEnrichment,
       loadCollectorJobs, loadDetailSections, refreshAssetsProjection, refreshDeepReadProjection,
-      refreshExpProjection, refreshFigureProjection, resumePaperRegistrationPolling, resumeReviewPolling, state,
+      loadReviewStatus, refreshExpProjection, refreshFigureProjection, resumePaperRegistrationPolling, resumeReviewPolling, state,
     } = dependencies;
 
     let paperProjectionSyncTimer = 0;
@@ -96,7 +96,12 @@
           await refreshFigureProjection();
           if (!current()) return;
         }
-        if (selectedFields.has("review") && state.mode === "review") {
+        const refreshReviews = (snapshot || selectedFields.has("review")) && state.mode === "review";
+        if (snapshot || selectedFields.has("review")) {
+          await loadReviewStatus(selectedId, { refreshDetails: !refreshReviews });
+          if (!current()) return;
+        }
+        if (refreshReviews) {
           await loadDetailSections(selectedId, ["reviews"], { render: true, force: true });
           if (!current()) return;
         }

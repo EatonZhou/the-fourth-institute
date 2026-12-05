@@ -169,7 +169,7 @@ await sdk.resource('read_many', { addresses, format: 'text' }); // 或 yaml
 
 门面对话的运行、排队和未读标记来自原生 Chat Workspace 状态，同时写入活动轨入口的可访问名称与提示；恢复布局后的发送仍须与当前 facade 绑定一致。进展摘要按当前产品 Design 呈现成果与体验，来源及验证细节按需展开；没有可读取依据时不标记为已验证。摘要条目使用批次文件独立行锚点，以保持跨功能区对象身份一致。
 
-实现归属：page.py 校验清单，tables.py 的 page_packages 与 versions 同事务保存；semantics.py 鉴权对象；projection_host.js 管理 Panel 生命周期、Context 和原生 Chat 桥接；projection_sdk.js 只负责隔离通道。设计索引为 SPEC.md 的 decision_7a5ae487e2e9 与 decision_13e1a748cf04。
+实现归属：page.py 校验清单，tables.py 的 versions 在同一行保存清单、面板和应用包；semantics.py 鉴权对象；projection_host.js 管理 Panel 生命周期、Context 和原生 Chat 桥接；projection_sdk.js 只负责隔离通道。设计索引为 SPEC.md 的 decision_7a5ae487e2e9 与 decision_13e1a748cf04。
 
 首个工作台是 `workbench_75b51c00005e`，入口 `/workbenches/view?id=workbench_75b51c00005e`。提交 `development_app` 源码后，用本文开头的 `development_projection --commit <SHA>` 生成应用包定义，通过 HATG UpdateResource 保存构建成功的新修订并独立发布。读取 architecture/modules.yaml、architecture/evolution.yaml 与 IMPROVE.md；阶段摘要的接入由汇报成员提供真实资源和结构，无摘要时显示缺少依据。
 

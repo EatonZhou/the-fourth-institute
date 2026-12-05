@@ -52,26 +52,26 @@ def reply(relay_family, permissions):
 
 def context(r, **overrides):
     return _family_note_context(overrides.get("view", r.view), overrides.get("effect", EFFECT),
-           overrides.get("instruction", "RelayMessage"), overrides.get("args", r.args),
+           overrides.get("instruction", "RelayRequest"), overrides.get("args", r.args),
            overrides.get("context", r.context), lineage_id=overrides.get("lineage", r.lineage),
            event=overrides.get("event", r.event))
 
 
 def test_external_reply_isa_denial_then_scoped_original_delivery_once(reply):
     r = reply
-    denied = run("RelayMessage", r.args, actor=EXTERNAL, entry="lineage")
+    denied = run("RelayRequest", r.args, actor=EXTERNAL, entry="lineage")
     assert denied.error["code"] == "instruction.forbidden"
     c = context(r)
     assert c.caller == r.f.facade
-    delivered = run("RelayMessage", r.args, actor=c.caller, entry=c.entry).raise_for_error()
+    delivered = run("RelayRequest", r.args, actor=c.caller, entry=c.entry).raise_for_error()
     assert delivered["status"] == "relayed"
     message = r.repo.message(r.f.member, delivered["message_id"])
     assert message["author_id"] == EXTERNAL
     assert message["content_parts"] == r.original["content_parts"]
     assert r.repo.message(r.f.facade, r.original["message_id"]) == r.original
-    assert run("RelayMessage", r.args, actor=c.caller, entry=c.entry).raise_for_error() == delivered
+    assert run("RelayRequest", r.args, actor=c.caller, entry=c.entry).raise_for_error() == delivered
     # The sender never gained contributor, including after a successful automatic relay.
-    assert run("RelayMessage", r.args, actor=EXTERNAL).error["code"] == "instruction.forbidden"
+    assert run("RelayRequest", r.args, actor=EXTERNAL).error["code"] == "instruction.forbidden"
 
 
 @pytest.mark.parametrize("change", ["ordinary", "other-effect", "other-family", "other-lineage", "web",
@@ -114,7 +114,7 @@ def test_scoped_relay_keeps_original_stop_and_failure_boundary(reply, state):
     r = reply
     r.repo.set_input_state(r.f.facade, r.original["message_id"], state)
     c = context(r)
-    result = run("RelayMessage", r.args, actor=c.caller, entry=c.entry)
+    result = run("RelayRequest", r.args, actor=c.caller, entry=c.entry)
     if state == "cancelled":
         assert result.raise_for_error()["status"] == "withdrawn"
     else:
@@ -125,7 +125,7 @@ def test_scoped_relay_keeps_original_stop_and_failure_boundary(reply, state):
 
 def test_finished_effect_retains_actual_caller_after_instruction_receipt_cleanup():
     from management_portal.society_service.lineage.effect_script_journal import call_summary
-    calls = call_summary({"calls": {"c1": {"caller": "resident_123456789abc", "instruction": "RelayMessage",
+    calls = call_summary({"calls": {"c1": {"caller": "resident_123456789abc", "instruction": "RelayRequest",
                          "instruction_id": "inst_lin_example", "ok": True}}})
     assert calls[0]["caller"] == "resident_123456789abc"
 
@@ -230,9 +230,9 @@ def test_stewards_new_assignment_keeps_its_author_across_a_correlated_facade(rel
                     "quote": {"message_id": missing["message_id"]}},
     }, actor=f.steward).raise_for_error()
     args = {"resident_id": f.member, "message_id": followup["message_id"], "member_id": f.spare}
-    continued = run("RelayMessage", args, actor=ACTOR).raise_for_error()
+    continued = run("RelayRequest", args, actor=ACTOR).raise_for_error()
     assert continued["status"] == "relayed"
-    assert run("RelayMessage", args, actor=ACTOR).raise_for_error()["message_id"] == continued["message_id"]
+    assert run("RelayRequest", args, actor=ACTOR).raise_for_error()["message_id"] == continued["message_id"]
     received = repo.message(f.spare, continued["message_id"])
     assert received["author_id"] == f.steward
     assert received["content_parts"] == repo.message(f.member, followup["message_id"])["content_parts"]
@@ -291,7 +291,7 @@ def test_nested_reply_resolves_outward_writer_through_saved_relay_not_quote_exce
     view = {"function_blocks": [{"id": f.inner_id, "family": {"facade": f.member, "members": [f.spare]},
              "elements": [{"id": EFFECT, "kind": "component", "key": "router"}]}]}
     args = dict(resident_id=f.member, message_id=copy["message_id"], member_id=f.spare)
-    c = _family_note_context(view, EFFECT, "RelayMessage", args,
+    c = _family_note_context(view, EFFECT, "RelayRequest", args,
             InstructionContext(caller=EXTERNAL, entry="lineage"), lineage_id=inner["lineage_id"], event=event)
     assert c.caller == f.member
     second = relay_domain.relay_message(f.member, copy["message_id"], f.spare, c.caller)

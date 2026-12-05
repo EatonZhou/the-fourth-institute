@@ -52,7 +52,7 @@ def facts():
 def off(monkeypatch):
     """The permission system off; permission instructions run on this process's implementation, unchecked."""
     implementation = PARPermissions()
-    monkeypatch.setattr(permission_system, "configured_mode", lambda: permission_system.OPEN)
+    monkeypatch.setattr(implementation, "passes", lambda *args, **kwargs: True)
     monkeypatch.setattr(permission_system, "_IMPLEMENTATION", implementation)
     yield implementation
     permission_system.forget_implementation()
@@ -87,15 +87,10 @@ def contents(scheme_id, **filters):
     return {(item["effect"], item["p"], item["a"], item["r"]) for item in listed}
 
 
-def test_schemes_stay_editable_while_the_permission_system_is_off(off):
-    """权限系统关闭时方案照常查看和编辑
-
-    关闭时 GetPermissionSystem 报告开启时将使用的方案和它是否需要生成实例；任何已登录主体都能创建、修改方案，
-    复制方案连同实例一起复制，编译错误带 JSON 路径；调用信封给出的 expected_version 过期时返回版本冲突并带当前版本，
-    不给时按当前内容保存，与开启时一致。
-    """
+def test_authorized_scheme_edit_and_version_conflict(off):
+    """已授权的调用者可以复制、修改方案，过期版本产生冲突。"""
     system = call("GetPermissionSystem")
-    assert (system["enabled"], system["mode"], system["needs_regenerate"]) == (False, "open", True)
+    assert (system["enabled"], system["mode"], system["needs_regenerate"]) == (True, "par", True)
     assert all(system["allows"].values())
     assert {key: system["scheme"][key] for key in ("scheme_id", "version", "builtin")} == {
         "scheme_id": "default", "version": 0, "builtin": True}
@@ -264,19 +259,15 @@ def test_schemes_report_the_instructions_they_leave_unmapped(off):
     assert call("GetPermissionSchemeActivationPreview", scheme_id="team")["unmapped"] == ["CreateLineage", "RunScript"]
 
 
-def test_a_scheme_activated_while_off_is_completed_when_turned_on(off):
-    """关闭时启用方案只记录选择，开启时把它的实例补齐
-
-    关闭时 ActivatePermissionScheme 不改实例，报告开启时补齐将新增、移动和删除的数量；GetPermissionSystem、方案列表和读取都把它标为启用；它不能删除。
-    开启时实例补齐：期间新建的 Project 得到规则给它的表项，实例中的编辑保留。内置方案也可以启用（§5.11）。
-    """
+def test_activate_synchronizes_current_objects_atomically(off):
+    """激活方案时同步现有对象，重新准备时没有新增项。"""
     call("CreatePermissionScheme", scheme_id="team", rules=rules())
     kept = call("CreatePermissionEntry", scheme_id="team", p="carol", a="@admin", r=LINEAGE)["entry"]
     later = [*facts(), Fact("project", "LaterProject")]
     planned = call("ActivatePermissionScheme", scheme_id="team", objects=lambda: later)
     assert planned["activated"] is True and planned["regenerate"] is False
     assert (planned["added_nodes"], planned["removed_nodes"]) == (2, 0) and planned["added_entries"] > 0
-    assert ("permit", "LaterProject", "@admin", "LaterProject") not in contents("team")
+    assert ("permit", "LaterProject", "@admin", "LaterProject") in contents("team")
     assert call("GetPermissionSchemeActivationPreview", scheme_id="default")["activated"] is False
 
     assert call("GetPermissionSystem")["scheme"]["scheme_id"] == "team"
@@ -286,7 +277,7 @@ def test_a_scheme_activated_while_off_is_completed_when_turned_on(off):
     assert refused("DeletePermissionScheme", scheme_id="team").code == "instruction.conflict"
 
     report = PARPermissions().prepare_active(later)
-    assert report["scheme_id"] == "team" and report["regenerate"] is False and report["added_entries"] == planned["added_entries"]
+    assert report["scheme_id"] == "team" and report["regenerate"] is False and report["added_entries"] == 0
     assert ("permit", "LaterProject", "@admin", "LaterProject") in contents("team")
     assert kept["entry_id"] in {item["entry_id"] for item in call("ListPermissionEntries", scheme_id="team", p="carol")["entries"]}
 
@@ -738,17 +729,13 @@ def test_completing_at_startup_and_hourly_repairs_missed_syncs_and_keeps_every_r
     assert [item["entry_id"] for item in call("ListPermissionEntries", p="carol", r="@operations")["entries"]] == [entry["entry_id"]]
 
 
-def test_a_project_created_while_off_is_managed_by_its_creator_when_turned_on(off):
-    """关闭时创建的 Project 在开启后由创建者管理
-
-    创建者写在 Project 自己的登记记录里（created_by），权限系统不另存创建者；关闭时同步资源不维护实例。开启时从登记记录生成实例，
-    实习用户创建者因“Project 创建人”得到 admin，记录里没有创建者的 Project 不给。
-    """
+def test_creator_is_project_administrator_after_resource_sync(off):
+    """资源同步根据 Project 的创建者写入管理权限。"""
     from management_portal.resources import project_registry
     from management_portal.permission_system.facts import fact_from_record
 
     record = {"id": "NewProject", "directory": {"owner_id": "NewProject"}, "status": "active", **permission_system.creation_fields("alice")}
-    assert permission_system.sync_resource({**record, "resource_id": "NewProject"}, resource_type="project") is False
+    assert permission_system.sync_resource({**record, "resource_id": "NewProject"}, resource_type="project") is True
     with project_registry.mutate() as registry:
         registry["projects"].append(record)
     saved = next(item for item in project_registry.load()["projects"] if item["id"] == "NewProject")

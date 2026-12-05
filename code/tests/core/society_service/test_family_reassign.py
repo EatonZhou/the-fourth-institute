@@ -41,7 +41,7 @@ def _reassign(family, request, member, actor="sample_admin", reason="这是 stew
 def test_a_reassigned_request_moves_to_the_named_member_and_leaves_a_correction(family):
     """改派把门面请求交给指定成员，并留下改派纠正
 
-    RelayMessage reassign=true 撤回原成员还在排队的副本，以原发送者把请求交给新成员；门面的转交记录指向新成员并保留改派来源；改派纠正写入 family_corrections_<门面>，并以 info 告诉 steward。
+    ReassignRequest 撤回原成员还在排队的副本，以原发送者把请求交给新成员；门面的转交记录指向新成员并保留改派来源；改派纠正写入 family_corrections_<门面>，并以 info 告诉 steward。
     """
     facade, wrong, right = family["facade"], family["wrong"], family["right"]
     request = family["ask"]("steward 的行动逻辑可以再优化")
@@ -400,7 +400,7 @@ def test_facade_only_author_can_reassign_to_private_member_without_direct_visibi
     permissions.users("sample_admin", category="intern")
     permissions.place(*(Fact("resident", rid) for rid in (family["facade"], family["wrong"], family["right"], family["steward"], outsider)))
     permissions.grant("sample_admin", family["facade"], "@contributor")
-    permissions.deny("sample_admin", family["facade"], "RelayMessage:relay")
+    permissions.deny("sample_admin", family["facade"], "RelayRequest")
     for rid in (family["wrong"], family["right"], family["steward"], outsider):
         permissions.deny("sample_admin", rid, "@viewer")
     monkeypatch.setattr(family_facade, "validate_relay", _REAL_VALIDATE_RELAY)

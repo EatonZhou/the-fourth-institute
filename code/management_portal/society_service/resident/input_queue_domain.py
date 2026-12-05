@@ -468,23 +468,17 @@ def _publish_pending_turn_setting(resident_id, expected_execution_id, execution_
 
 
 def sync_resident_quota_overrides(residents: list[dict[str, Any]] | None = None) -> bool:
-    deleted = []
     if residents is None:
         from . import catalog as resident_catalog, storage as resident_storage
         catalog = resident_catalog.get_catalog()
         with catalog.state_store.database.read() as connection:
             ids = resident_storage.quota_override_resident_ids(connection)
-            deleted = [row["resident_id"] for row in connection.execute(
-                "SELECT resident_id FROM residents WHERE deleted_at IS NOT NULL ORDER BY resident_id"
-            )]
         residents = catalog.get_many(ids)
     policies = [policy for record in residents if record and not record.get("deleted_at")
                 and (policy := resident_record_domain.resident_quota_override(record))]
     try:
         if policies:
             execution_port.configure_binding_quota_overrides(policies)
-        for offset in range(0, len(deleted), 512):
-            execution_port.forget_binding_quota_overrides([f"resident:{rid}" for rid in deleted[offset:offset+512]])
         return True
     except Exception as error:
         print(f"Resident quota override sync failed: {type(error).__name__}", file=sys.stderr)

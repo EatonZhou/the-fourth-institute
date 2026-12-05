@@ -8,7 +8,6 @@ from types import SimpleNamespace
 
 import pytest
 
-from management_portal.execution.accounts import registrations as account_registrations
 from management_portal.society_service.family import role_intake as quota; from management_portal.society_service.resident import account_policy as policy, backend as resident_backend, execution_work as work, input_queue_domain as intake, record_domain as records, restart_domain as restart, conversation_stream as conversation
 from management_portal.society_service.domain_ports import execution_port
 from tests.support.cross_owner_storage_test_support import ACTOR, owners  # noqa: F401
@@ -29,7 +28,6 @@ def switching(team, monkeypatch):
     gate = {"state": "closed", "reason": "quota_used_up", "account_id": "codex_one"}
     order = ["codex:subscription_login"]
     calls = []
-    monkeypatch.setattr(account_registrations, "resolve_role", lambda name: ({"account_selection": "auto", "backend_priority": order}, False))
     service = SimpleNamespace(accounts=lambda: {"accounts": accounts},
         binding_quota_states=lambda bindings: {"resident:" + record["resident_id"]: dict(gate)})
     monkeypatch.setattr(execution_port, "service", lambda: service)
@@ -40,8 +38,6 @@ def switching(team, monkeypatch):
 def test_resident_controls_are_independent_from_site_order(switching, monkeypatch):
     f = switching
     settings = f.record["execution_settings"]
-    settings["backend_role"] = "special"
-    monkeypatch.setattr(account_registrations, "resolve_role", lambda *_: pytest.fail("Unexpected site lookup"))
     assert quota.auto_migration_enabled(f.record)
     assert quota.auto_migration_priority(f.record) == []
     settings.update(auto_switch_on_quota=False, emergency_switch_order=["claude:subscription_login"])

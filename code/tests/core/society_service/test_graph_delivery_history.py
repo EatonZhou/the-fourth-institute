@@ -89,7 +89,7 @@ def test_deleted_wire_recovery_preserves_live_unknown_delivery(lineage_id):
             (WIRE, lineage_id),
         )
         graph_storage.delete_missing(
-            c, lineage_id, {WIRE}, set(), "2026-12-04T00:00:00Z"
+            c, lineage_id, {WIRE}, set(), "2026-12-04T00:00:00Z", actor="sample_admin"
         )
     assert paths.get(lineage_id, path)["status"] == "cancelled"
     assert program_wire_queue.pending_wire_deliveries(lineage_id, WIRE) == []

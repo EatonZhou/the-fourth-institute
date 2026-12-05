@@ -26,7 +26,7 @@ w.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
 w.matchMedia = query => Object.assign(new w.EventTarget(), { media: query, matches: false });
 w.PortalIdentity = { username: () => 'sample_admin' };
 w.eval(input.routeScript);
-for (const name of ['portal_state.js', 'portal_page_state.js', 'portal_text.js', 'portal_ui_primitives.js', 'portal_ui.js',
+for (const name of ['portal_refresh_coordinator.js', 'portal_state.js', 'portal_page_state.js', 'portal_text.js', 'portal_ui_primitives.js', 'portal_ui.js',
   'portal_overlay.js', 'portal_resource_chips.js', 'portal_image_editor.js', 'portal_editor_open_service.js',
   'portal_command_registry.js', 'portal_workbench_context.js', ...portalWorkbenchScripts(), 'resident_protocol.js', ...chatWorkspaceScripts()]) {
   w.eval(fs.readFileSync(fixtureStaticPath(name), 'utf8'));
@@ -461,13 +461,17 @@ async function absentAccountIdentityDoesNotBorrowQuota() {
 }
 
 async function quotaPollingLifecycle() {
-  const nativeInterval = w.setInterval, nativeClear = w.clearInterval;
-  const pulses = new Map(); let sequence = 0, hidden = false;
+  let hidden = false;
   Object.defineProperty(w.document, 'hidden', {configurable: true, get: () => hidden});
-  w.setInterval = (fn, delay) => delay === 15000 ? (pulses.set(--sequence, fn), sequence) : nativeInterval.call(w, fn, delay);
-  w.clearInterval = id => { if (!pulses.delete(id)) nativeClear.call(w, id); };
+  w.EventSource = class {};
+  w.PortalEvents = {isConnected: () => true};
   const reads = () => calls.filter(call => call[0] === 'GetAgentStatusSummary').length;
-  const pulse = async () => { for (const fn of pulses.values()) fn(); await settle(); };
+  const pulse = async () => {
+    w.dispatchEvent(new w.CustomEvent('portal:change', {detail: {
+      domains: ['projection'], projection_changes: {account_quota: {current: ['usage']}},
+    }}));
+    await new Promise(resolve => setTimeout(resolve, 130));
+  };
   const visibility = async value => { hidden = !value; w.document.dispatchEvent(new w.Event('visibilitychange')); await settle(); };
   const container = w.document.createElement('section'); w.document.body.append(container);
   const view = w.PortalChatWorkspace.mountFamilyStatus('res_facade', container);
@@ -482,9 +486,9 @@ async function quotaPollingLifecycle() {
       quotaFailure = null; view.refresh(); await settle(); assert.equal(reads(), denied + 1, 'explicit Family refresh recovers');
     }
     view.close(); const closed = reads(); await pulse(); assert.equal(reads(), closed, 'closed Family view is quiet');
-    view.destroy(); assert.equal(pulses.size, 0);
+    view.destroy();
     await visibility(false); await visibility(true); assert.equal(reads(), closed, 'destroyed Family view stays quiet');
-  } finally { quotaFailure = null; view.destroy(); container.remove(); w.setInterval = nativeInterval; w.clearInterval = nativeClear; }
+  } finally { quotaFailure = null; view.destroy(); container.remove(); }
 }
 
 const watchdog = setTimeout(() => { console.error('Family status test did not complete'); process.exit(1); }, 15000);

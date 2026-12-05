@@ -73,11 +73,9 @@ def test_native_quote_answer_uses_user_entry_and_never_persists_content(answers,
     deliver(r, reference, text=text)  # same inbound id: no second submission
     assert len(r.submissions) == 1
     with r.notices.router.connect() as c:
-        for table in ('notification_deliveries', task_table(), 'audit_events', 'meta'):
+        for table in ('notification_deliveries', task_table(), 'meta'):
             raw = json.dumps([dict(row) for row in c.execute('SELECT * FROM ' + table).fetchall()], default=str)
             assert PRIVATE_ANSWER not in raw and PRIVATE_QUESTION not in raw
-        audits = c.execute("SELECT payload_json FROM audit_events WHERE event_type='question_answer'").fetchall()
-        assert audits[-1]['payload_json'] == {'resident_id': MEMBER, 'message_id': '0', 'result': 'answered', 'reason': ''}
     assert PRIVATE_ANSWER not in str(capsys.readouterr())
 
 
@@ -221,7 +219,7 @@ def test_question_set_uses_web_answer_slot_and_exact_question_indices(question_s
     deliver(r, reference, text='1', message_id=901)
     assert len(r.submissions) == 1 and '已经处理过' in sent_text(r)
     with r.notices.router.connect() as c:
-        for table in (task_table(), 'notification_deliveries', 'audit_events'):
+        for table in (task_table(), 'notification_deliveries'):
             raw = json.dumps([dict(row) for row in c.execute('SELECT * FROM ' + table).fetchall()], default=str)
             assert PRIVATE_ANSWER not in raw and PRIVATE_QUESTION not in raw
 
@@ -368,9 +366,6 @@ def test_format_failure_text_reaches_assistant_when_quoted(answers, quote_receip
         for table in ('notification_deliveries', task_table(), 'meta'):
             raw = json.dumps([dict(row) for row in c.execute('SELECT * FROM ' + table).fetchall()], default=str)
             assert PRIVATE_ANSWER not in raw
-        audits = json.dumps([dict(row) for row in c.execute(
-            "SELECT * FROM audit_events WHERE event_type IN ('quote_received','question_answer')").fetchall()], default=str)
-        assert PRIVATE_ANSWER not in audits and PRIVATE_QUESTION not in audits
     assert PRIVATE_ANSWER not in str(capsys.readouterr())
 
 

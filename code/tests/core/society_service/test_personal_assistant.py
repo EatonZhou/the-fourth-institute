@@ -26,7 +26,6 @@ def test_personal_family_can_precede_first_ai_account(tmp_path, future_creation_
     from management_portal.society_service.resident import runtime_domain as resident_runtime_domain
     from management_portal.society_service.domain_ports import execution_port
     assert account_registrations.registrations() == []
-    assert account_registrations.roles() == []
     accounts = []
     monkeypatch.setattr(execution_port, "service", lambda: SimpleNamespace(accounts=lambda: {"accounts": accounts}))
     monkeypatch.setattr(account_selection, "observations", lambda: accounts)
@@ -96,8 +95,8 @@ def test_personal_family_can_precede_first_ai_account(tmp_path, future_creation_
     assert [rid for rid, _ in starts] == [other["resident_id"]]
     assert resident_execution_work.read(steward) == job
 
-    # Explicitly assigning an execution role releases the original organization input.
-    first_account = "claude_fixture"
+    # Explicitly choosing an execution account releases the original organization input.
+    route = "claude_fixture"
     if first_default == "provider_api":
         account_registrations.create_registration({"account_id": "deepseek_only", "provider": "provider_api",
             "kind": "api_profile", "config": {"api_id": "deepseek_test"}}, "newcomer")
@@ -105,16 +104,14 @@ def test_personal_family_can_precede_first_ai_account(tmp_path, future_creation_
                          "kind": "api_profile", "billing_account_id": "deepseek_test", "status": "ok",
                          "quota_reserve": {"status": "available", "fresh": False, "remaining": None,
                                            "close_threshold": {"metric": "balance", "value": 0}}})
-        first_account = "deepseek_only"
-    account_registrations.update_role("organization", first_account, "", "", 0, "newcomer")
-    configuration = resident_runtime_domain.read_resident_runtime_settings(steward)
-    configuration["backend_role"] = "organization"
-    resident_runtime_domain.write_resident_runtime_settings(steward, configuration)
+        route = "deepseek_test"
+    from management_portal.society_service.resident.record_domain import save_resident_record
+    steward.update(backend=first_default, backend_route_id=route)
+    save_resident_record(steward, commit_configuration=True)
     coordinator._recover_resident(family["steward"])
     assert coordinator.snapshot()["last_error"] == ""
     assert starts[-1][0] == family["steward"]
     assert resident_execution_work.read(steward)["user_message_id"] == job["user_message_id"]
-    # The worker binds the previously unconfigured role to the registered account.
     # The API identifier in the Resident is a provider, not a native account route.
     resident_execution_domain.bind_before_execution(steward, "newcomer")
     bound = resident_catalog.get_catalog().get(family["steward"])

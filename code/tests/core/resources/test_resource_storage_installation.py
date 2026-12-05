@@ -8,6 +8,15 @@ import pytest
 from tests.support.feature_storage_installation_support import database_environment
 
 
+BACKEND_COLLECTION = 'aibackend'
+BACKEND_ID = 'aibackend_123456789abc'
+
+
+def backend_record(**fields):
+    return {'resource_id': BACKEND_ID, 'resource_type': BACKEND_COLLECTION,
+            'key': 'api:storage-test', 'title': 'Storage test', 'grantees': [], **fields}
+
+
 def installed_schemas(environment):
     dsn, namespace = environment
     with psycopg.connect(dsn) as connection:
@@ -23,7 +32,7 @@ def test_cold_read_never_installs_resource_schema(database_environment, kind):
     from management_portal.resources.workspace.store import WorkspaceStore
     from management_portal.society_service.shared.resource_index_store import IndexStore
     reads = {
-        'registry': lambda: RegistryStore().get('sample', 'object'),
+        'registry': lambda: RegistryStore().get(BACKEND_COLLECTION, BACKEND_ID),
         'types': lambda: ResourceTypeStateStore().rows(),
         'registration': lambda: ResourceRegistrationStore().existing('tool', {}, actor='alice', operation_id='uninstalled'),
         'content': lambda: ContentChangeStore().for_execution('execution', 'alice'),
@@ -31,10 +40,10 @@ def test_cold_read_never_installs_resource_schema(database_environment, kind):
         'index': lambda: IndexStore(),
     }
     assert installed_schemas(database_environment) == []
-    # Relocated stores resolve the physical layout before issuing a table read.
+    # The type-state store still resolves its physical layout. Content receipts now have a single owner.
     expected_error = (
         pytest.raises(RuntimeError, match="Resource storage missing or conflicting")
-        if kind in {"types", "content"} else pytest.raises(psycopg.errors.UndefinedTable)
+        if kind == "types" else pytest.raises(psycopg.errors.UndefinedTable)
     )
     with expected_error:
         reads[kind]()
@@ -47,17 +56,17 @@ def test_explicit_install_is_idempotent_and_registry_rollback_keeps_content(data
     from management_portal.resources.content_changes import ContentChangeStore
     install_resource_storage(install_permissions=False)
     registry = get_registry_store()
-    document = {'version': 7, 'text': 'preserved 中文', 'nested': {'literal': '{"keep": "a string"}'}}
-    with registry.writer('sample') as writer:
-        writer.put('sample', 'object', document)
-    before = registry.snapshot('sample')
+    document = backend_record(version=7, text='preserved 中文', nested={'literal': '{"keep": "a string"}'})
+    with registry.writer(BACKEND_COLLECTION) as writer:
+        writer.put(BACKEND_COLLECTION, BACKEND_ID, document)
+    before = registry.snapshot(BACKEND_COLLECTION)
     install_resource_storage(install_permissions=False)
-    assert registry.snapshot('sample') == before
+    assert registry.snapshot(BACKEND_COLLECTION) == before
     with pytest.raises(RuntimeError, match='rollback'):
-        with registry.writer('sample') as writer:
-            writer.put('sample', 'object', {'changed': True})
+        with registry.writer(BACKEND_COLLECTION) as writer:
+            writer.put(BACKEND_COLLECTION, BACKEND_ID, {**document, 'changed': True})
             raise RuntimeError('rollback')
-    assert registry.get('sample', 'object') == document
+    assert registry.get(BACKEND_COLLECTION, BACKEND_ID) == document
     changes = ContentChangeStore()
     change = {'change_id': 'change_1', 'before': 'original', 'after': 'new', 'nested': [document]}
     changes.append('execution', 'alice', change)
@@ -65,7 +74,9 @@ def test_explicit_install_is_idempotent_and_registry_rollback_keeps_content(data
     assert changes.for_execution('execution', 'bob') == []
     assert changes.for_changes(['change_1'])[0]['change'] == change
     with registry.database.read() as connection:
-        assert connection.execute("SELECT pg_typeof(document_json)::text FROM registry_documents LIMIT 1").fetchone()[0] == 'jsonb'
+        assert connection.execute(
+            "SELECT pg_typeof(document_json)::text FROM aibackend_records WHERE document_id=%s", (BACKEND_ID,)
+        ).fetchone()[0] == 'jsonb'
 
 
 def test_registry_cas_and_reinstall_keep_existing_content(database_environment):
@@ -74,9 +85,9 @@ def test_registry_cas_and_reinstall_keep_existing_content(database_environment):
     from management_portal.resources.resource_types import ResourceTypeStateStore, ResourceTypeError
     install_resource_storage(install_permissions=False)
     registry = get_registry_store()
-    with registry.writer('sample') as writer:
-        writer.put('sample', 'object', {'preserved': True})
-    before = registry.snapshot('sample')
+    with registry.writer(BACKEND_COLLECTION) as writer:
+        writer.put(BACKEND_COLLECTION, BACKEND_ID, backend_record(version=1, preserved=True))
+    before = registry.snapshot(BACKEND_COLLECTION)
     states = ResourceTypeStateStore()
     state = states.update('tool', True, None, 'alice')
     with pytest.raises(ResourceTypeError, match="expected version 2, current 1") as conflict:
@@ -85,7 +96,7 @@ def test_registry_cas_and_reinstall_keep_existing_content(database_environment):
     assert states.rows()['tool']['enabled'] is True
     # Explicit reinstall must not mutate records, current versions or history.
     RegistryStore().install()
-    assert registry.snapshot('sample') == before
+    assert registry.snapshot(BACKEND_COLLECTION) == before
     assert states.rows()['tool']['version'] == state['version']
 
 
@@ -100,7 +111,8 @@ def test_explicit_resource_startup_and_resource_only_dependency_bootstrap(databa
     with queue.database.read() as connection:
         assert connection.execute(f'SELECT ready FROM {deps.schema()}.directory_dependency_state').fetchone()[0] is False
     with Store().read() as connection:
-        assert connection.execute('SELECT count(*) FROM scheme_migration_history').fetchone()[0] == 0
+        assert connection.execute('SELECT count(*) FROM scheme_sources').fetchone()[0] == 0
+        assert connection.execute("SELECT to_regclass('scheme_migration_history')").fetchone()[0] is None
     # This is an explicit new resource-only installation, not a silent omission
     # of an existing Society source. The coordinator supplies the empty inventory.
     with queue.database.transaction() as connection:

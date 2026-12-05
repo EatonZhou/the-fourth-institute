@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from management_common.tasks.attempts import TaskRetry
 from .task_queue import WAIT_FOR_EXPIRY
 from pathlib import Path
 from contextlib import contextmanager, nullcontext
@@ -94,7 +95,7 @@ def _start_summary_task(paper_id: str, *, actor: str, job_id="", retry_of="", co
 def run_task(job_id, payload):
     paper_id = payload["paper_id"]
     if payload.get("legacy"):
-        return WAIT_FOR_EXPIRY
+        return TaskRetry(WAIT_FOR_EXPIRY, "Historical summary has no verified requester")
     if not _paper_by_id(paper_id):
         return None
     actor = payload["actor"]
@@ -109,11 +110,12 @@ def run_task(job_id, payload):
         if current.get("status") not in {"running", "queued"}:
             return None
         if current.get("step") == "confirming submission":
-            return max(1, (current.get("summary_input") or {}).get("recheck_at", 0) - _now())
+            return TaskRetry(max(1, (current.get("summary_input") or {}).get("recheck_at", 0) - _now()),
+                             "Waiting for original summary input confirmation")
         if current.get("step") in {"saving result", "waiting for Resident"}:
-            return 30
+            return TaskRetry(30, current["step"])
         raise
-    return 30 if _paper_run_record_by_job_id(paper_id, job_id).get("status") == "running" else None
+    return TaskRetry(30, "Summary is still running") if _paper_run_record_by_job_id(paper_id, job_id).get("status") == "running" else None
 
 
 def expire_task(job_id, payload, reason):

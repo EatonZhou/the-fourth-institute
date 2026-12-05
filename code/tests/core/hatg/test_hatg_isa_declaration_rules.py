@@ -26,7 +26,7 @@ from management_portal.hatg.contracts import InstructionContext, InstructionErro
 
 # One object has one parameter name in every instruction.
 OBJECT_NAMES = {"username": "user_id", "account": "account_id", "project": "project_id",
-                "type": "resource_type", "role": "backend_role"}
+                "type": "resource_type"}
 
 # decision_8b510cbd9c58: the owner resolves this before asking permission.
 # The parametrized kernel test below guards both derivation and rejection.
@@ -286,15 +286,15 @@ def test_admin_page_grants_keep_the_original_delegation(permissions):
     authorize("DiscoverProviderAccountDirectories")
     # A scheme entry for a newly classified operation cannot turn a
     # delegated human into the Portal administrator required by the owner.
-    permissions.grant(actor, "@operations", "SetPortalWallScheduling")
+    permissions.grant(actor, "@operations", "GetPortalWallScheduling")
     with pytest.raises(InstructionError, match="administrator"):
-        authorize("SetPortalWallScheduling")
+        authorize("GetPortalWallScheduling")
 
 
 def test_each_object_has_one_parameter_name():
     """同一对象在所有指令中使用同一个参数名，知识文件写入声明必填的根版本
 
-    User 写 user_id，执行账号写 account_id，Project 写 project_id，资源类型写 resource_type，Backend 角色写 backend_role；知识附件创建和主文件重命名按资源合同携带必填的知识根版本。
+    User 写 user_id，执行账号写 account_id，Project 写 project_id，资源类型写 resource_type；知识附件创建和主文件重命名按资源合同携带必填的知识根版本。
     """
     catalog = instruction_catalog()
     aliases = sorted((name, parameter.name) for name, declaration in catalog.items()
@@ -317,19 +317,17 @@ def test_each_object_has_one_parameter_name():
 # Changes with no single object to name: a work queue, a Portal instance,
 # Portal-wide settings.
 # RequestPermission creates credentials from a verified current input; it does
-# not modify that message. CorrectResourceLifecycleAssociation changes the
-# (scope_id, resource_id) allocation, not the Workspace used as read evidence.
-# Neither operation has a single resource version to use as scalar CAS.
+# not modify that message.
 WITHOUT_TARGET = {"ClaimResidentSummaryJobs", "RestartPortal",
                   "UpdateExecutionSettings",
-                  "RequestPermission", "CorrectResourceLifecycleAssociation",
+                  "RequestPermission",
                   # The authenticated caller owns these preferences and compound keys.
                   "UpdatePortalPreferences", "PutUIAssociation", "RemoveUIAssociation",
                   # Start a job, record feedback, or refresh the installed index.
                   "StartResidentRecommendation", "StartCatalogSemanticSearch", "GenerateWorkbench",
-                  "SubmitRoutingEvalCorrection", "RefreshResourceIndex",
+                  "RefreshResourceIndex",
                   # Single installation settings with no object identifier.
-                  "UpdatePortalNetworkProxy", "SetPortalWallScheduling", "SetResidentPaperArchiveCollaboration"}
+                  "UpdatePortalNetworkProxy", "SetResidentPaperArchiveCollaboration"}
 
 
 def test_changes_to_an_existing_object_declare_it_as_target():
@@ -669,3 +667,12 @@ def test_native_paging_resumes_using_the_declared_cursor(name, legacy, monkeypat
     last = page({**fixed, "limit": 1, "cursor": first["next_cursor"]})
     assert not last.get("next_cursor")
     assert last == page({**fixed, "limit": 1, **legacy})
+
+def test_knowledge_page_retains_normal_operations_after_archive_retirement():
+    from management_portal.hatg.catalog import instruction_catalog
+    catalog = instruction_catalog()
+    assert {"GetKnowledgeIndex", "GetKnowledgeGraph", "GetKnowledgeItem", "GetKnowledgeDetail",
+            "SaveKnowledgeDetail", "DeleteKnowledgeDetail", "GetKnowledgeChat", "PrepareKnowledgeChat"} <= catalog.keys()
+    assert {"ListKnowledgeArchives", "CreateKnowledgeArchive", "GetKnowledgeArchive",
+            "SendKnowledgeArchiveMessage", "UpdateArchiveCandidates", "GenerateArchiveDrafts",
+            "SaveArchiveDraft", "ApplyArchiveDrafts", "DeleteKnowledgeArchive"}.isdisjoint(catalog)

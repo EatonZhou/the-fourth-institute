@@ -97,14 +97,14 @@ def test_save_freezes_minimal_site_and_config_run_does_not_follow_source_changes
     source = Source()
     monkeypatch.setattr(database, 'read_snapshot', lambda: nullcontext(source))
     store = ReleaseStore()
-    config = store.save_config(actor='mapping-reviewer', name='native', snapshot=snapshot())
+    config = store.save_config(config_id='native', actor='mapping-reviewer', name='native', snapshot=snapshot())
     assert config['snapshot'][FIELD] == minimal_site_config(site())
     source.site = {}
     run = store.create_run(actor='mapping-reviewer', request_key='native-frozen', mode='publish', config_id=config['config_id'])
     assert run['snapshot'][FIELD] == config['snapshot'][FIELD]
     result = resolve_features(run['snapshot'], source=source, dependencies=run['snapshot']['resource_dependencies'])
     assert native_actions(result)[0]['binding']['lineage_id'] == LID
-    copy = store.save_config(actor='mapping-reviewer', name='copy', snapshot=config['snapshot'])
+    copy = store.save_config(config_id='copy', actor='mapping-reviewer', name='copy', snapshot=config['snapshot'])
     assert copy['snapshot'][FIELD] == config['snapshot'][FIELD]
     source.definitions['society', 'lineage_components'] = []
     changed = resolve_features(run['snapshot'], source=source, dependencies=run['snapshot']['resource_dependencies'])
@@ -142,16 +142,14 @@ def test_resolved_manifest_actions_initialize_target_checkpoints():
             manifest = json.loads(json.dumps({'selection_snapshot': selected, 'feature_resolution': resolution}))
             result = initialize(manifest, target.c, target.instance, site_config_path=target.site)
             initialized = {item['id']: item for item in result['features']}
-            assert set(initialized) == {'pulse', 'architecture_audit', 'permission_system'}
+            assert set(initialized) == {'pulse', 'architecture_audit'}
             assert all(initialized[name]['actual_enabled'] is enabled
                        for name in ('pulse', 'architecture_audit'))
-            assert initialized['permission_system']['adapter'] == 'permission_setting'
-            assert initialized['permission_system']['effective_enabled'] is True
             assert result['lineage_timer_required'] is enabled
             checkpoints = target.checkpoints()
-            assert len(checkpoints['event_source_progress']) == 2
-            assert len(checkpoints['component_work']) == 1
-            assert all(bool(row['checkpoint_json'].get('paused')) is (not enabled)
+            assert len(checkpoints['event_sources']) == 2
+            assert len(checkpoints['component_states']) == 1
+            assert all(bool(row['payload'].get('paused')) is (not enabled)
                        for rows in checkpoints.values() for row in rows)
             installed = json.loads(target.site.read_text())
             assert installed['deployment']['pulse']['event_source_ids'] == ['event_a', 'event_b']

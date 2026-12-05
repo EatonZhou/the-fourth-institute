@@ -386,8 +386,7 @@ def test_prune_continues_over_several_batches_and_frees_stale_recovery_holds(ker
     kernel.store.prune(now=now)
     assert kernel.store.prune(now=now) == 5
     with kernel.store.database.read() as connection:
-        assert connection.execute("SELECT count(*) FROM instruction_executions").fetchone()[0] == 0
-        assert connection.execute("SELECT count(*) FROM instruction_retry_guards").fetchone()[0] == 5
+        assert connection.execute("SELECT count(*) FROM instruction_executions WHERE status='expired'").fetchone()[0] == 5
 
 
 def test_pending_projection_read_uses_the_partial_index(kernel):

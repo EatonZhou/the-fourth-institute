@@ -1,5 +1,5 @@
 """Resource-owned facts needed by Society outside a shared domain transaction."""
-from management_common.database.time import iso_time
+from management_common.database.time import decode_times
 from management_common.instance.locations import located_path, stored_lookup_forms
 from pathlib import Path
 
@@ -38,7 +38,7 @@ class SocietyFacts:
         store = get_workspace_store()
         with store.database.read() as connection:
             rows = connection.execute(
-                f"SELECT workspace_id, path FROM {store.table} WHERE path=ANY(%s) AND deleted_at IS NULL",
+                f"SELECT workspace_id, path FROM {store.table} WHERE path=ANY(%s)",
                 (stored_lookup_forms([target, *target.parents]),),
             ).fetchall()
         return [{"workspace_id": row["workspace_id"], "path": located_path(row["path"])} for row in rows]
@@ -47,7 +47,7 @@ class SocietyFacts:
         from .workspace.store import get_workspace_store
 
         facts = get_workspace_store().lifecycle_facts(_ids(workspace_ids))
-        return {wid: {**row, "deleted_at": iso_time(row["deleted_at"])} for wid, row in facts.items()}
+        return {wid: decode_times(row, ("deleted_at",)) for wid, row in facts.items()}
 
     def registered_projects(self, project_id=None):
         from .project_registry import project, projects
@@ -58,10 +58,8 @@ class SocietyFacts:
         return [record] if record is not None else []
 
     def project_deletion_receipt(self, project_id, deleted_by):
-        from .registry_store import get_registry_store
-
-        entry = get_registry_store().get("project_deletions", project_id)
-        return entry if entry and entry.get("deleted_by") == deleted_by else None
+        from .project_deletion_effects import receipt_for_actor
+        return receipt_for_actor(project_id,deleted_by)
 
     def creation_workspace_dependencies(self, resource_id, *, creator, operation_id, payload, workspace_ids, scope_id):
         from .workspace.dependencies import recoverable_workspace_dependencies

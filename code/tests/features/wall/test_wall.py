@@ -1640,37 +1640,8 @@ def test_wall_independent_schedules_persist_and_trigger_without_analysis(wall_pr
         wall.automation(config, 'outsider')
 
 
-def test_wall_global_scheduling_switch_preserves_plans_and_manual_actions(wall_project, monkeypatch):
-    monkeypatch.setattr(wall, 'start_runtime', lambda: None)
-    wall.automation({'enabled': True, 'interval_minutes': 60, 'auto_fix': False,
-                     'schedules': {'verify': {'enabled': True, 'interval_minutes': 60}}}, 'owner')
-    scheduled = []
-    monkeypatch.setattr(wall, 'action', lambda payload, actor: scheduled.append((payload, actor)))
-    assert wall.set_scheduling_enabled(False) == {'enabled': False}
-    assert wall.scheduling_status() == {'enabled': False}
-    wall._tick()
-    assert scheduled == []
-    assert wall._read_state()['projects']['portal']['automation']['enabled'] is True
-    assert wall._read_state()['projects']['portal']['schedules']['verify']['enabled'] is True
-    assert wall.set_scheduling_enabled(True) == {'enabled': True}
-    wall._tick()
-    assert {request['action'] for request, _actor in scheduled} == {'analyse', 'verify'}
-    with pytest.raises(ValueError):
-        wall.set_scheduling_enabled('false')
-
-
-def test_wall_scheduling_admin_endpoint_checks_identity_and_payload(monkeypatch):
-    portal_admin("admin")
-    monkeypatch.setattr(wall, "scheduling_status", lambda: {"enabled": True})
-    changed = []
-    monkeypatch.setattr(wall, "set_scheduling_enabled", lambda enabled: changed.append(enabled) or {"enabled": enabled})
-    read, write = "GetPortalWallScheduling", "SetPortalWallScheduling"
-    assert post_browser_instruction(read, {}, username="viewer")[0] == 403
-    assert post_browser_instruction(write, {"enabled": False}, username="viewer")[0] == 403
-    assert post_browser_instruction(read, {}, username="admin") == (200, {"administration": {"enabled": True}})
-    assert post_browser_instruction(write, {"enabled": False, "unexpected": 1}, username="admin")[0] == 400
-    assert post_browser_instruction(write, {"enabled": False}, username="admin") == (200, {"administration": {"enabled": False}})
-    assert changed == [False]
+def test_wall_scheduling_default():
+    assert wall.scheduling_status() == {"enabled": True}
 
 
 @pytest.mark.parametrize("report, supporting, status", [

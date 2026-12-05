@@ -21,10 +21,7 @@ def prefetch(lineage_id, plan, *, event=EVENT):
     if not sources:
         return {}
     runtime = lineage_program_runtime.read_runtime(lineage_id).get('event_sources', {})
-    if timeout:
-        # Establish a new subscriber's cursor before publishing overdue attempts,
-        # including those recovered after a SocietyService restart.
-        baseline, next_due = facts.collect_due()
+    baseline = facts.latest_sequence() if timeout else None
     result = {}
     for key, source in sources.items():
         state = runtime.get(key, {})
@@ -42,8 +39,6 @@ def prefetch(lineage_id, plan, *, event=EVENT):
             else:
                 records = facts.after(sequence, latest_only=source.get('misfire_policy') == 'coalesce_latest')
             result[key] = {'baseline': None, 'records': records, 'previous': state.get('state_signature', '')}
-        if timeout:
-            result[key]['next_due'] = next_due
     return result
 
 
@@ -61,3 +56,9 @@ def pending(source_id, source, batch, fingerprint):
             'state_signature': signature, 'state_value': signature})
         previous = signature
     return result
+
+
+def expire_provider_validation(task_id, payload, reason):
+    if provider_validation_timeouts.expire(task_id, payload, reason):
+        from .domain import wake_provider_validation_observers
+        wake_provider_validation_observers()

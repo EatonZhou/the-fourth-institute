@@ -11,6 +11,11 @@ from ..portal.database import _database_schema
 from ..instance.manifest import current_instance
 
 
+from management_common.state.registry import Notification, StateDeclaration, install_notifications
+
+READINESS = Notification("directory_lifecycle.directory_dependency_state", "directory_dependencies")
+
+
 class DirectoryDependenciesMissing(RuntimeError):
     pass
 
@@ -48,12 +53,17 @@ def path_keys(path):
     return ancestors[0], ancestors
 
 
+def retired(connection, identity):
+    from management_common.state.deletions import table
+    return connection.execute(f"SELECT 1 FROM {table()} WHERE resource_id=%s LIMIT 1", (identity,)).fetchone() is not None
+
+
 def initialize(connection):
     s = schema()
     connection.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s,0))',
                        (s + ':dependency-install',))
     tables = ('directory_dependency_state', 'directory_dependencies',
-              'directory_dependency_dirty', 'identity_retirements')
+              'directory_dependency_dirty')
     present = [connection.execute('SELECT to_regclass(%s)', (s + '.' + table,)).fetchone()[0]
                is not None for table in tables]
     if any(present):
@@ -74,11 +84,11 @@ def initialize(connection):
         f'CREATE INDEX IF NOT EXISTS directory_dependency_ancestors ON {s}.directory_dependencies USING gin(ancestors)',
         f'''CREATE TABLE IF NOT EXISTS {s}.directory_dependency_dirty (
             kind text NOT NULL, object_id text NOT NULL, PRIMARY KEY(kind,object_id))''',
-        f'''CREATE TABLE IF NOT EXISTS {s}.identity_retirements (
-            identity text PRIMARY KEY, root text NOT NULL, plan jsonb NOT NULL)''',
+
     )
     for statement in statements:
         connection.execute(statement)
+    install_notifications(connection, (StateDeclaration('resource', notifications=(READINESS,)),))
     connection.execute(f'INSERT INTO {s}.directory_dependency_state VALUES (true,false) '
                        'ON CONFLICT(singleton) DO NOTHING')
 
@@ -141,7 +151,7 @@ def replace_initial_identity(connection, identity, root, *, protection):
     if connection.execute(f'SELECT 1 FROM {s}.directory_dependencies '
                           "WHERE kind='identity' AND object_id=%s", (identity,)).fetchone():
         raise ValueError('Reserved registration only supports a first identity directory')
-    if connection.execute(f'SELECT 1 FROM {s}.identity_retirements WHERE identity=%s', (identity,)).fetchone():
+    if retired(connection, identity):
         raise ValueError('Cannot attach a directory to a retired identity')
     _write_entries(connection, 'identity', identity, [('', identity, root, 'owned')])
 
@@ -173,8 +183,7 @@ def replace(connection, kind, object_id, entries, *, registration_paths=None):
         DirectoryMoveStore().require_identity_move_writer(connection,
             [*(cleanup_path(location) for location in old), *(path for _, _, path, _ in entries)])
     for _, owner, path, disposition in entries:
-        if disposition == 'owned' and connection.execute(
-                f'SELECT 1 FROM {s}.identity_retirements WHERE identity=%s', (owner,)).fetchone():
+        if disposition == 'owned' and retired(connection, owner):
             raise ValueError('Cannot attach a directory to a retired identity')
         if not migrating and disposition != 'claim' and cleanup_location(path) not in old:
             pending = queue.pending_at(path, connection=connection)

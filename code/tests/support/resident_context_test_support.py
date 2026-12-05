@@ -104,7 +104,7 @@ def process_one_embedding(context):
 @pytest.fixture
 def context() -> ResidentContext:
     return ResidentContext(
-        store=ResidentContextStore(), source=FakeSource(), embedder=FakeEmbedder(),
+        store=ResidentContextStore(), source=FakeSource(),
         settings=Settings(debounce_seconds=0, max_job_attempts=2, evidence_budget_chars=10_000),
     )
 

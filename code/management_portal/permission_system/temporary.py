@@ -168,7 +168,7 @@ def issue_prepared(engine: Engine, scheme: CompiledScheme, *, issuer: str, recip
         if not input_prepared(recipient, message_id, issuer):
             raise LoanRefused("只能向本人准备且尚未受理的准确 Resident 输入签发任务凭证")
         store.lock_version(connection)
-        active = store.execute(connection, "SELECT scheme_id FROM {s}.active_scheme").fetchone()
+        active = store.execute(connection, "SELECT scheme_id FROM {s}.state").fetchone()
         if active is not None and active["scheme_id"] != store.scheme_id:
             raise LoanRefused("启用方案已变化，请重新读取权限")
         loan = replace(_new_loan(engine, scheme, issuer=issuer, recipient=recipient, a=a,

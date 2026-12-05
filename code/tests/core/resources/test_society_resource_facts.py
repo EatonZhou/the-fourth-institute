@@ -17,6 +17,31 @@ from tests.support.registry_support import write_projects
 from tests.support.runtime_configuration_support import configure_runtime
 
 
+def test_workspace_with_unknown_deletion_date_hides_retired_path(tmp_path, monkeypatch):
+    from management_common.state import deletions
+    from management_portal import resources
+    from management_portal.society_service.business_fact_views import project_resources
+
+    configure_runtime(signing_key_path=tmp_path / 'signing.key', component='resource')
+    wid = 'workspace_bbbb00000003'
+    with get_workspace_store().database.transaction() as conn:
+        conn.execute(f"INSERT INTO {deletions.table()} (kind,resource_id,cause) VALUES ('workspace',%s,%s)",
+                     (wid, 'historical-import'))
+    server = ResourceServiceServer(tmp_path / 'socket', service=ResourceService(), publisher=Mock())
+    thread = Thread(target=BaseServer.serve_forever, args=(server, 0.01))
+    thread.start()
+    try:
+        client = ResourceServiceClient(server.socket_path)
+        monkeypatch.setattr(resources, 'get_resource_service', lambda: client)
+        record = {'resource_id': wid, 'resource_type': 'workspace', 'attributes': {'path': '/old'}}
+        assert project_resources([record])[0]['attributes'] == {'status': 'deleted', 'deleted_at': ''}
+        assert record['attributes'] == {'path': '/old'}
+    finally:
+        server.shutdown()
+        thread.join()
+        server.server_close()
+
+
 def test_society_reads_owner_over_signed_socket(tmp_path, monkeypatch):
     configure_runtime(signing_key_path=tmp_path / 'signing.key', component='resource')
     wid = 'workspace_010203040506'

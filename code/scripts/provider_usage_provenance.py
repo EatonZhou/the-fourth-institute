@@ -146,11 +146,10 @@ def recover_native_sessions(connection, executions):
     if not by_id:
         return
     durable = {}
-    for row in connection.execute('''SELECT data_json::jsonb->>'execution_id' AS execution_id,
-        data_json::jsonb->>'native_session_id' AS native_session_id,
-        data_json::jsonb->>'provider' AS provider
-        FROM agent_operations WHERE kind='subscription_native_link'
-        AND data_json::jsonb->>'execution_id'=ANY(%s)''', (list(by_id),)):
+    for row in connection.execute('''SELECT e.execution_id, receipt.value->'data'->>'native_session_id' AS native_session_id,
+        receipt.value->'data'->>'provider' AS provider FROM executions e
+        CROSS JOIN LATERAL jsonb_each(e.subscription_native_link) AS receipt
+        WHERE e.execution_id=ANY(%s) AND e.subscription_native_link IS NOT NULL''', (list(by_id),)):
         record = by_id[row['execution_id']]
         if row['provider'] == record['provider'] and row['native_session_id']:
             durable.setdefault(row['execution_id'], set()).add(row['native_session_id'])

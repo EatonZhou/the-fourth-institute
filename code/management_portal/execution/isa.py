@@ -712,7 +712,6 @@ def delete_provider_account(inv):
     if any(busy.values()):
         raise InstructionError("instruction.conflict", "账号仍有绑定会话或排队、运行中的执行",
                                details={"reason": "account.busy", **busy})
-    store.require_no_role_references(row["account_id"])
     if row["provider"] == "codex":
         host.remove_codex_instance(row["account_id"])
     if row["provider"] == "kimi":
@@ -727,22 +726,6 @@ def delete_provider_account(inv):
     from .accounts import backends
     backends.account_deleted(row)
     return {"account_id": row["account_id"]}
-
-
-def list_backend_roles(inv):
-    from .accounts.registrations import roles
-    return {"roles": roles()}
-
-
-def update_backend_role(inv):
-    from .accounts.registrations import update_role
-    if inv.argument("verification_execution_id"):
-        from .accounts.setup import require_verified
-        require_verified(inv)
-    role = inv.argument("backend_role")
-    return {"role": update_role(role, inv.argument("account_id"),
-                                inv.argument("model") or "", inv.argument("reasoning_effort") or "",
-                                _registration_expected_version(inv, role, minimum=0), inv.caller, inv.argument("account_selection") or "auto", inv.argument("backend_priority"))}
 
 
 def get_execution_settings(inv: Invocation) -> dict[str, Any]:
@@ -1059,8 +1042,6 @@ def get_usage(inv: Invocation) -> dict[str, Any]:
     }}
 
 
-
-
 from .providers.usage_events import get_provider_usage_events
 from .accounts.login import HANDLERS as LOGIN_HANDLERS
 from .accounts.setup import HANDLERS as SETUP_HANDLERS
@@ -1075,8 +1056,6 @@ HANDLERS = {
     "RegisterProviderAccount": register_provider_account,
     "UpdateProviderAccountRegistration": update_provider_account_registration,
     "DeleteProviderAccount": delete_provider_account,
-    "ListBackendRoles": list_backend_roles,
-    "UpdateBackendRole": update_backend_role,
     "GetExecutionSettings": get_execution_settings,
     "GetProviderUsageEvents": get_provider_usage_events,
     "ListModelApis": list_model_apis,
@@ -1093,8 +1072,8 @@ HANDLERS = {
 def version_of(inv: Invocation, object_id: str) -> Any:
     """A model API's registration version for the model API instructions.
 
-    Account registrations and Backend roles compare their own versions in the
-    handler; an account or role named like a model API must not be compared
+    Account registrations compare their own versions in the handler.
+    An account named like a model API must not be compared
     against that API's version.
     """
 

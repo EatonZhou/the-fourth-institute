@@ -147,7 +147,7 @@ test('Paper snapshot refresh stops between requests when suspended and resumes a
     assert.equal(f.calls.length, 0, reason); assert.equal(f.timers.size, 0, reason);
     if (reason === 'hidden') {
       f.document.hidden = false; projection.resumePaperUpdates(); await f.fire();
-      assert.equal(collectors, 2); assert.equal(f.calls.length, 4);
+      assert.equal(collectors, 2); assert.equal(f.calls.length, 5);
     }
   }
 });
@@ -188,10 +188,10 @@ test('Paper hidden review pauses queued and in-flight reads and resumes without 
   const queued = f.timers.values().next().value;
   f.document.hidden = true; projection.suspendPaperUpdates({includeDeferred:false, includePdf:false});
   assert.equal(f.timers.size, 0); queued(); await tick(); assert.equal(reads, 1);
-  f.document.hidden = false; projection.resumePaperUpdates(); await f.fireDelay(100); await f.fireDelay(3000);
+  f.document.hidden = false; projection.resumePaperUpdates(); await f.fireDelay(100); await f.fireDelay(120000);
   f.document.hidden = true; projection.suspendPaperUpdates({includeDeferred:false, includePdf:false});
-  f.document.hidden = false; projection.resumePaperUpdates(); await f.fireDelay(100); await f.fireDelay(3000);
+  f.document.hidden = false; projection.resumePaperUpdates(); await f.fireDelay(100); await f.fireDelay(120000);
   old.resolve({job:{status:'running',job_id:'job_owned'}}); await tick();
   assert.equal(f.state.reviewJob.status, 'done'); assert.equal(f.timers.size, 0);
-  assert.equal(reads, 3); assert.equal(f.calls.filter(c=>c.name==='loadDetailSections').length, 1);
+  assert.equal(reads, 3); assert.equal(f.calls.filter(c=>c.name==='loadDetailSections').length, 3);
 });

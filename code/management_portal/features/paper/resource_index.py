@@ -280,12 +280,12 @@ class PaperReviewAdapter(_PathsAdapter):
 
     def reconcile_source_changes(self, previous_state):
         cursor = previous_state.get("review_db_revision")
-        revision, ids = state_store.review_projection_changes(cursor, include_existing=cursor is None)
+        revision, ids, reset = state_store.review_projection_changes(cursor, include_existing=cursor is None)
         changed = set(ids)
         paths = [f"paper-review-db:{identity}" for identity in ids]
         paths.extend(error["path"] for error in previous_state.get("resource_errors", ())
                      if error.get("resource_id") in changed and error.get("path"))
-        if cursor is None:
+        if reset:
             paths.append(_REVIEW_DB_BASELINE)
         return paths, {"review_db_revision": revision}
 
@@ -561,7 +561,7 @@ class PaperReviewAdapter(_PathsAdapter):
         )
 
     def scan(self) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-        revision, _ = state_store.review_projection_changes(None)
+        revision, _, _ = state_store.review_projection_changes(None)
         with paper_store.LOCK:
             live_reviews = [
                 dict(item)

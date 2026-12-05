@@ -13,7 +13,7 @@ def database(monkeypatch):
     with database.install_schema() as connection:
         connection.execute('''CREATE TABLE workspaces (
             workspace_id text PRIMARY KEY, owner_id text NOT NULL, path text NOT NULL,
-            updated_at timestamptz NOT NULL DEFAULT now(), deleted_at timestamptz
+            updated_at timestamptz NOT NULL DEFAULT now()
         )''')
     from management_portal.resources.workspace import store as workspace_store
     monkeypatch.setattr(workspace_store, 'get_workspace_store',
@@ -24,6 +24,8 @@ def database(monkeypatch):
 
 
 def insert(database, wid, path, *, owned_by=None, deleted=False):
-    database.write(lambda conn: conn.execute(
-        'INSERT INTO workspaces(workspace_id,owner_id,path,deleted_at) VALUES (%s,%s,%s,%s)',
-        (wid, owned_by or wid, str(path), '2026-01-01T00:00:00Z' if deleted else None)))
+    with database.transaction() as conn:
+        conn.execute('INSERT INTO workspaces(workspace_id,owner_id,path) VALUES (%s,%s,%s)',
+                     (wid, owned_by or wid, str(path)))
+        if deleted:
+            conn.execute('DELETE FROM workspaces WHERE workspace_id=%s', (wid,))

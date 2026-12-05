@@ -306,6 +306,22 @@ def claim_one(connection, owner, kind, task_id, *, owner_service, lease_seconds,
     return _claim_kind(connection, owner, owner_service, kind, task_id, expired, lease_seconds)
 
 
+def next_wakeup(connection, owner_service):
+    """Seconds to a future lease/retry or deadline, including uninstalled kinds."""
+    s = schema()
+    row = connection.execute(f"""
+        SELECT extract(epoch FROM least(
+            (SELECT min(coalesce(lease_until,next_attempt_at)) FROM {s}.tasks
+             WHERE owner_service=%s AND state IN {ACTIVE}
+               AND coalesce(lease_until,next_attempt_at)>transaction_timestamp()),
+            (SELECT min(deadline_at) FROM {s}.tasks
+             WHERE owner_service=%s AND state IN {ACTIVE} AND deadline_at>transaction_timestamp())
+        ) - statement_timestamp())
+        """, (owner_service, owner_service)).fetchone()
+    value = next(iter(row.values())) if isinstance(row, dict) else row[0]
+    return 60.0 if value is None else min(60.0, max(0.0, float(value)))
+
+
 def claim(connection, owner, kinds, *, expired, limit, lease_seconds, owner_service="Web"):
     if limit <= 0:
         return []

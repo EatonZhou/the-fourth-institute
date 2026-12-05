@@ -160,8 +160,8 @@ def test_owner_cannot_move_lineage_back_to_no_project(
     assert lineage_reads.list_lineages("sample_admin")["lineages"][0][
         "project_id"
     ] == "project_robotcompany"
-    from management_portal.society_service.family.resource_projection import FamilyResourceProjectionWorker
-    assert FamilyResourceProjectionWorker().reconcile() == 1
+    from tests.support.collaboration_projection_task_support import reconcile_projection
+    assert reconcile_projection() == 1
     assert projected_projects[-1] == "project_robotcompany"
 
     with pytest.raises(ValueError, match="必须属于 Project"):
@@ -178,7 +178,7 @@ def test_owner_cannot_move_lineage_back_to_no_project(
     assert lineage_state._lineage_dir(lineage_id) == project_folder
     assert project_folder.exists()
     assert (project_folder / "LINEAGE.md").read_text(encoding="utf-8") == "keep me\n"
-    assert FamilyResourceProjectionWorker().reconcile() == 0
+    assert reconcile_projection() == 0
     assert projected_projects[-1] == "project_robotcompany"
 
 def test_create_lineage_in_project_binds_canonical_entry(
@@ -364,11 +364,10 @@ def test_lineage_topology_can_exceed_previous_node_and_edge_caps(
 def test_lineage_authoring_collections_have_no_aggregate_size_caps(
     lineage_store: Path,
 ) -> None:
-    """Lineage 的 Seed 组件和片段数量没有总数上限"""
+    """Lineage 的 Seed 组件数量没有总数上限"""
     del lineage_store
     source_id = "resident_aaaaaaaaaaaa"
     seed_count = 257
-    fragment_count = 161
     lineage = lineage_lifecycle.create_lineage(
         {
             "title": "Unbounded authoring collections",
@@ -393,19 +392,12 @@ def test_lineage_authoring_collections_have_no_aggregate_size_caps(
                 ],
                 "wires": [],
             },
-            "fragments": [
-                {
-                    "id": f"fragment_unbounded_{index:03d}",
-                    "content": f"Fragment {index}",
-                }
-                for index in range(fragment_count)
-            ],
         },
         "sample_admin",
     )
 
     assert len(lineage["program"]["components"]) == seed_count
-    assert len(lineage["fragments"]) == fragment_count
+    assert "fragments" not in lineage
 
 
 def test_lineage_refresh_and_absorption_contracts(subtests, isolated_portal_case):
@@ -533,7 +525,9 @@ def test_lineage_lifecycle_revision_and_recoverable_delete(
     assert synced[-1]["lineage_id"] == created["lineage_id"]
     assert result["deleted_at"]
     with lineage_aggregate.lineage_catalog_store().state_store.database.read() as connection:
-        assert connection.execute("SELECT deleted_at FROM lineages WHERE lineage_id=%s", (created["lineage_id"],)).fetchone()["deleted_at"]
+        from management_common.state import deletions
+        assert deletions.get(connection, "lineage", created["lineage_id"])["deleted_at"]
+        assert connection.execute("SELECT 1 FROM lineages WHERE lineage_id=%s", (created["lineage_id"],)).fetchone() is None
 
 
 @pytest.mark.usefixtures("directory_owners")
@@ -650,79 +644,6 @@ def test_resident_pages_offer_changes_only_where_the_permission_system_allows(
     personal = {"resident_id": ama, "personal_owner_id": "CASE-A"}
     assert may_change_resident(personal, "CASE-A") is True
     assert may_change_resident(personal, "sample_admin") is False
-
-
-def test_lineage_fragments_persist_edit_and_delete_with_lineage_revision(
-    lineage_store: Path,
-) -> None:
-    """Lineage 片段随 revision 保存、编辑和删除，附件和创建时间保留，type 被去掉"""
-    image_path = str(lineage_store / "fragment-image.png")
-    payload = sample_lineage_payload()
-    payload["fragments"] = [{
-        "id": "fragment_idea_01",
-        "type": "idea",
-        "content": f"先验证右下角入口是否足够自然。\n\n[image: {image_path}]",
-        "attachments": [{
-            "id": "fragment-image-01",
-            "file_id": "sample_admin/20260730/fragment-image.png",
-            "kind": "image",
-            "name": "fragment-image.png",
-            "path": image_path,
-            "preview_url": "/api/agent-workbench/chat-attachments/image?file_id=sample_admin/20260730/fragment-image.png",
-            "content_type": "image/png",
-            "size": 128,
-        }],
-    }]
-    created = lineage_lifecycle.create_lineage(payload, "sample_admin")
-
-    assert created["fragments"] == [{
-        "id": "fragment_idea_01",
-        "content": f"先验证右下角入口是否足够自然。\n\n[image: {image_path}]",
-        "attachments": [{
-            "id": "fragment-image-01",
-            "file_id": "sample_admin/20260730/fragment-image.png",
-            "kind": "image",
-            "name": "fragment-image.png",
-            "path": image_path,
-            "preview_url": "/api/agent-workbench/chat-attachments/image?file_id=sample_admin/20260730/fragment-image.png",
-            "content_type": "image/png",
-            "size": 128,
-        }],
-        "created_by": "sample_admin",
-        "created_at": created["fragments"][0]["created_at"],
-        "updated_by": "sample_admin",
-        "updated_at": created["fragments"][0]["updated_at"],
-    }]
-
-    edited_payload = {**created}
-    edited_payload["fragments"] = [{
-        **created["fragments"][0],
-        "type": "plan",
-        "content": f"先实现卡片编辑，再验证原文与图片拖放。\n\n[image: {image_path}]",
-    }]
-    edited = lineage_graph_edits.update_lineage(
-        created["lineage_id"],
-        {
-            "expected_revision": created["revision"],
-            "lineage": edited_payload,
-        },
-        "sample_admin",
-    )
-    assert edited["revision"] == created["revision"] + 1
-    assert "type" not in edited["fragments"][0]
-    assert edited["fragments"][0]["content"] == f"先实现卡片编辑，再验证原文与图片拖放。\n\n[image: {image_path}]"
-    assert edited["fragments"][0]["attachments"] == created["fragments"][0]["attachments"]
-    assert edited["fragments"][0]["created_at"] == created["fragments"][0]["created_at"]
-
-    deleted = lineage_graph_edits.update_lineage(
-        created["lineage_id"],
-        {
-            "expected_revision": edited["revision"],
-            "lineage": {**edited, "fragments": []},
-        },
-        "sample_admin",
-    )
-    assert deleted["fragments"] == []
 
 
 def test_lineage_creation_uses_canonical_folder_layout(lineage_store: Path) -> None:

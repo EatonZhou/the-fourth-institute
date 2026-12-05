@@ -71,10 +71,10 @@ def test_selected_id_is_removed_from_registry_and_files(tmp_path, via_dependency
                          'attributes': {'content_root': str(root)}}
                for identity, root in [('skill_aaaaaaaaaaaa', local), ('skill_bbbbbbbbbbbb', public)]}
     source.read_index = lambda: {**original, **records}
-    source.data['resource_registry', 'registry_documents'] = [
+    source.data['resource_registry', 'content_directory_records'] = [
         {'collection': 'skills', 'document_id': identity, 'document_json': record}
         for identity, record in records.items()]
-    source.tables['resource_registry', 'registry_documents'] = SimpleNamespace(columns={})
+    source.tables['resource_registry', 'content_directory_records'] = SimpleNamespace(columns={})
     snapshot = selected('skill')
     snapshot['resource_types'][0]['instances'] = [] if via_dependency else list(records)
     resolution = {'snapshot_sha256': digest(snapshot), 'additional_ids': list(records)} if via_dependency else None
@@ -83,7 +83,7 @@ def test_selected_id_is_removed_from_registry_and_files(tmp_path, via_dependency
     assert 'skill_bbbbbbbbbbbb' in result['selected_ids']
     assert result['excluded_resources'] == [{'id': 'skill_aaaaaaaaaaaa', 'reason': 'site_only_skill'}]
     assert all(row['document_id'] != 'skill_aaaaaaaaaaaa'
-               for row in result['tables']['resource_registry', 'registry_documents'])
+               for row in result['tables']['resource_registry', 'content_directory_records'])
     assert not any(Path(item['source']).is_relative_to(local) for item in result['files'])
     assert excluded_skill_ids(records, set(records)) == {'skill_aaaaaaaaaaaa'}
 

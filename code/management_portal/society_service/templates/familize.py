@@ -241,11 +241,9 @@ def _lineage_exists(lineage_id: str) -> bool:
         return False
 
 
-def _new_role(lineage_id: str, role: str, title: str, actor: str, near: str, settings: dict, placement: dict, *, creation_key: str = "", follow_default_backend: bool = False) -> str:
-    # Personal enrollment precedes AI setup. Use the same default-role binding
-    # as the AMA itself, including its pending state on a fresh installation.
-    # Template-specific Codex/model defaults must not override that site role.
-    chosen = {} if follow_default_backend else dict(settings.get(role) or {})
+def _new_role(lineage_id: str, role: str, title: str, actor: str, near: str, settings: dict, placement: dict, *, creation_key: str = "", await_account_choice: bool = False) -> str:
+    # A personal Family can be created before its owner chooses an account.
+    chosen = {} if await_account_choice else dict(settings.get(role) or {})
     payload = {"title": title if role == "facade" else f"{title} · {'Router' if role == 'router' else role}",
                "near_resident_id": near}
     if chosen.get("provider"):
@@ -393,7 +391,7 @@ def familize(lineage_id: str, resident_ids: Iterable[str], actor: str, *, title:
     near = str(placement.get("near_resident_id") or _central_member(lineage, members))
     roles = {role: _new_role(lineage_id, role, title, actor, near, settings, placement,
                            creation_key=f"personal-assistant:{personal_ama_id}:{role}" if personal_ama_id else "",
-                           follow_default_backend=bool(personal_ama_id))
+                           await_account_choice=bool(personal_ama_id))
              for role in ("facade", "steward", "router")}
     authored_layout = family_graph.placement({**values, 'tasks': tasks, 'duties':entries,
         'duty_parameters':stored_parameters,'role_templates': {

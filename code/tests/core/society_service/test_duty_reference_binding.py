@@ -123,7 +123,7 @@ def test_organization_overrides_and_confirmed_dependency_removal(lineage,charter
     assert [parent['family'][key] for key in ('goal','route_threshold','review_interval_seconds')]==['共同输入',71,92000]
     from management_portal.society_service.state_store import get_lineage_data_store
     with get_lineage_data_store().database.read() as conn:
-        policy = conn.execute('SELECT enabled,queue_threshold,review_seconds FROM family_maintenance_policy WHERE family_id=%s',
+        policy = conn.execute('SELECT policy_enabled AS enabled,policy_queue_threshold AS queue_threshold,policy_review_seconds AS review_seconds FROM families WHERE family_id=%s',
                               (parent['id'],)).fetchone()
     assert {'queue', 'review'} <= set(policy['enabled'])
     assert (policy['queue_threshold'], policy['review_seconds']) == (3, 92000)

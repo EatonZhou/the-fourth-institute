@@ -15,7 +15,6 @@ def _invocation(
     tool_count: int = 0,
     is_new: bool = False,
     provider: str = "codex",
-    policy_overrides: dict[str, object] | None = None,
     reasoning_effort: str = "",
     capabilities: frozenset[str] | None = None,
 ) -> SimpleNamespace:
@@ -33,26 +32,9 @@ def _invocation(
         ),
         runtime_options={
             **({"effort": reasoning_effort} if reasoning_effort else {}),
-            "agent_harness": {
-                "mode": "auto",
-                **(
-                    {"policy_overrides": policy_overrides}
-                    if policy_overrides is not None
-                    else {}
-                ),
-                "features": {},
-            }
+            "agent_harness": {"mode": "auto", "features": {}},
         },
-        metadata=(
-            {
-                "experiment_schema": "tfi.agent-harness-live-experiment.v1",
-                "experiment_arm": "trial",
-                "experiment_run_id": "unit-test-run",
-                "experiment_pair_id": "unit-test-pair",
-            }
-            if policy_overrides is not None
-            else {}
-        ),
+        metadata={},
     )
     return SimpleNamespace(
         request=request,

@@ -160,14 +160,18 @@ def test_pending_delivery_keeps_accepted_version_after_edit_and_retraction(linea
     assert lineage.deliveries()[0][1]['resident_id'] == HELPER
 
 
-def test_message_change_failure_rolls_back_current_version(lineage, monkeypatch):
+def test_message_change_failure_rolls_back_current_version(lineage):
     """记录消息变更失败时编辑回滚，消息保持原版本"""
     room = rooms.create_chatroom(ALICE, [BOB])["chatroom_id"]
     original = rooms.post_message(ALICE, room, text('原文'))['message']
-    def fail(*_args):
-        raise RuntimeError('change feed unavailable')
-    monkeypatch.setattr(chatroom_store, 'record_message_change', fail)
-    with pytest.raises(RuntimeError):
+    from psycopg import errors, sql
+    from management_common.state import changes
+
+    with chatroom_store.database().database.transaction() as connection:
+        connection.execute(sql.SQL("ALTER TABLE {} ADD CONSTRAINT reject_edit "
+                                   "CHECK (stream <> 'chatroom' OR key <> {})")
+                           .format(changes.qualified("changes"), sql.Literal(original["message_id"])))
+    with pytest.raises(errors.CheckViolation):
         rooms.edit_message(ALICE, room, original['message_id'], '不应保存', expected_version=original['version'])
     assert rooms._agent_data().chat_message(room, original['message_id'])['segment_id'] == original['version']
 

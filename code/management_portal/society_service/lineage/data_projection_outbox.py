@@ -49,7 +49,8 @@ class ResidentProjectionOutbox:
     def enqueue(connection, resident_id, value):
         # Revision allocation and queue admission follow the identity writer's
         # lock order even when this call originates in a retry or relocation.
-        connection.execute("SELECT resident_id FROM residents WHERE resident_id=%s FOR UPDATE", (resident_id,))
+        if connection.execute("SELECT 1 FROM residents WHERE resident_id=%s FOR UPDATE", (resident_id,)).fetchone() is None:
+            raise KeyError(resident_id)
         revision = connection.execute("SELECT nextval('resident_execution_revision') AS rev").fetchone()[
             "rev"
         ]
@@ -68,13 +69,24 @@ class ResidentProjectionOutbox:
         )
         return revision
 
+    @staticmethod
+    def cancel_for_deletion(connection, resident_id):
+        # The caller already holds the identity lock. The leased worker settles
+        # cancellation; an older publication cannot be admitted after deletion.
+        for row in connection.execute(
+            f"SELECT task_id FROM {tasks.table()} WHERE kind=%s AND subject=%s "
+            f"AND state IN {tasks.ACTIVE} ORDER BY task_id FOR UPDATE",
+            (tasks.PROJECTION, resident_id),
+        ).fetchall():
+            tasks.store.request_cancel(connection, tasks.PROJECTION, row["task_id"])
+
     def enqueue_resident_resource_projection(self, resident_id, value):
         return self.database.write(lambda c: self.enqueue(c, resident_id, value))
 
     def resident_resource_projection_pending(self, resident_id):
         with self.database.read() as connection:
             row = current(connection, resident_id)
-            return bool(row and row["state"] != "succeeded")
+            return bool(row and row["state"] not in {"succeeded", "cancelled"})
 
     def ensure_resident_registration_projection(self, resident_id):
         def repair(connection):

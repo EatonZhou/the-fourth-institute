@@ -17,20 +17,13 @@ def _par_permissions():
     from management_portal import permission_system
     from management_portal.permission_system.par import PARPermissions
 
-    return permission_system.active() if permission_system.mode() == permission_system.PAR else PARPermissions()
+    return PARPermissions()
 
 
 def permission_facts(service: "ResourceService") -> list:
     from management_portal.permission_system.facts import collect_portal_facts
 
     return collect_portal_facts(service)
-
-
-def prepare_permissions(service: "ResourceService", *, actor: str) -> dict[str, Any]:
-    service._require_mutation_actor(actor)
-    from management_portal.permission_system.par import PARPermissions
-
-    return PARPermissions().prepare_active(service.permission_facts())
 
 
 def ensure_permission_instance(service: "ResourceService", *, max_removed: int) -> dict[str, Any] | None:

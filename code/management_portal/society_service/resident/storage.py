@@ -29,11 +29,8 @@ IDENTITY_FIELDS = {
     "title_origin": ("title_origin", "text"),
     "principal_hierarchy": ("principal_hierarchy_json", "object"),
     "personal_owner_id": ("personal_owner_id", "text"),
-    "deleted_at": ("deleted_at", "instant"),
-    "deleted_by": ("deleted_by", "text"),
     # A historical deletion can outlive its Lineage. This retains the known
     # Project at deletion; current membership still derives from the Lineage.
-    "historical_project_id": ("historical_project_id", "text"),
     "owned_workspace_id": ("owned_workspace_id", "text"),
     "directory": ("directory_json", "object"),
 }
@@ -75,17 +72,13 @@ PROVENANCE_FIELDS = {
 }
 PROVENANCE_FIELDS["recent_rounds"] = ("recent_rounds", "integer")
 DOMAIN_TABLES = {
-    "residents": IDENTITY_FIELDS,
-    "resident_execution_configuration": CONFIGURATION_FIELDS,
-    "resident_derivations": PROVENANCE_FIELDS,
-    "resident_sessions": SESSION_FIELDS,
-    "resident_observation_cache": OBSERVATION_FIELDS,
-    "resident_recovery": RECOVERY_FIELDS,
+    "residents": {**IDENTITY_FIELDS, **CONFIGURATION_FIELDS, **PROVENANCE_FIELDS},
+    "resident_sessions": {**SESSION_FIELDS, **OBSERVATION_FIELDS, **RECOVERY_FIELDS},
 }
 RECOVERY_INDEXES = {
-    "resident_failed_work_idx": "ON resident_observation_cache(resident_id) WHERE last_error IS NOT NULL AND last_error<>''",
+    "resident_failed_work_idx": "ON resident_sessions(resident_id) WHERE last_error IS NOT NULL AND last_error<>''",
     "resident_deferred_restart_idx": "ON resident_sessions(resident_id) WHERE session_restart_json ? 'deferred'",
-    "resident_quota_override_idx": "ON resident_execution_configuration(resident_id) WHERE quota_reserve_override_json IS NOT NULL AND quota_reserve_override_json<>'{}'::jsonb",
+    "resident_quota_override_idx": "ON residents(resident_id) WHERE quota_reserve_override_json IS NOT NULL AND quota_reserve_override_json<>'{}'::jsonb",
 }
 
 
@@ -97,7 +90,7 @@ def deferred_restart_resident_ids(connection):
 
 def quota_override_resident_ids(connection):
     return [row["resident_id"] for row in connection.execute(
-        "SELECT resident_id FROM resident_execution_configuration "
+        "SELECT resident_id FROM residents "
         "WHERE quota_reserve_override_json IS NOT NULL AND quota_reserve_override_json<>'{}'::jsonb ORDER BY resident_id"
     ).fetchall()]
 
@@ -106,7 +99,7 @@ def failed_work_resident_ids(connection, *, checked_before: float):
     """Only retained failed inputs whose automatic retry is ready for review."""
     return [row["resident_id"] for row in connection.execute("""
         WITH failed AS (
-            SELECT resident_id FROM resident_observation_cache WHERE last_error IS NOT NULL AND last_error<>''
+            SELECT resident_id FROM resident_sessions WHERE last_error IS NOT NULL AND last_error<>''
             UNION SELECT resident_id FROM resident_execution_work WHERE progress_json->>'outcome'='failed'
         )
         SELECT o.resident_id FROM failed o
@@ -114,9 +107,9 @@ def failed_work_resident_ids(connection, *, checked_before: float):
         JOIN conversation_input_states s ON s.resident_id=o.resident_id
             AND s.message_id=p.progress_json->'checkpoints'->-1->>'message_id'
         JOIN residents r ON r.resident_id=o.resident_id
-        LEFT JOIN resident_recovery recovery ON recovery.resident_id=o.resident_id
+        LEFT JOIN resident_sessions recovery ON recovery.resident_id=o.resident_id
         WHERE s.state='failed'
-            AND r.deleted_at IS NULL AND r.intake_open IS NOT FALSE
+ AND r.intake_open IS NOT FALSE
             AND COALESCE(recovery.work_recovery_json->s.message_id->>'disabled','false')<>'true'
             AND COALESCE(recovery.work_recovery_json->s.message_id->'checked_at','0'::jsonb)<=to_jsonb(%s::double precision)
         ORDER BY o.resident_id
@@ -207,12 +200,15 @@ def put_fields(connection: Any, table: str, fields: Mapping[str, tuple[str, str]
     # Preserve row locks across domain writes, while avoiding a rewrite when
     # the caller changed only another domain's fields.
     excluded = ", ".join(f"excluded.{column}" for column in names[1:])
-    connection.execute(
+    changed = connection.execute(
         f"INSERT INTO {table} ({', '.join(names)}) VALUES ({', '.join('%s' for _ in names)}) "
         f"ON CONFLICT(resident_id) DO UPDATE SET {assignments} "
         f"WHERE ({', '.join(f'{table}.{column}' for column in names[1:])}) IS DISTINCT FROM ({excluded})",
         values,
-    )
+    ).rowcount
+    if changed:
+        from ..workflow.scheduled_changes import notify_resident
+        notify_resident(connection, resident_id)
 
 
 def create_schema(connection: Any) -> None:
@@ -221,16 +217,11 @@ def create_schema(connection: Any) -> None:
         create_table(connection, table, fields)
     for name, definition in RECOVERY_INDEXES.items():
         connection.execute(f"CREATE INDEX {name} {definition}")
-    connection.execute("ALTER TABLE lineage_resident_nodes ADD CONSTRAINT lineage_resident_identity_fk FOREIGN KEY (node_id) REFERENCES residents(resident_id) DEFERRABLE INITIALLY DEFERRED")
     from ..family import storage as family_storage
     family_storage.create_schema(connection)
     for statement in WORKSPACE_SCHEMA_SQL:
         connection.execute(statement)
-    from management_portal.resources.workspace.store import get_workspace_store
-    table = get_workspace_store().table
-    connection.execute(f"ALTER TABLE residents ADD CONSTRAINT residents_owned_workspace_fk FOREIGN KEY (owned_workspace_id) REFERENCES {table}(workspace_id)")
-    connection.execute(f"ALTER TABLE resident_workspace_bindings ADD CONSTRAINT resident_workspace_target_fk FOREIGN KEY (workspace_id) REFERENCES {table}(workspace_id)")
-    connection.execute("ALTER TABLE residents ADD CONSTRAINT residents_live_workspace CHECK (deleted_at IS NOT NULL OR owned_workspace_id IS NOT NULL)")
+    connection.execute("ALTER TABLE residents ADD CONSTRAINT residents_live_workspace CHECK (owned_workspace_id IS NOT NULL)")
     connection.execute(f"ALTER TABLE residents ADD CONSTRAINT residents_registration_state CHECK (registration_state IN {REGISTRATION_STATES})")
     connection.execute("ALTER TABLE residents ALTER COLUMN registration_state SET DEFAULT 'ready'")
     connection.execute("ALTER TABLE residents ALTER COLUMN registration_state SET NOT NULL")
@@ -239,8 +230,7 @@ def create_schema(connection: Any) -> None:
 def read_execution_settings(connection: Any, resident_id: str) -> dict[str, Any] | None:
     from .settings_contract import runtime_settings_from_parts
     row = connection.execute(
-        "SELECT r.backend,c.execution_settings_json,c.harness_config_json FROM residents r "
-        "JOIN resident_execution_configuration c USING(resident_id) WHERE r.resident_id=%s AND r.deleted_at IS NULL", (resident_id,),
+        "SELECT backend,execution_settings_json,harness_config_json FROM residents WHERE resident_id=%s", (resident_id,),
     ).fetchone()
     if row is None:
         return None

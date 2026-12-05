@@ -391,8 +391,7 @@ class PARPermissions:
 
     # -- the instance -------------------------------------------------------------------
 
-    # The instance writers read which scheme is active each time: activating another one while the
-    # permission system is off reaches no decision here, and objects must follow into its instance.
+    # Instance writers use the selected scheme on each write.
 
     def sync_resource(self, record: Mapping[str, Any], *, resource_type: str, connection=None) -> bool:
         return self.current()[2].sync([fact_from_record(record, resource_type)], connection=connection)
@@ -413,15 +412,15 @@ class PARPermissions:
         self.current()[2].sync([user_fact(username, active=not deleted, category=category or categories().of(username))],
                              connection=connection)
 
-    def _context(self, collect_facts=None, *, enforce: bool = True, expected_version: Any = None):
+    def _context(self, collect_facts=None, *, expected_version: Any = None):
         from .schemes import Context
 
-        return Context(self.schemes, enabled=enforce, collect_facts=collect_facts,
-                       may=lambda actor, instruction, arguments: not enforce or self.passes(actor, instruction, arguments),
+        return Context(self.schemes, collect_facts=collect_facts,
+                       may=self.passes,
                        changed=self.forget, expected_version=expected_version)
 
     def prepare_active(self, facts: Iterable[Fact]) -> dict[str, Any]:
-        """Turning the permission system on: bring the active scheme's instance up to date (补齐)."""
+        """Synchronize the active scheme's instance with all known resource facts."""
         from .facts import flatten
         from .schemes import prepare
 
@@ -593,17 +592,15 @@ class PARPermissions:
             return False
 
     def manage(self, instruction: str, arguments: Mapping[str, Any], *, actor: str, collect_facts=None,
-               enforce: bool = True, expected_version: Any = None, derive_arguments=None) -> dict[str, Any]:
+               expected_version: Any = None, derive_arguments=None) -> dict[str, Any]:
         """Answer a permission instruction; rule problems keep their JSON paths in the error details.
 
-        ``enforce`` is off while the permission system is off: the instruction
-        does what it says, and nothing asks whether the caller may.
         """
         from . import schemes
         from .management import ACTIONS, Management
 
         if instruction in schemes.ACTIONS:
-            context = self._context(collect_facts, enforce=enforce, expected_version=expected_version)
+            context = self._context(collect_facts, expected_version=expected_version)
             return schemes.manage(context, instruction, arguments, actor=actor)
         with schemes.instruction_errors():
             return getattr(Management(self, derive_arguments=derive_arguments), ACTIONS[instruction])(actor, arguments)

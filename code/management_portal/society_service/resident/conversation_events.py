@@ -176,25 +176,6 @@ class ConversationEvents:
             self.state_store.database.write(write)
         return selected_ids
 
-    def prune_event_deliveries(self, *, older_than: str, limit: int = 5000) -> int:
-        """Delete relay work items for events that occurred before ``older_than``.
-
-        Each instance's relay starts at the tail and follows within seconds;
-        the events themselves stay in conversation_events.
-        """
-
-        def delete(connection: Any) -> int:
-            return int(connection.execute(
-                'DELETE FROM conversation_event_delivery WHERE sequence IN ('
-                'SELECT delivery.sequence FROM conversation_event_delivery AS delivery '
-                'JOIN conversation_events AS event ON event.resident_id = delivery.resident_id '
-                'AND event.cursor = delivery.cursor WHERE event.occurred_at < %s '
-                'ORDER BY delivery.sequence LIMIT %s)',
-                (str(older_than), max(1, int(limit))),
-            ).rowcount or 0)
-
-        return self.state_store.database.write(delete)
-
     def retire_missing_arrival(self, resident_id: str, occurrence_message_id: str, cursor: int | None,
                               *, payload_message_id: str) -> tuple[dict | None, bool]:
         """Retire the source occurrence after rechecking its payload under the admission lock."""

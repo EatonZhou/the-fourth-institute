@@ -367,7 +367,7 @@ window.PortalMailboxTodos ??= (function () {
     groups.addEventListener("pointercancel", endDrag, { signal });
     groups.addEventListener("lostpointercapture", endDrag, { signal });
     // Both Mailbox and To Do expose the shared pending count while open.
-    const refreshVisible = reason => { if (state.visible && !document.hidden) void refresh(false, reason); };
+    const refreshVisible = reason => { if (state.visible && !document.hidden) return refresh(false, reason); };
     window.addEventListener("focus", () => refreshVisible("focus"), { signal });
     document.addEventListener("visibilitychange", () => refreshVisible("visibilitychange"), { signal });
     window.addEventListener("portal:identity-changed", () => {
@@ -376,7 +376,7 @@ window.PortalMailboxTodos ??= (function () {
       Object.assign(state, { request: null, busy: false, items: [], loaded: false, editing: null, saving: null, drag: null, pendingCompletion: new Map() });
       state.completedOpen.clear(); resetForm(); error(); render(); refreshVisible("identity_changed");
     }, { signal });
-    const timer = window.setInterval(() => refreshVisible("refresh_timer"), 15000);
+    const stopUpdates = window.PortalRefreshCoordinator.watchContent("user_todos", null, () => refreshVisible("projection"));
     validate(); render();
     return Object.freeze({
       refresh, snapshot,
@@ -388,7 +388,7 @@ window.PortalMailboxTodos ??= (function () {
         if (refreshNeeded) refreshVisible("panel_visible");
         if (finish) void finishEdit();
       },
-      destroy() { controller.abort(); window.clearInterval(timer); container.replaceChildren(); },
+      destroy() { controller.abort(); stopUpdates(); container.replaceChildren(); },
     });
   }
   return Object.freeze({ create });

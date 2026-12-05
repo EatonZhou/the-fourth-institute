@@ -47,11 +47,7 @@ def sync_collaboration_resources(
 
     results: list[dict[str, Any]] = []
     notifications: list[tuple[str, str]] = []
-    from .domain_projection_evidence import (
-        EVIDENCE_COLLECTION, EVIDENCE_SCHEMA, SOURCE_COLLECTION,
-        projection_fingerprint, tombstone_source, same_descriptor, matches_tombstone_source,
-        historical_tombstone_retry,
-    )
+    from management_common.state import deletions
     from management_portal import permission_system
     with society().projection_transaction(prepared, service._collaboration._registry) as connection, \
             service._collaboration.projection_scope(connection=connection) as writer:
@@ -59,69 +55,35 @@ def sync_collaboration_resources(
         # domain metadata. Invalid mixed bundles never partially commit.
         if any(descriptor["resource_id"].startswith("workspace_") for descriptor in prepared):
             raise ValueError("Workspace mutations belong to the Workspace store")
-        lifecycle = {
-            descriptor["resource_id"]: service._collaboration.tombstone(
-                descriptor, writer, source=tombstone_source(descriptor),
-                trusted_domain=domain_identity == "society-service")
-            for descriptor in prepared if descriptor["status"] == "deleted"
-        }
-        def project_live(descriptor):
-            # The domain validates canonical facts and exact retry identity.
-            # Reuse its original accepted event only when the format prefix
-            # is the sole difference, without rewriting that event.
-            accepted = writer.get("domain_live_sources", descriptor["resource_id"])
-            event = accepted if same_descriptor(accepted, descriptor) else descriptor
-            return society().live_projection(event, writer, service._collaboration)
-
-        projected = [
-            (lifecycle[descriptor["resource_id"]] if descriptor["resource_id"] in lifecycle else
-             project_live(descriptor),
-             descriptor["status"] != "deleted")
-            for descriptor in prepared
-        ]
-        for descriptor, active in projected:
-            resource_id = descriptor["resource_id"]
-            resource_type = service._identity.parse(resource_id).resource_type
-            saved, changed = service._collaboration.put_with_change(descriptor, writer=writer)
-            # The object and its place in the permission trees commit together.
-            permissions_changed = permission_system.sync_resource(
-                saved if active else {**saved, "status": "deleted"}, resource_type=resource_type,
-                connection=connection)
-            if changed or permissions_changed:
-                notifications.append((resource_id, resource_type))
-            results.append({"resource_id": resource_id, "descriptor": saved})
-        for incoming in prepared:
-            if incoming["status"] != "deleted":
-                accepted = writer.get("domain_live_sources", incoming["resource_id"])
-                if not same_descriptor(accepted, incoming):
-                    writer.put("domain_live_sources", incoming["resource_id"], incoming)
-        # The public RPC cannot supply this identity. Its authenticated
-        # dispatcher supplies it after verifying the service assertion.
-        # A shape/writer label alone never creates provenance evidence.
-        for incoming, result in zip(prepared, results):
-            if incoming["status"] != "deleted" or result["descriptor"]["status"] != "deleted":
-                continue
-            rid = incoming["resource_id"]
-            source = tombstone_source(incoming)
-            accepted = writer.get(SOURCE_COLLECTION, rid)
-            receipt = writer.get(EVIDENCE_COLLECTION, rid)
-            if not (matches_tombstone_source(accepted, incoming)
-                    or historical_tombstone_retry(accepted, receipt, incoming)):
-                writer.put(SOURCE_COLLECTION, rid, source)
-            if domain_identity:
-                evidence = {
-                    "schema": EVIDENCE_SCHEMA, "domain_identity": domain_identity,
-                    "resource_id": rid, "incoming_descriptor": incoming,
-                    "descriptor_version": projection_fingerprint(result["descriptor"]),
-                }
-                existing = writer.get(EVIDENCE_COLLECTION, rid)
-                # A retry must never replace the first authenticated proof
-                # with later descriptor values. Historical comparison
-                # will reject that receipt if its target/source changed.
-                same_event = (existing is not None
-                              and same_descriptor(existing.get("incoming_descriptor"), incoming))
-                if not same_event:
-                    writer.put(EVIDENCE_COLLECTION, rid, evidence)
+        for descriptor in prepared:
+            rid=descriptor["resource_id"]
+            kind=service._identity.parse(rid).resource_type
+            if descriptor["status"]=="deleted":
+                deletion=deletions.get(connection,kind,rid)
+                if domain_identity!="society-service" or not deletion:
+                    raise PermissionError("Deletion projection requires the authentic deleting owner and committed deletion")
+                # Only the committed identity may determine the generation and title.
+                from datetime import datetime
+                instant=datetime.fromisoformat(descriptor["deleted_at"].replace("Z","+00:00"))
+                if deletion["deleted_at"]!=instant:
+                    raise ValueError("Deletion projection generation differs")
+                writer.delete(kind,rid)
+                writer.delete("domain_live_sources",rid)
+                permission_system.unregister_resources([rid],connection=connection)
+                saved={**descriptor,"title":deletion["title"] or rid}
+                changed=True
+            else:
+                accepted=writer.get("domain_live_sources",rid)
+                event=accepted if accepted==descriptor else descriptor
+                projected=society().live_projection(event,writer,service._collaboration)
+                saved,changed=service._collaboration.put_with_change(projected,writer=writer)
+                permissions_changed=permission_system.sync_resource(saved,resource_type=kind,connection=connection)
+                changed=changed or permissions_changed
+                if accepted!=descriptor:
+                    writer.put("domain_live_sources",rid,descriptor)
+            if changed:
+                notifications.append((rid,kind))
+            results.append({"resource_id":rid,"descriptor":saved})
         mark = timer.add("descriptor", mark)
 
     # A retry after a projection failure must repair the committed descriptor
@@ -130,7 +92,10 @@ def sync_collaboration_resources(
         resource_id = result["resource_id"]
         resource_type = service._identity.parse(resource_id).resource_type
         try:
-            service._index().project_updated(resource_type, {"resource_id": resource_id})
+            if result["descriptor"]["status"]=="deleted":
+                service._index().project_unregistered(resource_type,resource_id)
+            else:
+                service._index().project_updated(resource_type, {"resource_id": resource_id})
         except Exception as exc:
             from management_common.operation.errors import failure_payload
             from .errors import ResourceOperationError

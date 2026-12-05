@@ -9,7 +9,6 @@ from .creation_intents import resident_creation_intent, record_intent_cancellati
 from .resident import record_domain as resident_record_domain
 from contextlib import contextmanager
 import hashlib
-import json
 
 
 def resource_creation(lineage_id, resource_id, actor, *, cancel=False, originating_instruction_id=''):
@@ -94,6 +93,5 @@ def _synchronous_completion(intent, row, lineage_id, instruction_id, connection)
             'intent_key': intent.key, 'creation_key': row['operation_id'],
             'receipt': receipt,
         }
-        connection.execute(f'UPDATE {intent.table} SET snapshot=%s::jsonb WHERE operation_id=%s',
-                           (json.dumps(intent.snapshot), intent.key))
+        intent.save(connection)
         yield SynchronousCreationCompletion(row['operation_id'], instruction_id)

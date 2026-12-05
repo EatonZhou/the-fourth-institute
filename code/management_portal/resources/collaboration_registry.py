@@ -276,6 +276,12 @@ class CollaborationDescriptorStore:
                 projected.update(self.workspace_attributes(identifiers))
                 continue
 
+            from management_common.postgres.database import has_enlisted_connection
+            if has_enlisted_connection():
+                documents = self._registry.get_many(resource_type, identifiers)
+                projected.update({rid: descriptor_attributes(self.normalize(raw, expected_id=rid, _identities=identities))
+                                  for rid, raw in documents.items()})
+                continue
             revisions = self._registry.document_revisions(resource_type, identifiers)
             mark = timing.lap("descriptor_revisions", mark)
             with self._cache_lock:
@@ -334,6 +340,8 @@ class CollaborationDescriptorStore:
         descriptor = self.normalize(raw)
         resource_id = descriptor["resource_id"]
         resource_type = self._resource_type(resource_id)
+        if descriptor["status"]=="deleted":
+            raise ValueError("Deletion must use the owner deletion transaction")
         if resource_type == "workspace":
             raise ValueError("Workspace mutations must use WorkspaceStore")
         with (self._registry.writer(resource_type) if writer is None else nullcontext(writer)) as writer:
@@ -344,74 +352,23 @@ class CollaborationDescriptorStore:
             if existing == descriptor:
                 return copy.deepcopy(existing), False
             writer.put(resource_type, resource_id, descriptor)
-        with self._cache_lock:
-            records = self._records.get(resource_type)
-            if records is not None:
-                advanced = writer.advances(resource_type, self._revisions.get(resource_type, -1))
-                if advanced is None:
-                    self._revisions[resource_type] = -1
-                else:
-                    records[resource_id] = copy.deepcopy(descriptor)
-                    self._revisions[resource_type] = advanced
+        # An ambient writer may roll back. The registry revision invalidates
+        # the display cache only after its transaction commits.
+        if writer.committed:
+            with self._cache_lock:
+                records = self._records.get(resource_type)
+                if records is not None:
+                    advanced = writer.advances(resource_type, self._revisions.get(resource_type, -1))
+                    if advanced is None:
+                        self._revisions[resource_type] = -1
+                    else:
+                        records[resource_id] = copy.deepcopy(descriptor)
+                        self._revisions[resource_type] = advanced
         return copy.deepcopy(descriptor), True
 
     def projection_scope(self, *, connection=None):
         """Serialize a bundle's descriptor lifecycle."""
-        from .domain_projection_evidence import EVIDENCE_COLLECTION, SOURCE_COLLECTION
-        return self._registry.writer(*(RESOURCE_TYPES - {"workspace"}), EVIDENCE_COLLECTION, SOURCE_COLLECTION,
-                                     "domain_live_sources", connection=connection)
-
-    def tombstone(self, incoming: Mapping[str, Any], writer, *, source: Mapping[str, Any],
-                  trusted_domain: bool = False) -> dict[str, Any]:
-        """Merge deletion only, under the descriptor writer's lifecycle lock."""
-        candidate = self.normalize(incoming)
-        if candidate["status"] != "deleted" or not candidate["deleted_at"]:
-            raise ValueError("Domain tombstone requires deleted status and deleted_at")
-        resource_id = candidate["resource_id"]
-        resource_type = self._resource_type(resource_id)
-        def instant(value):
-            parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
-            if parsed.tzinfo is None:
-                raise ValueError("Domain projection time must include a timezone")
-            return parsed
-        deletion_time = instant(candidate["deleted_at"])
-        stored = writer.get(resource_type, resource_id)
-        if stored is None:
-            return candidate
-        current = self.normalize(stored, expected_id=resource_id)
-        current_time = max(instant(current["updated_at"]),
-                           instant(current["deleted_at"]) if current["deleted_at"] else instant(current["updated_at"]))
-        if current["status"] == "deleted" and instant(current["deleted_at"]) == deletion_time:
-            from .domain_projection_evidence import SOURCE_COLLECTION, matches_tombstone_source
-            # The merged descriptor may retain independent edits, so compare
-            # the original accepted payload rather than its resulting fields.
-            accepted = writer.get(SOURCE_COLLECTION, resource_id)
-            if accepted != source and not (matches_tombstone_source(accepted, candidate)
-                                           and matches_tombstone_source(source, candidate)):
-                from .domain_projection_evidence import EVIDENCE_COLLECTION, historical_tombstone_retry
-                receipt = writer.get(EVIDENCE_COLLECTION, resource_id) or {}
-                # Receipts written before 2026-10-19 name the domain lineage-service.
-                historical_retry = historical_tombstone_retry(accepted, receipt, candidate)
-                if not historical_retry:
-                    raise ValueError(f"Stale domain tombstone: {resource_id}")
-            return current
-        lifecycle_fields = {"status", "updated_at", "deleted_at"}
-        same_source = ({k: v for k, v in candidate.items() if k not in lifecycle_fields}
-                       == {k: v for k, v in current.items() if k not in lifecycle_fields})
-        # A deletion can delete a Workspace binding in the same second as the
-        # last live projection. Accept that domain event only while the public
-        # descriptor still exactly matches the last accepted live source.
-        from .domain_projection_evidence import same_descriptor
-        unchanged_live_source = (trusted_domain and current["status"] != "deleted"
-                                 and same_descriptor(writer.get("domain_live_sources", resource_id), current))
-        if current_time > deletion_time or (
-                current_time == deletion_time and current["status"] != "deleted"
-                and not (same_source or unchanged_live_source)):
-            raise ValueError(f"Stale domain tombstone: {resource_id}")
-        # Deletion cannot overwrite a title, attributes or relationships edited
-        # independently since the domain snapshot was prepared.
-        return {**current, "status": "deleted", "deleted_at": candidate["deleted_at"],
-                "updated_at": max(current["updated_at"], candidate["deleted_at"], key=instant)}
+        return self._registry.writer(*(RESOURCE_TYPES - {"workspace"}), "domain_live_sources", connection=connection)
 
     def put(self, raw: Mapping[str, Any]) -> dict[str, Any]:
         descriptor, _changed = self.put_with_change(raw)
@@ -444,6 +401,10 @@ class CollaborationDescriptorStore:
         if clean_type == "workspace":
             from .workspace.store import get_workspace_store
             return list(get_workspace_store().descriptors().values())
+        from management_common.postgres.database import has_enlisted_connection
+        if has_enlisted_connection():
+            _, documents = self._registry.snapshot(clean_type)
+            return [self.normalize(documents[rid], expected_id=rid) for rid in sorted(documents)]
         with self._cache_lock:
             self._refresh_type_locked(clean_type)
             records = self._records.get(clean_type, {})

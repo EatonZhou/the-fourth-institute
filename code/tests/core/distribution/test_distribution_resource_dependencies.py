@@ -28,11 +28,8 @@ def test_minimal_release_freezes_system_project_principal_without_optional_flows
     principal = 'lineage_555555555555'
     source.data['society', 'lineages'].extend([
         {'lineage_id': SYSTEM, 'project_id': 'System project', 'deleted_at': None},
-        {'lineage_id': principal, 'project_id': 'System project', 'lineage_membership': 'shared'},
+        {'lineage_id': principal, 'project_id': 'System project', 'lineage_membership': 'shared', 'is_project_entry': True},
     ])
-    source.data['society', 'project_lineage_entries'] = [
-        {'project_id': 'System project', 'lineage_id': principal},
-    ]
     snapshot = selected()
     result = dependencies.resolve(snapshot, source)
     assert result['valid']
@@ -82,9 +79,9 @@ def test_other_native_chat_owner_and_indirect_feature_requirements():
 
 def test_published_projection_project_membership_is_included():
     source = Source()
-    source.data['workbenches', 'projects'] = [
-        {'app_id': APP, 'revision': 2, 'project_id': 'Paper owners'},
-        {'app_id': APP, 'revision': 3, 'project_id': 'Unpublished project'},
+    source.data['workbenches', 'versions'] = [
+        {'app_id': APP, 'revision': 2, 'project_ids': ['Paper owners']},
+        {'app_id': APP, 'revision': 3, 'project_ids': ['Unpublished project']},
     ]
     result = dependencies.resolve(selected('paper'), source)
     assert result['projects'] == [{'id': 'AI员工', 'required_by': [PAPER]}, {'id': 'Paper owners', 'required_by': [APP]}]
@@ -112,14 +109,14 @@ def test_config_copy_new_run_and_retries_preserve_reviewed_scope(monkeypatch):
     source = Source()
     monkeypatch.setattr(database, 'read_snapshot', lambda: nullcontext(source))
     store = ReleaseStore()
-    arguments = dict(actor='dependency-reviewer', name='type-only', snapshot=selected('decision', 'paper'), request_key='save-v54')
+    arguments = dict(actor='dependency-reviewer', name='type-only', snapshot=selected('decision', 'paper'), config_id='save-v54')
     config = store.save_config(**arguments)
     frozen = config['snapshot']['resource_dependencies']
     source.data['workbenches', 'apps'][0]['published'] = 3
-    assert store.save_config(**arguments) == config
+    assert store.get_config(config['config_id']) == config
     run = store.create_run(actor='dependency-reviewer', request_key='run-v54', mode='publish', config_id=config['config_id'])
     assert run['snapshot']['resource_dependencies'] == frozen
-    copied = store.save_config(actor='dependency-reviewer', name='copy', snapshot=config['snapshot'])
+    copied = store.save_config(config_id='copy', actor='dependency-reviewer', name='copy', snapshot=config['snapshot'])
     assert copied['snapshot']['resource_dependencies']['projections'][0]['revision'] == 3
     assert store.get_config(config['config_id']) == config
     assert store.create_run(actor='dependency-reviewer', request_key='run-v54', mode='publish', config_id=config['config_id'])['snapshot'] == run['snapshot']
@@ -135,7 +132,7 @@ def test_candidate_and_saved_scope_share_the_resolver(monkeypatch):
     monkeypatch.setattr(database, 'read_snapshot', lambda: nullcontext(source))
     snapshot = selected('paper')
     result = candidates._candidate('release_features', {'snapshot': snapshot})
-    saved = ReleaseStore().save_config(actor='dependency-reviewer', name='candidate', snapshot=snapshot)
+    saved = ReleaseStore().save_config(config_id='candidate', actor='dependency-reviewer', name='candidate', snapshot=snapshot)
     assert result['resolution']['resource_dependencies'] == saved['snapshot']['resource_dependencies']
 
 
@@ -152,8 +149,7 @@ def test_additional_resolution_cannot_refresh_frozen_page_bindings():
 def test_project_principal_uses_native_entry_not_title_or_siblings():
     source = Source()
     principal = 'lineage_555555555555'
-    source.data['society', 'project_lineage_entries'] = [{'project_id': 'AI员工', 'lineage_id': principal}]
-    source.data['society', 'lineages'].append({'lineage_id': principal, 'project_id': 'AI员工', 'lineage_membership': 'shared'})
+    source.data['society', 'lineages'].append({'lineage_id': principal, 'project_id': 'AI员工', 'lineage_membership': 'shared', 'is_project_entry': True})
     result = dependencies.resolve(selected('decision'), source)
     assert result['valid']
     assert identities(result) == {KNOWLEDGE, principal}
@@ -168,7 +164,7 @@ def test_project_principal_missing_definition_blocks_but_uninitialized_project_d
         {'application': 'resource_chat:project', 'lineage_id': KNOWLEDGE, 'revision': 1})
     result = dependencies.resolve({'manual_projects': ['Example']}, source)
     assert result['valid'] and result['project_principals'] == []
-    source.data['society', 'project_lineage_entries'] = [{'project_id': 'Example', 'lineage_id': OTHER}]
+    source.data['society', 'lineages'].append({'project_id': 'Example', 'lineage_id': OTHER, 'is_project_entry': True, 'lineage_membership': 'personal'})
     result = dependencies.resolve({'manual_projects': ['Example']}, source)
     assert not result['valid']
     assert OTHER not in identities(result)

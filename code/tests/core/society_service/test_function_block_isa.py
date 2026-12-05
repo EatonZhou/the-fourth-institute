@@ -72,7 +72,9 @@ def test_template_edit_and_group_are_one_transaction(lineage):
     )
     assert graph(lineage)['function_blocks'] == []
     with state_store.get_lineage_data_store().database.read() as c:
-        assert c.execute('SELECT deleted_at FROM lineage_nodes WHERE node_id=%s',(block['id'],)).fetchone()['deleted_at']
+        from management_common.state import deletions
+        assert deletions.get(c, 'function_block', block['id'])['deleted_at']
+        assert c.execute('SELECT 1 FROM lineage_nodes WHERE node_id=%s',(block['id'],)).fetchone() is None
 
 
 def test_delete_removes_nested_elements_and_resident_identities(lineage):

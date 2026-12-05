@@ -2,6 +2,7 @@
 
 :module: platform.core
 """
+from tests.support.resident_lifecycle_operations_test_support import task_relation
 from tests.support.directory_fixture_support import directory_owners  # noqa: F401
 from types import SimpleNamespace
 
@@ -44,12 +45,12 @@ def test_catalog_deletion_archives_turn_and_queues_ack_atomically(tmp_path, monk
             catalog.remove([tombstone])
         assert store.resident_execution_record(rid)['execution_id'] == 'execution-finished'
         with store.database.read() as c:
-            assert not c.execute('SELECT 1 FROM resident_lifecycle_operations').fetchall()
+            assert not c.execute(f'SELECT 1 FROM {task_relation()}').fetchall()
         return
     catalog.remove([tombstone])
     with store.database.read() as c:
         assert not c.execute('SELECT 1 FROM resident_execution_work WHERE resident_id=%s', (rid,)).fetchone()
-        pending = c.execute('SELECT payload_json FROM resident_lifecycle_operations WHERE resident_id=%s', (rid,)).fetchone()
+        pending = c.execute(f'SELECT payload_json FROM {task_relation()} WHERE resident_id=%s', (rid,)).fetchone()
     assert json_value(pending['payload_json'])['steps'] == [
         {'kind': 'execution_ack', 'execution_id': 'execution-finished', 'actor': 'CASE-A'},
         {'kind': 'workspace_document', 'resident_id': rid},

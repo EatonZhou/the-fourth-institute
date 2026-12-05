@@ -4,7 +4,7 @@ A transaction reads and locks only the objects it touches: one Event Source,
 one wire's queued deliveries, one component checkpoint, one delivery profile. Persistence
 writes only changed rows. There is no serialized Program snapshot: pending
 deliveries, source positions and component checkpoints have independent
-identities. Terminal observations remain in Trigger Path steps. The component_work table retains checkpoints even after their component is removed.
+identities. Terminal observations remain in Trigger Path steps. Component work retains checkpoints even after their component is removed.
 """
 from __future__ import annotations
 
@@ -19,21 +19,11 @@ from management_common.location_records import located_record
 
 
 # Collection names are the evaluator's contract, not an open namespace API.
-MAPS = {
-    "event_sources": ("event_source_progress", "source_id"),
-    "component_states": ("component_work", "operator_id"),
-    "delivery_profiles": ("resident_delivery_profiles", "message_id"),
-}
-COLUMNS = {
-    table: ("lineage_id", key, "checkpoint_json")
-    for table, key in MAPS.values()
-}
-COLUMNS.update({
-    "pending_event_deliveries": ("lineage_id", "wire_id", "claim_token", "position", "delivery_json"),
-    "pending_expiry_notices": ("lineage_id", "wire_id", "cursor", "position", "notice_json"),
-})
+MAP_FIELDS = {"event_sources", "component_states", "delivery_profiles"}
+COLUMNS = {"lineage_program_work": ("lineage_id", "collection", "key", "secondary", "position", "payload")}
 RECOVERY_INDEXES = {
-    "operator_pending_recovery_idx": "ON component_work(lineage_id) WHERE COALESCE(checkpoint_json->'pending_deliveries','{}'::jsonb)<>'{}'::jsonb",
+    "operator_pending_recovery_idx": "ON lineage_program_work(lineage_id) WHERE collection='component_states' "
+                                     "AND COALESCE(payload->'pending_deliveries','{}'::jsonb)<>'{}'::jsonb",
 }
 # Objects are locked in this order (and by id within a collection) so that
 # transactions touching several objects cannot deadlock.
@@ -45,16 +35,16 @@ LOGGER = logging.getLogger(__name__)
 def recovery_lineage_ids(connection: Any) -> set[str]:
     """Discover pending Program deliveries without opening idle definitions."""
     return {row["lineage_id"] for row in connection.execute("""
-        SELECT lineage_id FROM pending_event_deliveries WHERE NOT delivery_json ? 'recovery_blocked'
-            OR NOT delivery_json ? 'owner_recovery_checked'
+        SELECT lineage_id FROM lineage_program_work WHERE collection='event_wires' AND (NOT payload ? 'recovery_blocked'
+            OR NOT payload ? 'owner_recovery_checked')
         UNION SELECT r.lineage_id FROM wire_delivery_receipts r
-            JOIN lineage_edges e ON e.lineage_id=r.lineage_id AND e.edge_id=r.wire_id AND e.deleted_at IS NULL
+            JOIN lineage_edges e ON e.lineage_id=r.lineage_id AND e.edge_id=r.wire_id
             WHERE r.status='reserved' AND EXISTS (SELECT 1 FROM conversation_input_states s
                 WHERE s.resident_id=e.target_node_id AND s.message_id=r.message_id)
-        UNION SELECT lineage_id FROM pending_expiry_notices WHERE NOT notice_json ? 'recovery_blocked'
-        UNION SELECT lineage_id FROM component_work
-            WHERE COALESCE(checkpoint_json->'pending_deliveries','{}'::jsonb)<>'{}'::jsonb
-            AND EXISTS (SELECT 1 FROM jsonb_each(checkpoint_json->'pending_deliveries') p
+        UNION SELECT lineage_id FROM lineage_program_work WHERE collection='expired_deliveries' AND NOT payload ? 'recovery_blocked'
+        UNION SELECT lineage_id FROM lineage_program_work
+            WHERE collection='component_states' AND COALESCE(payload->'pending_deliveries','{}'::jsonb)<>'{}'::jsonb
+            AND EXISTS (SELECT 1 FROM jsonb_each(payload->'pending_deliveries') p
                         WHERE NOT p.value ? 'recovery_blocked')
     """).fetchall()}
 
@@ -63,9 +53,10 @@ def recovery_lineage_ids(connection: Any) -> set[str]:
 def prune_delivery_profiles(connection: Any, *, lineage_id: str = "", message_id: str = "") -> int:
     """Delete only profiles whose input is durably terminal, including ordinary Events."""
     clauses = [
-        "EXISTS (SELECT 1 FROM conversation_input_states s WHERE s.message_id=p.message_id "
+        "p.collection='delivery_profiles'",
+        "EXISTS (SELECT 1 FROM conversation_input_states s WHERE s.message_id=p.key "
         f"AND s.state IN {TERMINAL_STATUS_SQL})",
-        "NOT EXISTS (SELECT 1 FROM conversation_input_states s WHERE s.message_id=p.message_id "
+        "NOT EXISTS (SELECT 1 FROM conversation_input_states s WHERE s.message_id=p.key "
         f"AND s.state NOT IN {TERMINAL_STATUS_SQL})",
     ]
     parameters = []
@@ -73,10 +64,10 @@ def prune_delivery_profiles(connection: Any, *, lineage_id: str = "", message_id
         clauses.append("p.lineage_id=%s")
         parameters.append(lineage_id)
     if message_id:
-        clauses.append("p.message_id=%s")
+        clauses.append("p.key=%s")
         parameters.append(message_id)
     return connection.execute(
-        "DELETE FROM resident_delivery_profiles p WHERE " + " AND ".join(clauses), tuple(parameters),
+        "DELETE FROM lineage_program_work p WHERE " + " AND ".join(clauses), tuple(parameters),
     ).rowcount
 
 
@@ -85,40 +76,27 @@ def encode(value: object) -> str:
 
 
 def create_schema(connection: Any) -> None:
-    for table, key in MAPS.values():
-        connection.execute(
-            f"CREATE TABLE {table} (lineage_id TEXT NOT NULL REFERENCES lineages(lineage_id), "
-            f"{key} TEXT NOT NULL, checkpoint_json JSONB NOT NULL, PRIMARY KEY(lineage_id,{key}))"
-        )
-    for table, left, right, payload in (
-        ("pending_event_deliveries", "wire_id", "claim_token", "delivery_json"),
-        ("pending_expiry_notices", "wire_id", "cursor", "notice_json"),
-    ):
-        connection.execute(
-            f"CREATE TABLE {table} (lineage_id TEXT NOT NULL REFERENCES lineages(lineage_id), "
-            f"{left} TEXT NOT NULL, {right} TEXT NOT NULL, position INTEGER NOT NULL, "
-            f"{payload} JSONB NOT NULL, PRIMARY KEY(lineage_id,{left},{right}))"
-        )
+    connection.execute("""CREATE TABLE lineage_program_work (
+        lineage_id TEXT NOT NULL REFERENCES lineages(lineage_id) ON DELETE CASCADE,
+        collection TEXT NOT NULL, key TEXT NOT NULL, secondary TEXT NOT NULL DEFAULT '',
+        position INTEGER NOT NULL DEFAULT 0, payload JSONB NOT NULL,
+        PRIMARY KEY(lineage_id,collection,key,secondary),
+        CHECK (collection IN ('event_sources','component_states','delivery_profiles','event_wires','expired_deliveries')),
+        CHECK (collection IN ('expired_deliveries','event_wires') OR (secondary='' AND position=0)))""")
     for name, definition in RECOVERY_INDEXES.items():
         connection.execute(f"CREATE INDEX {name} {definition}")
 
 
 def read(connection: Any, lineage_id: str) -> dict[str, Any]:
     result: dict[str, Any] = {}
-    # Read one index range per collection in a single round trip.
-    selections = [
-        f"SELECT '{field}' collection,{key} key,'' secondary,0 position,checkpoint_json payload FROM {table} WHERE lineage_id=%s"
-        for field, (table, key) in MAPS.items()
-    ]
-    selections.extend([
-        "SELECT 'event_wires',wire_id,claim_token,position,delivery_json FROM pending_event_deliveries WHERE lineage_id=%s",
-        "SELECT 'expired_deliveries',wire_id,cursor,position,notice_json FROM pending_expiry_notices WHERE lineage_id=%s",
-    ])
-    rows = connection.execute(" UNION ALL ".join(selections) + " ORDER BY collection,position,key", (lineage_id,) * len(selections)).fetchall()
+    rows = connection.execute(
+        "SELECT collection,key,payload FROM lineage_program_work WHERE lineage_id=%s "
+        "ORDER BY collection,position,key,secondary", (lineage_id,),
+    ).fetchall()
     for row in rows:
         field, key = row["collection"], row["key"]
         value = row["payload"]
-        if field in MAPS:
+        if field in MAP_FIELDS:
             result.setdefault(field, {})[key] = value
         elif field == "event_wires":
             result.setdefault(field, {}).setdefault(key, {"pending_events": []})["pending_events"].append(value)
@@ -130,17 +108,13 @@ def read(connection: Any, lineage_id: str) -> dict[str, Any]:
 Rows = dict[tuple[str, ...], tuple[Any, ...]]
 
 
-def _table(field: str) -> str:
-    return "pending_event_deliveries" if field == "event_wires" else MAPS[field][0]
-
-
 def read_object(connection: Any, lineage_id: str, field: str, key: str) -> Any:
     """One stored source, operator or delivery profile, without locking; None when absent."""
-    table, column = MAPS[field]
     row = connection.execute(
-        f"SELECT checkpoint_json FROM {table} WHERE lineage_id=%s AND {column}=%s", (lineage_id, key),
+        "SELECT payload FROM lineage_program_work WHERE lineage_id=%s AND collection=%s AND key=%s AND secondary=''",
+        (lineage_id, field, key),
     ).fetchone()
-    return None if row is None else located_record(row["checkpoint_json"])
+    return None if row is None else located_record(row["payload"])
 
 
 def _item_rows(field: str, key: str, value: Any) -> Rows:
@@ -148,7 +122,7 @@ def _item_rows(field: str, key: str, value: Any) -> Rows:
     if value is None:
         return {}
     if field != "event_wires":
-        return {(key,): (encode(value),)}
+        return {(key, ""): (0, encode(value))}
     rows: Rows = {}
     for position, delivery in enumerate(value.get("pending_events") or []):
         identity = (key, delivery["claim_token"])
@@ -168,21 +142,19 @@ def _expired_rows(notices: list[Any] | None) -> Rows:
     return rows
 
 
-def _write_rows(connection: Any, lineage_id: str, table: str, old: Rows, new: Rows) -> None:
-    columns = COLUMNS[table]
-    key_size = 1 if table in {entry[0] for entry in MAPS.values()} else 2
-    keys, data = columns[:key_size + 1], columns[key_size + 1:]
+def _write_rows(connection: Any, lineage_id: str, field: str, old: Rows, new: Rows) -> None:
     removed = old.keys() - new.keys()
     if removed:
         connection.executemany(
-            f"DELETE FROM {table} WHERE " + " AND ".join(f"{column}=%s" for column in keys),
-            [(lineage_id, *key) for key in removed],
+            "DELETE FROM lineage_program_work WHERE lineage_id=%s AND collection=%s AND key=%s AND secondary=%s",
+            [(lineage_id, field, *key) for key in removed],
         )
-    changed = [(lineage_id, *key, *payload) for key, payload in new.items() if old.get(key) != payload]
+    changed = [(lineage_id, field, *key, *value) for key, value in new.items() if old.get(key) != value]
     if changed:
         connection.executemany(
-            f"INSERT INTO {table} ({','.join(columns)}) VALUES ({','.join('%s' for _ in columns)}) "
-            f"ON CONFLICT({','.join(keys)}) DO UPDATE SET " + ','.join(f"{column}=excluded.{column}" for column in data),
+            "INSERT INTO lineage_program_work(lineage_id,collection,key,secondary,position,payload) "
+            "VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT(lineage_id,collection,key,secondary) "
+            "DO UPDATE SET position=excluded.position,payload=excluded.payload",
             changed,
         )
 
@@ -272,20 +244,15 @@ class ProgramWork(MutableMapping):
             return
         self._lock(field, keys)
         raw: dict[str, Any] = {}
-        if field == "event_wires":
-            for row in self._connection.execute(
-                "SELECT wire_id, delivery_json FROM pending_event_deliveries "
-                "WHERE lineage_id=%s AND wire_id = ANY(%s) ORDER BY wire_id, position",
-                (self.lineage_id, keys),
-            ).fetchall():
-                raw.setdefault(row["wire_id"], {"pending_events": []})["pending_events"].append(located_record(row["delivery_json"]))
-        else:
-            table, column = MAPS[field]
-            for row in self._connection.execute(
-                f"SELECT {column} AS key, checkpoint_json FROM {table} WHERE lineage_id=%s AND {column} = ANY(%s)",
-                (self.lineage_id, keys),
-            ).fetchall():
-                raw[row["key"]] = located_record(row["checkpoint_json"])
+        for row in self._connection.execute(
+            "SELECT key,payload FROM lineage_program_work WHERE lineage_id=%s AND collection=%s "
+            "AND key=ANY(%s) ORDER BY key,position,secondary", (self.lineage_id, field, keys),
+        ).fetchall():
+            value = located_record(row["payload"])
+            if field == "event_wires":
+                raw.setdefault(row["key"], {"pending_events": []})["pending_events"].append(value)
+            else:
+                raw[row["key"]] = value
         for key in keys:
             stored = raw.get(key)
             self._stored[(field, key)] = _item_rows(field, key, stored)
@@ -300,17 +267,16 @@ class ProgramWork(MutableMapping):
         if objects.complete:
             self._load(field, also)
             return
-        column = "wire_id" if field == "event_wires" else MAPS[field][1]
         self._load(field, [*also, *(row["key"] for row in self._connection.execute(
-            f"SELECT DISTINCT {column} AS key FROM {_table(field)} WHERE lineage_id=%s", (self.lineage_id,),
+            "SELECT DISTINCT key FROM lineage_program_work WHERE lineage_id=%s AND collection=%s", (self.lineage_id, field),
         ).fetchall())])
         objects.complete = True
 
     def _expired_deliveries(self) -> list[Any]:
         if self._expired is None:
             self._lock("expired_deliveries", [""])
-            stored = [located_record(row["notice_json"]) for row in self._connection.execute(
-                "SELECT notice_json FROM pending_expiry_notices WHERE lineage_id=%s ORDER BY position, wire_id, cursor",
+            stored = [located_record(row["payload"]) for row in self._connection.execute(
+                "SELECT payload FROM lineage_program_work WHERE lineage_id=%s AND collection='expired_deliveries' ORDER BY position,key,secondary",
                 (self.lineage_id,),
             ).fetchall()]
             self._stored[("expired_deliveries", "")] = _expired_rows(stored)
@@ -361,14 +327,14 @@ class ProgramWork(MutableMapping):
                     self.changed = True
                 old.update(self._stored[(field, key)])
                 new.update(_item_rows(field, key, value))
-            _write_rows(self._connection, self.lineage_id, _table(field), old, new)
+            _write_rows(self._connection, self.lineage_id, field, old, new)
         if self._expired is not None:
             value = self._normalize("expired_deliveries", "", self._expired) if self._expired else []
             self._expired = value
             if encode(value) != self._signatures[("expired_deliveries", "")]:
                 self.changed = True
             _write_rows(
-                self._connection, self.lineage_id, "pending_expiry_notices",
+                self._connection, self.lineage_id, "expired_deliveries",
                 self._stored[("expired_deliveries", "")], _expired_rows(value),
             )
 
@@ -381,3 +347,6 @@ def transaction(
         work = ProgramWork(connection, lineage_id, normalize)
         yield work
         work.flush()
+        if work.changed:
+            connection.execute("SELECT pg_notify('tfi_changes', current_schema() || ':home_scheduled_runtime:' || %s)",
+                               (lineage_id,))

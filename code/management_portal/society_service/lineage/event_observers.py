@@ -183,11 +183,6 @@ def _ordered_fact(scan: Scan, source: Source) -> None:
     batch = (scan.facts.validation_timeouts if timeout else scan.facts.release_publications).get(source.id)
     if batch is None:
         return
-    if timeout and batch.get('next_due') is not None:
-        # Lineage wake times serialize to whole seconds. Round up to avoid
-        # waking before expiry and scheduling a second pass.
-        due = batch['next_due']
-        scan.wake(due.replace(microsecond=0) + timedelta(seconds=bool(due.microsecond)))
     if timeout and len(batch['records']) == 100:
         scan.wake(datetime.now(timezone.utc))
     if batch["baseline"] is not None:

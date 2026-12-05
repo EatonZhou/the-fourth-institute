@@ -146,7 +146,8 @@ def test_plain_business_failure_cancels_published_directory(future_creation_stor
 
 
 @pytest.mark.parametrize('explicit_key', [False, True, 'retry'])
-def test_outbox_recovers_failure_before_cancellation_is_persisted(future_creation_store, monkeypatch, explicit_key):
+def test_outbox_requests_review_when_cancellation_was_not_persisted(future_creation_store, monkeypatch, explicit_key):
+    from management_portal.society_service.resident.lifecycle import table
     from management_portal.hatg.contracts import InstructionCall, InstructionContext, InstructionError
     from management_portal.society_service.isa import build_kernel
     from management_portal.society_service.creation_intents import CreationIntent, resident_creation_intent
@@ -192,12 +193,18 @@ def test_outbox_recovers_failure_before_cancellation_is_persisted(future_creatio
     with resident_creation_intent(record['resident_id']) as intent:
         assert not intent.snapshot.get('cancellation_requested')
         key = intent.key
-    # Re-enter only the durable lifecycle owner, using the kernel's real receipt.
-    resident_record_domain.lifecycle_operations().run(key, apply_resident_lifecycle_step)
+    # The HATG receipt may already have expired. Only the creation owner's
+    # durable outcome can authorize removing its files or releasing its claims.
+    operations = resident_record_domain.lifecycle_operations()
+    operations.run(key, apply_resident_lifecycle_step)
     row = get_resource_creation(record['resident_id'])
-    assert row['aborted'] and row['cleanup_complete']
-    assert not resident_record_domain.resident_folder_path(record).exists()
-    assert not resident_record_domain.lifecycle_operations().pending(record['resident_id'])
+    assert not row['aborted']
+    assert resident_record_domain.resident_folder_path(record).exists()
+    assert operations.pending(record['resident_id'])
+    assert key not in operations.ready()
+    with operations.store.database.read() as conn:
+        evidence = conn.execute(f"SELECT last_error FROM {table()} WHERE kind='society.registration_compensation' AND task_id=%s", (key,)).fetchone()
+    assert 'manual review' in evidence['last_error']
 
 
 def test_terminal_failure_after_intent_completion_uses_rollback_snapshot(future_creation_store, monkeypatch):
@@ -410,3 +417,41 @@ def test_fork_recovers_published_files_and_frozen_identity(future_creation_store
         assert recovered['resident_id'] == attempted[0]['resident_id']
         assert (folder / 'resident.md').read_text() == 'edited after interruption'
         assert resident_domain.create_resident_full_context_fork(source['resident_id'], 'sample_admin')['resident_id'] == recovered['resident_id']
+
+
+def test_fork_without_resource_journal_stops_once_writer_releases(future_creation_store):
+    from management_common.tasks import store
+    from management_common.tasks.attempts import attempt_scope
+    from management_portal.society_service.creation_intents import CreationIntent, FORK_TASK, check_creation_deadline
+    from management_portal.society_service.state_store import get_lineage_data_store
+    from management_portal.resources.creation import get_resource_creation
+
+    rid = "resident_ce0000000011"
+    get_lineage_data_store()
+    with pytest.raises(KeyError):
+        get_resource_creation(rid)
+    store.install()
+    intent = CreationIntent("create_resident_full_context_fork", "sample_admin", {"title": "fork"}, "absent-journal")
+    with intent.open(lambda: {"resident_id": rid}):
+        with store.database().transaction() as conn:
+            job = store.claim_one(conn, "first", FORK_TASK, intent.key, owner_service="SocietyService", lease_seconds=60)
+        with attempt_scope(job):
+            check_creation_deadline(intent.key, {})
+        with store.database().transaction() as conn:
+            current = store.read_task(conn, FORK_TASK, intent.key)
+            assert current["state"] == "queued" and "writer" in current["last_error"]
+            conn.execute(f"UPDATE {store.schema()}.tasks SET next_attempt_at=now() WHERE kind=%s AND task_id=%s",
+                         (FORK_TASK, intent.key))
+    with store.database().transaction() as conn:
+        new = store.claim_one(conn, "second", FORK_TASK, intent.key, owner_service="SocietyService", lease_seconds=60)
+    with attempt_scope(job):
+        check_creation_deadline(intent.key, {})
+    intent.refresh()
+    assert "expiry_review" not in intent.snapshot
+    with attempt_scope(new):
+        check_creation_deadline(intent.key, {})
+    with store.database().read() as conn:
+        current = store.read_task(conn, FORK_TASK, intent.key)
+        assert current["state"] == "failed" and "neither" in current["last_error"]
+    intent.refresh()
+    assert current["last_error"] == intent.snapshot["expiry_review"]

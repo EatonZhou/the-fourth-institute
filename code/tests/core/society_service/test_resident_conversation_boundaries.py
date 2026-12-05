@@ -2,6 +2,7 @@
 :module: resident.conversation
 """
 from __future__ import annotations
+from tests.support.resident_lifecycle_operations_test_support import due_sql
 from tests.support.resident_conversation_boundaries_test_support import message, repository
 from tests.support.agent_data_test_support import sequence_members
 from management_portal.execution.message_projection import unwrap_message
@@ -150,7 +151,7 @@ def test_reset_recovery_preserves_new_messages_and_finishes_archive_projection(r
     assert operations.pending(resident_id)
     assert repository.context_reset_boundary(resident_id) == [message(2)["message_id"]]
     operations.store.database.write(lambda c: c.execute(
-        'UPDATE resident_lifecycle_operations SET available_at=to_timestamp(0) WHERE operation_id=%s', (operation_id,),
+        due_sql(), (operation_id,),
     ))
     recovered = ResidentConversationRepository(repository.state_store, repository.agent_data)
     monkeypatch.setattr(resident_conversation_stream, "get_repository", lambda: recovered)
@@ -323,24 +324,16 @@ def test_activity_is_current_state_and_never_an_event_record(repository):
     assert snapshot["activities"][0]["content"] == "step 2"
 
 
-def test_relay_work_items_are_pruned_and_events_are_kept(repository):
-    """事件转发工作项按时间清理，事件记录保留
+def test_relay_compaction_and_retention_keep_permanent_events(repository):
+    from management_common.state import changes
 
-    prune_event_deliveries 只删除早于截止时间的 conversation_event_delivery 行，conversation_events 不变。
-
-    :design: decision_c524c775e0be
-    """
     resident_id = "resident_111111111111"
     repository.commit_user_message(resident_id, message(1))
     repository.commit_user_message(resident_id, message(2))
-
-    def deliveries(connection):
-        return connection.execute("SELECT COUNT(*) AS n FROM conversation_event_delivery").fetchone()["n"]
-
-    before = repository.state_store.database.write(deliveries)
     events = repository.events_after(resident_id, 0)["events"]
-    assert repository.prune_event_deliveries(older_than=min(item["occurred_at"] for item in events)) == 0
-    assert repository.prune_event_deliveries(older_than="9999-01-01T00:00:00.000Z", limit=1) == 1
-    assert repository.prune_event_deliveries(older_than="9999-01-01T00:00:00.000Z") == before - 1
-    assert repository.state_store.database.write(deliveries) == 0
+    database = repository.state_store.database
+    with database.transaction() as connection:
+        changes.prune(connection)
+        pending = changes.page(connection, "conversation", database.schema, after=0)
+        assert [item[0] for item in pending.items] == [resident_id]
     assert repository.events_after(resident_id, 0)["events"] == events

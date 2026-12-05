@@ -44,7 +44,7 @@ from management_common.provider.interactions import INTERACTIVE_TOOL_NAMES
 LOGGER = logging.getLogger(__name__)
 
 from .user_pending_question_storage import (
-    TABLE, REPAIR_TABLE, READY_KEY, CLEANUP_KEY, COLUMNS, SCHEMA_SQL,
+    TABLE, tasks, READY_KEY, CLEANUP_KEY, COLUMNS, SCHEMA_SQL,
     Pending, create_schema, mark_ready, record,
 )
 
@@ -196,33 +196,9 @@ def _require_ready(store: Any) -> None:
     """Only inspect readiness; interactive reads never maintain the index."""
     with store.database.read() as connection:
         ready = connection.execute('SELECT value FROM lineage_meta WHERE key=%s', (READY_KEY,)).fetchone()
-        pending = connection.execute(f'SELECT 1 FROM {REPAIR_TABLE} LIMIT 1').fetchone()
+        pending = connection.execute(f"SELECT 1 FROM {tasks.table()} WHERE kind=%s AND state IN {tasks.ACTIVE} LIMIT 1", (tasks.REPAIR,)).fetchone()
     if not ready or ready['value'] != 'ready' or pending:
         raise IndexNotReady('待答问题索引暂不可用')
-
-
-def _repair(store: Any, repository: Any, *, limit: int) -> None:
-    with store.database.read() as connection:
-        ready = connection.execute("SELECT value FROM lineage_meta WHERE key=%s", (READY_KEY,)).fetchone()
-        repairs = connection.execute(f"SELECT resident_id, message_id FROM {REPAIR_TABLE} "
-                                     "ORDER BY resident_id,message_id LIMIT %s", (limit,)).fetchall()
-    if not ready or ready["value"] != "ready":
-        LOGGER.warning("pending-question index is still being backfilled by SocietyService housekeeping")
-        raise IndexNotReady("待答问题索引暂不可用")
-    for item in repairs:
-        try:
-            rows = reindex(item["resident_id"], item["message_id"], repository)
-        except Exception as exc:  # noqa: BLE001 - reported to the caller instead of a partial list
-            # The object stays in the server log: the caller may not see it.
-            LOGGER.exception("pending-question repair failed for %s/%s", item["resident_id"], item["message_id"])
-            raise IndexNotReady("待答问题索引暂不可用") from exc
-
-        def write(connection: Any, rows: list[tuple[Any, ...]] = rows, item: Mapping[str, Any] = item) -> None:
-            record(connection, rows)
-            connection.execute(f"DELETE FROM {REPAIR_TABLE} WHERE resident_id=%s AND message_id=%s",
-                               (item["resident_id"], item["message_id"]))
-
-        store.database.write(write)
 
 
 def _native_waiting(holder: str, message: Mapping[str, Any], repository: Any) -> bool:
@@ -384,7 +360,6 @@ def maintain(*, batch_size: int = 32) -> None:
     from .state_store import get_lineage_data_store
     store = get_lineage_data_store()
     repository = resident_conversation_stream.get_repository()
-    _repair(store, repository, limit=batch_size)
     with store.database.read() as connection:
         cursor = connection.execute('SELECT value FROM lineage_meta WHERE key=%s', (CLEANUP_KEY,)).fetchone()
         after = json.loads(cursor['value']) if cursor else ['', '', '']

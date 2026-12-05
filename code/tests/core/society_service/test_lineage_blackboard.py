@@ -226,9 +226,15 @@ def test_deleting_the_board_removes_its_entries(lineage):
     """删除黑板同时删除条目和已读位置，被删除的 ID 不能重用"""
     board = make_board(lineage)
     write(lineage, board, "bye").raise_for_error()
+    run("SetBoardReadPosition", {"lineage_id": lineage, "board_id": board, "seq": 1}).raise_for_error()
     ok("ApplyLineageChanges", {"lineage_id": lineage, "operations": [{"op": "delete", "kind": "component", "id": board}]},
        key="drop-board")
     assert read(lineage, board).error is not None
+    from management_common.state import reads, deletions
+    with store().database.read() as conn:
+        assert reads.get_position(conn, ACTOR, "board:" + board) is None
+        assert deletions.get(conn, "blackboard", board)["parent_id"] == lineage
+        assert not conn.execute("SELECT 1 FROM blackboard_entries WHERE board_id=%s", (board,)).fetchone()
     reuse = run("ApplyLineageChanges", {"lineage_id": lineage, "operations": [{"op": "create", "kind": "component", "value": {
         "id": board, "kind": "blackboard", "config": {}}}]}, key="reuse")
     assert reuse.error is not None
@@ -340,48 +346,60 @@ def test_purging_a_lineage_removes_boards_entries_and_positions(lineage):
     write(lineage, board, "kept until the Lineage goes").raise_for_error()
     run("SetBoardReadPosition", {"lineage_id": lineage, "board_id": board, "seq": 1}, actor=reader).raise_for_error()
 
-    def purge(connection):
-        blackboard_storage.purge_lineage(connection, lineage)
-        return {table: connection.execute(f"SELECT count(*) AS n FROM {table} WHERE board_id=%s", (board,)).fetchone()["n"]
-                for table in ("blackboard_entries", "blackboard_read_positions", "blackboard_heads")}
+    from management_common.state import reads
+    with store().database.transaction() as connection:
+        assert reads.get_position(connection, reader, "board:" + board) == 1
+        blackboard_storage.clear_entries(connection, lineage)
+        assert not connection.execute("SELECT 1 FROM blackboard_entries WHERE board_id=%s", (board,)).fetchone()
+        assert reads.get_position(connection, reader, "board:" + board) is None
 
-    assert store().database.write(purge) == {"blackboard_entries": 0, "blackboard_read_positions": 0, "blackboard_heads": 0}
+
+def test_board_identity_and_wires_share_graph_storage(lineage):
+    reader = resident(lineage, "Reader")
+    board = make_board(lineage, attach={reader: "read_write"})
     with store().database.read() as connection:
-        assert blackboard_storage.active_objects(connection, lineage) == {}
+        assert connection.execute("SELECT node_type FROM lineage_nodes WHERE node_id=%s", (board,)).fetchone()[0] == "blackboard"
+        assert connection.execute("SELECT 1 FROM lineage_edges WHERE source_node_id=%s AND target_node_id=%s AND edge_type='attach'",
+                                  (reader, board)).fetchone()
+        assert not connection.execute("SELECT to_regclass('lineage_blackboards')").fetchone()[0]
 
 
-class _Rollback(Exception):
-    pass
+def test_watch_reconciles_committed_entry_after_missed_notice(lineage, monkeypatch):
+    from types import SimpleNamespace
+    from management_portal.society_service.isa import blackboard
+    from management_portal.society_service import watch_state
 
+    board = make_board(lineage)
+    now = [0.0]
 
-def test_schema_without_blackboard_tables_reads_as_no_persisted_blackboards(lineage):
-    """升级冷读：已有 schema 缺黑板表时按无持久黑板处理，真实 SQL 错误仍然传播"""
-    outcome: dict = {}
+    class QuietClock:
+        def current(self, token):
+            return True
 
-    def cold(connection):
-        connection.execute("ALTER TABLE lineage_blackboards RENAME TO lineage_blackboards_hidden")
-        connection.execute("ALTER TABLE lineage_blackboard_bindings RENAME TO lineage_blackboard_bindings_hidden")
-        outcome["read_many"] = blackboard_storage.read_many(connection, [lineage])
-        outcome["active"] = blackboard_storage.active_objects(connection, lineage)
-        outcome["deleted"] = blackboard_storage.deleted_ids(connection, ["component_x"])
-        outcome["owner"] = blackboard_storage.lineage_for_object(connection, "component_x")
-        blackboard_storage.delete_missing(connection, lineage, ["component_x"], None)
-        blackboard_storage.purge_lineage(connection, lineage)
-        blackboard_storage.transfer(connection, lineage, "lineage_other", ["component_x"])
-        raise _Rollback
+        def wait(self, token, delay):
+            now[0] += delay
+            assert now[0] <= 61, "Watch did not reconcile the missed notification"
+            return False
 
-    with pytest.raises(_Rollback):
-        store().database.write(cold)
-    assert outcome == {"read_many": {lineage: {"components": [], "wires": []}}, "active": {},
-                       "deleted": [], "owner": ""}
-
-    def broken(connection):
-        connection.execute("ALTER TABLE lineage_blackboards RENAME COLUMN deleted_at TO deleted_when")
-        with pytest.raises(Exception) as caught:
-            blackboard_storage.read_many(connection, [lineage])
-        outcome["error"] = type(caught.value).__name__
-        raise _Rollback
-
-    with pytest.raises(_Rollback):
-        store().database.write(broken)
-    assert outcome["error"] == "UndefinedColumn"
+    clock = QuietClock()
+    monotonic = SimpleNamespace(monotonic=lambda: now[0])
+    monkeypatch.setattr(watch_state, "time", monotonic)
+    monkeypatch.setattr(blackboard, "time", monotonic)
+    monkeypatch.setattr(watch_state, "snapshot", lambda *subjects: (clock, object()))
+    monkeypatch.setattr(blackboard, "wait_for_shutdown", lambda delay: False)
+    monkeypatch.setattr(blackboard, "STREAM_HEARTBEAT_SECONDS", 10)
+    args = {"lineage_id": lineage, "board_id": board}
+    invocation = SimpleNamespace(argument=args.get, caller=ACTOR)
+    stream = blackboard.watch_board(invocation)
+    try:
+        assert next(stream) == []
+        assert write(lineage, board, "missed notice").error is None
+        for page in stream:
+            if page:
+                assert [entry["text"] for entry in page[0]["entries"]] == ["missed notice"]
+                assert now[0] == 60
+                break
+        else:
+            pytest.fail("Watch closed before delivering the entry")
+    finally:
+        stream.close()

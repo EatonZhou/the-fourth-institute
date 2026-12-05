@@ -41,7 +41,13 @@ def unregister_workspace(workspace_id, *, connection, actor, authorize, preserve
             pending_dependency=dependency, pending_diagnostics=diagnostics)
     else:
         delete_workspaces(connection, workspace_ids=[workspace_id], deleted_at=now(), deleted_by=actor)
-    descriptor = store.descriptor(store.rows([workspace_id], connection=connection, include_deleted=True)[workspace_id])
+    from management_common.database.time import iso_time
+    from management_common.state.deletions import get
+    marker = get(connection, "workspace", workspace_id)
+    if not marker or marker["deleted_by"] != actor:
+        raise ValueError("Missing Workspace deletion receipt for the original actor")
+    descriptor = store.descriptor(row)
+    descriptor.update(status="deleted", deleted_at=iso_time(marker["deleted_at"]))
     descriptor['attributes']['directory_cleanup'] = store.cleanup.status(owner_id=workspace_id, connection=connection)
     if retirement is not None:
         descriptor['attributes']['directory_retirement'] = retirement

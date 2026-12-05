@@ -3,7 +3,6 @@
 Lineage owns installed workflow switches. Projection writes never call back
 into Lineage or change Provider transport lifecycles.
 """
-from contextlib import contextmanager
 
 from management_common.portal.database import portal_database
 from management_portal.hatg.configuration_contracts import RETENTION_DAYS
@@ -11,11 +10,9 @@ from management_portal.hatg.configuration_contracts import RETENTION_DAYS
 
 WORKFLOW_SETTING_FIELDS = {
     'system:request-timing:enabled': 'provider_timing_proxy_enabled',
-    'system:harness-recording:enabled': 'harness_recording_enabled',
 }
 SETTING_WORKFLOW_KEYS = {
     'model_request_timing_enabled': 'system:request-timing:enabled',
-    'harness_recording_enabled': 'system:harness-recording:enabled',
 }
 
 
@@ -28,10 +25,7 @@ class ExecutionSettings:
         connection.execute('''CREATE TABLE IF NOT EXISTS service_settings (
             singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
             provider_timing_proxy_enabled BOOLEAN NOT NULL,
-            harness_recording_enabled BOOLEAN NOT NULL DEFAULT TRUE,
-            harness_recording_started_at TIMESTAMPTZ NOT NULL DEFAULT 'epoch',
             managed_workflow_keys TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[],
-            permission_system_enabled BOOLEAN NOT NULL DEFAULT TRUE,
             harness_retention_days INTEGER NOT NULL DEFAULT 30
         )''')
         connection.execute('''INSERT INTO service_settings(singleton, provider_timing_proxy_enabled)
@@ -39,12 +33,10 @@ class ExecutionSettings:
 
     def get(self):
         with self.database.transaction() as connection:
-            row = connection.execute('SELECT provider_timing_proxy_enabled, harness_recording_enabled, permission_system_enabled, '
+            row = connection.execute('SELECT provider_timing_proxy_enabled, '
                                      + ', '.join(RETENTION_DAYS) + ' FROM service_settings WHERE singleton = 1').fetchone()
             return {
                 'model_request_timing_enabled': bool(row['provider_timing_proxy_enabled']) if row else True,
-                'harness_recording_enabled': bool(row['harness_recording_enabled']) if row else True,
-                'permission_system_enabled': bool(row['permission_system_enabled']) if row else True,
                 **{name: int(row[name]) if row else default
                    for name, (_minimum, _maximum, default) in RETENTION_DAYS.items()},
             }
@@ -55,18 +47,6 @@ class ExecutionSettings:
             row = connection.execute('SELECT provider_timing_proxy_enabled FROM service_settings WHERE singleton = 1').fetchone()
             return bool(row['provider_timing_proxy_enabled']) if row else True
 
-    def permission_system_enabled(self):
-        """Whether the Portal checks permissions."""
-        with self.database.transaction() as connection:
-            row = connection.execute('SELECT permission_system_enabled FROM service_settings WHERE singleton = 1').fetchone()
-            return bool(row['permission_system_enabled']) if row else True
-
-    def update_permission_system(self, enabled):
-        if type(enabled) is not bool:
-            raise ValueError('permission_system_enabled must be a boolean')
-        with self.database.transaction() as connection:
-            connection.execute('UPDATE service_settings SET permission_system_enabled = %s WHERE singleton = 1', (enabled,))
-        return self.get()
 
     def update_retention(self, changes):
         """Set retention periods; validated as a whole before any is written."""
@@ -107,28 +87,7 @@ class ExecutionSettings:
 
     @staticmethod
     def _set(connection, client_key, enabled):
-        if WORKFLOW_SETTING_FIELDS[client_key] == 'harness_recording_enabled':
-            connection.execute('''UPDATE service_settings SET
-                harness_recording_started_at = CASE
-                    WHEN %s AND NOT harness_recording_enabled THEN clock_timestamp()
-                    ELSE harness_recording_started_at END,
-                harness_recording_enabled = %s WHERE singleton = 1''', (enabled, enabled))
-        else:
-            connection.execute('UPDATE service_settings SET provider_timing_proxy_enabled = %s WHERE singleton = 1', (enabled,))
-
-    @contextmanager
-    def admit_harness_recording(self, recorded_at):
-        """Serialize a short telemetry write with closing its Event.
-
-        Used by the background writer, never the Provider response callback.
-        A re-open does not resurrect telemetry queued before that re-open.
-        """
-        with self.database.transaction() as connection:
-            row = connection.execute('''SELECT harness_recording_enabled,
-                EXTRACT(EPOCH FROM harness_recording_started_at) AS started_at
-                FROM service_settings WHERE singleton = 1 FOR SHARE''').fetchone()
-            yield bool(row and row['harness_recording_enabled']
-                       and float(recorded_at) >= float(row['started_at']))
+        connection.execute('UPDATE service_settings SET provider_timing_proxy_enabled = %s WHERE singleton = 1', (enabled,))
 
     def update(self, enabled):
         return self.update_unmanaged({'model_request_timing_enabled': enabled})

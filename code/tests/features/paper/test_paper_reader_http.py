@@ -45,28 +45,13 @@ def large_seekable_pdf():
     return data
 
 
-def test_reader_http_request_validation():
-    from types import SimpleNamespace
-    def call(headers, payload):
-        headers = {'Content-Type': 'application/json', **headers}
-        definitions = routes(service=None, get_auth=lambda r: object(), authenticate=lambda auth: 'a',
-            read_json=lambda r: payload, respond=lambda r, status, body: status)
-        return definitions[0].handler(SimpleNamespace(headers=headers), urlsplit('/paper/api/reader/open'), '')
-    assert call({'X-Reader-Principal': 'b'}, {}) == 409
-    assert call({'X-Reader-Principal': 'a', 'Content-Length': '300000'}, {}) == 413
-    assert call({'X-Reader-Principal': 'a'}, []) == 400
-    assert call({'X-Reader-Principal': 'a'}, {'paper_id': 'p', 'source': '/client/path'}) == 400
-
-
 def test_production_reader_assembly_is_lazy(monkeypatch):
     from management_portal.features.paper import store as paper_store
     from management_portal.features.paper.http_reader import production_routes
     def forbidden(*args): raise AssertionError('route assembly must not read/import Papers')
     monkeypatch.setattr(paper_store, '_paper_by_id', forbidden)
     definitions = production_routes(object())
-    assert len(definitions) == 5
-    assert all(d.phase == 'dual-auth' for d in definitions[:4])
-    assert definitions[4].phase == 'protected'
+    assert [(d.method, d.path) for d in definitions] == [('GET','/paper/api/reader/pdf'), ('GET','/paper/reader-assets/')]
 
 
 @pytest.mark.parametrize('browser', ['chromium', 'firefox'])
@@ -82,20 +67,6 @@ def test_http_native_reader(tmp_path, monkeypatch, browser):
     def authorize(actor, paper):
         if actor not in ('a', 'b') or actor in revoked or paper != 'paper_fixture' or paper in deleted: raise PermissionError()
     service = ReaderService(locate=lambda paper: (bundle, source), authorize=authorize, deleted=lambda p: p in deleted)
-    # Interrupt after immutable publication; the next explicit open must resume the intent.
-    from management_portal.features.paper.reader_attachments import AttachmentOwner
-    original = AttachmentOwner._recover
-    once = [True]
-    def interrupted(owner, context, operation):
-        result = original(owner, context, operation)
-        if once[0]:
-            once[0] = False
-            raise RuntimeError('accepted import; source-pointer not yet committed')
-        return result
-    monkeypatch.setattr(AttachmentOwner, '_recover', interrupted)
-    import pytest
-    with pytest.raises(RuntimeError): service.open('a', 'paper_fixture')
-    monkeypatch.setattr(AttachmentOwner, '_recover', original)
     assert service.open('a', 'paper_fixture')['document']
     assert service.open('b', 'paper_fixture')['annotations'] == []
     def respond(request, status, body):
@@ -109,6 +80,16 @@ def test_http_native_reader(tmp_path, monkeypatch, browser):
         def do_GET(self): self.dispatch()
         def dispatch(self):
             parsed = urlsplit(self.path)
+            if parsed.path in ('/test/open','/test/read','/test/commit'):
+                from management_portal.features.paper.reader_annotations import Conflict
+                if self.headers.get('Cookie') != 'session=a':
+                    return respond(self, 403, {})
+                body = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+                operation = {'/test/open': service.open, '/test/read': service.read, '/test/commit': service.commit}[parsed.path]
+                try:
+                    return respond(self, 200, operation('a',body))
+                except Conflict as exc:
+                    return respond(self, 409, {'error':str(exc)})
             if parsed.path == '/test/revoke':
                 revoked.add('a')
                 return respond(self, 200, {})
@@ -122,7 +103,9 @@ def test_http_native_reader(tmp_path, monkeypatch, browser):
                 self.send_response(200); self.send_header('Content-Type', 'text/html'); self.end_headers()
                 self.wfile.write(b'''<iframe id="frame" src="/upstream/reader.html" style="width:100%;height:900px"></iframe><script type="module">
 import {openHttpDocument} from '/http_transport.js';import {mountReader} from '/host.js';
-window.ready=true;window.openDocument=async()=>{window.transport=await openHttpDocument({paperId:'paper_fixture',principal:'a'});window.host=await mountReader(document.querySelector('iframe'),{...window.transport.options,status:message=>window.readerError=message});};
+const op=async(name,body)=>{let r=await fetch('/test/'+name,{method:'POST',body:JSON.stringify(body)});if(!r.ok)throw Object.assign(new Error('reader operation failed'),{status:r.status});return r.json()};
+window.operations={open:p=>op('open',p),read:d=>op('read',d),commit:b=>op('commit',b)};
+window.ready=true;window.openDocument=async()=>{window.transport=await openHttpDocument({paperId:'paper_fixture',principal:'a',operations:window.operations});window.host=await mountReader(document.querySelector('iframe'),{...window.transport.options,status:message=>window.readerError=message});};
 </script>'''); return
             file = (static / parsed.path.lstrip('/')).resolve()
             if not file.is_relative_to(static) or not file.is_file(): self.send_error(404); return
@@ -134,13 +117,7 @@ window.ready=true;window.openDocument=async()=>{window.transport=await openHttpD
         assert result.returncode == 0, result.stdout + result.stderr
         print(result.stdout.strip())
         revoked.clear()
-        # Formal deletion ordering, with a failed first attempt recoverable by durable intent.
-        service.prepare_delete('paper_fixture')
-        from management_portal.features.paper.reader_annotations import Conflict
-        with pytest.raises(Conflict): service.finish_delete('paper_fixture')
-        with pytest.raises(Conflict): service.open('a', 'paper_fixture')
-        deleted.add('paper_fixture')
-        service.finish_delete('paper_fixture'); service.finish_delete('paper_fixture')
+        service.delete_if_used('paper_fixture', lambda: deleted.add('paper_fixture'))
         with service.database.read() as db:
             assert db.execute('SELECT count(*) FROM reader_annotations').fetchone()[0] == 0
         assert source.exists()  # physical bundle deletion is owned by the existing formal cleanup queue

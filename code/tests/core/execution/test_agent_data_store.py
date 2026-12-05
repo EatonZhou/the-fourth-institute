@@ -139,7 +139,7 @@ def test_final_replies_look_up_each_input_in_its_own_trace(monkeypatch):
 def test_agent_data_health_reports_its_schema_without_reading_table_sizes(monkeypatch):
     """AgentData 健康信息只报告 schema 与数据库
 
-    健康信息只含 enabled、描述性 schema 标签和数据库名，不报告表行数；只检查元数据表是否存在并读取标签。
+    健康信息只含 enabled、描述性 schema 标签和数据库名，不报告表行数，标签取自代码。
 
     :module: execution.persistence
     """
@@ -154,9 +154,7 @@ def test_agent_data_health_reports_its_schema_without_reading_table_sizes(monkey
 
     monkeypatch.setattr(store.database, "read", traced_read)
     assert store.health() == {"enabled": True, "schema": AGENT_DATA_SCHEMA, "database": store.database.display_name}
-    assert len(statements) == 2
-    assert "to_regclass" in statements[0]
-    assert all("agent_store_meta" in statement for statement in statements)
+    assert statements == []
 
 
 def test_session_compaction_lookup_seeks_the_execution_index(monkeypatch):

@@ -55,7 +55,8 @@ def folders(tmp_path, monkeypatch):
     )
     from management_portal import permission_system
 
-    monkeypatch.setattr(permission_system, "configured_mode", lambda: permission_system.OPEN)
+    from tests.support.permission_test_support import install_domain_test_backend
+    install_domain_test_backend(monkeypatch)
     monkeypatch.setattr(resource_isa, "_service", lambda: service)
     return SimpleNamespace(service=service, resident=resident, real=real)
 

@@ -251,7 +251,6 @@ def list_resident_discovery_catalog(actor: str) -> dict[str, Any]:
                 "lineage_description": str(lineage.get("description") or ""),
                 "project_id": str(lineage.get("project_id") or ""),
                 "title": str(node.get("title") or resident_id),
-                "origin_seed_id": str(node.get("origin_seed_id") or ""),
                 "status": str(node.get("status") or ""),
                 "backend": str(node.get("backend") or ""),
                 "created_at": str(node.get("created_at") or ""),
@@ -528,13 +527,13 @@ def get_lineage_slice(lineage_id: str, actor: str, *, wire_ids: list[str] | None
     actor_id = _safe_actor(actor)
     state_store = lineage_aggregate.lineage_catalog_store().state_store
     summary_fields = (
-        ", l.title, EXISTS(SELECT 1 FROM project_lineage_entries p WHERE p.lineage_id=l.lineage_id) AS project_entry"
+        ", l.title, l.is_project_entry AS is_project_entry"
         if wire_ids is None else ""
     )
     with state_store.database.snapshot() as connection:
         row = connection.execute(
             f"""SELECT l.lineage_id,l.revision,l.created_by,l.lineage_membership{summary_fields}
-                FROM lineages l WHERE l.lineage_id=%s AND l.deleted_at IS NULL""", (lineage_id,),
+                FROM lineages l WHERE l.lineage_id=%s""", (lineage_id,),
         ).fetchone()
         if row is None:
             raise KeyError(lineage_id)
@@ -544,7 +543,7 @@ def get_lineage_slice(lineage_id: str, actor: str, *, wire_ids: list[str] | None
             return {**result, "program": {"wires": graph_storage.selected_wires(connection, lineage_id, wire_ids)}}
         residents = graph_storage.resident_summary_rows(connection, lineage_id)
         result.update(title=row["title"], nodes=[{"id": item["resident_id"], "title": item["title"]} for item in residents])
-        if row["project_entry"]:
+        if row["is_project_entry"]:
             view = {**result, "principal_hierarchy": {"level": "project"}}
             project_node_access(view, residents, lambda _identifier: is_user_or_resident(actor_id))
         return result

@@ -150,7 +150,7 @@ def continued_member(facade: Mapping[str, Any], message: Mapping[str, Any] | Non
 def routing_snapshot(facade, message):
     """The author's routing policy frozen once on admission, before the Router runs."""
     with get_lineage_data_store().database.read() as connection:
-        return chat_storage.routing_policy(connection, facade['resident_id'], message.get('author_id', ''), message['message_id'])
+        return chat_storage.read_snapshot(connection, facade['resident_id'], message['message_id'])
 
 
 def _unavailable_handoff(facade, message):

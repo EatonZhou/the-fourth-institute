@@ -147,16 +147,9 @@ class ConversationInputs:
                 slot = question_set(message)["answer_message_id"]
 
                 def write(connection):
-                    inserted = connection.execute(
-                        "INSERT INTO conversation_question_closures "
-                        "(resident_id,answer_message_id,closed_by,closed_at) VALUES (%s,%s,%s,now()) "
-                        "ON CONFLICT DO NOTHING RETURNING answer_message_id",
-                        (stream_id, slot, str(actor or "")),
-                    ).fetchone()
-                    if inserted:
-                        self.events.record_event(connection, stream_id, MESSAGE_UPDATED,
-                                                 {"message": message_header(message), "question_card_closed": True},
-                                                 subject_id=message_id)
+                    self.events.record_event(connection, stream_id, MESSAGE_UPDATED,
+                                             {"message": message_header(message), "question_card_closed": True,
+                                              "closed_by": str(actor or "")}, subject_id=slot)
 
                 self.state_store.database.write(write)
         return "closed"

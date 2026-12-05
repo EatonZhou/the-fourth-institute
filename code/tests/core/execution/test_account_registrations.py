@@ -1,4 +1,4 @@
-"""执行账号登记、角色与迁移的数据库契约。
+"""执行账号登记与迁移的数据库契约。
 
 :module: execution.providers
 :importance: P1
@@ -12,8 +12,8 @@ from types import SimpleNamespace
 from management_portal.hatg.contracts import InstructionError
 
 
-def test_registration_versions_and_roles(tmp_path):
-    """账号登记保持审计、版本冲突和显式角色映射。"""
+def test_registration_versions(tmp_path):
+    """账号登记保持审计、版本冲突。"""
     from management_portal.execution.accounts import registrations as store
     row = store.create_registration({"account_id": "codex_test", "provider": "codex",
                                      "kind": "subscription_login", "route_id": "test",
@@ -30,25 +30,7 @@ def test_registration_versions_and_roles(tmp_path):
         store.update_registration("codex_test", {"enabled": True}, 1, "alice")
     assert error.value.code == "instruction.version_conflict"
     store.update_registration("codex_test", {"enabled": True}, 2, "bob")
-    store.update_role("coding", "codex_test", "model", "high", 0, "alice")
-    role = store.resolve_role("coding")
-    assert role["account_id"] == "codex_test"
-    store.update_role("retired", "codex_test", "", "", 0, "alice")
-    with store.database().transaction() as connection:
-        connection.execute("UPDATE backend_roles SET role='default' WHERE role='retired'")
-    store._database.cache_clear()
-    assert {r["role"] for r in store.roles()} == {"coding"}
-    with store.database().read() as connection:
-        # Legacy direct rows remain physically present, but are not exposed as
-        # a selectable role by the owner API.
-        assert connection.execute("SELECT role FROM backend_roles WHERE role='default'").fetchone()["role"] == "default"
     assert store.registration("codex_test")["enabled"]
-    with pytest.raises(InstructionError, match="角色不存在"):
-        store.resolve_role("unknown")
-    with pytest.raises(InstructionError, match="默认后端已移除"):
-        store.update_role("default", "codex_test", "model", "", 0, "alice")
-    with pytest.raises(InstructionError):
-        store.update_role("coding", "codex_test", "model", "low", 0, "bob")
 
 
 def test_registrations_list_owned_accounts_before_api_profiles(tmp_path):
@@ -64,7 +46,7 @@ def test_registrations_list_owned_accounts_before_api_profiles(tmp_path):
     assert order.index("claude_first") < order.index("claude_second") < order.index("relay_primary")
 
 
-def test_account_routing_flags_are_replaced_by_role_selection(tmp_path):
+def test_registration_rejects_account_routing_flags(tmp_path):
     from management_portal.execution.accounts import registrations as store
     data = {"account_id": "codex_one", "provider": "codex", "kind": "subscription_login",
             "config": {"account_dir": str(tmp_path / "accounts" / "codex_one")}}
@@ -72,42 +54,6 @@ def test_account_routing_flags_are_replaced_by_role_selection(tmp_path):
         with pytest.raises(InstructionError):
             store.create_registration({**data, "config": {**data["config"], **flag}}, "alice")
     store.create_registration(data, "alice")
-    role = store.update_role("coding", "codex_one", "m", "", 0, "alice")
-    assert role["account_selection"] == "auto"
-    assert store.role_configuration("coding")["runtime_settings"]["account_selection"] == "auto"
-    role = store.update_role("coding", "codex_one", "m", "", 1, "alice", "fixed")
-    assert role["account_selection"] == "fixed"
-    with pytest.raises(ValueError):
-        store.update_role("coding", "codex_one", "m", "", 2, "alice", "random")
-
-
-@pytest.mark.isolated_storage_shape
-@pytest.mark.parametrize('existing', [False, True])
-def test_host_account_upgrade_and_unregister_preserve_files(tmp_path, existing):
-    from management_portal.execution.accounts import registrations as store
-    home = tmp_path / 'host-account'
-    if existing:
-        home.mkdir(mode=0o700)
-        (home / 'host-data').write_text('host owned')
-    row = store.create_registration({
-        'account_id': 'codex_host', 'provider': 'codex', 'kind': 'subscription_login',
-        'config': {'account_dir': str(home)},
-    }, 'alice')
-    (home / 'after-registration').write_text('host owned too')
-    database = store.database()
-    with database.transaction() as connection:
-        connection.execute("ALTER TABLE registrations ADD COLUMN directory_origin TEXT "
-                           "GENERATED ALWAYS AS ('adopted'::text) STORED")
-    # A fresh owner instance reads an old schema without leaking legacy columns.
-    store._database.cache_clear()
-    upgraded = store.registration('codex_host')
-    assert upgraded == row
-    assert upgraded['directory_owner'] == 'host'
-    assert 'directory_origin' not in upgraded
-    assert store.delete_registration('codex_host')
-    assert (home / 'after-registration').read_text() == 'host owned too'
-    if existing:
-        assert (home / 'host-data').read_text() == 'host owned'
 
 
 def test_post_upgrade_registration_uses_current_storage_shape(tmp_path):
@@ -222,29 +168,6 @@ def test_macos_antigravity_registration_keeps_distinct_account_directories(tmp_p
         assert directory.is_dir()
         directories.append(directory)
     assert not directories[0].samefile(directories[1])
-
-
-def test_role_blocks_account_deletion(tmp_path, monkeypatch):
-    """仍被 Backend 角色使用的账号不能删除。"""
-    from management_portal.execution.accounts import registrations as store
-    store.create_registration({"config": {"account_dir": str(tmp_path / "accounts" / "claude_test")}, "account_id": "claude_test", "provider": "claude", "kind": "subscription_login"}, "alice")
-    store.update_role("coding", "claude_test", "model", "", 0, "alice")
-    store.update_role("router_fast", "claude_test", "model", "", 0, "alice")
-    with pytest.raises(InstructionError) as error:
-        store.delete_registration("claude_test")
-    assert (error.value.code, error.value.details["reason"]) == ("instruction.conflict", "account.role_in_use")
-    assert error.value.details["roles"] == ["coding", "router_fast"]
-    from management_portal.execution import isa; from management_portal.execution.accounts import login as account_login, hosting as account_hosting
-    def unexpected(*args, **kwargs):
-        pytest.fail("A referenced account must not lose login data or its home")
-    monkeypatch.setattr(isa, "account_busy_counts", lambda _: {"session_count": 0, "execution_count": 0})
-    monkeypatch.setattr(account_login, "delete_login_data", unexpected)
-    monkeypatch.setattr(account_hosting, "remove_account_runtime", unexpected)
-    with pytest.raises(InstructionError) as refused:
-        isa.delete_provider_account(SimpleNamespace(caller="alice", argument={"account_id": "claude_test"}.get))
-    assert refused.value.details == error.value.details
-    assert store.registration("claude_test") is not None
-    assert [row["role"] for row in store.roles()] == ["coding", "router_fast"]
 
 
 def test_delete_checks_real_session_bindings_and_scheduler_work(tmp_path):
@@ -427,38 +350,6 @@ def test_adapters_derive_explicit_routes_homes_and_capacity(tmp_path, monkeypatc
     assert catalog("claude_test")["models"] == ["example"]
 
 
-def test_create_resident_resolves_role_and_keeps_explicit_settings(tmp_path, monkeypatch):
-    """创建时解析指定的角色，显式账号和模型优先。"""
-    from management_portal.execution.accounts import registrations as store
-    from management_portal.society_service.isa import residents
-    from management_portal.execution.resident.runtime_settings import normalize_settings
-    store.create_registration({"config": {"account_dir": str(tmp_path / "accounts" / "codex_one")}, "account_id": "codex_one", "provider": "codex", "kind": "subscription_login", "route_id": "one"}, "alice")
-    store.update_role("coding", "codex_one", "role-model", "high", 0, "alice")
-    created = []
-    def create(lineage, payload, actor):
-        created.append(payload)
-        return {"resident": {"resident_id": "resident_000000000001"}}
-    monkeypatch.setattr(residents, "lineage_resident_nodes", lambda: SimpleNamespace(create_lineage_resident=create))
-    monkeypatch.setattr(residents, "_family_to_join", lambda *a: "")
-    monkeypatch.setattr(residents, "placement", lambda *a: {})
-    args = {"lineage_id": "lineage_000000000001", "title": "test", "backend_role": "missing", "account_id": "two", "settings": {"model": "explicit-model"}}
-    inv = SimpleNamespace(caller="alice", argument=lambda name, default=None: args.get(name, default))
-    with pytest.raises(InstructionError, match="角色不存在"):
-        residents.create_resident(inv)
-    args["backend_role"] = "coding"
-    result = residents.create_resident(inv)
-    assert created[0]["backend_route_id"] == "two"
-    settings = normalize_settings(created[0]["runtime_settings"])
-    from management_portal.society_service.resident.runtime_payload import runtime_settings_updates_from_payload
-    assert runtime_settings_updates_from_payload(created[0]["runtime_settings"])["backend_role"] == "coding"
-    from management_portal.execution.providers.catalog import AGENT_PROVIDERS
-    AGENT_PROVIDERS["codex"].runtime_adapter().validate_requested_fields(AGENT_PROVIDERS["codex"], created[0]["runtime_settings"])
-    from management_portal.execution.resident.runtime_settings import merge_settings
-    assert merge_settings({}, created[0]["runtime_settings"])["backend_role"] == "coding"
-    assert settings["model"] == "explicit-model" and settings["reasoning_effort"] == "high"
-    assert "backend_role_fallback" not in result
-
-
 def test_creation_initial_values_are_independent_of_caller(monkeypatch):
     from management_portal.society_service.isa import residents
     from management_portal.execution.accounts import registrations as account_registrations
@@ -467,8 +358,6 @@ def test_creation_initial_values_are_independent_of_caller(monkeypatch):
     monkeypatch.setattr(presentation_store, "update_preferences", lambda *_: pytest.fail("creation must not save preferences"))
     monkeypatch.setattr(residents, "_family_to_join", lambda *_: "")
     monkeypatch.setattr(residents, "placement", lambda *_: {})
-    configured = {"backend": "claude", "backend_route_id": "one", "runtime_settings": {"model": "standard"}}
-    monkeypatch.setattr(account_registrations, "role_configuration", lambda *_: configured)
     created = []
     def create(lineage, payload, actor):
         created.append(payload)
@@ -478,11 +367,6 @@ def test_creation_initial_values_are_independent_of_caller(monkeypatch):
         residents.create_resident(SimpleNamespace(caller=caller, argument={}.get))
     assert created[0] == created[1] == created[2]
     assert not created[0].get("backend_route_id")
-    args = {"backend_role": "coding", "settings": {"model": "explicit"}}
-    residents.create_resident(SimpleNamespace(caller="alice", argument=args.get))
-    assert created[-1]["backend"] == "claude"
-    assert created[-1]["backend_route_id"] == "one"
-    assert created[-1]["runtime_settings"]["model"] == "explicit"
 
 
 def test_disabling_account_prevents_queued_work_dispatch(tmp_path):
@@ -521,7 +405,7 @@ def test_new_registration_refreshes_scheduler_defaults_without_overwriting_setti
     store.create_registration({"config": {"account_dir": str(tmp_path / "accounts" / "codex_two")}, "account_id": "codex_two", "provider": "codex", "kind": "subscription_login",
                                "route_id": "two", "max_concurrency": 3}, "alice")
     store.update_registration("codex_one", {"max_concurrency": 5}, 1, "alice")
-    accounts._refreshed_at = 0
+    accounts._catalog_token = None
     with scheduler.changes.connect() as connection:
         assert scheduler.capacity.capacity_limit(connection, "codex:two") == 3
         assert scheduler.capacity.capacity_limit(connection, "codex:one") == 4
@@ -578,17 +462,14 @@ def test_runtime_catalog_handles_empty_or_disabled_accounts(tmp_path):
 
 
 
-def test_registration_and_role_updates_read_version_from_call_envelope(tmp_path, monkeypatch):
-    """登记与角色更新从信封读取标量或对象版本：省略时直接更新，过期时返回版本冲突。"""
+def test_registration_updates_read_version_from_call_envelope(tmp_path, monkeypatch):
+    """登记更新从信封读取标量或对象版本：省略时直接更新，过期时返回版本冲突。"""
     from management_portal.execution.accounts import registrations as store; from management_portal.execution import isa
     from management_portal.hatg.catalog import instruction_catalog
     from management_portal.hatg.contracts import InstructionCall
     from management_portal.hatg.kernel import Invocation
     catalog = instruction_catalog()
-    for name in ("UpdateProviderAccountRegistration", "UpdateBackendRole"):
-        assert "expected_version" not in catalog[name].parameter_map
-    assert "backend_role" in catalog["UpdateBackendRole"].parameter_map
-    assert "role" not in catalog["UpdateBackendRole"].parameter_map
+    assert "expected_version" not in catalog["UpdateProviderAccountRegistration"].parameter_map
     store.create_registration({"config": {"account_dir": str(tmp_path / "accounts" / "codex_test")}, "account_id": "codex_test", "provider": "codex", "kind": "subscription_login",
                                "route_id": "test"}, "alice")
     monkeypatch.setattr(isa, "_registration_public", lambda row, actor: row)
@@ -607,19 +488,10 @@ def test_registration_and_role_updates_read_version_from_call_envelope(tmp_path,
     with pytest.raises(InstructionError) as malformed:
         isa.update_provider_account_registration(invoke("UpdateProviderAccountRegistration", args, "3"))
     assert malformed.value.code == "instruction.invalid_arguments"
-    args = {"backend_role": "coding", "account_id": "codex_test", "model": "sample"}
-    role = isa.update_backend_role(invoke("UpdateBackendRole", args, 0))["role"]
-    assert role["role"] == "coding" and role["version"] == 1
-    assert isa.update_backend_role(invoke("UpdateBackendRole", args, {"coding": 1}))["role"]["version"] == 2
-    with pytest.raises(InstructionError) as conflict:
-        isa.update_backend_role(invoke("UpdateBackendRole", args, 0))
-    assert conflict.value.code == "instruction.version_conflict"
-    assert conflict.value.details == {"object_id": "coding", "expected_version": 0, "current_version": 2}
-    assert isa.update_backend_role(invoke("UpdateBackendRole", args, None))["role"]["version"] == 3
 
 
 def test_only_model_api_instructions_compare_model_api_versions(monkeypatch):
-    """执行服务只对模型接口指令按模型接口版本比较，同名的执行账号或 Backend 角色不受影响。"""
+    """执行服务只对模型接口指令按模型接口版本比较，同名的执行账号不受影响。"""
     from management_portal.execution import isa
     from management_portal.hatg.catalog import instruction_catalog
     from management_portal.hatg.contracts import InstructionCall
@@ -632,8 +504,6 @@ def test_only_model_api_instructions_compare_model_api_versions(monkeypatch):
     assert isa.version_of(invoke("UpdateModelApi", {"api_id": "shared_name", "changes": {}}), "shared_name") == 5
     assert isa.version_of(invoke("UpdateProviderAccountRegistration",
                                  {"account_id": "shared_name", "changes": {}}), "shared_name") is None
-    assert isa.version_of(invoke("UpdateBackendRole",
-                                 {"backend_role": "shared_name", "account_id": "codex_test"}), "shared_name") is None
 
 
 def test_reenable_starts_registered_codex_instance(tmp_path, monkeypatch):
@@ -649,18 +519,3 @@ def test_reenable_starts_registered_codex_instance(tmp_path, monkeypatch):
                                                                       expected_version_for=lambda account_id: 1))
     assert result["registration"]["enabled"]
     assert started == ["codex_one"]
-
-
-def test_backend_priority_versioned_and_preserved_when_omitted(tmp_path):
-    from management_portal.execution.accounts import registrations as store
-    store.create_registration({"account_id": "ordered", "provider": "codex", "kind": "subscription_login",
-                               "route_id": "ordered", "config": {"account_dir": str(tmp_path / "ordered")}}, "alice")
-    order = ["claude:subscription_login", "codex:subscription_login"]
-    role = store.update_role("coding", "ordered", "m", "", 0, "alice", backend_priority=order)
-    assert role["backend_priority"] == order
-    assert store.update_role("coding", "ordered", "m", "", 1, "alice")["backend_priority"] == order
-    with pytest.raises(InstructionError):
-        store.update_role("coding", "ordered", "m", "", 1, "alice", backend_priority=list(reversed(order)))
-    with pytest.raises(ValueError):
-        store.update_role("coding", "ordered", "m", "", 2, "alice", backend_priority=order * 2)
-    assert store.update_role("coding", "ordered", "m", "", 2, "alice", backend_priority=[])["backend_priority"] == []

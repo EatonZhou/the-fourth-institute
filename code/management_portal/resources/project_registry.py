@@ -10,7 +10,6 @@ from management_common.portal.paths import path as portal_path
 
 import copy
 import re
-import threading
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -37,8 +36,8 @@ PROJECT_ID = re.compile(r"[\w.@+-]{1,80}")
 # User); the permission system reads them (decision_b820faf42218 §5.7).
 PROJECT_FIELDS = frozenset({"id", "status", "project_type", "description", "path", "ddl", "tags", "created_by", "created_for", "directory"})
 
-_cache_lock = threading.Lock()
-_cache: tuple[int, dict[str, Any]] | None = None
+from management_common.state.notifications import GenerationCache
+_project_cache = GenerationCache(max_entries=16)
 
 
 def empty_registry() -> dict[str, Any]:
@@ -82,20 +81,18 @@ def _only_known_fields(payload: dict[str, Any]) -> dict[str, Any]:
 
 def load() -> dict[str, Any]:
     """The current registry; an empty registry when none was ever written."""
-    global _cache
     store = get_registry_store()
-    revision = store.revision(COLLECTION)
-    with _cache_lock:
-        if _cache is not None and _cache[0] == revision:
-            return copy.deepcopy(_cache[1])
-    with store.writer(COLLECTION) as writer:
-        document, configuration = _migrate_tags(writer)
-        payload = _normalized({**document, "tag_vocab": configuration["tags"]})
-        revision = store.revision(COLLECTION)
-    if writer.committed:
-        with _cache_lock:
-            _cache = (revision, payload)
-    return copy.deepcopy(payload)
+    def load_current():
+        with store.writer(COLLECTION) as writer:
+            document, configuration = _migrate_tags(writer)
+            return _normalized({**document, "tag_vocab": configuration["tags"]})
+
+    if store.database._current_connection() is not None:
+        return load_current()
+    from management_common.state.notifications import generations
+    key = f"{store.database.schema}:registry:{COLLECTION}"
+    return copy.deepcopy(_project_cache.read((store.database.dsn, key), (key,), load_current,
+                                             clock=generations(store.database.dsn)))
 
 
 def revision() -> int:
@@ -116,7 +113,11 @@ def require_name_available(project_id: str) -> None:
 def deleting_project(project_id, *, connection):
     """Lock the registration and commit its removal with the domain deletion receipt."""
     store = get_registry_store()
-    with store.writer(COLLECTION, "project_deletions", connection=connection) as writer:
+    from management_common.state import deletions
+    from management_portal.hatg.kernel import current_instruction_id
+    from uuid import uuid4
+    cause = current_instruction_id() or "delete-project:" + uuid4().hex
+    with deletions.operation("SocietyService", cause), store.writer(COLLECTION, connection=connection) as writer:
         document = writer.get(COLLECTION, DOCUMENT_ID)
         projects = document["projects"] if document else []
         record = next((p for p in projects if p.get("id") == project_id), None)
@@ -127,7 +128,8 @@ def deleting_project(project_id, *, connection):
             writer.put(COLLECTION, DOCUMENT_ID, {
                 **document, "projects": [p for p in projects if p.get("id") != project_id],
             })
-            writer.put("project_deletions", project_id, receipt)
+            from .project_deletion_effects import freeze
+            freeze(connection, project_id, record, receipt, cause)
 
         yield record, retire
 
@@ -324,7 +326,6 @@ def mutate(*, before_commit: Callable[[dict[str, Any], Any], None] | None = None
     gets the written registry and the open transaction, for records that
     commit with it (a new Project's place in the permission trees).
     """
-    global _cache
     store = get_registry_store()
     changed = False
     with store.writer(COLLECTION) as writer:
@@ -341,9 +342,7 @@ def mutate(*, before_commit: Callable[[dict[str, Any], Any], None] | None = None
         if before_commit is not None:
             before_commit(after, writer.connection)
     if changed:
-        if writer.committed:
-            with _cache_lock:
-                _cache = (writer.revisions[COLLECTION], copy.deepcopy(after))
+        store.database.after_commit(_project_cache.clear)
         announce_registry_changes(COLLECTION, {DOCUMENT_ID: "updated"})
 
 
@@ -362,6 +361,4 @@ def replace(payload: dict[str, Any]) -> None:
 
 
 def reset_cache_for_tests() -> None:
-    global _cache
-    with _cache_lock:
-        _cache = None
+    _project_cache.clear()

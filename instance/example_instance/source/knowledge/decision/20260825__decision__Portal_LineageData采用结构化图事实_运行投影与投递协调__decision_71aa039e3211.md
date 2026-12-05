@@ -80,7 +80,7 @@ LineageData 是 SocietyService（decision_1b2bdf5c33d6）的数据层：它把 L
 | Resident 对话流（`management_portal/society_service/resident/conversation_stream.py`） | 提交对话状态、输入状态和对话事件 | 每个 Resident 的对话游标与事件；消息正文和模型对话记录归 AgentData（decision_b1ab45c4b3ec） |
 | 对话事件转发器（`management_portal/society_service/resident/conversation_event_relay.py`） | 把新提交的对话事件发布为变化通知 | 本进程已发布到哪里；不保存业务事实 |
 | 资源投影投递器（`management_portal/society_service/resident/resource_projection.py`） | 从待发件箱取出 Resident 的资源投影，同步给 ResourceService | 待发件箱的领取与重试状态；资源登记本身归 ResourceService |
-| 指令内核（`hatg/store.py`） | 保存 SocietyService 执行的写操作恢复记录与过期请求防重栅栏 | `instruction_executions`、`instruction_retry_guards`；其他 ISA owner 各自拥有同样的契约 |
+| 指令内核（`hatg/store.py`） | 保存 SocietyService 写操作的恢复记录和过期请求的防重摘要 | `instruction_executions` 的 SocietyService 分区 |
 | Effect 恢复维护者 | 在终态提交后释放恢复依赖并完成清理；不依赖图仍然存在 | `effect_recovery_cleanup`；跨 owner 的释放通过受认证内部确认，不直接写对方表 |
 
 ## 设计点
@@ -202,12 +202,12 @@ Resident 的当前归属以 `lineage_nodes.lineage_id` 为唯一事实，通过 
 | 表 | 内容 |
 | --- | --- |
 | `instruction_executions` | SocietyService 执行的写操作恢复记录，新增 `recovery_key` 保存可信 Lineage 运行依赖；各 ISA owner 的同名表遵循同一契约 |
-| `instruction_retry_guards` | 仅 `request_digest`（SHA-256）与 `expired_at`：拒绝已到期回收请求的旧幂等键，不保存可读执行历史 |
+| `instruction_executions` 中的 `expired` 行 | 按服务保存请求摘要与原回收时刻，在剩余保护期内拦截重试，按指令 ID 查状态时隐藏 |
 | `effect_recovery_cleanup` | 持久的终态后清理队列，列为 `lineage_id`、`activation_key`、`instructions_json`、`created_at`；以 `(lineage_id, activation_key)` 为主键，无 Lineage 外键 |
 
 ### ISA 恢复窗口与保护归属
 
-各 ISA owner 在自己的分区保存写操作的 `instruction_executions` 和 `instruction_retry_guards`；两个逻辑表位于本实例的 instruction_receipts schema，按 service 分区。LineageData 只拥有并访问 SocietyService 的两个分区。只读调用不进入该全局写操作记录。活动锁、中断判定、投影恢复、保留期、终态 unknown 与旧键重试的完整合同统一见 decision_898b8911a2ff，本篇不另定义中断等待时间。
+四个 ISA 服务各自在 `instruction_receipts.instruction_executions` 的所属分区保存写操作回执。LineageData 访问 SocietyService 分区。只读调用跳过回执写入。活动锁、中断判定、投影恢复、保留期及旧键重试遵循 decision_898b8911a2ff。
 
 到期回收带键记录时，删除执行记录与写入防重栅栏在同一事务提交。栅栏只保存请求身份摘要和回收时间，不复制调用正文、响应或可读身份，不能作为永久审计。`recovery_key` 由可信运行上下文提供；Effect 的长期事实提交与依赖释放之间由下述持久清理队列衔接，不直接更新其他 owner 的执行表。
 

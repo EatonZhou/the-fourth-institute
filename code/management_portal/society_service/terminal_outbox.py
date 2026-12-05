@@ -64,7 +64,7 @@ def enqueue_terminal(connection, resident_id, job, status, at):
         put("feature")
     local = {fact["lineage_id"]} if fact.get("lineage_id") else {
         row["lineage_id"] for row in connection.execute(
-            "SELECT lineage_id FROM lineage_nodes WHERE node_id=%s AND deleted_at IS NULL",
+            "SELECT lineage_id FROM lineage_nodes WHERE node_id=%s",
             (resident_id,)).fetchall()}
     for lid in sorted(local):
         put("lineage", lineage_id=lid)
@@ -142,5 +142,15 @@ def run(task_id, payload):
     return _deliver(payload)
 
 
+def settle_terminal(task_id, payload, reason=None):
+    if payload.get("observer") == "resource_changes":
+        from management_common.tasks.store import current_attempt
+        from management_portal.resources import get_resource_service
+        claim = current_attempt()
+        if claim is None or claim["task_id"] != task_id or claim["kind"] != KIND:
+            raise RuntimeError("Resource confirmation requires its claimed attempt")
+        get_resource_service().settle_terminal_changes(task_id, claim["lease_owner"], claim["attempts"])
+
+
 def register():
-    business_tasks.register(KIND, run, tasks.expired)
+    business_tasks.register(KIND, run, settle_terminal, on_cancel=settle_terminal)

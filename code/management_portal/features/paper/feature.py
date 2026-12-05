@@ -4,6 +4,7 @@ FEATURE = {
     'order': 0,
     'frontend': {'page_modules': {'paper': ('paper_page.mjs',)}},
     'contributions': {
+        'state.declarations': 'management_portal.features.paper.declaration:STATE',
         'semantic_search.paper_catalog': 'management_portal.features.paper.search:semantic_search_catalog',
         'isa.instructions': 'management_portal.features.paper.instructions',
         'web.instructions': 'management_portal.features.paper.web_isa',

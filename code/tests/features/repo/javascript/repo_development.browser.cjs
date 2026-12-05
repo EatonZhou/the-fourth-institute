@@ -13,7 +13,7 @@ const { portalWorkspaceSurfaceScripts } = require("../../../core/javascript/port
 const { chatWorkspaceScripts } = require("../../../core/javascript/chat_workspace_modules.cjs");
 const routes = JSON.parse(fs.readFileSync(0, 'utf8')).routeScript;
 const scripts = ['portal_state.js', 'portal_page_state.js', 'portal_text.js', 'portal_i18n.js',
-  'portal_ui_primitives.js', 'portal_ui.js', 'portal_overlay.js', 'portal_resource_chips.js', 'portal_file_links.js',
+  'portal_refresh_coordinator.js', 'portal_ui_primitives.js', 'portal_ui.js', 'portal_overlay.js', 'portal_resource_chips.js', 'portal_file_links.js',
   'portal_image_editor.js', 'portal_editor_open_service.js', 'portal_command_registry.js',
   'portal_workbench_context.js', ...portalWorkbenchScripts(), ...portalWorkspaceSurfaceScripts(),
   'portal_preview_contract.js', 'portal_preview_runtime.js', 'portal_pdf_preview.js', 'portal_preview_renderers.js',

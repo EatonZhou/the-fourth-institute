@@ -143,13 +143,13 @@ class HistoryFreezeIntegration(unittest.TestCase):
             CREATE TABLE society.resident_execution_work(id int);
             CREATE TABLE society.conversation_input_states(state text);
             CREATE TABLE society.conversation_states(state_json jsonb, activity_json jsonb);
-            CREATE TABLE society.event_source_progress(source_id text, checkpoint_json jsonb);
-            CREATE TABLE society.lineage_nodes(node_id text,node_type text);
+            CREATE TABLE society.lineage_program_work(lineage_id text,key text,collection text,secondary text,payload jsonb);
+            CREATE TABLE society.lineage_nodes(node_id text,node_type text,lineage_id text);
             INSERT INTO society.conversation_input_states VALUES ('cancelled');
             INSERT INTO society.conversation_states VALUES
               ('{"working":false,"active_message_id":"","queue":{"items":[]}}','[]');
-            INSERT INTO society.lineage_nodes VALUES ('source','event_source');
-            INSERT INTO society.event_source_progress VALUES ('source','{"paused":true}');
+            INSERT INTO society.lineage_nodes VALUES ('source','event_source','lineage');
+            INSERT INTO society.lineage_program_work VALUES ('lineage','source','event_sources','','{"paused":true}');
         """)
 
     @classmethod
@@ -165,7 +165,7 @@ class HistoryFreezeIntegration(unittest.TestCase):
             connection.execute("SET TRANSACTION READ ONLY")
             self.assertTrue(verify_frozen(connection)["passed"])
         connection.execute("INSERT INTO society.resident_execution_work VALUES (1)")
-        connection.execute("UPDATE society.event_source_progress SET checkpoint_json='{}'")
+        connection.execute("UPDATE society.lineage_program_work SET payload='{}'")
         with connection.transaction():
             connection.execute("SET TRANSACTION READ ONLY")
             result = verify_frozen(connection)

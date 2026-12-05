@@ -16,8 +16,15 @@ LOGIN_SECONDS = 900
 
 
 
+def _session_values(row):
+    return {"state": row["session_state"], **{key: row[key] for key in (
+        "account_id", "verification_code", "verification_url", "error", "started_at",
+        "expires_at", "updated_at", "hook_state"
+    )}}
+
+
 def _public(row):
-    return {key: value.isoformat() if isinstance(value, datetime) else value for key, value in dict(row).items()}
+    return {key: value.isoformat() if isinstance(value, datetime) else value for key, value in _session_values(row).items()}
 
 
 class LoginSessionStore:
@@ -26,14 +33,12 @@ class LoginSessionStore:
 
     def install(self):
         with self.database.install_schema() as c:
-            c.execute("""CREATE TABLE IF NOT EXISTS login_sessions (
-                account_id TEXT PRIMARY KEY, state TEXT NOT NULL,
-                verification_code TEXT NOT NULL DEFAULT '', verification_url TEXT NOT NULL DEFAULT '',
-                error TEXT NOT NULL DEFAULT '', started_at TIMESTAMPTZ NOT NULL,
-                expires_at TIMESTAMPTZ NOT NULL, updated_at TIMESTAMPTZ NOT NULL)""")
-            c.execute("ALTER TABLE login_sessions ADD COLUMN IF NOT EXISTS hook_state TEXT NOT NULL DEFAULT ''")
             c.execute("""CREATE TABLE IF NOT EXISTS login_states (
-                account_id TEXT PRIMARY KEY, state TEXT NOT NULL, observed_at TIMESTAMPTZ NOT NULL)""")
+                account_id TEXT PRIMARY KEY, state TEXT, observed_at TIMESTAMPTZ,
+                session_state TEXT, verification_code TEXT NOT NULL DEFAULT '',
+                verification_url TEXT NOT NULL DEFAULT '', error TEXT NOT NULL DEFAULT '',
+                started_at TIMESTAMPTZ, expires_at TIMESTAMPTZ, updated_at TIMESTAMPTZ,
+                hook_state TEXT NOT NULL DEFAULT '')""")
 
     @contextmanager
     def connection(self):
@@ -42,20 +47,20 @@ class LoginSessionStore:
 
     def get(self, account_id):
         with self.connection() as c:
-            c.execute("UPDATE login_sessions SET state='expired', verification_code='', verification_url='', "
+            c.execute("UPDATE login_states SET session_state='expired', verification_code='', verification_url='', "
                       "error='登录已过期，请重新开始', updated_at=%s "
-                      "WHERE account_id=%s AND state IN ('pending','awaiting_user') AND expires_at<=%s",
+                      "WHERE account_id=%s AND session_state IN ('pending','awaiting_user') AND expires_at<=%s",
                       (now(), account_id, now()))
-            row = c.execute("SELECT * FROM login_sessions WHERE account_id=%s", (account_id,)).fetchone()
+            row = c.execute("SELECT * FROM login_states WHERE account_id=%s AND session_state IS NOT NULL", (account_id,)).fetchone()
             return _public(row) if row else None
 
     def begin(self, account_id, *, expires_seconds=LOGIN_SECONDS):
         # Caller holds the host-wide account lock for the complete subprocess lifetime.
         started = now()
         with self.connection() as c:
-            row = c.execute("INSERT INTO login_sessions(account_id,state,started_at,expires_at,updated_at) "
+            row = c.execute("INSERT INTO login_states(account_id,session_state,started_at,expires_at,updated_at) "
                             "VALUES(%s,'pending',%s,%s,%s) ON CONFLICT(account_id) DO UPDATE SET "
-                            "state='pending',verification_code='',verification_url='',error='',hook_state='', "
+                            "session_state='pending',verification_code='',verification_url='',error='',hook_state='', "
                             "started_at=EXCLUDED.started_at,expires_at=EXCLUDED.expires_at,updated_at=EXCLUDED.updated_at "
                             "RETURNING *", (account_id, started, started + timedelta(seconds=expires_seconds), started)).fetchone()
             return _public(row)
@@ -66,21 +71,21 @@ class LoginSessionStore:
         if state not in ACTIVE:
             code = url = ""
         with self.connection() as c:
-            changed = bool(c.execute("UPDATE login_sessions SET state=%s,verification_code=%s,verification_url=%s,error=%s,updated_at=%s "
-                                  "WHERE account_id=%s AND started_at=%s AND state IN ('pending','awaiting_user')",
+            changed = bool(c.execute("UPDATE login_states SET session_state=%s,verification_code=%s,verification_url=%s,error=%s,updated_at=%s "
+                                  "WHERE account_id=%s AND started_at=%s AND session_state IN ('pending','awaiting_user')",
                                   (state, code, url, error, now(), session["account_id"], session["started_at"])).rowcount)
             if changed and state == "succeeded":
                 self._observe(c, session["account_id"], "logged_in", now())
                 if hook_provider:
                     from ..durable_tasks import enqueue_login
                     enqueue_login(c, session, hook_provider)
-                    c.execute("UPDATE login_sessions SET hook_state='pending' WHERE account_id=%s",
+                    c.execute("UPDATE login_states SET hook_state='pending' WHERE account_id=%s",
                               (session["account_id"],))
             return changed
 
     def login_state(self, account_id, *, default="logged_out"):
         with self.connection() as c:
-            row = c.execute("SELECT state FROM login_states WHERE account_id=%s", (account_id,)).fetchone()
+            row = c.execute("SELECT state FROM login_states WHERE account_id=%s AND state IS NOT NULL", (account_id,)).fetchone()
             return row["state"] if row else default
 
     def login_states(self, account_ids):
@@ -89,7 +94,7 @@ class LoginSessionStore:
             return {}
         with self.connection() as c:
             return {row["account_id"]: row["state"] for row in c.execute(
-                "SELECT account_id,state FROM login_states WHERE account_id=ANY(%s)",
+                "SELECT account_id,state FROM login_states WHERE account_id=ANY(%s) AND state IS NOT NULL",
                 (identifiers,),
             ).fetchall()}
 
@@ -105,14 +110,13 @@ class LoginSessionStore:
         # Equal-time state changes remain valid; exact replays need no new row version.
         connection.execute("INSERT INTO login_states(account_id,state,observed_at) VALUES(%s,%s,%s) "
                            "ON CONFLICT(account_id) DO UPDATE SET state=EXCLUDED.state,observed_at=EXCLUDED.observed_at "
-                           "WHERE login_states.observed_at<=EXCLUDED.observed_at "
+                           "WHERE (login_states.observed_at IS NULL OR login_states.observed_at<=EXCLUDED.observed_at) "
                            "AND (login_states.state IS DISTINCT FROM EXCLUDED.state "
                            "OR login_states.observed_at IS DISTINCT FROM EXCLUDED.observed_at)",
                            (account_id, state, observed_at))
 
     def remove(self, account_id):
         with self.connection() as c:
-            c.execute("DELETE FROM login_sessions WHERE account_id=%s", (account_id,))
             c.execute("DELETE FROM login_states WHERE account_id=%s", (account_id,))
 
 

@@ -403,8 +403,7 @@
 
   const articleContentRefresh = window.PortalRefreshCoordinator.create({
     key: () => state.selectedId,
-    interval: 5000,
-    initialDelay: 5000,
+    ...window.PortalRefreshCoordinator.contentOptions("article_files", () => state.selectedId),
     shouldRefresh: () => !!state.selectedId && !unregisteringArticles.has(state.selectedId),
     fetch: async context => {
       const filesChanged = await loadFiles({ ...context, background: true });

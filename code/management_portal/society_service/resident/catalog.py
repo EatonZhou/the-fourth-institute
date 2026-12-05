@@ -203,7 +203,7 @@ class ResidentCatalog:
         )
 
     def remove(self, tombstones: Iterable[Mapping[str, Any]]) -> list[str]:
-        """Mark retained identities deleted without removing Agent history."""
+        """Close the Mailbox and retire the identity transactionally."""
         records = [dict(item) for item in tombstones]
         if any(not str(record.get("deleted_at") or "") for record in records):
             raise ValueError("Resident deletion requires deleted_at")
@@ -213,13 +213,10 @@ class ResidentCatalog:
 
         def commit() -> list[str]:
             # Its Mailbox closes with the Resident; a repeated deletion finds it closed.
+            active = self.state_store.live_resident_ids(record["resident_id"] for record in records)
             for record in records:
                 resident_id = str(record["resident_id"])
-                try:
-                    self.get(resident_id)
-                except KeyError:
-                    pass
-                else:
+                if resident_id in active:
                     close_mailbox(resident_id, str(record["deleted_at"]))
                 job = self.state_store.resident_execution_record(resident_id)
                 if job.get("execution_id") and not job.get("execution_acknowledged"):

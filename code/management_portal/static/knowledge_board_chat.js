@@ -104,42 +104,5 @@ function initChatWorkspaces() {
   });
   detailChatWorkspace = detailChatPanel.workspace;
 
-  archiveChatPanel = window.PortalWorkbench.createPanel("chat", {
-    root: el.archiveChatWorkspace,
-    id: "knowledgeArchiveChat",
-
-    draftOwner: () => portalUsername || "anonymous",
-    title: window.PortalI18n.t("Chat Workspace"),
-
-    placeholder: window.PortalI18n.t("向本次归档 session 追加要求，Ctrl/⌘ + Enter 发送"),
-    onDetail: renderArchiveWorkspace,
-    onSent: () => scheduleArchiveRefresh(),
-    onError: alertError,
-  });
-  archiveChatWorkspace = archiveChatPanel.workspace;
-  archiveChatRefresh = window.PortalRefreshCoordinator.create({
-    key: () => state.archive.currentId || "",
-    interval: 30000,
-    hiddenInterval: 60000,
-    shouldRefresh: () => state.archive.open && !!state.archive.currentId,
-    fetch: () => window.PortalInstructionClient.execute("GetKnowledgeArchive", { archive_id: state.archive.currentId }),
-    subscribe: window.PortalRefreshCoordinator.portalSubscription({
-      domains: ["projection"],
-      matches: detail => {
-        if (detail?.snapshot_required) return true;
-        const ids = detail?.projections?.["knowledge-archive"];
-        return Array.isArray(ids) && (
-          ids.includes(state.archive.currentId) || ids.includes("snapshot")
-        );
-      },
-      debounceMs: 120,
-    }),
-    apply: payload => {
-      state.archive.currentId = payload.job?.archive_id || state.archive.currentId;
-      setArchiveCurrent(payload);
-      renderArchiveJobs();
-      renderArchiveWorkspace();
-    },
-    onError: alertError,
-  });
+  archiveChatWorkspace = createArchiveWorkspace();
 }

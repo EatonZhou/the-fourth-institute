@@ -11,7 +11,7 @@ class Connection:
     def __init__(self, rows): self.rows = rows
     def execute(self, sql, arguments):
         assert 'prompt' not in sql and 'diff' not in sql
-        if "kind='subscription_native_link'" in sql:
+        if "subscription_native_link IS NOT NULL" in sql:
             return []
         if 'FROM segments' in sql:
             return []
@@ -190,7 +190,7 @@ def test_database_link_rows_do_not_require_dict_get():
         def __getitem__(self, key): return self.values[key]
     class MetadataConnection:
         def execute(self, sql, args):
-            if "FROM agent_operations" in sql or "FROM agent_artifacts" in sql:
+            if "jsonb_each(e.subscription_native_link)" in sql or "FROM agent_artifacts" in sql:
                 return []
             if "JOIN payloads" in sql:
                 return [Row(execution_id='execution-x',content_sha256='digest',body=b'answer')]
@@ -223,7 +223,7 @@ def test_short_terminal_answers_require_unique_time_scoped_source(tmp_path):
 def test_explicit_subscription_link_is_preferred_to_legacy_artifact_guess():
     class DurableConnection(Connection):
         def execute(self,sql,args):
-            if "kind='subscription_native_link'" in sql:
+            if "subscription_native_link IS NOT NULL" in sql:
                 return [{'execution_id':'execution-x','provider':'codex','native_session_id':'real-native'}]
             return super().execute(sql,args)
     r={'execution_id':'execution-x','provider':'codex','backend_session_id':'execution-x'}
@@ -235,7 +235,7 @@ def test_explicit_subscription_link_is_preferred_to_legacy_artifact_guess():
 def test_multiple_explicit_native_links_are_not_arbitrarily_flattened():
     class DurableConnection(Connection):
         def execute(self,sql,args):
-            if "kind='subscription_native_link'" in sql:
+            if "subscription_native_link IS NOT NULL" in sql:
                 return [{'execution_id':'execution-x','provider':'codex','native_session_id':sid}
                         for sid in ('one','two')]
             return super().execute(sql,args)

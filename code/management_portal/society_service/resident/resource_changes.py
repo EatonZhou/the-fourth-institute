@@ -48,12 +48,10 @@ def confirm_committed(repository, resident_id, execution_id):
     except KeyError:
         return "artifact_missing"
     part = source["content"]
-    if part.get("diff_truncated"):
-        return "diff_truncated"
     if part.get("execution_id") != execution_id or part.get("segment_id") != identity:
         raise ValueError("Committed Resource card identity differs")
     get_resource_service().content_changes_committed(execution_id, resident_id, message_id,
-        [row["change_id"] for row in part["changes"]])
+        [row["change_id"] for row in part.get("changes", [])])
     return "confirmed"
 
 
@@ -72,9 +70,6 @@ def reconcile(repository, resident_id, execution_id):
     if reason == "message_missing" and not get_resource_service().execution_content_changes(
             execution_id, actor=resident_id):
         return
-    if reason == "diff_truncated":
-        # The snapshot intentionally omits bytes. Keep the original receipts.
-        return
     if reason != "confirmed":
         logging.getLogger(__name__).warning("Resource confirmation deferred resident=%s execution=%s reason=%s",
                                            resident_id, execution_id, reason)
@@ -84,19 +79,15 @@ def reconcile(repository, resident_id, execution_id):
 def backfill(*, apply=False):
     """Schedule historical terminal receipts. The default only counts eligible executions."""
     from management_portal.execution import transaction_facts
-    from management_portal.resources.content_change_storage import LAYOUT
-    from management_portal.resources.content_retention import tables
+    from management_portal.resources.content_change_storage import table
     from ..state_store import get_lineage_data_store
     from ..terminal_outbox import enqueue_confirmation
 
     def scan(connection):
-        LAYOUT.gate(connection)
-        receipts = LAYOUT.address(connection)
-        retention, _ = tables()
+        receipts = table()
         rows = connection.execute(f"""SELECT DISTINCT t.execution_id,t.actor FROM {receipts} t
-            JOIN {retention} r USING(change_id)
             JOIN {transaction_facts.execution_facts()} e ON e.execution_id=t.execution_id AND e.agent_id=t.actor
-            WHERE r.committed_at IS NULL AND e.status IN ('completed','failed','cancelled')
+            WHERE e.status IN ('completed','failed','cancelled')
             ORDER BY t.execution_id,t.actor""").fetchall()
         if apply:
             for row in rows:

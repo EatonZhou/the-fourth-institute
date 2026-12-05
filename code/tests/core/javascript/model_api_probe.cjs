@@ -28,8 +28,7 @@ window.PortalInstructionClient = {execute: async (name, args, options = {}) => {
       {provider: 'provider_api', title: 'Model API', kinds: ['api_profile'], api_protocol: ''}]};
     case 'ListProviderAccounts': return {accounts: accounts.map(({version, login_state, ...registration}) => ({
       account_id: registration.account_id, login_state, registration: {...registration, version}}))};
-    case 'ListBackendRoles': return {roles: []};
-    case 'ListModelApis': return {apis};
+    case 'ListModelApis': return {apis: apis.map(api => ({...api, aibackend: {manage: true}}))};
     case 'CheckModelApi': return {model: args.default_model, results: probe};
     default: throw Error(name);
   }
@@ -45,7 +44,7 @@ const last = name => calls.filter(c => c.name === name).at(-1);
 const row = id => window.document.querySelector(`[data-backend-account="${id}"]`);
 const status = id => row(id).children[2].textContent;
 (async () => {
-  const panel = await context.mount(window.document.querySelector('main'), {me: {access: {permission_system: 'open'}}});
+  const panel = await context.mount(window.document.querySelector('main'), {me: {access: {user_category: 'portal_admin', allows: {RegisterProviderAccount: true, CreateModelApi: true, CheckModelApi: true, BrowseProviderAccountDirectories: true}}}});
   await flush();
 
   // A new API is probed with the form's values; the result ticks the protocols and the harnesses follow.

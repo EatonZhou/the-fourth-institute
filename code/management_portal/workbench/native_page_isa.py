@@ -2,7 +2,7 @@
 from management_common.feature_contributions import contribution
 
 
-OBSERVED_OUTCOMES = frozenset({"InitializeNativeWorkbench"})
+OBSERVED_OUTCOMES = frozenset({"InitializeNativeWorkbench", "SaveReleaseConfiguration", "StartReleaseRun"})
 
 
 def workbench_entries(inv):
@@ -39,8 +39,10 @@ def workbench(inv):
         return http.activation(app_id, actor)
     if name == "ListReleaseConfigurations":
         return http.packaging("workbench.packaging_dispatch")("configs.list", {}, actor)
+    if name == "StartReleaseRun":
+        return http.packaging("workbench.start_release_run")(inv.arguments, actor)
     if name == "SaveReleaseConfiguration":
-        return http.packaging("workbench.packaging_dispatch")("configs.save", inv.arguments, actor)
+        return http.packaging("workbench.save_release_configuration")(inv.arguments, actor)
     service = http.get_service()
     if name in {"GetWorkbenchPanelState", "SaveWorkbenchPanelState"}:
         panel = inv.argument("panel", "")
@@ -93,7 +95,7 @@ HANDLERS = dict.fromkeys((
     "GetNativeWorkbench", "GetWorkbenchDefinition", "GetWorkbenchGeneration", "GetWorkbenchActivationReport",
     "SetWorkbenchFavorite", "InitializeNativeWorkbench", "UpdateWorkbenchDefinition", "PublishWorkbenchRevision",
     "DeleteWorkbenchDefinition", "GenerateWorkbench", "StartWorkbenchReverse", "ReviseWorkbenchPlan", "ApplyWorkbenchPlan",
-    "ListReleaseConfigurations", "SaveReleaseConfiguration", "GetWorkbenchFacade", "GetWorkbenchPanelState",
+    "ListReleaseConfigurations", "SaveReleaseConfiguration", "StartReleaseRun", "GetWorkbenchFacade", "GetWorkbenchPanelState",
     "SaveWorkbenchPanelState", "ResolveWorkbenchObject", "ObserveWorkbenchReferences", "BrowseWorkbenchDirectories",
 ), workbench)
 

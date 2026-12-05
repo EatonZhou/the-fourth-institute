@@ -392,11 +392,7 @@ def sync_families(resource_ids: Iterable[str], *, include_deleted: bool = False)
         with get_lineage_data_store().database.snapshot() as connection:
             families = family_storage.resource_records(connection, resource_ids=ids)
         try:
-            resources = _sync_many(_family_resource_projection(family) for family in families
-                                   if include_deleted or not family['deleted_at'])
-            if any(family['deleted_at'] for family in families) and include_deleted:
-                with get_lineage_data_store().database.transaction() as connection:
-                    family_storage.confirm_deletions(connection, [item["descriptor"] for item in resources])
+            resources = _sync_many(_family_resource_projection(family) for family in families)
             return resources
         except Exception as exc:
             if not ResourceProjectionConflict.matches(exc) or attempt == 2:
@@ -405,21 +401,10 @@ def sync_families(resource_ids: Iterable[str], *, include_deleted: bool = False)
 
 def sync_lineage(lineage: Mapping[str, Any], *, updated_by: object = "") -> dict[str, Any]:
     projection = _lineage_resource_projection(lineage, updated_by=updated_by)
-    if not lineage.get("deleted_at"):
-        return _sync_many([projection])[0]
-    from .state_store import get_lineage_data_store
-    from .family import storage as family_storage
-    # Only Families in the committed deletion scope share this Lineage tombstone.
-    removed = [b["family"]["resource_id"] for b in lineage.get("function_blocks", [])
-               if (b.get("family") or {}).get("resource_id")]
-    with get_lineage_data_store().database.snapshot() as connection:
-        families = family_storage.resource_records(connection, resource_ids=removed, lineage_id=lineage["lineage_id"])
-    projections = [projection, *(_family_resource_projection(family) for family in families)]
-    resources = _sync_many(projections)
-    if any(family["deleted_at"] for family in families):
-        with get_lineage_data_store().database.transaction() as connection:
-            family_storage.confirm_deletions(connection, [item["descriptor"] for item in resources])
-    return resources[0]
+    if lineage.get("deleted_at"):
+        raise ValueError("A retired Lineage cannot publish a resource descriptor")
+    return _sync_many([projection])[0]
+
 
 
 def _resident_resource_bundle_projections(

@@ -190,11 +190,6 @@ def migrate(connection):
         report["installed_sources"] = _installed_sources(connection, owners, retiring)
     if retiring:
         ids = (list(retiring),)
-        connection.execute(
-            "DELETE FROM installed_builtins WHERE builtin_key IN "
-            "(SELECT builtin_key FROM builtin_template_sources WHERE template_id=ANY(%s))",
-            ids,
-        )
         connection.execute("DELETE FROM templates WHERE template_id=ANY(%s)", ids)
         connection.execute("DELETE FROM builtin_template_sources WHERE template_id=ANY(%s)", ids)
     return report

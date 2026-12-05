@@ -271,10 +271,6 @@ def _prepare_resident_deletion(
             "deleted_by": actor_id,
         } for item in deletion_records]
         steps = []
-        if lineage_deletion_token is not None:
-            steps.append(resident_lineage_host_port.lineage_deletion_effect(
-                lineage_deletion_token,
-            ))
         steps.extend(resident_lifecycle_domain.resident_release_step(member, actor_id) for member in deletion_records)
         steps.append({
             "kind": "forget_deleted",
@@ -302,14 +298,13 @@ def _prepare_resident_deletion(
 
 def _commit_resident_deletions(
     plans: list[dict[str, Any]],
-) -> tuple[list[dict[str, Any]], list[dict[str, Any]], dict[str, int]]:
+) -> list[dict[str, Any]]:
     """Commit one deletion set and its durable effects without external I/O.
 
     A member deletion's graph removal is the caller's own graph transaction.
     """
     catalog = resident_catalog.get_catalog()
     deleted_ids = {record["resident_id"] for plan in plans for record in plan["records"]}
-    projection_revisions: dict[str, int] = {}
 
     def commit() -> None:
         from ..lineage.definition_scope import check_before_membership_write
@@ -318,12 +313,6 @@ def _commit_resident_deletions(
         resident_record_domain.lifecycle_operations().cancel_transfers_for_deletion(deleted_ids)
         catalog.remove([record for plan in plans for record in plan["records"]])
         for plan in plans:
-            for record in plan["records"]:
-                projection_revisions[record["resident_id"]] = (
-                    catalog.state_store.enqueue_resident_resource_projection(
-                        record["resident_id"], record
-                    )
-                )
             if plan["lineage_deletion_token"] is not None:
                 resident_lineage_host_port.commit_lineage_deletion(plan["lineage_deletion_token"])
             resident_record_domain.lifecycle_operations().enqueue_cleanup(plan["result"]["resident_id"], plan["steps"])
@@ -335,90 +324,7 @@ def _commit_resident_deletions(
         resident_deleted(resident_id)
     for lineage_id in {plan["result"]["lineage_id"] for plan in plans}:
         lineage_changed(lineage_id)
-    records = [record for plan in plans for record in plan["records"]]
-    return [plan["result"] for plan in plans], records, projection_revisions
-
-
-def _confirm_deleted_resident_resources(
-    records: list[dict[str, Any]],
-    projection_revisions: Mapping[str, int],
-) -> None:
-    """Publish committed tombstones before deletion is reported as complete.
-
-    The deleted Residents' bearer tokens are disabled first, so a leftover
-    token file can no longer call Portal (decision_fb910c43ab07).
-    """
-    from management_common.projection_receipts import CommittedProjectionError, project_committed
-    from . import hatg_credentials as resident_hatg_credentials; from .. import resource_client
-    from .resource_projection import ResidentResourcePublisher
-
-    def publish() -> None:
-        store = resident_catalog.get_catalog().state_store
-        worker = ResidentResourcePublisher(store, resource_client)
-        for record in records:
-            resident_id = record["resident_id"]
-            project_committed(
-                {
-                    "projection": "resident.resource_tombstone",
-                    "resident_id": resident_id,
-                    "lineage_id": record["lineage_id"],
-                    "committed_revision": int(projection_revisions[resident_id]),
-                },
-                lambda selected=resident_id: worker.confirm_tombstone(selected),
-            )
-
-    def committed() -> None:
-        # Revocation follows the durable deletion, but must not wait for
-        # resource projection or lock release. A rollback keeps the bearer;
-        # the transactional outbox owns recovery if this callback is lost.
-        errors: list[CommittedProjectionError] = []
-        store = resident_catalog.get_catalog().state_store
-
-        def revoke(resident_id: str) -> None:
-            deleted = store.resident_deletion(resident_id)
-            if deleted and deleted.get("deleted_at"):
-                resident_hatg_credentials.revoke_resident_credential(resident_id)
-
-        for record in records:
-            try:
-                resident_id = record["resident_id"]
-                project_committed({
-                    "projection": "resident.resource_tombstone",
-                    "resident_id": resident_id,
-                    "lineage_id": record["lineage_id"],
-                    "committed_revision": int(projection_revisions[resident_id]),
-                }, lambda selected=resident_id: revoke(selected))
-            except CommittedProjectionError as exc:
-                errors.append(exc)
-        try:
-            invariant_locks.defer_until_state_unlock(publish)
-        finally:
-            if errors:
-                raise CommittedProjectionError([
-                    failure for error in errors for failure in error.failures
-                ]) from ExceptionGroup("Resident credential revocation pending", errors)
-
-    resident_catalog.get_catalog().state_store.database.after_commit(committed)
-
-
-def confirm_resident_deletion_projection(resident_id: str) -> None:
-    """Retry the committed deletion projection without recreating its identity."""
-    from management_common.projection_receipts import project_committed
-    from .. import resource_client
-    from .resource_projection import ResidentResourcePublisher
-
-    store = resident_catalog.get_catalog().state_store
-    with store.database.read() as connection:
-        from ..lineage.data_projection_outbox import current
-        row = current(connection, resident_id)
-
-    def publish() -> None:
-        ResidentResourcePublisher(store, resource_client).confirm_tombstone(resident_id)
-
-    project_committed({
-        "projection": "resident.resource_tombstone", "resident_id": resident_id,
-        "committed_revision": int(row["payload"]["revision"]) if row else 0,
-    }, publish)
+    return [plan["result"] for plan in plans]
 
 
 def resident_deletion_complete(resident_id: str, lineage_id: str) -> bool:
@@ -426,7 +332,7 @@ def resident_deletion_complete(resident_id: str, lineage_id: str) -> bool:
     store = resident_catalog.get_catalog().state_store
     with store.database.snapshot():
         record = store.resident_deletion(resident_id)
-        return bool(record and record.get("deleted_at") and record.get("lineage_id") == lineage_id
+        return bool(record and record.get("lineage_id") == lineage_id
                     and not resident_record_domain.lifecycle_operations().pending(resident_id)
                     and not store.projection_outbox.resident_resource_projection_pending(resident_id))
 
@@ -435,11 +341,8 @@ def retry_deleted_resident(resident_id: str, actor: str) -> dict[str, Any] | Non
     """Authorize a deletion replay and reconcile its original idempotent effects."""
     from . import access as resident_access
 
-    try:
-        record = resident_catalog.get_catalog().get_historical(resident_id)
-    except KeyError:
-        return None
-    if not record.get("deleted_at"):
+    record = resident_catalog.get_catalog().state_store.resident_deletion(resident_id)
+    if record is None:
         return None
     actor_id = canonical_actor_id(actor)
     if not actor_id:
@@ -448,7 +351,6 @@ def retry_deleted_resident(resident_id: str, actor: str) -> dict[str, Any] | Non
         raise PermissionError("需要有效的 Portal 登录身份")
     # Cleanup was committed with the tombstone; replay never infers another
     # directory from a historical Workspace or allocates a second removal.
-    invariant_locks.defer_until_state_unlock(lambda: confirm_resident_deletion_projection(resident_id))
     return {
         "resident_id": resident_id,
         "lineage_id": str(record.get("lineage_id") or ""),
@@ -472,8 +374,7 @@ def delete_resident_identities(
                 if not record or resident_lineage.lineage_id(record) != lineage_id:
                     raise ValueError("Resident does not belong to the target Lineage")
             plans = [_prepare_resident_deletion(resident_id, actor, removed_family_ids=removed_family_ids) for resident_id in resident_ids]
-            results, records, revisions = _commit_resident_deletions(plans)
-    _confirm_deleted_resident_resources(records, revisions)
+            results = _commit_resident_deletions(plans)
     return results
 
 
@@ -506,8 +407,7 @@ def prepare_resident_lineage_deletion(resident_id: str, actor: str):
                 return
             plan = _prepare_resident_deletion(resident_id, actor, whole_lineage=True)
             def commit():
-                results, records, revisions = _commit_resident_deletions([plan])
-                _confirm_deleted_resident_resources(records, revisions)
+                results = _commit_resident_deletions([plan])
                 return results[0]
             yield commit
 

@@ -91,6 +91,8 @@ def _facts(conn, kind, row):
 
 
 def _target(conn):
+    if not conn.execute("SELECT to_regclass(%s)", (_sources()[REGISTRATION],)).fetchone()[0]:
+        raise ValueError("Legacy enrollment requires the pre-cutover registration ledger")
     return {'version': VERSION, 'database': conn.execute('SELECT current_database()').fetchone()[0],
             'tables': _sources()}
 
@@ -110,6 +112,8 @@ def preview():
     with db.readonly_snapshot() as conn:
         target = _target(conn)
         for kind, table in target['tables'].items():
+            if kind in (FORK_TASK, LINEAGE_TASK) and not conn.execute("SELECT to_regclass(%s)", (table,)).fetchone()[0]:
+                continue  # Already cut over or never installed.
             where, params = _where(kind)
             for row in conn.execute(f'SELECT * FROM {table} r WHERE {where} ORDER BY operation_id', params):
                 item = _facts(conn, kind, row)
@@ -161,7 +165,12 @@ def verify(review):
         for item in review['items']:
             kind, key = item['kind'], item['operation_id']
             table = _sources()[kind]
-            row = conn.execute(f'SELECT * FROM {table} WHERE operation_id=%s', (key,)).fetchone()
+            if kind in (FORK_TASK, LINEAGE_TASK) and not conn.execute(
+                    'SELECT to_regclass(%s)', (table,)).fetchone()[0]:
+                from management_portal.society_service.creation_intents import read_intent
+                row = read_intent(conn,key)
+            else:
+                row = conn.execute(f'SELECT * FROM {table} WHERE operation_id=%s', (key,)).fetchone()
             job = _job(conn, item)
             outcome = 'pending'
             if row is None:

@@ -265,82 +265,17 @@
     </div>
 
     <div class="portalDetailOverlay" data-portal-detail-overlay id="archiveModal" hidden>
-      <div class="portalDetailSurface archiveModalCard" data-portal-detail-surface data-portal-detail-size="workbench" role="dialog" aria-modal="true">
+      <div class="portalDetailSurface" aria-labelledby="archiveTitle" data-portal-detail-surface data-portal-detail-size="workbench" role="dialog" aria-modal="true">
         <div class="portalDetailHeader" data-portal-detail-header>
           <div class="knowledgeDetailHeading">
             <h3 class="modalTitle" id="archiveTitle"><!--portal-i18n:"知识库归档"-->知识库归档</h3>
-            <div class="modalSub" id="archiveSub"><!--portal-i18n:"给材料 -\u003e 选候选 -\u003e 确认入库"-->给材料 -> 选候选 -> 确认入库</div>
+            <div class="modalSub" id="archiveSub" role="status"></div>
           </div>
           <div class="knowledgeDetailActions">
-            <button class="portalButton" id="archiveClear" type="button"><!--portal-i18n:"清空"-->清空</button>
             <button class="portalDetailClose" data-portal-detail-close id="archiveClose" type="button" aria-label="关闭" data-portal-icon="close" data-portal-i18n-attrs="{&quot;aria-label&quot;: &quot;关闭&quot;}"></button>
           </div>
         </div>
-        <div class="portalDetailBody is-flush archiveBody" data-portal-detail-body id="archiveBody">
-          <section class="archivePane">
-            <div class="archivePaneHeader">
-              <div class="archivePaneTitle"><!--portal-i18n:"输入"-->输入</div>
-              <div class="archivePaneHeaderActions">
-                <div class="archivePaneMeta" id="archiveJobCount"></div>
-                <button class="archivePaneToggle" id="archiveInputToggle" type="button" title="折叠输入区" aria-label="折叠输入区" data-portal-icon="chevron-left" data-portal-i18n-attrs="{&quot;title&quot;: &quot;折叠输入区&quot;, &quot;aria-label&quot;: &quot;折叠输入区&quot;}"></button>
-              </div>
-            </div>
-            <div class="archiveScroll">
-              <div class="archiveForm">
-                <div class="archiveSmallText"><!--portal-i18n:"文本、URL、本机路径可以直接混写；文件和图片用附件按钮追加。"-->文本、URL、本机路径可以直接混写；文件和图片用附件按钮追加。</div>
-                <div class="archiveField">
-                  <label for="archiveTitleInput"><!--portal-i18n:"标题"-->标题</label>
-                  <input class="archiveInput" id="archiveTitleInput" placeholder="可留空"  data-portal-i18n-attrs="{&quot;placeholder&quot;: &quot;可留空&quot;}"/>
-                </div>
-                <div class="archiveField">
-                  <label for="archiveProjectHint"><!--portal-i18n:"项目提示"-->项目提示</label>
-                  <input class="archiveInput" id="archiveProjectHint" placeholder="例如 RobotWorker，可留空"  data-portal-i18n-attrs="{&quot;placeholder&quot;: &quot;例如 RobotWorker，可留空&quot;}"/>
-                </div>
-                <div class="archiveField">
-                  <label><!--portal-i18n:"归档策略"-->归档策略</label>
-                  <div class="archivePolicy" id="archivePolicy">
-                    <button class="archivePolicyButton active" type="button" data-archive-policy="strict"><!--portal-i18n:"高门槛精选"-->高门槛精选</button>
-                    <button class="archivePolicyButton" type="button" data-archive-policy="complete"><!--portal-i18n:"尽量完整"-->尽量完整</button>
-                    <button class="archivePolicyButton" type="button" data-archive-policy="idea_insight"><!--portal-i18n:"只归档 idea/insight"-->只归档 idea/insight</button>
-                    <button class="archivePolicyButton" type="button" data-archive-policy="decision"><!--portal-i18n:"只归档 decision"-->只归档 decision</button>
-                    <button class="archivePolicyButton" type="button" data-archive-policy="save_material"><!--portal-i18n:"直接保存文件"-->直接保存文件</button>
-                  </div>
-                </div>
-                <div class="archiveField" id="archiveTextField">
-                  <label for="archiveSourceText"><!--portal-i18n:"材料"-->材料</label>
-                  <div class="archiveSourceComposer" id="archiveSourceComposer">
-                    <div class="archiveTextarea archiveSourceInput" id="archiveSourceText" contenteditable="true" data-placeholder="粘贴文本、链接或文件路径；也可以拖放文件/图片到这里" data-portal-i18n-attrs="{&quot;data-placeholder&quot;:&quot;粘贴文本、链接或文件路径；也可以拖放文件/图片到这里&quot;}"></div>
-                    <div class="archiveSourceTray" id="archiveSourceTray"></div>
-                    <div class="archiveSourceBar">
-                      <span class="archiveSmallText" id="archiveSourceMeta"><!--portal-i18n:"0 attachments"-->0 attachments</span>
-                      <div class="archiveActions">
-                        <button class="portalButton archiveAttachButton" id="archiveAttach" type="button" title="添加文件或图片" aria-label="添加文件或图片" data-portal-i18n-attrs="{&quot;title&quot;: &quot;添加文件或图片&quot;, &quot;aria-label&quot;: &quot;添加文件或图片&quot;}">+</button>
-                        <button class="portalButton" id="archiveCreate" type="button"><!--portal-i18n:"生成方案"-->生成方案</button>
-                      </div>
-                    </div>
-                  </div>
-                  <input id="archiveFileInput" type="file" multiple hidden />
-                </div>
-              </div>
-              <div class="archiveJobList" id="archiveJobList"></div>
-            </div>
-          </section>
-          <section class="archivePane">
-            <div class="archivePaneHeader">
-              <div class="archivePaneTitle"><!--portal-i18n:"候选与草稿"-->候选与草稿</div>
-              <div class="archiveActions">
-                <button class="portalButton" id="archiveDrafts" type="button"><!--portal-i18n:"生成/更新草稿"-->生成/更新草稿</button>
-                <button class="portalButton" id="archiveApply" type="button"><!--portal-i18n:"Apply 到知识库"-->Apply 到知识库</button>
-              </div>
-            </div>
-            <div class="archiveScroll">
-              <div class="archiveCandidateList" id="archiveCandidates"></div>
-              <hr class="filter-divider">
-              <div class="archiveDraftList" id="archiveDraftList"></div>
-            </div>
-          </section>
-          <section class="archivePane" id="archiveChatWorkspace"></section>
-        </div>
+        <section class="portalDetailBody is-flush" data-portal-detail-body id="archiveChatWorkspace"></section>
       </div>
     </div>
 
@@ -358,7 +293,6 @@
     <!-- release-peer --><script src="/static/knowledge_board_map_canvas.js"></script>
     <!-- release-peer --><script src="/static/knowledge_board_radar.js"></script>
     <!-- release-peer --><script src="/static/knowledge_board_archive.js"></script>
-    <!-- release-peer --><script src="/static/knowledge_board_archive_sources.js"></script>
     <!-- release-peer --><script src="/static/knowledge_board.js"></script>
   </body>
 </html>

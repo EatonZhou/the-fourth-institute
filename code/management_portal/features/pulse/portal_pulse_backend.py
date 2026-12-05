@@ -232,6 +232,7 @@ def get_home_payload(actor: str) -> dict:
     index = _read_index()
     summaries = _load_latest_summaries(index)
     with pulse_publication_store.database().read() as connection:
+        queue_usage = float(connection.execute("SELECT pg_notification_queue_usage()").fetchone()[0])
         publications = {"items": pulse_publication_store.latest_items(connection)}
         own_publications = {"items": pulse_publication_store.source_items(connection, actor_id, [
             (str(summary.get("period") or ""), str(summary.get("key") or ""))
@@ -245,6 +246,7 @@ def get_home_payload(actor: str) -> dict:
         }
     # The Pulse Resident publishes through index.json; it is the status.
     status = {
+        "notification_queue_usage": queue_usage,
         "latest": index.get("latest") if isinstance(index.get("latest"), dict) else {},
         "updated_at": str(index.get("updated_at") or ""),
     }

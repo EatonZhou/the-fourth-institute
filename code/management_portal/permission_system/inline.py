@@ -37,8 +37,12 @@ def _exists(connection: Any, table: str) -> bool:
 
 
 def _bump(connection: Any, schema: str) -> None:
+    from management_common.portal.database import portal_database
+    from .versions import invalidate_after_commit
+
     connection.execute(f"INSERT INTO {schema}.state (singleton, version) VALUES (TRUE, 1)"
                        f" ON CONFLICT (singleton) DO UPDATE SET version = {schema}.state.version + 1")
+    invalidate_after_commit(portal_database(schema="permission"), "permission", connection)
 
 
 def lock(connection: Any, message_id: str) -> None:

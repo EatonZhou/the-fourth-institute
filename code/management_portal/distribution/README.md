@@ -4,11 +4,9 @@
 `{id, panel:"packaging", operation, arguments}`。HTTP 层保留会话和 CSRF
 保护；此领域不要求发布权限，也不向普通资源或工作台操作授予权限。
 
-支持 `configs.list/get/save`、`runs.list/get/start` 和 `candidates`。
-配置保存接受名称、完整 `snapshot`、可选配置 ID；已有 ID 直接覆盖当前内容，
-不生成配置修订、不要求版本号，也不因旧页面的保存计数拒绝保存。
-`request_key` 固定同次保存的回执，更新内容必须换键。
-运行接受 `request_key`、`mode:publish|full_test`、`snapshot` 或 `config_id`、
+查询支持 `configs.list/get`、`runs.list/get`、`targets` 和 `candidates`。
+配置经 SaveReleaseConfiguration 保存。客户端生成配置 ID，并在发起保存前持久化该 ID 和本次请求的幂等键。编辑沿用配置 ID，另存为生成新 ID。回执保留配置 ID 和名称，完整内容由 configs.get 读取。
+`StartReleaseRun` 接受 `request_key`、`mode:publish|full_test`、`snapshot` 或 `config_id`、
 独立的 `tau_validation` 和 `provenance`。服务生成 ID，运行快照不可变。
 同次请求重试返回同一 ID，主动再次运行换键。`snapshot` 是选择范围的权威，
 不依赖另传的一份自然语言任务文本。
@@ -90,7 +88,7 @@ manifest 使用 `tfi.release-engineering.v1`。代码、PostgreSQL SQL、数据�
 - 工作台应用构建产物：`features:projection_applications/<内容哈希>/`。
 
 记录 Git 基线和代码树摘要，具体文件内容由 inventory 固定。
-工程不含密钥目录，订阅账号在目标主机登记，源认证 schema 不导出；Backend 角色保留并等待新站映射。
+工程不含密钥目录，订阅账号在目标主机登记，源认证信息留在源实例。
 Repo 从注册的 canonical_checkout 复制代码，Paper 从注册 manifest 所在目录
 复制 PDF 与附件；找不到这些实际内容时进入未解析状态，不静默省略。
 发行 Repo 保留原 ID/schema，以 `source_kind=exported_tree` 声明不带 `.git` 的源码树。
@@ -141,7 +139,7 @@ canonical included 投影，不能以旧 true 反向带回。模板选择和既�
 `candidates` 的 `release_features` 接受 `{snapshot}`，返回
 `{schema,features:[{id,title,initial_default,default_source,adapter,code_requires,
 runtime_requires,system_flow_ids,...}],resolution}`。System 候选来自同一只读源快照
-的真实 Function Block 与独立事件源；流程 ID 为 `flow:<真实ID>`。计时/Harness
+的真实 Function Block 与独立事件源；流程 ID 为 `flow:<真实ID>`。计时
 工作流按原生 client_key 合并到设置的 feature ID，不能出现第二份启停状态。
 
 manifest 与副本 `config/distribution.json` 保留 `feature_resolution`，其中
@@ -156,7 +154,7 @@ states 分别记录手动带出、代码依赖带出、默认意图、解析来�
 site_config_path=<实例根>/site.json)`。
 connection 必须是安装器连接新实例数据库的 psycopg 连接，instance 为新实例的清单；
 有 System 设置绑定时必须传目标 site_config_path。helper 使用原生执行设置、
-WALL 设置、语义搜索文件、应用接单开关和事件源暂停状态，不启动服务或业务工作。
+应用接单开关和事件源暂停状态，不启动服务或业务工作。
 组件恢复调用原生 resume 基线逻辑，不恢复旧队列、租约、session 或历史 checkpoint。
 初始化 ledger 保证同一数据库上的重试保留已应用的选择。创建失败的实例由安装器
 保留失败记录，退役后重新创建，不做半完成初始化的重放或回滚。
@@ -166,7 +164,7 @@ WALL 设置、语义搜索文件、应用接单开关和事件源暂停状态，
 `lineage_timer_sources` 给出 feature_id/lineage_id/source_id 证据；重试重新读取
 目标暂停状态，不把缺失 progress 当作已开启。保存、打包和 helper 都不调度工作。
 
-计时/Harness 与核心执行代码共用模块，生成器在副本中单独关闭未带出功能的
+计时 与核心执行代码共用模块，生成器在副本中单独关闭未带出功能的
 原生初始值及读写入口，不能由核心默认 TRUE 或残留设置行重新启用。已带出功能
 继续使用原生设置和安装初始化，保留默认关闭后的本站启用入口；源模块不改写。
 

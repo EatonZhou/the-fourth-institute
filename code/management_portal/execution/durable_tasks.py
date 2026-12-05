@@ -24,7 +24,7 @@ def finish_login_hook(store, session, provider):
     from .accounts.login_environment import _login_profile
     _login_profile(provider).hook("after_login")(session["account_id"], store)
     with store.connection() as connection:
-        connection.execute("UPDATE login_sessions SET hook_state='completed' "
+        connection.execute("UPDATE login_states SET hook_state='completed' "
                            "WHERE account_id=%s AND started_at=%s AND hook_state='pending'",
                            (session["account_id"], session["started_at"]))
 
@@ -50,7 +50,7 @@ def run_login(task_id, payload):
 def expire_login(task_id, payload, reason):
     from .accounts.login_store import login_store
     with login_store().connection() as connection:
-        connection.execute("UPDATE login_sessions SET hook_state='failed',error=%s "
+        connection.execute("UPDATE login_states SET hook_state='failed',error=%s "
                            "WHERE account_id=%s AND started_at=%s AND hook_state='pending'",
                            ("登录后的账号刷新未完成：" + reason, payload["account_id"], payload["started_at"]))
 

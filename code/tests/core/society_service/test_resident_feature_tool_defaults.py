@@ -28,7 +28,7 @@ def selections(rid):
 
 def as_project(lineage):
     with store().database.transaction() as conn:
-        conn.execute("INSERT INTO project_lineage_entries(project_id,lineage_id) VALUES(%s,%s)",
+        conn.execute("UPDATE lineages SET is_project_entry=true WHERE project_id=%s AND lineage_id=%s",
                      ("project_test", lineage))
 
 

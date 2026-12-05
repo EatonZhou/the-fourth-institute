@@ -3,6 +3,8 @@ uploading and searching files of its manuscript root.
 """
 from __future__ import annotations
 
+from management_portal.notifications.content_files import changed_files
+
 import codecs
 import hashlib
 import mimetypes
@@ -196,6 +198,7 @@ def describe_article_file(
     }
 
 
+@changed_files
 def write_article_file(
     article_id: str,
     relative_path: str,
@@ -246,6 +249,7 @@ def write_article_file(
     }
 
 
+@changed_files
 def create_article_entry(
     article_id: str,
     relative_path: str,
@@ -273,6 +277,7 @@ def create_article_entry(
     }
 
 
+@changed_files
 def upload_article_file(
     article_id: str,
     *,

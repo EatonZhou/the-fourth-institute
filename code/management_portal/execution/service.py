@@ -127,7 +127,11 @@ class _ExecutionRequestHandler(socketserver.StreamRequestHandler):
                 return
             if "actor" in params and str(params["actor"] or "").strip() != actor:
                 raise PermissionError("RPC actor must match the authenticated assertion")
-            result = self.server.dispatch(method, params)
+            if method == "state.apply_deletion_cleanup":
+                from management_common.state.cleanup_rpc import receive
+                result = receive("ExecutionService", actor, **params)
+            else:
+                result = self.server.dispatch(method, params)
             response = {"id": request_id, "ok": True, "result": result}
         except Exception as exc:
             response = {
@@ -282,6 +286,14 @@ class ExecutionServiceServer(LocalServiceSocketMixin, socketserver.ThreadingTCPS
                 resume_pending_activation()
             except Exception:
                 LOGGER.exception('Could not resume pending provider activation')
+        if time.monotonic() >= getattr(self, '_next_artifact_cleanup', 0):
+            from .harness.retention import maintain
+            try:
+                maintain(self.agent_data)
+                self._next_artifact_cleanup = time.monotonic() + 3600
+            except Exception:
+                self._next_artifact_cleanup = time.monotonic() + 300
+                LOGGER.exception("Expired Harness artifact cleanup failed")
         if time.monotonic() >= getattr(self, '_next_account_history_cleanup', 0):
             from .accounts.observation_store import AccountObservationStore
             try:

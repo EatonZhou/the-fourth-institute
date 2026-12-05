@@ -1,5 +1,7 @@
 """Storage and read model for registered execution accounts."""
+from copy import deepcopy
 from functools import lru_cache
+from management_common.state.notifications import GenerationCache, generations
 
 from management_common.domain_database import DomainDatabase
 from management_common.portal.database import portal_database_url
@@ -15,14 +17,6 @@ CREATE TABLE IF NOT EXISTS registrations (
     max_concurrency INTEGER NOT NULL CHECK(max_concurrency > 0),
     enabled BOOLEAN NOT NULL DEFAULT TRUE, version INTEGER NOT NULL,
     created_at TIMESTAMPTZ NOT NULL, created_by TEXT NOT NULL,
-    updated_at TIMESTAMPTZ NOT NULL, updated_by TEXT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS backend_roles (
-    role TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES registrations(account_id),
-    account_selection TEXT NOT NULL DEFAULT 'auto' CHECK(account_selection IN ('auto','fixed')),
-    backend_priority JSONB NOT NULL DEFAULT '[]',
-    model TEXT NOT NULL DEFAULT '', reasoning_effort TEXT NOT NULL DEFAULT '',
-    version INTEGER NOT NULL, created_at TIMESTAMPTZ NOT NULL, created_by TEXT NOT NULL,
     updated_at TIMESTAMPTZ NOT NULL, updated_by TEXT NOT NULL
 );
 """
@@ -56,9 +50,19 @@ def registrations(provider=None):
         return [_decode(row) for row in rows]
 
 
+_registrations_cache = GenerationCache()
+
+
 def registration(account_id):
-    with database().read() as c:
-        return _decode(c.execute("SELECT * FROM registrations WHERE account_id=%s", (account_id,)).fetchone())
+    owner = database()
+    db = owner.database
+    def read():
+        with owner.read() as c:
+            return _decode(c.execute("SELECT * FROM registrations WHERE account_id=%s", (account_id,)).fetchone())
+    if db._current_connection() is not None:
+        return read()
+    key = f"{db.schema}:account_catalog:{account_id}"
+    return deepcopy(_registrations_cache.read((db.dsn, account_id), (key,), read, clock=generations(db.dsn)))
 
 
 def disabled_account_ids(account_ids):

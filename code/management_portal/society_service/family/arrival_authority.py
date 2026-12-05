@@ -18,7 +18,7 @@ def facade_for_arrival_call(lineage, component_id, instruction, arguments, event
     original author's attachment grants.
     """
 
-    if (instruction not in {"RelayMessage", "RelayRequest"} or event is None or event.type != "resident.message_received"
+    if (instruction != "RelayRequest" or event is None or event.type != "resident.message_received"
             or set(arguments) != {"resident_id", "message_id", "member_id"}):
         return ""
     message_id = arguments["message_id"]

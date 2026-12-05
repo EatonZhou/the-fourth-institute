@@ -40,10 +40,9 @@ CREATE TABLE IF NOT EXISTS templates (
  installed_from_store_id TEXT, installed_store_version INTEGER, installed_store_hash TEXT,
  version INTEGER NOT NULL, created_at TIMESTAMPTZ, created_by TEXT, updated_at TIMESTAMPTZ, updated_by TEXT
 );
-CREATE TABLE IF NOT EXISTS installed_builtins (builtin_key TEXT PRIMARY KEY, installed_at TIMESTAMPTZ NOT NULL);
 CREATE TABLE IF NOT EXISTS builtin_template_sources (
  builtin_key TEXT PRIMARY KEY, template_id TEXT NOT NULL UNIQUE,
- declaration JSONB NOT NULL, content_hash TEXT NOT NULL
+ installed_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP, declaration JSONB NOT NULL, content_hash TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS template_id_redirects (old_id TEXT PRIMARY KEY, template_id TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS template_store_items (

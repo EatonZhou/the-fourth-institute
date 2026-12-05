@@ -52,15 +52,15 @@ def _candidate_page(catalog, low, after):
     route_ids = [a["backend_route_id"] for a in low]
     with catalog.state_store.database.read() as connection:
         configured = connection.execute(
-            "SELECT r.resident_id FROM residents r LEFT JOIN resident_execution_configuration c USING(resident_id) "
-            "WHERE r.deleted_at IS NULL AND r.registration_state='ready' AND r.resident_id > %s AND ("
-            "(c.execution_settings_json->'auto_switch_on_quota' = 'true'::jsonb AND EXISTS "
+            "SELECT r.resident_id FROM residents r "
+            "WHERE r.registration_state='ready' AND r.resident_id > %s AND ("
+            "(r.execution_settings_json->'auto_switch_on_quota' = 'true'::jsonb AND EXISTS "
             "(SELECT 1 FROM family_residents m WHERE m.resident_id=r.resident_id AND m.role<>'facade')) OR "
             "r.intake_transition_id LIKE 'quota:%%' OR (r.intake_open AND EXISTS ("
             "SELECT 1 FROM unnest(%s::text[],%s::text[]) AS target(provider,route_id) "
             "WHERE (r.backend=target.provider AND "
-            "(COALESCE(c.backend_route_id,'')='' OR c.backend_route_id=target.route_id)) "
-            "OR (r.backend='provider_api' AND c.backend_route_id=target.provider)))) "
+            "(COALESCE(r.backend_route_id,'')='' OR r.backend_route_id=target.route_id)) "
+            "OR (r.backend='provider_api' AND r.backend_route_id=target.provider)))) "
             "ORDER BY r.resident_id LIMIT %s", (after, providers, route_ids, PAGE_SIZE),
         ).fetchall()
     return sorted(set(bound).union(row["resident_id"] for row in configured))[:PAGE_SIZE]

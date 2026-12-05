@@ -7,16 +7,19 @@ const {JSDOM}=require('jsdom');
 test('release bridge limits operations and carries trusted panel identity',async()=>{
   const dom=new JSDOM('',{url:'http://localhost',runScripts:'outside-only'}),w=dom.window;
   w.matchMedia=()=>({matches:false,addEventListener(){}});w.PortalWorkbench={registerPanelPackage(){}};
-  w.PortalI18n={t:v=>v};const replies=[],calls=[];
+  w.PortalI18n={t:v=>v};const replies=[],calls=[],instructions=[];
   const child={postMessage:reply=>replies.push(reply)};
   const record={app:{workbench_id:'workbench_actual'},frame:{contentWindow:child},page:{},panelId:'packaging'};
   w.testActive=new Map([['channel',record]]);
+  w.PortalInstructionClient={execute:async(name,args,options)=>{instructions.push({name,args,options});return {run_id:'run_actual'};}};
   w.PortalProjections={request:async(name,payload)=>{calls.push({name,payload});return {run:{run_id:'run_actual',state:'queued'}};}};
   w.eval(fs.readFileSync(path.resolve(__dirname,'../../management_portal/static/projection_host.js'),'utf8').replace('const active = new Map();','const active = window.testActive;'));
   const send=async payload=>{w.dispatchEvent(new w.MessageEvent('message',{source:child,data:{type:'portal-projection-request',channel:'channel',requestId:'release',method:'release',payload}}));await new Promise(resolve=>setImmediate(resolve));return replies.at(-1);};
   try{
-    const response=await send({operation:'runs.start',id:'forged',panel:'forged',arguments:{run_id:'run_actual'}});
+    const response=await send({operation:'runs.start',id:'forged',panel:'forged',arguments:{request_key:'start-once',mode:'publish'}});
     assert.equal(response.result.run.state,'queued');assert.equal(calls.length,1);
+    assert.equal(instructions[0].name,'StartReleaseRun');assert.equal(instructions[0].options.idempotencyKey,'start-once');
+    assert.equal(calls[0].payload.operation,'runs.get');assert.equal(calls[0].payload.arguments.run_id,'run_actual');
     assert.equal(calls[0].name,'release');assert.equal(calls[0].payload.id,'workbench_actual');assert.equal(calls[0].payload.panel,'packaging');
     await send({operation:'targets',arguments:{snapshot:{target_platforms:['windows']}}});
     assert.equal(calls[1].payload.operation,'targets');
@@ -50,5 +53,33 @@ test('release entry and assets stay scoped to the published packaging surface',a
     delete app.release_scope;
     await w.PortalProjectionHost.applicationAssets(app,'packaging',false).libraries();
     assert.equal(fetches[3],'/api/workbenches/libraries/workbench_actual/2');
+  }finally{w.close();}
+});
+
+test('minimal packaging restores the same save identity after a lost response',async()=>{
+  const dom=new JSDOM('<main></main>',{url:'http://localhost',runScripts:'outside-only'}),w=dom.window;
+  const source=fs.readFileSync(path.resolve(__dirname,'../../management_portal/static/minimal_installation.js'),'utf8');
+  w.eval(source.replace('export async function mount','window.mount = async function mount'));
+  w.PortalIdentity={username:()=>'fixture'};
+  let generated=0;
+  w.PortalUIPrimitives={randomUUID:()=>'config-'+(++generated)};
+  const saves=[];
+  w.PortalInstructionClient={execute:async(name,args,options)=>{
+    if(name==='ListReleaseConfigurations')return {configs:[]};
+    saves.push({id:args.config_id,key:options.idempotencyKey});
+    if(saves.length===1)throw Error('simulated lost reply');
+    return {config_id:args.config_id,name:args.name};
+  }};
+  const root=w.document.querySelector('main');
+  const submit=async()=>{root.querySelector('form').dispatchEvent(new w.Event('submit',{cancelable:true}));await new Promise(resolve=>setImmediate(resolve));};
+  try{
+    const first=await w.mount(root,{view:'packaging'});
+    for(const input of root.querySelectorAll('input'))input.value='fixture-'+input.name;
+    await submit(); first.destroy();
+    const next=await w.mount(root,{view:'packaging'});
+    assert.equal(root.querySelector('input[name=name]').value,'fixture-name');
+    await submit(); next.destroy();
+    assert.deepEqual(saves,[{id:'config-1',key:'config-1'},{id:'config-1',key:'config-1'}]);
+    assert.equal(w.sessionStorage.length,0);
   }finally{w.close();}
 });

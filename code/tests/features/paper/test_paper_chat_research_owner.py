@@ -10,7 +10,7 @@ from tests.support.cross_owner_storage_test_support import owners, ACTOR  # noqa
 def test_private_research_provisioning_real_owners(owners, monkeypatch):
     import tempfile
     monkeypatch.setattr(tempfile, 'tempdir', str(owners.root))
-    monkeypatch.setattr(portal_ui_state.get_portal_ui_state_store(), 'key_lock_root', owners.root / 'ui-locks')
+
     personal = get_society_service().lineage.ensure_personal_ama(ACTOR, ACTOR)
     portal_ui_state.get_portal_ui_state_store().put(ACTOR, personal_ama.NAMESPACE, personal_ama.KEY, personal)
     slot = research.reserve_slot(actor=ACTOR, operation_id='real-private', title='Private research')
@@ -53,7 +53,7 @@ def test_private_research_provisioning_real_owners(owners, monkeypatch):
 def test_private_material_projection_real_par_write_and_resident_read(owners, monkeypatch):
     import tempfile
     monkeypatch.setattr(tempfile, 'tempdir', str(owners.root))
-    monkeypatch.setattr(portal_ui_state.get_portal_ui_state_store(), 'key_lock_root', owners.root / 'ui-locks')
+
     personal = get_society_service().lineage.ensure_personal_ama(ACTOR, ACTOR)
     portal_ui_state.get_portal_ui_state_store().put(ACTOR, personal_ama.NAMESPACE, personal_ama.KEY, personal)
     reserved = research.reserve_slot(actor=ACTOR, operation_id='projection-par', title='Projection research')

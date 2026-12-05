@@ -74,8 +74,10 @@ def _operation_record(connection: Any, operation_id: str) -> dict[str, Any]:
         return located_record(fact["data"])
     row = connection.execute(
         "SELECT data_json FROM agent_artifact_records WHERE operation_id=%s "
-        "UNION ALL SELECT data_json FROM agent_operations WHERE operation_id=%s",
-        (operation_id, operation_id),
+        "UNION ALL SELECT data_json FROM agent_operations WHERE operation_id=%s "
+        "UNION ALL SELECT subscription_native_link->%s::text->'data' FROM executions "
+        "WHERE subscription_native_link IS NOT NULL AND subscription_native_link ? %s LIMIT 1",
+        (operation_id, operation_id, operation_id, operation_id),
     ).fetchone()
     if row is None:
         raise KeyError(operation_id)

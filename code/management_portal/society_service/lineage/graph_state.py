@@ -120,7 +120,7 @@ def _expire(lineage_id: str, state: dict[str, Any], now: datetime) -> None:
             row["key"] for row in connection.execute("""
                 SELECT c.config_json->>'key' AS key
                 FROM lineage_nodes n JOIN lineage_components c USING(node_id)
-                WHERE n.lineage_id=%s AND n.node_type='event_source' AND n.deleted_at IS NULL
+                WHERE n.lineage_id=%s AND n.node_type='event_source'
                 AND (c.config_json->>'event_type'='state.changed'
                      OR (c.config_json->>'event_type'='state.condition_met'
                          AND c.config_json->>'operator'='missing'))

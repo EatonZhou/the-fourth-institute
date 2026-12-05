@@ -66,6 +66,7 @@ DECLARATIONS = (
         P("change_cursor", description="上次读取的消息变更游标；返回该游标之后的编辑、撤回和回应"),
     ), (R("messages", "array", "本页消息，从旧到新：message_id、role、author_id、content_parts、ordinal、version、reactions…"),
         NEXT_CURSOR("还有更早的消息时返回"),
+        R("snapshot_required", "boolean", "游标过期时重新读取聊天室"),
         R("updated_messages", "array", "change_cursor 之后被编辑、撤回或改了回应的消息；未给 change_cursor 时为空"),
         R("change_cursor", description="最新的消息变更游标，下次读取时交回")),
        target="chatroom_id"),

@@ -142,8 +142,6 @@ def normalize_settings(raw: object, *, backend: str = "") -> dict[str, Any]:
     if "account_selection" in data:
         from ..accounts.selection import mode
         out["account_selection"] = mode(data["account_selection"])
-    if data.get("backend_role"):
-        out["backend_role"] = str(data["backend_role"])
     if data.get("prompt_injection") is not None:
         from management_portal.execution.prompt import prompt_injection
         out["prompt_injection"] = prompt_injection.normalize(data["prompt_injection"])
@@ -206,7 +204,6 @@ def merge_settings(base: object, updates: object, *, actor: str = "", updated_at
         "backend_options",
         "account_selection",
         *QUOTA_SETTINGS,
-        "backend_role",
     ):
         if key in clean_updates:
             merged[key] = clean_updates[key]

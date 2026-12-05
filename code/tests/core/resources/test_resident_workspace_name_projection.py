@@ -25,7 +25,8 @@ from tests.support.resident_workspace_binding_identity_test_support import futur
 
 def test_rename_owned_and_bound_workspaces_read_back_through_get_resident(future_creation_store, tmp_path, monkeypatch):
     """正式UpdateResource后GetResident的自有与额外目录名称立即更新，路径/绑定不变。"""
-    monkeypatch.setattr(permission_system, "configured_mode", lambda: permission_system.OPEN)
+    from tests.support.permission_test_support import install_domain_test_backend
+    install_domain_test_backend(monkeypatch)
     extra = tmp_path / "extra-basename"
     extra.mkdir()
     payload = _new_session_payload("Workspace rename projection")

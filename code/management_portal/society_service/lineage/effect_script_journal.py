@@ -64,13 +64,15 @@ def restore_call(lineage_id: str, key: str, entry: dict[str, Any]) -> dict[str, 
 
 
 def record_call_started(lineage_id: str, key: str, position: str, entry: dict[str, Any]) -> None:
-    with get_lineage_data_store().effect_work.transaction(lineage_id, key) as record:
-        if get_lineage_data_store().lineage_deletion_operations.get(lineage_id):
+    store = get_lineage_data_store()
+    with store.database.transaction() as conn:
+        if not conn.execute("SELECT 1 FROM lineages WHERE lineage_id=%s FOR SHARE", (lineage_id,)).fetchone():
             raise RecoveryPending("Lineage deletion has fenced new Effect calls")
-        if not record or record.get("status") != "running":
-            raise RecoveryPending("Effect activation cannot start another instruction")
-        record.setdefault("calls", {})[position] = {**entry, "status": "executing"}
-        record["updated_at"] = _now()
+        with store.effect_work.transaction(lineage_id, key) as record:
+            if not record or record.get("status") != "running":
+                raise RecoveryPending("Effect activation cannot start another instruction")
+            record.setdefault("calls", {})[position] = {**entry, "status": "executing"}
+            record["updated_at"] = _now()
 
 
 def output_reference(lineage_id: str, key: str, outputs: dict[str, Any]) -> dict[str, Any]:

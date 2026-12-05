@@ -19,7 +19,7 @@ def test_same_call_recovers_once_at_each_commit_boundary(quota_family, monkeypat
     repo = resident_conversation_stream.get_repository()
     kernel = routing.kernel_for("lineage", required=True)
     arguments = {"resident_id": f.facade, "message_id": f.message, "member_id": f.member}
-    call = InstructionCall.from_payload({"instruction": "RelayMessage", "arguments": arguments,
+    call = InstructionCall.from_payload({"instruction": "RelayRequest", "arguments": arguments,
                                         "idempotency_key": "interrupted-handoff"})
     context = InstructionContext(ACTOR, "web")
     original = outward_messages.deliver_to_resident
@@ -74,14 +74,9 @@ def test_same_call_recovers_once_at_each_commit_boundary(quota_family, monkeypat
 
 @pytest.mark.parametrize("flag", ["reassign", "recover", "notice", "quota_reviewed", "scope_reviewed", "scope_gap"])
 def test_recovery_does_not_reexecute_other_relay_protocols(flag):
-    from management_portal.society_service.isa import recover_relay
-    from types import SimpleNamespace
-    if flag in {'reassign', 'notice'}:
-        inv = SimpleNamespace(argument=lambda key: {flag: True, 'member_id': 'member'}.get(key))
-        assert recover_relay(inv) is None
-    else:
-        from tests.support.isa_test_support import run
-        refused = run('RelayMessage', {'resident_id': 'resident_111111111111',
-            'message_id': 'msg_1111111111111111', 'member_id': 'resident_222222222222', flag: True})
-        assert refused.error['code'] == 'instruction.invalid_arguments'
-        assert flag in refused.error['message']
+    from tests.support.isa_test_support import run
+
+    refused = run('RelayRequest', {'resident_id': 'resident_111111111111',
+        'message_id': 'msg_1111111111111111', 'member_id': 'resident_222222222222', flag: True})
+    assert refused.error['code'] == 'instruction.invalid_arguments'
+    assert flag in refused.error['message']

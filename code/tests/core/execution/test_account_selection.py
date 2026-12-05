@@ -36,12 +36,8 @@ def test_first_admission_uses_the_default_api_without_a_balance_endpoint(monkeyp
                     "config": {"api_id": row["billing_account_id"]}}
     monkeypatch.setattr(account_registrations, "registrations", lambda provider=None: [registration])
     monkeypatch.setattr(account_selection, "observations", lambda: [row])
-    monkeypatch.setattr(defaults, "selection_priority", lambda record: [])
-    monkeypatch.setattr(defaults, "role_configuration", lambda role: {
-        "backend": "codex", "backend_route_id": row["backend_route_id"],
-        "runtime_settings": {"backend_role": role, "account_selection": "auto",
-                             "model": "model", "reasoning_effort": "high"}})
-    record = {"backend": "codex", "backend_route_id": "", "execution_settings": {"backend_role": "coding"}}
+    record = {"backend": "codex", "backend_route_id": row["backend_route_id"],
+              "execution_settings": {"account_selection": "auto", "model": "model", "reasoning_effort": "high"}}
     result = defaults.configuration(record, {})
     assert result["backend_route_id"] == row["backend_route_id"]
     assert result["runtime_settings"]["account_selection"] == "auto"
@@ -77,15 +73,13 @@ def test_startup_does_not_wait_for_optional_monitor_observations(catalog, login_
     assert candidates([row], row, model="new-model", effort="high") == [row]
 
 
-@pytest.mark.parametrize("priority", [[], ["codex:subscription_login"]])
-def test_first_admission_without_catalog_uses_provider_default(monkeypatch, priority):
+def test_first_admission_without_catalog_uses_provider_default(monkeypatch):
     from management_portal.execution.accounts import selection as account_selection, registrations as account_registrations
     row = account("one")
     row.update(selection_catalog={}, login_state="unknown", quota_reserve={"automatic_paused": True, "fresh": False})
     registration = {**row, "route_id": "one"}
     monkeypatch.setattr(account_selection, "observations", lambda: [row])
     monkeypatch.setattr(account_registrations, "registrations", lambda provider=None: [registration])
-    monkeypatch.setattr(defaults, "selection_priority", lambda record: priority)
     record = {"backend": "codex", "backend_route_id": "one",
               "execution_settings": {"account_selection": "auto"}}
     chosen = defaults.configuration(record, {})
@@ -177,7 +171,7 @@ def test_recovery_uses_same_candidates_and_never_implicit_cross_backend():
 def test_fixed_and_bound_sessions_do_not_reselect(monkeypatch):
     def unexpected(*args, **kwargs):
         pytest.fail("A pinned session must not query another account")
-    monkeypatch.setattr(defaults, "role_configuration", unexpected)
+    monkeypatch.setattr("management_portal.execution.accounts.selection.observations", unexpected)
     record = {"backend": "codex", "backend_route_id": "one", "execution_settings": {"account_selection": "fixed"}}
     assert defaults.configuration(record, {}) is None
     record["execution_settings"]["account_selection"] = "auto"
@@ -195,7 +189,6 @@ def test_explicit_backend_auto_does_not_inherit_site_backend_order(monkeypatch):
     monkeypatch.setattr(account_registrations, "registrations", lambda provider=None: [
         {**row, "route_id": row["backend_route_id"]} for row in [source, codex]
         if provider is None or provider == row["provider"]])
-    monkeypatch.setattr(defaults, "selection_priority", lambda record: ["codex:subscription_login", "antigravity:subscription_login"])
     record = {"backend": "antigravity", "backend_route_id": "gemini",
               "execution_settings": {"model": "gemini-flash", "account_selection": "auto"}}
     result = defaults.configuration(record, {})
@@ -208,20 +201,7 @@ def test_explicit_backend_auto_does_not_inherit_site_backend_order(monkeypatch):
     assert result["runtime_settings"]["model"] == ""
 
 
-def test_role_auto_keeps_explicit_cross_backend_policy(monkeypatch):
-    from management_portal.execution.accounts import selection as account_selection, registrations as account_registrations
-    source = account("gemini");source.update(provider="antigravity")
-    codex = account("seven");codex["selection_catalog"].update(default_model="codex-model", models=["codex-model"])
-    monkeypatch.setattr(account_selection, "observations", lambda: [source, codex])
-    monkeypatch.setattr(account_registrations, "registrations", lambda provider=None: [{**source, "route_id": "gemini"}])
-    monkeypatch.setattr(defaults, "selection_priority", lambda record: ["codex:subscription_login"])
-    result = defaults.configuration({"backend": "antigravity", "backend_route_id": "gemini",
-        "execution_settings": {"backend_role": "coding", "model": "model", "account_selection": "auto"}}, {})
-    assert (result["backend"], result["backend_route_id"]) == ("codex", "seven")
-    assert result["runtime_settings"]["model"] == "codex-model"
-
-
-def test_first_admission_selects_same_model_from_role_pool(monkeypatch):
+def test_first_admission_preserves_configured_model(monkeypatch):
     from management_portal.execution.accounts import selection as account_selection, registrations as account_registrations
     rows = [{"account_id": n, "provider": "codex", "kind": "subscription_login", "route_id": n} for n in ("one", "two")]
     monkeypatch.setattr(account_registrations, "registrations", lambda provider=None: rows)
@@ -277,23 +257,16 @@ def test_no_candidate_or_missing_scope_never_uses_unrelated_api(monkeypatch):
             account_selection.select("codex", anchor=anchor, accounts=[{**account("known", 0), "enabled": False}])
 
 
-def test_backend_priority_drives_first_choice_and_recovery(monkeypatch):
-    from management_portal.execution.accounts import selection as account_selection, registrations as account_registrations
+def test_backend_priority_drives_quota_recovery():
+    from management_portal.execution.accounts import selection as account_selection
     from management_portal.society_service.family import role_intake as family_quota
     source, fuller, claude = account("one", 10), account("two", 80), account("claude", 50)
     claude.update(provider="claude", selection_catalog={"fresh": True, "default_model": "sonnet", "models": ["sonnet"]})
     for a in [source, fuller]:
         a["selection_catalog"]["default_model"] = "model"
     samples = [source, fuller, claude]
-    rows = [{**a, "route_id": a["backend_route_id"]} for a in samples]
     order = ["claude:subscription_login", "codex:subscription_login"]
-    monkeypatch.setattr(account_registrations, "resolve_role", lambda name: {"backend_priority": order})
-    monkeypatch.setattr(account_registrations, "registrations", lambda provider: [a for a in rows if a["provider"] == provider])
-    monkeypatch.setattr(account_selection, "observations", lambda: samples)
-    record = {"backend": "codex", "backend_route_id": "one", "execution_settings": {"backend_role": "coding", "model": "model", "reasoning_effort": "high", "account_selection": "auto"}}
-    selected = defaults.configuration(record, {})
-    assert selected["backend"] == "claude" and selected["runtime_settings"]["model"] == "sonnet"
-    assert "reasoning_effort" not in selected["runtime_settings"]
+    record = {"backend": "codex", "backend_route_id": "one", "execution_settings": {"model": "model", "account_selection": "auto"}}
     assert family_quota.auto_migration_priority(record) == []
     models = [{"kind": order[0], "model": "sonnet"}]
     record["execution_settings"].update(auto_switch_on_quota=True, emergency_switch_on_quota=True, quota_model_order=models)
@@ -304,8 +277,6 @@ def test_backend_priority_drives_first_choice_and_recovery(monkeypatch):
     fuller["quota_reserve"]["used_up"] = True
     assert fallback_account(samples, "codex", "one", [], priority=models, model="model") == dict(claude, migration_model="sonnet")
     assert fallback_account(samples, "codex", "one", ["two"], priority=models, model="model") == dict(claude, migration_model="sonnet")
-    order.reverse()
-    assert defaults.configuration(record, {})["backend_route_id"] == "one"
     claude["selection_catalog"]["fresh"] = False
     assert account_selection.priority_candidates(samples, ["claude:subscription_login"]) == [claude]
 
@@ -316,17 +287,3 @@ def test_backend_priority_never_includes_unlisted_paid_kind():
     paid["selection_catalog"]["default_model"] = "model"
     assert priority_candidates([paid], ["codex:subscription_login"]) == []
     assert priority_candidates([paid], ["codex:api_profile:api"]) == [paid]
-
-
-def test_explicit_priority_applies_even_when_role_reference_is_direct_api(monkeypatch):
-    from management_portal.execution.accounts import selection as account_selection, registrations as account_registrations
-    target = account("target")
-    target["selection_catalog"]["default_model"] = "model"
-    order = ["codex:subscription_login"]
-    monkeypatch.setattr(account_registrations, "resolve_role", lambda name: {"backend_priority": order})
-    monkeypatch.setattr(account_registrations, "registrations", lambda provider: [])
-    monkeypatch.setattr(account_selection, "observations", lambda: [target])
-    record = {"backend": "provider_api", "backend_route_id": "api", "execution_settings": {"backend_role": "coding", "account_selection": "auto"}}
-    assert defaults.configuration(record, {})["backend"] == "codex"
-    order.clear()
-    assert defaults.configuration(record, {})["backend"] == "provider_api"

@@ -305,6 +305,11 @@ def _configure_session(schema: str, connection: Any) -> None:
     _bind_session_schema(schema, connection)
 
 
+def has_enlisted_connection():
+    """Composite readers must not publish state derived from a caller's transaction."""
+    return bool(_CURRENT_CONNECTIONS.get())
+
+
 class PostgresDatabase:
     """Process-safe PostgreSQL transaction boundary for one data-domain schema."""
 
@@ -583,8 +588,17 @@ class PostgresDatabase:
             except Exception:
                 logging.getLogger(__name__).exception("Post-commit notification failed")
 
-    def after_commit(self, callback: Callable[[], Any]) -> None:
-        callbacks = _AFTER_COMMIT.get().get(self.transaction_key)
+    def after_commit(self, callback: Callable[[], Any], *, connection=None) -> None:
+        key = self.transaction_key
+        if connection is not None:
+            # A domain can write qualified tables in another owner's transaction.
+            # Match the provided physical session, even across schema wrappers.
+            target = getattr(connection, "raw", connection)
+            for owner, candidate in (_CURRENT_CONNECTIONS.get() or {}).items():
+                if candidate.raw is target:
+                    key = owner
+                    break
+        callbacks = _AFTER_COMMIT.get().get(key)
         if callbacks is None:
             if self._current_connection() is not None and self._current_connection().in_transaction:
                 raise RuntimeError("Post-commit effects require an owned write transaction")
@@ -615,24 +629,53 @@ class PostgresDatabase:
                 delay = next_delay(delay, 0.1)
 
     @contextmanager
-    def advisory_lock(self, key: int, *, blocking: bool = True, shared: bool = False) -> Iterator[bool]:
+    def advisory_lock(self, key: int, *, blocking: bool = True, shared: bool = False,
+                      timeout: float | None = None, yield_session: bool = False):
+        """Hold a session lock across transactions. Timed waits yield false on expiry.
+
+        Callers fencing external effects can retain the session to check ownership.
+        Never return a session to the idle cache after exposing it to a caller.
+        """
+        deadline = time.monotonic() + timeout if timeout is not None else None
         suffix = '_shared' if shared else ''
         with self._pool_lock:
             sessions = self._advisory_sessions
         with sessions.connection(self._lock_application_name) as connection:
+            if deadline is not None:
+                timeout = deadline - time.monotonic()
+            if timeout is not None and timeout <= 0:
+                yield None if yield_session else False
+                return
             if blocking:
-                connection.execute(f"SELECT pg_advisory_lock{suffix}(%s)", (key,))
-                held = True
+                import psycopg
+                try:
+                    with connection.transaction():
+                        if timeout is not None:
+                            connection.execute("SELECT set_config('lock_timeout', %s, true), "
+                                               "set_config('statement_timeout','0',true)",
+                                               (str(max(1, int(timeout * 1000))),))
+                        connection.execute(f"SELECT pg_advisory_lock{suffix}(%s)", (key,))
+                    held = True
+                except psycopg.errors.LockNotAvailable:
+                    if timeout is None:
+                        raise
+                    held = False
             else:
                 held = bool(connection.execute(f"SELECT pg_try_advisory_lock{suffix}(%s)", (key,)).fetchone()[0])
-            yield held
-            if held:
-                try:
-                    unlocked = connection.execute(f"SELECT pg_advisory_unlock{suffix}(%s)", (key,)).fetchone()[0]
-                    if not unlocked:
+            try:
+                if yield_session:
+                    yield connection if held else None
+                else:
+                    yield held
+            finally:
+                if held and not connection.closed:
+                    try:
+                        unlocked = connection.execute(f"SELECT pg_advisory_unlock{suffix}(%s)", (key,)).fetchone()[0]
+                        if not unlocked:
+                            connection.close()
+                    except Exception:
                         connection.close()
-                except Exception:
-                    # Never return a session with an uncertain lock state to the cache.
+                if yield_session:
                     connection.close()
 
     def close(self) -> None:

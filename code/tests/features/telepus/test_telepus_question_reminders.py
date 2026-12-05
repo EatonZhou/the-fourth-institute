@@ -65,7 +65,7 @@ def test_question_kinds_render_titles_options_from_visible_conversation(requests
     assert r.reads == [(ACTOR, 'GetMessage' if kind == 'question_set' else 'GetResidentRequest',
                         {'resident_id': FACADE, 'message_id': 'projected-source'})]
     with r.notices.router.connect() as c:
-        for table in ('notification_deliveries', task_table(), 'audit_events', 'meta'):
+        for table in ('notification_deliveries', task_table(), 'meta'):
             rows = [dict(row) for row in c.execute('SELECT * FROM ' + table).fetchall()]
             assert PRIVATE not in json.dumps(rows, default=str)
     assert PRIVATE not in str(capsys.readouterr())

@@ -218,8 +218,36 @@ def test_the_backend_picker_offers_only_accounts_the_principal_may_use(placed, m
     monkeypatch.setattr(registration_store, "registrations", lambda provider=None: rows)
     aibackend_store.ensure("account:codex_mine", actor="owner")
     aibackend_store.ensure("account:codex_site", grantees=(EVERYONE,))
-    catalog = {"models": ["m"], "backends": [{"backend": "codex", "routes": [
+    catalog = {"models": ["m"], "backends": [{"backend": "codex", "recommended_route": "codex_mine", "routes": [
         {"account_id": "codex_mine", "backend_route_id": "codex_mine"}, {"account_id": "codex_site", "backend_route_id": "codex_site"}]}]}
     offered = lambda principal: [route["account_id"] for route in backends.offered(principal, catalog)["backends"][0]["routes"]]
     assert offered("owner") == ["codex_mine", "codex_site"] and offered(RESIDENT) == ["codex_site"]
+    assert backends.offered(RESIDENT, catalog)["backends"][0]["recommended_route"] is None
+    assert backends.offered("owner", catalog)["backends"][0]["recommended_route"] == "codex_mine"
     assert backends.offered(RESIDENT, {"models": ["m"]}) == {"models": ["m"]}
+
+
+@pytest.mark.parametrize("resident_id", ["", RESIDENT])
+def test_browser_and_isa_pick_routes_for_the_target_principal(placed, monkeypatch, resident_id):
+    from types import SimpleNamespace
+    from urllib.parse import urlencode, urlparse
+    from management_portal.execution.accounts import registration_store
+    from management_portal.web import http_agent_workbench as http, native_view_isa as isa
+
+    rows = [{"account_id": account, "provider": "codex", "route_id": account,
+             "kind": "subscription_login", "config": {}} for account in ("private", "public")]
+    monkeypatch.setattr(registration_store, "registrations", lambda provider=None: rows)
+    aibackend_store.ensure("account:private", actor="owner")
+    aibackend_store.ensure("account:public", grantees=(EVERYONE,))
+    catalog = {"backends": [{"backend": "codex", "recommended_route": "private", "routes": [
+        {"account_id": row["account_id"], "backend_route_id": row["route_id"]} for row in rows]}]}
+    monkeypatch.setattr(http.web_clients.execution_api, "runtime_catalog", lambda **kwargs: catalog)
+    monkeypatch.setattr(http.web_clients.resident_api, "get_resident_runtime_route", lambda rid, actor: {})
+    monkeypatch.setattr(http.http_responses, "_serve_json", lambda request, status, body: body)
+    args = {"include_backends": True, "resident_id": resident_id}
+    browser = http.AgentWorkbenchHttp().runtime_catalog(None, urlparse("/?" + urlencode(args)), "owner")
+    native = isa.runtime_catalog(SimpleNamespace(caller="owner", argument=args.get))
+    assert browser == native
+    entry = browser["backends"][0]
+    assert [route["account_id"] for route in entry["routes"]] == (["public"] if resident_id else ["private", "public"])
+    assert entry["recommended_route"] == (None if resident_id else "private")

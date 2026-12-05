@@ -20,6 +20,7 @@ from .search_scopes import SEARCH_SURFACES
 
 CHAT_TYPES = ("knowledge", "skill", "repo", "article", "experiment", "device")
 CORE_APPLICATIONS = {
+    "knowledge_archive": {"target": "resident"},
     "resident_discovery": {"target": "resident"},
     "resident_summary": {"target": "resident"},
     **{"semantic_search:" + surface: {"target": "resident"} for surface in SEARCH_SURFACES},
@@ -62,7 +63,8 @@ class ApplicationUnconfigured(OperationError, LookupError):
 def create_schema(connection) -> None:
     connection.execute(
         "CREATE TABLE application_targets (application TEXT PRIMARY KEY,"
-        "resident_id TEXT REFERENCES residents(resident_id),lineage_id TEXT REFERENCES lineages(lineage_id),"
+        "resident_id TEXT REFERENCES residents(resident_id) ON DELETE CASCADE,"
+        "lineage_id TEXT REFERENCES lineages(lineage_id) ON DELETE CASCADE,"
         f"{CONFIGURATION_DDL},CHECK((resident_id IS NULL) <> (lineage_id IS NULL)))"
     )
 
@@ -75,13 +77,13 @@ def _target_record(application: str, field: str) -> dict[str, str]:
     with portal_database(schema="society").read() as connection:
         if field == "lineage_id":
             query = ("SELECT i.lineage_id FROM application_targets t JOIN lineages i ON i.lineage_id=t.lineage_id "
-                     "WHERE t.application=%s AND i.deleted_at IS NULL")
+                     "WHERE t.application=%s")
         else:
             query = ("SELECT i.resident_id, n.lineage_id FROM application_targets t "
                      "JOIN residents i ON i.resident_id=t.resident_id "
                      "JOIN lineage_nodes n ON n.node_id=i.resident_id JOIN lineages l ON l.lineage_id=n.lineage_id "
-                     "WHERE t.application=%s AND i.deleted_at IS NULL "
-                     "AND n.node_type='resident' AND n.deleted_at IS NULL AND l.deleted_at IS NULL")
+                     "WHERE t.application=%s "
+                     "AND n.node_type='resident'")
         row = connection.execute(query, (application,)).fetchone()
     if not row:
         raise ApplicationUnconfigured(f"Application target is not configured: {application}")

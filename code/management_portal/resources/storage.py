@@ -34,6 +34,9 @@ def install_resource_storage(*, install_permissions=True):
     directory = portal_database(schema="directory_lifecycle")
     with directory.install_schema() as connection:
         initialize_creation_schema(connection, directory.schema)
+        from management_common.state.registry import install_notifications
+        from .state_declaration import STATE
+        install_notifications(connection, (STATE,))
     startup.install_index_storage()
     # Web is a dependent client and never installs tables itself.
     for schema in ("resource_instructions", "web_instructions"):

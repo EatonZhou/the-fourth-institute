@@ -121,7 +121,7 @@ Portal 装在服务器上之后，同事们的电脑和手机怎么打开它？�
 TFI Portal 为团队内置了一整套“多账号池与防断档”机制，强烈建议团队上线初期就配好：
 
 1. **混挂多个订阅账号 + 备用 API**：在 **Portal 管理 → AI Backend** 里可以同时登记多个 Codex、Claude Code、Kimi Code、Antigravity 订阅账号以及多家模型 API，页面会按连接把它们整齐分组。
-2. **设置“默认账号选择排序”**：点开 AI Backend 里的 **默认帐号选择排序**，把团队优先消耗的订阅账号排在前面，按量付费的 API 作为按需选用的兜底。新会话会自动挑当前最合适、最空闲的账号启动。
+2. **选择可用账号**：在 Resident 设置中选择 Provider 与账号；登记人可在 AI Backend 管理页的“使用范围”中授权团队成员。
 3. **打开“额度用完自动无感切换”**：在 Resident 的对话设置里开启 **在当前帐号额度用完时是否自动切换**。以后某个账号额度撞墙时，Portal 会自动等待当前原子步骤结束、**完整保留上下文**无缝切到同池里的下一个有额度账号继续干活，不用人半夜爬起来手动重开会话！
 4. **在首页盯住额度与限流**：打开 Home 的 **AI Activity & Accounts** 面板，管理员能一眼看到所有订阅账号的剩余额度、API 余额（折算金币展示）以及正在干活的 Agent，还能直接调每个账号的**并发上限**、**派发间隔**和 **Close 阈值**（快见底时自动暂停接单，额度恢复后自动重开）。
 
@@ -144,7 +144,7 @@ TFI Portal 为团队内置了一整套“多账号池与防断档”机制，强
   - 管理员保底规则：无论启用哪套方案，Portal 管理员始终拥有开关权限系统和切换回可用方案的保底权限，避免误配锁死。
 - **账号池与调度控制**：
   - `ListProviderAccounts` / `UpdateProviderAccount` 读取并调整实时并发上限、派发间隔、Close 阈值和是否允许使用附加付费 credits；
-  - `UpdateBackendRole` 维护 `default` 等角色的 `account_selection`（`auto` / `fixed`）与 `backend_priority` 排序；
+  - 创建 Resident 时选择它可使用的执行账号；账号或模型 API 的登记人可以管理该接入的使用范围。
   - 单个 Resident 的额度自动切换保存于 `execution_settings.auto_switch_on_quota`。
 - **外部 Agent 接入规范**：
   - 外部 Agent 完整协议见 Portal 站点自带的 `/guide/agent.md`（仓库内路径 `code/docs/guide/agent.md`）；

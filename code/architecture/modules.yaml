@@ -145,13 +145,6 @@ features:
   title: Project resources
   modules:
   - web.community
-- id: deliverable_archive
-  python_modules:
-  - management_portal.features.deliverable_archive
-  - management_portal.features.deliverable_archive.*
-  title: Historical deliverable references (read-only)
-  modules:
-  - resources.types
 - id: article
   python_modules:
   - management_portal.features.article
@@ -1619,7 +1612,6 @@ modules:
   - management_portal/features/notice_board/http.py
   - management_portal/features/paper/http.py
   - management_portal/features/paper/http_reader.py
-  - management_portal/features/paper/http_translation.py
   - management_portal/features/registry.py
   - management_portal/features/repo/http.py
   - management_portal/notifications/realtime_lifecycle.py
@@ -1688,9 +1680,9 @@ modules:
   instruction_owners:
   - resource
   code_paths:
+  - management_portal/resources/state_inventory.py
   - management_portal/resources/task_reads.py
   - management_portal/resources/society_facts.py
-  - scripts/maintain_resident_tombstone.py
   - management_portal/resources/catalog_search.py
   - management_portal/resources/__init__.py
   - management_portal/resources/address.py
@@ -1708,7 +1700,6 @@ modules:
   - management_portal/resources/directory/pagination.py
   - management_portal/resources/directory/registrations.py
   - management_portal/resources/directory_move_owner.py
-  - management_portal/resources/domain_projection_evidence.py
   - management_portal/resources/download_grants.py
   - management_portal/resources/errors.py
   - management_portal/resources/file_references.py
@@ -1732,7 +1723,6 @@ modules:
   - management_portal/resources/service_reads.py
   - management_portal/resources/society_ports.py
   - management_portal/resources/storage.py
-  - management_portal/resources/tombstone_maintenance.py
   - management_portal/resources/tool_contracts.py
   - management_portal/resources/tool_store.py
   - management_portal/resources/aibackend_store.py
@@ -1759,6 +1749,8 @@ modules:
   instruction_owners:
   - lineage
   code_paths:
+  - management_portal/society_service/background_tasks.py
+  - management_portal/society_service/state_inventory.py
   - management_portal/society_service/publication_tasks.py
   - management_portal/society_service/resident_context/tasks.py
   - management_portal/society_service/runtime/context_task_handlers.py
@@ -2012,6 +2004,8 @@ modules:
   title: Core NATS 通知服务
   layer: service
   code_paths:
+  - management_portal/notifications/mailbox.py
+  - management_portal/notifications/stream_sources.py
   - management_portal/notifications/task_changes.py
   - management_portal/notifications/__init__.py
   responsibility: 转发轻量变化通知，帮助订阅者失效缓存并重新读真值；不保存业务状态或代替可靠事件账本。
@@ -2027,6 +2021,13 @@ modules:
   title: PostgreSQL
   layer: storage
   code_paths:
+  - management_common/state/__init__.py
+  - management_common/state/audit.py
+  - management_common/state/changes.py
+  - management_common/state/deletions.py
+  - management_common/state/notifications.py
+  - management_common/state/reads.py
+  - management_common/state/registry.py
   - management_common/domain_database.py
   - management_common/portal/database.py
   - management_common/postgres/database.py
@@ -2098,6 +2099,27 @@ modules:
   responsibility: 按需运行确定性架构核对和测试调度，保存与提交版本绑定的证据；维护可供投影消费的工程事实。
   instruction_owners: []
   code_paths:
+  - scripts/migrations/state_cutover_cache.py
+  - scripts/migrations/state_cutover_creation_intents.py
+  - scripts/migrations/state_cutover_guards.py
+  - scripts/migrations/state_cutover_history.py
+  - scripts/migrations/state_cutover_provider_validation.py
+  - scripts/migrations/state_cutover_society_tasks.py
+  - scripts/migrations/joint_state_cutover.py
+  - scripts/migrations/state_cutover_changes.py
+  - scripts/migrations/state_cutover_common.py
+  - scripts/migrations/state_cutover_distribution.py
+  - scripts/migrations/state_cutover_execution.py
+  - scripts/migrations/state_cutover_identity.py
+  - scripts/migrations/state_cutover_native.py
+  - scripts/migrations/state_cutover_native_notice.py
+  - scripts/migrations/state_cutover_native_timers.py
+  - scripts/migrations/state_cutover_native_wall.py
+  - scripts/migrations/state_cutover_native_workbench.py
+  - scripts/migrations/state_cutover_paper.py
+  - scripts/migrations/state_cutover_resource.py
+  - scripts/migrations/state_cutover_retirement.py
+  - scripts/migrations/state_cutover_society.py
   - scripts/migrations/unified_business_tasks.py
   - scripts/migrations/unified_tasks_context.py
   - scripts/migrations/unified_tasks_core.py
@@ -2175,6 +2197,8 @@ modules:
   instruction_owners:
   - entry
   code_paths:
+  - management_portal/state_cleanup_receipts.py
+  - management_common/principal/lock.py
   - management_common/actor_identity.py
   - management_common/local_ipc.cjs
   - management_common/local_ipc.py
@@ -2242,6 +2266,7 @@ modules:
   responsibility: 解析统一地址，读取内容并运行资源动作；维护目录、内容变更与搜索索引。
   instruction_owners: []
   code_paths:
+  - management_portal/resources/state_declaration.py
   - management_portal/resources/resource_index_paper_changes.py
   - management_common/knowledge/resource_types.py
   - management_common/resource/identity.py
@@ -2313,10 +2338,11 @@ modules:
   responsibility: 拥有类型声明、安装与启停状态，把不同资源类型接入相同的解析、内容读取、注册和生命周期接口。
   instruction_owners: []
   code_paths:
+  - management_portal/features/article/state_inventory.py
+  - management_portal/features/article/declaration.py
   - management_portal/features/repo/feature.py
   - management_portal/features/repo/tool_declarations.py
   - management_portal/features/repo/tool_handlers.py
-  - management_portal/features/deliverable_archive/feature.py
   - management_portal/features/article/feature.py
   - config/resource-types/_registry.json
   - config/resource-types/aibackend.json
@@ -2325,7 +2351,6 @@ modules:
   - config/resource-types/concept.json
   - config/resource-types/dataset.json
   - config/resource-types/decision.json
-  - management_portal/features/deliverable_archive/resource_types/deliverable.json
   - config/resource-types/device.json
   - management_portal/features/projects/resource_types/direction.json
   - config/resource-types/document.json
@@ -2395,10 +2420,6 @@ modules:
   - management_portal/features/article/toolchain.py
   - management_portal/features/article/upload_purposes.py
   - management_portal/features/chatroom/resource_provider.py
-  - management_portal/features/deliverable_archive/deliverable_index.py
-  - management_portal/features/deliverable_archive/deliverables.py
-  - management_portal/features/deliverable_archive/resource_provider.py
-  - management_portal/features/deliverable_archive/record_storage.py
   - management_portal/features/home_report/resource_provider.py
   - management_portal/features/notice_board/resource_provider.py
   - management_portal/features/paper/resource_provider.py
@@ -2487,6 +2508,9 @@ modules:
   responsibility: 校验和保存团队、Resident、Function Block、模板与应用接收目标；版本比较后提交变更。
   instruction_owners: []
   code_paths:
+  - management_portal/society_service/graph/deletions.py
+  - management_portal/society_service/research_state.py
+  - management_portal/society_service/watch_state.py
   - management_portal/society_service/templates/role_duties.py
   - management_portal/society_service/application_target_configuration.py
   - management_portal/society_service/graph/block_authoring.py
@@ -2676,7 +2700,6 @@ modules:
   - management_portal/society_service/resident/workspace_deletion.py
   - management_portal/society_service/resident_context/__init__.py
   - management_portal/society_service/resident_context/domain.py
-  - management_portal/society_service/resident_context/embedder.py
   - management_portal/society_service/resident_context/evidence.py
   - management_portal/society_service/resident_context/service.py
   - management_portal/society_service/resident_context/source.py
@@ -2711,12 +2734,12 @@ modules:
   responsibility: 将事件和 Packet 沿显式连线求值；记录激活身份、Effect、脚本与恢复游标。
   instruction_owners: []
   code_paths:
+  - management_portal/society_service/workflow/scheduled_changes.py
   - management_portal/society_service/runtime/search_batch_execution.py
   - management_portal/runtime/service_invocation_contract.py
   - management_portal/society_service/graph/artifacts.py
   - management_portal/society_service/graph/disposition.py
   - management_portal/society_service/graph/failure_notifications.py
-  - management_portal/society_service/graph/recovery_worker.py
   - management_portal/society_service/graph/script_authoring.py
   - management_portal/society_service/graph/script_candidate.py
   - management_portal/society_service/isa/shared_state.py
@@ -2815,9 +2838,10 @@ modules:
 - id: execution.scheduling
   title: 持久调度、账号与用量
   parent: execution
-  responsibility: 维护请求、调度租约与并发配额，拥有执行账号登记与 Backend 角色映射，归集账号容量和用量观察，向 Worker 提供可恢复领取。
+  responsibility: 维护请求、调度租约与并发配额，拥有执行账号登记和路线选择，归集账号容量和用量观察，向 Worker 提供可恢复领取。
   instruction_owners: []
   code_paths:
+  - management_portal/execution/state.py
   - management_portal/execution/usage/normalization.py
   - management_portal/execution/scheduler/channels.py
   - management_portal/execution/accounts/types.py
@@ -3066,6 +3090,7 @@ modules:
   responsibility: 拥有用户登录、凭据再认证、账号管理与档案；提供 User、Resident、Lineage 和 Project 共用的头像存储。
   instruction_owners: []
   code_paths:
+  - management_portal/identity/state_inventory.py
   - management_portal/identity/agent_token_auth.py
   - management_portal/identity/authentication_attempts.py
   - management_portal/identity/avatar_database.py
@@ -3125,6 +3150,13 @@ modules:
   responsibility: 管理 Project、公共讨论、聊天室、动态和外部消息接入；Project 功能拥有权威记录读取与索引摘要的共同格式化。
   instruction_owners: []
   code_paths:
+  - management_portal/features/pulse/state_inventory.py
+  - management_portal/features/chatroom/declaration.py
+  - management_portal/features/project_resources/declaration.py
+  - management_portal/features/projects/declaration.py
+  - management_portal/features/projects/map_history.py
+  - management_portal/features/telepus/conversation_watch.py
+  - management_portal/features/telepus/declaration.py
   - management_portal/features/telepus/outbound_tasks.py
   - management_portal/features/telepus/feature.py
   - management_portal/features/projects/feature.py
@@ -3137,10 +3169,7 @@ modules:
   - management_portal/features/chatroom/store.py
   - management_portal/features/chatroom/web_isa.py
   - management_portal/features/notice_board/backend.py
-  - management_portal/features/notice_board/classifier.py
-  - management_portal/features/notice_board/classification_store.py
   - management_portal/features/notice_board/instructions.py
-  - management_portal/features/notice_board/legacy_images.py
   - management_portal/features/notice_board/store.py
   - management_portal/features/notice_board/upload_purposes.py
   - management_portal/features/notice_board/web_isa.py
@@ -3239,6 +3268,9 @@ modules:
   responsibility: 协调 WALL、论文研究、知识归档和资源内对话等用户业务。
   instruction_owners: []
   code_paths:
+  - management_portal/features/paper/declaration.py
+  - management_portal/features/wall/cleanup_tasks.py
+  - management_portal/features/wall/declaration.py
   - management_portal/features/paper/job_records.py
   - management_portal/features/paper/run_records.py
   - management_portal/features/wall/job_tasks.py
@@ -3275,7 +3307,6 @@ modules:
   - management_portal/features/paper/provenance.py
   - management_portal/features/paper/reader_annotations.py
   - management_portal/features/paper/reader_app/generate_translation_contract.py
-  - management_portal/features/paper/reader_attachments.py
   - management_portal/features/paper/reader_documents.py
   - management_portal/features/paper/reader_service.py
   - management_portal/features/paper/reading_jobs.py
@@ -3330,8 +3361,6 @@ modules:
   - management_portal/resources/business_tasks.py
   - management_portal/resources/business_tasks_store.py
   - management_portal/resources/business_tasks_runtime.py
-  - management_portal/resources/knowledge_archive_backend.py
-  - management_portal/resources/knowledge_archive_projection.py
   - management_portal/resources/resource_views.py
   - management_portal/society_service/runtime/shared_search_adapter.py
   - management_portal/society_service/runtime/shared_search_diagnostics.py
@@ -3963,7 +3992,6 @@ modules:
   - management_portal/static/knowledge_board.css
   - management_portal/static/knowledge_board.js
   - management_portal/static/knowledge_board_archive.js
-  - management_portal/static/knowledge_board_archive_sources.js
   - management_portal/static/knowledge_board_chat.js
   - management_portal/static/knowledge_board_common.js
   - management_portal/static/knowledge_board_detail.js
@@ -4105,6 +4133,8 @@ modules:
     与 macOS 安装打包入口组装程序、种子与按摘要核验的原生依赖，运行库安装属于该交付职责；持久化数据的准备和转换由相应领域拥有，新实例通过公开安装入口建立当前结构，不分发历史装机迁移脚本。
   instruction_owners: []
   code_paths:
+  - management_common/portal/state_inventory.py
+  - management_common/state/cleanup_rpc.py
   - management_common/loaded_modules.py
   - config/release-native-dependencies.json
   - docs/deployment-configuration.md
@@ -4265,11 +4295,7 @@ modules:
   - management_portal/features/backup/http_resource_backup.py
   - management_portal/features/backup/instructions.py
   - management_portal/features/backup/web_isa.py
-  - management_portal/features/backup/lineage.py
-  - management_portal/features/backup/policy.py
-  - management_portal/features/backup/runs.py
   - management_portal/features/backup/templates/resource_backup.html
-  - management_portal/features/backup/values.py
   designs:
   - decision_b06ae321a668
   layer: entry
@@ -4282,6 +4308,33 @@ modules:
   responsibility: 管理测试目录、计划、接收冻结和测试执行记录，按应用配置把新任务送入目标 Lineage。
   instruction_owners: []
   code_paths:
+  - management_portal/features/test_framework/state_inventory.py
+  - tests/core/javascript/knowledge_archive_dialog.cjs
+  - tests/core/javascript/native_content_events.cjs
+  - tests/core/management_common/test_cleanup_service_boundaries.py
+  - tests/core/management_common/test_permanent_history_cutover.py
+  - tests/core/management_common/test_state_cache_callers.py
+  - tests/core/permission_system/test_committed_versions.py
+  - tests/core/resources/test_aibackend_owner_cutover.py
+  - tests/core/resources/test_home_projection_events.py
+  - tests/core/resources/test_workspace_consumer_cutover.py
+  - tests/core/society_service/test_conversation_pump_reconciliation.py
+  - tests/core/society_service/test_creation_intent_cutover.py
+  - tests/core/society_service/test_society_task_cutover.py
+  - tests/core/society_service/test_watch_board_lost_notification.py
+  - tests/core/web/test_native_ui_event_subscription.py
+  - tests/features/article/test_registered_content_events.py
+  - tests/support/collaboration_projection_task_support.py
+  - tests/core/distribution/test_state_cutover_distribution.py
+  - tests/core/management_common/test_state_protocol.py
+  - tests/core/resources/test_state_cutover_resource.py
+  - tests/core/society_service/test_state_cutover_society.py
+  - tests/core/web/test_knowledge_archive_target.py
+  - tests/core/web/test_native_read_cutover.py
+  - tests/features/notice_board/test_notice_cutover.py
+  - tests/features/telepus/test_change_feed.py
+  - tests/features/wall/test_board_notifications.py
+  - tests/features/wall/test_state_cutover.py
   - tests/core/management_common/test_unified_directory_tasks.py
   - tests/core/management_common/test_unified_tasks_store.py
   - tests/core/notifications/test_task_changes.py
@@ -4627,7 +4680,6 @@ modules:
   - tests/core/execution/test_account_setup_readiness.py
   - tests/core/execution/test_account_usage_store.py
   - tests/core/execution/test_agent_data_async_question_capture.py
-  - tests/core/execution/test_agent_data_payload_migration.py
   - tests/core/execution/test_agent_data_projection.py
   - tests/core/execution/test_agent_data_store.py
   - tests/core/execution/test_compaction_payloads.py
@@ -4767,11 +4819,7 @@ modules:
   - tests/core/execution/test_harness_capabilities.py
   - tests/core/execution/test_harness_content_recall.py
   - tests/core/execution/test_harness_context_fallback_and_provider_health.py
-  - tests/core/execution/test_harness_deployment_configuration.py
-  - tests/core/execution/test_harness_evolution.py
-  - tests/core/execution/test_harness_evolution_offline.py
   - tests/core/execution/test_harness_isa_tool.py
-  - tests/core/execution/test_harness_lineage.py
   - tests/core/execution/test_harness_parameter_contract.py
   - tests/core/execution/test_harness_recall_plugins.py
   - tests/core/execution/test_harness_retention.py
@@ -4941,6 +4989,7 @@ modules:
   - tests/core/hatg/test_hatg_isa_kernel.py
   - tests/core/hatg/test_hatg_stream_cancellation.py
   - tests/core/hatg/test_http_asgi_error_boundaries.py
+  - tests/core/hatg/test_immediate_guard_cutover.py
   - tests/core/hatg/test_instruction_execution_lookup.py
   - tests/core/hatg/test_instruction_failure_receipt.py
   - tests/core/hatg/test_instruction_recovery.py
@@ -5526,7 +5575,6 @@ modules:
   - tests/core/management_common/test_execution_worker_manager.py
   - tests/core/management_common/test_feature_retention_completion.py
   - tests/core/management_common/test_feature_storage_startup.py
-  - tests/core/management_common/test_harness_effectiveness.py
   - tests/core/management_common/test_host_service_isolation.py
   - tests/core/management_common/test_identity_directory_dependencies.py
   - tests/core/management_common/test_identity_resource_preservation.py
@@ -5652,7 +5700,6 @@ modules:
   - tests/core/permission_system/test_d066_permission_contract.py
   - tests/core/permission_system/test_d066_resident_delete_projection.py
   - tests/core/permission_system/test_deleted_resident_history_permissions.py
-  - tests/core/permission_system/test_deliverable_permissions.py
   - tests/core/permission_system/test_distribution_permission_candidates.py
   - tests/core/permission_system/test_distribution_permissions.py
   - tests/core/permission_system/test_permission_auth_diff.py
@@ -5694,7 +5741,6 @@ modules:
   - tests/core/resources/test_chat_family_status.py
   - tests/core/resources/test_chat_harness_panel.py
   - tests/core/resources/test_chat_history_window.py
-  - tests/core/resources/test_chat_image_delivery.py
   - tests/core/resources/test_chat_image_editor_load.py
   - tests/core/resources/test_chat_message_actions.py
   - tests/core/resources/test_chat_message_attachments.py
@@ -5745,7 +5791,6 @@ modules:
   - tests/core/resources/test_http_upload_content.py
   - tests/core/resources/test_indexed_file_read_metadata.py
   - tests/core/resources/test_isa_g7_audit.py
-  - tests/core/resources/test_knowledge_archive_projection.py
   - tests/core/resources/test_knowledge_body_update.py
   - tests/core/resources/test_knowledge_file_rename.py
   - tests/core/resources/test_knowledge_long_paths.py
@@ -6740,7 +6785,6 @@ modules:
   - tests/features/article/test_tfi_resource_paths.py
   - tests/features/backup/javascript/resource_backup_guide.cjs
   - tests/features/backup/test_backup_document_budget.py
-  - tests/features/backup/test_backup_lineage.py
   - tests/features/backup/test_resource_backup_backend.py
   - tests/features/backup/test_three_platform_filesystem_edges.py
   - tests/features/chatroom/test_chatroom_family_delivery.py
@@ -6777,7 +6821,6 @@ modules:
   - tests/features/notice_board/test_agent_conversation_index_backend.py
   - tests/features/notice_board/test_conversation_pagination.py
   - tests/features/notice_board/test_notice_board_backend.py
-  - tests/features/notice_board/test_notice_board_classifier.py
   - tests/features/notice_board/test_notice_resource_navigation.py
   - tests/features/notice_board/test_portal_user_read_state.py
   - tests/features/notice_board/test_portal_web_isa_environment.py
@@ -7380,6 +7423,9 @@ modules:
   title: PAR 权限系统
   layer: service
   code_paths:
+  - management_portal/permission_system/state_inventory.py
+  - management_portal/permission_system/state_declaration.py
+  - management_portal/permission_system/versions.py
   - management_portal/permission_system/paper_catalog.py
   - management_portal/permission_system/__init__.py
   - management_portal/permission_system/administrators.py
@@ -7548,7 +7594,6 @@ modules:
   designs:
   - decision_b3cf5f83de9b
   - decision_5c62deb8253a
-  - decision_fd760e898f9a
   - decision_21c09c81ae3e
   instruction_owners: []
   title: Agent Harness
@@ -7563,11 +7608,6 @@ modules:
   - management_portal/execution/harness/content_recall.py
   - management_portal/execution/harness/core.py
   - management_portal/execution/harness/early_compaction.py
-  - management_portal/execution/harness/effectiveness.py
-  - management_portal/execution/harness/evolution.py
-  - management_portal/execution/harness/evolution_evaluation.py
-  - management_portal/execution/harness/evolution_offline.py
-  - management_portal/execution/harness/evolution_runner.py
   - management_portal/execution/harness/history.py
   - management_portal/execution/harness/inline_media.py
   - management_portal/execution/harness/isa_tool.py
@@ -7597,8 +7637,6 @@ modules:
   - management_portal/execution/resident/tool_prompt_store.py
   - management_portal/execution/resident_tools.py
   - management_portal/tools/tool_names.py
-  - scripts/harness_evolution.py
-  - scripts/harness_lineage.py
   responsibility: 治理轮内工具、上下文、输出留存与压缩，按能力给 Provider 注入受控工具。
   parent: worker
   level: component
@@ -7627,6 +7665,9 @@ modules:
   title: 页面与工作台宿主
   layer: entry
   code_paths:
+  - management_portal/features/home_report/state_inventory.py
+  - management_portal/web/home_changes.py
+  - management_portal/workbench/reading_state.py
   - management_portal/execution/usage/token_usage_snapshot_cache.py
   - management_portal/features/home_report/explanation_instructions.py
   - management_portal/features/home_report/explanation_web_isa.py
@@ -7659,7 +7700,6 @@ modules:
   - management_portal/identity/presentation_store.py
   - management_portal/resources/media_tools.py
   - management_portal/society_service/conversation/read_state.py
-  - management_portal/society_service/conversation/receipt_store.py
   - management_portal/society_service/resident/view_projection.py
   - management_portal/society_service/workflow/scheduled_triggered_monitor.py
   - management_portal/watchboards/__init__.py
@@ -7731,6 +7771,7 @@ modules:
   title: 通知发布与订阅客户端
   layer: service
   code_paths:
+  - management_portal/notifications/content_files.py
   - management_portal/notifications/async_fanout.py
   - management_portal/notifications/bus.py
   - management_portal/notifications/config.py
@@ -7802,18 +7843,6 @@ modules:
   - scripts/portal_capacity_alerts.py
   layout_layers:
   - society_service
-- id: knowledge-archive-service
-  title: 知识归档服务（外部）
-  parent: null
-  level: external
-  layer: external
-  implementation: external
-  designs: []
-  instruction_owners: []
-  code_paths: []
-  responsibility: 接收 Portal 知识归档客户端提交的 job、对话、候选与草稿操作；服务内部实现位于 Portal 仓库之外。
-  runtime: 由 KNOWLEDGE_ARCHIVE_AGENT_URL 配置的 HTTP 服务；源码默认回环端口 8767，不据客户端存在断言服务当前在线。
-  layout_layers: []
 protocols:
 - id: resource-latex-build
   title: 资源适配器与共享 LaTeX 构建契约
@@ -8150,22 +8179,38 @@ protocols:
     管理开关以本站配置映射到真实组件，读写 component_runtime.paused；发行消费纯定义映射，缺失或冲突不得视为已关闭。
   example: portal.release_published 进入事件源 → Effect 调 RunScript → script.finished 包含报告与状态
     → Filter 将偏离交给架构成员。
+- id: knowledge-archive-resident
+  title: 知识归档 Resident 的材料交付与对话续读
+  modules:
+  - web.workflows
+  - lineage.definition
+  - lineage.conversation
+  - execution.providers
+  - resources.access
+  - interface.content
+  designs: []
+  related_designs:
+  - decision_4666241592d4
+  description: 知识页面按用户选定的顺序提交材料、说明和附件。应用目标 knowledge_archive 绑定 Lineage 的 Resident。页面以用户身份调用 DeliverMessage，按输入 ID 读取对话与后续事件。归档 Resident 在授权项目内通过资源指令整理知识条目。
+  example: 用户选择资料并发送 → 归档 Resident 在对话中核对范围 → 按授权创建或更新条目 → 页面通过 GetConversation 和 WatchConversationEvents 显示结果。
 - id: portal-state
   title: Portal 状态协议
   modules:
   - postgres
+  - notifications
   - web
   - resources
   - lineage
   - execution
+  - kernel.isa
   designs:
   - decision_a09704861d9f
   related_designs:
   - decision_86aed2f0e8c7
   - decision_86721bb4e8c8
   - decision_abaedeefca6f
-  description: 各服务和扩展声明自己负责的表与对象。协议规定写入方怎样在事务中记录变化、删除、指令回执和后台任务，以及读取方怎样续读变化并保存阅读位置。
-  example: 按协议，写入方更新对象并在同一事务内记录变化；提交后监听进程收到通知，使相关缓存过期，需要续读的客户端按修订号读取变化。
+  description: 服务与功能声明表、对象、导出策略、通知、变化流、阅读位置、任务和清理函数。变化与业务写入同事务提交。每个进程共享监听连接，以代次判断缓存是否有效。阅读位置按主体与业务键保存。内核持有指令回执，长操作由任务负责，跨事务排他使用公共会话锁。
+  example: 删除服务在业务事务内冻结对象身份和清理步骤并登记一次删除任务。清理者按原身份重试，保留永久历史。客户端接到通知后从已提交的游标续读，越过保留边界时重取快照。
 - id: database-schema
   title: 数据库 schema 与领域事务协议
   modules:
@@ -9111,19 +9156,6 @@ protocols:
     引用和局部交互状态；测试执行真值仍在框架。这里描述组合 API 和数据引用，不建立从 engineering 服务到 CSS/DOM 的网络连接。
   example: WALL/test 页面选测试或 Run → Workbench context/command registry 注册操作 → chips/Chat/演示/导览组件呈现并路由动作
     → 测试框架接口返回真实 Run。
-- id: knowledge-archive-http
-  title: 知识归档任务与草稿委托
-  modules:
-  - web.workflows
-  - resources.types
-  - knowledge-archive-service
-  designs: []
-  related_designs:
-  - decision_3ece26686464
-  - decision_4666241592d4
-  description: Knowledge 资源界面把 actor、archive_id 和候选/草稿传给 Web 归档客户端；客户端调用外部 /api/archive/*
-    HTTP API，返回结构化 job/draft/result。资源类型提供界面与引用，外部归档服务拥有任务处理；此边界不证明其内部正文更新方式。
-  example: 用户提交归档草稿：Web 客户端发送 actor、archive_id、draft_ids 到 /api/archive/apply；503/连接失败报告服务不可用，400/403/404按原错误分类返回。
 - id: execution-usage-query
   title: Execution用量账本查询与Resident归因投影
   modules:
@@ -9134,19 +9166,6 @@ protocols:
   related_designs: []
   description: Lineage按时间窗口读取Execution小时账本，按可读Resident根和当前归属投影，保留每次观察时间和匿名量。 查询保留逐窗口观察起止时间和权限范围，不声称跨窗口原子快照。
   example: collect调用token_usage(start_hour,end_hour,provider="*",include_accounts=True)后组织Lineage/Resident统计。
-- id: lineage-fragment-content
-  title: Society 页面碎片正文保存
-  modules:
-  - interface.workbenches
-  - web
-  - lineage
-  designs: []
-  related_designs:
-  - decision_4adcc1ff2f2c
-  description: 碎片编辑器以 Markdown 和附件引用产生页面笔记数组；Web 页面接口携 actor 交 Lineage owner 校验，在作用域内规范化持久化并返回新视图。该页面数据合同不参与
-    Packet/Effect 执行，也不经 ISA。
-  example: 碎片 DOM 序列化为 content/attachments → POST /lineage/api/fragments → update_lineage_fragments
-    校验 owner 并保存 → 回读 Lineage；失败后重读或恢复旧页面。
 - id: execution-account-registration
   title: AI Backend 账号登记与 Provider 登录接口
   modules:
@@ -9160,7 +9179,7 @@ protocols:
   designs:
   - decision_09ddd61a51e4
   related_designs: []
-  description: Execution 登记账号时将凭据对应到 AI 接入资源；同一模型 API 的多条执行路线共用该身份。ResourceService 保存接入记录，PAR 依据登记人和使用范围生成权限表项。Execution 拥有账号登记、启停、登录会话和 Backend 角色映射；账号适配器按 Provider 能力与模型 API 条目派生执行账号，Provider
+  description: Execution 登记账号时将凭据对应到 AI 接入资源；同一模型 API 的多条执行路线共用该身份。ResourceService 保存接入记录，PAR 依据登记人和使用范围生成权限表项。Execution 拥有账号登记、启停和登录会话；账号适配器按 Provider 能力与模型 API 条目派生执行账号，Provider
     登录工具维护各自的认证目录。账号配置通过 changes、登录通过 options 传入，由各 Provider 声明 schema、可选值与输入提示，未支持能力明确拒绝；共享页面不解释
     Provider 专有字段。Web 会话接口提供指令权限摘要，管理页据此呈现入口，并经指令读取和修改登记。Home 账号详情中的 AI Backend 入口定位当前账号的管理页，重新登录复用管理页的登录组件；凭据正文不进入返回值，页面权限摘要不替代指令执行时的授权。
   example: Home 显示账号登录已过期 → 用户打开共享登录组件 → 组件经指令请求 Execution 打开登录会话并轮询状态 → Provider

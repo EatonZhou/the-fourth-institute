@@ -9,14 +9,16 @@ const bundle=await esbuild.build({entryPoints:[path.resolve(__dirname, "../../..
 let posts=0;
 const server=http.createServer((req,res)=>{
  const url=new URL(req.url,'http://fixture');
- if(url.pathname==='/'){res.setHeader('content-type','text/html');return res.end(`<meta charset="utf-8"><link rel="stylesheet" href="/paper.css"><div id="host" style="width:800px;height:500px"></div><script>window.PortalI18n={t:x=>x};window.PortalWorkbench={layout:{bindSplitter:()=>()=>{}}};window.copied=[];Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>copied.push(text)}});</script><script type="module">import {openReader} from '/reader.js';window.reader=openReader({paper:{id:'fixture',title:'Fixture',pdf_url:'/pdf'},principal:'fixture',container:()=>document.querySelector('#host'),chat:{width:()=>320,mount:()=>()=>{},answers:()=>[]}});</script>`);}
+ if(url.pathname==='/'){res.setHeader('content-type','text/html');return res.end(`<meta charset="utf-8"><link rel="stylesheet" href="/paper.css"><div id="host" style="width:800px;height:500px"></div><script>window.PortalI18n={t:x=>x,message:x=>x,requestLanguage:()=>'zh-CN'};window.PortalWorkbench={layout:{bindSplitter:()=>()=>{}}};window.copied=[];Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>copied.push(text)}});</script><script src="/portal_api.js"></script><script src="/sdk.js"></script><script type="module">import {openReader} from '/reader.js';window.reader=openReader({paper:{id:'fixture',title:'Fixture',pdf_url:'/pdf'},principal:'fixture',container:()=>document.querySelector('#host'),chat:{width:()=>320,mount:()=>()=>{},answers:()=>[]}});</script>`);}
  if(url.pathname==='/reader.js'){res.setHeader('content-type','text/javascript');return res.end(bundle.outputFiles[0].text);}
  if(url.pathname==='/paper.css'){res.setHeader('content-type','text/css');return res.end(fs.readFileSync(path.resolve(__dirname, "../../../management_portal/features/paper/static/paper.css")));}
  if(url.pathname.startsWith('/paper/reader-assets/')){const f=path.join(app,'zotero_prototype/upstream',url.pathname.slice('/paper/reader-assets/'.length));if(fs.existsSync(f)&&fs.statSync(f).isFile()){res.setHeader('content-type',({'.js':'text/javascript','.mjs':'text/javascript','.html':'text/html','.css':'text/css','.wasm':'application/wasm'})[path.extname(f)]||'application/octet-stream');return res.end(fs.readFileSync(f));}res.statusCode=404;return res.end();}
  if(url.pathname==='/fixture.pdf'){res.setHeader('content-type','application/pdf');return res.end(fs.readFileSync(path.resolve(__dirname, "../../fixtures/paper-synthetic-means.pdf")));}
  res.setHeader('content-type','application/json');
  if(url.pathname==='/paper/api/research/chats')return res.end(JSON.stringify({principal:'fixture',selected:{slot_id:'s',state:'bound'}}));
- if(url.pathname==='/paper/api/reader/translation'){posts++;return res.end(JSON.stringify({task_id:'t'+posts,status:'succeeded',text:'Long translated passage. '.repeat(300),provider:'kimi',cache:'miss'}));}
+ if(url.pathname==='/portal_api.js'){res.setHeader('content-type','application/javascript');return res.end(fs.readFileSync(path.resolve(app,'../../../static/portal_api.js')));}
+ if(url.pathname==='/sdk.js'){res.setHeader('content-type','application/javascript');return res.end(fs.readFileSync(path.resolve(app,'../../../static/portal_instruction_client.js')));}
+ if(url.pathname==='/api/tools/execute'){posts++;return res.end(JSON.stringify({status:'committed',result:{task_id:'t'+posts,status:'succeeded',text:'Long translated passage. '.repeat(300),provider:'kimi',cache:'miss'}}));}
  res.end('{}');
 });
 await new Promise(r=>server.listen(0,'127.0.0.1',r));

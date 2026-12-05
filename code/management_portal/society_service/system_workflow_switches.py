@@ -19,7 +19,6 @@ from .lineage import aggregate as lineage_aggregate
 
 WORKFLOW_FIELDS = {
     "system:request-timing:enabled": ("request_timing_lineage_id", "model_request_timing_enabled"),
-    "system:harness-recording:enabled": ("harness_recording_lineage_id", "harness_recording_enabled"),
 }
 PROJECTION = "lineage.system_workflow_switches"
 

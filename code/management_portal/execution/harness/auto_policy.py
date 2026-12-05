@@ -11,25 +11,22 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Mapping
 
+from management_common.canonical_json import canonical_json_digest
 from management_common.database.database_core import DatabaseError
 from management_common.json_columns import json_text
 from management_common.location_records import located_record
 from management_common.portal.database import portal_database
 from management_common.database.time import instant
 
-from .core import capabilities_of, controlled_policy_overrides
+from .core import capabilities_of
 from .auto_selection import PlanInputs, select_features
 from .capabilities import ACTIVE_TURN_INPUT, NATIVE_TOOL_EVENTS, PORTAL_TOOLS, TURN_REASONING_EFFORT
-from .effectiveness import HarnessEffectivenessStore, ManualHarnessTurn, load_family, plan_signature
-from .evolution import CHAMPION, ArmAssignment, PolicyCellCache, assign_arm
-from .policy_table import HarnessPolicyParameters, context_budget_tokens, policy_parameters, validate_overrides, with_overrides
+from .policy_table import HarnessPolicyParameters, context_budget_tokens, policy_parameters
 
 LOGGER = logging.getLogger(__name__)
 
 HARNESS_AUTO_POLICY_VERSION = 7
 HARNESS_MODE_AUTO = "auto"
-# The arm of a controlled experiment that names its own parameter overrides.
-EXPERIMENT_ARM = "experiment"
 LARGE_INPUT_IMAGE_BYTES = 1024 * 1024
 
 from .tool_semantics import inline_media_bytes
@@ -73,8 +70,6 @@ class _TurnRequest:
     capabilities: frozenset[str]
     scope: str
     configured_reasoning_effort: str
-    # Only a controlled paired experiment names its own parameter overrides.
-    experiment_overrides: dict[str, object] | None
     portal_tool_count: int
     portal_tools_expected: bool
     is_new_backend_session: bool
@@ -87,16 +82,9 @@ class _TurnRequest:
         runtime_options = (
             runtime_options if isinstance(runtime_options, dict) else {}
         )
-        harness_options = runtime_options.get("agent_harness")
-        harness_options = (
-            harness_options if isinstance(harness_options, dict) else {}
-        )
         metadata = getattr(request, "metadata", None)
         metadata = metadata if isinstance(metadata, Mapping) else {}
         capabilities = capabilities_of(invocation)
-        experiment_overrides = harness_options.get("policy_overrides")
-        if experiment_overrides is not None:
-            experiment_overrides = controlled_policy_overrides(experiment_overrides, metadata)
         portal_tool_count = len(tuple(getattr(invocation, "harness_tools", ()) or ()))
         prompt = str(getattr(invocation, "user_prompt", "") or "")
         return cls(
@@ -112,7 +100,6 @@ class _TurnRequest:
             configured_reasoning_effort=str(
                 runtime_options.get("effort") or ""
             ).strip().casefold(),
-            experiment_overrides=experiment_overrides,
             portal_tool_count=portal_tool_count,
             # The plan is made before the Harness tools are mounted, so the
             # count misses them.  A Resident turn always gets the ISA tool,
@@ -224,13 +211,20 @@ class _SessionHistory:
         return pressure
 
 
+def plan_signature(features: Mapping[str, object]) -> str:
+    enabled = {
+        str(key): value
+        for key, value in sorted(features.items())
+        if isinstance(value, Mapping) and value.get("enabled") is True
+    }
+    return canonical_json_digest(enabled, compact=False, default=str)[:16]
+
+
 def _decision_signals(
     turn: _TurnRequest,
     history: _SessionHistory,
     inputs: PlanInputs,
     media: Mapping[str, int],
-    reasoning_quality: Mapping[str, Any],
-    assignment: ArmAssignment,
 ) -> dict[str, Any]:
     """What the decision reports about the turn it planned."""
 
@@ -251,13 +245,6 @@ def _decision_signals(
         "initial_reasoning_effort": inputs.initial_reasoning_effort,
         "adaptive_reasoning_effort": turn.adaptive_reasoning,
         "reasoning_task_complexity": inputs.reasoning_task_complexity,
-        "reasoning_quality_guard": inputs.reasoning_quality_guard,
-        "reasoning_quality_sample_count": int(
-            reasoning_quality.get("sample_count") or 0
-        ),
-        "reasoning_quality_failure_rate": float(
-            reasoning_quality.get("failure_rate") or 0.0
-        ),
         "resource_reference": turn.resource_reference,
         "repo_task_signal": inputs.repo_task,
         "fragmented_discovery_signal": inputs.fragmented,
@@ -272,13 +259,6 @@ def _decision_signals(
             and turn.metadata.get("execution_queue_wait_ms") is not None
         ),
         "cross_turn_feedback_role": "cold_start_only",
-        **assignment.signals(),
-        "policy_variant": assignment.arm,
-        "policy_selection_source": (
-            "controlled_experiment"
-            if assignment.arm == EXPERIMENT_ARM
-            else "policy_cell"
-        ),
         "capabilities": sorted(turn.capabilities),
         "turn_steering_available": turn.turn_steering,
     }
@@ -289,15 +269,12 @@ def _adaptive_reasoning_effort(
     *,
     context_pressure_percent: float,
     task_complexity: bool = False,
-    quality_guard: bool = False,
     downgrade_pressure_percent: float = 52.0,
 ) -> str:
     """Choose a reversible lower-latency effort from observed load."""
 
     effort = str(configured or "").strip().casefold()
     if context_pressure_percent < downgrade_pressure_percent:
-        return effort
-    if quality_guard:
         return effort
     if task_complexity and context_pressure_percent < 82:
         return effort
@@ -598,7 +575,7 @@ class HarnessAutoPolicyStateStore:
     """
 
     def __init__(self) -> None:
-        self.database = portal_database(schema="harness_evolution")
+        self.database = portal_database(schema="execution_runtime")
         self._lock = threading.RLock()
         self._last_cleanup_at = 0.0
         self._cache: dict[str, dict[str, Any]] = {}
@@ -794,7 +771,6 @@ class AdaptiveHarnessController:
         artifact_store: Any = None,
     ) -> None:
         self.state_store = HarnessAutoPolicyStateStore()
-        self.effectiveness_store = HarnessEffectivenessStore.shared()
         self.artifact_store = artifact_store
         self._repo_cache: dict[str, bool] = {}
         self._repo_cache_lock = threading.RLock()
@@ -808,33 +784,15 @@ class AdaptiveHarnessController:
         history = _SessionHistory.read(self.state_store.load(turn.scope))
         # How the features are used on this Backend: measured parameters,
         # looked up in one table.
-        backend_parameters = policy_parameters(turn.provider)
+        parameters = policy_parameters(turn.provider)
         media = _local_input_media_source_bytes(turn.input_media)
         has_artifacts = self._has_artifacts(turn.scope)
         repo_task = bool(
             self._repo_available(turn.cwd)
             and (_names_repository_work(turn.prompt) or history.discovery_hold > 0)
         )
-        family = load_family({
-            "current_media_count": len(turn.input_media),
-            "current_media_large_image_count": media["large_count"],
-            "prompt_tokens_estimated": turn.prompt_tokens_estimated,
-            "portal_tool_count": turn.portal_tool_count,
-            "previous_tool_calls": history.tool_calls,
-            "context_pressure_percent": history.context_pressure(backend_parameters),
-            "repo_task_signal": repo_task,
-        })
-        assignment, parameters, override_error = self._policy_arm(
-            turn, family, backend_parameters,
-        )
         pressure = history.context_pressure(parameters)
         task_complexity = bool(repo_task or turn.long_prompt or turn.resource_reference)
-        reasoning_quality = self.effectiveness_store.reasoning_quality_signal(
-            scope=turn.scope,
-            provider=turn.provider,
-            workload_family=family,
-        ) if turn.adaptive_reasoning else {}
-        quality_guard = bool(reasoning_quality.get("guard"))
         inputs = PlanInputs(
             parameters=parameters,
             context_pressure_percent=pressure,
@@ -864,22 +822,15 @@ class AdaptiveHarnessController:
                     turn.configured_reasoning_effort,
                     context_pressure_percent=pressure,
                     task_complexity=task_complexity,
-                    quality_guard=quality_guard,
                     downgrade_pressure_percent=parameters.reasoning_downgrade_pressure_percent,
                 )
                 if turn.adaptive_reasoning
                 else turn.configured_reasoning_effort
             ),
             reasoning_task_complexity=task_complexity,
-            reasoning_quality_guard=quality_guard,
         )
         features, reasons = select_features(configured_features, inputs)
-        signals = _decision_signals(
-            turn, history, inputs, media, reasoning_quality, assignment,
-        )
-        if override_error:
-            signals["policy_override_error"] = override_error
-        signals["load_family"] = load_family(signals)
+        signals = _decision_signals(turn, history, inputs, media)
         return AdaptiveHarnessDecision(
             scope=turn.scope,
             turn_index=history.turn_index,
@@ -895,45 +846,6 @@ class AdaptiveHarnessController:
             unavailable={},
         )
 
-    @staticmethod
-    def _policy_arm(
-        turn: _TurnRequest,
-        family: str,
-        parameters: HarnessPolicyParameters,
-    ) -> tuple[ArmAssignment, HarnessPolicyParameters, str]:
-        """The arm this turn runs, the parameters it brings, and why an arm was refused.
-
-        The cell of a turn is its Provider and load family; the arm it runs
-        brings the parameters that differ from the Backend's.
-        """
-
-        cell = None
-        if turn.experiment_overrides is not None:
-            assignment = ArmAssignment(
-                f"{turn.provider}/{family}", EXPERIMENT_ARM, 0,
-                dict(turn.experiment_overrides),
-            )
-        else:
-            cell = PolicyCellCache.shared().lookup(turn.provider, family)
-            assignment = assign_arm(
-                cell,
-                provider=turn.provider,
-                workload_family=family,
-                session_key=turn.scope or turn.execution_id,
-            )
-        if not assignment.overrides:
-            return assignment, parameters, ""
-        try:
-            return assignment, with_overrides(parameters, assignment.overrides), ""
-        except ValueError as exc:
-            # A cell this code cannot run never fails the turn.
-            override_error = str(exc)[:200]
-            fallback = validate_overrides(cell.champion) if cell is not None else {}
-            return (
-                ArmAssignment(assignment.cell, CHAMPION, assignment.version, fallback),
-                with_overrides(parameters, fallback),
-                override_error,
-            )
 
     @staticmethod
     def begin_turn(
@@ -1044,49 +956,7 @@ class AdaptiveHarnessController:
             ),
             "updated_at": int(time.time()),
         }
-        state_updated = self.state_store.save(decision.scope, next_state)
-        try:
-            self.effectiveness_store.record_turn(
-                decision=decision,
-                details=details,
-                result=result,
-            )
-        except Exception:
-            # Effectiveness telemetry must never fail the provider turn.
-            LOGGER.warning("Harness effectiveness record of an adaptive turn failed", exc_info=True)
-        return state_updated
-
-
-    def observe_manual(
-        self,
-        *,
-        invocation: Any,
-        features: Mapping[str, object],
-        details: Mapping[str, object],
-        result: object,
-    ) -> None:
-        """Keep the component reports of a turn whose plan a person set.
-
-        The policy learns nothing from it and keeps no state for it; the
-        ledger row is the only lasting record of what its components did.
-        """
-
-        request = getattr(invocation, "request", None)
-        self.effectiveness_store.record_turn(
-            decision=ManualHarnessTurn(
-                execution_id=str(getattr(request, "execution_id", "") or ""),
-                scope=artifact_scope_for_invocation(invocation),
-                provider=str(getattr(request, "provider", "") or ""),
-                features={
-                    str(feature_id): dict(config)
-                    for feature_id, config in features.items()
-                    if isinstance(config, Mapping)
-                },
-                capabilities=tuple(sorted(capabilities_of(invocation))),
-            ),
-            details=details,
-            result=result,
-        )
+        return self.state_store.save(decision.scope, next_state)
 
     def _has_artifacts(self, scope: str) -> bool:
         if not scope or self.artifact_store is None:
@@ -1128,11 +998,6 @@ class AdaptiveHarnessController:
         return available
 
 
-
-
-
-
-
 def _serialized_bytes(value: object) -> int:
     try:
         return len(
@@ -1145,8 +1010,6 @@ def _serialized_bytes(value: object) -> int:
         )
     except (TypeError, ValueError, OverflowError):
         return len(str(value).encode("utf-8", errors="replace"))
-
-
 
 
 def _local_input_media_source_bytes(

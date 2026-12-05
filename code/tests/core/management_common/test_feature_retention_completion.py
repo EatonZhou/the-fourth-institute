@@ -155,17 +155,33 @@ def _collector_input(job):
     })
 
 
+def _collector_task(job_id):
+    from management_common.tasks.store import read_task
+    with paper_state_store.database().read() as conn:
+        return read_task(conn, 'paper-collection', job_id)
+
+
+def _hide_historical_collector(job_id):
+    """Represent a cut-over deleted collector retaining its original task and writer."""
+    from management_common.state import deletions
+    with paper_state_store.locked('collector_jobs') as conn:
+        assert deletions.record(conn, 'paper-collection', job_id, cause='delete:'+job_id, deleted_by='alice')
+        assert conn.execute('DELETE FROM collector_jobs WHERE job_id=%s', (job_id,)).rowcount == 1
+
+
 @pytest.fixture
 def collection(tmp_path, monkeypatch):
     monkeypatch.setattr(jobs, '_notify_paper_projection', lambda *a, **kw: None)
     monkeypatch.setattr(jobs, 'PAPER_COLLECTOR_WORK_ROOT', tmp_path)
     def create(*, status='running', owner=None, updated_at=100, deleted=False):
         job_id = 'collector-retention'
-        job = {'job_id': job_id, 'status': status, 'created_by': 'alice',
-               'created_at': 1, 'updated_at': updated_at, 'deleted': deleted,
+        job = {'job_id': job_id, 'status': 'cancelled' if deleted else status, 'created_by': 'alice',
+               'created_at': 1, 'updated_at': updated_at,
                'process_owner': owner or {}}
         paper_state_store.append('collector_jobs', job)
-        if updated_at is None and status in jobs._TERMINAL_STATUSES:
+        if deleted:
+            _hide_historical_collector(job_id)
+        if updated_at is None and job['status'] in jobs._TERMINAL_STATUSES:
             _without_terminal_clock(job_id)
         path = tmp_path / job_id
         path.mkdir()
@@ -184,13 +200,17 @@ def test_collector_terminal_entry_persists_deadline_atomically(collection, monke
         assert jobs.list_paper_collection_jobs()['jobs'][0]['status'] == 'error'
     elif transition == 'delete':
         jobs.delete_paper_collection_job({'job_id': job['job_id']})
+        attempt = _claim_collector(job)
+        with attempt_scope(attempt):
+            jobs.cancel_task(job['job_id'], attempt['payload'])
     else:
         jobs._set_paper_collection_job(job['job_id'], {'status': transition})
-    assert artifact(path)['eligible_at'] == instant(200000) + timedelta(days=7)
+    ended_at = _collector_task(job['job_id'])['ended_at'] if transition == 'delete' else instant(200000)
+    assert artifact(path)['eligible_at'] == ended_at + timedelta(days=7)
     retention = RetentionStore()
-    assert retention.sweep(now=instant(200000) + timedelta(days=7, seconds=-1))['queued'] == 0
+    assert retention.sweep(now=ended_at + timedelta(days=7, seconds=-1))['queued'] == 0
     assert path.exists()
-    assert retention.sweep(now=instant(200000) + timedelta(days=7))['queued'] == 1
+    assert retention.sweep(now=ended_at + timedelta(days=7))['queued'] == 1
     run_directory_tasks(retention.queue)
     assert not path.exists()
 
@@ -216,7 +236,7 @@ def test_terminal_read_reconciles_missing_deadline_without_mtime(collection, mon
     jobs.reconcile_collection_retention()
     assert artifact(path)['eligible_at'] == instant(200000) + timedelta(days=7)
     jobs.reconcile_collection_retention()
-    assert paper_state_store.get('collector_jobs', job['job_id'])['updated_at'] == 200000
+    assert _collector_task(job['job_id'])['ended_at'] == instant(200000)
     assert artifact(path)['eligible_at'] == instant(200000) + timedelta(days=7)
 
 
@@ -233,13 +253,14 @@ def test_delete_preserves_live_collector_until_writer_finishes(collection, monke
     with attempt_scope(attempt):
         jobs.cancel_task(job['job_id'], attempt['payload'])
     jobs._finish_paper_collection_job(job['job_id'])
-    assert artifact(path)['eligible_at'] == instant(300000) + timedelta(days=7)
+    ended = _collector_task(job['job_id'])['ended_at']
+    assert artifact(path)['eligible_at'] == ended + timedelta(days=7)
     state = paper_state_store.get('collector_jobs', job['job_id'])
-    assert state['deleted'] and state['status'] == 'cancelled'
+    assert state is None and _collector_task(job['job_id'])['state'] == 'cancelled'
     monkeypatch.setattr(jobs, '_now', lambda: 400000)
     jobs._finish_paper_collection_job(job['job_id'])
-    assert artifact(path)['eligible_at'] == instant(300000) + timedelta(days=7)
-    assert paper_state_store.get('collector_jobs', job['job_id'])['updated_at'] == 300000
+    assert artifact(path)['eligible_at'] == ended + timedelta(days=7)
+    assert _collector_task(job['job_id'])['ended_at'] == ended
 
 
 def test_terminal_missing_file_is_not_expiry(collection):
@@ -268,8 +289,9 @@ def test_maintenance_keeps_unfinished_and_unobservable_writers(collection):
     assert result == {'checked': 0, 'errors': []}
     assert artifact(path)['eligible_at'] is None
     paper_state_store.merge('collector_jobs', job['job_id'], {
-        'deleted': True, 'status': 'deleted', 'process_owner': {'host': 'unobservable-fixture-host'},
+        'status': 'cancelled', 'process_owner': {'host': 'unobservable-fixture-host'},
     })
+    _hide_historical_collector(job['job_id'])
     assert jobs.reconcile_collection_retention() == {'checked': 1, 'errors': []}
     assert artifact(path)['eligible_at'] is None
 
@@ -277,10 +299,12 @@ def test_maintenance_keeps_unfinished_and_unobservable_writers(collection):
 def test_maintenance_isolates_unknown_terminal_clock(collection):
     job, path = collection(status='done', updated_at=200000)
     paper_state_store.append('collector_jobs', {
-        'job_id': 'collector-unknown-clock', 'status': 'deleted', 'deleted': True,
+        'job_id': 'collector-unknown-clock', 'status': 'cancelled',
         'process_owner': {},
     })
+    RetentionStore().declare(path.parent / 'unknown', category='background', owner_id='collector-unknown-clock')
     _without_terminal_clock('collector-unknown-clock')
+    _hide_historical_collector('collector-unknown-clock')
     result = jobs.reconcile_collection_retention()
     assert result['checked'] == 1
     assert len(result['errors']) == 1 and 'collector-unknown-clock' in result['errors'][0]
@@ -300,8 +324,8 @@ def test_dead_process_terminal_reconciliation_persists_observed_end(collection, 
     monkeypatch.setattr(jobs, '_now', lambda: 400000)
     jobs.reconcile_collection_retention()
     assert artifact(path)['eligible_at'] == instant(400000) + timedelta(days=7)
-    current = paper_state_store.get('collector_jobs', job['job_id'])
-    assert current['process_owner'] == {} and current['updated_at'] == 400000
+    current = _collector_task(job['job_id'])
+    assert current['result_ref']['collector_process_owner'] == {} and current['ended_at'] == instant(400000)
     monkeypatch.setattr(jobs, '_now', lambda: 500000)
     jobs.reconcile_collection_retention()
     assert artifact(path)['eligible_at'] == instant(400000) + timedelta(days=7)
@@ -396,7 +420,7 @@ def test_real_collector_deleted_during_turn_finishes_only_after_last_file_write(
         jobs.delete_paper_collection_job({'job_id': job['job_id']})
         jobs._set_paper_collection_job(job['job_id'], {'status': 'running', 'step': 'late progress'})
         state = paper_state_store.get('collector_jobs', job['job_id'])
-        assert state['deleted'] and state['status'] == 'running'
+        assert state is None and _collector_task(job['job_id'])['state'] == 'running'
         assert artifact(path)['eligible_at'] is None
         assert RetentionStore().sweep(now=instant(9000000000))['queued'] == 0
         monkeypatch.setattr(jobs, '_now', lambda: 600000)
@@ -411,9 +435,9 @@ def test_real_collector_deleted_during_turn_finishes_only_after_last_file_write(
     assert attempt['cancel_requested_at'] is not None
     with attempt_scope(attempt):
         jobs.cancel_task(job['job_id'], attempt['payload'])
-    assert artifact(path)['eligible_at'] == instant(600000) + timedelta(days=7)
+    assert artifact(path)['eligible_at'] == _collector_task(job['job_id'])['ended_at'] + timedelta(days=7)
     state = paper_state_store.get('collector_jobs', job['job_id'])
-    assert state['deleted'] and state['status'] == 'cancelled'
+    assert state is None and _collector_task(job['job_id'])['state'] == 'cancelled'
 
 
 def test_expiry_releases_unclaimed_collector_work(collection, monkeypatch):

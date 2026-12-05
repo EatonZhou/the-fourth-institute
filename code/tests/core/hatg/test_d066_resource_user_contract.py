@@ -219,7 +219,6 @@ def test_account_owner_changes_keep_admin_guard_and_session_revocation(monkeypat
     from management_portal.permission_system.categories import accounts
     from tests.support.permission_test_support import Permissions, portal_admin
 
-    monkeypatch.setattr(permission_system, "configured_mode", lambda: permission_system.OPEN)
     Permissions.account("alice")
     Permissions.account("bob")
     portal_admin("alice")

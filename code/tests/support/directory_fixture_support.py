@@ -34,9 +34,9 @@ def resident_identity_write(connection, resident_id):
     dependencies.prepare_write(connection)
     yield
     row = connection.execute(
-        'SELECT deleted_at FROM residents WHERE resident_id=%s', (resident_id,),
+        'SELECT 1 FROM residents WHERE resident_id=%s', (resident_id,),
     ).fetchone()
-    if row is None or row['deleted_at']:
+    if row is None:
         dependencies.replace(connection, 'identity', resident_id, [])
     else:
         member = connection.execute(

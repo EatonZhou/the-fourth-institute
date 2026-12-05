@@ -54,12 +54,9 @@ test('unknown input types and unsupported adapters do not use a generic interpre
   const b=fixture();b.mechanism.adapter='portal.architecture.new.v1';assert.throws(()=>createWebSimulation(b),/unsupported_adapter/);
   assert.equal(WEB_ADAPTERS.some(x=>/projection|isa-discovery/.test(x)),false);
   assert.ok(WEB_ADAPTERS.includes('portal.architecture.isa-commit-replay.v1'));
-  assert.ok(WEB_ADAPTERS.includes('portal.architecture.backup-receipt.v1'));
 });
 
-test('backup receipt and ISA replay show different durable records, not shared success states',()=>{
-  const b=WEB_VIEWS['backup-receipt']({state:{triggered:true,accepted_effect:true,backup_success:false,status:'queued'},inputs:{available:true,active:false},prefix:[]});
-  assert.match(b,/成功快照/);assert.match(b,/没有确认新的成功恢复点/);assert.match(b,/已排队/);
+test('ISA replay reports the committed record and projection state',()=>{
   const isa=WEB_VIEWS['isa-commit-replay']({state:{handler_runs:1,committed:true,projection:'pending',result:'projection_pending'},inputs:{},prefix:['enter','commit','pending']});
   assert.match(isa,/业务已提交/);assert.match(isa,/投影暂未完成/);assert.match(isa,/领域处理次数/);
 });

@@ -138,7 +138,6 @@ def test_deletion_cancels_execution_before_identity_commit(future_creation_store
 
 def test_project_queue_failure_rolls_back_children_without_publishing_tombstones(future_creation_store, monkeypatch):
     from management_portal.society_service import project_domain, project_folders; from management_portal.society_service.resident import catalog as resident_catalog
-    from management_portal.society_service.resident.resource_projection import ResidentResourcePublisher
     from tests.support.registry_support import write_projects
     from management_portal.hatg.contracts import InstructionError
     owner = resident_domain.register_resident(_new_session_payload('Project child'), 'sample_admin')
@@ -146,8 +145,6 @@ def test_project_queue_failure_rolls_back_children_without_publishing_tombstones
     write_projects({'schema_version': 1, 'projects': [{
         'id': 'project_test', 'path': str(project_root),
         'directory': {'owner_id': 'project_test'}}]})
-    published = []
-    monkeypatch.setattr(ResidentResourcePublisher, 'confirm_tombstone', lambda self, rid: published.append(rid))
     from management_common.directory.cleanup_store import DirectoryCleanupStore
     enqueue = DirectoryCleanupStore.enqueue
     def fail_project(self, path, **kwargs):
@@ -161,4 +158,3 @@ def test_project_queue_failure_rolls_back_children_without_publishing_tombstones
     assert not get_directory_cleanup_store().status(owner_id=owner['resident_id'])
     from management_portal.resources.directory.registrations import is_deleted
     assert not any(is_deleted(identity) for identity in ('project_test', owner['resident_id'], owner['lineage_id']))
-    assert published == []

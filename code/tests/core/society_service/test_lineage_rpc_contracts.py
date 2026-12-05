@@ -40,7 +40,7 @@ DOMAIN_RPC_WRITES = {
     # Reporting quality needs an internal reviewer-provisioning operation;
     # no public ISA instruction provisions those Family roles. Provider
     # maintenance records recovery for admitted work before runtime activation.
-    "resident": {"cancel_resident_service_input", "request_resident_summary_rebuild", "submit_routing_eval_correction",
+    "resident": {"cancel_resident_service_input", "request_resident_summary_rebuild",
                  "ensure_family_reviewers", "prepare_provider_runtime_update"},
     "workspace": {"save_workspace_attachment", "save_workspace_pasted_image"},
     # ResourceService's RenameProject instruction delegates Society-owned

@@ -45,7 +45,7 @@ def sent_out(delivery_resident, monkeypatch):
 
 
 def _answer(case, text, key, **arguments):
-    return run("RelayMessage" if 'reply_to_message_id' in arguments else "DeliverMessage", {"resident_id": case["facade"], "message": _text(text), **arguments},
+    return run("ReplyToFacadeMessage" if 'reply_to_message_id' in arguments else "DeliverMessage", {"resident_id": case["facade"], "message": _text(text), **arguments},
                actor=case["outsider"], key=key)
 
 

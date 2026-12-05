@@ -32,7 +32,7 @@ def home_pages(provider, account, after_id, replay_from):
             while True:
                 rows = c.execute('''SELECT id,account_id,finished_at,sample FROM observations
                     WHERE provider=%s AND account_id=%s AND id>%s
-                    AND (id>%s OR finished_at>=%s) ORDER BY id LIMIT 1000''',
+                    AND (id>=%s OR finished_at>=%s) ORDER BY id LIMIT 1000''',
                     (provider, account, page_after, after_id, replay_from)).fetchall()
                 if not rows:
                     break
@@ -184,7 +184,7 @@ class RefreshJournal:
                 for row in page:
                     snapshot = {'id': row['id'], 'provider': provider, 'account_id': account,
                                 'sample': row['sample']}
-                    self.db.execute('INSERT OR IGNORE INTO reset_snapshots VALUES(?,?,?,?,?)',
+                    self.db.execute('INSERT INTO reset_snapshots VALUES(?,?,?,?,?) ON CONFLICT(provider,account,id) DO UPDATE SET at=excluded.at,payload=excluded.payload',
                                     (provider, account, row['id'], datetime.fromisoformat(row['finished_at'].replace('Z', '+00:00')).timestamp(),
                                      json.dumps(snapshot)))
                     for observation in home_quota_records([row]):

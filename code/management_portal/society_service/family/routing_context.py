@@ -22,7 +22,7 @@ def read(facade_id: str, message_id: str, actor: str, *, section: str = "members
         entry = (state.get("continuations") or {}).get(message_id) or {}
         return {**result, "previous_round": copy.deepcopy(entry.get("previous_round"))}
     with get_lineage_data_store().database.read() as connection:
-        policy = family_chat_storage.routing_policy(connection, facade_id, message.get('author_id', ''), message_id)
+        policy = family_chat_storage.read_snapshot(connection, facade_id, message_id)
     ids = family_chat_preferences.allowed(facade, policy)
     steward = family_facade.family_steward_id(facade)
     if family_facade.is_relay_target(facade, steward):

@@ -9,7 +9,7 @@ import pytest
 
 from management_portal.web import http_account_directories as http; from management_portal import permission_system
 from management_portal.execution.accounts import directory_discovery as discovery, registrations as account_registrations
-from management_portal.permission_system.scheme.repository import builtin_documents
+from management_portal.permission_system.scheme.repository import builtin_documents, installed
 from tests.support.permission_test_support import enable, user_fact
 
 
@@ -43,10 +43,10 @@ def test_http_discovery_excludes_all_registrations_and_requires_directory_permis
 
 def test_custom_scheme_and_deny_apply_to_directory_browsing(web, monkeypatch, tmp_path):
     implementation = web.implementation
-    document = copy.deepcopy(builtin_documents()['default'])
+    document = installed(copy.deepcopy(builtin_documents()['default']))
     document.update(scheme_id='directory_http', title='directory HTTP fixture')
     document['instructions']['BrowseProviderAccountDirectories'] = {'a': '@viewer', 'r': '@shared'}
-    implementation.manage('CreatePermissionScheme', {'scheme_id': 'directory_http', 'rules': document}, actor='portal', enforce=False, collect_facts=lambda: [user_fact('viewer')])
+    implementation.manage('CreatePermissionScheme', {'scheme_id': 'directory_http', 'rules': document}, actor='portal', collect_facts=lambda: [user_fact('viewer')])
     implementation.schemes.activate('directory_http', actor='portal')
     implementation.regenerate([user_fact('viewer')]); implementation.forget()
     web.grant('viewer', '@shared', 'BrowseProviderAccountDirectories')

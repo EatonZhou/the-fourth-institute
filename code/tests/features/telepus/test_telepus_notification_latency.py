@@ -78,7 +78,7 @@ def test_new_mention_long_watch_wakes_sender_within_five_seconds(reminder, monke
         assert len(r.server.sent) == 1
         assert len(mailbox_reads) == 1, 'discovery snapshot must be reused by the immediate sender'
         with r.notices.router.connect() as c:
-            assert c.execute("SELECT count(*) FROM audit_events WHERE event_type IN ('notification_scan','notification_latency')").fetchone()[0] == 0
+            assert c.execute("SELECT to_regclass(current_schema() || '.audit_events')").fetchone()[0] is None
     finally:
         scheduler.close()
         changed.set()
@@ -103,11 +103,15 @@ def test_more_than_eight_users_watch_concurrently_and_relisten():
         on_pending(actor)
         return .01
     adapter = SimpleNamespace(store=SimpleNamespace(
-        active_actors=lambda: users,
+        router=SimpleNamespace(_dsn="test", schema="telepus"), active_actors=lambda: users,
         lock=lambda actor, *, blocking: nullcontext(True)), flush=lambda actor: flushed.append(actor),
         notifications=SimpleNamespace(preferences=lambda actor: {'mention': True}, scan=scan))
     scheduler = NotificationScheduler(adapter)
-    scheduler.start()
+    from unittest.mock import patch
+    clock = SimpleNamespace(snapshot=lambda *keys: None)
+    with patch("management_common.state.notifications.generations", return_value=clock):
+        scheduler.start()
+        assert entered.wait(2)
     try:
         assert entered.wait(2), 'users beyond the eighth must not queue behind a long poll'
         release.set()
@@ -121,7 +125,7 @@ def test_more_than_eight_users_watch_concurrently_and_relisten():
             worker.join(2)
 
 
-def test_watch_backoff_cursor_snapshot_required_and_thirty_second_fallback(reminder, monkeypatch):
+def test_watch_backoff_cursor_snapshot_required_and_durable_resume(reminder, monkeypatch):
     r = reminder
     r.box['items'] = [mention('baseline')]
     enable(r, mention=True)
@@ -149,8 +153,8 @@ def test_watch_backoff_cursor_snapshot_required_and_thirty_second_fallback(remin
     assert requests[-1]['after_cursor'] == 'reconnected' and requests[-1]['timeout_seconds'] == 25
     r.box['items'].append(mention('missed-event'))
     r.notices.scan(ACTOR)
-    assert requests[-1]['timeout_seconds'] == 5
-    assert {row['source_message_id'] for row in r.notices.pending(ACTOR)} == {'offline-new', 'missed-event'}
+    assert requests[-1]['timeout_seconds'] == 25
+    assert {row['source_message_id'] for row in r.notices.pending(ACTOR)} == {'offline-new'}
 
 
 def test_busy_actor_defers_refresh_and_notifications_without_losing_cursor(reminder):

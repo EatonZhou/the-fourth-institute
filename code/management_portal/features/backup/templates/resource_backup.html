@@ -28,10 +28,6 @@
         <div class="portalBoardHeader" data-resource-section-header>
           <div data-resource-tabs data-resource-category="backup"></div>
           <div data-portal-board-toolbar aria-label="Backup controls" data-portal-i18n-attrs="{&quot;aria-label&quot;: &quot;Backup controls&quot;}">
-            <div data-portal-board-search>
-              <label for="resourceBackupQuery"><!--portal-i18n:"搜索备份状态"-->搜索备份状态</label>
-              <input data-portal-board-search-input id="resourceBackupQuery" type="search" autocomplete="off" placeholder="搜索覆盖域 / 运行记录"  data-portal-i18n-attrs="{&quot;placeholder&quot;: &quot;搜索覆盖域 / 运行记录&quot;}"/>
-            </div>
             <div data-portal-board-actions>
               <button data-portal-board-action="refresh" data-portal-toolbar-item data-portal-toolbar-priority="low" id="resourceBackupRefresh" type="button" aria-label="刷新备份状态" data-portal-tooltip="刷新备份状态" data-portal-i18n-attrs="{&quot;aria-label&quot;: &quot;刷新备份状态&quot;}"></button>
             </div>
@@ -46,22 +42,10 @@
         <div class="portalAsyncState" data-state="loading" data-density="panel" role="status">
           <span class="portalAsyncStateIcon" aria-hidden="true"></span>
           <strong class="portalAsyncStateTitle"><!--portal-i18n:"正在读取 Backup Center"-->正在读取 Backup Center</strong>
-          <span class="portalAsyncStateMessage"><!--portal-i18n:"正在核对备份库、定时策略和最近运行。"-->正在核对备份库、定时策略和最近运行。</span>
+          <span class="portalAsyncStateMessage"><!--portal-i18n:"正在读取每日副本状态。"-->正在读取每日副本状态。</span>
         </div>
       </div>
     </main>
 
-    <div class="portalDetailOverlay" data-portal-detail-overlay id="resourceBackupRunDetail" aria-hidden="true" hidden>
-      <section class="portalDetailSurface" data-portal-detail-surface data-portal-detail-size="wide" role="dialog" aria-modal="true" aria-labelledby="resourceBackupRunTitle">
-        <header class="portalDetailHeader">
-          <div>
-            <div class="portalDetailEyebrow"><!--portal-i18n:"BACKUP RUN"-->BACKUP RUN</div>
-            <h2 id="resourceBackupRunTitle"><!--portal-i18n:"运行详情"-->运行详情</h2>
-          </div>
-          <button class="portalDetailClose" data-portal-detail-close id="resourceBackupRunClose" type="button" aria-label="关闭运行详情" data-portal-icon="close" data-portal-i18n-attrs="{&quot;aria-label&quot;: &quot;关闭运行详情&quot;}"></button>
-        </header>
-        <div class="portalDetailBody" id="resourceBackupRunBody"></div>
-      </section>
-    </div>
   </body>
 </html>

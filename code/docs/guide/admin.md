@@ -42,23 +42,22 @@ Portal 创建的第一个账号自动成为 Portal 管理员，账号和管理�
 
 Resident 本身不含模型。它每次工作都要通过一个**执行账号**调用某个 Provider（Codex、Claude Code、Kimi Code、DSH、OpenCode 等 AI 编程工具，或直接调用的模型 API）。没有可用的执行账号，所有 Resident 都无法回复，包括每位用户的 Ask Me Anything。
 
-打开“Portal 管理”→“AI Backend”，依次配置 Provider、执行账号、模型 API 和 Backend 角色。页面和 HATG ISA 使用同一份站点登记：
+打开“Portal 管理”→“AI Backend”，依次配置 Provider、执行账号、模型 API 。页面和 HATG ISA 使用同一份站点登记：
 
 - **订阅账号**：用 `RegisterProviderAccount` 登记 Codex 或 Claude 的 `subscription_login` 账号，再在账号行打开登录会话。用 `GetProviderAccountLogin` 读取 Provider 的 `login_options.schema` 和 `login_options.values`，用 `CreateProviderAccountLogin` 的 `options` 提交适配器声明的选项。登录需要回填时，用 `UpdateProviderAccountLogin` 的 `authorization_code` 向现有会话提交该 Provider 要求的授权材料；取消使用 `CancelProviderAccountLogin`。订阅登记的 `config.account_dir` 保存主机目录的规范绝对路径。新建账号必须填写 `config.account_dir`，不设默认目录；指定位置不存在时创建空目录，已有目录直接使用其中的登录。删除登记保留目录。Codex 服务通过账号 ID 从正式登记读取并校验 `CODEX_HOME`，实例 runtime 清理重建后仍从登记取得账号目录。各实例运行自己的常驻进程，多个实例与终端 CLI 可共享同一账号目录，由 Provider 协调登录刷新。
 - **模型 API**：在新增或编辑表单中填写接口地址和 API Key，在“模型列表”中逐项添加服务商的模型标识，并选择一个默认模型。每个模型的“模型设置”中可启用或停用模型、勾选支持的推理强度，也可添加服务商提供的其他强度值。取消勾选可移除推理强度，自定义值也可点击旁边的 × 删除；保存后生效。直连该接口的 Resident 即可在对话设置中选择这些模型和推理强度。页面通过 `CreateModelApi` / `UpdateModelApi` 保存接口、默认模型和 `models` 目录；`api_profile` 执行账号通过 `config.api_id` 绑定接口。一次性 `secret` 经受控写入保存到密钥文件，更新时用 `changes.secret` 更换。不要把密钥放入账号 config、对话、日志或文档。
 - **用 API Key 运行 Agent Harness**：模型 API 默认只提供 Chat Completions。接口也支持其他协议时，在“高级设置”中声明（`protocols`）：`openai_responses`（`/responses`，Codex 使用）、`anthropic_messages`（Claude Code 使用，可指定地址和认证方式 Bearer 或 `x-api-key`）。保存接口后，后端自动提供所有协议兼容的运行器账号；“Agent 运行器”只选择接下来测试的账号，不会再登记第二个账号。Resident 可使用这些账号执行命令、编辑文件和使用工具。登记时 Portal 检查接口是否声明了该 Harness 需要的协议；仍有账号使用的协议不能撤下，接口也不能删除。
   - 不确定接口支持哪些协议时，点“高级设置”中的“检测接口协议”（`CheckModelApi`）：Portal 用表单中的地址、模型和密钥向 Chat Completions、Responses 和 Anthropic Messages 各发一次很短的请求，按结果勾选协议并选好 Anthropic 的认证方式，仍可手动修改。返回 2xx 且内容符合协议格式才算支持；检测会调用模型，可能产生少量费用，不修改登记。
   - Codex：密钥由 `codex login --with-api-key` 写入账号目录的 `auth.json`，`config.toml` 中由 Portal 维护的部分把整个 app-server 指向该接口，并关闭联网搜索、连接器、插件和遥测；模型及推理强度来自模型列表，`context_window` 用于自动压缩。修改接口地址或密钥会重写配置并重启该账号的 app-server，已有会话在重启后继续；账号有排队或运行中的执行时拒绝修改，只改模型列表不重启。
-  - Codex 默认路线：已选择 Codex 但没有指定路线时的 Provider 内部默认值。站点只有一个启用的 Codex 账号时，它就是默认路线；有多个时，在执行账号列表中对另一个启用的 Codex 账号点“设为默认路线”，原默认账号的标记同时取消。AMA 使用的站点默认 AI 仍需按下文配置。
+  - Codex 默认路线：已选择 Codex 但没有指定路线时的 Provider 内部默认值。站点只有一个启用的 Codex 账号时，它就是默认路线；有多个时，在执行账号列表中对另一个启用的 Codex 账号点“设为默认路线”，原默认账号的标记同时取消。
   - Claude Code：后台、标题和子代理请求都使用所选模型。
   - 并不是所有“OpenAI 兼容”接口都实现了 `/responses` 或 Anthropic Messages；以“接入并启用 AI”的测试结果为准。局域网内的接口如果需要绕过站点代理，请在网络设置中加入 `NO_PROXY`。
-- **Backend 角色**：用 `UpdateBackendRole` 设置账号、模型和推理强度。新建 Resident 可选角色，省略时使用 `default`；显式 provider、account_id 和 settings 优先。角色更改不会改写已有 Resident 或 Provider 会话绑定。
 
 “已接入的 AI”按模型 API 的连接名称合并展示，同一连接的模型和地址只显示一次；展开“查看执行账号”可区分 Codex、Kimi Code、OpenCode 和直连等运行方式，以及同一运行器下的不同账号。各账号保留独立的设置与测试、默认路线和删除操作。即使接口地址和默认模型相同，不同连接也分别展示。
 
-**启用 Ask Me Anything**：保存接口之后，还需完成账号的“测试并完成”，并勾选“用作默认 AI”。已保存的账号可从“已接入的 AI”中点击“设为默认 AI”进入测试；只有测试通过才更新 `default` Backend 角色。页面会显示尚未配置默认 AI 的提示，并标记当前默认 AI。Codex 的“默认路线”与站点的默认 AI 是不同设置，设置路线不能代替配置 Backend 角色。首次配置后，已有但尚未绑定后端的 AMA 和 Resident 会使用默认 AI；已有会话绑定保持不变。
+为 AMA 选择已登记的 Provider 和执行设置。通过“设置与测试”验证所选账号与模型，已有会话沿用其绑定。
 
-自定义 API 可以在余额未知时作为默认 AI 使用。自动选择按账号启用状态、模型兼容性、容量和已配置的计费范围选择账号。切换到其他 API 需要在后端顺序中显式配置。Home 上勾选或取消“允许使用 credits”会立即保存该账号的偏好。
+自定义 API 可以在余额未知时参与自动选择。自动选择按账号启用状态、模型兼容性、容量和已配置的计费范围选择账号。切换到其他 API 需要在后端顺序中显式配置。Home 上勾选或取消“允许使用 credits”会立即保存该账号的偏好。
 
 Provider 区的“检查更新”调用 `ListProviders(refresh=true)`，只查询已安装和可用版本并保存观察；安装和激活由运行时更新器负责。
 
@@ -208,9 +207,9 @@ Portal 管理员永远可以开关权限系统（“执行设置”中的权限�
 
 ### 备份
 
-几乎所有数据都在 PostgreSQL 中；另外还要备份实例的各区域（projects、lineages、skills、papers、uploads、features、provider-state，位置见“Portal 管理 → 数据目录”）、`secrets/`、清单 `instance.json` 和站点设置 `site.json`；`cache/`、`runtime/` 不需要备份。先导出数据库，再复制各区域。Portal 本身不执行备份，需要部署者另配备份程序（例如用 restic 定期备份数据库导出和上述目录）。配好备份服务后，“资源 → 备份”页面显示最近恢复点和自动计划，管理员可以在这里手动发起备份或校验，见设计条目 `decision_b06ae321a668`。
+几乎所有数据都在 PostgreSQL 中；另外还要备份实例的各区域（projects、lineages、skills、papers、uploads、features、provider-state，位置见“Portal 管理 → 数据目录”）、`secrets/`、清单 `instance.json` 和站点设置 `site.json`；`cache/`、`runtime/` 不需要备份。先导出数据库，再复制各区域。Portal 本身不执行备份，需要部署者另配备份程序（例如用 restic 定期备份数据库导出和上述目录）。“资源 → 备份”页面显示数据库转储与文件副本在本地和云端的最近成功时间，见设计条目 `decision_b06ae321a668`。
 
-本地 Restic 备份生产流程已下线。历史状态、仓库、云端数据、密码引用和 Restic 恢复工具保留；当前不提供新备份、维护或云复制入口。新实现另行配置。
+需要恢复历史快照时，维护者按恢复指南使用外部备份工具。
 
 ### 代码更新与发布
 

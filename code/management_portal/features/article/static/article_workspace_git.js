@@ -165,8 +165,7 @@
     let articleGitHistoryRequested = false;
     const articleGitRefresh = window.PortalRefreshCoordinator.create({
       key: () => state.selectedId,
-      interval: ARTICLE_GIT_REFRESH_MS,
-      initialDelay: ARTICLE_GIT_REFRESH_MS,
+      ...window.PortalRefreshCoordinator.contentOptions("article_files", () => state.selectedId),
       shouldRefresh: () => !!state.selectedId && !unregisteringArticles.has(state.selectedId) && !busyArticles.has(state.selectedId),
       fetch: async ({ key, signal }) => {
         const id = encodeURIComponent(key);

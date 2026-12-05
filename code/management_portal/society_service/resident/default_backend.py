@@ -1,13 +1,10 @@
 """Resolve intent before first admission; a live session keeps its binding."""
-from management_portal.execution.accounts import registrations as account_registrations
-from management_portal.execution.accounts.registrations import role_configuration
 from management_portal.execution.accounts.accounts import DefaultAccountUnavailable
-from management_portal.hatg.contracts import InstructionError
 from management_portal.execution.providers.catalog import AGENT_PROVIDERS
 
 
 class AccountChoiceRequired(DefaultAccountUnavailable):
-    """No account or named role was configured for this input."""
+    """No account was configured for this input."""
 
 
 class BackendUseDenied(AccountChoiceRequired):
@@ -37,34 +34,7 @@ def require_backend_use(record, provider, route_id):
 
 
 def selection_mode(record):
-    settings = record.get("execution_settings") or {}
-    if "account_selection" in settings:
-        return settings["account_selection"]
-    # Existing explicitly configured Residents stay fixed. Roles are the only
-    # provenance that authorizes the site's automatic account policy.
-    if settings.get("backend_role"):
-        try:
-            role = account_registrations.resolve_role(settings["backend_role"])
-        except InstructionError as error:
-            if error.details.get("reason") == "backend_role.not_configured":
-                return "fixed"  # A removed role cannot authorize changing accounts.
-            raise
-        return role["account_selection"]
-    return "fixed"
-
-
-def selection_priority(record):
-    """The role owns the site's ordered backend policy, shared by admission and recovery."""
-    name = (record.get("execution_settings") or {}).get("backend_role")
-    if not name:
-        return []
-    try:
-        role = account_registrations.resolve_role(name)
-    except InstructionError as error:
-        if error.details.get("reason") == "backend_role.not_configured":
-            return []
-        raise
-    return list(role.get("backend_priority") or [])
+    return (record.get("execution_settings") or {}).get("account_selection", "fixed")
 
 
 def _needs_account_route(record):
@@ -75,9 +45,7 @@ def _needs_account_route(record):
 
 
 def awaits_account_choice(record):
-    return (record.get("backend") not in (None, "")
-            and _needs_account_route(record)
-            and (record.get("execution_settings") or {}).get("backend_role") in (None, "", "default"))
+    return bool(record.get("backend")) and _needs_account_route(record)
 
 
 def has_session_binding(binding):
@@ -94,57 +62,28 @@ def selection_default(account):
 def configuration(record, binding):
     if has_session_binding(binding):
         return None
-    settings = record.get("execution_settings") or {}
-    configured = None
     if _needs_account_route(record):
-        name = settings.get("backend_role")
-        if awaits_account_choice(record) or not name:
-            raise AccountChoiceRequired("尚未选择执行账号")
-        try:
-            configured = role_configuration(name)
-        except InstructionError as error:
-            if error.details.get("reason") == "backend_role.not_configured":
-                raise AccountChoiceRequired("指定的后端角色尚未配置执行账号") from error
-            raise
-    if configured is None:
-        if selection_mode(record) != "auto":
-            return None
-        configured = {"backend": record["backend"], "backend_route_id": record.get("backend_route_id", ""),
-                      "runtime_settings": {**settings, "account_selection": "auto"}}
-    if configured["runtime_settings"].get("account_selection") == "auto":
-        from management_portal.execution.accounts.selection import select, observations, priority_candidates, compatible
+        raise AccountChoiceRequired("尚未选择执行账号")
+    if selection_mode(record) != "auto":
+        return None
+    backend = record["backend"]
+    route_id = record.get("backend_route_id", "")
+    runtime = dict(record.get("execution_settings") or {})
+    if backend != "provider_api":
         from management_portal.execution.accounts.registrations import registrations
-        backend = configured["backend"]
-        # A role is explicit authority to choose across backend kinds. A
-        # Resident configured with its own provider/model only opts into
-        # selecting a compatible account, not the site's default backend.
-        priority = selection_priority(record) if configured["runtime_settings"].get("backend_role") else []
-        # Without an Agent order, direct completion needs no native account observation.
-        if backend == "provider_api" and not priority:
-            return configured
-        runtime = configured["runtime_settings"]
+        from management_portal.execution.accounts.selection import observations, select
+
         from management_portal.execution.accounts.backends import usable
-        # Automatic selection only considers accounts whose AI backend this Resident may use.
+
         samples = observations()
         if record.get("resident_id"):
             samples = usable(record["resident_id"], samples)
-        source = next((r for r in registrations(backend) if r["route_id"] == configured["backend_route_id"]), {})
-        sample = next((a for a in samples if a["account_id"] == source.get("account_id")), {})
+        source = next((r for r in registrations(backend) if r["route_id"] == route_id), {})
+        anchor = source.get("account_id", "")
+        sample = next((a for a in samples if a["account_id"] == anchor), {})
         model = runtime.get("model") or selection_default(sample)
-        if priority:
-            ordered = priority_candidates(samples, priority, source=source, model=model,
-                                          effort=runtime.get("reasoning_effort", ""))
-            if not ordered:
-                raise DefaultAccountUnavailable("No enabled compatible backend in the configured order is available")
-            chosen = ordered[0]
-            if not model or not compatible(chosen, source):
-                model = selection_default(chosen)
-                runtime.pop("reasoning_effort", None)
-            configured.update(backend=chosen["provider"], backend_route_id=chosen["backend_route_id"])
-            runtime.update(model=model, account_selection="auto")
-            return configured
-        row = select(backend, anchor=source.get("account_id", ""), model=model,
-                     effort=runtime.get("reasoning_effort", ""), accounts=samples)
-        configured["backend_route_id"] = row["route_id"]
-        runtime.update(model=model, account_selection="auto")
-    return configured
+        selected = select(backend, anchor=anchor, model=model,
+                          effort=runtime.get("reasoning_effort", ""), accounts=samples)
+        route_id = selected["route_id"]
+        runtime["model"] = model
+    return {"backend": backend, "backend_route_id": route_id, "runtime_settings": runtime}

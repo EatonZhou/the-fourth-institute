@@ -2,11 +2,12 @@
 
 :module: spec.design-governance
 """
+from tests.support.resident_lifecycle_operations_test_support import task_relation
 import copy
 
 import pytest
 
-from management_portal.society_service import definition_collections; from management_portal.society_service.graph import graph_storage
+from management_portal.society_service.graph import graph_storage
 from management_portal.society_service.lineage.data_runtime import RuntimeCASConflict
 from management_portal.society_service.state_store import get_lineage_data_store
 from tests.support.isa_test_support import ok
@@ -52,7 +53,7 @@ def test_graph_batches_preserve_watch_and_handoff_transitions(lineage):
         value['program']['wires'][1].update(kind='route', target=node)
         value['edges'][0]['items'] = []
         graph_storage.put(c, lineage, value)
-        assert not c.execute('SELECT * FROM lineage_observation_targets WHERE edge_id=%s', (watch,)).fetchall()
+        assert c.execute('SELECT target_edge_id FROM lineage_edges WHERE edge_id=%s', (watch,)).fetchone()['target_edge_id'] is None
         assert not c.execute('SELECT * FROM lineage_handoff_items WHERE edge_id=%s', (handoff,)).fetchall()
         raise RollbackTrial()
 
@@ -64,25 +65,15 @@ def test_relational_graph_preserves_family_and_changes_only_edited_rows(lineage,
     state = get_lineage_data_store()
     with pytest.raises(RollbackTrial), state.database.transaction() as c:
         before = graph_storage.read_many(c, [lineage])[lineage]
-        before.update(definition_collections.read_many(c, [lineage])[lineage])
         assert family["facade_resident_id"] in {n["id"] for n in before["nodes"]}
         assert c.execute("SELECT count(*) n FROM lineage_nodes WHERE node_id=%s", (member,)).fetchone()["n"] == 1
         component = before["program"]["components"][0]
         untouched = c.execute("SELECT ctid::text token FROM lineage_components WHERE node_id=%s", (component["id"],)).fetchone()["token"]
         value = copy.deepcopy(before)
-        value["fragments"] = [{"id": "fragment_0123456789ab", "content": "A fragment", "attachments": []}]
+        value["program"]["components"] = list(reversed(value["program"]["components"]))
         graph_storage.put(c, lineage, value)
-        definition_collections.put(c, lineage, value)
         assert c.execute("SELECT ctid::text token FROM lineage_components WHERE node_id=%s", (component["id"],)).fetchone()["token"] == untouched
-        assert definition_collections.read_many(c, [lineage])[lineage]["fragments"][0]["content"] == "A fragment"
         raise RollbackTrial()
-
-
-def test_unknown_fragment_fields_are_rejected(lineage):
-    """Lineage 片段中的未知字段被拒绝"""
-    state = get_lineage_data_store()
-    with pytest.raises(ValueError, match="Unknown fragments fields"), state.database.transaction() as c:
-        definition_collections.put(c, lineage, {"fragments": [{"id": "fragment_0123456789ab", "content": "x", "unbounded": {"anything": True}}]})
 
 
 def test_missing_resident_reference_rolls_back_entire_graph(lineage):
@@ -105,7 +96,9 @@ def test_deleted_lineage_rejects_late_definition_write(lineage):
     with pytest.raises(RuntimeCASConflict, match='Lineage has been deleted'):
         state.put_lineage_definition(lineage, before, {})
     with state.database.read() as c:
-        row = c.execute('SELECT deleted_at,deleted_by FROM lineages WHERE lineage_id=%s', (lineage,)).fetchone()
+        from management_common.state import deletions
+        row = deletions.get(c, 'lineage', lineage)
+        assert c.execute('SELECT 1 FROM lineages WHERE lineage_id=%s', (lineage,)).fetchone() is None
         assert row['deleted_at'] and row['deleted_by'] == 'sample_admin'
 
 
@@ -121,7 +114,7 @@ def test_deleting_workspace_owner_deletes_nested_bindings_and_keeps_external_wor
     ws = get_workspace_store()
     with state.database.read() as c:
         original = {r['workspace_id'] for r in c.execute('SELECT workspace_id FROM resident_workspace_bindings WHERE resident_id=%s', (member,)).fetchall()}
-        operations_before = c.execute('SELECT * FROM resident_lifecycle_operations WHERE resident_id=%s ORDER BY operation_id', (member,)).fetchall()
+        operations_before = c.execute(f'SELECT * FROM {task_relation()} WHERE resident_id=%s ORDER BY operation_id', (member,)).fetchall()
         assert operations_before == []
     nested, external, unused = 'workspace_0123456789ab', 'workspace_0123456789ac', 'workspace_0123456789ad'
     ws.ensure(nested, record['owned_workspace']['path'] + '/family_memory', owner_id=owner)
@@ -141,7 +134,7 @@ def test_deleting_workspace_owner_deletes_nested_bindings_and_keeps_external_wor
     assert state.remove_residents([tombstone]) == []
     with state.database.read() as c:
         assert {r['workspace_id'] for r in c.execute('SELECT workspace_id FROM resident_workspace_bindings WHERE resident_id=%s', (member,)).fetchall()} == original | {external}
-        operations = c.execute('SELECT * FROM resident_lifecycle_operations WHERE resident_id=%s ORDER BY operation_id', (member,)).fetchall()
+        operations = c.execute(f'SELECT * FROM {task_relation()} WHERE resident_id=%s ORDER BY operation_id', (member,)).fetchall()
         assert len(operations) == 1
         assert operations[0]['operation_id'] == 'workspace-document:' + member
         from management_common.json_columns import json_value

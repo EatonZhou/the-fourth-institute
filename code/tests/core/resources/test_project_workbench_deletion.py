@@ -31,7 +31,7 @@ def test_pathless_workbench_and_all_versions_commit_with_project(monkeypatch, tm
     assert APP in result['resource_ids'] and is_deleted(APP)
     assert get_registry_store().get(PROJECTION_RELEASES, APP)['actor'] == 'alice'
     with store.connect() as connection:
-        for table, key in [('apps', 'id'), ('versions', 'app_id'), ('projects', 'app_id'),
+        for table, key in [('apps', 'id'), ('versions', 'app_id'),
                            ('preferences', 'app_id'), ('role_requests', 'workbench_id')]:
             assert not connection.execute(f'SELECT 1 FROM {table} WHERE {key}=%s', (APP,)).fetchone()
 
@@ -56,7 +56,7 @@ def test_rejected_project_delete_rolls_back_workbench_and_identity(monkeypatch, 
     root, store = setup_project(monkeypatch, tmp_path)
     if failure == 'entrypoint':
         with store.connect() as connection:
-            connection.execute('INSERT INTO native_entrypoints VALUES (%s,%s)', ('test-entry', APP))
+            connection.execute('UPDATE apps SET native_entrypoint=%s WHERE id=%s', ('test-entry', APP))
     else:
         def unavailable(*args, **kwargs):
             raise OSError('cleanup queue unavailable')

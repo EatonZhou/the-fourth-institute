@@ -32,7 +32,7 @@ def setup(monkeypatch, tmp_path):
     monkeypatch.setattr(native, 'get_service', lambda: runtime)
     monkeypatch.setattr(runtime, 'builtin_application', lambda name, actor: store.get(APP, actor, published=True))
     monkeypatch.setattr(store, 'require_write', lambda app, actor: None if actor == 'editor' else (_ for _ in ()).throw(PermissionError('editor required')))
-    monkeypatch.setattr(get_portal_ui_state_store(), 'key_lock_root', tmp_path / 'associations')
+
     state = {'revoked': False, 'reads': [], 'shared': True}
     def graph(actor, lineage):
         state['reads'].append((actor, lineage))

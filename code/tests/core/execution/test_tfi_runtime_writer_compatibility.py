@@ -16,7 +16,6 @@ import pytest
 from management_common.json_columns import json_value
 from management_portal.runtime import runtime_status
 from management_portal.execution.agent_data.data_store import AgentDataStore, get_agent_data_store
-from management_portal.execution.schema import install_execution_schema
 from management_portal.execution.context.seed import context_seed
 from management_portal.execution.contracts import ExecutionRequest
 from management_portal.execution.scheduler.service import Scheduler
@@ -25,23 +24,16 @@ from management_portal.society_service.state_store import LINEAGE_DATA_SCHEMA, L
 
 
 @pytest.mark.parametrize('store,table,tag,schema', [
-    ('AgentDataStore', 'agent_store_meta', 'tfi.agent-data.v20', 'agent'),
     ('LineageDataStore', 'lineage_meta', LINEAGE_DATA_SCHEMA, 'society'),
 ])
 def test_new_marker_and_existing_alias_startup_are_distinct(store, table, tag, schema):
     """显式安装写规范标记，重复安装和普通打开均保留已有标记及行版本。"""
     initial = configuration()
     with using_configuration(replace(initial, database_namespace=initial.database_namespace + '_writer')):
-        if store == 'AgentDataStore':
-            open_store = AgentDataStore
-            install = install_execution_schema
-        else:
-            from management_portal.resources.workspace.store import WorkspaceStore
-
-            # Lineage's current foreign key targets Workspace in this namespace.
-            WorkspaceStore().install()
-            open_store = LineageDataStore
-            install = LineageDataStore().install
+        from management_portal.resources.workspace.store import WorkspaceStore
+        WorkspaceStore().install()
+        open_store = LineageDataStore
+        install = LineageDataStore().install
 
         install()
         database = open_store().database
@@ -62,31 +54,14 @@ def test_new_marker_and_existing_alias_startup_are_distinct(store, table, tag, s
             assert row(open_store().database) == before
 
 
-@pytest.mark.parametrize('prefix', ['archive.', 'tfi.'])
-@pytest.mark.parametrize('version', ['v18', 'v17'])
-def test_runtime_status_reads_the_durable_marker_without_rewriting(prefix, version, monkeypatch):
-    """状态页报告数据库可读性，同时保留标记原文。"""
+def test_runtime_status_reports_code_schema(monkeypatch):
+    from management_common.agent_data_schema import AGENT_DATA_SCHEMA
     store = AgentDataStore()
     monkeypatch.setattr(runtime_status, "exchange",
                         lambda *_args, **_kwargs: agent_data_schema_marker(SimpleNamespace(agent_data=store), {}))
-    marker = prefix + 'agent-data.' + version
-    store.database.write(lambda connection: connection.execute(
-        "UPDATE agent_store_meta SET value=%s WHERE key='schema'", (marker,)))
-    def row():
-        with store.database.read() as connection:
-            return dict(connection.execute(
-                "SELECT value,xmin::text AS row_version FROM agent_store_meta WHERE key='schema'").fetchone())
-    before = row()
-    try:
-        result = runtime_status.portal_runtime_status()
-        assert result['schema'] == 'tfi.portal-runtime-status.v1'
-        assert result['agent_data'] == dict(
-            expected_schema='tfi.agent-data.v20', actual_schema=marker)
-        assert result['ready'] and result['ok']
-        assert row() == before
-    finally:
-        store.database.write(lambda connection: connection.execute(
-            "UPDATE agent_store_meta SET value='tfi.agent-data.v20' WHERE key='schema'"))
+    result = runtime_status.portal_runtime_status()
+    assert result["agent_data"] == {"expected_schema": AGENT_DATA_SCHEMA, "actual_schema": AGENT_DATA_SCHEMA}
+    assert result["ready"] and result["ok"]
 
 
 def execution_receipts(store, column):

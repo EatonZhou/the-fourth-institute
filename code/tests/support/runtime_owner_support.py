@@ -4,10 +4,9 @@ import time
 
 from management_common.postgres.database import close_all_database_pools
 from management_portal.execution.agent_data.data_store import reset_agent_data_store_for_tests
-from management_portal.execution.harness.evolution import PolicyCellCache
 from management_portal.identity import agent_token_auth
 from management_portal.notifications import close_notifications
-from management_portal.permission_system import forget_implementation, forget_mode
+from management_portal.permission_system import forget_implementation
 from management_portal.workbench.integration import resource_index_backend
 from management_portal.resources.registry_store import reset_registry_store_for_tests
 from management_portal.society_service.resident.conversation_stream import reset_repositories_for_tests
@@ -29,9 +28,7 @@ def reset_process_owners() -> None:
     reset_lineage_data_store_for_tests()
     reset_registry_store_for_tests()
     reset_repositories_for_tests()
-    PolicyCellCache.reset_for_tests()
     forget_implementation()
-    forget_mode()
     close_all_database_pools()
 
 
@@ -45,13 +42,10 @@ def reset_test_database(database_url: str, namespace: str) -> None:
 
     prefix = f"{namespace}_"
     contract_tables = {
-        "agent_store_meta",
         "directory_dependency_state",
         "execution_store_meta",
         "lineage_meta",
         "projection_meta",
-        "resource_index_meta",
-        "registry_meta",
         "state_schema",
     }
     for attempt in range(5):

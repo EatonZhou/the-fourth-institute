@@ -99,7 +99,6 @@ def declarations(native_providers: tuple[str, ...]) -> tuple[D, ...]:
             R("title", description="名称"),
             P("provider", description="执行后端；provider_api 使用 account_id 指定已登记的模型 API", enum=(*native_providers, "provider_api")),
             P("account_id", description="所选后端的账号路线；省略时使用命名 Backend 角色或注册默认配置，不读取调用者偏好"),
-            P("backend_role", description="显式选择的 Backend 角色"),
             P("settings", "object", "初始运行设置，随创建一次提交", properties=SETTINGS_FIELDS),
             P("reporting", "object", "初始汇报策略，省略时使用 Resident 默认", properties=REPORTING_PROPERTIES),
             P("workspace_paths", "array", "额外绑定的工作目录", items={"type": "string"}),

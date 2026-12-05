@@ -6,7 +6,6 @@ from __future__ import annotations
 
 from tests.support.portal_asgi_test_support import post_browser_instruction
 from tests.support.security_http_support import session_handler, session_urlopen
-from management_portal.resources import knowledge_archive_backend
 from management_portal.web import knowledge_item_chat_backend
 from management_portal.resources import resource_views
 from management_portal import resources as resources_api
@@ -202,20 +201,6 @@ def test_knowledge_attachment_image_uses_authenticated_actor(tmp_path):
         thread.join(timeout=2)
 
 
-def test_knowledge_archive_unavailable_keeps_service_error_response(tmp_path, monkeypatch):
-    """知识归档服务不可用时，创建归档请求返回 503 并带出服务名"""
-    from management_common.instance_services import unit_name
-    from tests.support.instance_test_support import select_instance
-    instance = select_instance(monkeypatch, tmp_path / 'instance')
-    document = instance.document
-    document['services']['components'].append('knowledge-archive-agent')
-    (instance.root / 'instance.json').write_text(json.dumps(document))
-    unavailable = knowledge_archive_backend.KnowledgeArchiveServiceUnavailable
-    with mock.patch.object(knowledge_archive_backend.knowledge_archive_backend, "create_job",
-                           side_effect=unavailable("archive unavailable")):
-        status, error = post_browser_instruction("CreateKnowledgeArchive", {}, username="reader")
-    assert status == 503 and error["code"] == "instruction.owner_unavailable"
-    assert error["details"]["service"] == unit_name(instance, "knowledge-archive-agent")
 
 
 @pytest.mark.parametrize("kind,filename", [("text", "notes.txt"), ("image", "figure.png")])
@@ -480,74 +465,6 @@ def test_knowledge_card_click_http_chain_accepts_public_records_without_file_id(
         thread.join(timeout=2)
 
 
-def test_archive_apply_preserves_partial_receipt_and_waits_for_index(monkeypatch):
-    from concurrent.futures import ThreadPoolExecutor
-    from http.server import BaseHTTPRequestHandler
-    from management_common.portal.paths import path as portal_path
-
-    partial = {"applied": [{"path": "/fixture/one.md"}, {"error": "already exists"},
-                           {"path": "/fixture/two.md"}], "status": "applied", "remaining": ["three"]}
-    requests = []
-    hints = []
-    entered, release = threading.Event(), threading.Event()
-
-    class Archive(BaseHTTPRequestHandler):
-        def log_message(self, *args):
-            pass
-
-        def do_POST(self):
-            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-            requests.append((self.path, body))
-            status, value = {
-                "partial": (200, partial), "empty": (200, {"applied": []}),
-                "denied": (403, {"error": "archive access denied"}),
-            }[body["archive_id"]]
-            self.send_response(status)
-            self.end_headers()
-            self.wfile.write(json.dumps(value).encode())
-
-    def notify(**kwargs):
-        hints.append((kwargs["path"], kwargs["kind"], kwargs["wait"], kwargs["timeout"]))
-        if kwargs["path"] == "/fixture/one.md":
-            raise RuntimeError("fixture index is busy")
-        if kwargs["wait"]:
-            entered.set()
-            assert release.wait(8)
-        return {"accepted": True}
-
-    def post(identifier):
-        return post_browser_instruction("ApplyArchiveDrafts", {"archive_id": identifier, "draft_ids": ["one", "two"]},
-                                        username="reader")
-
-    monkeypatch.setattr(web_resources, "get_resource_service", lambda: SimpleNamespace(notify_source_changed=notify))
-    client = knowledge_archive_backend.knowledge_archive_backend
-    with ThreadingHTTPServer(("127.0.0.1", 0), Archive) as archive:
-        monkeypatch.setattr(client, "_base_url", f"http://127.0.0.1:{archive.server_port}")
-        thread = threading.Thread(target=archive.serve_forever, daemon=True)
-        thread.start()
-        try:
-            with ThreadPoolExecutor(max_workers=1) as pool:
-                pending = pool.submit(post, "partial")
-                try:
-                    assert entered.wait(8) and not pending.done()
-                finally:
-                    release.set()
-                assert pending.result() == (200, partial)
-            fence = (str(portal_path("projects")), "created", True, 60.0)
-            assert hints == [("/fixture/one.md", "created", False, 60.0),
-                             ("/fixture/two.md", "created", False, 60.0), fence]
-            hints.clear()
-            assert post("empty") == (200, {"applied": []})
-            assert hints == [fence]
-            hints.clear()
-            assert post("denied")[0] == 403
-            assert hints == []
-            assert requests == [("/api/archive/apply", {"actor": "reader", "archive_id": name,
-                                "draft_ids": ["one", "two"]}) for name in ("partial", "empty", "denied")]
-        finally:
-            release.set()
-            archive.shutdown()
-            thread.join()
 
 
 def test_knowledge_detail_mutation_routes_use_root_and_session(monkeypatch, permissions):
@@ -641,20 +558,3 @@ def test_catalog_search_instructions_reuse_saved_knowledge_search(monkeypatch):
     cancel.assert_called_once()
     assert notify.call_args_list == [mock.call(resource_id=hit["search_id"], resource_type="search", kind=kind)
                                      for kind in ("created", "updated", "deleted")]
-
-
-def test_knowledge_archive_create_replay_reads_job_without_resubmitting(monkeypatch):
-    client = knowledge_archive_backend.knowledge_archive_backend
-    job = {"job": {"archive_id": "archive_0123456789ab", "status": "queued"}}
-    calls = []
-    def request(method, path, payload=None):
-        calls.append((method, path, payload))
-        return job
-
-    monkeypatch.setattr(client, "_request", request)
-    args = {"source_text": "fixture", "source_items": [], "project_hint": "example", "archive_policy": "strict"}
-    assert post_browser_instruction("CreateKnowledgeArchive", args, username="reader", key="create-job") == (200, job)
-    job["job"]["status"] = "review"
-    assert post_browser_instruction("CreateKnowledgeArchive", args, username="reader", key="create-job") == (200, job)
-    assert calls == [("POST", "/api/archive/create", {**args, "actor": "reader"}),
-                     ("GET", "/api/archive/job?actor=reader&id=archive_0123456789ab", None)]

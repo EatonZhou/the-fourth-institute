@@ -17,14 +17,12 @@ class ConversationTail:
         self.events = deque(maxlen=64)
         self.watermark = 0
         self.identity_revision = 0
-        self.record = None
         self.verified_at = 0.0
         self.durable_cursor = 0
 
     def invalidate(self):
         with self.condition:
             self.identity_revision += 1
-            self.record = None
             self.verified_at = 0.0
             self.condition.notify_all()
 
@@ -61,15 +59,17 @@ class ConversationTail:
         # missed/late notifications, shared among all readers of this tail.
         now = time.monotonic()
         with self.condition:
-            return (now - _relay_scan < 5 and now - self.verified_at < 120
+            return (now - _relay_scan < 65 and now - self.verified_at < 120
                     and self.identity_revision == revision
                     and cursor == max(self.durable_cursor, self.watermark))
 
-    def wait(self, cursor, revision, timeout):
+    def wait(self, cursor, revision, timeout, *, state=None):
         deadline = time.monotonic() + timeout
         with self.condition:
             while self.watermark <= cursor and self.identity_revision == revision:
                 remaining = deadline - time.monotonic()
+                if state is not None and state[1] is not None and not state[0].current(state[1]):
+                    break
                 if remaining <= 0 or shutdown_requested():
                     break
                 # A draining socket owner has a separate shutdown event.

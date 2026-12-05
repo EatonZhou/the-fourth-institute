@@ -26,12 +26,12 @@ def configuration(monkeypatch):
     monkeypatch.setattr(config, "portal_database", lambda **_kwargs: database)
     monkeypatch.setattr(application_targets, "portal_database", lambda **_kwargs: database)
     with database.install_schema() as connection:
-        connection.execute("CREATE TABLE lineages (lineage_id TEXT PRIMARY KEY, deleted_at TEXT)")
-        connection.execute("CREATE TABLE residents (resident_id TEXT PRIMARY KEY, deleted_at TEXT)")
-        connection.execute("INSERT INTO lineages VALUES (%s,NULL),(%s,NULL)", (A, B))
-        connection.execute("CREATE TABLE lineage_nodes (node_id TEXT PRIMARY KEY,lineage_id TEXT,node_type TEXT,deleted_at TEXT)")
-        connection.execute("INSERT INTO residents VALUES ('resident_111111111111',NULL),('resident_222222222222',NULL)")
-        connection.execute("INSERT INTO lineage_nodes VALUES ('resident_111111111111',%s,'resident',NULL),('resident_222222222222',%s,'resident',NULL)", (A, B))
+        connection.execute("CREATE TABLE lineages (lineage_id TEXT PRIMARY KEY)")
+        connection.execute("CREATE TABLE residents (resident_id TEXT PRIMARY KEY)")
+        connection.execute("INSERT INTO lineages VALUES (%s),(%s)", (A, B))
+        connection.execute("CREATE TABLE lineage_nodes (node_id TEXT PRIMARY KEY,lineage_id TEXT,node_type TEXT)")
+        connection.execute("INSERT INTO residents VALUES ('resident_111111111111'),('resident_222222222222')")
+        connection.execute("INSERT INTO lineage_nodes VALUES ('resident_111111111111',%s,'resident'),('resident_222222222222',%s,'resident')", (A, B))
         application_targets.create_schema(connection)
     return database
 
@@ -73,23 +73,25 @@ def test_read_cas_freeze_switch_resume_without_workbench_mutation(configuration)
 
 
 def test_missing_deleted_target_and_repair(configuration):
-    """TAU 目标不存在时拒绝配置，目标被删除后停止接收，暂停后切换到有效目标即可修复
+    """TAU 目标不存在时拒绝配置，目标硬删除后停止接收，按未配置修订绑定有效目标即可修复
 
     :design-point:"""
     with pytest.raises(KeyError):
         config.update("tau", {"target_id": "lineage_999999999999"}, "admin", expected_revision=0)
     config.update("tau", {"target_id": A}, "admin", expected_revision=0)
     with configuration.transaction() as connection:
-        connection.execute("UPDATE lineages SET deleted_at='deleted' WHERE lineage_id=%s", (A,))
+        connection.execute("DELETE FROM lineages WHERE lineage_id=%s", (A,))
     assert not config.get("tau")["target_available"]
     with pytest.raises(config.ConfigurationConflict):
         with config.admission_scope("tau"):
             pytest.fail("deleted target")
-    config.update("tau", {"admission_paused": True}, "admin", expected_revision=1)
-    with pytest.raises(KeyError):
-        config.update("tau", {"admission_paused": False}, "admin", expected_revision=2)
-    config.update("tau", {"target_id": B}, "admin", expected_revision=2)
-    assert config.get("tau")["admission_paused"]
+    assert config.get("tau")["revision"] == 0
+    with pytest.raises(application_targets.ApplicationUnconfigured):
+        application_targets.lineage("tau")
+    with pytest.raises(config.ConfigurationConflict):
+        config.update("tau", {"target_id": B}, "admin", expected_revision=1)
+    config.update("tau", {"target_id": B}, "admin", expected_revision=0)
+    assert application_targets.lineage("tau") == B
 
 
 def test_configuration_stores_update_time_as_an_absolute_instant(configuration):
@@ -187,7 +189,7 @@ def test_freeze_waits_for_durable_admission_then_rejects_new_work(configuration,
 def test_feature_applications_come_from_the_installed_features(configuration, monkeypatch):
     """功能的应用目标由功能声明：缺少该功能时它的应用名不再被接受，其行原样保留
 
-    Notice Board 分类和 TAU 通过 ``application.targets`` 声明自己的应用和目标类型；核心应用不经过功能声明。
+    TAU 通过 ``application.targets`` 声明自己的应用和目标类型；核心应用不经过功能声明。
 
     :module: lineage.service
     :design: decision_6591e7793116, decision_15aab18c0ab3
@@ -195,7 +197,8 @@ def test_feature_applications_come_from_the_installed_features(configuration, mo
     """
     from management_common import feature_contributions as portal_features
 
-    assert config.get("notice_classifier")["supports_admission_pause"] is False
+    with pytest.raises(ValueError, match="Unknown application"):
+        config.get("notice_classifier")
     assert config.get("tau")["supports_admission_pause"] is True
     config.update("tau", {"target_id": A}, "admin", expected_revision=0)
     monkeypatch.setattr(portal_features, "contributions", lambda hook: ())
@@ -208,7 +211,7 @@ def test_feature_applications_come_from_the_installed_features(configuration, mo
 
 
 OTHER_APPLICATIONS = [
-    "resident_discovery", "resident_summary", "notice_classifier",
+    "resident_discovery", "resident_summary",
     *("semantic_search:" + value for value in application_targets.SEARCH_SURFACES),
     *("resource_chat:" + value for value in application_targets.CHAT_TYPES),
 ]
@@ -236,9 +239,12 @@ def test_other_applications_share_cas_and_reject_unsupported_admission_controls(
             config.update(application, {"admission_paused": paused}, "admin", expected_revision=2)
     assert config.get(application) == switched
     if resident:
+        assert application_targets.resident(application) == {"resident_id": second, "lineage_id": B}
         with configuration.transaction() as connection:
-            connection.execute("UPDATE residents SET deleted_at='deleted' WHERE resident_id=%s", (second,))
+            connection.execute("DELETE FROM residents WHERE resident_id=%s", (second,))
         assert not config.get(application)["target_available"]
+        with pytest.raises(application_targets.ApplicationUnconfigured):
+            application_targets.resident(application)
     assert config.get("tau")["revision"] == 0  # per-application rows
 
 

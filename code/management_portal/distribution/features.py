@@ -13,8 +13,7 @@ import re
 # deployment.system_workflow to it. Distribution modules share this one value.
 SYSTEM = 'lineage_ed619225d417'
 SCHEMA = 'tfi.release-feature-states.v1'
-SWITCH_KEYS = {'system:request-timing:enabled': 'model_request_timing',
-               'system:harness-recording:enabled': 'harness_recording'}
+SWITCH_KEYS = {'system:request-timing:enabled': 'model_request_timing'}
 
 
 def _spec(identity, title, default, owner, *, code=(), runtime=(), requires=(), **extra):
@@ -28,13 +27,8 @@ def _spec(identity, title, default, owner, *, code=(), runtime=(), requires=(), 
 
 def catalog(source=None):
     values = [
-        _spec('permission_system', '权限系统', True, 'ExecutionSettings.permission_system_enabled initial TRUE',
-              adapter='permission_setting', mandatory=True),
-        _spec('resident_semantic_search', 'Resident 向量／语义搜索', False, 'management_common.embedding_feature.enabled',
-              requires=('local_embedding_model', 'embedding_dependencies'), adapter='embedding_setting'),
+        _spec('permission_system', '权限系统', True, 'required by Portal', adapter='availability', mandatory=True),
         _spec('model_request_timing', '模型请求时间记录', True, 'ExecutionSettings.service_settings initial TRUE', adapter='execution_setting', field='model_request_timing_enabled'),
-        _spec('harness_recording', 'Harness 记录', True, 'ExecutionSettings.service_settings initial TRUE', adapter='execution_setting', field='harness_recording_enabled'),
-        _spec('wall_scheduling', 'WALL 定时任务', True, 'WallState.read missing scheduled_jobs=True', code=('wall',), runtime=('wall',), adapter='wall_setting'),
         _spec('telepus', 'Telepus', False, 'independent installation has no Telepus service units', requires=('local_telepus_units', 'local_telepus_configuration'), adapter='telepus_services'),
         _spec('tau', 'TAU', True, 'application_target_configuration: new admission_paused=False', code=('test_framework',), runtime=('test_framework',), requires=('local_tau_target', 'local_backend_account'), adapter='application_admission', application='tau'),
         _spec('pulse', 'Pulse', None, 'explicit intent; native component mapping is not an installation default', adapter='native_component_switch'),
@@ -67,8 +61,7 @@ def catalog(source=None):
             events = sorted(i for i in members if i in nodes and nodes[i]['node_type'] == 'event_source')
             if len(aliases) == 1:
                 item = by_id[next(iter(aliases))]
-                option = 'request_timing_lineage_id' if item['id'] == 'model_request_timing' else 'harness_recording_lineage_id'
-                item['workflow_binding'] = {option: SYSTEM}
+                item['workflow_binding'] = {'request_timing_lineage_id': SYSTEM}
             else:
                 feature_id = 'flow:' + identity
                 item = _spec(feature_id, title, None, 'unset: source progress is frozen, not an installation default', adapter='lineage_events', requires=('local_workflow_configuration',))
@@ -82,16 +75,18 @@ def catalog(source=None):
             item.setdefault('event_sources', []).extend({'lineage_id': SYSTEM, 'source_id': event} for event in events)
             if not events or len(aliases) > 1:
                 item['mapping_error'] = 'Flow has no unique supported event-source enable mapping'
-            # These semantic keys are owned by the existing System definitions.
-            for prefix, dependency in [('system:backup:', 'backup'), ('system:notice_classifier:', 'notice_board')]:
-                if any(k and k.startswith(prefix) for k in keys):
-                    item['code_requires'] = sorted(set(item['code_requires']) | {dependency})
     return {'schema': SCHEMA, 'features': list(by_id.values())}
 
 
 def normalize_snapshot(snapshot):
     """Save a single map for new configs/runs; never mutate historical records."""
     value = deepcopy(snapshot)
+    # Historical run snapshots are immutable. Resolve only settings still offered
+    # by this installation when deriving a new package from a saved selection.
+    for field in ('feature_states', 'optional_features'):
+        if isinstance(value.get(field), dict):
+            for retired in ('harness_recording', 'resident_semantic_search', 'wall_scheduling'):
+                value[field].pop(retired, None)
     if 'resource_lineage_options' in value:
         from .lineage_options import normalize_preferences
         value['resource_lineage_options'] = normalize_preferences(value['resource_lineage_options'])
@@ -268,7 +263,7 @@ def selection_snapshot(snapshot, resolution):
     value['projects_page'] = 'projects' in included
     value['test_view'] = 'test_view' in included
     value['optional_features'] = {key: key in included for key in (value.get('optional_features') or {})}
-    value['optional_features'].update({key: key in included for key in ['resident_semantic_search','model_request_timing','harness_recording','wall_scheduling','telepus','tau','test_framework']})
+    value['optional_features'].update({key: key in included for key in ['model_request_timing','telepus','tau','test_framework']})
     selected = []
     for spec in resolution['catalog']['features']:
         if spec['id'] in included:

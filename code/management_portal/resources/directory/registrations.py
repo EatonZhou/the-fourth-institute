@@ -53,12 +53,13 @@ def suppress_removed(writer, collection, resource_id, entries):
         })
 
 
-def is_deleted(resource_id, *, connection=None):
+def is_deleted(resource_id, *, connection=None, kind=None):
+    from ..deleted_identity_boundary import resource_kind
     registry = get_registry_store()
     from contextlib import nullcontext
     with nullcontext(connection) if connection is not None else registry.database.read() as conn:
-        return conn.execute(f'SELECT 1 FROM "{registry.database.schema}".deleted_identities WHERE resource_id=%s',
-                            (resource_id,)).fetchone() is not None
+        return conn.execute(f'SELECT 1 FROM "{registry.database.schema}".deleted_identities WHERE kind=%s AND resource_id=%s',
+                            (kind or resource_kind(resource_id), resource_id)).fetchone() is not None
 
 
 def excluded_from_scan(resource_id, path):
@@ -74,16 +75,41 @@ def unregister_identity(resource_id, *, connection, actor='', preserved_paths=()
     _unregister_identity_metadata(resource_id, connection=connection, actor=actor)
 
 
+def record_removal(conn, kind, resource_id, *, actor, title="", parent_id="", owner_id="", project_id="", deleted_at=None):
+    from management_common.state import deletions
+    from management_common.tasks.schema import schema
+    from management_portal.hatg.kernel import current_instruction_id
+    from psycopg.types.json import Jsonb
+    active=deletions.current_operation()
+    service=active[0] if active else "ResourceService"
+    cause=(active[1] if active else current_instruction_id()) or conn.execute("SELECT 'resource-delete:'||pg_current_xact_id()::text AS cause").fetchone()["cause"]
+    if not deletions.record(conn,kind,resource_id,cause=cause,deleted_by=actor,title=title,parent_id=parent_id,
+                            owner_id=owner_id,project_id=project_id,deleted_at=deleted_at):
+        return
+    item=dict(kind=kind,resource_id=resource_id,title=title,parent_id=parent_id,owner_id=owner_id,project_id=project_id)
+    routes=deletions.routes_for((kind,))
+    steps=list(routes)
+    # Freeze the complete cascade in the deleting transaction. Only a row created
+    # by this transaction may grow; a committed operation cannot acquire new victims.
+    jobs=schema()+".tasks"
+    appended=conn.execute(f"""UPDATE {jobs} SET payload=jsonb_set(jsonb_set(payload,'{{objects}}',
+        payload->'objects'||%s::jsonb),'{{steps}}',(SELECT coalesce(jsonb_agg(name ORDER BY name),'[]'::jsonb)
+        FROM (SELECT DISTINCT jsonb_array_elements_text(payload->'steps'||%s::jsonb) AS name) step))
+        ||jsonb_build_object('routes', (payload->'routes') || %s::jsonb)
+        WHERE kind=%s AND task_id=%s AND actor=%s AND state='queued' AND attempts=0
+          AND xmin=pg_current_xact_id()::xid""",(Jsonb([item]),Jsonb(steps),Jsonb(routes),"deletion-cleanup."+deletions.SERVICES[service],cause,actor)).rowcount
+    if not appended:
+        deletions.enqueue_cleanup(conn,service,cause,objects=[item],steps=steps,actor=actor,subject=resource_id)
+
+
 def _unregister_identity_metadata(resource_id, *, connection, actor='', release_projections=True):
     """Enlist tombstone/projection/permissions after the directory owner decision."""
-    registry = get_registry_store()
-    connection.execute(f'INSERT INTO "{registry.database.schema}".deleted_identities(resource_id) VALUES (%s) ON CONFLICT DO NOTHING',
-                       (resource_id,))
-    from ..config import resource_database_schema
-    from management_common.portal.database import portal_database
-    table = f'"{portal_database(schema=resource_database_schema()).schema}".resource_registration_operations'
-    if connection.execute('SELECT to_regclass(%s)', (table,)).fetchone()[0]:
-        connection.execute(f'UPDATE {table} SET deleted=TRUE WHERE resource_id=%s', (resource_id,))
+    from management_common.resource.identity import get_resource_type_registry
+    try:
+        kind = get_resource_type_registry().parse(resource_id).resource_type
+    except ValueError:
+        kind = "project"
+    record_removal(connection,kind,resource_id,actor=actor)
     from management_portal import permission_system
     permission_system.unregister_resources([resource_id], connection=connection)
     if release_projections:
@@ -286,8 +312,8 @@ def retire_workspace_registration(row, *, connection, actor, pending_dependency=
     # Registration-only retirement must not schedule that indirect cascade.
     _unregister_identity_metadata(identity, connection=connection, actor=actor,
                                   release_projections=False)
-    connection.execute(f'INSERT INTO {deps.schema()}.identity_retirements(identity,root,plan) '
-                       'VALUES (%s,%s,%s)', (identity, location, json.dumps(plan)))
+    from management_common.state.deletions import freeze_directory
+    freeze_directory(connection, identity, location, plan)
     return plan
 
 
@@ -308,7 +334,7 @@ def unregister_tree(roots=(), *, connection, actor, workspace_ids=(), owner_ids=
     workspace = get_workspace_store()
     # The directory queue serializes registration, movement and deletion. Read
     # the closure without locking unrelated FK targets used by Resident writes.
-    rows = connection.execute(f'SELECT * FROM {workspace.table} WHERE deleted_at IS NULL ORDER BY workspace_id').fetchall()
+    rows = connection.execute(f'SELECT * FROM {workspace.table} ORDER BY workspace_id').fetchall()
     registry = get_registry_store()
     roots = {lexical_path(root) for root in roots}
     selected, owners, resource_ids = set(workspace_ids), set(owner_ids), set()
@@ -351,7 +377,7 @@ def unregister_tree(roots=(), *, connection, actor, workspace_ids=(), owner_ids=
         selected_rows = [row for row in rows if row['workspace_id'] in selected]
         rows = connection.execute(
             f'SELECT * FROM {workspace.table} WHERE workspace_id=ANY(%s) '
-            'AND deleted_at IS NULL ORDER BY workspace_id FOR UPDATE',
+            'ORDER BY workspace_id FOR UPDATE',
             ([row['workspace_id'] for row in selected_rows],)).fetchall()
         # Ownership handoffs take the directory queue, so none finishes after the
         # closure was read. Refuse a selection changed by a writer that bypassed

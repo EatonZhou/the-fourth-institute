@@ -1,5 +1,4 @@
 """Script completion produces a new occurrence; failures notify Lineage admins."""
-from management_common.canonical_json import canonical_json_digest
 from pathlib import Path
 from . import store
 from ..lineage import domain as lineage_domain, program_queries as lineage_program_queries, primitives as lineage_primitives, failure_notifications as lineage_failure_notifications
@@ -13,14 +12,7 @@ def actionable_failure(record):
 
 
 def first_failure(record):
-    if not actionable_failure(record) and record.get('status') != 'succeeded':
-        return False
-    def digest(value):
-        return canonical_json_digest(value, compact=False)
-    script_key = digest([record.get('path'), record.get('argv', []), record.get('arguments', {})])
-    fingerprint = digest([record.get('status'), record.get('error_code'), record.get('exit_code'),
-                          record.get('stderr_tail'), record.get('sha256')])
-    return store.failure_episode(record, script_key, fingerprint)
+    return actionable_failure(record) and store.first_distinct_failure(record)
 
 
 def publish(record):

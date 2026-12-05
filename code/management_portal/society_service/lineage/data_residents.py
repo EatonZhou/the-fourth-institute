@@ -23,10 +23,6 @@ def resident_from_row(row: Any) -> dict[str, Any]:
                  project_id=str(row.get('lineage_project_id') or ''),
                  lineage_title=str(row.get('lineage_title') or ''),
                  lineage_project_id=str(row.get('lineage_project_id') or ''))
-    if value.get('deleted_at'):
-        value['project_id'] = str(value.get('historical_project_id') or value['project_id'])
-        if not row.get('lineage_id'):
-            value.pop('lineage_id', None)
     if "principal_hierarchy" in value:
         from ..principal_hierarchy import level_for_resident
         home = {"leader_resident_id": row.get("home_leader"), "lineage_membership": row.get("home_membership"),
@@ -36,7 +32,7 @@ def resident_from_row(row: Any) -> dict[str, Any]:
 
 
 def resident_select(where: str = "", *, include_deleted: bool = False) -> str:
-    selections = ['r.*', 'l.title AS lineage_title', 'l.project_id AS lineage_project_id', 'l.leader_resident_id AS home_leader', 'l.lineage_membership AS home_membership', 'EXISTS(SELECT 1 FROM project_lineage_entries p WHERE p.lineage_id=l.lineage_id) AS home_is_project']
+    selections = ['r.*', 'l.title AS lineage_title', 'l.project_id AS lineage_project_id', 'l.leader_resident_id AS home_leader', 'l.lineage_membership AS home_membership', 'l.is_project_entry AS home_is_project']
     joins = []
     for index, (table, fields) in enumerate(resident_storage.DOMAIN_TABLES.items()):
         if table == 'residents':
@@ -48,10 +44,6 @@ def resident_select(where: str = "", *, include_deleted: bool = False) -> str:
             for column in resident_storage.columns(fields)
         )
         joins.append(f'LEFT JOIN {table} AS {alias} USING(resident_id)')
-    if not include_deleted:
-        where = 'WHERE r.deleted_at IS NULL ' + (
-            'AND ' + where[6:] if where.startswith('WHERE ') else where
-        )
     membership_join = 'LEFT JOIN' if include_deleted else 'JOIN'
     return ('SELECT ' + ', '.join(selections) + f' FROM (SELECT resident.*,node.lineage_id FROM residents resident {membership_join} lineage_nodes node ON node.node_id=resident.resident_id) AS r '
             + 'LEFT JOIN lineages AS l USING(lineage_id) ' + ' '.join(joins) + ' ' + where)
@@ -72,11 +64,10 @@ class _ResidentRows:
         if not rows:
             return cls([], {}, {}, {})
         ids = [row['resident_id'] for row in rows]
-        active = [row for row in rows if not row['deleted_at']]
         bindings = workspace_storage.bindings_for_residents(connection, ids)
         paths = workspace_registration.registered_paths(
-            [row['owned_workspace_id'] for row in active] +
-            [binding['workspace_id'] for row in active for binding in bindings[row['resident_id']]],
+            [row['owned_workspace_id'] for row in rows] +
+            [binding['workspace_id'] for row in rows for binding in bindings[row['resident_id']]],
             connection=connection, include_deleted=True,
         )
         return cls(rows, bindings, paths, family_storage.resident_roles(connection, ids))
@@ -86,19 +77,16 @@ class _ResidentRows:
         from ..resident import workspace_storage
 
         records = [resident_from_row(row) for row in self.rows]
-        active = [record for record in records if not record.get('deleted_at')]
         # resident_select already joined each home's Project in this snapshot.
-        projects = {r['lineage_id']: r['lineage_project_id'] for r in active if r.get('lineage_id')}
+        projects = {r['lineage_id']: r['lineage_project_id'] for r in records if r.get('lineage_id')}
         folders = {lid: str(lineage_storage.lineage_folder_for_project(lid, project).resolve(strict=False))
                    for lid, project in projects.items()}
         projected = {r['resident_id']: r for r in
-                     workspace_storage.project_records(active, self.bindings, self.paths, folders)}
+                     workspace_storage.project_records(records, self.bindings, self.paths, folders)}
         records = [projected.get(r['resident_id'], r) for r in records]
         for record in records:
             rid = record['resident_id']
             record['family'] = self.roles.get(rid, {})
-            if record.get('deleted_at'):
-                record['workspace_bindings'] = self.bindings.get(rid, [])
         return records
 
 
@@ -118,6 +106,10 @@ class ResidentRecords:
         self.database = database
         self.project_graphs = project_graphs
         self.outbox = outbox
+        from collections import OrderedDict
+        from threading import Lock
+        self._record_cache = OrderedDict()
+        self._record_cache_lock = Lock()
 
     def all_residents(self) -> list[dict[str, Any]]:
         with self.database.snapshot() as connection:
@@ -125,14 +117,60 @@ class ResidentRecords:
                 # Identity and owned Workspace outlive graph attachment. Keep
                 # every live identity in the catalog (including directory users
                 # undergoing membership repair), without hydrating tombstones.
-                resident_select("WHERE r.deleted_at IS NULL ORDER BY r.resident_id", include_deleted=True)
+                resident_select("WHERE TRUE ORDER BY r.resident_id", include_deleted=True)
             ).fetchall()
             facts = _ResidentRows.read(connection, rows)
         return facts.project()
 
     @request_cached
     def resident_record(self, resident_id: str, *, include_deleted: bool = False) -> dict[str, Any]:
+        # A writer or a caller already pinned to a database snapshot must see only
+        # that transaction. Deleted history is read from the permanent ledger.
+        if include_deleted or self.database._current_connection() is not None:
+            return self._load_record(resident_id, include_deleted)
+        from management_common.state.notifications import generations
+        from management_common.portal.database import _database_schema
+        clock = generations()
+        with self._record_cache_lock:
+            saved = self._record_cache.get(resident_id)
+            if saved is not None and clock.current(saved[0]):
+                self._record_cache.move_to_end(resident_id)
+                return deepcopy(saved[1])
+
+        # Membership and workspace dependencies become known during hydration.
+        # Use domain-wide generations only across the read, then retain exact keys.
+        schema = self.database.schema
+        ws = _database_schema("workspace")
+        projects = _database_schema("resource_registry")
+        domains = [(schema, key) for key in ("resident","lineage","family")]
+        domains.extend([(ws,"workspace"),(projects,"project")])
+        barrier = clock.snapshot(*(f"{s}:{d}:*" for s,d in domains))
+        record = self._load_record(resident_id, False)
+        if barrier is not None:
+            deps = {f"{schema}:resident:{resident_id}"}
+            for s,d,identifier in ((schema,"lineage",record.get("lineage_id")),
+                                   (schema,"family",record.get("family",{}).get("family_id")),
+                                   (projects,"project",record.get("lineage_project_id")),
+                                   (projects,"project",record.get("project_id"))):
+                if identifier:
+                    deps.add(f"{s}:{d}:{identifier}")
+            for wid in [record.get("owned_workspace_id"),*(b["workspace_id"] for b in record["workspace_bindings"])]:
+                if wid:
+                    deps.add(f"{ws}:workspace:{wid}")
+            token = clock.snapshot(*deps)
+            with self._record_cache_lock:
+                if token is not None and clock.current(barrier) and clock.current(token):
+                    self._record_cache[resident_id] = (token,deepcopy(record))
+                    if len(self._record_cache)>1024:
+                        self._record_cache.popitem(last=False)
+        return record
+
+    def _load_record(self, resident_id, include_deleted):
         with self.database.snapshot() as connection:
+            if include_deleted:
+                deleted = self.resident_deletion(resident_id)
+                if deleted:
+                    return deleted
             row = connection.execute(
                 resident_select('WHERE r.resident_id=%s', include_deleted=include_deleted), (resident_id,)
             ).fetchone()
@@ -155,7 +193,7 @@ class ResidentRecords:
             for start in range(0, len(requested), 500):
                 for row in connection.execute(
                     'SELECT r.resident_id,n.lineage_id FROM residents r JOIN lineage_nodes n ON n.node_id=r.resident_id '
-                    'WHERE r.resident_id=ANY(%s) AND r.deleted_at IS NULL',
+                    'WHERE r.resident_id=ANY(%s)',
                     (requested[start:start + 500],),
                 ).fetchall():
                     values[row['resident_id']] = {'resident_id': row['resident_id'], 'lineage_id': row['lineage_id']}
@@ -182,7 +220,7 @@ class ResidentRecords:
         """Select identities with a turn or queued input without Workspace reads."""
         with self.database.read() as connection:
             rows = connection.execute(
-                "SELECT resident_id FROM residents WHERE deleted_at IS NULL AND resident_id IN ("
+                "SELECT resident_id FROM residents WHERE resident_id IN ("
                 "SELECT resident_id FROM resident_execution_work UNION "
                 "SELECT resident_id FROM resident_mailbox WHERE place='queue') ORDER BY resident_id"
             ).fetchall()
@@ -210,9 +248,9 @@ class ResidentRecords:
         with self.database.read() as connection:
             rows = connection.execute(
                 "SELECT r.resident_id FROM residents r "
-                "JOIN lineage_nodes n ON n.node_id=r.resident_id AND n.node_type='resident' AND n.deleted_at IS NULL "
-                "JOIN lineages l ON l.lineage_id=n.lineage_id AND l.deleted_at IS NULL "
-                "WHERE r.resident_id = ANY(%s) AND r.deleted_at IS NULL",
+                "JOIN lineage_nodes n ON n.node_id=r.resident_id AND n.node_type='resident' "
+                "JOIN lineages l ON l.lineage_id=n.lineage_id "
+                "WHERE r.resident_id = ANY(%s)",
                 (requested,),
             ).fetchall()
         return {row['resident_id'] for row in rows}
@@ -248,7 +286,7 @@ class ResidentRecords:
             from ..workspace_dependencies import lock_workspace_selection
             get_workspace_store().cleanup.lock(connection)
             require_live_identity(connection, resident_id, parents=[record.get('lineage_id')])
-            prior = connection.execute('SELECT n.lineage_id,l.project_id AS current_project_id,r.backend,r.owned_workspace_id,r.deleted_at,r.intake_open,r.intake_transition_id,r.registration_state,r.directory_json FROM residents r LEFT JOIN lineage_nodes n ON n.node_id=r.resident_id LEFT JOIN lineages l ON l.lineage_id=n.lineage_id WHERE r.resident_id=%s FOR UPDATE OF r', (resident_id,)).fetchone()
+            prior = connection.execute('SELECT n.lineage_id,l.project_id AS current_project_id,r.backend,r.owned_workspace_id,r.intake_open,r.intake_transition_id,r.registration_state,r.directory_json FROM residents r LEFT JOIN lineage_nodes n ON n.node_id=r.resident_id LEFT JOIN lineages l ON l.lineage_id=n.lineage_id WHERE r.resident_id=%s FOR UPDATE OF r', (resident_id,)).fetchone()
             if prior is not None and prior['lineage_id'] == record.get('lineage_id'):
                 # A runtime snapshot can predate a Project rename. Its projected
                 # project_id is not authority over the current home; rebase only
@@ -270,7 +308,7 @@ class ResidentRecords:
                 from management_portal.execution.accounts.selection_contract import initial_quota_policy
                 from ..resident.tool_defaults import initial_settings
                 record['execution_settings'] = {**initial_quota_policy(), **initial_settings(connection, record)}
-            if record.get('deleted_at') or (prior and prior['deleted_at'] is not None):
+            if record.get('deleted_at'):
                 raise ValueError('Deleted Resident identity cannot be updated or restored')
             for field in ('deleted_at', 'deleted_by', 'historical_project_id'):
                 if record.get(field) is not None:
@@ -327,8 +365,8 @@ class ResidentRecords:
                 if changed != 1:
                     raise ValueError('Resident membership changed; refresh and retry')
             for table, fields in resident_storage.DOMAIN_TABLES.items():
-                if table == 'resident_execution_configuration' and prior is not None and not commit_configuration:
-                    continue
+                if table == 'residents' and prior is not None and not commit_configuration:
+                    fields = {k: v for k, v in fields.items() if k not in resident_storage.CONFIGURATION_FIELDS}
                 resident_storage.put_fields(connection, table, fields, resident_id, record)
             resident_workspace_storage.replace_bindings(connection, resident_id, record['workspace_bindings'])
             if prior is None or prior['lineage_id'] != record['lineage_id']:
@@ -359,11 +397,11 @@ class ResidentRecords:
     def write_resident_execution_settings(self, resident_id: str, settings: Mapping[str, Any]) -> dict[str, Any]:
         from ..resident.settings_contract import split_runtime_settings
         def write(connection: Any) -> dict[str, Any]:
-            row = connection.execute('SELECT backend FROM residents WHERE resident_id=%s AND deleted_at IS NULL FOR UPDATE', (resident_id,)).fetchone()
+            row = connection.execute('SELECT backend FROM residents WHERE resident_id=%s FOR UPDATE', (resident_id,)).fetchone()
             if row is None:
                 raise KeyError(resident_id)
             execution, harness = split_runtime_settings(settings, backend=row['backend'])
-            connection.execute('UPDATE resident_execution_configuration SET execution_settings_json=%s,harness_config_json=%s WHERE resident_id=%s',
+            connection.execute('UPDATE residents SET execution_settings_json=%s,harness_config_json=%s WHERE resident_id=%s',
                                (json_column(execution), json_column(harness), resident_id))
             return resident_storage.read_execution_settings(connection, resident_id)
         return self.database.write(write)
@@ -371,13 +409,13 @@ class ResidentRecords:
     def write_resident_reporting(self, resident_id: str, settings: Mapping[str, Any]) -> None:
         def write(connection: Any) -> None:
             row = connection.execute(
-                "SELECT 1 FROM residents WHERE resident_id=%s AND deleted_at IS NULL FOR UPDATE",
+                "SELECT 1 FROM residents WHERE resident_id=%s FOR UPDATE",
                 (resident_id,),
             ).fetchone()
             if row is None:
                 raise KeyError(resident_id)
             updated = connection.execute(
-                "UPDATE resident_execution_configuration SET reporting_json=%s WHERE resident_id=%s RETURNING resident_id",
+                "UPDATE residents SET reporting_json=%s WHERE resident_id=%s RETURNING resident_id",
                 (json_column(settings), resident_id),
             ).fetchone()
             if updated is None:
@@ -400,44 +438,50 @@ class ResidentRecords:
             for record in sorted(values, key=lambda value: value['resident_id']):
                 rid = record['resident_id']
                 prior = connection.execute(
-                    'SELECT deleted_at,owned_workspace_id FROM residents WHERE resident_id=%s FOR UPDATE', (rid,),
+                    'SELECT title,personal_owner_id FROM residents WHERE resident_id=%s FOR UPDATE', (rid,),
                 ).fetchone()
                 if prior is None:
+                    if self.resident_deletion(rid):
+                        continue
                     raise KeyError(rid)
-                if prior['deleted_at'] is not None:
-                    continue
                 from ..directory_owner import delete_folder
                 from .storage import lineage_folders
                 from pathlib import Path
                 membership = connection.execute('SELECT lineage_id FROM lineage_nodes WHERE node_id=%s', (rid,)).fetchone()
                 if membership:
-                    folder = lineage_folders([membership['lineage_id']], connection=connection)[membership['lineage_id']]
-                    plan = delete_folder(connection, table='residents', identity=rid,
-                                         folder=Path(folder) / 'residents' / rid, actor=record.get('deleted_by') or '',
-                                         deleted_at=record['deleted_at'])
-                    workspace_paths.extend(plan['workspace_paths'])
+                    lid = membership["lineage_id"]
+                    folder = lineage_folders([lid], connection=connection)[lid]
                 else:
-                    raise RuntimeError('Resident has no canonical Lineage directory: ' + rid)
-                connection.execute(
-                    'UPDATE residents SET deleted_at=%s,deleted_by=%s,historical_project_id='
-                    'COALESCE((SELECT project_id FROM lineages WHERE lineages.lineage_id=(SELECT lineage_id FROM lineage_nodes WHERE node_id=residents.resident_id)),%s) '
-                    'WHERE resident_id=%s',
-                    (record['deleted_at'], record.get('deleted_by') or None, record.get('project_id') or None, rid),
-                )
+                    raise RuntimeError("Resident has no canonical Lineage directory: " + rid)
+                from ..graph.deletions import deletion_scope, remove_graph_objects
+                from management_portal.resources.directory.registrations import record_removal
                 from ..family import relay_storage
-                relay_storage.purge_resident(connection, rid)
-                connection.execute('DELETE FROM resident_workspace_bindings WHERE resident_id=%s', (rid,))
-                connection.execute('DELETE FROM resident_workspace_transfers WHERE resident_id=%s', (rid,))
+
+                project = connection.execute("SELECT project_id FROM lineages WHERE lineage_id=%s", (lid,)).fetchone()
+                actor = record.get("deleted_by") or ""
+                with deletion_scope(connection):
+                    self.outbox.cancel_for_deletion(connection, rid)
+                    record_removal(connection, "resident", rid, actor=actor, title=prior["title"], parent_id=lid,
+                                   owner_id=prior["personal_owner_id"] or "", project_id=project["project_id"] or "",
+                                   deleted_at=record["deleted_at"])
+                    plan = delete_folder(connection, table="residents", identity=rid,
+                                         folder=Path(folder) / "residents" / rid, actor=actor,
+                                         deleted_at=record["deleted_at"])
+                    workspace_paths.extend(plan["workspace_paths"])
+                    relay_storage.purge_resident(connection, rid)
+                    remove_graph_objects(connection, lid, [rid], actor=actor, at=record["deleted_at"], include_residents=True)
+                    connection.execute("DELETE FROM residents WHERE resident_id=%s", (rid,))
             return list(dict.fromkeys(workspace_paths))
         return self.database.write(write)
 
     def resident_deletion(self, resident_id: str) -> dict[str, Any] | None:
-        """Historical projection of the same retained identity, never a second row."""
+        from management_common.database.time import iso_time
+        from management_common.state import deletions
         with self.database.snapshot() as connection:
-            row = connection.execute(resident_select(
-                'WHERE r.resident_id=%s AND r.deleted_at IS NOT NULL', include_deleted=True,
-            ), (resident_id,)).fetchone()
-            if row is None:
-                return None
-            facts = _ResidentRows.read(connection, [row])
-        return facts.project()[0]
+            row = deletions.get(connection, "resident", resident_id)
+        if not row:
+            return None
+        return {"resident_id": resident_id, "title": row["title"], "workspace_bindings": [],
+                **({"lineage_id": row["parent_id"]} if row["parent_id"] else {}),
+                "personal_owner_id": row["owner_id"], "project_id": row["project_id"],
+                "deleted_at": iso_time(row["deleted_at"]), "deleted_by": row["deleted_by"]}

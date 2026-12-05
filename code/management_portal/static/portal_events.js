@@ -416,6 +416,7 @@
       publishState();
       publishEvent("portal:events-ready", {
         ...parseEvent(event),
+        ...(reconnected && { snapshot_required: true }),
         reconnected,
       });
     });

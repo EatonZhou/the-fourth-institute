@@ -187,7 +187,15 @@ def offered(principal: str, catalog: Mapping[str, Any]) -> dict[str, Any]:
         return catalog
     routes = [route for backend in catalog["backends"] for route in backend.get("routes") or []]
     allowed = {account["account_id"] for account in usable(principal, routes)}
-    catalog["backends"] = [{**backend, "routes": [route for route in backend.get("routes") or []
-                                                  if not route.get("account_id") or route["account_id"] in allowed]}
-                           for backend in catalog["backends"]]
+    backends = []
+    for backend in catalog["backends"]:
+        routes = [route for route in backend.get("routes") or []
+                  if not route.get("account_id") or route["account_id"] in allowed]
+        entry = {**backend, "routes": routes}
+        if entry.get("recommended_route") and not any(
+            route.get("backend_route_id") == entry["recommended_route"] for route in routes
+        ):
+            entry["recommended_route"] = None
+        backends.append(entry)
+    catalog["backends"] = backends
     return catalog

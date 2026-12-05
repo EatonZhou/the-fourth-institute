@@ -62,9 +62,8 @@ def inventory(root):
 def fork_proof(conn, row):
     rid = row['resource_id']
     key = row['operation_id']
-    intent_table = table('directory_lifecycle', 'society_creation_intents')
-    candidates = conn.execute(f"SELECT * FROM {intent_table} WHERE snapshot->'record'->>'resident_id'=%s",
-                              (rid,)).fetchall()
+    from management_portal.society_service.creation_intents import intent_rows, FORK_TASK
+    candidates = conn.execute(intent_rows()+" AND t.kind=%s AND t.subject=%s", (FORK_TASK,rid)).fetchall()
     if len(candidates) != 1:
         raise ValueError('Expected one frozen Fork intent')
     intent = candidates[0]
@@ -220,13 +219,12 @@ def apply(reviewed):
     for field in ('migration', 'database', 'schema'):
         if now[field] != reviewed[field]:
             raise ValueError('Review belongs to another target')
+    if reviewed['registrations']:
+        with ResourceRegistrationStore()._database.read() as conn:
+            if not conn.execute("SELECT to_regclass('resource_registration_operations')").fetchone()[0]:
+                raise ValueError('Legacy registration review belongs to a pre-cutover database')
     if reviewed['blocked'] or now['blocked']:
         raise ValueError('Unresolved Fork ownership: ' + str(now['blocked'] or reviewed['blocked']))
-    from management_portal.permission_system.access import identity_store
-    from management_portal.permission_system.engine.store import Store
-    identity_store.install()
-    Store().install()
-    ResourceRegistrationStore().install()
     results = []
     for expected in reviewed['forks']:
         rid = expected['resource_id']
@@ -284,27 +282,15 @@ def verify(reviewed):
     version_triggers = []
     with psycopg.connect(db.dsn, options='-c default_transaction_read_only=on', row_factory=dict_row) as conn:
         conn.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY')
-        for domain, relation, trigger in (
-            ('portal_identity', 'user_accounts', 'account_revision_changed'),
-            ('permission', 'scheme_nodes', 'path_version_changed'),
-            ('permission', 'active_scheme', 'path_selection_changed'),
-            ('permission', 'schemes', 'path_scheme_changed'),
-        ):
-            row = conn.execute("SELECT 1 FROM pg_trigger WHERE tgrelid=to_regclass(%s) AND tgname=%s "
-                               "AND tgenabled IN ('O','A')", (table(domain,relation), trigger)).fetchone()
-            if not row:
-                raise ValueError('Committed-version trigger missing: ' + trigger)
-            version_triggers.append(trigger)
-        column = conn.execute("SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass(%s) AND attname=%s "
-                              "AND NOT attisdropped", (table(resource_database_schema(),'resource_registration_operations'),
-                                                       'last_registration_error')).fetchone()
-        if not column:
-            raise ValueError('Registration outcome column missing')
+        # Registration annotations belong only to a pre-cutover ledger. Fork
+        # verification uses its owning journal, path claims and filesystem.
+        if reviewed['registrations'] and not present(conn, table(resource_database_schema(),'resource_registration_operations')):
+            raise ValueError('Legacy registration review belongs to a pre-cutover database')
         for fork in reviewed['forks']:
             row = conn.execute(f"SELECT completed,aborted,cleanup_complete FROM {table('directory_lifecycle','resource_creations')} "
                                "WHERE resource_id=%s AND operation_id=%s", (fork['resource_id'],fork['operation_id'])).fetchone()
-            intent = conn.execute(f"SELECT snapshot FROM {table('directory_lifecycle','society_creation_intents')} "
-                                  "WHERE operation_id=%s", (fork['intent'],)).fetchone()
+            from management_portal.society_service.creation_intents import read_intent
+            intent = read_intent(conn, fork["intent"])
             claims = conn.execute(f"SELECT 1 FROM {table('directory_lifecycle','path_reservations')} "
                                   "WHERE operation_id=ANY(%s)", ([fork['operation_id'],fork['stage_operation']],)).fetchall()
             if (not row or row['completed'] or not row['aborted'] or not row['cleanup_complete'] or claims

@@ -47,8 +47,10 @@ def translation_operation(inv):
     try:
         if inv.name == "GetPaperReaderTranslation":
             value = service.get(context, inv.argument("task_id"))
+        elif inv.name == "CancelPaperReaderTranslation":
+            value = service.cancel(context, inv.argument("task_id"))
         else:
-            data = inv.argument("request")
+            data = dict(inv.argument("request"))
             limit_payload(data, 32768)
             refresh = data.pop("refresh", False)
             if set(data) != {"operation_id", "text", "source_language", "target_language", "mode", "document"}:
@@ -73,5 +75,6 @@ HANDLERS = {
     "ReadPaperAnnotations": reader_operation,
     "CommitPaperAnnotations": reader_operation,
     "RequestPaperReaderTranslation": translation_operation,
+    "CancelPaperReaderTranslation": translation_operation,
     "GetPaperReaderTranslation": translation_operation,
 }

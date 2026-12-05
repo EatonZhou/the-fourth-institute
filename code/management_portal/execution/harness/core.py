@@ -316,23 +316,6 @@ def harness_feature_config(
     return dict(config) if isinstance(config, dict) else {}
 
 
-def controlled_policy_overrides(overrides: object, metadata: Any) -> dict[str, object]:
-    """Validated policy parameter overrides of a controlled paired experiment.
-
-    Only such an experiment names its own overrides; any other request that
-    carries them is refused.
-    """
-
-    from ..contracts import control_family
-    from .policy_table import HARNESS_EXPERIMENT_SCHEMA, validate_overrides
-
-    if not (
-        control_family(metadata.get("experiment_schema")) == control_family(HARNESS_EXPERIMENT_SCHEMA)
-        and str(metadata.get("experiment_run_id") or "").strip()
-        and str(metadata.get("experiment_pair_id") or "").strip()
-    ):
-        raise ValueError("AgentHarness policy_overrides are only accepted in a controlled experiment")
-    return validate_overrides(overrides)
 
 
 def harness_feature_enabled(invocation: Any, feature_id: str) -> bool:
@@ -533,7 +516,7 @@ class AgentHarness:
                 raise ValueError("AgentHarness settings require mode")
         else:
             raise ValueError("AgentHarness settings must be an object")
-        unknown_fields = set(config) - {"features", "mode", "policy_overrides"}
+        unknown_fields = set(config) - {"features", "mode"}
         if unknown_fields:
             raise ValueError(
                 "AgentHarness settings contain unsupported fields: "
@@ -553,11 +536,6 @@ class AgentHarness:
             # mode opts in to overriding the provider's compaction threshold.
             features.pop("early_context_compaction", None)
         config["mode"] = raw_mode
-        if "policy_overrides" in config:
-            config["policy_overrides"] = controlled_policy_overrides(
-                config["policy_overrides"],
-                getattr(request, "metadata", None) or {},
-            )
         return config
 
     def unavailable_features(self, invocation: Any) -> dict[str, str]:

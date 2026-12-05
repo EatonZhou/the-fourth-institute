@@ -53,7 +53,7 @@ def test_continue_preserves_the_actual_relayed_input_after_execution(family, mon
     facade_id, member_id = family["facade"], family["wrong"]
     monkeypatch.setattr(family_facade, "validate_relay", lambda *_: (facade_id, root))
     monkeypatch.setattr(execution_port, "service", lambda: SimpleNamespace(accounts=lambda: {"accounts": []}))
-    result = run("RelayMessage", {
+    result = run("RelayRequest", {
         "resident_id": facade_id, "message_id": root, "member_id": member_id,
     }, actor="sample_admin").raise_for_error()
     member_message = result["message_id"]

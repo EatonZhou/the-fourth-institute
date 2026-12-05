@@ -301,7 +301,7 @@ class InstructionKernel:
         except (ValueError, TypeError):
             identity_scope = nullcontext()
         with identity_scope, (execution_scope(context.execution_id) if context.execution_id else nullcontext()), lifecycle_scope(
-            context.resource_lifecycle_id, actor=context.caller, discover=True,
+            context.resource_lifecycle_id, actor=context.caller,
         ):
             yield
 

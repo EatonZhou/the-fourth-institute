@@ -76,14 +76,7 @@ def send_notice_once(recipient, sender, message_id, send):
 def _apply(key, operation, facts):
     from .lineage import aggregate, lifecycle
     from .resident import record_domain
-    if operation == "tombstone":
-        lid = facts["lineage_id"]
-        with aggregate.lineage_scope(lid):
-            intent = aggregate.lineage_deletion_intent(lid)
-            if intent.get("operation_id") == facts["operation_id"] and intent.get("phase") == "committed":
-                lifecycle._sync_deleted_lineage_resource_identity(intent["definition"], intent["deleted_by"], intent["deleted_at"])
-                get_lineage_data_store().lineage_deletion_operations.delete(lid)
-    elif operation == "branch_attachment":
+    if operation == "branch_attachment":
         # The creator owns the same edge lease through graph attachment.
         lid, rid = facts["lineage_id"], facts["resident_id"]
         with invariant_locks.resident_lifecycle_lock(f"fork-attach:{lid}:{facts['edge_id']}") as owned:

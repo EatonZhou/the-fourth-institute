@@ -41,17 +41,8 @@ def _family_to_join(lineage_id: str, inv: Invocation) -> str:
 def create_resident(inv: Invocation) -> dict[str, Any]:
     lineage_id = inv.argument("lineage_id")
     family = _family_to_join(lineage_id, inv)
-    role_settings, role_provider, role_account = {}, "", ""
-    requested_role = inv.argument("backend_role")
-    selected_provider, selected_account = inv.argument("provider"), inv.argument("account_id")
-    settings = inv.argument("settings") or {}
-    if requested_role:
-        from management_portal.execution.accounts.registrations import role_configuration
-        configured = role_configuration(requested_role)
-        role_provider = configured["backend"]
-        role_account = configured["backend_route_id"]
-        role_settings = configured["runtime_settings"]
-    provider = selected_provider or role_provider
+    provider, selected_account = inv.argument("provider"), inv.argument("account_id")
+    settings = dict(inv.argument("settings") or {})
     if selected_account and not provider:
         raise invalid("选择账号时需要指定后端")
     payload: dict[str, Any] = {
@@ -60,13 +51,11 @@ def create_resident(inv: Invocation) -> dict[str, Any]:
         "family_id": family,
         **placement(inv, lineage_id),
     }
-    account = selected_account or (role_account if provider == role_provider else "")
-    if account:
-        payload["backend_route_id"] = account
     if selected_account:
-        role_settings["account_selection"] = "fixed"
-    if settings or role_settings:
-        payload["runtime_settings"] = {**role_settings, **settings}
+        payload["backend_route_id"] = selected_account
+        settings.setdefault("account_selection", "fixed")
+    if settings:
+        payload["runtime_settings"] = settings
     if inv.argument("reporting") is not None:
         payload["reporting"] = inv.argument("reporting")
     if inv.argument("workspace_paths"):

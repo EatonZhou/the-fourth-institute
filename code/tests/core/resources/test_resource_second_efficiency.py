@@ -153,6 +153,7 @@ def test_workspace_lifecycle_never_locates_paths(monkeypatch):
     monkeypatch.setattr(workspace_store, '_located', lambda *_: (_ for _ in ()).throw(AssertionError('path hydrated')))
     assert workspace.lifecycle_facts(['workspace_000000000001'])['workspace_000000000001']['deleted_at'] == 'deleted'
     sql = connection.execute.call_args.args[0]
-    assert 'SELECT workspace_id AS resource_id,deleted_at' in sql
+    assert 'workspace_id AS resource_id' in sql and 'NULL::timestamptz AS deleted_at' in sql
+    assert 'deleted_identities' in sql and "kind='workspace'" in sql
     assert '*' not in sql and 'path' not in sql
 

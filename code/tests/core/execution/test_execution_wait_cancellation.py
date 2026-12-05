@@ -222,7 +222,7 @@ def test_terminal_wait_observes_another_scheduler_generation(
     snapshot = old.snapshot(request.execution_id, include_events=False)
     waiting = threading.Event()
     result: dict = {}
-    signal = old.changes.execution_signal(request.execution_id)
+    signal = old.changes.execution_signal(request.execution_id, include_events=False)
     original_wait = signal.wait
 
     def observed_wait(timeout=None):

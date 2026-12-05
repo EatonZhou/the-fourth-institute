@@ -8,6 +8,8 @@ from typing import Any, Mapping
 
 from management_common.actor_identity import canonical_actor_id
 
+from management_common.state.notifications import GenerationCache, generations
+from ..read_snapshot import display_read
 from .. import facade_members
 from ..resident import record_domain as resident_record_domain
 from ..state_store import get_lineage_data_store
@@ -36,20 +38,42 @@ def is_facade(record: Mapping[str, Any] | None) -> bool:
 _membership_projection: ContextVar[dict[str, list[str] | None] | None] = ContextVar("facade_membership_projection", default=None)
 
 
+_display_rosters = GenerationCache()
+
+
+def _rosters(ids):
+    database = get_lineage_data_store().database
+
+    def load():
+        with database.read() as connection:
+            return facade_members.read_rosters(connection, ids)
+
+    if not display_read(database):
+        values = load()
+    else:
+        schema = database.schema
+        def dependencies(values):
+            return (*(f"{schema}:resident:{rid}" for rid in ids),
+                    *(f"{schema}:family:{fid}" for fid, _ in values.values()))
+        values = _display_rosters.read_dynamic(
+            (database.dsn, schema, tuple(ids)), (f"{schema}:resident:*", f"{schema}:family:*"),
+            load, dependencies, clock=generations(database.dsn))
+    return {rid: list(members) for rid, (_, members) in values.items()}
+
+
 @contextmanager
 def membership_projection(resident_ids):
     """Share the canonical roster within one read-only status projection."""
     rosters = _membership_projection.get()
     token = None
-    if rosters is None:
+    if rosters is None or get_lineage_data_store().database._current_connection() is not None:
         rosters = {}
         token = _membership_projection.set(rosters)
     try:
         missing = list(dict.fromkeys(resident_id for resident_id in resident_ids if resident_id not in rosters))
         if missing:
-            with get_lineage_data_store().database.read() as connection:
-                current = facade_members.read_many(connection, missing)
-                rosters.update((rid, current.get(rid)) for rid in missing)
+            current = _rosters(missing)
+            rosters.update((rid, current.get(rid)) for rid in missing)
         yield
     finally:
         if token is not None:
@@ -61,10 +85,10 @@ def relay_target_ids(facade: Mapping[str, Any]) -> list[str]:
     if not facade_id:
         return []
     rosters = _membership_projection.get()
-    if rosters is not None and facade_id in rosters:
+    if (rosters is not None and facade_id in rosters
+            and get_lineage_data_store().database._current_connection() is None):
         return list(rosters[facade_id] or ())
-    with get_lineage_data_store().database.read() as connection:
-        return facade_members.read(connection, facade_id)
+    return _rosters([facade_id]).get(facade_id, [])
 
 
 def facade_ids(records: Mapping[str, Mapping[str, Any]]) -> set[str]:
@@ -110,8 +134,16 @@ def family_steward_id(facade: Mapping[str, Any]) -> str:
     family_id = str(facade_configuration(facade).get("family_id") or "")
     if not family_id:
         return ""
-    with get_lineage_data_store().database.read() as connection:
-        stewards = family_storage.roles_of(connection, family_id)["steward"]
+    database = get_lineage_data_store().database
+    def read():
+        with database.read() as connection:
+            return family_storage.roles_of(connection, family_id)["steward"]
+    if display_read(database):
+        key = f"{database.schema}:family:{family_id}"
+        stewards = _display_rosters.read((database.dsn, "steward", family_id), (key,), read,
+                                        clock=generations(database.dsn))
+    else:
+        stewards = read()
     return stewards[0] if stewards else ""
 
 

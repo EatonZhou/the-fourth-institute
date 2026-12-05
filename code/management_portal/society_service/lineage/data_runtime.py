@@ -70,8 +70,9 @@ def _runtime_from_objects(
 def lock_live_lineage(connection: Any, lineage_id: str) -> None:
     """Hold the Lineage row for this transaction; a deleted Lineage takes no more writes."""
 
-    row = connection.execute('SELECT deleted_at FROM lineages WHERE lineage_id=%s FOR NO KEY UPDATE', (lineage_id,)).fetchone()
-    if row is not None and row['deleted_at'] is not None:
+    row = connection.execute('SELECT lineage_id FROM lineages WHERE lineage_id=%s FOR NO KEY UPDATE', (lineage_id,)).fetchone()
+    from management_common.state import deletions
+    if row is None and deletions.get(connection, "lineage", lineage_id):
         raise RuntimeCASConflict('Lineage has been deleted')
 
 

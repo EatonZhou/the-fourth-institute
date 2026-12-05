@@ -497,11 +497,17 @@ def test_member_credentials_cannot_be_approved_by_number_or_free_text(bridge):
 def test_rebinding_preserves_pending_but_does_not_reuse_external_id_mapping(bridge):
     adapter, server, portal, binding = bridge
     incoming(adapter, server)
+    local_id = adapter.store.local_id(chat_key('bot'), 'quoted-external-id')
+    adapter.quotes.remember(chat_key('bot'), local_id, 'retained quote')
     adapter.store.enqueue(chat_key('bot'), {'text': 'pending'})
     adapter.store.update(ACTOR, status='expired')
     session = binding.start(ACTOR)['session_id']
     server.statuses = [{'status': 'confirmed', **ACCOUNT, 'ilink_bot_id': 'newbot'}]
     assert binding.get(ACTOR, session)['status'] == 'active'
+    assert adapter.quotes.find(chat_key('newbot'), local_id) == 'retained quote'
+    assert adapter.quotes.find(chat_key('bot'), local_id) == ''
+    assert adapter.store.external_id(chat_key('bot'), local_id) == 'quoted-external-id'
+    assert adapter.store.external_id(chat_key('newbot'), local_id) == ''
     assert adapter.store.pending(chat_key('newbot'))
     incoming(adapter, server, 'new message', 1)
     assert len(portal.delivered) == 2
@@ -595,3 +601,26 @@ def test_weixin_layout_separates_blocks_keeps_links_and_folds_wide_tables():
     assert segment_text(['only'], 1) == 'only'
     assert segment_text(['b', 'c'], 3).endswith('（第 2/3 段，回复 /more 继续）')
     assert segment_text(['c'], 3).endswith('（第 3/3 段，完）')
+
+
+def test_outbound_generation_survives_reopen_and_advances_after_definite_failure(bridge):
+    from management_portal.features.telepus import outbound_tasks as outbound
+
+    adapter, _, _, _ = bridge
+    chat = chat_key("bot")
+    store = adapter.router.store
+    item = {"text": "one", "delivery": "m", "generation": 0}
+    with store.transaction():
+        assert outbound.delivery_generation(store, chat, "m") == 0
+        task = adapter.store.enqueue(chat, item)
+        assert adapter.store.enqueue(chat, item) is None
+    assert outbound.delivery_generation(store, chat, "m") is None
+    with store.transaction() as conn:
+        conn.execute(f"UPDATE {outbound.table()} SET state='failed',ended_at=now() WHERE kind=? AND task_id=?",
+                     (outbound.WEIXIN, task))
+    outbound.release_delivery(store, chat, item)
+    next_gen = outbound.delivery_generation(store, chat, "m")
+    assert next_gen == 1
+    again = adapter.store.enqueue(chat, {**item, "generation": next_gen})
+    assert again != task and again.endswith(".1.text.0")
+    assert outbound.delivery_generation(store, chat, "m") is None

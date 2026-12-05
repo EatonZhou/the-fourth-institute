@@ -114,26 +114,3 @@ def get_runtime_config() -> dict:
             for module in modules
         },
     }
-
-
-def get_portal_summary() -> dict:
-    return {
-        "generated_from": "shared-module-registry",
-        "cards": [
-            {
-                "id": "urgent-work",
-                "label": "Most urgent project",
-                "value": "占位：下一步由统一摘要接口汇总 project_board 和 todo_board 的高优先级项。",
-            },
-            {
-                "id": "contribution-window",
-                "label": "Today / This week / This month contribution",
-                "value": "占位：后续接入 git、知识新增、项目变更和审批活动的时间窗口摘要。",
-            },
-            {
-                "id": "agent-status",
-                "label": "Agent status",
-                "value": "占位：后续接入本地 agent、队列与服务健康状态。",
-            },
-        ],
-    }

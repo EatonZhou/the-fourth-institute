@@ -196,6 +196,14 @@ def _store_payload(
             "last_forced_at": now if force else float(entry.get("last_forced_at") or 0),
         }
         _write_status_cache(latest)
+    if key == _agent_status_summary_cache_key("") and any(
+        (entry.get("payload") or {}).get(field) != stored.get(field)
+        for field in ("accounts", "refreshing", "accounts_error")
+    ):
+        # A slow build can complete after the caller has received the loading snapshot.
+        from management_portal.notifications import publish_projection_change
+        publish_projection_change("home_status", "accounts", fields=["ready"])
+        publish_projection_change("account_quota", "current", fields=["ready"])
     return stored
 
 

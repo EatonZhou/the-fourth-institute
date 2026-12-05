@@ -37,25 +37,25 @@ def test_only_pending_lineages_are_discovered_and_settlement_removes_them(store,
     monkeypatch.setattr(lineage_catalog.LineageCatalog, "snapshot",
                         lambda *_: pytest.fail("Recovery loaded all definitions"))
     with store.database.transaction() as c:
-        c.execute("INSERT INTO component_work VALUES(%s,'idle','{}')", (OTHER,))
+        c.execute("INSERT INTO lineage_program_work VALUES(%s,'component_states','idle','',0,'{}')", (OTHER,))
         if kind == "delivery":
-            table = "pending_event_deliveries"
-            c.execute("INSERT INTO pending_event_deliveries VALUES(%s,'wire','claim',0,'{}')", (LINEAGE,))
+            table = "lineage_program_work"
+            c.execute("INSERT INTO lineage_program_work VALUES(%s,'event_wires','wire','claim',0,'{}')", (LINEAGE,))
         elif kind == "expiry":
-            table = "pending_expiry_notices"
-            c.execute("INSERT INTO pending_expiry_notices VALUES(%s,'wire','cursor',0,'{}')", (LINEAGE,))
+            table = "lineage_program_work"
+            c.execute("INSERT INTO lineage_program_work VALUES(%s,'expired_deliveries','wire','cursor',0,'{}')", (LINEAGE,))
         elif kind == "operator":
-            table = "component_work"
-            c.execute("INSERT INTO component_work VALUES(%s,'busy',%s)",
+            table = "lineage_program_work"
+            c.execute("INSERT INTO lineage_program_work VALUES(%s,'component_states','busy','',0,%s)",
                       (LINEAGE, json.dumps({"pending_deliveries": {"delivery": {"event": {}}}})))
         else:
-            table = "context_absorption_work"
+            table = "workspace_handoff_work"
             from management_common.directory.dependencies import prepare_write
             prepare_write(c)
             c.execute("INSERT INTO lineage_nodes(node_id,lineage_id,node_type) VALUES('node',%s,'seed')", (LINEAGE,))
             c.execute("""INSERT INTO lineage_edges(edge_id,lineage_id,edge_type,source_node_id,target_node_id)
                          VALUES('edge',%s,'absorption','node','node')""", (LINEAGE,))
-            c.execute("INSERT INTO context_absorption_work VALUES(%s,'edge',%s)",
+            c.execute("INSERT INTO workspace_handoff_work VALUES(%s,'edge',%s,'absorption')",
                       (LINEAGE, json.dumps({"target_message_id": "message"})))
     assert polling.recovery_lineage_ids(include_observations=False) == [LINEAGE]
     with store.database.transaction() as c:
@@ -72,7 +72,7 @@ def test_bootstrap_finds_new_timer_but_ignores_paused_sources_and_periodic_recov
             c.execute("INSERT INTO lineage_nodes(node_id,lineage_id,node_type) VALUES(%s,%s,'event_source')", (source, identifier))
             c.execute("INSERT INTO lineage_components(node_id,config_json) VALUES(%s,%s)",
                       (source, json.dumps({"event_type": "time.reached"})))
-        c.execute("INSERT INTO event_source_progress VALUES(%s,'paused',%s)", (OTHER, '{"paused":true}'))
+        c.execute("INSERT INTO lineage_program_work VALUES(%s,'event_sources','paused','',0,%s)", (OTHER, '{"paused":true}'))
     assert polling.recovery_lineage_ids(include_observations=False) == []
     assert polling.recovery_lineage_ids(include_observations=True) == [LINEAGE]
     # A paused source may still have accepted deliveries. Recover those only.
@@ -100,7 +100,7 @@ def test_resident_input_waits_without_polling_and_other_work_is_discovered(store
         assert new_step != step
     assert polling.recovery_lineage_ids(include_observations=False) == []
     with store.database.transaction() as c:
-        c.execute("INSERT INTO pending_expiry_notices VALUES(%s,'wire','cursor',0,'{}')", (LINEAGE,))
+        c.execute("INSERT INTO lineage_program_work VALUES(%s,'expired_deliveries','wire','cursor',0,'{}')", (LINEAGE,))
     assert polling.recovery_lineage_ids(include_observations=False) == [LINEAGE]
 
 

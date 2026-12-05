@@ -9,6 +9,7 @@ from management_portal.society_service.resident import catalog as resident_catal
 from management_portal.society_service.resident import workspace_storage as resident_workspace_storage; from management_portal.society_service import resource_client
 from management_portal.resources.workspace.store import get_workspace_store
 from tests.support.resident_creation_test_support import _new_session_payload
+from tests.support.rpc_test_support import socket_rpc_authenticator
 from tests.support.resident_workspace_binding_identity_test_support import future_creation_store, resident_creation_store
 
 
@@ -151,3 +152,59 @@ def test_waiting_workspace_projection_returns_snapshot_session_to_pool(future_cr
             assert reading.result(timeout=5)['owned_workspace'] == record['owned_workspace']
     finally:
         db.close()
+
+
+def test_registered_resident_projection_through_local_and_signed_society(future_creation_store,
+                                                                       socket_rpc_authenticator):
+    import socketserver
+    from tempfile import TemporaryDirectory
+    from threading import Thread
+    from types import SimpleNamespace
+
+    from management_portal.society_service import server
+    from management_portal.society_service.transport import SocietyServiceClient
+
+    record = resident_domain.register_resident(_new_session_payload("Workspace RPC read"), "sample_admin")
+    rid = record["resident_id"]
+    local = server.LocalSocietyService().resident
+    catalog = resident_catalog.get_catalog()
+    wid = record["owned_workspace_id"]
+
+    class ReadServer(socketserver.UnixStreamServer):
+        dispatch = server.SocietyServiceServer.dispatch
+        _domain_call = server.SocietyServiceServer._domain_call
+
+    with TemporaryDirectory() as directory, ReadServer(
+        directory + "/society.sock", server._LineageRequestHandler
+    ) as endpoint:
+        endpoint.rpc_auth = socket_rpc_authenticator(endpoint.server_address)
+        endpoint.read_pool = SimpleNamespace(workers=1, call=server._execute_read_domain_call)
+        thread = Thread(target=endpoint.serve_forever, kwargs={"poll_interval": 0.01})
+        thread.start()
+        try:
+            remote = SocietyServiceClient(endpoint.server_address).resident
+
+            def assert_readable():
+                for reader in (local, remote):
+                    projection = reader.get_resident_resource_projection(rid)
+                    assert projection["resident_id"] == rid
+                    assert projection["title"] == record["title"]
+
+            assert_readable()
+            assert catalog.get(rid)["default_cwd"] == record["owned_workspace"]["path"]
+            from management_common.state import deletions
+
+            with catalog.state_store.database.transaction() as connection:
+                row = connection.execute(
+                    f"DELETE FROM {get_workspace_store().table} WHERE workspace_id=%s RETURNING title,owner_id",
+                    (wid,),
+                ).fetchone()
+                deletions.record(connection, "workspace", wid, cause="historical-read-test",
+                                 owner_id=row["owner_id"], title=row["title"], deleted_by="sample_admin")
+            retired = catalog.get(rid)
+            assert retired["owned_workspace"] == {"workspace_id": wid, "path": "", "status": "deleted"}
+            assert retired["default_cwd"] == ""
+            assert_readable()
+        finally:
+            endpoint.shutdown()
+            thread.join()

@@ -13,8 +13,7 @@ window.PortalInstructionClient = {execute: async (name, args) => {
   switch (name) {
     case 'ListProviders': return {providers: [{provider: 'provider_api', title: 'Model API', kinds: ['api_profile']}]};
     case 'ListProviderAccounts': return {accounts: []};
-    case 'ListBackendRoles': return {roles: []};
-    case 'ListModelApis': return {apis};
+    case 'ListModelApis': return {apis: apis.map(api => ({...api, aibackend: {manage: true}}))};
     case 'CreateModelApi': apis = [{...args, version: 1}]; return {api: apis[0]};
     case 'UpdateModelApi': apis = [{...apis[0], ...args.changes, version: apis[0].version + 1}]; return {api: apis[0], version: apis[0].version};
     default: throw Error(name);
@@ -48,7 +47,7 @@ const customEffort = row => row.querySelector('input[name^=model_effort_]');
 const edit = () => {click('编辑'); return window.document.querySelector('dialog form');};
 const refresh = async () => {click('刷新', window.document.querySelector('[data-backend-section=apis]')); await flush();};
 (async () => {
-  const panel = await context.mount(window.document.querySelector('main'), {me: {access: {permission_system: 'open'}}});
+  const panel = await context.mount(window.document.querySelector('main'), {me: {access: {user_category: 'portal_admin', allows: {RegisterProviderAccount: true, CreateModelApi: true, CheckModelApi: true, BrowseProviderAccountDirectories: true}}}});
   click('新增模型 API');
   let form = window.document.querySelector('dialog form');
   assert(!form.querySelector('textarea'), 'models are edited with ordinary controls');

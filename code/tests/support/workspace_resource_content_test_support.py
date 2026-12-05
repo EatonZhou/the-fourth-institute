@@ -73,7 +73,6 @@ def workspace(tmp_path, monkeypatch):
         def readable_ids(self, instruction, parameter, identifiers, *, actor, entry="web"):
             return {item for item, allowed in self.permitted(actor, instruction, parameter, identifiers, batch=0) if allowed}
 
-    monkeypatch.setattr(permission_system, "configured_mode", lambda: permission_system.PAR)
     monkeypatch.setattr(permission_system, "_IMPLEMENTATION", Granted())
     return SimpleNamespace(service=service, root=root, file=file, record=record, descriptors=descriptors, descriptor=descriptor,
                            grants=grants)

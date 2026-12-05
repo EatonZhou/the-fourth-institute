@@ -17,13 +17,11 @@ from management_common.location_records import located_record
 
 TABLES = {
     "effect_work": ("activation_key", "checkpoint_json"),
-    "lineage_drafts": ("draft_id", "draft_json"),
     "lineage_move_operations": ("operation_id", "operation_json"),
     "resident_creation_operations": ("creation_key", "operation_json"),
     "resident_mailbox_progress": ("resident_id", "progress_json"),
     "lineage_shared_state": (None, "cells_json"),
     "lineage_human_notifications": (None, "notifications_json"),
-    "lineage_deletion_operations": (None, "operation_json"),
     "lineage_resource_projection": (None, "projection_json"),
 }
 COLUMNS = {table: ("lineage_id", *((key,) if key else ()), payload)
@@ -43,9 +41,15 @@ def list_work(connection, table, lineage_id):
 
 def create_schema(connection):
     for table, (key, payload) in TABLES.items():
+        if table == "lineage_human_notifications":
+            connection.execute("CREATE TABLE lineage_human_notifications(lineage_id text REFERENCES lineages ON DELETE CASCADE, "
+                               "notifications_json jsonb NOT NULL, CHECK(lineage_id IS NULL OR lineage_id<>''))")
+            connection.execute("CREATE UNIQUE INDEX human_notification_scope ON lineage_human_notifications((coalesce(lineage_id,'')))")
+            continue
+        reference = " REFERENCES lineages(lineage_id) ON DELETE CASCADE"
         keys = "lineage_id" + ("," + key if key else "")
         connection.execute(
-            f"CREATE TABLE {table}(lineage_id TEXT NOT NULL REFERENCES lineages(lineage_id), "
+            f"CREATE TABLE {table}(lineage_id TEXT NOT NULL{reference}, "
             + (f"{key} TEXT NOT NULL, " if key else "")
             + f"{payload} JSONB NOT NULL, PRIMARY KEY({keys}))"
         )
@@ -121,9 +125,10 @@ class WorkRepository:
                 connection.execute(f"DELETE FROM {self.table} WHERE {self._where}", identity)
                 return
             columns = COLUMNS[self.table]
+            conflict = "(coalesce(lineage_id,''))" if self.table == "lineage_human_notifications" else ','.join(columns[:-1])
             connection.execute(
                 f"INSERT INTO {self.table}({','.join(columns)}) VALUES ({','.join('%s' for _ in columns)}) "
-                f"ON CONFLICT({','.join(columns[:-1])}) DO UPDATE SET {self.payload}=excluded.{self.payload}",
+                f"ON CONFLICT({conflict}) DO UPDATE SET {self.payload}=excluded.{self.payload}",
                 (*identity, json_text(state, ensure_ascii=False, sort_keys=True, separators=(',', ':'), allow_nan=False)),
             )
 

@@ -101,21 +101,7 @@ const state = {
     fittedSignature: "",
   },
   knowledgeRadar: { signature: "" },
-  archive: {
-    open: false,
-    jobs: [],
-    currentId: "",
-    current: null,
-    creating: false,
-    attachments: [],
-    policy: "strict",
-    candidateSaveTimer: null,
-    candidateDirty: false,
-    candidateSaving: false,
-    inputCollapsed: false,
-    serviceError: "",
-    localStatus: "",
-  },
+
 };
 let portalUsername = "anonymous";
 let detailDocumentSession = null;
@@ -192,28 +178,7 @@ const el = {
   archiveBtn: document.getElementById("archiveBtn"),
   archiveModal: document.getElementById("archiveModal"),
   archiveClose: document.getElementById("archiveClose"),
-  archiveClear: document.getElementById("archiveClear"),
-  archiveBody: document.getElementById("archiveBody"),
-  archiveTitle: document.getElementById("archiveTitle"),
   archiveSub: document.getElementById("archiveSub"),
-  archiveJobCount: document.getElementById("archiveJobCount"),
-  archiveInputToggle: document.getElementById("archiveInputToggle"),
-  archiveTitleInput: document.getElementById("archiveTitleInput"),
-  archiveProjectHint: document.getElementById("archiveProjectHint"),
-  archiveSourceText: document.getElementById("archiveSourceText"),
-  archiveFileInput: document.getElementById("archiveFileInput"),
-  archiveSourceComposer: document.getElementById("archiveSourceComposer"),
-  archiveSourceTray: document.getElementById("archiveSourceTray"),
-  archiveSourceMeta: document.getElementById("archiveSourceMeta"),
-  archiveAttach: document.getElementById("archiveAttach"),
-  archivePolicy: document.getElementById("archivePolicy"),
-  archiveTextField: document.getElementById("archiveTextField"),
-  archiveCreate: document.getElementById("archiveCreate"),
-  archiveJobList: document.getElementById("archiveJobList"),
-  archiveDrafts: document.getElementById("archiveDrafts"),
-  archiveApply: document.getElementById("archiveApply"),
-  archiveCandidates: document.getElementById("archiveCandidates"),
-  archiveDraftList: document.getElementById("archiveDraftList"),
   archiveChatWorkspace: document.getElementById("archiveChatWorkspace"),
 };
 
@@ -242,9 +207,8 @@ const archiveDialogController = window.PortalUI.createDialogController({
 
 let detailChatPanel = null;
 let detailChatWorkspace = null;
-let archiveChatPanel = null;
 let archiveChatWorkspace = null;
-let archiveChatRefresh = null;
+let archiveOpenGeneration = 0;
 let detailGraphDrag = null;
 let detailGraphPan = null;
 let detailGraphSuppressClickId = "";
@@ -390,78 +354,8 @@ window.addEventListener("resize", () => {
     160,
   );
 });
-el.archiveBtn.addEventListener("click", openArchiveModal);
+el.archiveBtn.addEventListener("click", () => openArchiveModal().catch(alertError));
 el.archiveClose.addEventListener("click", closeArchiveModal);
-el.archiveClear.addEventListener("click", () => clearArchiveWorkspace().catch(alertError));
-el.archiveCreate.addEventListener("click", () => createArchiveJob().catch(alertError));
-el.archiveInputToggle.addEventListener("click", () => {
-  state.archive.inputCollapsed = !state.archive.inputCollapsed;
-  renderArchiveInputCollapse();
-});
-el.archiveAttach.addEventListener("click", () => el.archiveFileInput.click());
-el.archiveFileInput.addEventListener("change", () => {
-  addArchiveFiles(el.archiveFileInput.files).catch(alertError).finally(() => { el.archiveFileInput.value = ""; });
-});
-el.archiveSourceTray.addEventListener("click", (event) => {
-  const btn = event.target.closest("[data-archive-remove-attachment]");
-  if (!btn) return;
-  removeArchiveAttachment(btn.dataset.archiveRemoveAttachment || "");
-});
-el.archiveSourceComposer.addEventListener("dragover", (event) => {
-  window.PortalChatWorkspace.handleAttachmentDragOver(event);
-});
-el.archiveSourceComposer.addEventListener("drop", (event) => {
-  window.PortalChatWorkspace.handleAttachmentDrop(event, {
-    onFiles: files => addArchiveFiles(files).catch(alertError),
-  });
-});
-el.archiveSourceText.addEventListener("paste", (event) => {
-  window.PortalChatWorkspace.handleAttachmentPaste(el.archiveSourceText, event, {
-    onFiles: files => addArchiveFiles(files).catch(alertError),
-  });
-});
-el.archivePolicy.addEventListener("click", (event) => {
-  const btn = event.target.closest("[data-archive-policy]");
-  if (!btn) return;
-  state.archive.policy = btn.dataset.archivePolicy || "strict";
-  renderArchivePolicy();
-});
-el.archiveJobList.addEventListener("click", (event) => {
-  const btn = event.target.closest("[data-archive-job]");
-  if (!btn) return;
-  const nextId = btn.dataset.archiveJob || "";
-  const switchJob = () => loadArchiveJob(nextId).catch(alertError);
-  if (state.archive.candidateDirty) {
-    clearTimeout(state.archive.candidateSaveTimer);
-    state.archive.candidateSaveTimer = null;
-    saveArchiveCandidates({ silent: true }).then(switchJob).catch(alertError);
-    return;
-  }
-  switchJob();
-});
-el.archiveCandidates.addEventListener("change", (event) => {
-  if (!event.target.closest("[data-candidate-field]")) return;
-  scheduleArchiveCandidateAutosave();
-});
-el.archiveCandidates.addEventListener("input", (event) => {
-  if (!event.target.closest("[data-candidate-field]")) return;
-  scheduleArchiveCandidateAutosave();
-});
-el.archiveDraftList.addEventListener("focusin", (event) => {
-  const input = event.target.closest("[data-draft-content-id]");
-  if (!input) return;
-  input.dataset.originalContent = input.value;
-});
-el.archiveDraftList.addEventListener("focusout", (event) => {
-  const input = event.target.closest("[data-draft-content-id]");
-  if (!input || input.disabled) return;
-  const draftId = input.dataset.draftContentId || "";
-  if (input.value === (input.dataset.originalContent || "")) return;
-  input.dataset.originalContent = input.value;
-  saveArchiveDraftContent(draftId, input.value).catch(alertError);
-});
-el.archiveDrafts.addEventListener("click", () => generateArchiveDrafts().catch(alertError));
-el.archiveApply.addEventListener("click", () => applyArchiveDrafts().catch(alertError));
 el.mClose.addEventListener("click", closeModal);
 el.mEdit.addEventListener("click", () => setDetailEditing(true));
 el.mDelete.addEventListener("click", deleteDetail);

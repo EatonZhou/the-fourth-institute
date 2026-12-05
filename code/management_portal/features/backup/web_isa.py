@@ -5,7 +5,7 @@ from management_portal.hatg.contracts import InstructionError
 
 def get_resource_backup_overview(inv):
     if actor_principal(inv.caller).kind != "user":
-        raise InstructionError("instruction.forbidden", "备份页历史概览仅向登录用户提供")
+        raise InstructionError("instruction.forbidden", "备份状态仅向登录用户提供")
     from .backend import get_overview
 
     return {"overview": get_overview(inv.caller)}

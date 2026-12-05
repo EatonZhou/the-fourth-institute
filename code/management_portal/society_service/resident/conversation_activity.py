@@ -45,7 +45,7 @@ class ConversationActivity:
 
     def _outcome_activity(self, actor: str) -> dict[str, datetime]:
         """When the latest outcome of the actor's request happened, by Resident."""
-        from management_portal.society_service.conversation import receipt_store as conversation_receipt_store
+        from management_common.state import reads as conversation_receipt_store
 
         with self.state_store.database.read() as connection:
             times = conversation_receipt_store.outcome_times(connection, actor, "resident:")
@@ -53,7 +53,7 @@ class ConversationActivity:
 
     def dismissed_activity(self, actor: str) -> dict[str, datetime]:
         """Through when the actor's "清除全部" hides each Resident conversation."""
-        from management_portal.society_service.conversation import receipt_store as conversation_receipt_store
+        from management_common.state import reads as conversation_receipt_store
 
         with self.state_store.database.read() as connection:
             times = conversation_receipt_store.dismissed_times(connection, actor, "resident:")

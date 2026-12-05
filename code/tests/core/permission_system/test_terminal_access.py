@@ -33,26 +33,6 @@ def shells(monkeypatch):
     return started
 
 
-@pytest.fixture
-def open_mode(monkeypatch):
-    monkeypatch.setattr(permission_system, "configured_mode", lambda: permission_system.OPEN)
-
-
-def test_open_mode_opens_the_terminal_to_every_signed_in_user(open_mode, shells):
-    """权限系统关闭时，任何已登录 User 都能打开 Terminal，也能调用 UpdateUser
-
-    关闭时没有按 User 分类的例外（sample_admin 2026-10-18）：入口检查、allows、主机 shell 与 Device 终端都放行一般用户；声明不再写分类。
-    一般用户与实习用户之间的调整同样放开；管理员名单只有 Portal 管理员能改（test_portal_admin_guarantee）。
-    """
-    context = InstructionContext(caller="alice", entry="web")
-    for name in ("CreateTerminal", "UpdateUser"):
-        assert permission_system.authorize_instruction(instruction_catalog()[name], {}, context) is None
-        assert permission_system.allows("alice", name) and "user_categories" not in instruction_catalog()[name].schema()
-    local_terminal_backend.open_terminal("alice")
-    local_terminal_backend.open_terminal("alice", device_id="device_aaaaaaaaaaaa")
-    assert shells == [("host", "alice"), ("device_aaaaaaaaaaaa", "alice")]
-
-
 def test_terminal_routes_answer_403_and_residents_never_open_one(permissions, shells, monkeypatch):  # noqa: F811
     """权限系统开启时，Terminal 的 HTTP 入口对没有 CreateTerminal 的 User 返回 403；Resident 不能打开 Terminal"""
     from management_portal.web.http_agent_workbench import AgentWorkbenchHttp
@@ -78,7 +58,7 @@ def test_terminal_routes_answer_403_and_residents_never_open_one(permissions, sh
     assert result == {"session_id": "s1", "alive": True, "cwd": ""} and shells == [("host", "bob")]
 
 
-def test_user_category_changes_are_audited_and_unchanged_ones_are_not_changes(open_mode, monkeypatch):
+def test_user_category_changes_are_audited_and_unchanged_ones_are_not_changes(monkeypatch):
     """UpdateUserCategory 修改 User 分类写入访问审计，不变的分类不算修改，不存在的 User 被拒绝
 
     分类由 UpdateUserCategory 的 category 参数给出；该指令只允许 Portal 管理员调用，其他调用者被拒绝。

@@ -14,14 +14,14 @@ from tests.support.family_familize_test_support import charters  # noqa: F401
 from tests.support.lineage_lifecycle_test_support import future_creation_store, lineage, resident, graph  # noqa: F401
 from tests.support import permission_test_support
 
-from management_portal.society_service.family.resource_projection import FamilyResourceProjectionWorker, enqueue
+from management_portal.society_service.family.resource_projection import enqueue
+from tests.support.collaboration_projection_task_support import reconcile_projection
 
 REAL_SYNC_LINEAGE = resource_client.sync_lineage
 
 
 def drain():
-    worker = FamilyResourceProjectionWorker()
-    while worker.reconcile():
+    while reconcile_projection():
         pass
 
 
@@ -155,7 +155,6 @@ def test_family_domain_projection_rejects_stale_live_resource(lineage, charters)
 
 def test_family_projection_reconciles_missing_descriptors_from_domain(lineage, charters):
     """Family 投影从领域记录补齐缺失描述"""
-    from management_portal.society_service.family.resource_projection import FamilyResourceProjectionWorker
     from management_portal.resources.registry_store import get_registry_store
     made = ok("Familize", {"lineage_id": lineage, "scope": "lineage"})
     registry = get_registry_store()
@@ -169,7 +168,6 @@ def test_family_projection_reconciles_missing_descriptors_from_domain(lineage, c
 def test_family_reconciliation_rereads_after_concurrent_edit_or_deletion(
     lineage, charters, monkeypatch, caplog, deleted,
 ):
-    from management_portal.society_service.family.resource_projection import FamilyResourceProjectionWorker
     from management_portal.resources.registry_store import get_registry_store
     made = ok('Familize', {'lineage_id': lineage, 'scope': 'lineage'})
     drain()
@@ -221,7 +219,6 @@ def test_family_reconciliation_bounds_conflicts_but_reports_other_errors(
     from unittest.mock import Mock
     from management_portal.resources.errors import resource_error_from_payload, resource_error_payload
     from management_portal.society_service.errors import ResourceProjectionConflict
-    from management_portal.society_service.family.resource_projection import FamilyResourceProjectionWorker
     made = ok('Familize', {'lineage_id': lineage, 'scope': 'lineage'})
     drain()
     get_lineage_data_store().database.write(lambda c: enqueue(c, made["resource_id"]))
@@ -230,10 +227,11 @@ def test_family_reconciliation_bounds_conflicts_but_reports_other_errors(
     publish = Mock(side_effect=failure)
     monkeypatch.setattr(resource_client, '_sync_many', publish)
     with pytest.raises(type(failure)):
-        FamilyResourceProjectionWorker().reconcile()
+        reconcile_projection()
     assert publish.call_count == (3 if conflict else 1)
-    with get_lineage_data_store().database.read() as connection:
-        assert connection.execute("SELECT 1 FROM collaboration_projection_work WHERE resource_id=%s",
+    from management_common.tasks import store
+    with store.database().read() as connection:
+        assert connection.execute(f"SELECT 1 FROM {store.schema()}.tasks WHERE kind='society.collaboration_projection' AND state='queued' AND subject=%s",
                                   (made["resource_id"],)).fetchone()
 
 
@@ -246,7 +244,6 @@ def test_family_reconciliation_does_not_replay_published_deletions(lineage, char
     minute, so its live Families were never repaired.
     """
     import logging
-    from management_portal.society_service.family.resource_projection import FamilyResourceProjectionWorker
     from management_portal.resources.registry_store import get_registry_store
     gone = ok("Familize", {"lineage_id": lineage, "resident_ids": [resident(lineage, "Former member")],
                            "title": "Removed Family"})
@@ -345,4 +342,4 @@ def test_member_delta_compares_only_requested_members(lineage, charters, monkeyp
     drain()
     descriptor = get_resource_service().reference(made['resource_id'], actor='sample_admin')
     assert set(descriptor['attributes']['member_resident_ids']) == {anchor, first, second}
-    assert FamilyResourceProjectionWorker().reconcile() == 0
+    assert reconcile_projection() == 0

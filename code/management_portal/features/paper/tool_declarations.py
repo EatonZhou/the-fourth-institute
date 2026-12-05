@@ -84,6 +84,7 @@ for name, parameter, typ, title, writes, result in (
     ("CommitPaperAnnotations", "batch", "object", "按 operation_id 和 expected_revision 原子保存批注", True,
      (R("document", "object", "绑定论文、附件及不可变版本的文档描述"), R("revision", description="当前对象的修订版本"), R("acknowledged_operation_id", description="服务端确认已提交的批注操作标识"))),
     ("RequestPaperReaderTranslation", "request", "object", "提交所选文本的翻译任务", True, TRANSLATION_RESULT),
+    ("CancelPaperReaderTranslation", "task_id", "string", "取消当前用户提交的翻译任务", True, TRANSLATION_RESULT),
     ("GetPaperReaderTranslation", "task_id", "string", "读取已绑定任务的翻译状态", False, TRANSLATION_RESULT),
 ):
     DECLARATIONS += (D(tool="paper", name=name, description=title, mutates=writes, decides=FIXED,

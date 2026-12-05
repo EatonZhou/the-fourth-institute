@@ -95,6 +95,39 @@ def portal_admin(username: str) -> None:
 ACTIVE_COPY = "default_copy"
 
 
+def install_domain_test_backend(monkeypatch):
+    """Keep business tests independent of a PAR instance. Policy tests install their real engine."""
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    stub = Mock(spec=PARPermissions)
+    stub.authorize_instruction.return_value = None
+    stub.authorize_reads.side_effect = lambda declaration, arguments, context: [None] * len(arguments)
+    stub.readable_ids.side_effect = lambda instruction, parameter, ids, **kw: set(ids)
+    stub.instruction_requirement.return_value = {"required": False, "requirements": []}
+    stub.allows.side_effect = lambda actor, *args: permission_system._signed_in(actor)
+    stub.allows_roles.side_effect = stub.allows.side_effect
+    stub.allows_elements.side_effect = stub.allows.side_effect
+    stub.permitted.side_effect = lambda actor, instruction, parameter, ids, **kw: [
+        (key, permission_system._signed_in(actor)) for key in ids
+    ]
+    stub.sync_resource.return_value = False
+    stub.unregister_resources.return_value = []
+    stub.users_permitted.return_value = []
+    stub.prompt_rule.return_value = "权限由当前方案判定。"
+    engine = Mock()
+    engine.grants.return_value = (None, SimpleNamespace(entries=[]), {})
+    stub.current.return_value = (SimpleNamespace(slots=lambda name: []), engine, None)
+    actual = permission_system.active
+
+    def backend(*, read_only=False):
+        if permission_system._IMPLEMENTATION is None:
+            return stub
+        return actual(read_only=read_only)
+
+    monkeypatch.setattr(permission_system, "active", backend)
+
+
 def enable(monkeypatch) -> Permissions:
     """Turn the permission system on with a copy of the default scheme on an empty instance (inside one isolated case).
 
@@ -104,11 +137,10 @@ def enable(monkeypatch) -> Permissions:
     implementation.store.install()
     from management_portal.permission_system.scheme.repository import builtin_documents, install_published_builtins
     install_published_builtins(builtin_documents(), store=implementation.store)
-    monkeypatch.setattr(permission_system, "configured_mode", lambda: permission_system.PAR)
     monkeypatch.setattr(permission_system, "_IMPLEMENTATION", implementation)
     implementation.regenerate([], "default")
     implementation.manage("CreatePermissionScheme", {"scheme_id": ACTIVE_COPY, "source_scheme_id": "default"},
-                          actor="portal", enforce=False)
+                          actor="portal")
     implementation.schemes.activate(ACTIVE_COPY, actor="portal")
     implementation.forget()
     return Permissions(implementation)

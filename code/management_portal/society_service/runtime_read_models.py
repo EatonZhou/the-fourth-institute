@@ -49,33 +49,3 @@ def execution_control_state(value: Mapping[str, Any]) -> dict[str, Any]:
         queue.append(item)
     control["queue"] = queue
     return control
-
-
-def create_runtime_read_models(connection: Any) -> None:
-    _create_postgres_runtime_read_models(connection)
-
-
-def _create_postgres_runtime_read_models(connection: Any) -> None:
-    connection.execute(
-        'CREATE TABLE conversation_event_delivery ('
-        'sequence BIGSERIAL PRIMARY KEY, resident_id TEXT NOT NULL, cursor BIGINT NOT NULL, '
-        'FOREIGN KEY (resident_id, cursor) REFERENCES conversation_events(resident_id, cursor) ON DELETE CASCADE)'
-    )
-    connection.execute(
-        'CREATE INDEX conversation_event_delivery_event_idx ON conversation_event_delivery(resident_id, cursor)'
-    )
-    connection.execute(
-        """
-        CREATE FUNCTION lineage_enqueue_conversation_event() RETURNS trigger AS $$
-        BEGIN
-            INSERT INTO conversation_event_delivery(resident_id, cursor)
-            VALUES (NEW.resident_id, NEW.cursor);
-            RETURN NEW;
-        END;
-        $$ LANGUAGE plpgsql
-        """
-    )
-    connection.execute(
-        'CREATE TRIGGER conversation_event_delivery_insert AFTER INSERT ON conversation_events '
-        'FOR EACH ROW EXECUTE FUNCTION lineage_enqueue_conversation_event()'
-    )

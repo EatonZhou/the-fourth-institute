@@ -16,7 +16,7 @@ SHARED = ("created_by", "surface", "search_id", "run_generation", "resident_id",
 BATCH_FIELDS = {"batch_id", "input_fingerprint", "message_id", "status", "cancel_delivered",
                 "agent_id", "execution_id", "result_ref", "route_constraint", "cancel_requested"}
 DDL = ("CREATE TABLE IF NOT EXISTS service_invocations (actor TEXT NOT NULL,surface TEXT NOT NULL,"
-       "search_id TEXT NOT NULL,generation BIGINT NOT NULL,"
+       "search_id TEXT NOT NULL,generation BIGINT NOT NULL,fence_reason TEXT,"
        + ",".join(key + " " + kind for key, kind in COLUMNS.items())
        + ",PRIMARY KEY(actor,surface,search_id,generation),UNIQUE(message_id));"
        "CREATE INDEX IF NOT EXISTS service_invocation_reverse ON service_invocations(actor,resident_id,lineage_id);")

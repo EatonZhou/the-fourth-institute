@@ -18,14 +18,13 @@ import pytest
 
 from management_common.json_columns import json_text, json_value
 from management_common.portal.database import portal_database
-from management_portal.execution.agent_data import data_store as agent_data_store; from management_portal.execution.harness import auto_policy as harness_auto_policy, effectiveness as harness_effectiveness, evolution as harness_evolution, evolution_evaluation as harness_evolution_evaluation; from management_portal.execution.scheduler import service as scheduler_module
+from management_portal.execution.agent_data import data_store as agent_data_store; from management_portal.execution.scheduler import service as scheduler_module
 from management_portal.execution.agent_data.data_store import AgentDataStore
 from management_portal.execution.agent_data.operations import put_operation
 from management_portal.execution.contracts import (
     ExecutionInputControl, ExecutionRequest, ExecutionResult, SessionOptions,
 )
 from management_portal.execution.conversation_projection import CHAT_SEGMENT
-from management_portal.execution.harness.evolution_offline import TurnCalls, turn_calls_from_rows
 from management_portal.execution.scheduler.rows import row_payload
 from management_portal.hatg.contracts import InstructionCall
 from management_portal.hatg import store as instruction_store
@@ -39,7 +38,6 @@ from management_portal.resources.registry_store import RegistryStore
 from management_portal.runtime.service_invocation_contract import ServiceInvocationConflict
 from tests.support.database_test_support import register_owned_workspace
 from tests.support.agent_data_store_test_support import _chat
-from tests.support.harness_effectiveness_test_support import _decision
 from tests.support.shared_search_invocation_test_support import job
 
 COLUMN_TYPES = pytest.mark.parametrize("legacy", [False, True], ids=["jsonb", "json-text"])
@@ -582,95 +580,6 @@ def test_execution_runtime_reads_and_writes_both_column_types(legacy, monkeypatc
         }
         assert column_types(connection, "executions", RUNTIME_FLAGS) == {
             column: "bigint" if legacy else "boolean" for column in RUNTIME_FLAGS}
-
-
-HARNESS_COLUMNS = {
-    "harness_policy_cells": ("champion_json", "challenger_json", "evaluation_json"),
-    "harness_policy_events": ("champion_json", "challenger_json", "evidence_json"),
-    "harness_turn_calls": ("compaction_json", "calls_json", "compactions_json"),
-}
-OBSERVATION_COLUMNS = (
-    "production_plan_json", "shadow_plan_json", "shadow_diff_json", "actual_actions_json",
-    "action_outcomes_json", "signals_json",
-)
-OBSERVATION_FLAGS = ("provider_latency_observed", "queue_wait_observed")
-
-
-def harness_stores(monkeypatch, legacy):
-    evolution_database, policy_database, effectiveness_database = (
-        schema("json_evolution"), schema("json_policy"), schema("json_effectiveness"))
-    monkeypatch.setattr(harness_evolution, "portal_database", lambda schema: evolution_database)
-    monkeypatch.setattr(harness_auto_policy, "portal_database", lambda schema: policy_database)
-    for module in (harness_effectiveness, harness_evolution_evaluation):
-        monkeypatch.setattr(module, "portal_database", lambda schema: effectiveness_database)
-    evolution = harness_evolution.HarnessEvolutionStore()
-    policy = harness_auto_policy.HarnessAutoPolicyStateStore()
-    effectiveness = harness_effectiveness.HarnessEffectivenessStore()
-    evolution.install()
-    policy.install()
-    with effectiveness_database.install_schema() as connection:
-        effectiveness.install_tables(connection)
-        if legacy:
-            connection.execute("DROP VIEW harness_observations")
-            as_integer_flags(connection, "harness_strategy_observations", OBSERVATION_FLAGS)
-            harness_effectiveness.create_observation_view(connection)
-    return evolution, policy, effectiveness
-
-
-@pytest.mark.parametrize("legacy", [False, True], ids=["boolean", "integer"])
-def test_harness_records_read_and_write_both_column_types(legacy, monkeypatch):
-    """Harness 策略、轮次调用与效果观察记录使用 JSONB 并兼容整数标志"""
-    evolution, policy, effectiveness = harness_stores(monkeypatch, legacy)
-    started = evolution.start_challenger("claude", "repository_work", {"compaction_max_context_tokens": 300_000},
-                                         actor="t")
-    assert evolution.delete("claude", "repository_work", "rolled_back", actor="t",
-                            evidence={"why": "a\x00"}).challenger is None
-    evolution.freeze("claude", "repository_work", actor="t")
-    assert evolution.cell("claude", "repository_work").challenger is None
-    frozen, deleted, start = evolution.events(provider="claude")
-    assert (frozen["challenger"], deleted["challenger"], start["challenger"]) == (
-        None, started.challenger, started.challenger)
-    assert deleted["evidence"] == {"why": "a�"}
-    turn = TurnCalls(execution_id="execution_t", agent_id=SENDER, provider="claude", cell="claude/repository_work",
-                     arm="champion", version=1, recorded_at=1.0, compaction={"limit": 5}, calls=((1.0, 10, 5),),
-                     compactions=(2.0,))
-    evolution.write_turn_calls([turn], keep_since=0)
-    [stored] = evolution.turn_calls(since=0)
-    assert (stored["compaction"], stored["calls"], stored["compactions"]) == ({"limit": 5}, [[1.0, 10, 5]], [2.0])
-
-    assert policy.save("scope", {"profile": "a\x00"}) and policy.flush()
-    assert harness_auto_policy.HarnessAutoPolicyStateStore().load("scope") == {"profile": "a�"}
-
-    try:
-        effectiveness.record_turn(decision=_decision("execution_o"),
-                                  details={"status": "completed", "provider_wall_ms": 120}, result=None)
-        effectiveness.flush()
-    finally:
-        effectiveness.close()
-    [outcome] = harness_evolution_evaluation.load_outcomes(since=0)
-    assert (outcome.execution_id, outcome.plan) == ("execution_o", ("inline_media_history",))
-    with effectiveness.database.read() as connection:
-        observation = dict(connection.execute(
-            "SELECT execution_id, provider, load_family, signals_json, action_outcomes_json FROM harness_observations"
-        ).fetchone())
-        flags = connection.execute(f"SELECT {','.join(OBSERVATION_FLAGS)} FROM harness_observations").fetchone()
-        assert set(column_types(connection, "harness_strategy_observations", OBSERVATION_COLUMNS).values()) == {
-            "jsonb"
-        }
-        assert set(column_types(connection, "harness_strategy_observations", OBSERVATION_FLAGS).values()) == {
-            "bigint" if legacy else "boolean"
-        }
-    assert [bool(flags[name]) for name in OBSERVATION_FLAGS] == [True, False]
-    usage = {"input_tokens": 10, "cached_input_tokens": 4}
-    called = turn_calls_from_rows(
-        {**observation, "agent_id": SENDER, "recorded_at": 1.0, "checkpoint_json": {}},
-        [{"occurred_at": "2026-10-16T00:00:00Z", "usage_json": usage}], [],
-    )
-    assert called.calls == ((1792108800.0, 10, 4),)
-    with evolution.database.read() as connection:
-        assert {table: column_types(connection, table, columns) for table, columns in HARNESS_COLUMNS.items()} == {
-            table: {column: "jsonb" for column in columns} for table, columns in HARNESS_COLUMNS.items()
-        }
 
 
 @COLUMN_TYPES

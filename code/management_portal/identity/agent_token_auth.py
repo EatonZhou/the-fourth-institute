@@ -8,7 +8,7 @@ import threading
 from contextlib import contextmanager
 from typing import Any
 
-from management_common.portal.database import portal_database
+from management_common.portal.database import _database_schema, portal_database
 from management_common.database.time import instant, epoch_seconds
 
 
@@ -72,7 +72,8 @@ class AgentTokenStore:
     def __init__(self):
         self.database = portal_database(schema="portal_identity")
         with self.database.transaction() as connection:
-            connection.executescript(TOKEN_DDL)
+            if not connection.execute("SELECT to_regclass(current_schema() || '.agent_tokens_lookup')").fetchone()[0]:
+                connection.executescript(TOKEN_DDL)
 
     @contextmanager
     def transaction(self, agent_id: str):
@@ -109,6 +110,11 @@ class AgentTokenStore:
                     (agent_id, *(values.get(name) for name in fields)),
                 )
 
+    def remove(self, agent_id: str) -> bool:
+        with self.transaction(agent_id):
+            with self.database.read_current() as connection:
+                return bool(connection.execute("DELETE FROM agent_tokens WHERE agent_id=%s", (agent_id,)).rowcount)
+
     def list(self) -> dict[str, dict[str, Any]]:
         with self.database.read_current() as connection:
             rows = connection.execute("SELECT * FROM agent_tokens ORDER BY agent_id").fetchall()
@@ -117,10 +123,12 @@ class AgentTokenStore:
     def candidates(self, lookup: str):
         with self.database.read_current() as connection:
             rows = connection.execute(
-                'SELECT * FROM agent_tokens WHERE token_lookup = %s ORDER BY agent_id',
+                f'SELECT t.*, s.id AS lifecycle_id FROM agent_tokens t LEFT JOIN "{_database_schema("resource_lifecycle")}".scopes s '
+                "ON starts_with(t.agent_id,'resident_') AND s.state<>'complete' AND s.assigned_residents @> ARRAY[t.agent_id] "
+                "WHERE token_lookup=%s ORDER BY agent_id",
                 (lookup,),
             ).fetchall()
-        return [(row['agent_id'], token_record(row)) for row in rows]
+        return [(row['agent_id'], {**token_record(row), "lifecycle_id": row["lifecycle_id"]}) for row in rows]
 
 
 def get_agent_token_store() -> AgentTokenStore:
@@ -151,5 +159,5 @@ def authenticate_bearer_token(token: str, *, scope: str = "") -> dict[str, Any] 
         if stored and verify_token_hash(stored, token):
             if cfg.get("managed_by") == "portal_script_run":
                 return {"agent_id": str(cfg.get("caller_id") or agent_id), "instruction_scope": "script"}
-            return {"agent_id": agent_id}
+            return {"agent_id": agent_id, **({"resource_lifecycle_id": cfg["lifecycle_id"]} if cfg.get("lifecycle_id") else {})}
     return None

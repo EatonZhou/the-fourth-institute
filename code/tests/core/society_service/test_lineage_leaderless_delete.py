@@ -36,7 +36,6 @@ def members(tmp_path, monkeypatch):
     for row in rows:
         (folder / 'residents' / row['resident_id']).mkdir(parents=True)
     state = SimpleNamespace(rows=rows, folder=folder, lineage=lineage, plans=[], locks=[],
-                            confirmed=[],
                             terminated=[], authorized=True, graph_authorized=True)
     monkeypatch.setattr(host.resident_lineage, 'for_lineage', lambda _: rows)
     monkeypatch.setattr(host.resident_lineage, 'is_lineage_leader', lambda _: False)
@@ -73,19 +72,9 @@ def members(tmp_path, monkeypatch):
 
     def commit(plans, **kwargs):
         state.plans.extend(plans)
-        records = [record for plan in plans for record in plan['records']]
-        return (
-            [plan['result'] for plan in plans],
-            records,
-            {record['resident_id']: index for index, record in enumerate(records, start=1)},
-        )
+        return [plan['result'] for plan in plans]
 
     monkeypatch.setattr(workspace, '_commit_resident_deletions', commit)
-    monkeypatch.setattr(
-        workspace,
-        '_confirm_deleted_resident_resources',
-        lambda records, revisions: state.confirmed.extend(record['resident_id'] for record in records),
-    )
     return state
 
 
@@ -97,10 +86,11 @@ def test_leaderless_lineage_delete_includes_all_members_and_durable_effects(memb
     assert ids in members.locks
     assert result['workspace_original_path'] == str(members.folder)
     assert [step['kind'] for step in members.plans[0]['steps']] == [
-        'lineage_tombstone', 'release', 'release', 'release', 'forget_deleted']
+        'release', 'release', 'release', 'forget_deleted']
     assert [step['resident_id'] for step in members.plans[0]['steps'] if step['kind'] == 'release'] == ids
     assert members.terminated == ids
-    assert members.confirmed == ids
+    assert [record["resident_id"] for record in members.plans[0]["records"]] == ids
+    assert members.plans[0]["lineage_deletion_token"] is not None
 
 
 @pytest.mark.parametrize('blocker', ['owner', 'lineage_owner', 'folder'])

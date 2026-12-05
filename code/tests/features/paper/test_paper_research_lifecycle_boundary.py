@@ -11,7 +11,7 @@ def test_material_projection_failure_retry_keeps_identity(owners,monkeypatch,acc
     from management_portal.features.paper import chat_research as research; from management_portal.web import portal_ui_state, personal_ama
     from management_portal.society_service import get_society_service
     monkeypatch.setattr(tempfile,'tempdir',str(owners.root))
-    monkeypatch.setattr(portal_ui_state.get_portal_ui_state_store(),'key_lock_root',owners.root/'retry-locks')
+
     personal=get_society_service().lineage.ensure_personal_ama(ACTOR,ACTOR)
     portal_ui_state.get_portal_ui_state_store().put(ACTOR,personal_ama.NAMESPACE,personal_ama.KEY,personal)
     reserved=research.reserve_slot(actor=ACTOR,operation_id='independent-projection-retry',title='Projection retry')

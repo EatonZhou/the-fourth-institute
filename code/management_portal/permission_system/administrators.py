@@ -1,14 +1,8 @@
 """Portal 管理员保底: the one judgement made outside the permission scheme (decision_b820faf42218 §3.1).
 
-Whether the permission system is on or off and whichever scheme is active,
-the port answers these before the scheme, and no scheme can take them back:
+Every scheme preserves the following administrator guarantees.
 
-- a Portal 管理员 may always turn the permission system on or off
-  (``SetPermissionSystemEnabled``), list
-  the schemes (ListPermissionSchemes, a read) and activate one
-  (ActivatePermissionScheme), so switching schemes never needs the switch
-  off; for anyone else the scheme decides, and with the system off everyone
-  signed in passes;
+- administrators may list and activate schemes,
 - only a Portal 管理员 changes the administrator list: makes another User one
   or takes the category away, disables, enables or deletes an administrator's
   account, never its own.  Moving a User between 一般用户 and 实习用户 stays
@@ -31,8 +25,7 @@ from typing import Any
 ADMINISTRATOR = "portal_admin"
 
 REQUIREMENTS = {
-    "SetPermissionSystemEnabled": "Portal 管理员永远可以切换权限系统，不问方案",
-    "ListPermissionSchemes": "Portal 管理员永远可以读取方案列表，不问方案，以便不关开关也能切换方案",
+    "ListPermissionSchemes": "Portal 管理员永远可以读取方案列表，不问方案",
     "ActivatePermissionScheme": "Portal 管理员永远通过，不问方案",
     "GetPermissionSchemeActivationPreview": "Portal 管理员永远可以预览方案启用，不问方案",
     "UpdateUserStatus": "启停管理员账号只有其他 Portal 管理员能做；名单变更不问方案",

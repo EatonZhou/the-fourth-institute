@@ -8,6 +8,7 @@ from contextlib import contextmanager
 from management_common.terminal_status import TERMINAL_STATUSES
 from management_common.portal.database import portal_database
 from management_portal.runtime.service_invocation_contract import PLAN_SCHEMA, ServiceInvocationConflict
+from management_portal.resources.semantic_search_store import fence_unprepared, invocation_state
 from . import service_invocation_storage as storage, service_invocation_tasks as tasks
 
 
@@ -19,8 +20,6 @@ class ServiceInvocationStore:
     def install(self):
         with self.database.install_schema() as connection:
             connection.executescript(storage.DDL)
-            connection.execute("CREATE TABLE IF NOT EXISTS service_search_heads (actor TEXT, surface TEXT, search_id TEXT, generation BIGINT, deleted BOOLEAN DEFAULT FALSE, PRIMARY KEY(actor,surface,search_id))")
-            connection.execute("CREATE TABLE IF NOT EXISTS service_run_fences (actor TEXT, surface TEXT, search_id TEXT, generation BIGINT, reason TEXT, PRIMARY KEY(actor,surface,search_id,generation))")
 
     @contextmanager
     def transaction(self, key):
@@ -54,10 +53,10 @@ class ServiceInvocationStore:
     @staticmethod
     def _fence(connection, key, record):
         fence = connection.execute(
-            'SELECT reason FROM service_run_fences WHERE actor=%s AND surface=%s AND search_id=%s AND generation=%s',
+            'SELECT fence_reason AS reason FROM service_invocations WHERE actor=%s AND surface=%s AND search_id=%s AND generation=%s',
             key,
         ).fetchone()
-        if fence:
+        if fence and fence['reason']:
             reason = str(fence["reason"] or "").strip()
             if not reason:
                 raise ServiceInvocationConflict(
@@ -67,19 +66,31 @@ class ServiceInvocationStore:
         return ""
 
     def _set_fence_reason(self, connection, key, record, reason, *, error=""):
+        if record is None:
+            return fence_unprepared(connection,*key,reason,error)
         # First termination wins.
         previous = self._fence(connection, key, record or {})
         reason = previous or reason
-        connection.execute('INSERT INTO service_run_fences(actor,surface,search_id,generation,reason) VALUES(%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING', (*key, reason))
         if record:
+            connection.execute("""UPDATE service_invocations SET fence_reason=%s WHERE actor=%s AND surface=%s
+                               AND search_id=%s AND generation=%s AND fence_reason IS NULL""", (reason, *key))
             tasks.update(connection, key, reason, reason in {"deleted", "cancelled", "superseded"}, reason=error, fenced=True)
             tasks.enqueue_cancellations(connection, key, record)
         return reason
 
-    def _projection_fields(self, connection, key, record):
-        head = connection.execute('SELECT generation,deleted FROM service_search_heads WHERE actor=%s AND surface=%s AND search_id=%s', key[:3]).fetchone()
+    def _projection_fields(self, connection, key, record, *, lock=False):
+        head = invocation_state(connection, *key[:3],lock=lock)
         fence = self._fence(connection, key, record)
-        return {"is_current_generation": bool(head and not head["deleted"] and head["generation"] == key[3]),
+        if not fence:
+            if not head:
+                fence = "deleted"
+            elif head["generation"] != key[3] and record.get("status") != "completed":
+                fence = "superseded"
+            elif head["state"] == "failed":
+                fence = "failed"
+            elif head["cancel_requested_at"] or head["state"] == "cancelled":
+                fence = "cancelled"
+        return {"is_current_generation": bool(head and head["generation"] == key[3] and fence != "deleted"),
                 "fenced": bool(fence), "fence_reason": fence}
 
     def _project(self, connection, key, record):
@@ -128,16 +139,15 @@ class ServiceInvocationStore:
                 return self._project(connection, key, existing)
             if self._fence(connection, key, record):
                 raise ServiceInvocationConflict("search run was fenced before preparation")
-            head = connection.execute('SELECT generation,deleted FROM service_search_heads WHERE actor=%s AND surface=%s AND search_id=%s', key[:3]).fetchone()
-            if head and (head["deleted"] or key[3] <= head["generation"]):
-                raise ServiceInvocationConflict("search generation is stale or deleted")
+            head = invocation_state(connection, *key[:3], lock=True)
+            if not head or key[3] != head["generation"] or head["cancel_requested_at"] or head["state"] in {"failed","cancelled"}:
+                raise ServiceInvocationConflict("search run was fenced before preparation")
             previous = connection.execute('SELECT generation FROM service_invocations WHERE actor=%s AND surface=%s AND search_id=%s AND generation<%s', key).fetchall()
             for row in previous:
                 previous_key = (*key[:3], row["generation"])
                 old = self._read(connection, previous_key)
                 if old["status"] != "completed":
                     self._set_fence_reason(connection, previous_key, old, "superseded")
-            connection.execute('INSERT INTO service_search_heads(actor,surface,search_id,generation) VALUES(%s,%s,%s,%s) ON CONFLICT(actor,surface,search_id) DO UPDATE SET generation=excluded.generation', key)
             storage.write(connection, key, record, insert=True)
             return self._project(connection, key, record)
 
@@ -178,7 +188,7 @@ class ServiceInvocationStore:
         key = self.key(job, surface)
         with self.transaction(key) as connection:
             record = self._read(connection, key)
-            if not record or self._fence(connection, key, record):
+            if not record or self._projection_fields(connection,key,record,lock=True)["fenced"]:
                 raise ServiceInvocationConflict("search was fenced before dispatch")
             batch = self._batch(record, batch_id, fingerprint)
             if batch["status"] != "prepared":
@@ -212,9 +222,6 @@ class ServiceInvocationStore:
                     target_key = (*key[:3], row["generation"])
                     target = self._read(connection, target_key)
                     self._set_fence_reason(connection, target_key, target, "deleted")
-            if deleted:
-                # '1' fits the BIGINT flag of older schemas and BOOLEAN alike.
-                connection.execute("INSERT INTO service_search_heads(actor,surface,search_id,generation,deleted) VALUES(%s,%s,%s,%s,'1') ON CONFLICT(actor,surface,search_id) DO UPDATE SET deleted='1'", key)
             return {"receipt": self._project(connection, key, record) if record else None,
                     "fenced": True, "fence_reason": reason}
 

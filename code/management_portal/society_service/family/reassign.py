@@ -50,7 +50,7 @@ def _may_reassign(facade: dict[str, Any], message: dict[str, Any], actor: str) -
             or family_facade.is_own_steward(facade, actor_id))
 
 
-def reassign_request(facade_id: str, message_id: str, member_id: str, actor: str, *, reason: str = "", legacy_relay: bool = False) -> dict[str, Any]:
+def reassign_request(facade_id: str, message_id: str, member_id: str, actor: str, *, reason: str = "") -> dict[str, Any]:
     from .. import invariant_locks; from ..resident import record_domain as resident_record_domain
 
     facade = resident_record_domain.find_resident(facade_id)
@@ -65,7 +65,7 @@ def reassign_request(facade_id: str, message_id: str, member_id: str, actor: str
     with invariant_locks.family_reassignment_lock(facade_id, message_id) as owned:
         if not owned:
             raise InstructionError("instruction.in_progress", "这条请求正在改派，请稍后核对同一请求", retryable=True)
-        return _reassign_owned(facade, message, member_id, actor, reason, legacy_relay)
+        return _reassign_owned(facade, message, member_id, actor, reason)
 
 
 def _ledger(facade):
@@ -94,7 +94,7 @@ def _update(facade, message_id, intent):
         entries[-1] = copy.deepcopy(intent)
 
 
-def _reassign_owned(facade, message, member_id, actor, reason, legacy_relay):
+def _reassign_owned(facade, message, member_id, actor, reason):
     from management_common.operation.identity import operation_identity_scope
     from management_common.principal.principal_core import OperationIdentity
     from .. import outward_messages; from ..resident import protocol as resident_protocol, record_domain as resident_record_domain, intake_admission as resident_intake_admission, intake_domain as resident_intake_domain, queue_control_domain as resident_queue_control_domain
@@ -146,7 +146,7 @@ def _reassign_owned(facade, message, member_id, actor, reason, legacy_relay):
                 member_id, str(message["author_id"]), envelope, business_ref=business_ref,
             )
         at = utc_now_iso()
-        intent = {"status": "pending", "legacy_relay": legacy_relay, "target": member_id, "previous": copy.deepcopy(link),
+        intent = {"status": "pending", "target": member_id, "previous": copy.deepcopy(link),
                   "previous_state": previous_state,
                   "message_id": delivered_id, "author": str(message["author_id"]), "actor": actor,
                   "envelope": envelope, "input_message": input_message, "business_ref": business_ref,

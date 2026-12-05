@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import re
 
+from management_common.state import reads
+
 from management_portal.web.views import agent_conversation_index_backend, mailbox_sources; from management_portal.society_service.conversation import read_state as conversation_read_state; from management_portal.web import web_clients, web_read_caches
 from management_portal.web.http_timing import timed_call
 from management_portal.notifications import publish_projection_change
@@ -61,7 +63,6 @@ def _agent_conversation_payload(
     page_token: str = "",
 ) -> dict:
     actor_id = str(actor or "").strip()
-    read_state = timed_call("portal_conv_read_state", conversation_read_state.load, actor_id)
     target_ids = [resident_id] if resident_id else None
     target_state = ""
     resident_cursor = 0
@@ -89,7 +90,14 @@ def _agent_conversation_payload(
         page["entries"] = agent_conversation_index_backend.normalized_entries(
             [*page["entries"], *timed_call("portal_conv_entries", _mailbox_source_entries, actor_id)]
         )
-        pinned_keys = set(read_state.get("pinned_keys") or [])
+    entries = page["entries"] if page else (
+        timed_call("portal_conv_entries", _agent_conversation_entries, actor_id, target_ids)
+        if target_state == "present" else []
+    )
+    read_state = timed_call("portal_conv_read_state", reads.mailbox_state, actor_id,
+                            [entry["key"] for entry in entries])
+    pinned_keys = set(read_state["pinned_keys"])
+    if page and not page_token:
         if pinned_keys:
             # This request already authorized and assembled the page's entries.
             # Only pins outside that snapshot need their own source read.
@@ -99,15 +107,15 @@ def _agent_conversation_payload(
             pinned_entries = timed_call("portal_conv_entries", _agent_conversation_entries, actor_id, pinned_residents) if pinned_residents else []
             page["entries"] = agent_conversation_index_backend.normalized_entries([*page["entries"], *pinned_entries])
             available_keys = {entry["key"] for entry in page["entries"]}
-            read_state = timed_call("portal_conv_read_state", conversation_read_state.retain_pins, actor_id, available_keys)
+            if pinned_keys - available_keys:
+                with reads.database().transaction(reads.actor_key(actor_id)) as conn:
+                    reads.release_pins(conn, actor_id, available_keys)
+                read_state = reads.mailbox_state(actor_id, available_keys)
     elif page and page_token:
         # Pinned targets were already returned on page one, even when old.
-        pinned_keys = set(read_state.get("pinned_keys") or [])
         page["entries"] = [entry for entry in page["entries"] if entry["key"] not in pinned_keys]
-    entries = page["entries"] if page else (
-        timed_call("portal_conv_entries", _agent_conversation_entries, actor_id, target_ids)
-        if target_state == "present" else []
-    )
+    if page:
+        entries = page["entries"]
     payload = timed_call("portal_conv_decorate", agent_conversation_index_backend.decorate_entries,
         entries,
         read_state,

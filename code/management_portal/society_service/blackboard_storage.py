@@ -1,16 +1,9 @@
-"""Blackboards (decision_ed2c1ed5c245): the graph objects, their entries and read positions.
-
-A blackboard is a Lineage graph object (a component of kind ``blackboard``) and a Resident
-joins it by an ``attach`` wire.  Both are kept in their own tables, apart from
-``lineage_nodes`` and ``lineage_edges``: those tables are hot and their kind lists are
-constraints, so a new kind of object is stored beside them and merged into the definition
-when it is read (``read_many``) and split from it when it is written (``put``).
-
-Entries live in ``blackboard_entries``.  ``blackboard_heads`` holds the per-board counters
-and is the lock that serializes every write, purge, retraction and read-position change of
-one board, so ``seq`` is strictly increasing and never reused.
+"""Blackboard nodes and attachment edges define membership. A per-board
+advisory transaction lock serializes updates to entries and read positions.
 """
 from __future__ import annotations
+
+from management_common.state import reads
 
 import secrets
 from datetime import datetime, timedelta, timezone
@@ -43,19 +36,10 @@ RETRACTED_BYTES = 0
 
 # The columns create_schema makes; the Lineage data schema check names them.
 TABLE_COLUMNS = {
-    "lineage_blackboards": ("board_id", "lineage_id", "title", "client_key", "created_by_principal_id",
-                            "config_json", "deleted_at"),
-    "lineage_blackboard_bindings": ("wire_id", "lineage_id", "wire_kind", "source_id", "board_id", "label",
-                                    "client_key", "config_json", "deleted_at"),
-    "blackboard_heads": ("board_id", "next_seq", "entry_count", "total_bytes"),
     "blackboard_entries": ("board_id", "seq", "entry_id", "author_id", "created_at", "kind", "body", "data_json",
                            "refs_json", "supersedes", "expires_at", "retracted", "retracted_at", "size_bytes"),
-    "blackboard_read_positions": ("board_id", "reader_id", "read_seq", "updated_at"),
 }
-INDEXES = frozenset({
-    "lineage_blackboards_lineage_idx", "lineage_blackboard_bindings_board_idx",
-    "lineage_blackboard_bindings_lineage_idx", "blackboard_entries_supersedes_idx",
-})
+INDEXES = frozenset({"blackboard_entries_supersedes_idx"})
 
 
 def ensure_schema(connection: Any) -> None:
@@ -67,43 +51,8 @@ def ensure_schema(connection: Any) -> None:
     if present is not None:
         return
     connection.execute("""
-        CREATE TABLE IF NOT EXISTS lineage_blackboards (
-            board_id TEXT PRIMARY KEY,
-            lineage_id TEXT NOT NULL,
-            title TEXT,
-            client_key TEXT,
-            created_by_principal_id TEXT,
-            config_json JSONB,
-            deleted_at TIMESTAMPTZ)""")
-    connection.execute(
-        "CREATE INDEX IF NOT EXISTS lineage_blackboards_lineage_idx "
-        "ON lineage_blackboards(lineage_id) WHERE deleted_at IS NULL")
-    connection.execute("""
-        CREATE TABLE IF NOT EXISTS lineage_blackboard_bindings (
-            wire_id TEXT PRIMARY KEY,
-            lineage_id TEXT NOT NULL,
-            wire_kind TEXT NOT NULL CHECK (wire_kind IN ('attach','watch')),
-            source_id TEXT NOT NULL,
-            board_id TEXT NOT NULL,
-            label TEXT,
-            client_key TEXT,
-            config_json JSONB,
-            deleted_at TIMESTAMPTZ)""")
-    connection.execute(
-        "CREATE INDEX IF NOT EXISTS lineage_blackboard_bindings_board_idx "
-        "ON lineage_blackboard_bindings(board_id, wire_kind, source_id) WHERE deleted_at IS NULL")
-    connection.execute(
-        "CREATE INDEX IF NOT EXISTS lineage_blackboard_bindings_lineage_idx "
-        "ON lineage_blackboard_bindings(lineage_id) WHERE deleted_at IS NULL")
-    connection.execute("""
-        CREATE TABLE IF NOT EXISTS blackboard_heads (
-            board_id TEXT PRIMARY KEY,
-            next_seq BIGINT NOT NULL DEFAULT 1,
-            entry_count BIGINT NOT NULL DEFAULT 0,
-            total_bytes BIGINT NOT NULL DEFAULT 0)""")
-    connection.execute("""
         CREATE TABLE IF NOT EXISTS blackboard_entries (
-            board_id TEXT NOT NULL,
+            board_id TEXT NOT NULL REFERENCES lineage_nodes(node_id) ON DELETE CASCADE,
             seq BIGINT NOT NULL,
             entry_id TEXT NOT NULL UNIQUE,
             author_id TEXT NOT NULL,
@@ -121,17 +70,6 @@ def ensure_schema(connection: Any) -> None:
     connection.execute(
         "CREATE INDEX IF NOT EXISTS blackboard_entries_supersedes_idx "
         "ON blackboard_entries(board_id, supersedes) WHERE supersedes IS NOT NULL")
-    connection.execute("""
-        CREATE TABLE IF NOT EXISTS blackboard_read_positions (
-            board_id TEXT NOT NULL,
-            reader_id TEXT NOT NULL,
-            read_seq BIGINT NOT NULL DEFAULT 0,
-            updated_at TIMESTAMPTZ NOT NULL,
-            PRIMARY KEY (board_id, reader_id))""")
-
-
-# --- Graph objects: split from and merged into a Lineage definition -----------------------
-
 def is_board(item: Mapping[str, Any]) -> bool:
     return str(item.get("kind") or "") == BOARD_KIND
 
@@ -144,8 +82,7 @@ def board_ids(value: Mapping[str, Any]) -> frozenset[str]:
 def is_binding(item: Mapping[str, Any], boards: frozenset[str]) -> bool:
     """A wire that ends at a blackboard: an ``attach`` from a Resident, or a ``watch`` of an Event Source.
 
-    Such a wire is stored with the blackboard, not in ``lineage_edges``: that table's foreign keys
-    point at ``lineage_nodes``, which does not hold blackboards.
+    Board bindings use the normal graph edge identity and endpoints.
     """
 
     kind = str(item.get("kind") or item.get("type") or "")
@@ -160,168 +97,17 @@ def definition_objects(value: Mapping[str, Any]) -> tuple[list[dict], list[dict]
     return boards, bindings
 
 
-def put(connection: Any, lineage_id: str, value: Mapping[str, Any]) -> None:
-    """Write the blackboards and the wires that end at them (the rest is the graph's)."""
-
-    boards, attachments = definition_objects(value)
-    for item in boards:
-        connection.execute(
-            "INSERT INTO lineage_blackboards(board_id,lineage_id,title,client_key,created_by_principal_id,config_json) "
-            "VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT(board_id) DO UPDATE SET lineage_id=excluded.lineage_id,"
-            "title=excluded.title,client_key=excluded.client_key,"
-            "created_by_principal_id=excluded.created_by_principal_id,config_json=excluded.config_json "
-            "WHERE lineage_blackboards.deleted_at IS NULL",
-            (item["id"], lineage_id, item.get("title"), item.get("client_key"),
-             item.get("created_by_principal_id"),
-             json_text(item.get("config") or {}, ensure_ascii=False, sort_keys=True, separators=(",", ":"))))
-    for item in attachments:
-        connection.execute(
-            "INSERT INTO lineage_blackboard_bindings(wire_id,lineage_id,wire_kind,source_id,board_id,label,client_key,config_json) "
-            "VALUES (%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT(wire_id) DO UPDATE SET lineage_id=excluded.lineage_id,"
-            "wire_kind=excluded.wire_kind,source_id=excluded.source_id,board_id=excluded.board_id,label=excluded.label,"
-            "client_key=excluded.client_key,config_json=excluded.config_json "
-            "WHERE lineage_blackboard_bindings.deleted_at IS NULL",
-            (item["id"], lineage_id, item["kind"], item["source"], item["target"], item.get("label"),
-             item.get("client_key"),
-             json_text(item.get("config") or {}, ensure_ascii=False, sort_keys=True, separators=(",", ":"))))
-
-
-def has_definition_tables(connection: Any) -> bool:
-    """Whether the blackboard definition tables exist in the connected schema.
-
-    A schema that predates blackboards (a read-only cold read before SocietyService has
-    run ``ensure_schema``) has no persisted blackboards.  Only the missing relation is
-    answered here; any other SQL error still propagates from the real statements.
-    """
-
-    row = connection.execute(
-        "SELECT to_regclass('lineage_blackboards') IS NOT NULL AND "
-        "to_regclass('lineage_blackboard_bindings') IS NOT NULL AS present").fetchone()
-    return bool(row["present"])
-
-
-def read_many(connection: Any, lineage_ids: list[str]) -> dict[str, dict[str, list[dict]]]:
-    """Per Lineage: the blackboard components and attach wires, in definition form."""
-
-    result: dict[str, dict[str, list[dict]]] = {lid: {"components": [], "wires": []} for lid in lineage_ids}
-    if not lineage_ids or not has_definition_tables(connection):
-        return result
-    for row in connection.execute(
-        "SELECT * FROM lineage_blackboards WHERE lineage_id=ANY(%s) AND deleted_at IS NULL ORDER BY board_id",
-        (lineage_ids,),
-    ).fetchall():
-        item: dict[str, Any] = {"id": row["board_id"], "kind": BOARD_KIND,
-                                "config": located_record(row["config_json"] or {})}
-        for field in ("title", "client_key", "created_by_principal_id"):
-            if row[field] is not None:
-                item[field] = row[field]
-        result[row["lineage_id"]]["components"].append(item)
-    for item in _binding_rows(connection, lineage_ids):
-        result[item["lineage_id"]]["wires"].append(_binding_definition(item))
-    return result
-
-
-def read_bindings(connection, lineage_ids, *, wire_ids):
-    if not has_definition_tables(connection):
-        return []
-    return [_binding_definition(row) for row in _binding_rows(connection, lineage_ids, wire_ids)]
-
-
-def _binding_rows(connection, lineage_ids, wire_ids=None):
-    selection = " AND wire_id=ANY(%s)" if wire_ids is not None else ""
-    params = (lineage_ids, wire_ids) if wire_ids is not None else (lineage_ids,)
-    return connection.execute(
-        "SELECT wire_id,lineage_id,wire_kind,source_id,board_id,label,client_key,config_json "
-        "FROM lineage_blackboard_bindings WHERE lineage_id=ANY(%s) AND deleted_at IS NULL"
-        + selection + " ORDER BY wire_id", params,
-    ).fetchall()
-
-
-def _binding_definition(row):
-    item = {"id": row["wire_id"], "kind": row["wire_kind"], "source": row["source_id"],
-            "target": row["board_id"], "source_port": row["wire_kind"]}
-    if row["wire_kind"] == ATTACH_KIND:
-        item["config"] = located_record(row["config_json"] or {})
-    for field in ("label", "client_key"):
-        if row[field] is not None:
-            item[field] = row[field]
-    return item
-
-
-def active_objects(connection: Any, lineage_id: str) -> dict[str, str]:
-    if not has_definition_tables(connection):
-        return {}
-    objects = {row["board_id"]: "component" for row in connection.execute(
-        "SELECT board_id FROM lineage_blackboards WHERE lineage_id=%s AND deleted_at IS NULL", (lineage_id,)).fetchall()}
-    objects.update({row["wire_id"]: "wire" for row in connection.execute(
-        "SELECT wire_id FROM lineage_blackboard_bindings WHERE lineage_id=%s AND deleted_at IS NULL",
-        (lineage_id,)).fetchall()})
-    return objects
-
-
-def deleted_ids(connection: Any, object_ids: list[str]) -> list[str]:
-    """Identities of deleted blackboards or attach wires among ``object_ids`` (never reusable)."""
-
-    if not object_ids or not has_definition_tables(connection):
-        return []
-    return [row["id"] for row in connection.execute(
-        "SELECT board_id AS id FROM lineage_blackboards WHERE board_id=ANY(%s) AND deleted_at IS NOT NULL "
-        "UNION ALL SELECT wire_id FROM lineage_blackboard_bindings WHERE wire_id=ANY(%s) AND deleted_at IS NOT NULL",
-        (object_ids, object_ids)).fetchall()]
-
-
-def delete_missing(connection: Any, lineage_id: str, removed: Iterable[str], now: Any) -> None:
-    ids = sorted(set(removed))
-    if not ids or not has_definition_tables(connection):
-        return
-    when = instant(now) if now else datetime.now(timezone.utc)
-    connection.execute(
-        "UPDATE lineage_blackboards SET deleted_at=%s WHERE lineage_id=%s AND board_id=ANY(%s) AND deleted_at IS NULL",
-        (when, lineage_id, ids))
-    connection.execute(
-        "UPDATE lineage_blackboard_bindings SET deleted_at=%s WHERE lineage_id=%s AND wire_id=ANY(%s) "
-        "AND deleted_at IS NULL", (when, lineage_id, ids))
-    # Entries and positions go with the board.
-    gone = [row["board_id"] for row in connection.execute(
-        "SELECT board_id FROM lineage_blackboards WHERE lineage_id=%s AND board_id=ANY(%s)", (lineage_id, ids)).fetchall()]
-    if gone:
-        for table in ("blackboard_entries", "blackboard_read_positions", "blackboard_heads"):
-            connection.execute(f"DELETE FROM {table} WHERE board_id=ANY(%s)", (gone,))
-
-
-def purge_lineage(connection: Any, lineage_id: str) -> None:
-    """A deleted Lineage takes its blackboards, their entries and read positions with it."""
-
-    if not has_definition_tables(connection):
-        return
-    boards = [row["board_id"] for row in connection.execute(
-        "SELECT board_id FROM lineage_blackboards WHERE lineage_id=%s", (lineage_id,)).fetchall()]
+def clear_entries(connection, lineage_id, removed=None):
+    query = "SELECT node_id FROM lineage_nodes WHERE lineage_id=%s AND node_type='blackboard'"
+    args = [lineage_id]
+    if removed is not None:
+        query += " AND node_id=ANY(%s)"
+        args.append(list(removed))
+    boards = [row["node_id"] for row in connection.execute(query, args).fetchall()]
     if boards:
-        for table in ("blackboard_entries", "blackboard_read_positions", "blackboard_heads"):
-            connection.execute(f"DELETE FROM {table} WHERE board_id=ANY(%s)", (boards,))
-    connection.execute("DELETE FROM lineage_blackboard_bindings WHERE lineage_id=%s", (lineage_id,))
-    connection.execute("DELETE FROM lineage_blackboards WHERE lineage_id=%s", (lineage_id,))
-
-
-def transfer(connection: Any, source: str, target: str, object_ids: list[str]) -> None:
-    if not object_ids or not has_definition_tables(connection):
-        return
-    connection.execute(
-        "UPDATE lineage_blackboards SET lineage_id=%s WHERE lineage_id=%s AND board_id=ANY(%s) AND deleted_at IS NULL",
-        (target, source, object_ids))
-    connection.execute(
-        "UPDATE lineage_blackboard_bindings SET lineage_id=%s WHERE lineage_id=%s AND wire_id=ANY(%s) "
-        "AND deleted_at IS NULL", (target, source, object_ids))
-
-
-def lineage_for_object(connection: Any, object_id: str) -> str:
-    if not has_definition_tables(connection):
-        return ""
-    row = connection.execute(
-        "SELECT lineage_id FROM lineage_blackboards WHERE board_id=%s AND deleted_at IS NULL "
-        "UNION ALL SELECT lineage_id FROM lineage_blackboard_bindings WHERE wire_id=%s AND deleted_at IS NULL",
-        (object_id, object_id)).fetchone()
-    return str(row["lineage_id"]) if row else ""
+        connection.execute("DELETE FROM blackboard_entries WHERE board_id=ANY(%s)", (boards,))
+        for board in boards:
+            reads.forget_conversation(connection, "board:" + board)
 
 
 # --- Retention ----------------------------------------------------------------------------
@@ -377,7 +163,7 @@ def new_board_id() -> str:
 
 def _board(connection: Any, board_id: str, lineage_id: str) -> dict[str, Any]:
     row = connection.execute(
-        "SELECT board_id,lineage_id,title,config_json FROM lineage_blackboards WHERE board_id=%s AND deleted_at IS NULL",
+        "SELECT node_id AS board_id,lineage_id,title,config_json FROM lineage_nodes JOIN lineage_components USING(node_id) WHERE node_id=%s AND node_type='blackboard'",
         (board_id,)).fetchone()
     if row is None or row["lineage_id"] != lineage_id:
         raise KeyError(f"黑板不存在：{board_id}")
@@ -393,8 +179,8 @@ def attachment_access(connection: Any, board_id: str, resident_id: str) -> str:
     """The ``access`` of a Resident's attach wire to a board; empty when it has none."""
 
     rows = connection.execute(
-        "SELECT config_json FROM lineage_blackboard_bindings WHERE board_id=%s AND wire_kind='attach' "
-        "AND source_id=%s AND deleted_at IS NULL", (board_id, resident_id)).fetchall()
+        "SELECT config_json FROM lineage_edges WHERE target_node_id=%s AND edge_type='attach' "
+        "AND source_node_id=%s", (board_id, resident_id)).fetchall()
     accesses = {str(located_record(row["config_json"] or {}).get("access") or "") for row in rows}
     if "read_write" in accesses or {"read", "write"} <= accesses:
         return "read_write"
@@ -402,11 +188,11 @@ def attachment_access(connection: Any, board_id: str, resident_id: str) -> str:
 
 
 def _lock_head(connection: Any, board_id: str) -> dict[str, Any]:
-    connection.execute(
-        "INSERT INTO blackboard_heads(board_id) VALUES (%s) ON CONFLICT(board_id) DO NOTHING", (board_id,))
-    return connection.execute(
-        "SELECT next_seq,entry_count,total_bytes FROM blackboard_heads WHERE board_id=%s FOR UPDATE",
-        (board_id,)).fetchone()
+    connection.execute("SELECT pg_advisory_xact_lock(hashtextextended(current_schema()||':blackboard:'||%s,0))",
+                       (board_id,))
+    return connection.execute("SELECT coalesce(max(seq),0)+1 next_seq,count(*) entry_count,"
+                              "coalesce(sum(size_bytes),0) total_bytes FROM blackboard_entries WHERE board_id=%s",
+                              (board_id,)).fetchone()
 
 
 def _json_bytes(value: Any) -> int:
@@ -495,9 +281,6 @@ def append_entry(
          json_text(clean_refs, ensure_ascii=False, separators=(",", ":")), supersedes, expiry, size))
     count, total = int(head["entry_count"]) + 1, int(head["total_bytes"]) + size
     removed = _purge(connection, board_id, retention, now, count, total, keep_seq=seq)
-    connection.execute(
-        "UPDATE blackboard_heads SET next_seq=%s, entry_count=entry_count+1-%s, total_bytes=total_bytes+%s-%s "
-        "WHERE board_id=%s", (seq + 1, removed["count"], size, removed["bytes"], board_id))
     row = connection.execute(
         "SELECT * FROM blackboard_entries WHERE board_id=%s AND seq=%s", (board_id, seq)).fetchone()
     earliest = connection.execute(
@@ -552,13 +335,8 @@ def list_entries(
     now = now or datetime.now(timezone.utc)
     page = PAGE_DEFAULT if limit in (None, "") else int(limit)
     page = max(1, min(PAGE_MAX, page))
-    head = connection.execute(
-        "SELECT next_seq FROM blackboard_heads WHERE board_id=%s", (board_id,)).fetchone()
-    latest = int(head["next_seq"]) - 1 if head else 0
-    position = connection.execute(
-        "SELECT read_seq FROM blackboard_read_positions WHERE board_id=%s AND reader_id=%s",
-        (board_id, reader_id)).fetchone()
-    read_seq = int(position["read_seq"]) if position else 0
+    latest = latest_seq(connection, board_id)
+    read_seq = reads.get_position(connection, reader_id, "board:" + board_id) or 0
     text = str(cursor or "").strip()
     if text and not text.isdigit():
         raise ValueError("cursor 无效：请原样交回上一页的 next_cursor")
@@ -595,22 +373,25 @@ def list_entries(
 
 def set_read_position(connection: Any, *, board_id: str, lineage_id: str, reader_id: str, seq: int,
                       now: datetime | None = None) -> dict[str, Any]:
-    _board(connection, board_id, lineage_id)
+    # Read positions have no FK to the graph. Hold the same key-share lock an
+    # entry's FK would take so deletion cannot leave a late read position.
+    node = connection.execute(
+        "SELECT 1 FROM lineage_nodes WHERE node_id=%s AND lineage_id=%s "
+        "AND node_type='blackboard' FOR KEY SHARE", (board_id, lineage_id)
+    ).fetchone()
+    if node is None:
+        raise KeyError(f"黑板不存在：{board_id}")
     head = _lock_head(connection, board_id)
     latest = int(head["next_seq"]) - 1
     if isinstance(seq, bool) or not isinstance(seq, int) or seq < 0:
         raise ValueError("seq 必须是非负整数")
     if seq > latest:
         raise ValueError(f"seq 不能超过这块黑板的最新序号 {latest}")
-    previous = connection.execute(
-        "SELECT read_seq FROM blackboard_read_positions WHERE board_id=%s AND reader_id=%s",
-        (board_id, reader_id)).fetchone()
-    before = int(previous["read_seq"]) if previous else 0
+    key = "board:" + board_id
+    before = reads.get_position(connection, reader_id, key) or 0
     after = max(before, seq)
-    connection.execute(
-        "INSERT INTO blackboard_read_positions(board_id,reader_id,read_seq,updated_at) VALUES (%s,%s,%s,%s) "
-        "ON CONFLICT(board_id,reader_id) DO UPDATE SET read_seq=GREATEST(blackboard_read_positions.read_seq,"
-        "excluded.read_seq), updated_at=excluded.updated_at", (board_id, reader_id, after, now or datetime.now(timezone.utc)))
+    if after > before:
+        reads.set_position(connection, reader_id, key, after)
     return {"read_seq": after, "previous_read_seq": before, "advanced": after > before, "latest_seq": latest}
 
 
@@ -629,12 +410,9 @@ def retract_entry(connection: Any, *, board_id: str, lineage_id: str, entry_id: 
     if row["retracted"]:
         return {"entry": _entry_row(row), "retracted": False}
     when = now or datetime.now(timezone.utc)
-    freed = int(row["size_bytes"]) - RETRACTED_BYTES
     connection.execute(
         "UPDATE blackboard_entries SET body='', data_json=NULL, refs_json='[]', retracted=TRUE, retracted_at=%s, "
         "size_bytes=%s WHERE board_id=%s AND entry_id=%s", (when, RETRACTED_BYTES, board_id, entry_id))
-    connection.execute(
-        "UPDATE blackboard_heads SET total_bytes=GREATEST(0,total_bytes-%s) WHERE board_id=%s", (freed, board_id))
     row = connection.execute(
         "SELECT * FROM blackboard_entries WHERE board_id=%s AND entry_id=%s", (board_id, entry_id)).fetchone()
     return {"entry": _entry_row(row), "retracted": True}
@@ -651,5 +429,5 @@ def entries_after(connection: Any, board_id: str, after_seq: int, limit: int = 2
 
 
 def latest_seq(connection: Any, board_id: str) -> int:
-    row = connection.execute("SELECT next_seq FROM blackboard_heads WHERE board_id=%s", (board_id,)).fetchone()
-    return int(row["next_seq"]) - 1 if row else 0
+    return int(connection.execute("SELECT coalesce(max(seq),0) AS seq FROM blackboard_entries WHERE board_id=%s",
+                                  (board_id,)).fetchone()["seq"])

@@ -45,19 +45,31 @@ def test_missing_result_releases_exclusive_key_but_unknown_does_not(monkeypatch,
     assert store.admit({**record, 'script_run_id': 'new'})[1] == 'created'
 
 
+def _committed(row):
+    saved = store.get(row["script_run_id"])
+    if saved is None:
+        ended = row.get("finished_at") or service.now()
+        saved, _ = store.admit({**row, "started_at": ended, "finished_at": ended})
+    return saved
+
+
+def _alert(row):
+    return events.first_failure(_committed(row))
+
+
 def test_failure_episodes_survive_retries_change_and_recovery():
     record = {'script_run_id': 'first', 'lineage_id': 'lineage_a', 'effect_id': 'effect_a',
               'path': '/job.py', 'status': 'failed', 'exit_code': 1, 'stderr_tail': 'denied'}
-    assert events.first_failure(record)
-    assert events.first_failure(record)  # A retry uses the same dispatch cursor.
-    assert not events.first_failure({**record, 'script_run_id': 'repeat'})
-    assert events.first_failure({**record, 'script_run_id': 'changed', 'stderr_tail': 'disk full'})
-    assert not events.first_failure({**record, 'script_run_id': 'cancel', 'status': 'cancelled'})
-    assert not events.first_failure({**record, 'script_run_id': 'admin', 'status': 'lost',
+    assert _alert(record)
+    assert _alert(record)  # A retry uses the same dispatch cursor.
+    assert not _alert({**record, 'script_run_id': 'repeat'})
+    assert _alert({**record, 'script_run_id': 'changed', 'stderr_tail': 'disk full'})
+    assert not _alert({**record, 'script_run_id': 'cancel', 'status': 'cancelled'})
+    assert not _alert({**record, 'script_run_id': 'admin', 'status': 'lost',
                                      'error_code': 'script.orphan_recovered'})
-    assert not events.first_failure({**record, 'script_run_id': 'repeat2', 'stderr_tail': 'disk full'})
-    assert not events.first_failure({**record, 'status': 'succeeded'})
-    assert events.first_failure({**record, 'script_run_id': 'regression', 'stderr_tail': 'disk full'})
+    assert not _alert({**record, 'script_run_id': 'repeat2', 'stderr_tail': 'disk full'})
+    assert not _alert({**record, 'script_run_id': 'ok', 'status': 'succeeded'})
+    assert _alert({**record, 'script_run_id': 'regression', 'stderr_tail': 'disk full'})
 
 
 def test_cancelling_collected_unit_is_safe_only_when_stopped(monkeypatch, tmp_path):
@@ -72,12 +84,12 @@ def test_cancelling_collected_unit_is_safe_only_when_stopped(monkeypatch, tmp_pa
 def test_delayed_failure_cannot_reopen_recovered_episode():
     row = {'script_run_id': 'one', 'lineage_id': 'lineage_a', 'effect_id': 'effect_a',
            'path': '/job.py', 'status': 'failed', 'finished_at': '2026-11-10T01:00:00Z'}
-    assert events.first_failure(row)
-    assert not events.first_failure({**row, 'script_run_id': 'two', 'finished_at': '2026-11-10T02:00:00Z'})
-    assert events.first_failure(row)  # Publishing the first failure may still need retrying.
-    assert not events.first_failure({**row, 'status': 'succeeded', 'finished_at': '2026-11-10T03:00:00Z'})
-    assert not events.first_failure(row)
-    assert events.first_failure({**row, 'script_run_id': 'regression', 'finished_at': '2026-11-10T04:00:00Z'})
+    assert _alert(row)
+    assert not _alert({**row, 'script_run_id': 'two', 'finished_at': '2026-11-10T02:00:00Z'})
+    assert _alert(row)  # Publishing the first failure may still need retrying.
+    assert not _alert({**row, 'script_run_id':'ok', 'status': 'succeeded', 'finished_at': '2026-11-10T03:00:00Z'})
+    assert not _alert(row)
+    assert _alert({**row, 'script_run_id': 'regression', 'finished_at': '2026-11-10T04:00:00Z'})
 
 
 def test_completion_observers_keep_cancelled_events_without_failure_alerts(monkeypatch):
@@ -91,11 +103,11 @@ def test_completion_observers_keep_cancelled_events_without_failure_alerts(monke
     row = {'script_run_id': 'cancel', 'lineage_id': 'lineage_a', 'effect_id': 'effect_a',
            'trigger_path_id': '', 'caller_id': 'sample_admin', 'path': '/job.py',
            'finished_at': service.now(), 'status': 'cancelled'}
-    events.publish(row)
-    events.publish({**row, 'script_run_id': 'admin', 'status': 'lost', 'error_code': 'script.orphan_recovered'})
+    events.publish(_committed(row))
+    events.publish(_committed({**row, 'script_run_id': 'admin', 'status': 'lost', 'error_code': 'script.orphan_recovered'}))
     assert deliveries == ['any', 'any'] and not notices
     deliveries.clear()
-    events.publish({**row, 'script_run_id': 'failure', 'status': 'failed'})
-    events.publish({**row, 'script_run_id': 'repeat', 'status': 'failed'})
+    events.publish(_committed({**row, 'script_run_id': 'failure', 'status': 'failed'}))
+    events.publish(_committed({**row, 'script_run_id': 'repeat', 'status': 'failed'}))
     assert deliveries.count('failed') == 1 and deliveries.count('any') == 2
     assert len(notices) == 1

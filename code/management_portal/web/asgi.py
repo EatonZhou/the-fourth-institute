@@ -29,7 +29,6 @@ from . import serve_management_portal as portal
 from . import http_auth, http_instance, http_responses, web_read_caches; from .views import resident_sidebar_backend
 from .http_errors import exception_http_error, failure_frames, normalize_json_error
 from .http_timing import capture_timings
-from ..resources.knowledge_archive_projection import ensure_knowledge_archive_projection_watcher
 from ..resources import business_tasks_runtime
 from ..notifications import AsyncNotificationFanout, RealtimeConnectionLifecycle, close_notifications, ensure_notification_listener, get_notification_hub
 
@@ -273,9 +272,10 @@ def _sse(event: str, payload: dict, *, event_id: str = "") -> bytes:
 
 
 async def portal_events(request: Request):
+    handler = _http_request(request)
     try:
-        actor = await asyncio.to_thread(http_auth._get_page_api_actor,
-                                       _http_request(request))
+        actor = await asyncio.to_thread(http_auth._get_page_api_actor, handler)
+        browser_session = bool(actor) and http_auth._get_session_username(handler) == actor
     except PermissionError as exc:
         return _json_error(403, str(exc))
     except Exception as exc:
@@ -288,7 +288,6 @@ async def portal_events(request: Request):
         return RedirectResponse("/login", status_code=302)
     subscription_filter = ChangeSubscription(_query_set(request, "domains"), _query_set(request, "resident_ids"))
     ensure_notification_listener()
-    ensure_knowledge_archive_projection_watcher()
     fanout = getattr(request.app.state, "notification_fanout", None)
     payload_executor = getattr(request.app.state, "sse_payload_executor", None)
     realtime_lifecycle = getattr(
@@ -336,6 +335,7 @@ async def portal_events(request: Request):
                         actor,
                         list(batch.notifications),
                         subscription_filter.domains,
+                        browser_session,
                     ),
                 )
                 try:
@@ -396,6 +396,7 @@ def _instruction_principal(request: Request) -> tuple[str, str]:
     identity = http_auth._get_agent_api_auth(handler, scope="instructions")
     if identity is None:
         return "", ""
+    handler.resource_lifecycle_id = identity.get("resource_lifecycle_id", "")
     if identity.get("instruction_scope") == "script":
         handler.instruction_scope = "script"
     return str(identity["id"]), "web" if identity["type"] == "human" else "cli"
@@ -465,7 +466,8 @@ async def tools_api(request: Request, caller: str, entry: str):
             "error": error.to_dict(),
         }, status_code=ERROR_STATUS[error.code])
     context = InstructionContext(caller, entry, execution_id=_execution_id(request, entry),
-        resource_lifecycle_id=request.headers.get("X-Portal-Resource-Lifecycle", ""))
+        resource_lifecycle_id=(getattr(_http_request(request), "resource_lifecycle_id", "")
+                               or request.headers.get("X-Portal-Resource-Lifecycle", "")))
     result = await asyncio.to_thread(execute, payload, context)
     status = 200 if result["status"] == "committed" else ERROR_STATUS.get(result["error"]["code"], 400)
     return JSONResponse(result, status_code=status)
@@ -503,7 +505,8 @@ async def instruction_execute(request: Request, caller: str, entry: str):
                                                 caller, entry, call, declaration.page_access)
         context = InstructionContext(
             caller=caller, entry=entry, execution_id=execution_id,
-            resource_lifecycle_id=request.headers.get("X-Portal-Resource-Lifecycle", ""),
+            resource_lifecycle_id=(getattr(_http_request(request), "resource_lifecycle_id", "")
+                               or request.headers.get("X-Portal-Resource-Lifecycle", "")),
         )
     except InstructionError as exc:
         name = str(payload.get("instruction") or "") if isinstance(payload, dict) else ""
@@ -743,6 +746,8 @@ async def lifespan(_app: Starlette):
     )
     from ..notifications.task_changes import start_task_listener
     feature_stops.append(start_task_listener())
+    from .home_changes import start_home_listener
+    feature_stops.append(start_home_listener())
     notification_fanout.start()
     ensure_notification_listener()
 

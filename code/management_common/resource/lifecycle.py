@@ -10,8 +10,6 @@ import time
 
 from management_common.portal.database import portal_database
 from management_common.lifetime_execution_lease import execution_lease
-from management_common.json_columns import json_text, json_value
-from management_common.database.time import iso_time
 
 _CURRENT = ContextVar("resource_lifecycle", default="")
 
@@ -29,24 +27,19 @@ class LifecycleStore:
         def initialize(db):
             db.execute("SELECT pg_advisory_xact_lock(hashtextextended('resource_lifecycle:init',0))")
             db.execute("CREATE TABLE IF NOT EXISTS scopes (id TEXT PRIMARY KEY, actor TEXT NOT NULL, "
-                       "run_id TEXT NOT NULL, case_id TEXT NOT NULL, state TEXT NOT NULL)")
-            db.execute("CREATE TABLE IF NOT EXISTS members (actor TEXT PRIMARY KEY, scope_id TEXT NOT NULL REFERENCES scopes(id))")
+                       "run_id TEXT NOT NULL, case_id TEXT NOT NULL, state TEXT NOT NULL, "
+                       "assigned_residents TEXT[] NOT NULL DEFAULT '{}')")
+            db.execute("CREATE INDEX IF NOT EXISTS scopes_assigned_residents ON scopes USING gin(assigned_residents) "
+                       "WHERE state<>'complete'")
             db.execute("CREATE TABLE IF NOT EXISTS allocations (ordinal BIGSERIAL PRIMARY KEY, "
                        "resource_id TEXT UNIQUE NOT NULL, scope_id TEXT NOT NULL REFERENCES scopes(id), released BOOLEAN NOT NULL DEFAULT FALSE)")
-            db.execute("CREATE TABLE IF NOT EXISTS retired_allocations (ordinal BIGINT PRIMARY KEY, "
-                       "resource_id TEXT NOT NULL, scope_id TEXT NOT NULL REFERENCES scopes(id), released BOOLEAN NOT NULL)")
-            db.execute("CREATE TABLE IF NOT EXISTS allocation_corrections ("
-                       "scope_id TEXT NOT NULL REFERENCES scopes(id), resource_id TEXT NOT NULL, "
-                       "original_ordinal BIGINT NOT NULL, actor TEXT NOT NULL, reason TEXT NOT NULL, "
-                       "evidence JSONB NOT NULL, corrected_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(), "
-                       "PRIMARY KEY(scope_id,resource_id))")
         with self.db.install_schema() as db:
             initialize(db)
 
     def open(self, key, *, actor, run_id, case_id):
         scope_id = hashlib.sha256(key.encode()).hexdigest()
         self.db.write(lambda db: db.execute(
-            "INSERT INTO scopes VALUES (%s,%s,%s,%s,'open') ON CONFLICT DO NOTHING",
+            "INSERT INTO scopes(id,actor,run_id,case_id,state) VALUES (%s,%s,%s,%s,'open') ON CONFLICT DO NOTHING",
             (scope_id, actor, run_id, case_id)))
         with self.db.read() as db:
             row = db.execute("SELECT * FROM scopes WHERE id=%s", (scope_id,)).fetchone()
@@ -57,18 +50,19 @@ class LifecycleStore:
     def bind(self, scope_id, actor):
         def write(db):
             db.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,0))", (actor,))
-            previous = db.execute("SELECT s.id,s.state FROM scopes s JOIN members m ON m.scope_id=s.id WHERE m.actor=%s", (actor,)).fetchone()
+            previous = db.execute("SELECT id,state FROM scopes WHERE assigned_residents @> ARRAY[%s] AND state<>'complete'", (actor,)).fetchone()
             if previous and previous['id'] != scope_id and previous['state'] != 'complete':
                 raise ValueError("Resident still belongs to an unfinished resource lifecycle")
-            row = db.execute("SELECT state FROM scopes WHERE id=%s", (scope_id,)).fetchone()
+            row = db.execute("SELECT state FROM scopes WHERE id=%s FOR UPDATE", (scope_id,)).fetchone()
             if not row or row['state'] != 'open':
                 raise ValueError("Resource lifecycle is not open")
-            db.execute("INSERT INTO members VALUES (%s,%s) ON CONFLICT (actor) DO UPDATE SET scope_id=excluded.scope_id", (actor, scope_id))
+            db.execute("UPDATE scopes SET assigned_residents=array_append(assigned_residents,%s) "
+                       "WHERE id=%s AND NOT (%s=ANY(assigned_residents))", (actor, scope_id, actor))
         self.db.write(write)
 
     def for_actor(self, actor):
         with self.db.read() as db:
-            row = db.execute("SELECT scope_id FROM members WHERE actor=%s", (actor,)).fetchone()
+            row = db.execute("SELECT id FROM scopes WHERE assigned_residents @> ARRAY[%s] AND state<>'complete'", (actor,)).fetchone()
         return row[0] if row else ''
 
     def scope(self, scope_id):
@@ -146,12 +140,11 @@ class LifecycleStore:
     def owns(self, scope_id, resource_id):
         """Allocation provenance survives deletion and successful cleanup."""
         with self.db.read() as db:
-            return db.execute("SELECT 1 FROM allocations WHERE scope_id=%s AND resource_id=%s UNION ALL "
-                              "SELECT 1 FROM retired_allocations WHERE scope_id=%s AND resource_id=%s",
-                              (scope_id, resource_id, scope_id, resource_id)).fetchone() is not None
+            return db.execute("SELECT 1 FROM allocations WHERE scope_id=%s AND resource_id=%s",
+                              (scope_id, resource_id)).fetchone() is not None
 
     def prepare_name_reuse(self, resource_id, *, connection):
-        """Detach only a finished scope; retain its immutable provenance.
+        """Detach an allocation only after its scope has completed.
 
         The resource owner holds the name/directory exclusion and proves the
         old instance deleted. An open request in the same scope keeps ownership
@@ -169,96 +162,45 @@ class LifecycleStore:
             return
         if not row['released'] or state != 'complete':
             raise RuntimeError('Previous Project resource lifecycle cleanup is pending')
-        connection.execute(f'INSERT INTO "{self.db.schema}".retired_allocations '
-                           f'SELECT * FROM {table} WHERE ordinal=%s', (row['ordinal'],))
         connection.execute(f'DELETE FROM {table} WHERE ordinal=%s', (row['ordinal'],))
 
     def actors(self, scope_id):
         """Residents assigned to this operation, including its new identities."""
         with self.db.read() as db:
             return {row[0] for row in db.execute(
-                "SELECT actor FROM members WHERE scope_id=%s UNION "
+                "SELECT unnest(assigned_residents) FROM scopes WHERE id=%s UNION "
                 "SELECT resource_id FROM allocations WHERE scope_id=%s AND resource_id LIKE 'resident_%%'",
                 (scope_id, scope_id)).fetchall()}
 
     def released(self, scope_id, resource_id):
         self.db.write(lambda db: db.execute("UPDATE allocations SET released=TRUE WHERE scope_id=%s AND resource_id=%s", (scope_id, resource_id)))
 
-    def correct_association(self, scope_id, resource_id, *, actor, reason, validate):
-        """The original scope actor corrects a proven dependency, never a deletion.
-
-        The resource owner supplies current proof under its directory lock.
-        Exclusive admission fences in-flight work; the original allocation is
-        retained in an immutable audit before its erroneous association goes.
-        Normal cleanup, not this operation, subsequently completes the scope.
-        """
-        if not reason or not reason.strip() or len(reason) > 2000:
-            raise ValueError('A bounded correction reason is required')
-        with self._execution_lease(scope_id, shared=False, blocking=False) as acquired:
-            if not acquired:
-                raise RuntimeError('Resource lifecycle still has active requests')
-            with self.db.transaction() as db:
-                scope = db.execute('SELECT actor,state FROM scopes WHERE id=%s FOR UPDATE', (scope_id,)).fetchone()
-                if not scope or not actor or scope['actor'] != actor:
-                    raise PermissionError('Only the original lifecycle actor may correct its association')
-                def receipt(row):
-                    return {'scope_id': scope_id, 'resource_id': resource_id, 'actor': row['actor'],
-                            'reason': row['reason'], 'evidence': json_value(row['evidence']),
-                            'original_ordinal': row['original_ordinal'],
-                            'corrected_at': iso_time(row['corrected_at']), 'outcome': 'association_corrected'}
-                prior = db.execute('SELECT * FROM allocation_corrections WHERE scope_id=%s AND resource_id=%s',
-                                   (scope_id, resource_id)).fetchone()
-                if prior:
-                    return receipt(prior)
-                if scope['state'] != 'closing':
-                    raise ValueError('Correction requires a closed admission boundary')
-                allocation = db.execute('SELECT ordinal,released FROM allocations WHERE scope_id=%s AND resource_id=%s FOR UPDATE',
-                                        (scope_id, resource_id)).fetchone()
-                if not allocation or allocation['released']:
-                    raise ValueError('No pending allocation association to correct')
-                evidence = validate(db)
-                owner = evidence.get('dependency_owner_id')
-                if not owner or owner == resource_id or db.execute(
-                        'SELECT 1 FROM allocations WHERE scope_id=%s AND resource_id=%s', (scope_id, owner)).fetchone():
-                    raise ValueError('The dependency owner must pre-exist this lifecycle')
-                row = db.execute('INSERT INTO allocation_corrections(scope_id,resource_id,original_ordinal,actor,reason,evidence) '
-                                 'VALUES(%s,%s,%s,%s,%s,%s) RETURNING *',
-                                 (scope_id, resource_id, allocation['ordinal'], actor, reason.strip(), json_text(evidence))).fetchone()
-                db.execute('DELETE FROM allocations WHERE scope_id=%s AND resource_id=%s', (scope_id, resource_id))
-                return receipt(row)
-
     def complete(self, scope_id):
         def write(db):
             if db.execute("SELECT 1 FROM allocations WHERE scope_id=%s AND NOT released LIMIT 1", (scope_id,)).fetchone():
                 raise RuntimeError("Resource lifecycle still has unreleased resources")
-            db.execute("UPDATE scopes SET state='complete' WHERE id=%s AND state='closing'", (scope_id,))
-            db.execute("DELETE FROM members WHERE scope_id=%s AND EXISTS "
-                       "(SELECT 1 FROM scopes WHERE id=%s AND state='complete')", (scope_id, scope_id))
+            db.execute("UPDATE scopes SET state='complete',assigned_residents='{}' WHERE id=%s AND state='closing'", (scope_id,))
         self.db.write(write)
 
 
 @contextmanager
-def lifecycle_scope(scope_id='', *, actor='', discover=False):
+def lifecycle_scope(scope_id='', *, actor=''):
     inherited = current_lifecycle()
     if inherited and scope_id and scope_id != inherited:
         raise ValueError("Cannot switch resource lifecycle within a request")
     scope_id = scope_id or inherited
-    if not scope_id and not (discover and actor.startswith('resident_')):
-        yield
-        return
-    store = LifecycleStore()
-    scope_id = scope_id or store.for_actor(actor)
     if not scope_id:
         yield
         return
+    store = LifecycleStore()
     # Even an explicitly inherited/copied context gets its own actual holder;
     # a parent can exit while a background thread is still using its files.
     with store.owner_lease(scope_id):
         with store.db.read() as db:
-            row = db.execute("SELECT actor,state FROM scopes WHERE id=%s", (scope_id,)).fetchone()
+            row = db.execute("SELECT actor,state,assigned_residents FROM scopes WHERE id=%s", (scope_id,)).fetchone()
         if not row or row['state'] != 'open':
             raise ValueError("Resource lifecycle is closed")
-        if not inherited and actor != row['actor'] and store.for_actor(actor) != scope_id:
+        if not inherited and actor != row['actor'] and actor not in row['assigned_residents']:
             raise PermissionError("Resource lifecycle does not belong to this caller")
         token = _CURRENT.set(scope_id)
         try:

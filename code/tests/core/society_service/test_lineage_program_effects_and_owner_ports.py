@@ -2,6 +2,7 @@
 
 :module: workflow.wall
 """
+from tests.support.resident_lifecycle_operations_test_support import due_sql
 from tests.support.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
 from management_common.runtime_configuration import configuration
 from pathlib import Path
@@ -181,23 +182,24 @@ def test_projection_failure_keeps_committed_definition_and_can_rebuild(lineage_s
 
     monkeypatch.setattr(lineage_state, '_sync_lineage_resource_identity', failing_projection)
     candidate = {**created, 'description': 'committed before projection error'}
-    from management_portal.society_service.family.resource_projection import FamilyResourceProjectionWorker
+    from tests.support.collaboration_projection_task_support import reconcile_projection
     lineage_graph_edits.update_lineage(created['lineage_id'], {'expected_revision': created['revision'], 'lineage': candidate}, 'sample_admin')
-    worker = FamilyResourceProjectionWorker()
     with pytest.raises(OSError, match='helper10 resource projection unavailable'):
-        worker.reconcile()
+        reconcile_projection()
     committed = lineage_aggregate.read_lineage_state(created['lineage_id'])
     assert committed['revision'] == created['revision'] + 1
     assert committed['description'] == candidate['description']
     monkeypatch.setattr(lineage_state, '_sync_lineage_resource_identity', original)
-    store = lineage_aggregate.lineage_catalog_store().state_store
-    store.database.write(lambda c: c.execute("UPDATE collaboration_projection_work SET available_at=now()"))
-    assert worker.reconcile() == 1
+    from management_common.tasks import store
+    with store.database().transaction() as connection:
+        connection.execute(f"UPDATE {store.schema()}.tasks SET next_attempt_at=now() WHERE kind=%s AND subject=%s",
+                           ("society.collaboration_projection", created["lineage_id"]))
+    assert reconcile_projection() == 1
     assert lineage_reads.get_lineage(created['lineage_id'], 'sample_admin')['description'] == candidate['description']
 
 
-def test_lifecycle_tombstone_precedes_release_and_recovery_cleanup(operations, tmp_path, monkeypatch):
-    """删除整个 Lineage 先写墓碑再释放 Resident，释放失败后重试沿用同一 effect 标识"""
+def test_lineage_deletion_prepares_release_and_retries_same_effect(operations, tmp_path, monkeypatch):
+    """删除整个 Lineage 时保留删除令牌，释放重试沿用同一 effect 标识"""
     record = {'resident_id': 'resident_111111111111', 'lineage_id': 'lineage_111111111111', 'folder_schema': 'lineage-folder-v3', 'workspace_path': str(tmp_path / 'folder'),
               'owned_workspace_id': 'workspace_111111111111',
               'owned_workspace': {'workspace_id': 'workspace_111111111111',
@@ -219,11 +221,10 @@ def test_lifecycle_tombstone_precedes_release_and_recovery_cleanup(operations, t
     monkeypatch.setattr(resident_lineage_host_port, 'prepare_lineage_deletion',
                         lambda lineage_id, actor, deleted_at, folder_path: LineageDeletionToken(
                             lineage_id, actor, deleted_at, folder_path, {'lineage_id': lineage_id}))
-    # Deleting a whole Lineage tombstones it before releasing its Residents (a single
-    # DeleteResident keeps the Lineage and re-picks its Leader).
     prepared = resident_workspace_domain._prepare_resident_deletion(record['resident_id'], 'sample_admin', whole_lineage=True)
     steps = prepared['steps']
-    assert [step['kind'] for step in steps] == ['lineage_tombstone', 'release', 'forget_deleted']
+    assert prepared['lineage_deletion_token'].lineage_id == record['lineage_id']
+    assert [step['kind'] for step in steps] == ['release', 'forget_deleted']
     operation_id = operations.enqueue(record['resident_id'], steps)
     calls = []
 
@@ -233,11 +234,11 @@ def test_lifecycle_tombstone_precedes_release_and_recovery_cleanup(operations, t
             raise OSError('controlled release adapter failure')
 
     assert not operations.run(operation_id, first)
-    assert [kind for _, kind in calls] == ['lineage_tombstone', 'release']
-    operations.store.database.write(lambda connection: connection.execute('UPDATE resident_lifecycle_operations SET available_at=to_timestamp(0) WHERE operation_id=%s', (operation_id,)))
+    assert [kind for _, kind in calls] == ['release']
+    operations.store.database.write(lambda connection: connection.execute(due_sql(), (operation_id,)))
     assert operations.run(operation_id, lambda effect_id, step: calls.append((effect_id, step['kind']))) == record['resident_id']
-    assert [kind for _, kind in calls] == ['lineage_tombstone', 'release', 'release', 'forget_deleted']
-    assert calls[1][0] == calls[2][0]
+    assert [kind for _, kind in calls] == ['release', 'release', 'forget_deleted']
+    assert calls[0][0] == calls[1][0]
 
 
 def test_markdown_projection_failure_and_rebuild_leave_definition_intact(lineage_store, monkeypatch):

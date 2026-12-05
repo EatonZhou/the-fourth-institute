@@ -13,6 +13,6 @@ def run_generation(job: dict) -> int:
 
 
 def require_current_run(job: dict | None, expected_generation: int) -> None:
-    if (not job or job.get("deleted") or run_generation(job) != expected_generation
+    if (not job or run_generation(job) != expected_generation
             or job.get("status") not in {"queued", "running"}):
         raise SearchRunSuperseded("semantic search run is no longer current")

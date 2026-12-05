@@ -205,7 +205,7 @@ def register(
         service._require_mutation_actor(actor)
     if provider.register is None:
         raise ValueError(f"{clean_type} resources do not support registration")
-    mode = validate_mutation_payload(provider.register_contract, clean_payload,
+    validate_mutation_payload(provider.register_contract, clean_payload,
                                      resource_type=clean_type, operation="register")
     expected_id = ""
     provider_context: dict[str, Any] = {
@@ -215,17 +215,8 @@ def register(
     from uuid import uuid4
     from .registration import reserved_registration
     from .creation import creation_operation
-    if mode == "legacy-replay-only":
-        if not operation_id:
-            raise ValueError("legacy-replay-only requires the original operation_id")
-        expected_id = service._registrations.existing(
-            clean_type, clean_payload, actor=clean_actor, operation_id=operation_id,
-        )
-        if not expected_id:
-            raise ValueError("legacy-replay-only requires an existing registration identity")
-        provider_context["resource_id"] = expected_id
     operation_id = operation_id or uuid4().hex
-    if provider.service_managed_registration and mode == "write":
+    if provider.service_managed_registration:
         def reserve_identity():
             # new_id() allocates to the ambient run immediately. Creation only
             # reserves a name here; its owner records allocation at commit.
@@ -251,16 +242,10 @@ def register(
             index_timeout=index_timeout,
         )
     except Exception as exc:
-        if provider.service_managed_registration and mode == "write":
+        if provider.service_managed_registration:
             # Keep the original failure visible even when its database is unavailable.
             try:
-                from management_common.operation.errors import failure_payload
-                rejected = (failure_payload(exc)["commit_state"] == "not_committed"
-                            or getattr(exc, "sqlstate", None) in {"40001", "40P01", "55P03"})
-                service._registrations.record_failure(
-                    expected_id, stage + "/" + type(exc).__name__,
-                    failed=stage == "provider" and rejected,
-                )
+                service._registrations.record_failure(expected_id, stage + "/" + type(exc).__name__)
             except Exception:
                 import logging
                 logging.getLogger(__name__).exception("Cannot record registration failure for %s", expected_id)

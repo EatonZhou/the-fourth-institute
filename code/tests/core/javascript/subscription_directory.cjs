@@ -12,7 +12,6 @@ const execute = async (name, args) => {
   switch (name) {
     case 'ListProviders': return {providers: ['codex', 'claude'].map(provider => ({provider, kinds: ['subscription_login'], account_directory_prefix: `/host/accounts/${provider}/`}))};
     case 'ListProviderAccounts': return {accounts: []};
-    case 'ListBackendRoles': return {roles: []};
     case 'ListModelApis': return {apis: []};
     case 'RegisterProviderAccount': return {};
     case 'DiscoverProviderAccountDirectories':
@@ -35,7 +34,7 @@ const flush = async () => {for (let i = 0; i < 8; i++) await new Promise(resolve
 (async () => {
  for (const reuseExisting of [false, true]) {
   calls.length = 0; scanFails = false;
-  const panel = await context.mount(window.document.querySelector('main'), {me: {access: {permission_system: 'open'}}});
+  const panel = await context.mount(window.document.querySelector('main'), {me: {access: {user_category: 'portal_admin', allows: {RegisterProviderAccount: true, CreateModelApi: true, CheckModelApi: true, BrowseProviderAccountDirectories: true}}}});
   await flush();
   [...window.document.querySelectorAll('button')].find(b => b.textContent === '接入订阅帐号').click();
   const form = window.document.querySelector('dialog form');

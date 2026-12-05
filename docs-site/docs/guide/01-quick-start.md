@@ -115,11 +115,11 @@ python3 code/scripts/install_tfi_release retire --instance my_portal
 3. **一个特别好用的本机跨协议转换**：Portal 能在你本机自动做协议翻译，让 **Claude Code 跑在 OpenAI 接口上**，也能让 **Codex 跑在 Anthropic 接口上**（而且读写文件、执行命令的工具仍由所选运行器在本地完成）。所以即使你手里只有一家服务商的 API Key，也能照样体验多种顶级 Agent 运行器。
 4. 以上内容如果不知道怎么填，就让你的 agent 替你填。
 
-### 测试并点亮默认 AI
+### 测试账号并为 Resident 选择路线
 
 账号保存后，
-1. 在弹窗里点击 **测试并完成**（已保存的账号可以在列表中点 **设置与测试**），并**勾选设为默认模型偏好 / 用作默认 AI**。
-2. 等真实连通性测试通过，全站的默认后台 AI 员工就正式上工了！
+1. 在弹窗里点击 **测试并完成**（已保存的账号可以在列表中点 **设置与测试**）。
+2. 连通性测试通过后，在 Resident 的执行设置中选择它有权使用的账号。
 
 <details>
 <summary>🤖 人类可跳过｜给 AI Agent 看的账号目录、密钥安全与 HATG 登记细节</summary>
@@ -129,7 +129,7 @@ python3 code/scripts/install_tfi_release retire --instance my_portal
   - `RegisterProviderAccount`、`UpdateProviderAccountRegistration`、`DeleteProviderAccount`
   - `OpenProviderAccountLogin`、`GetProviderAccountLogin`、`UpdateProviderAccountLogin`、`CancelProviderAccountLogin`
   - `CreateModelApi`、`UpdateModelApi`、`ListModelApis`、`CheckModelApi`
-  - `ListBackendRoles`、`UpdateBackendRole`
+  - `SetBackendUseScope` 调整账号或模型 API 的使用范围。
 - **目录与密钥边界**：
   - 订阅账号目录保存在 `config.account_dir`（必须为规范绝对路径，拒绝软链接），位于实例可退役目录之外；删除登记或退役实例都不会删掉主机账号目录。
   - API Key 通过一次性 `secret` 提交，服务端以 `0600` 权限原子写入实例根目录的 `secrets/<api_id>.key`，数据库只保存路径，永不回显到对话、日志或前端状态。

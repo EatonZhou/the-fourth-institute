@@ -1027,7 +1027,7 @@ def get_resident_input_state(
         # registration. Its sender must still be able to read the retained
         # state after deletion, including a nonterminal state during cleanup.
         # Do not infer termination from a missing identity or a saved checkpoint.
-        if not resident_catalog.get_catalog().get_historical(resident_id).get('deleted_at'):
+        if resident_catalog.get_catalog().state_store.resident_deletion(resident_id) is None:
             raise
         if not scoped:
             actor_id = canonical_actor_id(actor)
@@ -1530,8 +1530,7 @@ def get_resident_events(
     limit: int = 500,
     input_message_id: str = "",
 ) -> dict[str, Any]:
-    scoped = bool(input_message_id) and resident_input_scope.permits(resident_id, actor, input_message_id)
-    target = resident_record_domain.resolve_resident_runtime_target(resident_id, actor, require_visible=not scoped)
+    target = _event_target(resident_id, actor, input_message_id)
     result = resident_conversation_stream.get_repository().events_after(
         target.resident_id,
         after_cursor,
@@ -1540,23 +1539,19 @@ def get_resident_events(
     return project_conversation_events(target, actor, input_message_id, result)
 
 
-def watch_event_target(resident_id, actor, input_message_id, tail):
+def _event_target(resident_id, actor, input_message_id):
+    from ..read_snapshot import read_snapshot_scope
     scoped = bool(input_message_id) and resident_input_scope.permits(resident_id, actor, input_message_id)
-    with tail.condition:
-        target, revision = tail.record, tail.identity_revision
-    if target is None:
-        target = resident_record_domain.resolve_resident_runtime_target(resident_id, actor, require_visible=not scoped)
-        with tail.condition:
-            if revision == tail.identity_revision:
-                tail.record = target
-    else:
-        # This shared object caches presentation data only. Verify the live
-        # identity including personal ownership before returning another batch.
-        current = resident_record_domain.resolve_resident_admission_target(resident_id, actor, require_visible=not scoped)
-        target = resident_domain_common.ResidentRuntimeTarget(
-            resident_id=resident_id, record={**target.record, **current.record},
-        )
-    return target
+    live = resident_record_domain.resolve_resident_admission_target(resident_id, actor, require_visible=not scoped)
+    with read_snapshot_scope():
+        record = resident_record_domain.find_resident(resident_id)
+    if not record or record.get("deleted_at"):
+        raise KeyError("resident not found")
+    return resident_domain_common.ResidentRuntimeTarget(resident_id=resident_id, record={**record, **live.record})
+
+
+def watch_event_target(resident_id, actor, input_message_id, tail):
+    return _event_target(resident_id, actor, input_message_id)
 
 
 def project_conversation_events(target, actor, input_message_id, result):

@@ -24,7 +24,7 @@ def test_projection_retry_and_a_concurrent_commit_publish_in_order_and_end_curre
 
     Publications of one Lineage are serialized; the last one carries the current state."""
 
-    from management_portal.society_service.family.resource_projection import FamilyResourceProjectionWorker
+    from tests.support.collaboration_projection_task_support import reconcile_projection
     before, request, _records = projection_fixture
     original_sync = lineage_state._sync_lineage_resource_identity
     paused, release = threading.Event(), threading.Event()
@@ -41,9 +41,8 @@ def test_projection_retry_and_a_concurrent_commit_publish_in_order_and_end_curre
 
     monkeypatch.setattr(lineage_state, "_sync_lineage_resource_identity", publish)
     submit(request).raise_for_error()
-    worker = FamilyResourceProjectionWorker()
     with ThreadPoolExecutor(max_workers=1) as executor:
-        publication = executor.submit(worker.reconcile)
+        publication = executor.submit(reconcile_projection)
         try:
             assert paused.wait(10)
             submit({**request, "idempotency_key": "newer", "description": "newer"}).raise_for_error()
@@ -52,7 +51,7 @@ def test_projection_retry_and_a_concurrent_commit_publish_in_order_and_end_curre
         finally:
             release.set()
         assert publication.result(timeout=10) == 1
-    assert worker.reconcile() == 1
+    assert reconcile_projection() == 1
     assert published == [revision, revision + 1]
     assert submit(request).replayed
-    assert worker.reconcile() == 0
+    assert reconcile_projection() == 0

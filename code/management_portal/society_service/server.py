@@ -24,7 +24,6 @@ import threading
 import time
 from concurrent.futures.process import BrokenProcessPool
 from contextlib import nullcontext
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -65,12 +64,15 @@ from .resident.conversation_event_relay import ResidentConversationEventRelay
 from . import execution_client, principal_hierarchy_domain, resource_client
 
 
-def _initialize_read_worker(role: str = 'read', runtime_configuration=None) -> None:
+def _initialize_read_worker(role: str = 'read', runtime_configuration=None, generation_clock=None) -> None:
     """Initialize one read-only Lineage projection process."""
 
     loaded_modules.track()
     if runtime_configuration is not None:
         bind_configuration(runtime_configuration)
+    if generation_clock is not None:
+        from management_common.state.notifications import bind_read_worker
+        bind_read_worker(generation_clock)
     configure_process(component='society', society_read_worker=True)
     configure_default_domain_ports()
     from . import memory_profile
@@ -177,11 +179,12 @@ class LineageReadProcessPool:
             self._start()
 
     def _new_executor(self) -> concurrent.futures.ProcessPoolExecutor:
+        from management_common.state.notifications import generations
         return concurrent.futures.ProcessPoolExecutor(
             max_workers=self.workers,
             mp_context=multiprocessing.get_context("spawn"),
             initializer=_initialize_read_worker,
-            initargs=(self._role, configuration()),
+            initargs=(self._role, configuration(), generations()),
         )
 
     def _start(self) -> None:
@@ -405,7 +408,11 @@ class _LineageRequestHandler(socketserver.StreamRequestHandler):
             if method == "instruction.execute":
                 self.server.serve_instruction(params, request_id, self._write_line, verified_caller=actor)
                 return
-            result = self.server.dispatch(method, params)
+            if method == "state.apply_deletion_cleanup":
+                from management_common.state.cleanup_rpc import receive
+                result = receive("SocietyService", actor, **params)
+            else:
+                result = self.server.dispatch(method, params)
             response = {"id": request_id, "ok": True, "result": json_value(result)}
         except Exception as exc:
             response = {"id": request_id, "ok": False, "error": _error_payload(exc)}
@@ -462,17 +469,11 @@ class SocietyServiceServer(LocalServiceSocketMixin, DrainingStreamServer):
             get_lineage_data_store(),
             self.publisher,
         )
-        from .graph.recovery_worker import EffectRecoveryWorker
-        self.effect_recovery_worker = EffectRecoveryWorker()
-        from .family.resource_projection import FamilyResourceProjectionWorker
-        self.family_resource_projection = FamilyResourceProjectionWorker()
         self.runtime_ports = build_backend_runtime_ports()
-        from .family import maintenance, maintenance_store
 
         def housekeeping() -> None:
             from .resident.input_queue_domain import sync_resident_quota_overrides
             quota_synced = sync_resident_quota_overrides()
-            get_lineage_data_store().database.write(maintenance_store.expire)
             event_projection.prune_execution_activity(
                 older_than_epoch=(
                     time.time()
@@ -480,10 +481,8 @@ class SocietyServiceServer(LocalServiceSocketMixin, DrainingStreamServer):
                 ),
                 time_budget_seconds=2.0,
             )
-            delivered_before = datetime.fromtimestamp(time.time() - 3600, timezone.utc)
-            get_resident_conversation_stream().prune_event_deliveries(
-                older_than=delivered_before.isoformat(timespec="milliseconds").replace("+00:00", "Z"),
-            )
+            from management_common.state import changes
+            get_lineage_data_store().database.write(changes.prune)
             # Finished Trigger Paths are the durable trace of Lineage runs and are never pruned.
             get_lineage_data_store().family_relays.prune()
             from . import user_pending_questions
@@ -502,7 +501,6 @@ class SocietyServiceServer(LocalServiceSocketMixin, DrainingStreamServer):
         from .resident_quota_intake import QuotaIntakeObserver
 
         self.coordinator = LineageCoordinator(
-            family_maintenance=maintenance.drain,
             observe_quota_intake=QuotaIntakeObserver(),
             resume_residents=lambda: _domain_module(
                 "resident"
@@ -519,8 +517,6 @@ class SocietyServiceServer(LocalServiceSocketMixin, DrainingStreamServer):
             ).reconcile_lineage_system_events_as_service(lineage_id),
             housekeeping=housekeeping,
             housekeeping_seconds=housekeeping_seconds,
-            lifecycle_ready=lambda: _domain_module("resident").ready_resident_lifecycle_operations(),
-            lifecycle_run=lambda operation_id: _domain_module("resident").resume_resident_lifecycle_operation(operation_id),
             cancel_execution=lambda execution_id, actor: execution_client.service().cancel(
                 execution_id, actor=actor, reason="execution cancelled by caller",
             ),
@@ -575,8 +571,8 @@ class SocietyServiceServer(LocalServiceSocketMixin, DrainingStreamServer):
             # Establish the durable event-log tail before any coordinator work
             # can commit new Conversation events.
             self.resident_conversation_event_relay.start()
-            self.family_resource_projection.start()
-            self.effect_recovery_worker.start()
+            from .lineage.effect_script_journal import recover_orphaned_activations
+            recover_orphaned_activations()
         self.coordinator.start()
         if self.projections_enabled:
             _start_resident_context_worker()
@@ -601,8 +597,6 @@ class SocietyServiceServer(LocalServiceSocketMixin, DrainingStreamServer):
         if self.projections_enabled:
             from .resident_context.worker import stop_worker
             callbacks.update({
-                "family-resource-projection": self.family_resource_projection.stop,
-                "effect-recovery": self.effect_recovery_worker.stop,
                 "conversation-relay": self.resident_conversation_event_relay.stop,
                 "resident-context": stop_worker,
             })

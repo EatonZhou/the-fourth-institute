@@ -30,7 +30,6 @@ function check(name, actual, expected) { assert.deepEqual(actual, expected, name
         switch (name) {
           case 'ListProviders': return {providers: [{provider: 'codex', title: 'Codex', kinds: ['subscription_login'], account_directory_prefix: '/host/accounts/codex/'}]};
           case 'ListProviderAccounts': return {accounts: []};
-          case 'ListBackendRoles': return {roles: []};
           case 'ListModelApis': return {apis: []};
           case 'BrowseProviderAccountDirectories': break;
           default: throw Error(name);
@@ -50,7 +49,7 @@ function check(name, actual, expected) { assert.deepEqual(actual, expected, name
       }};
     });
     for (const name of ['portal_state', 'portal_ui_primitives', 'portal_overlay', 'portal_ui']) await page.addScriptTag({url: `/static/${name}.js`});
-    await page.evaluate(async () => {const module = await import('/static/portal_management_backend.js'); window.fixturePanel = await module.mount(document.querySelector('main'), {me: {access: {permission_system: 'open'}}});});
+    await page.evaluate(async () => {const module = await import('/static/portal_management_backend.js'); window.fixturePanel = await module.mount(document.querySelector('main'), {me: {access: {user_category: 'portal_admin', allows: {RegisterProviderAccount: true, CreateModelApi: true, CheckModelApi: true, BrowseProviderAccountDirectories: true}}}});});
     await page.getByRole('button', {name: '接入订阅帐号', exact: true}).click();
     const registration = page.getByRole('dialog', {name: '新增执行账号'}), field = registration.locator('[name=account_dir]');
     await field.fill('/host');
@@ -140,7 +139,7 @@ function check(name, actual, expected) { assert.deepEqual(actual, expected, name
     await button('取消').tap(); check('touch cancel preserves value', await field.inputValue(), '/host/beta');
     await browse.click(); await loaded('/host/beta'); await picker.press('Escape'); await picker.waitFor({state: 'detached'}); check('Escape restores focus', await browse.evaluate(el => el === document.activeElement), true);
     evidence.requests = await page.evaluate(() => window.directoryCalls);
-    const reads = new Set(['ListProviders', 'ListProviderAccounts', 'ListBackendRoles', 'ListModelApis', 'BrowseProviderAccountDirectories']);
+    const reads = new Set(['ListProviders', 'ListProviderAccounts', 'ListModelApis', 'BrowseProviderAccountDirectories']);
     check('browse never writes', evidence.requests.every(call => reads.has(call.name)), true);
     check('no script errors', evidence.errors, []);
     await page.evaluate(() => window.fixturePanel.destroy()); evidence.status = 'passed'; console.log(`Folder picker real component browser passed (${evidence.checks.length} checks): ${out}`);

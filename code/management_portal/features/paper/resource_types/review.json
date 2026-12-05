@@ -1,7 +1,7 @@
 {
   "type": "review",
   "category": "knowledge_entry",
-  "description": "A durable review entry, independent of Review Solver runs and sessions.",
+  "description": "A review entry in the project knowledge base.",
   "title": {
     "zh": "审查",
     "en": "Review"

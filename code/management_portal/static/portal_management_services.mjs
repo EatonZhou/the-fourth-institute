@@ -65,42 +65,17 @@ export default (function () {
       }
     });
     const wallSchedulingSection = executionSection.querySelector("[data-management-wall-scheduling]");
-    const wallSchedulingToggle = wallSchedulingSection.querySelector("[data-wall-scheduling-enabled]");
     const wallSchedulingStatus = wallSchedulingSection.querySelector("[data-wall-scheduling-status]");
     wallSchedulingSection.hidden = !portalAdmin;
-    const wallSchedulingRequest = async enabled => {
-      const result = await window.PortalInstructionClient.execute(
-        enabled === undefined ? "GetPortalWallScheduling" : "SetPortalWallScheduling",
-        enabled === undefined ? {} : {enabled}, {timeoutMs: 0},
-      );
-      return result.administration;
-    };
     const readWallScheduling = async () => {
       if (wallSchedulingSection.hidden || panelState.destroyed) return;
       try {
-        const result = await wallSchedulingRequest();
-        if (panelState.destroyed) return;
-        wallSchedulingToggle.checked = result.enabled === true;
-        wallSchedulingToggle.disabled = false;
-        wallSchedulingStatus.textContent = window.PortalI18n.t(result.enabled ? "WALL 定时任务已开启。" : "WALL 定时任务已暂停；各工程的计划配置保留。");
+        await window.PortalInstructionClient.execute("GetPortalWallScheduling", {}, {timeoutMs: 0});
+        if (!panelState.destroyed) wallSchedulingStatus.textContent = window.PortalI18n.t("WALL 定时任务已开启。");
       } catch (error) {
-        wallSchedulingToggle.disabled = true;
-        wallSchedulingStatus.textContent = error.message;
+        if (!panelState.destroyed) wallSchedulingStatus.textContent = error.message;
       }
     };
-    wallSchedulingToggle.addEventListener("change", async () => {
-      const enabled = wallSchedulingToggle.checked;
-      wallSchedulingToggle.disabled = true;
-      try {
-        const result = await wallSchedulingRequest(enabled);
-        wallSchedulingToggle.checked = result.enabled === true;
-        wallSchedulingToggle.disabled = false;
-        wallSchedulingStatus.textContent = window.PortalI18n.t(result.enabled ? "WALL 定时任务已开启。" : "WALL 定时任务已暂停；各工程的计划配置保留。");
-      } catch (error) {
-        await readWallScheduling();
-        wallSchedulingStatus.textContent = error.message;
-      }
-    });
     const featureSwitches = [...executionSection.querySelectorAll("[data-management-feature-switch]")].map(section => {
       const name = section.dataset.managementFeatureSwitch;
       const toggle = section.querySelector("[data-feature-switch-enabled]");

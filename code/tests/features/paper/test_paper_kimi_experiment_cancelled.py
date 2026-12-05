@@ -9,7 +9,6 @@ test_retired_translation_has_no_declaration_handler_or_callable_alias.
 import pytest
 
 
-def test_verified_experiment_cannot_be_reopened():
+def test_verified_experiment_has_no_entry_point():
     from management_portal.features.paper.translation_cache import TranslationCache
-    with pytest.raises(ValueError, match='permanently cancelled'):
-        TranslationCache.request_verified(None, None, operation_id='cancelled', request={})
+    assert not hasattr(TranslationCache, "request_verified")

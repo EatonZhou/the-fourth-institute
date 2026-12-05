@@ -41,7 +41,7 @@ metadata:
 
 核心 Skill 以 `code/core_skills/` 为源码：本 Skill、`tfi-unified-id`，以及下文要求必读的 `create-skill`、`manage-knowledge-base`，和按任务读取的 `write-research-map`、`create-project`、`scheduled-work`、`software-design-principles`、`write-research-plan`、`add-resource-type`、`rename-resource-type`、`disable-resource-type`、`create-experiment-entry`。这些目录随代码发布，实例数据区不保存副本。服务端读取自身代码目录，再按 Resident 的 `prompt_injection` 设置发送；文件更新不会改写已送达的会话内容。用 `GetPromptInjectionPreview` 核对下一次注入，不把仓库文件已更新等同于所有运行中会话已收到。
 
-任务涉及 Portal 的执行账号登记、Backend 角色、Codex 账号、`CODEX_HOME`、账号路由、登录身份或故障切换时，还读取 `./portal-codex-accounts.md`；通过 HATG ISA 查询和修改当前站点登记。
+任务涉及 Portal 的执行账号登记、Codex 账号、`CODEX_HOME`、账号路由、登录身份或故障切换时，还读取 `./portal-codex-accounts.md`；通过 HATG ISA 查询和修改当前站点登记。
 
 ## TFI Portal 定位
 
@@ -136,7 +136,7 @@ python3 "${code_root:?}/scripts/resident_hatg_instruction.py" --resident-id '<�
 - 项目与资源：`GetProject`、`SearchResources`、`ResolveResource`、`ReadResource`。
 - 类型与能力：`ListResourceTypes`、`GetResourceType`。知识目录配置与资源类型声明有不同职责。
 - Resident 与执行设置：`GetResident`、`GetResidentSettings`；团队关系用 `GetLineage`，Workspace 通过资源接口与绑定读取。
-- Provider、账号、Backend 和模型 API：`ListProviders`、`ListProviderAccounts`、`ListBackendRoles`、`ListModelApis`；具体流程见 `./portal-codex-accounts.md`。
+- Provider、账号、Backend 和模型 API：`ListProviders`、`ListProviderAccounts`、`ListModelApis`；具体流程见 `./portal-codex-accounts.md`。
 - Skill：当前环境提供的 Skill 清单与入口，或按 `skill` 类型搜索；共用源在 skills 区域（`skills:<名称>/`），核心 Skill 在 `${code_root}/core_skills/`，项目级源在实际项目知识库的 `skill/`。
 
 工具能力以当前可调用工具和指令 schema 为准。查不到或无权读取时说明具体缺口，不把文件名或目录存在视为登记、授权或可用状态。

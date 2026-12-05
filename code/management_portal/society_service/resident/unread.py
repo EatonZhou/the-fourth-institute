@@ -4,7 +4,7 @@ from __future__ import annotations
 from ..family.relay_marks import parse_relay_mark
 from ..domain_ports import family_relay_port
 from management_common.principal.principal_core import actor_principal, message_recipients
-from management_portal.society_service.conversation import receipt_store as conversation_receipt_store
+from management_common.state import reads as conversation_receipt_store
 
 from . import conversation_records as resident_conversation_records
 

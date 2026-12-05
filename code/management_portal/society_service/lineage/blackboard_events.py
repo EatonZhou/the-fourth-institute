@@ -98,7 +98,7 @@ def has_entry_observers(connection: Any, lineage_id: str) -> bool:
 
     row = connection.execute(
         "SELECT 1 AS present FROM lineage_nodes n JOIN lineage_components c USING(node_id) "
-        "WHERE n.lineage_id=%s AND n.node_type='event_source' AND n.deleted_at IS NULL "
+        "WHERE n.lineage_id=%s AND n.node_type='event_source' "
         "AND c.config_json->>'event_type'=%s LIMIT 1", (lineage_id, EVENT)).fetchone()
     return row is not None
 

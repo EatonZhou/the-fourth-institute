@@ -209,7 +209,6 @@ def test_user_cookie_priority_origin_check_and_private_account_routes(browser_ht
 def test_event_stream_authentication_uses_same_resident_boundary(browser_http, monkeypatch, headers, status):
     # A valid identity reaches stream availability; invalid identity never does.
     monkeypatch.setattr(asgi, "ensure_notification_listener", lambda: None)
-    monkeypatch.setattr(asgi, "ensure_knowledge_archive_projection_watcher", lambda: None)
     request = _request("/api/events", headers=headers, app=SimpleNamespace(state=SimpleNamespace()))
     response = asyncio.run(asgi.portal_events(request))
     assert response.status_code == status

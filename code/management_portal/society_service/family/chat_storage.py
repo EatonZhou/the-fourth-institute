@@ -1,7 +1,7 @@
 """Personal Family conversation and routing preferences.
 
 ``family_chat_preferences`` holds one viewer's Mute and Solo controls;
-``family_chat_inputs`` freezes the author's policy for each admitted request.
+``family_chat_inputs`` stores non-default policies frozen at admission.
 """
 from management_common.actor_identity import canonical_actor_id
 
@@ -19,7 +19,8 @@ def create_schema(c):
     c.execute("""CREATE TABLE family_chat_inputs (
         facade_id TEXT NOT NULL REFERENCES residents(resident_id) ON DELETE CASCADE,
         message_id TEXT NOT NULL, muted_member_ids TEXT[] NOT NULL DEFAULT '{}',
-        solo_member_id TEXT NOT NULL DEFAULT '', PRIMARY KEY(facade_id,message_id))""")
+        solo_member_id TEXT NOT NULL DEFAULT '', PRIMARY KEY(facade_id,message_id),
+        CONSTRAINT family_chat_inputs_nondefault CHECK(cardinality(muted_member_ids)>0 OR solo_member_id<>''))""")
 
 
 def migrate_mute_columns(connection):
@@ -48,14 +49,7 @@ def read_snapshot(c, facade_id, message_id):
     """Read an admitted routing policy without creating a snapshot."""
     row = c.execute('SELECT muted_member_ids,solo_member_id FROM family_chat_inputs WHERE facade_id=%s AND message_id=%s',
                     (facade_id, message_id)).fetchone()
-    return {'muted_member_ids': list(row['muted_member_ids']), 'solo_member_id': row['solo_member_id']} if row else None
-
-
-def routing_policy(c, facade_id, author_id, message_id):
-    snapshot = read_snapshot(c, facade_id, message_id)
-    if snapshot is not None:
-        return snapshot
-    return read_policy(c, facade_id, author_id)
+    return {'muted_member_ids': list(row['muted_member_ids']), 'solo_member_id': row['solo_member_id']} if row else {'muted_member_ids': [], 'solo_member_id': ''}
 
 
 def solo_hop(c, facade_id, target):
@@ -67,7 +61,7 @@ def solo_hop(c, facade_id, target):
             UNION ALL
             SELECT path.parent, facade.resident_id, path.depth + 1 FROM path
             JOIN family_residents member ON member.resident_id=path.parent AND member.role='member'
-            JOIN families f ON f.family_id=member.family_id AND f.deleted_at IS NULL
+            JOIN families f ON f.family_id=member.family_id
             JOIN family_residents facade ON facade.family_id=f.family_id AND facade.role='facade'
             WHERE path.depth < %s
         ) SELECT child FROM path WHERE parent=%s AND depth>0 ORDER BY depth LIMIT 1
@@ -82,6 +76,8 @@ def capture(c, facade_id, author_id, message_id, *, relay_source=None, require_s
         upstream = read_snapshot(c, *relay_source)
         if upstream and upstream['solo_member_id'] and upstream['solo_member_id'] != facade_id:
             value = upstream
+    if not value['muted_member_ids'] and not value['solo_member_id']:
+        return read_snapshot(c, facade_id, message_id)
     if require_speaker and value['solo_member_id'] and c.execute(
             "SELECT 1 FROM family_residents WHERE role='facade' AND resident_id=%s",
             (value['solo_member_id'],)).fetchone():

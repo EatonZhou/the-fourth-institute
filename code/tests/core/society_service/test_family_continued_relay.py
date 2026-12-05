@@ -151,6 +151,6 @@ def test_the_router_effect_may_relay_only_the_member_it_recomputes(family, chang
                                     InstructionContext(caller=caller, entry="lineage"),
                                     lineage_id=record["lineage_id"], event=event).caller
 
-    assert (acting_as("RelayMessage", args) == f.facade) == (change == "none")
+    assert (acting_as("RelayRequest", args) == f.facade) == (change == "none")
     asked = acting_as("GetRelayContext", dict(resident_id=f.facade, message_id=message["message_id"], section="request"))
     assert (asked == f.facade) == (change != "other-author")

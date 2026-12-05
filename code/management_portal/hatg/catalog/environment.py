@@ -22,12 +22,12 @@ def _d(name, decides, description, parameters=(), result=(), *, mutates=False, t
              parameters=tuple(parameters), result=tuple(result), mutates=mutates, target=target,
              decides=decides, discovery_group=("general" if name in {
                  "GetPortalStatus", "GetRuntimeCapacity", "GetDeviceStatus", "ListProviders",
-                 "ListModelApis", "ListProviderAccounts", "ListBackendRoles", "GetUsage", "CompleteChat",
+                 "ListModelApis", "ListProviderAccounts", "GetUsage", "CompleteChat",
              } else "operations"))
 
 
 MODEL_API = R("api", "object", "模型接口登记：api_id、base_url、default_model、provider、enabled、version、routes…；不含密钥")
-SETTINGS = ("执行设置：model_request_timing_enabled、harness_recording_enabled、permission_system_enabled、"
+SETTINGS = ("执行设置：model_request_timing_enabled、"
             "harness_retention_days")
 LOGIN_SESSION = ("登录会话：account_id、state（pending、awaiting_user、succeeded、failed、expired）、verification_code、"
                  "verification_url、error、expires_at、requires_code_input、input_kind、input_hint")
@@ -36,9 +36,8 @@ REGISTRATION = "账号登记：account_id、provider、kind、route_id、config�
 DECLARATIONS = (
     _d("GetExecutionSettings", FIXED, "管理员读取全系统执行设置。", (),
        (R("settings", "object", SETTINGS),), owner="execution"),
-    _d("UpdateExecutionSettings", FIXED, "管理员修改全系统执行设置：请求时间记录和 Harness 记录通过系统 Event 开关，另有 Harness 保留天数；至少提供一项。", (
+    _d("UpdateExecutionSettings", FIXED, "管理员修改全系统执行设置：请求时间记录和 Harness 保留天数；至少提供一项。", (
         P("model_request_timing_enabled", "boolean", "打开或关闭模型请求时间记录"),
-        P("harness_recording_enabled", "boolean", "打开或关闭 Harness 调用记录"),
         P("harness_retention_days", "integer", "Harness 证据、调用记录和未被引用的产物保留天数",
           minimum=RETENTION_DAYS["harness_retention_days"][0], maximum=RETENTION_DAYS["harness_retention_days"][1]),
     ), (R("settings", "object", "修改后的" + SETTINGS),),
@@ -198,18 +197,6 @@ DECLARATIONS = (
     ), (R("registration", "object", "修改后的" + REGISTRATION),), mutates=True, target="account_id", owner="execution"),
     _d("DeleteProviderAccount", ACCOUNT, "取消该账号尚未认领的接入测试，再删除空闲账号登记及其服务实例，保留主机账号目录。", (R("account_id", description="执行账号 ID"),),
        (R("account_id", description="被删除的执行账号"),), mutates=True, target="account_id", owner="execution"),
-    _d("ListBackendRoles", FIXED, "读取 Backend 角色映射。", (),
-       (R("roles", "array", "Backend 角色：role、account_id、model、reasoning_effort、version…"),), owner="execution"),
-    _d("UpdateBackendRole", FIXED, "设置 Backend 角色；调用信封的 expected_version 给出角色版本时按它比较（尚未建立的角色为 0），省略时直接写入。", (
-        R("backend_role", description="角色名，如 coding"),
-        R("account_id", description="固定账号或自动选择的后端/计费范围参考账号，须已启用"),
-        P("account_selection", description="auto（默认）：按后端种类顺序及可用额度选择；fixed：固定账号"),
-        P("backend_priority", "array", "有序账号种类 ID，用于默认选择及自动切换；跨种类使用目标默认模型，API/服务种类须明确列入；省略保留原值，空数组限制在参考账号同类"),
-        P("model", description="参考账号同类后端的模型偏好；其他后端使用其默认模型"),
-        P("reasoning_effort", description="按该角色创建 Resident 时使用的推理强度"),
-        P("verification_execution_id", description="接入流程测试回执；提供时必须匹配当前账号、模型及登记与模型 API 版本"),
-    ), (R("role", "object", "写入后的角色：role、account_id、model、reasoning_effort、version…"),),
-       mutates=True, target="backend_role", owner="execution"),
     _d("GetProviderUsageEvents", ACCOUNT, "分页读取声明了用量事件能力的账号的脱敏记录；不返回消息正文或凭证。", (
         R("account_id", description="执行账号 ID"), R("since", description="含时区的 ISO 时间，包含起点"),
         R("until", description="含时区的 ISO 时间，不含终点；窗口最多 60 天"),

@@ -31,7 +31,7 @@ def prepare(owners, monkeypatch):
         dispatcher.dispatch('resource.collaboration.sync-many',
                             {'resources': [], 'actor': 'society-service'}, actor=ACTOR)
     monkeypatch.setattr(tempfile,'tempdir',str(owners.root))
-    monkeypatch.setattr(portal_ui_state.get_portal_ui_state_store(),'key_lock_root',owners.root/'ui-locks')
+
     native=bind_paper(owners,monkeypatch)
     personal=get_society_service().lineage.ensure_personal_ama(ACTOR,ACTOR)
     portal_ui_state.get_portal_ui_state_store().put(ACTOR,personal_ama.NAMESPACE,personal_ama.KEY,personal)

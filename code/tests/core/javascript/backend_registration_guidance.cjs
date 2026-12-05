@@ -4,7 +4,6 @@ const {JSDOM} = require('jsdom');
 const dom = new JSDOM('<main></main>', {url: 'http://portal.invalid/', pretendToBeVisual: true});
 const {window} = dom, calls = [];
 let failRoutes = true, apis = [], accounts = [], createFailure = null, checkFails = true;
-let roles = [{role: 'default', account_id: null, version: 1}];
 const provision = api => {
   let account = accounts.find(a => a.account_id === api.api_id);
   if (!account) {
@@ -27,9 +26,8 @@ window.PortalInstructionClient = {execute: async (name, args, options = {}) => {
       {provider: 'claude', title: 'Claude Code', kinds: ['subscription_login']},
       {provider: 'antigravity', title: 'Google Antigravity', kinds: []},
       {provider: 'provider_api', title: 'Model API', kinds: ['api_profile']}]};
-    case 'ListProviderAccounts': return {accounts};
-    case 'ListBackendRoles': return {roles};
-    case 'ListModelApis': return {apis};
+    case 'ListProviderAccounts': return {accounts: accounts.map(account => ({...account, aibackend: {manage: true}}))};
+    case 'ListModelApis': return {apis: apis.map(api => ({...api, aibackend: {manage: true}}))};
     case 'CreateModelApi': {
       if (createFailure) throw createFailure;
       apis.push({...args});
@@ -40,8 +38,6 @@ window.PortalInstructionClient = {execute: async (name, args, options = {}) => {
       const api = apis.find(a => a.api_id === args.api_id); Object.assign(api, args.changes); return provision(api);
     }
     case 'RegisterProviderAccount': accounts.push({...args, registration: {version: 1, enabled: true, config: args.config}}); return {};
-    case 'UpdateBackendRole': roles = [{role: 'default', account_id: args.account_id, model: args.model,
-      reasoning_effort: args.reasoning_effort || '', version: 2}]; return {role: roles[0]};
     case 'GetProviderAccountSetup': return {setup: {provider: 'provider_api', enabled: true, runtime_ready: true,
       login_state: 'not_applicable', default_model: 'example-model', models: ['example-model']}};
     case 'CheckProviderAccount': return {execution_id: 'execution_api_check'};
@@ -56,7 +52,7 @@ const click = text => {const b = [...window.document.querySelectorAll('button')]
 (async () => {
   let panel, readonly;
   try {
-  panel = await context.mount(window.document.querySelector('main'), {me: {access: {permission_system: 'open'}}});
+  panel = await context.mount(window.document.querySelector('main'), {me: {access: {user_category: 'portal_admin', allows: {RegisterProviderAccount: true, CreateModelApi: true, CheckModelApi: true, BrowseProviderAccountDirectories: true}}}});
   const introduction = window.document.querySelector('.backendIntroduction');
   assert.equal(introduction.querySelector('h2').textContent, '添加 AI 后端');
   assert.deepEqual([...introduction.querySelectorAll('button')].map(b => b.textContent), ['接入订阅帐号', '新增模型 API']);

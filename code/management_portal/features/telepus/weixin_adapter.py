@@ -314,11 +314,19 @@ class WeixinAdapter:
 
     def enqueue(self, chat, items):
         ids = []
-        for item in items:
-            item, attachments = self._render_controls(chat, item)
-            ids.append(self.store.enqueue(chat, item))
-            for attachment in attachments:
-                ids.append(self.store.enqueue(chat, attachment))
+        with self.router.store.transaction():
+            for item in items:
+                item, attachments = self._render_controls(chat, item)
+                primary = self.store.enqueue(chat, item)
+                if not primary:
+                    continue
+                ids.append(primary)
+                for piece, attachment in enumerate(attachments, start=1):
+                    task_id = None
+                    if item.get("delivery"):
+                        attachment.update(delivery=item["delivery"], generation=item["generation"])
+                        task_id = outbound.delivery_id(chat, item, piece)
+                    ids.append(self.store.enqueue(chat, attachment, task_id=task_id))
         return [task_id for task_id in ids if task_id]
 
     def flush(self, actor, *, manual=False):
@@ -422,8 +430,6 @@ class WeixinAdapter:
                 if len(segments) > 1:
                     receipt.update(next_part=item.get('part', 0) + 1, send_id=item.get('send_id', row['id']))
                 outbound.transition(conn, job, state='succeeded', result=receipt)
-                if item.get('delivery'):
-                    self.router.store.claim_delivery(chat, item['delivery'])
                 if item.get('input'):
                     self.router.store.close_input(item['input'])
                 self.store.update(actor, last_error='')

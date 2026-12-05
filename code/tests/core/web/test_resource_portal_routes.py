@@ -448,25 +448,6 @@ def test_resident_reference_reports_society_service_unavailable_contracts(subtes
         resolve.assert_called_once_with(skill_id, active_only=False, actor='CASE-A')
         resource.unregister.assert_called_once_with(skill_id, actor='CASE-A')
         notify.assert_not_called()
-    with subtests.test(contract='test_resource_backup_routes_preserve_conflict_status'), isolated_portal_case() as case_path:
-        server, thread, base = _server('sample_admin')
-        try:
-            with mock.patch.object(resource_backup_backend, 'request_backup', side_effect=resource_backup_backend.ResourceBackupConflict('backup already running')):
-                request = urllib.request.Request(f'{base}/api/resource-backup/runs', data=json.dumps({'profile': 'content'}).encode('utf-8'), headers={'Content-Type': 'application/json'}, method='POST')
-                try:
-                    session_urlopen(request)
-                except urllib.error.HTTPError as exc:
-                    assert exc.code == 409
-                    payload = json.loads(exc.read().decode('utf-8'))
-                    assert payload['error'] == 'backup already running'
-                    assert payload['code'] == 'resource_backup.conflict'
-                    assert payload['commit_state'] == 'not_committed'
-                else:
-                    raise AssertionError('conflicting backup request unexpectedly succeeded')
-        finally:
-            server.shutdown()
-            server.server_close()
-            thread.join(timeout=2)
 
 
 def test_resource_content_download_preserves_the_resolved_filename(tmp_path) -> None:
@@ -606,7 +587,7 @@ def test_resource_routes_expose_category_shells_and_canonical_deep_links() -> No
             assert response.status == 200
             assert 'data-resource-category="backup"' in backup_html
             assert 'id="resourceBackupContent"' in backup_html
-            assert 'id="resourceBackupRunDetail"' in backup_html
+            assert 'id="resourceBackupRefresh"' in backup_html
             assert 'id="resourceBackupRun"' not in backup_html
             assert "resource_backup.js" in backup_html
 
@@ -692,11 +673,11 @@ def test_resource_routes_expose_category_shells_and_canonical_deep_links() -> No
         thread.join(timeout=2)
 
 
-def test_resource_backup_routes_read_projection_and_queue_fixed_actions() -> None:
-    """资源备份接口读取概览，并以 202 排队备份和校验任务"""
+def test_resource_backup_route_reads_daily_copy_projection() -> None:
+    """资源备份接口返回每日副本概览"""
     server, thread, base = _server("sample_admin")
     overview = {
-        "schema": "tfi.resource-backup-overview.v1",
+        "schema": "tfi.resource-backup-overview.v2",
         "health": {"status": "healthy"},
     }
     try:
@@ -707,26 +688,6 @@ def test_resource_backup_routes_read_projection_and_queue_fixed_actions() -> Non
                 "get_overview",
                 return_value=overview,
             ) as get_overview,
-            mock.patch.object(
-                resource_backup_backend,
-                "request_backup",
-                return_value={
-                    "accepted": True,
-                    "kind": "backup",
-                    "profile": "critical",
-                    "status": "queued",
-                },
-            ) as request_backup,
-            mock.patch.object(
-                resource_backup_backend,
-                "request_verification",
-                return_value={
-                    "accepted": True,
-                    "kind": "verification",
-                    "mode": "check",
-                    "status": "queued",
-                },
-            ) as request_verification,
         ):
             with session_urlopen(
                 f"{base}/api/resource-backup/overview"
@@ -734,20 +695,7 @@ def test_resource_backup_routes_read_projection_and_queue_fixed_actions() -> Non
                 assert response.status == 200
                 assert json.loads(response.read().decode("utf-8")) == overview
 
-            backup_status, backup_payload = _post_json(
-                f"{base}/api/resource-backup/runs",
-                {"profile": "critical"}, open_url=session_urlopen)
-            verification_status, verification_payload = _post_json(
-                f"{base}/api/resource-backup/verifications",
-                {"mode": "check"}, open_url=session_urlopen)
-
-        assert backup_status == 202
-        assert backup_payload["profile"] == "critical"
-        assert verification_status == 202
-        assert verification_payload["mode"] == "check"
         get_overview.assert_called_once_with("sample_admin")
-        request_backup.assert_called_once_with("critical", "sample_admin")
-        request_verification.assert_called_once_with("check", "sample_admin")
     finally:
         server.shutdown()
         server.server_close()

@@ -71,7 +71,7 @@ class MutationProviderRegistry:
             for handler in handlers
         ):
             raise TypeError("resource mutation provider handlers must be callable")
-        from .mutation_contracts import prepare_mutation_contract, has_replay_contract
+        from .mutation_contracts import prepare_mutation_contract
 
         contracts = {}
         for operation in ("register", "update"):
@@ -83,8 +83,6 @@ class MutationProviderRegistry:
                 if contract is None:
                     raise ValueError(f"{', '.join(clean_types)}: {operation} handler requires a mutation contract")
                 contract = prepare_mutation_contract(contract)
-                if has_replay_contract(contract) and (operation != "register" or not provider.service_managed_registration):
-                    raise ValueError("legacy replay requires service-managed registration")
             contracts[operation + "_contract"] = contract
         provider = replace_provider(provider, **contracts)
         with self._lock:

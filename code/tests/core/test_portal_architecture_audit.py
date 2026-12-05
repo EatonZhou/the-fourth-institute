@@ -950,6 +950,7 @@ def test_followup_observations_use_owner_task_schema_and_business_facts(monkeypa
             ('Web','paper','lease','{{}}','running',now()+interval '1 day',now(),'worker',now(),null),
             ('Web','paper','later','{{}}','queued',now()+interval '1 day',now(),null,null,null),
             ('Web','wall','deadline','{{}}','queued',now(),now(),null,null,null),
+            ('Web','wall','active','{{}}','queued',now()+interval '1 hour',now(),null,null,null),
             ('Web','wall','done','{{}}','failed',now(),now(),null,null,now())''')
         assert c.execute(queries['business_tasks.expired_by_kind']).fetchone()[0] == [
             {'owner_service': 'Web', 'kind': 'paper', 'affected': 2, 'expired_lease': 2, 'past_deadline': 1},
@@ -960,11 +961,11 @@ def test_followup_observations_use_owner_task_schema_and_business_facts(monkeypa
         assert {r['owner_service'] for r in scanner_rows} == {'ExecutionService', 'ResourceService', 'SocietyService', 'Web'}
         assert next(r for r in scanner_rows if r['owner_service'] == 'Web')['oldest_wait_seconds'] is not None
         c.execute('CREATE TEMP TABLE content_changes(change_id text,payload jsonb)')
-        c.execute('CREATE TEMP TABLE content_change_retention(change_id text, recorded_at timestamptz, committed_at timestamptz)')
-        c.execute("""INSERT INTO content_changes SELECT id,jsonb_build_object('created_at', now()-interval '2 days')
-                     FROM unnest(ARRAY['legacy','waiting','confirmed','recent']) id""")
-        c.execute("""INSERT INTO content_change_retention VALUES ('confirmed',now()-interval '2 days',now()),
-                  ('waiting',now()-interval '2 days',null),('recent',now(),null)""")
+        c.execute("""INSERT INTO content_changes SELECT id,jsonb_build_object('created_at', now()-age)
+                     FROM (VALUES ('legacy',interval '2 days'), ('waiting',interval '2 days'),
+                                  ('confirmed',interval '2 days'), ('recent',interval '1 hour')) t(id,age)""")
+        # Confirmation removes the owner row in the same transaction.
+        c.execute("DELETE FROM content_changes WHERE change_id='confirmed'")
         assert c.execute(queries['resource_registry.unconfirmed_changes']).fetchone()[0] == 2
         c.execute('CREATE TEMP TABLE instruction_executions(service text, instruction text, instruction_id text, error_json jsonb)')
         c.execute("""INSERT INTO instruction_executions VALUES
@@ -1000,3 +1001,24 @@ def test_creation_and_projection_wait_use_original_times(monkeypatch):
         result = c.execute(wait).fetchone()[0]
         assert result['oldest_wait_seconds'] is None and result['unavailable'] == 'missing_enqueue_time'
         assert result['missing_enqueue_time'] == 1
+
+
+def test_wire_delivery_audit_requires_missing_main_row_and_overdue_work(monkeypatch):
+    from management_common.portal.database import portal_database
+    from management_common.state import deletions
+    from scripts import portal_architecture_database as audit
+
+    monkeypatch.setattr(audit, '_database_schema', lambda schema: 'pg_temp')
+    monkeypatch.setattr(deletions, 'table', lambda: 'pg_temp.deleted_identities')
+    with portal_database(schema='society').transaction() as db:
+        db.execute('CREATE TEMP TABLE lineage_edges(lineage_id text, edge_id text)')
+        db.execute('CREATE TEMP TABLE lineage_program_work(lineage_id text, key text, collection text, payload jsonb)')
+        db.execute('CREATE TEMP TABLE deleted_identities(kind text,resource_id text,deleted_at timestamptz)')
+        db.execute("INSERT INTO lineage_edges VALUES ('scope','live')")
+        db.execute("""INSERT INTO deleted_identities VALUES ('edge','removed',now()-interval '2 days'),
+                       ('node','new-gap',now()-interval '2 days')""")
+        db.execute("""INSERT INTO lineage_program_work SELECT 'scope',id,'event_wires',
+                       jsonb_build_object('queued_at',now()-age) FROM (VALUES
+                       ('live', interval '5 days'),('removed',interval '1 hour'),
+                       ('old-gap',interval '3 days'),('new-gap',interval '1 hour')) AS v(id,age)""")
+        assert db.execute(audit.work_queries()['society.deliveries_on_deleted_wires']).fetchone()[0] == 2

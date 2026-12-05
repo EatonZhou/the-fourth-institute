@@ -3,7 +3,6 @@
 """
 from __future__ import annotations
 
-import base64
 from management_portal.features.notice_board.store import NoticeState
 
 from datetime import datetime, timezone
@@ -13,11 +12,6 @@ import pytest
 
 from management_portal.features.notice_board import backend as notice_board_backend
 from management_portal.features.notice_board.backend import NoticeBoardBackend
-
-
-PNG_1X1 = base64.b64decode(
-    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
-)
 
 
 @pytest.fixture(autouse=True)
@@ -76,7 +70,7 @@ def test_posts_are_summarized_and_sorted_by_latest_activity_contracts(monkeypatc
             published: list[tuple[str, str, dict]] = []
             monkeypatch.setattr(
                 notice_board_backend,
-                "publish_local_projection_change",
+                "publish_projection_change",
                 lambda projection, target_id, **kwargs: published.append(
                     (projection, target_id, kwargs)
                 ),
@@ -244,6 +238,9 @@ def test_notice_board_pinning_content_and_read_state_contracts(tmp_path, subtest
         tmp_path = case_path
         post_id = "notice_0123456789abcdef"
         NoticeState("posts").replace({'schema': notice_board_backend.NOTICE_BOARD_SCHEMA, 'posts': [{'post_id': post_id, 'title': 'Existing post', 'content': 'Existing content', 'author': 'alice', 'created_at': '2026-08-01T10:00:00+08:00', 'updated_at': '2026-08-01T10:00:00+08:00', 'replies': []}]})
+        from management_portal.features.notice_board.store import database
+        with database().transaction() as conn:
+            conn.execute('UPDATE posts SET read_baseline=1 WHERE post_id=%s', (post_id,))
         backend = NoticeBoardBackend()
 
         assert backend.list_posts("bob")["unread_count"] == 0
@@ -251,41 +248,6 @@ def test_notice_board_pinning_content_and_read_state_contracts(tmp_path, subtest
         bob_list = backend.list_posts("bob")
         assert bob_list["unread_count"] == 1
         assert bob_list["posts"][0]["unread_kind"] == "reply"
-    with subtests.test(contract='test_existing_notice_board_images_stay_served_after_post_changes'), isolated_portal_case() as case_path:
-        tmp_path = case_path
-        backend = NoticeBoardBackend()
-        # New post images are uploads (CreateUpload purpose post_image); images
-        # written by the earlier board keep their address.
-        image_id = "notice_image_0123456789abcdef.png"
-        from management_portal.features.notice_board.store import database
-        import json
-        with database().transaction() as c:
-            c.execute('INSERT INTO legacy_images VALUES(%s,%s,%s::jsonb)',
-                      (image_id, 7, json.dumps({'data_base64': base64.b64encode(PNG_1X1).decode('ascii')})))
-        uploaded = {"image_id": image_id, "url": f"/api/notice-board/image?image_id={image_id}"}
-        data, content_type = backend.resolve_image("reader", image_id)
-        assert data == PNG_1X1
-        assert content_type == "image/png"
-        with pytest.raises(PermissionError):
-            backend.resolve_image("", image_id)
-
-        created = backend.create_post(
-            "alice",
-            "Image post",
-            f"Screenshot\n\n![clipboard]({uploaded['url']})",
-        )
-        backend.update_post(
-            "alice",
-            created["post"]["post_id"],
-            "Image removed",
-            "The image is no longer part of this post.",
-        )
-        assert backend.resolve_image("reader", uploaded["image_id"])[0] == PNG_1X1
-
-        backend.delete_post("alice", created["post"]["post_id"])
-        assert backend.resolve_image("reader", uploaded["image_id"])[0] == PNG_1X1
-        with pytest.raises(FileNotFoundError):
-            backend.resolve_image("reader", "notice_image_fedcba9876543210.png")
 
 
 def test_post_changes_are_left_to_the_permission_system_and_only_reply_authors_delete_replies(tmp_path: Path) -> None:

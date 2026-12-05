@@ -4,7 +4,7 @@ const {JSDOM} = require('jsdom');
 const dom = new JSDOM('<main></main>', {url: 'http://portal.invalid/', pretendToBeVisual: true});
 const {window} = dom;
 const calls = [];
-let missing = false, fail = false, roles = [], finishCheck, holdCheck = false;
+let missing = false, fail = false, finishCheck, holdCheck = false;
 let queued = false, loginError = false, loginCancelled = false;
 let holdDefault = false, finishDefault;
 let preparation = 'missing', prepareResult = 'ready', loginState = 'logged_in', setupError = false;
@@ -46,6 +46,7 @@ window.PortalI18n = {t: value => value};
 window.PortalUI = {createDialogController: ({modal, onClose}) => ({
   open: () => modal.setAttribute('open', ''), close: () => onClose(), destroy: () => {},
 })};
+const registeredAccounts = [];
 window.PortalInstructionClient = {execute: async (name, args, options) => {
   calls.push({name, args, options});
   switch (name) {
@@ -53,10 +54,10 @@ window.PortalInstructionClient = {execute: async (name, args, options) => {
       {provider: 'codex', kinds: ['subscription_login'], capabilities: {account: {configuration: {
         kinds: ['subscription_login'], schema: {properties: {model_provider: {type: 'string'}}},
       }}}}]};
-    case 'ListProviderAccounts': return {accounts: [{account_id: 'existing', provider: 'claude', kind: 'subscription_login',
+    case 'ListProviderAccounts': return {accounts: [...registeredAccounts, {aibackend: {manage: true}, account_id: 'existing', provider: 'claude', kind: 'subscription_login',
       registration: {version: 1, enabled: true}, login_state: 'logged_in', migration_type: {id: 'claude:subscription_login', label: 'Claude Code · 订阅', default_priority: 0}},
-      {account_id: 'codex', provider: 'codex', kind: 'subscription_login', migration_type: {id: 'codex:subscription_login', label: 'Codex · 订阅', default_priority: 1}},
-      {account_id: 'paid', provider: 'claude', kind: 'api_profile', migration_type: {id: 'claude:api_profile:api', label: 'Claude Code · API', default_priority: 200}}]};
+      {aibackend: {manage: true}, account_id: 'codex', provider: 'codex', kind: 'subscription_login', migration_type: {id: 'codex:subscription_login', label: 'Codex · 订阅', default_priority: 1}},
+      {aibackend: {manage: true}, account_id: 'paid', provider: 'claude', kind: 'api_profile', migration_type: {id: 'claude:api_profile:api', label: 'Claude Code · API', default_priority: 200}}]};
     case 'GetProviderAccountConfiguration':
       assert.equal(args.account_id, 'codex');
       assert(!('include_provider_references' in args));
@@ -68,8 +69,9 @@ window.PortalInstructionClient = {execute: async (name, args, options) => {
       assert.deepEqual(Object.keys(args).sort(), ['account_id', 'changes']);
       throw Object.assign(new Error('原生配置版本已改变'), {code: 'instruction.version_conflict'});
     case 'ListModelApis': return {apis: []};
-    case 'ListBackendRoles': return {roles};
-    case 'RegisterProviderAccount': return {};
+    case 'RegisterProviderAccount':
+      registeredAccounts.push({...args, aibackend: {manage: true}});
+      return {};
     case 'GetProviderAccountSetup':
       if (setupError instanceof Error) throw setupError;
       if (setupError) throw new Error('暂时无法读取接入状态');
@@ -105,12 +107,6 @@ window.PortalInstructionClient = {execute: async (name, args, options) => {
       next_step: queued ? '等待账号监控刷新；若持续无更新，请检查账号监控服务。' : fail ? '请在模型 API 中更换 API Key，然后重新测试。' : '',
       diagnostic: fail ? {reason: 'authentication', http_status: 401} : null,
       log: fail ? 'execution_check\nHTTP 401: [REDACTED]\n<script>not markup</script>' : ''}};
-    case 'UpdateBackendRole':
-      if (holdDefault) await new Promise(resolve => { finishDefault = resolve; });
-      roles = [{role: 'default', account_id: args.account_id, account_selection: args.account_selection,
-        backend_priority: args.backend_priority, model: args.model, reasoning_effort: args.reasoning_effort,
-        version: (roles[0]?.version || 0) + 1}];
-      return {role: roles[0]};
     case 'GetPortalOperationBinding':
       assert.equal(args.operation, 'install_provider_runtime');
       return {lineage_id: 'lineage_test', path: '/fixture/install_provider_runtime.py', runtime: 'python'};
@@ -152,8 +148,8 @@ const openSetup = async () => {
   await flush();
 };
 (async () => {
-  await context.mount(window.document.querySelector('main'), {me: {access: {permission_system: 'open', allows: {
-    GetProviderAccountConfiguration: true, UpdateProviderAccountConfiguration: true,
+  await context.mount(window.document.querySelector('main'), {me: {access: {user_category: 'portal_admin', allows: {CreateModelApi: true, CheckModelApi: true, BrowseProviderAccountDirectories: true,
+    RegisterProviderAccount: true, GetProviderAccountConfiguration: true, UpdateProviderAccountConfiguration: true,
   }}}});
   await openSetup();
   assert.equal(window.document.querySelector('input[name=model]').value, 'model');

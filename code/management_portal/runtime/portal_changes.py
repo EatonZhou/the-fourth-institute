@@ -27,6 +27,20 @@ def notification_target(subject: str) -> tuple[str, str]:
     return domain, ""
 
 
+_RESOURCE_TOPICS = {
+    "article_files": "ListArticleFiles",
+    "article_comments": "ListArticleComments",
+    "repo_files": None,
+}
+_SUMMARY_READS = {
+    ("account_quota", "current"): "GetAgentStatusSummary",
+    ("home_status", "accounts"): "GetAgentStatusSummary",
+    ("home_status", "scheduled"): "GetScheduledTriggerOverview",
+}
+_SCHEDULE_READS = {"GetLineage", "GetComponentRuntime", "ListTriggerPaths", "ListScriptRuns"}
+_UI_TOPICS = {*_RESOURCE_TOPICS, "account_quota", "home_status", "user_todos"}
+
+
 class ChangeSubscription:
     """Select notification candidates before per-subscriber authorization."""
     def __init__(self, domains: set[str], resident_ids: set[str]):
@@ -67,6 +81,8 @@ class PortalChanges:
         self.projection_candidates: dict[str, set[str]] = {}
         self.projection_fields: dict[str, dict[str, set[str]]] = {}
         self.projection_details: dict[str, dict[str, dict[str, object]]] = {}
+        self.ui_invalidations: dict[str, dict[str, set[str]]] = {}
+        self.scheduled_sources: set[tuple[str, str, str]] = set()
         self.task_ids = set()
         self.visible_tasks = []
         self.unscoped_resource_change = False
@@ -116,6 +132,25 @@ class PortalChanges:
             return
         parts = subject.split(".")
         projection = parts[3] if len(parts) >= 5 else ""
+        if projection in _UI_TOPICS:
+            # Mailbox ownership uses exact principal IDs, including case. An
+            # unaddressed todo event cannot establish the owner of this list.
+            if projection == "user_todos" and notification.payload.get("actor") != self.actor:
+                return
+            if (projection, target_id) == ("home_status", "scheduled"):
+                lineage = notification.payload.get("lineage_id")
+                if lineage:
+                    read = notification.payload.get("source_read")
+                    resident = notification.payload.get("resident_id", "")
+                    if isinstance(lineage, str) and isinstance(read, str) and read in _SCHEDULE_READS and isinstance(resident, str):
+                        self.scheduled_sources.add((lineage, read, resident))
+                    return
+                if notification.payload.get("actor") != self.actor:
+                    return
+            targets = self.ui_invalidations.setdefault(projection, {})
+            fields = targets.setdefault(target_id, set())
+            fields.update(notification.payload.get("fields") or ())
+            return
         if projection == "active-agents" and target_id == "snapshot":
             self.on_active_agents_snapshot()
         if target_id:
@@ -208,7 +243,7 @@ class PortalChanges:
         if len(parts) >= 5 and parts[3] in {"resident", "lineage"}:
             self.candidates[parts[3]].add(parts[4])
 
-    def authorize(self, visible_task_changes: Callable) -> None:
+    def authorize(self, visible_task_changes: Callable, *, browser_session: bool = False) -> None:
         """Keep the Residents, Lineages, conversations and resources the subscriber may read.
 
         A failed permission lookup discloses nothing and asks for a snapshot.
@@ -221,9 +256,60 @@ class PortalChanges:
                 self.snapshot_required = True
             if self.visible_tasks:
                 self.changed_domains.add("task")
+        self._authorize_ui_invalidations(browser_session)
         self._authorize_collaboration()
         self._authorize_resident_events()
         self._authorize_resource_projections()
+
+    def _authorize_ui_invalidations(self, browser_session: bool) -> None:
+        if not self.ui_invalidations and not self.scheduled_sources:
+            return
+        from management_portal import permission_system
+        if self.scheduled_sources and browser_session:
+            try:
+                lineages = permission_system.readable_ids(
+                    "GetLineage", "lineage_id", {scope for scope, _, _ in self.scheduled_sources}, actor=self.actor,
+                )
+                def visible_source(scope, read, resident):
+                    if scope not in lineages:
+                        return False
+                    if read != "GetLineage" and not permission_system.allows(self.actor, read, {"lineage_id": scope}):
+                        return False
+                    return not resident or (
+                        permission_system.allows(self.actor, "GetResident", {"resident_id": resident})
+                        and permission_system.allows(self.actor, "ListResidentStates", {"resident_ids": [resident]})
+                    )
+
+                if any(visible_source(*source) for source in self.scheduled_sources):
+                    self.ui_invalidations.setdefault("home_status", {}).setdefault("scheduled", set()).add("schedule")
+            except Exception:
+                LOGGER.warning("Cannot authorize schedule change", exc_info=True)
+                self.snapshot_required = True
+        for topic, targets in self.ui_invalidations.items():
+            try:
+                if topic in _RESOURCE_TOPICS:
+                    allowed = permission_system.permitted_ids(self.actor, "ResolveResource", "address", targets)
+                    instruction = _RESOURCE_TOPICS[topic]
+                    if instruction and allowed:
+                        allowed &= permission_system.readable_ids(instruction, "article_id", allowed, actor=self.actor)
+                elif topic == "user_todos":
+                    args = {"resource_type": "mailbox_todo", "user_id": self.actor, "limit": 500}
+                    allowed = {"current"} if permission_system.allows(self.actor, "SearchResources", args) else set()
+                else:
+                    allowed = {
+                        target for target in targets
+                        if (instruction := _SUMMARY_READS.get((topic, target)))
+                        and (instruction != "GetScheduledTriggerOverview" or browser_session)
+                        and permission_system.allows(self.actor, instruction)
+                    }
+            except Exception:
+                LOGGER.warning("Cannot authorize UI projection %s", topic, exc_info=True)
+                self.snapshot_required = True
+                continue
+            for target in targets.keys() & allowed:
+                self.candidates["projection"].add(target)
+                self._add_projection_target({"fields": list(targets[target])}, topic, target)
+                self.changed_domains.add("projection")
 
     def _authorize_collaboration(self) -> None:
         candidates = self.candidates

@@ -10,7 +10,7 @@ assert.equal(await outer.locator('#split-view').evaluate(e=>e.getBoundingClientR
 await p.evaluate(()=>{window.firstReader=document.querySelector('iframe');});
 await p.locator('#paperFullscreenBtn').click();assert(await outer.locator('.toolbar').first().isVisible());assert(await p.locator('.paperReadingToolbar').isVisible());
 let mode='hold',waiting=[];
-await p.route('**/paper/api/reader/annotations',async r=>{if(r.request().method()!=='POST')return r.continue();if(mode==='fail')return r.fulfill({status:503,json:{error:'synthetic failure'}});const response=await r.fetch();if(mode==='hold')await new Promise(resolve=>waiting.push(resolve));await r.fulfill({response});});
+await p.route('**/api/tools/execute',async r=>{if(r.request().postDataJSON().operation!=='CommitPaperAnnotations')return r.continue();if(mode==='fail')return r.fulfill({status:503,json:{error:'synthetic failure'}});const response=await r.fetch();if(mode==='hold')await new Promise(resolve=>waiting.push(resolve));await r.fulfill({response});});
 await outer.locator('button.note').click();await pdf.locator('.page').first().click({position:{x:160,y:160}});
 await p.waitForTimeout(100);assert(await probe(),'inflight must protect');
 const editor=outer.locator('[contenteditable=true]').last();await editor.fill('new focused draft');assert(await probe(),'focus input before blur must protect');

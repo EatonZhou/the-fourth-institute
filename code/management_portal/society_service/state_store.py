@@ -13,12 +13,11 @@ from .family import relay_storage
 from .graph import path_storage as trigger_path_storage; from .family import chat_storage, storage as family_storage; from .resident import storage as resident_storage, execution_storage as resident_execution_storage; from . import program_work_storage, domain_work_storage, relation_work_storage
 from .resident import prepared_input_storage as resident_prepared_input_storage
 from . import blackboard_storage, workspace_dependencies
-from .graph import graph_storage, duty_storage; from . import definition_collections; from .lineage import metadata_storage as lineage_metadata_storage
+from .graph import graph_storage, duty_storage; from .lineage import metadata_storage as lineage_metadata_storage
 from .graph import delivery_storage as wire_delivery_storage
 from .lineage import release_snapshot as lineage_release_snapshot
 from .lineage import data_definitions as lineage_data_definitions, data_effect_cleanup as lineage_data_effect_cleanup, data_executions as lineage_data_executions, data_mailbox as lineage_data_mailbox, data_notifications as lineage_data_notifications, data_project_graphs as lineage_data_project_graphs, data_projection_outbox as lineage_data_projection_outbox, data_residents as lineage_data_residents, data_runtime as lineage_data_runtime
 from management_portal.tools import application_targets
-from .runtime_read_models import create_runtime_read_models
 
 
 LOGGER = logging.getLogger(__name__)
@@ -60,9 +59,6 @@ LINEAGE_DATA_COLUMNS = {
         "request_key", "fingerprint", "status", "created_at", "updated_at",
         "references_json", "error_json", "recovery_key",
     ),
-    "instruction_retry_guards": ("request_digest", "expired_at"),
-    "effect_recovery_cleanup": ("lineage_id", "activation_key", "instructions_json", "instructions_identity", "created_at"),
-    "resident_workspace_transfers": ("resident_id", "operation_id", "source_lineage_id", "target_lineage_id", "instruction_id"),
     "lineage_meta": ("key", "value"),
     "lineage_snapshot_versions": ("lineage_id", "domain", "bucket", "version"),
     **program_work_storage.COLUMNS,
@@ -71,9 +67,7 @@ LINEAGE_DATA_COLUMNS = {
     **relation_work_storage.COLUMNS,
     **lineage_metadata_storage.COLUMNS,
     **graph_storage.COLUMNS,
-    **definition_collections.COLUMNS,
     **application_targets.COLUMNS,
-    "portal_human_notifications": ("singleton", "notifications_json"),
     "lineage_layout_positions": ("lineage_id", "object_id", "x", "y"),
     **{table: ("resident_id", *[column for column in resident_storage.columns(fields) if column != "resident_id"])
        for table, fields in resident_storage.DOMAIN_TABLES.items()},
@@ -88,12 +82,8 @@ LINEAGE_DATA_COLUMNS = {
         "resident_id", "message_id", "place", "position", "group_id",
         "author_id", "accepted_at", "updated_at", "message_json", "item_json",
     ),
-    "resident_lifecycle_operations": (
-        "operation_id", "resident_id", "payload_json", "available_at",
-        "last_error",
-    ),
     "conversation_states": (
-        "resident_id", "cursor", "state_json", "activity_json", "runtime_settings_json",
+        "resident_id", "cursor", "state_json", "activity_json",
     ),
     "conversation_input_states": (
         "resident_id", "message_id", "state", "error_json", "updated_at", "group_id", "group_position",
@@ -102,12 +92,10 @@ LINEAGE_DATA_COLUMNS = {
         "resident_id", "cursor", "event_type", "subject_id",
         "occurred_at", "payload_json",
     ),
-    "conversation_event_delivery": ("sequence", "resident_id", "cursor"),
 }
 from . import blackboard_storage, user_pending_question_storage
 
 POSTGRES_LINEAGE_DATA_COLUMNS = {
-    "collaboration_projection_work": ("resource_id", "lease_token", "available_at"),
     "family_membership_versions": ("family_id", "resident_id", "revision"),
     **LINEAGE_DATA_COLUMNS,
     **user_pending_question_storage.TABLE_COLUMNS,
@@ -123,8 +111,7 @@ def create_lineage_data_schema(connection: Any) -> None:
     lineage_metadata_storage.create_schema(connection)
     graph_storage.create_schema(connection)
     duty_storage.create_schema(connection)
-    definition_collections.create_schema(connection)
-    connection.executescript('\n        CREATE TABLE lineage_meta (\n            key TEXT PRIMARY KEY,\n            value TEXT NOT NULL\n        );\n\n        CREATE TABLE lineage_layout_positions (\n            lineage_id TEXT NOT NULL REFERENCES lineages(lineage_id),\n            object_id TEXT NOT NULL, x DOUBLE PRECISION NOT NULL, y DOUBLE PRECISION NOT NULL,\n            PRIMARY KEY(lineage_id,object_id)\n        );\n\n        ')
+    connection.executescript('\n        CREATE TABLE lineage_meta (\n            key TEXT PRIMARY KEY,\n            value TEXT NOT NULL\n        );\n\n        CREATE TABLE lineage_layout_positions (\n            lineage_id TEXT NOT NULL REFERENCES lineages(lineage_id) ON DELETE CASCADE,\n            object_id TEXT NOT NULL, x DOUBLE PRECISION NOT NULL, y DOUBLE PRECISION NOT NULL,\n            PRIMARY KEY(lineage_id,object_id)\n        );\n\n        ')
     program_work_storage.create_schema(connection)
     wire_delivery_storage.create_schema(connection)
     domain_work_storage.create_schema(connection)
@@ -132,11 +119,6 @@ def create_lineage_data_schema(connection: Any) -> None:
     resident_storage.create_schema(connection)
     relay_storage.install(connection)
     application_targets.create_schema(connection)
-    # Human notifications that belong to no Lineage (lineage_human_notifications.py).
-    connection.execute(
-        "CREATE TABLE portal_human_notifications (singleton INTEGER PRIMARY KEY CHECK(singleton=1), "
-        "notifications_json JSONB NOT NULL)"
-    )
     resident_execution_storage.create_schema(connection)
     connection.executescript(
         """
@@ -144,10 +126,7 @@ def create_lineage_data_schema(connection: Any) -> None:
             resident_id TEXT PRIMARY KEY,
             cursor BIGINT NOT NULL DEFAULT 0,
             state_json JSONB NOT NULL DEFAULT '{}',
-            activity_json JSONB NOT NULL DEFAULT '[]',
-            runtime_settings_json JSONB,
-            FOREIGN KEY (resident_id) REFERENCES residents(resident_id)
-                ON DELETE CASCADE
+            activity_json JSONB NOT NULL DEFAULT '[]'
         );
 
         CREATE TABLE conversation_input_states (
@@ -179,21 +158,16 @@ def create_lineage_data_schema(connection: Any) -> None:
             FOREIGN KEY (resident_id) REFERENCES conversation_states(resident_id)
                 ON DELETE CASCADE
         );
+        CREATE UNIQUE INDEX conversation_closed_slot_idx ON conversation_events(resident_id,subject_id)
+            WHERE event_type='conversation.message.updated' AND payload_json @> '{"question_card_closed":true}';
         ALTER TABLE conversation_events ALTER COLUMN subject_id SET (n_distinct = -0.32);
         CREATE INDEX conversation_events_type_idx
             ON conversation_events(resident_id, event_type, subject_id, cursor);
         """
     )
-    from .resident import conversation_settings
-    conversation_settings.install(connection)
-    _create_resident_lifecycle_schema(connection)
-    from .resident.workspace_storage import create_workspace_deletion_binding
-    create_workspace_deletion_binding(connection)
     trigger_path_storage.create_schema(connection)
     for statement in MAILBOX_DDL:
         connection.execute(statement)
-    create_instruction_operation_schema(connection)
-    create_runtime_read_models(connection)
     connection.execute(
         "CREATE TABLE input_scopes ("
         "resident_id TEXT NOT NULL, message_id TEXT NOT NULL, "
@@ -244,50 +218,6 @@ MAILBOX_DDL = (
 STORED_INPUT_MESSAGE = lineage_data_mailbox.STORED_INPUT_MESSAGE
 
 
-def _create_resident_lifecycle_schema(connection: Any) -> None:
-    connection.execute("""
-        CREATE TABLE IF NOT EXISTS resident_lifecycle_operations (
-            operation_id TEXT PRIMARY KEY,
-            resident_id TEXT NOT NULL UNIQUE,
-            payload_json JSONB NOT NULL,
-            available_at TIMESTAMPTZ NOT NULL DEFAULT 'epoch',
-            last_error TEXT NOT NULL DEFAULT ''
-        )
-    """)
-    # The coordinator polls this predicate every second. PostgreSQL maintains
-    # the readiness key even for older writers that only update the JSON.
-    connection.execute("""
-        CREATE INDEX IF NOT EXISTS resident_lifecycle_ready_idx ON resident_lifecycle_operations
-            ((COALESCE(payload_json ->> 'status', '') <> 'failed'), available_at, operation_id)
-    """)
-
-
-def create_effect_cleanup_schema(connection: Any) -> None:
-    """Recovery acknowledgements outlive the graph that scheduled them."""
-    connection.execute("CREATE TABLE IF NOT EXISTS effect_recovery_cleanup ("
-                       "lineage_id TEXT NOT NULL, activation_key TEXT NOT NULL, "
-                       "instructions_json JSONB NOT NULL, instructions_identity TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL, "
-                       "PRIMARY KEY(lineage_id,activation_key))")
-    connection.execute("CREATE INDEX IF NOT EXISTS effect_recovery_cleanup_created_idx "
-                       "ON effect_recovery_cleanup(created_at,lineage_id,activation_key)")
-
-
-def create_instruction_operation_schema(connection: Any) -> None:
-    """Instruction recovery, Effect cleanup and Workspace transfer ownership."""
-
-    create_effect_cleanup_schema(connection)
-
-    connection.execute("""
-        CREATE TABLE resident_workspace_transfers (
-            resident_id TEXT PRIMARY KEY,
-            operation_id TEXT NOT NULL UNIQUE,
-            source_lineage_id TEXT NOT NULL,
-            target_lineage_id TEXT NOT NULL,
-            instruction_id TEXT NOT NULL
-        )
-    """)
-
-
 def install_input_binding_fence(connection, schema):
     """Mirror admission, retry and terminal state into Execution's transactional binding port."""
     from management_common.terminal_status import TERMINAL_STATUS_SQL
@@ -321,18 +251,6 @@ def install_input_binding_fence(connection, schema):
     END $seed$""")
 
 
-def install_resident_deletion_view(connection: Any) -> None:
-    # A subquery keeps the view read-only while allowing index lookups
-    # and FOR SHARE NOWAIT to reach the selected owner row.
-    connection.execute("""
-        CREATE OR REPLACE VIEW resident_deletion_facts WITH (security_invoker = true) AS
-        SELECT subject_id, row_version, raw FROM (
-            SELECT r.resident_id AS subject_id, r.xmin::text AS row_version, to_jsonb(r)::text AS raw
-            FROM residents r
-        ) AS owner_facts
-    """)
-
-
 class LineageDataStore:
     """Single persistence authority for SocietyService domain data.
 
@@ -342,13 +260,11 @@ class LineageDataStore:
     """
 
     effect_work = domain_work_storage.repository("effect_work")
-    lineage_drafts = domain_work_storage.repository("lineage_drafts")
     lineage_move_operations = domain_work_storage.repository("lineage_move_operations")
     resident_creation_operations = domain_work_storage.repository("resident_creation_operations")
     resident_mailbox_progress = domain_work_storage.repository("resident_mailbox_progress")
     lineage_shared_state = domain_work_storage.repository("lineage_shared_state")
     lineage_human_notifications = domain_work_storage.repository("lineage_human_notifications")
-    lineage_deletion_operations = domain_work_storage.repository("lineage_deletion_operations")
     lineage_resource_projection = domain_work_storage.repository("lineage_resource_projection")
 
     def __init__(self, database: Any | None = None) -> None:
@@ -358,7 +274,7 @@ class LineageDataStore:
         self.project_graphs = lineage_data_project_graphs.ProjectGraphs(self.database)
         self.runtimes = lineage_data_runtime.LineageRuntimes(self.database)
         self.definitions = lineage_data_definitions.LineageDefinitions(
-            self.database, project_graphs=self.project_graphs, deletions=self.lineage_deletion_operations,
+            self.database, project_graphs=self.project_graphs,
         )
         self.notifications = lineage_data_notifications.HumanNotificationRecords(self.database)
         self.effect_cleanup = lineage_data_effect_cleanup.EffectCleanupQueue(self.database)
@@ -378,7 +294,6 @@ class LineageDataStore:
             lineage_release_snapshot.install(connection, self.database.schema)
             from .lineage import snapshot_cache
             snapshot_cache.install(connection, self.database.schema)
-            install_resident_deletion_view(connection)
             install_input_binding_fence(connection, self.database.schema)
 
     def transaction(self, operation: Callable[[], Any]) -> Any:
@@ -410,28 +325,23 @@ class LineageDataStore:
             relay_storage.install(connection)
         chat_storage.migrate_mute_columns(connection)
         family_storage.install_membership_versions(connection)
-        family_storage.install_projection_queue(connection)
         workspace_dependencies.install_workspace_binding_fence(connection)
         workspace_dependencies.install_workspace_move_fence(connection)
-        if connection.execute("SELECT to_regclass('conversation_question_closures')").fetchone()[0] is None:
-            connection.execute("""CREATE TABLE conversation_question_closures (
-                resident_id TEXT NOT NULL REFERENCES residents(resident_id) ON DELETE CASCADE,
-                answer_message_id TEXT NOT NULL, closed_by TEXT NOT NULL, closed_at TIMESTAMPTZ NOT NULL,
-                PRIMARY KEY (resident_id, answer_message_id))""")
-            # Move only synthetic answer-slot markers. Actual cancelled inputs keep their history.
-            connection.execute("""WITH markers AS (
-                DELETE FROM conversation_input_states WHERE state='cancelled'
-                AND error_json->>'code'='question_set_closed'
-                RETURNING resident_id,message_id,error_json,updated_at)
-                INSERT INTO conversation_question_closures
-                SELECT resident_id,message_id,COALESCE(error_json->>'closed_by',''),updated_at FROM markers""")
         user_pending_question_storage.create_schema(connection)
         # Blackboards joined the store after installation; their tables are created when absent.
         from .family import maintenance_store
         maintenance_store.install(connection)
         blackboard_storage.ensure_schema(connection)
-        graph_storage.install_decision_nodes(connection)
         resident_prepared_input_storage.ensure_schema(connection)
+        if not has_any_table:
+            from management_common.state import changes
+            from management_portal.notifications.stream_sources import install_for
+            changes.install(connection)
+            schema = connection.execute("SELECT current_schema()").fetchone()[0]
+            install_for(connection, "society", source_schema=schema)
+            from management_common.state.registry import install_notifications
+            from .state_inventory import STATE as SOCIETY_STATE
+            install_notifications(connection, (SOCIETY_STATE,))
         # Existing data is used by its owners. A metadata tag or an unrelated
         # table/column difference must not disable every Resident. Operations
         # requiring absent structures report their actual database error.

@@ -10,7 +10,7 @@ merges:
 - ``current``: the committed definition at commit time.
 
 Objects in keyed collections (nodes, edges, Program components, wires and
-Function Block instances, Function Block definitions, fragments) merge by
+Function Block instances, Function Block definitions) merge by
 ``id``; other values merge field by field; a value this write did not change
 keeps its current value.  Two writes that change the same field of the same
 object leave the later value.
@@ -42,7 +42,6 @@ GRAPH_COLLECTIONS = frozenset({
     ("nodes",),
     ("edges",),
     ("function_blocks",),
-    ("fragments",),
     ("program", "components"),
     ("program", "wires"),
 })

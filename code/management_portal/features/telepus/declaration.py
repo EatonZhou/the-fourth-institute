@@ -1,0 +1,21 @@
+"""Private external channel bindings, progress and message receipts."""
+from management_common.state.registry import Notification, StateDeclaration, Table
+from .outbound_tasks import TELEGRAM, WEIXIN
+
+STATE = StateDeclaration(
+    owner="telepus",
+    tables=tuple(Table("telepus." + name, purpose, "omit") for name, purpose in (
+        ("telegram_contacts","business"), ("weixin_accounts","business"),
+        ("chat_state","runtime"), ("weixin_bindings","runtime"), ("meta","runtime"),
+        ("inputs","runtime"), ("message_links","business"), ("platform_message_ids","business"),
+        ("question_sessions","runtime"), ("processed_updates","runtime"),
+        ("attachment_deliveries","runtime"), ("notification_preferences","business"),
+        ("notification_deliveries","runtime"))),
+    notifications=(
+        Notification("telepus.weixin_accounts","telepus",maintained_by="wake_accounts"),
+        Notification("telepus.notification_preferences","telepus",maintained_by="wake_preferences"),
+        Notification("telepus.chat_state","telepus",maintained_by="wake_routes"),
+        Notification("telepus.inputs","telepus",maintained_by="wake_routes"),
+    ),
+    tasks=(TELEGRAM, WEIXIN),
+)

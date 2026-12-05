@@ -5,7 +5,7 @@ from ..lineage.data_columns import json_column
 
 def migrate_selections(connection, transform, *, apply):
     query = """
-        SELECT c.resident_id, c.execution_settings_json FROM resident_execution_configuration c
+        SELECT c.resident_id, c.execution_settings_json FROM residents c
         WHERE c.execution_settings_json->'capability_config' ? 'tools'
         ORDER BY c.resident_id
     """
@@ -19,6 +19,6 @@ def migrate_selections(connection, transform, *, apply):
             changed += 1
             if apply:
                 config["tools"] = converted
-                connection.execute("UPDATE resident_execution_configuration SET execution_settings_json=%s "
+                connection.execute("UPDATE residents SET execution_settings_json=%s "
                                    "WHERE resident_id=%s", (json_column(settings), row["resident_id"]))
     return changed

@@ -27,11 +27,13 @@ def test_fresh_install_and_read_only_consumers(namespace):
     startup.install()
     db = portal_database(schema='society')
     with db.read() as connection:
+        retired = portal_database(schema='directory_lifecycle').schema + '.society_creation_intents'
+        assert connection.execute('SELECT to_regclass(%s)', (retired,)).fetchone()[0] is None
         for schema, table in (
             ('society', 'resident_prepared_inputs'), ('resident_context', 'work_summaries'),
-            ('directory_lifecycle', 'society_creation_intents'), ('script_runs', 'runs'),
+            ('script_runs', 'runs'),
             ('service_invocations', 'service_invocations'), ('templates', 'templates'),
-            ('provider_validation', 'pending_checks'), ('portal_release_events', 'publications'),
+            ('provider_validation', 'timeouts'), ('portal_release_events', 'publications'),
         ):
             qualified = portal_database(schema=schema).schema + '.' + table
             assert connection.execute('SELECT to_regclass(%s)', (qualified,)).fetchone()[0]

@@ -752,7 +752,7 @@ def test_the_mailbox_read_toggle_checks_membership_and_the_seen_revision_in_the_
     :module: resident.conversation
     :design: decision_a6bebf4ac283, decision_15f7df737ed5
     """
-    from management_portal.society_service.conversation.receipt_store import VersionConflict
+    from management_common.state.reads import VersionConflict
 
     chatroom_id = chatroom_backend.create_chatroom(ALICE, [BOB])["chatroom_id"]
     assert chatroom_backend.in_mailbox(chatroom_id, ALICE) and chatroom_backend.in_mailbox(chatroom_id, BOB)
@@ -1054,7 +1054,8 @@ def test_mailbox_mute_uses_chatroom_owner_and_preserves_mentions(lineage, monkey
 
 def test_combined_mailbox_marks_commit_together(lineage, monkeypatch):
     """The room and personal pins roll back together on conflict or a full pin list."""
-    from management_portal.society_service.conversation import read_state as conversation_read_state, receipt_store as conversation_receipt_store; from management_portal.web import web_isa
+    from management_common.state import reads as conversation_receipt_store
+    from management_portal.society_service.conversation import read_state as conversation_read_state; from management_portal.web import web_isa
     from management_portal.hatg.contracts import InstructionError
 
     room_id = chatroom_backend.create_chatroom(ALICE, [BOB])["chatroom_id"]

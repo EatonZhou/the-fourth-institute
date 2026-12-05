@@ -33,10 +33,6 @@ NODE_STATES = {"idle", "queued", "running", "blocked", "done"}
 
 LINEAGE_MEMBERSHIP_VALUES = {"formal", "personal"}
 
-MAX_FRAGMENT_CHARS = 4000
-
-MAX_FRAGMENT_IMAGES = 24
-
 EDGE_TYPES = {"inheritance", "absorption", "handoff"}
 
 # A candidate fork runs from a Resident to a Seed: the Resident whose work the
@@ -234,70 +230,6 @@ def _reconnect_removed_inheritance_nodes(
                 walk(source_id, target_id, [edge], [target_id], {source_id})
     return result
 
-def _normalize_fragment_attachment(raw: object) -> dict[str, Any]:
-    item = raw if isinstance(raw, dict) else {}
-    content_type = _text(
-        item.get("content_type") or item.get("mime"),
-        120,
-    ).lower()
-    kind = _text(item.get("kind"), 24).lower() or (
-        "image" if not content_type or content_type.startswith("image/") else "file"
-    )
-    if kind != "image" or (content_type and not content_type.startswith("image/")):
-        raise ValueError("碎片附件仅支持图片")
-    file_id = _text(item.get("file_id"), 800)
-    path = _text(item.get("path") or item.get("url"), 2400)
-    if not file_id and not path:
-        raise ValueError("碎片图片缺少已上传的文件引用")
-    attachment_id = _text(item.get("id"), 800) or file_id or path
-    return {
-        "id": attachment_id,
-        "file_id": file_id,
-        "kind": "image",
-        "name": _text(item.get("name") or item.get("filename"), 240) or "pasted image",
-        "path": path,
-        "preview_url": _text(item.get("preview_url"), 2400),
-        "content_type": content_type or "image/png",
-        "size": max(0, _integer(item.get("size") or item.get("size_bytes"), 0)),
-    }
-
-def _normalize_fragment(
-    raw: object,
-    existing: dict[str, Any] | None,
-    actor: str,
-    _clock: Callable[[], str],
-) -> dict[str, Any]:
-    item = raw if isinstance(raw, dict) else {}
-    previous = existing if isinstance(existing, dict) else {}
-    content = _text(item.get("content"), MAX_FRAGMENT_CHARS)
-    if not content:
-        raise ValueError("碎片内容不能为空")
-    attachments_raw = (
-        item.get("attachments")
-        if isinstance(item.get("attachments"), list)
-        else previous.get("attachments") or []
-    )
-    if len(attachments_raw) > MAX_FRAGMENT_IMAGES:
-        raise ValueError(f"每个碎片最多保存 {MAX_FRAGMENT_IMAGES} 张图片")
-    attachments = [
-        _normalize_fragment_attachment(attachment)
-        for attachment in attachments_raw
-    ]
-    attachment_ids = [attachment["id"] for attachment in attachments]
-    if len(set(attachment_ids)) != len(attachment_ids):
-        raise ValueError("同一碎片中的图片引用不能重复")
-    now = _clock()
-    actor_id = _safe_actor(actor)
-    return {
-        "id": _item_id(item.get("id"), "fragment"),
-        "content": content,
-        "attachments": attachments,
-        "created_by": _text(previous.get("created_by") or item.get("created_by"), 120) or actor_id,
-        "created_at": _text(previous.get("created_at") or item.get("created_at"), 80) or now,
-        "updated_by": actor_id,
-        "updated_at": now,
-    }
-
 DEFAULT_LEADER_CHARTER = (
     "持续审视 Lineage 的职责边界、交接质量、验收回路和未决风险。"
     "根据 owner 的明确目标，通过 HATG Instruction Set 幂等修改和操作本 Lineage，"
@@ -342,7 +274,6 @@ def _normalize_node(
         "backend": _text(item.get("backend"), 40) or "codex",
         "last_execution": item.get("last_execution") if isinstance(item.get("last_execution"), dict) else {},
         "workspace": {},
-        "origin_seed_id": _text(item.get("origin_seed_id") or previous.get("origin_seed_id"), 80).lower(),
     }
     return result
 
@@ -357,7 +288,6 @@ def _normalize_lineage_payload(
 ) -> dict[str, Any]:
     normalize_node = partial(_normalize_node, ports=ports)
     normalize_edge = partial(_normalize_edge, _clock=ports.clock)
-    normalize_fragment = partial(_normalize_fragment, _clock=ports.clock)
     nodes_raw = payload.get("nodes") if isinstance(payload.get("nodes"), list) else previous.get("nodes") or []
     previous_nodes = {str(item.get("id") or ""): item for item in previous.get("nodes") or [] if isinstance(item, dict)}
     # A merged definition is validated while its Lineage row is locked.
@@ -444,24 +374,6 @@ def _normalize_lineage_payload(
     from ..graph.failure_notifications import initialize_recipients
     initialize_recipients(program, previous.get("program") or {}, actor)
 
-    fragments_raw = payload.get("fragments") if isinstance(payload.get("fragments"), list) else previous.get("fragments") or []
-    previous_fragments = {
-        str(item.get("id") or ""): item
-        for item in previous.get("fragments") or []
-        if isinstance(item, dict)
-    }
-    fragments = [
-        normalize_fragment(
-            item,
-            previous_fragments.get(str(item.get("id") or "")) if isinstance(item, dict) else None,
-            actor,
-        )
-        for item in fragments_raw
-    ]
-    fragment_ids = [fragment["id"] for fragment in fragments]
-    if len(set(fragment_ids)) != len(fragment_ids):
-        raise ValueError("碎片 id 不能重复")
-
     previous_leader_resident_id = _text(previous.get("leader_resident_id"), 80).lower()
     leader_resident_id = _text(payload.get("leader_resident_id") if "leader_resident_id" in payload else previous_leader_resident_id, 80).lower()
     if leader_resident_id and leader_resident_id not in set(resident_ids):
@@ -493,7 +405,6 @@ def _normalize_lineage_payload(
         "edges": edges,
         "program": program,
         "function_blocks": blocks,
-        "fragments": fragments,
         "revision": int(previous.get("revision") or 0) + 1,
         "layout_revision": max(
             0,

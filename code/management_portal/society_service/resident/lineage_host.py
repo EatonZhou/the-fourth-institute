@@ -45,18 +45,8 @@ class ResidentLineageHost:
         )
 
     @staticmethod
-    def lineage_deletion_effect(
-        token: lineage_resident_operations.LineageDeletionToken,
-    ) -> dict[str, Any]:
-        return lineage_resident_operations.lineage_deletion_effect(token)
-
-    @staticmethod
     def commit_lineage_deletion(token: lineage_resident_operations.LineageDeletionToken) -> None:
         lineage_resident_operations.commit_lineage_deletion(token)
-
-    @staticmethod
-    def project_lineage_deletion(step: dict[str, Any]) -> None:
-        lineage_resident_operations.project_lineage_deletion(step)
 
     @staticmethod
     def lineage_access_projection(lineage_id: str) -> dict[str, Any]:

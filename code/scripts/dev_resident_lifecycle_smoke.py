@@ -401,7 +401,7 @@ def lineage_state_proof(
         raise AssertionError(f"Lineage definition is missing: {lineage_id}")
     nodes = {}
     for row in connection.execute(
-        'SELECT n.node_id,r.title FROM lineage_nodes n JOIN residents r ON r.resident_id=n.node_id WHERE n.lineage_id=%s AND r.deleted_at IS NULL ORDER BY n.node_id',
+        'SELECT n.node_id,r.title FROM lineage_nodes n JOIN residents r ON r.resident_id=n.node_id WHERE n.lineage_id=%s ORDER BY n.node_id',
         (lineage_id,),
     ):
         nodes[str(row["node_id"])] = {"id": row["node_id"], "title": row["title"]}
@@ -415,7 +415,7 @@ def lineage_state_proof(
     resident_ids = {
         str(row["resident_id"])
         for row in connection.execute(
-            'SELECT r.resident_id FROM residents r JOIN lineage_nodes n ON n.node_id=r.resident_id WHERE n.lineage_id=%s AND r.deleted_at IS NULL',
+            'SELECT r.resident_id FROM residents r JOIN lineage_nodes n ON n.node_id=r.resident_id WHERE n.lineage_id=%s',
             (lineage_id,),
         )
     }
@@ -431,60 +431,50 @@ def lineage_state_proof(
     }
 
 
-def assert_resident_deleted_from_lineage_state(
-    lineage_id: str,
-    resident_id: str,
-) -> None:
-    connection = _read_connection("society")
-    lineage_row = connection.execute(
-        'SELECT 1 FROM lineages WHERE lineage_id = %s',
-        (lineage_id,),
-    ).fetchone()
-    record_count = int(connection.execute(
-        'SELECT COUNT(*) FROM residents WHERE resident_id = %s',
-        (resident_id,),
-    ).fetchone()[0])
-    stream_count = int(connection.execute(
-        'SELECT COUNT(*) FROM conversation_states WHERE resident_id = %s',
-        (resident_id,),
-    ).fetchone()[0])
-    node_count = int(connection.execute(
-        'SELECT COUNT(*) FROM lineage_nodes WHERE lineage_id = %s AND resident_id = %s',
-        (lineage_id, resident_id),
-    ).fetchone()[0])
-    connection.close()
-    if lineage_row is None:
-        raise AssertionError("Lineage was removed while deleting one Resident")
-    if node_count or record_count or stream_count:
-        raise AssertionError(
-            "Deleted Resident remains in Lineage state: "
-            f"node={bool(node_count)}, record={record_count}, "
-            f"stream={stream_count}"
-        )
+def history_heads(resident_ids):
+    with portal_database(schema="society").readonly_snapshot() as connection:
+        return {row["resident_id"]: row["cursor"] for row in connection.execute(
+            "SELECT resident_id,cursor FROM conversation_states WHERE resident_id=ANY(%s)",
+            (list(resident_ids),),
+        )}
 
 
-def assert_lineage_deleted_from_state(
-    lineage_id: str,
-    resident_ids: tuple[str, ...],
-) -> None:
-    connection = _read_connection("society")
-    identity = connection.execute("SELECT deleted_at FROM lineages WHERE lineage_id=%s", (lineage_id,)).fetchone()
-    if identity is None or not identity["deleted_at"]:
-        raise AssertionError("Deleted Lineage identity must retain its deletion timestamp")
-    live_residents = connection.execute("SELECT COUNT(*) FROM residents r JOIN lineage_nodes n ON n.node_id=r.resident_id WHERE n.lineage_id=%s AND r.deleted_at IS NULL", (lineage_id,)).fetchone()[0]
-    lineage_counts = {"live_residents": int(live_residents)}
-    placeholders = ",".join("%s" for _ in resident_ids)
-    stream_count = int(connection.execute(
-        f"SELECT COUNT(*) FROM conversation_states "
-        f"WHERE resident_id IN ({placeholders})",
-        resident_ids,
-    ).fetchone()[0])
-    connection.close()
-    if any(lineage_counts.values()) or stream_count:
-        raise AssertionError(
-            f"Deleted Lineage remains in state: {lineage_counts}, "
-            f"streams={stream_count}"
-        )
+def assert_hard_deletion(connection, kind, resource_id):
+    from management_common.state import deletions
+
+    removed = deletions.get(connection, kind, resource_id)
+    if not removed or not removed["deleted_at"]:
+        raise AssertionError(f"Missing deletion history for {kind} {resource_id}")
+
+
+def assert_deleted_residents(connection, resident_ids):
+    ids = list(resident_ids)
+    for resident_id in ids:
+        assert_hard_deletion(connection, "resident", resident_id)
+    for query in (
+        "SELECT resident_id FROM residents WHERE resident_id=ANY(%s)",
+        "SELECT node_id FROM lineage_nodes WHERE node_id=ANY(%s)",
+        "SELECT resident_id FROM conversation_input_states WHERE resident_id=ANY(%s) AND state IN ('queued','running')",
+    ):
+        if row := connection.execute(query, (ids,)).fetchone():
+            raise AssertionError(f"Deleted Resident still has live state: {row[0]}")
+
+
+def assert_resident_deleted_from_lineage_state(lineage_id: str, resident_id: str) -> None:
+    with portal_database(schema="society").readonly_snapshot() as connection:
+        if not connection.execute("SELECT 1 FROM lineages WHERE lineage_id=%s", (lineage_id,)).fetchone():
+            raise AssertionError("Lineage was removed while deleting one Resident")
+        assert_deleted_residents(connection, [resident_id])
+
+
+def assert_lineage_deleted_from_state(lineage_id: str, resident_ids: tuple[str, ...]) -> None:
+    with portal_database(schema="society").readonly_snapshot() as connection:
+        if connection.execute("SELECT 1 FROM lineages WHERE lineage_id=%s", (lineage_id,)).fetchone():
+            raise AssertionError("Deleted Lineage still has a main row")
+        if connection.execute("SELECT 1 FROM lineage_nodes WHERE lineage_id=%s", (lineage_id,)).fetchone():
+            raise AssertionError("Deleted Lineage still has graph nodes")
+        assert_hard_deletion(connection, "lineage", lineage_id)
+        assert_deleted_residents(connection, resident_ids)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -673,6 +663,7 @@ def main(argv: list[str] | None = None) -> int:
             created_resident_title,
         )
 
+        heads_before_delete = history_heads([resident_id, created_resident_id])
         lineage = _lineage(client, lineage_id)
         started = time.perf_counter()
         _execute_hatg(
@@ -714,6 +705,9 @@ def main(argv: list[str] | None = None) -> int:
             lineage_id,
             (resident_id, created_resident_id),
         )
+        heads_after_delete = history_heads([resident_id, created_resident_id])
+        if any(heads_after_delete.get(rid, -1) < cursor for rid, cursor in heads_before_delete.items()):
+            raise AssertionError("Deletion lost previously observed conversation history")
         deleted_lineage_id = lineage_id
         lineage_id = ""
         print(json.dumps({

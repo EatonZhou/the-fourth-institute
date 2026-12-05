@@ -96,7 +96,7 @@ def cancel_lineage_resident_execution(
     message_id = _text(payload.get("message_id"), 100)
     # Stop only needs identity, membership and authority. Loading the graph's
     # component bodies and runtime work here delays cancellation as it grows.
-    if lineage_aggregate.lineage_deletion_intent(lineage_id):
+    if lineage_aggregate.lineage_deletion_record(lineage_id):
         raise LineageConflictError("Lineage deletion is in progress")
     lineage = lineage_state.lineage_access_projection(lineage_id)
     lineage_aggregate.ensure_manager(lineage, actor_id)

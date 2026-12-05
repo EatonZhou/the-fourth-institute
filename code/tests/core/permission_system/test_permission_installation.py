@@ -57,7 +57,6 @@ def test_cold_constructors_and_ordinary_reads_never_install(database):
     assert not exists(database)
     store.install()
     assert Schemes(store).active() == 'default'
-    assert snapshot(store)['scheme_migrations'] == []
 
 
 def seed(store):
@@ -69,8 +68,6 @@ def seed(store):
     schemes.create(rules, actor='author')
     schemes.record_source('custom', 'default')
     with store.transaction() as con:
-        store.execute(con, "INSERT INTO {s}.scheme_migrations VALUES ('retired', now())")
-        store.execute(con, "INSERT INTO {s}.scheme_migration_history VALUES ('retired', '[{\"a\":\"RelayFamilyMessage\",\"original\":true}]')")
         store.record_user_authorization(con, resident_id='resident_111111111111', message_id='input',
             a='UpdateUser', resource_id='profile', authorization_id='receipt', credential_id='entry_receipt',
             issuer='author', source_digest='unchanged', evidence='original source', source_resident_id='resident_222222222222',
@@ -150,7 +147,6 @@ def test_scheme_and_entry_cas_rollback_and_revocation(database):
         store.delete(con, where='entry_id IN (%s,%s)', parameters=('permit','deny_reader'))
     assert not engine.decide('reader', [('UpdateUser', 'profile')])[0].allowed
     assert snapshot(store)['user_authorizations'] == before['user_authorizations']
-    assert snapshot(store)['scheme_migration_history'] == before['scheme_migration_history']
 
 
 def test_install_relaxes_user_authorizations_evidence_to_nullable_and_keeps_existing_rows(database):

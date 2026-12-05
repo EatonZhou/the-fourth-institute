@@ -969,7 +969,15 @@ export default (() => {
         if (record.panelId !== "packaging" || record.preview) throw fail("release_context", "请在打包发布页面使用发布服务");
         const allowed = new Set(["configs.list", "configs.get", "configs.save", "runs.list", "runs.get", "runs.start", "candidates", "targets"]);
         if (!allowed.has(payload.operation)) throw fail("release_operation", "不支持的发布操作");
-        reply.result = await request("release", { id: app.workbench_id, panel: record.panelId, operation: payload.operation, arguments: payload.arguments || {} });
+        if (payload.operation === "configs.save") {
+          const {name, snapshot, config_id, request_key} = payload.arguments;
+          const config = await execute("SaveReleaseConfiguration", {config_id, name, snapshot}, {idempotencyKey: request_key});
+          reply.result = {config};
+        } else if (payload.operation === "runs.start") {
+          const args = payload.arguments || {};
+          const {run_id} = await execute("StartReleaseRun", args, {idempotencyKey: args.request_key});
+          reply.result = await request("release", {id: app.workbench_id, panel: record.panelId, operation: "runs.get", arguments: {run_id}});
+        } else reply.result = await request("release", { id: app.workbench_id, panel: record.panelId, operation: payload.operation, arguments: payload.arguments || {} });
       }
       else if (message.method === "worker-source") {
         if (!record.assets) throw fail("worker", "Worker 需要应用包修订");

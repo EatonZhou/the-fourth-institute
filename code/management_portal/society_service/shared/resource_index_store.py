@@ -143,17 +143,12 @@ def install_index_schema() -> None:
         # format label; their actual reads/writes expose missing structure.
         connection.execute("SELECT pg_advisory_xact_lock(hashtextextended(current_schema() || '.directory_ownership', 0))")
         existing = connection.execute(
-            "SELECT to_regclass('resource_index_meta') AS meta, "
-            "to_regclass('resource_index_records') AS records, "
+            "SELECT to_regclass('resource_index_records') AS records, "
             "to_regclass('resource_index_adapters') AS adapters"
         ).fetchone()
-        if all(existing[name] is None for name in ('meta', 'records', 'adapters')):
+        if all(existing[name] is None for name in ('records', 'adapters')):
             connection.executescript(
                 """
-                CREATE TABLE resource_index_meta (
-                    key TEXT PRIMARY KEY,
-                    value TEXT NOT NULL
-                );
                 CREATE TABLE resource_index_records (
                     resource_id TEXT PRIMARY KEY,
                     adapter TEXT NOT NULL,
@@ -163,17 +158,14 @@ def install_index_schema() -> None:
                     ON resource_index_records(adapter, resource_id);
                 CREATE TABLE resource_index_adapters (
                     adapter TEXT PRIMARY KEY,
-                    status_json JSONB NOT NULL
+                    content_changed_at text NOT NULL DEFAULT '', status_json JSONB
                 );
                 """
             )
-            connection.execute(
-                "INSERT INTO resource_index_meta (key, value) VALUES ('schema', %s)",
-                (RESOURCE_INDEX_STORE_SCHEMA,),
-            )
 
-        from management_portal.resources.resource_index_paper_changes import DDL as paper_change_schema
-        connection.executescript(paper_change_schema)
+
+        from management_portal.resources.resource_index_paper_changes import install as install_paper_changes
+        install_paper_changes(connection)
 
 
 class IndexStore:
@@ -198,7 +190,7 @@ class IndexStore:
         self._dirty_upserts: set[str] = set()
         self._dirty_deletes: set[str] = set()
         self._dirty_adapters: set[str] = set()
-        self._deleted_adapters: set[str] = set()
+        self._deleted_adapters: dict[str, str] = {}
         # Health observations may advance in memory between durable checks.
         # Restarting from the older cursor repeats a scan, never skips one.
         self._checkpoints: dict[str, tuple[float, dict[str, Any]]] = {}
@@ -219,10 +211,10 @@ class IndexStore:
                 "SELECT resource_id, adapter, record_json FROM resource_index_records"
             ).fetchall()
             adapter_rows = connection.execute(
-                "SELECT adapter, status_json FROM resource_index_adapters"
+                "SELECT adapter, status_json FROM resource_index_adapters WHERE status_json IS NOT NULL"
             ).fetchall()
             updated_row = connection.execute(
-                "SELECT value FROM resource_index_meta WHERE key = 'index_updated_at'"
+                "SELECT max(content_changed_at) AS value FROM resource_index_adapters"
             ).fetchone()
         try:
             for row in record_rows:
@@ -272,7 +264,7 @@ class IndexStore:
                 upserts = set(self._dirty_upserts)
                 deletes = set(self._dirty_deletes)
                 adapters = set(self._dirty_adapters)
-                deleted_adapter_names = set(self._deleted_adapters)
+                deleted_adapter_names = dict(self._deleted_adapters)
                 self._dirty_upserts.clear()
                 self._dirty_deletes.clear()
                 self._dirty_adapters.clear()
@@ -290,16 +282,14 @@ class IndexStore:
                 statuses = [
                     (
                         adapter,
+                        status.get("last_content_change", ""),
                         json_text(status, ensure_ascii=False, separators=(",", ":")),
                     )
                     for adapter in sorted(adapters)
                     if (status := self._adapter_status.get(adapter)) is not None
                 ]
-                deleted_adapters = sorted(deleted_adapter_names)
-                index_updated_at = self._index_updated_at
             try:
                 with self._connect() as connection:
-                    changes_records = bool(records or deleted_ids or deleted_adapters)
                     # Checkpoints participate in the same publication order as
                     # adapter retirement and direct record writes.
                     connection.execute("SELECT pg_advisory_xact_lock(hashtextextended(current_schema(), 0))")
@@ -312,26 +302,26 @@ class IndexStore:
                         records,
                     )
                     connection.executemany(
-                        'DELETE FROM resource_index_adapters WHERE adapter = %s',
-                        ((adapter,) for adapter in deleted_adapters),
+                        """UPDATE resource_index_adapters SET status_json=NULL,
+                           content_changed_at=greatest(content_changed_at,%s) WHERE adapter=%s""",
+                        ((stamp, adapter) for adapter, stamp in sorted(deleted_adapter_names.items())),
                     )
                     connection.executemany(
-                        '\n                        INSERT INTO resource_index_adapters (adapter, status_json)\n                        VALUES (%s, %s)\n                        ON CONFLICT(adapter) DO UPDATE SET\n                            status_json = excluded.status_json\n                        ',
+                        """INSERT INTO resource_index_adapters AS current(adapter,content_changed_at,status_json)
+                           VALUES (%s,%s,%s) ON CONFLICT(adapter) DO UPDATE SET
+                           content_changed_at=greatest(current.content_changed_at,excluded.content_changed_at),
+                           status_json=excluded.status_json""",
                         statuses,
                     )
-                    if changes_records:
-                        connection.execute(
-                            "\n                        INSERT INTO resource_index_meta (key, value)\n                        VALUES ('index_updated_at', %s)\n                        ON CONFLICT(key) DO UPDATE SET value = excluded.value\n                        WHERE resource_index_meta.value IS DISTINCT FROM excluded.value\n                        ",
-                            (index_updated_at,),
-                        )
                     connection.commit()
             except BaseException:
                 with self._lock:
                     # A change made during the write is newer than what failed.
                     self._dirty_upserts.update(upserts - self._dirty_deletes)
                     self._dirty_deletes.update(deletes - self._dirty_upserts)
-                    self._dirty_adapters.update(adapters - self._deleted_adapters)
-                    self._deleted_adapters.update(deleted_adapter_names - self._dirty_adapters)
+                    self._dirty_adapters.update(adapters - self._deleted_adapters.keys())
+                    for name in deleted_adapter_names.keys() - self._dirty_adapters:
+                        self._deleted_adapters.setdefault(name, deleted_adapter_names[name])
                 raise
             with self._lock:
                 self._persisted_generation = max(
@@ -359,11 +349,11 @@ class IndexStore:
         deletes: Iterable[str] = (),
     ) -> None:
         for adapter in upserts:
-            self._deleted_adapters.discard(adapter)
+            self._deleted_adapters.pop(adapter, None)
             self._dirty_adapters.add(adapter)
         for adapter in deletes:
             self._dirty_adapters.discard(adapter)
-            self._deleted_adapters.add(adapter)
+            self._deleted_adapters.setdefault(adapter, "")
 
     def flush(self) -> None:
         self._persist()
@@ -416,6 +406,13 @@ class IndexStore:
                 for resource_id, record in self._records.items()
                 if stripped_text((record.get("source") or {}).get("adapter")) in stale
             }
+            changed_adapters = {self._records[key]["source"]["adapter"] for key in deleted_ids}
+            if changed_adapters:
+                self._index_updated_at = _now_iso()
+            for adapter in stale:
+                previous = self._adapter_status.get(adapter) or {}
+                self._deleted_adapters[adapter] = (self._index_updated_at if adapter in changed_adapters
+                                                   else previous.get("last_content_change", ""))
             for resource_id in deleted_ids:
                 previous = self._records.pop(resource_id, None)
                 if previous:
@@ -423,7 +420,6 @@ class IndexStore:
             for adapter in stale:
                 self._adapter_ids.pop(adapter, None)
                 self._adapter_status.pop(adapter, None)
-            self._index_updated_at = _now_iso()
             self._mark_records_dirty(deletes=deleted_ids)
             self._mark_adapters_dirty(deletes=stale)
             self._change_generation += 1
@@ -467,11 +463,13 @@ class IndexStore:
                 source_state["resource_errors"] = resource_errors[:100]
             else:
                 source_state.pop("resource_errors", None)
-            if validated or effective_deletes:
+            changed = bool(effective_deletes) or any(self._records.get(key) != value for key,value in validated.items())
+            if changed:
                 self._replace_records(validated, effective_deletes, now)
             self._adapter_ids[adapter] = owned_after
             self._adapter_status[adapter] = {
                 **previous,
+                "last_content_change": now if changed else previous.get("last_content_change", ""),
                 "last_checked_at": now,
                 "last_success_at": now,
                 "last_error": "",
@@ -1212,7 +1210,7 @@ class IndexStore:
         database = portal_database(schema=resource_database_schema())
         with database.readonly_snapshot() as connection:
             updated = connection.execute(
-                "SELECT value FROM resource_index_meta WHERE key='index_updated_at'").fetchone()
+                "SELECT max(content_changed_at) AS value FROM resource_index_adapters").fetchone()
             records = []
             for row in connection.execute(
                 'SELECT resource_id, adapter, record_json FROM resource_index_records ORDER BY resource_id'

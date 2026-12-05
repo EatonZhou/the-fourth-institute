@@ -39,7 +39,7 @@ def test_query_admission_survives_restart_and_coalesces_processes():
     assert AccountObservationStore().state('codex', 'one')['success_at'] == 1601
 
 
-def test_daily_profile_claim_is_separate_from_usage_and_retains_history():
+def test_daily_profile_claim_is_separate_from_usage_and_preserves_latest_profile():
     store = AccountObservationStore()
     assert store.claim('kimi', 'one', now=1000, interval=86400, profile=True)
     value = kimi_profile({'kind': 'ok', 'userInfo': {'userLevel': 20, 'userLevelName': 'Moderato'}})
@@ -47,8 +47,7 @@ def test_daily_profile_claim_is_separate_from_usage_and_retains_history():
     assert not AccountObservationStore().claim('kimi', 'one', now=2000, interval=86400, profile=True)
     assert store.claim('kimi', 'one', now=2000, interval=600)
     assert store.state('kimi', 'one')['profile']['tier']['name'] == 'Moderato'
-    with store.connection() as c:
-        assert c.execute('SELECT count(*) AS n FROM subscription_observations').fetchone()['n'] == 1
+    assert AccountObservationStore().state('kimi', 'one')['profile'] == value
 
 
 def test_daily_profile_does_not_skip_next_day_due_to_runtime_jitter():

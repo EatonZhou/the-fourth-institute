@@ -5,6 +5,7 @@
 import pytest
 
 from management_common.directory.cleanup_store import DirectoryCleanupStore
+from management_common.state import deletions
 
 from management_portal.society_service.resident import workspace_registration
 from management_portal.resources import project_rename
@@ -35,7 +36,7 @@ def identities(world, monkeypatch):
         workspaces.ensure(wid, str(world["old_root"] / suffix))
     with store.database.transaction() as connection:
         DirectoryCleanupStore().lock(connection)
-        from management_common.directory.dependencies import prepare_write, replace
+        from management_common.directory.dependencies import prepare_write
         from management_portal.society_service.directory_owner import (
             record_lineage_directory, record_resident_directory,
         )
@@ -44,31 +45,17 @@ def identities(world, monkeypatch):
             "INSERT INTO lineages (lineage_id,title,project_id,leader_resident_id,revision,layout_revision,created_by) VALUES (%s,%s,%s,%s,1,1,%s)",
             (LINEAGE, "Old", "Old", ACTIVE, "sample_admin"),
         )
-        connection.execute("INSERT INTO project_lineage_entries VALUES ('Old',%s)", (LINEAGE,))
-        for ordinal, (rid, wid, deleted) in enumerate((
-            (ACTIVE, WORKSPACE, False),
-            (DELETED, "workspace_222222222222", True),
-            (ORPHAN, "workspace_333333333333", True),
-        )):
-            connection.execute(
-                "INSERT INTO residents(resident_id,title,description,deleted_at,deleted_by,historical_project_id,owned_workspace_id) "
-                "VALUES (%s,%s,%s,%s,%s,%s,%s)",
-                (rid, "Old", f"Work in {world['old_root']}/src",
-                 "2026-10-08T00:00:00Z" if deleted else None,
-                 "sample_admin" if deleted else None, "Old" if deleted else None, None if deleted else OWNED),
-            )
-            connection.execute(
-                "INSERT INTO resident_workspace_bindings VALUES (%s,%s,%s)",
-                (rid, wid, "task files"),
-            )
-            if rid != ORPHAN:
-                # A stale graph row must not make a deleted identity runnable.
-                connection.execute("INSERT INTO lineage_nodes(node_id,lineage_id,node_type) VALUES (%s,%s,'resident')",
-                                   (rid, LINEAGE))
-            if deleted:
-                replace(connection, 'identity', rid, [])
-            else:
-                record_resident_directory(connection, rid, LINEAGE)
+        connection.execute("UPDATE lineages SET is_project_entry=true WHERE project_id='Old' AND lineage_id=%s", (LINEAGE,))
+        for rid in (DELETED, ORPHAN):
+            deletions.record(connection, "resident", rid, title="Old", project_id="Old",
+                             parent_id=LINEAGE if rid == DELETED else "", deleted_by="sample_admin",
+                             cause="historical:" + rid, deleted_at="2026-10-08T00:00:00Z")
+        connection.execute("INSERT INTO residents(resident_id,title,description,owned_workspace_id) VALUES (%s,%s,%s,%s)",
+                           (ACTIVE, "Old", f"Work in {world['old_root']}/src", OWNED))
+        connection.execute("INSERT INTO resident_workspace_bindings VALUES (%s,%s,%s)", (ACTIVE, WORKSPACE, "task files"))
+        connection.execute("INSERT INTO lineage_nodes(node_id,lineage_id,node_type) VALUES (%s,%s,'resident')",
+                           (ACTIVE, LINEAGE))
+        record_resident_directory(connection, ACTIVE, LINEAGE)
         record_lineage_directory(connection, LINEAGE, 'Old')
         # Establish links while active, then retire through the Workspace owner.
         # Retirement removes usage bindings; identity and Workspace deletion
@@ -123,9 +110,8 @@ def test_rename_preserves_deletion_project_facts_and_never_hydrates_history(iden
 
     def historical_rows():
         with store.database.snapshot() as connection:
-            return [tuple(row) for row in connection.execute(
-                "SELECT * FROM residents WHERE deleted_at IS NOT NULL ORDER BY resident_id",
-            ).fetchall()]
+            return [deletions.get(connection, "resident", rid) for rid in (DELETED, ORPHAN)]
+
 
     before = historical_rows()
     workspaces = WorkspaceStore()
@@ -144,18 +130,21 @@ def test_rename_preserves_deletion_project_facts_and_never_hydrates_history(iden
             "SELECT title,description FROM residents WHERE resident_id=%s", (ACTIVE,),
         ).fetchone()) == ("Old", f"Work in {world['old_root']}/src")  # User text is not a path registry.
         for rid in (DELETED, ORPHAN):
-            assert tuple(connection.execute(
-                "SELECT title,description,historical_project_id FROM residents WHERE resident_id=%s", (rid,),
-            ).fetchone()) == ("Old", f"Work in {world['old_root']}/src", "Old")
+            assert deletions.get(connection, "resident", rid)["project_id"] == "Old"
+            assert not connection.execute("SELECT 1 FROM residents WHERE resident_id=%s",(rid,)).fetchone()
         assert connection.execute("SELECT project_id FROM lineages WHERE lineage_id=%s", (LINEAGE,)).fetchone()[0] == "New"
-        assert connection.execute("SELECT project_id FROM project_lineage_entries WHERE lineage_id=%s", (LINEAGE,)).fetchone()[0] == "New"
+        assert connection.execute("SELECT project_id FROM lineages WHERE is_project_entry AND lineage_id=%s", (LINEAGE,)).fetchone()[0] == "New"
         assert connection.execute("SELECT title FROM lineages WHERE lineage_id=%s", (LINEAGE,)).fetchone()[0] == "Old"
         assert [tuple(row) for row in connection.execute(
             "SELECT resident_id,workspace_id FROM resident_workspace_bindings",
         ).fetchall()] == [(ACTIVE, WORKSPACE)]
     assert len(calls) == 2 and all(set(ids) == {WORKSPACE, OWNED} for ids in calls)
     after = workspaces.rows(original_workspaces, include_deleted=True)
-    assert after["workspace_222222222222"] == original_workspaces["workspace_222222222222"]
+    historical_workspace = "workspace_222222222222"
+    assert after[historical_workspace] == original_workspaces[historical_workspace]
+    assert after[historical_workspace]["status"] == "deleted"
+    with store.database.read() as connection:
+        assert deletions.get(connection, "workspace", "workspace_222222222222")["deleted_by"] == "sample_admin"
     for wid in (WORKSPACE, OWNED):
         assert after[wid]["updated_at"] > original_workspaces[wid]["updated_at"]
         assert after[wid]["path"].startswith(str(world["new_root"]) + "/")

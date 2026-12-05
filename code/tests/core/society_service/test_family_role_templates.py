@@ -149,7 +149,7 @@ def test_family_interval_updates_the_installed_role_duty(lineage, charters):
     body, parent = current(lineage, f['family_id'])
     from management_portal.society_service.state_store import get_lineage_data_store
     with get_lineage_data_store().database.read() as connection:
-        policy = connection.execute("SELECT enabled,review_seconds FROM family_maintenance_policy WHERE family_id=%s",
+        policy = connection.execute("SELECT policy_enabled AS enabled,policy_review_seconds AS review_seconds FROM families WHERE family_id=%s",
                                     (parent['id'],)).fetchone()
     assert 'review' in policy['enabled'] and policy['review_seconds'] == 900
 

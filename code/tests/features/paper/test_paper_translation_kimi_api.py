@@ -90,21 +90,6 @@ def test_registry_revision_owner_does_not_read_secrets(monkeypatch):
     assert registry.configuration_revision('kimi_primary')==7
 
 
-def test_http_reports_missing_selected_api_as_503():
-    from urllib.parse import urlsplit
-    from management_portal.features.paper.http_translation import routes
-    class Missing:
-        def request(self,*args,**kwargs):
-            raise TranslationConfigurationUnavailable('no registration')
-    payload=dict(request('kimi'),operation_id='missing')
-    definitions=routes(service=Missing(),get_auth=lambda req:'a',authenticate=lambda ctx:ctx,
-        read_json=lambda req:payload,respond=lambda req,status,value:(status,value))
-    definition=next(d for d in definitions if d.method=='POST' and d.path.endswith('/translation'))
-    req=SimpleNamespace(headers={'Host':'fixture','Origin':'http://fixture','Content-Type':'application/json','Content-Length':'200','X-Reader-Principal':'a'})
-    result=definition.handler(req,urlsplit('/paper/api/reader/translation'),'a')
-    assert result[0]==503 and result[1]['error']['code']=='service_unavailable'
-
-
 def test_translation_uses_registered_local_relay():
     registry = Registry()
     registry.entry['base_url'] = 'http://127.0.0.1:942/v1'

@@ -144,7 +144,14 @@ def run_telegram_refresh_daemon(argv: list[str]) -> int:
     from .weixin_adapter import WeixinAdapter
     from concurrent.futures import ThreadPoolExecutor
     weixin = WeixinAdapter()
-    from .refresh_service import NotificationScheduler
+    from .refresh_service import NotificationScheduler, route_wakeups
+    from .conversation_watch import Watches
+    from threading import Event
+    wake = Event()
+    watches = Watches(wake)
+    if not max_iterations:
+        weixin.router.watches = watches
+        route_wakeups(weixin.router.store, wake, watches.closed)
     notifications = NotificationScheduler(weixin)
     weixin_pool = ThreadPoolExecutor(max_workers=8, thread_name_prefix='telepus-weixin-refresh')
     pending = {}
@@ -154,19 +161,22 @@ def run_telegram_refresh_daemon(argv: list[str]) -> int:
     try:
         notifications.start()
         while True:
+            wake.clear()
             pending = {actor: task for actor, task in pending.items() if not task.done()}
             index += 1
             started_at = now_iso()
             if adapter is None:
                 try:
                     adapter = telegram_adapter(TelegramClient())
+                    if not max_iterations:
+                        adapter.router.watches = watches
                 except TelegramConfigError:
                     pass
             if time.monotonic() >= cleanup_at:
                 cleanup_at = time.monotonic() + 60
                 try:
                     store = (adapter or weixin).router.store
-                    store.prune_expired_callback_tokens()
+                    store.prune_processed_updates()
                     store.prune_expired_attachments()
                     weixin.quotes.prune()
                 except Exception as exc:
@@ -189,8 +199,13 @@ def run_telegram_refresh_daemon(argv: list[str]) -> int:
             last_errors = errors
             if max_iterations and index >= max_iterations:
                 return 0
-            time.sleep(max(1, sleep_seconds))
+            # An explicit finite maintenance run uses its caller's requested interval.
+            if max_iterations:
+                time.sleep(max(1, sleep_seconds))
+            else:
+                wake.wait(timeout=60)
     finally:
+        watches.closed.set()
         notifications.close()
         weixin_pool.shutdown(wait=False, cancel_futures=True)
         pending.clear()

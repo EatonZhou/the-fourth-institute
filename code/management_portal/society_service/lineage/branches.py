@@ -544,7 +544,6 @@ def promote_seed_node(
             "backend": str(source.get("backend") or "codex"),
             "x": _position(seed.get("x"), 50),
             "y": _position(seed.get("y"), 50),
-            "origin_seed_id": seed_id,
             "created_at": now,
             "updated_at": now,
         }

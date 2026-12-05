@@ -5,34 +5,34 @@ from management_common.database.time import decode_times
 from management_common.json_columns import json_text
 from management_common.location_records import located_record
 
-TABLES = {"handoff": "workspace_handoff_work", "absorption": "context_absorption_work"}
-COLUMNS = {table: ("lineage_id", "edge_id", "progress_json") for table in TABLES.values()}
+KINDS = ("handoff", "absorption")
+COLUMNS = {"workspace_handoff_work": ("lineage_id", "edge_id", "progress_json", "kind")}
 RECOVERY_INDEXES = {
-    "absorption_pending_recovery_idx": "ON context_absorption_work(lineage_id,edge_id) WHERE COALESCE(progress_json->>'target_message_id','')<>''",
+    "absorption_pending_recovery_idx": "ON workspace_handoff_work(lineage_id,edge_id) WHERE kind='absorption' AND COALESCE(progress_json->>'target_message_id','')<>''",
 }
 
 
 def recovery_lineage_ids(connection):
     return {row["lineage_id"] for row in connection.execute("""
-        SELECT w.lineage_id FROM context_absorption_work w
+        SELECT w.lineage_id FROM workspace_handoff_work w
         JOIN lineage_edges e ON e.edge_id=w.edge_id AND e.lineage_id=w.lineage_id
-        WHERE COALESCE(w.progress_json->>'target_message_id','')<>''
-            AND e.edge_type='absorption' AND e.deleted_at IS NULL
+        WHERE w.kind='absorption' AND COALESCE(w.progress_json->>'target_message_id','')<>''
+            AND e.edge_type='absorption'
     """).fetchall()}
 
 
 def create_schema(connection):
-    for table in TABLES.values():
-        connection.execute(f"CREATE TABLE {table}(lineage_id TEXT NOT NULL REFERENCES lineages(lineage_id), "
-                           "edge_id TEXT NOT NULL, progress_json JSONB NOT NULL, PRIMARY KEY(lineage_id,edge_id))")
+    connection.execute("""CREATE TABLE workspace_handoff_work(
+        lineage_id TEXT NOT NULL REFERENCES lineages(lineage_id) ON DELETE CASCADE,
+        edge_id TEXT NOT NULL, progress_json JSONB NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('handoff','absorption')),
+        PRIMARY KEY(lineage_id,edge_id,kind))""")
     for name, definition in RECOVERY_INDEXES.items():
         connection.execute(f"CREATE INDEX {name} {definition}")
 
 
 def read(connection, lineage_id):
-    rows = connection.execute(" UNION ALL ".join(
-        f"SELECT '{kind}' kind,edge_id,progress_json FROM {table} WHERE lineage_id=%s"
-        for kind, table in TABLES.items()), (lineage_id,) * len(TABLES)).fetchall()
+    rows = connection.execute("SELECT kind,edge_id,progress_json FROM workspace_handoff_work WHERE lineage_id=%s",
+                              (lineage_id,)).fetchall()
     result = {}
     for row in rows:
         result.setdefault(row['edge_id'], {})[row['kind']] = located_record(row['progress_json'])
@@ -40,16 +40,17 @@ def read(connection, lineage_id):
 
 
 def put(connection, lineage_id, before, after):
-    for kind, table in TABLES.items():
+    for kind in KINDS:
         old = {key: value[kind] for key, value in before.items() if kind in value}
         new = {key: value[kind] for key, value in after.items() if kind in value}
         removed = list(old.keys() - new.keys())
         if removed:
-            connection.execute(f"DELETE FROM {table} WHERE lineage_id=%s AND edge_id=ANY(%s)", (lineage_id, removed))
-        changed = [(lineage_id, key, json_text(value, ensure_ascii=False, sort_keys=True, separators=(',', ':'), allow_nan=False))
+            connection.execute("DELETE FROM workspace_handoff_work WHERE lineage_id=%s AND kind=%s AND edge_id=ANY(%s)", (lineage_id, kind, removed))
+        changed = [(lineage_id, key, kind, json_text(value, ensure_ascii=False, sort_keys=True, separators=(',', ':'), allow_nan=False))
                    for key, value in new.items() if old.get(key) != value]
         if changed:
-            connection.executemany(f"INSERT INTO {table} VALUES(%s,%s,%s) ON CONFLICT(lineage_id,edge_id) "
+            connection.executemany("INSERT INTO workspace_handoff_work(lineage_id,edge_id,kind,progress_json) VALUES(%s,%s,%s,%s) "
+                                   "ON CONFLICT(lineage_id,edge_id,kind) "
                                    "DO UPDATE SET progress_json=excluded.progress_json", changed)
 
 
@@ -61,10 +62,10 @@ def resident_observations(connection, lineage_id):
                  THEN LEFT(s.error_json->>'message',2000) ELSE '' END AS error,
             CASE WHEN e.status='failed' AND s.state='failed' AND s.updated_at>=e.created_at
                  THEN LEFT(s.error_json->>'code',120) ELSE '' END AS error_code
-        FROM lineage_nodes n JOIN residents r ON r.resident_id=n.node_id AND r.deleted_at IS NULL
+        FROM lineage_nodes n JOIN residents r ON r.resident_id=n.node_id
         JOIN {transaction_facts.current_execution_facts()} e ON e.agent_id=n.node_id
         LEFT JOIN conversation_input_states s ON s.resident_id=n.node_id AND s.message_id=e.message_id AND e.status='failed'
-        WHERE n.lineage_id=%s AND n.node_type='resident' AND n.deleted_at IS NULL
+        WHERE n.lineage_id=%s AND n.node_type='resident'
     """, (lineage_id,)).fetchall()
     return {row["node_id"]: {
         "status": row["status"] if row["status"] in {"preparing", "queued", "running"} else "idle",

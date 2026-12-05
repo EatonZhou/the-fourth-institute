@@ -55,7 +55,7 @@ class ProjectRegistryYaml:
         write_projects(text)
 
 
-def registry_document_column_type(registry, *, table='registry_documents') -> str:
+def registry_document_column_type(registry, *, table: str) -> str:
     with registry.database.read() as connection:
         row = connection.execute(
             "SELECT format_type(atttypid, atttypmod) AS type FROM pg_attribute "

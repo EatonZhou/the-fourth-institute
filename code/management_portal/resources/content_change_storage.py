@@ -1,14 +1,14 @@
-"""Content history layout; no payload is a default portable release selection."""
-from .registry_relocation import Relocation
+"""Transient receipts, scoped to the producing execution and actor."""
+from management_common.portal.database import _database_schema
 
-LAYOUT=Relocation('resource_content_changes','content_changes','content_changes',(
-    ('ordinal','bigint',True),('change_id','text',True),('execution_id','text',True),
-    ('actor','text',True),('payload','jsonb',True)),
-    'ordinal BIGSERIAL PRIMARY KEY, change_id TEXT UNIQUE NOT NULL, '
-    'execution_id TEXT NOT NULL, actor TEXT NOT NULL, payload JSONB COMPRESSION lz4 NOT NULL',alias=True)
+
+def table():
+    return f'"{_database_schema("resource_registry")}".content_changes'
 
 
 def install(db):
-    LAYOUT.install(db)
-    # Existing indexes are retained. New secondary indexes are optional explicit
-    # concurrent maintenance, not a write-blocking scan during service startup.
+    with db.install_schema() as conn:
+        conn.execute(f"""CREATE TABLE IF NOT EXISTS {table()} (
+            ordinal bigserial PRIMARY KEY, change_id text NOT NULL UNIQUE, execution_id text NOT NULL,
+            actor text NOT NULL, payload jsonb COMPRESSION lz4 NOT NULL)""")
+        conn.execute(f"CREATE INDEX IF NOT EXISTS content_changes_execution ON {table()} (execution_id,actor,ordinal)")

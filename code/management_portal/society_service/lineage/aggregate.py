@@ -70,7 +70,7 @@ def read_lineage_state(lineage_id: str) -> dict[str, Any]:
 
 
 def read_lineage(lineage_id: str, *, actor: str, include_runtime: bool = True) -> dict[str, Any]:
-    if lineage_deletion_intent(lineage_id):
+    if lineage_deletion_record(lineage_id):
         raise LineageConflictError("Lineage deletion is in progress")
     if include_runtime:
         payload = read_lineage_state(lineage_id)
@@ -87,8 +87,10 @@ def read_lineage(lineage_id: str, *, actor: str, include_runtime: bool = True) -
     return payload
 
 
-def lineage_deletion_intent(lineage_id: str) -> dict[str, Any]:
-    return lineage_catalog_store().state_store.lineage_deletion_operations.get(lineage_id)
+def lineage_deletion_record(lineage_id: str) -> dict[str, Any]:
+    from management_common.state import deletions
+    with lineage_catalog_store().state_store.database.read_current() as conn:
+        return deletions.get(conn, "lineage", lineage_id) or {}
 
 
 def ensure_manager(lineage: dict[str, Any], actor: str) -> None:

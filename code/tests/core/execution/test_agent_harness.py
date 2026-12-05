@@ -136,7 +136,7 @@ def _context(events: list[tuple[str, dict]]) -> BackendContext:
     )
 
 
-def test_candidate_policy_requires_explicit_experiment_marker_contracts(tmp_path, subtests, isolated_portal_case):
+def test_runtime_policy_and_offloading_contracts(tmp_path, subtests, isolated_portal_case):
     """候选 Harness 策略必须带显式实验标记
 
     未标明实验的请求不能启用候选策略，避免实验策略进入正常执行。
@@ -144,81 +144,6 @@ def test_candidate_policy_requires_explicit_experiment_marker_contracts(tmp_path
     :module: resident.fork-handoff
     :importance: P1
     """
-    with subtests.test(contract='test_policy_overrides_require_explicit_experiment_marker'), isolated_portal_case() as case_path:
-        tmp_path = case_path
-        controller = AdaptiveHarnessController()
-
-        with pytest.raises(ValueError, match="only accepted in a controlled experiment"):
-            controller.resolve(
-                _invocation({
-                    "mode": "auto",
-                    "policy_overrides": {"offload_trigger_bytes": 32 * 1024},
-                    "features": {},
-                }),
-                {},
-            )
-        experiment_invocation = _invocation({
-                "mode": "auto",
-                "policy_overrides": {"offload_trigger_bytes": 32 * 1024},
-                "features": {},
-            })
-        experiment_invocation = replace(
-            experiment_invocation,
-            request=replace(
-                experiment_invocation.request,
-                metadata={
-                    "experiment_schema": "tfi.agent-harness-live-experiment.v1",
-                    "experiment_arm": "candidate_policy",
-                    "experiment_run_id": "run-1",
-                    "experiment_pair_id": "pair-1",
-                },
-            ),
-        )
-        experiment = controller.resolve(
-            experiment_invocation,
-            {},
-        )
-
-        assert experiment.signals["policy_arm"] == "experiment"
-        assert experiment.signals["policy_overrides"] == {
-            "offload_trigger_bytes": 32 * 1024,
-        }
-        controller.effectiveness_store.close()
-    with subtests.test(contract='test_promoted_champion_applies_only_to_its_cell'), isolated_portal_case() as case_path:
-        tmp_path = case_path
-        from management_portal.execution.harness.evolution import HarnessEvolutionStore, PolicyCellCache
-
-        store = HarnessEvolutionStore()
-        store.start_challenger(
-            "codex", "short_text",
-            {"reasoning_downgrade_pressure_percent": 46.0},
-            actor="unit-test",
-        )
-        store.promote("codex", "short_text", actor="unit-test")
-        store.start_challenger(
-            "claude", "short_text",
-            {"reasoning_downgrade_pressure_percent": 58.0},
-            actor="unit-test",
-        )
-        store.promote("claude", "short_text", actor="unit-test")
-        PolicyCellCache.reset_for_tests()
-        PolicyCellCache.shared().refresh()
-        controller = AdaptiveHarnessController()
-
-        decision = controller.resolve(
-            _invocation({"mode": "auto", "features": {}}),
-            {},
-        )
-
-        assert decision.signals["load_family"] == "short_text"
-        assert decision.signals["policy_cell"] == "codex/short_text"
-        assert decision.signals["policy_arm"] == "champion"
-        assert decision.signals["policy_version"] == 2
-        assert decision.signals["policy_overrides"] == {
-            "reasoning_downgrade_pressure_percent": 46.0,
-        }
-        assert decision.signals["policy_selection_source"] == "policy_cell"
-        controller.effectiveness_store.close()
     with subtests.test(contract='test_queue_wait_signal_preserves_observed_zero'), isolated_portal_case() as case_path:
         tmp_path = case_path
         controller = AdaptiveHarnessController()
@@ -239,7 +164,6 @@ def test_candidate_policy_requires_explicit_experiment_marker_contracts(tmp_path
         assert without_queue.signals["queue_wait_observed"] is False
         assert observed_zero.signals["queue_wait_observed"] is True
         assert observed_zero.signals["queue_wait_ms"] == 0
-        controller.effectiveness_store.close()
     with subtests.test(contract='test_after_tool_batch_offload_keeps_original_when_recall_schema_is_unknown'), isolated_portal_case() as case_path:
         tmp_path = case_path
         content = "large-existing-session-output-" + "E" * 8_000
@@ -368,8 +292,6 @@ def test_candidate_policy_requires_explicit_experiment_marker_contracts(tmp_path
             .request.runtime_options["agent_harness"]["mode"]
             == "manual"
         )
-        harness._adaptive_controller.effectiveness_store.flush()
-        harness._adaptive_controller.effectiveness_store.close()
 
 
 def _plain_tool_batch(
@@ -869,7 +791,6 @@ def test_default_agent_harness_auto_keeps_large_input_image_lossless_contracts(m
             prepared = next(details for kind, details in events if kind == "agent_harness_prepared")
             policy = prepared["adaptive_policy"]
             assert policy["signals"]["policy_arm"] == "champion"
-            assert policy["signals"]["policy_overrides"] == {}
             assert policy["signals"]["large_input_image_signal"] is True
             report = next(
                 item

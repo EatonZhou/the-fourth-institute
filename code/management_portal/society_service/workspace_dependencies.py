@@ -19,7 +19,7 @@ _RESOURCE_UNKNOWN_REASONS = frozenset({
 
 # Versioned trigger/function names are the deployment receipt. Old clients
 # can retain connections across an upgrade and publish raw v1 writes.
-_BINDING_FENCE = "workspace_binding_active_v2"
+_BINDING_FENCE = "workspace_binding_active_v3"
 _BINDING_TABLES = ("residents", "resident_workspace_bindings")
 def _binding_fence_installed(connection, schema):
     return connection.execute(
@@ -66,9 +66,7 @@ def install_workspace_binding_fence(connection):
         DECLARE target text;
         BEGIN
             IF TG_TABLE_NAME='residents' THEN
-                IF NEW.deleted_at IS NOT NULL OR
-                   (TG_OP='UPDATE' AND OLD.deleted_at IS NULL AND
-                    OLD.owned_workspace_id IS NOT DISTINCT FROM NEW.owned_workspace_id) THEN
+                IF TG_OP='UPDATE' AND OLD.owned_workspace_id IS NOT DISTINCT FROM NEW.owned_workspace_id THEN
                     RETURN NULL;
                 END IF;
                 target := NEW.owned_workspace_id;
@@ -80,14 +78,12 @@ def install_workspace_binding_fence(connection):
             IF NOT pg_try_advisory_xact_lock(hashtextextended('{cleanup}',0)) THEN
                 RAISE EXCEPTION 'Concurrent Workspace binding decision' USING ERRCODE='40001';
             END IF;
-            PERFORM 1 FROM {workspace} WHERE workspace_id=target AND deleted_at IS NULL FOR SHARE;
+            PERFORM 1 FROM {workspace} WHERE workspace_id=target FOR SHARE;
             IF NOT FOUND THEN
                 RAISE EXCEPTION '{RESELECT_WORKSPACE}' USING ERRCODE='23514';
             END IF;
-            IF to_regclass('{registry}') IS NOT NULL THEN
-                IF EXISTS (SELECT 1 FROM {registry} WHERE resource_id=target) THEN
-                    RAISE EXCEPTION '{RESELECT_WORKSPACE}' USING ERRCODE='23514';
-                END IF;
+            IF EXISTS (SELECT 1 FROM {registry} WHERE kind='workspace' AND resource_id=target) THEN
+                RAISE EXCEPTION '{RESELECT_WORKSPACE}' USING ERRCODE='23514';
             END IF;
             RETURN NULL;
         END $body$""")
@@ -95,7 +91,7 @@ def install_workspace_binding_fence(connection):
     # that exists; a missing sibling must not remove protection from this one.
     # Retirement still requires both tables and both installed triggers.
     for table in _BINDING_TABLES:
-        if connection.execute("SELECT to_regclass(%s)", (f"{lineage}.{table}",)).fetchone()[0] is None:
+        if connection.execute("SELECT to_regclass(%s) AS rel", (f"{lineage}.{table}",)).fetchone()["rel"] is None:
             continue
         connection.execute(f"CREATE OR REPLACE TRIGGER {_BINDING_FENCE} AFTER INSERT OR UPDATE "
                            f"ON {lineage}.{table} FOR EACH ROW EXECUTE FUNCTION {lineage}.{_BINDING_FENCE}()")
@@ -115,8 +111,7 @@ def _move_trigger_body(lineage):
     BEGIN
         IF TG_TABLE_NAME = 'residents' THEN
             IF TG_OP = 'UPDATE' AND OLD.resident_id = NEW.resident_id
-               AND OLD.owned_workspace_id IS NOT DISTINCT FROM NEW.owned_workspace_id
-               AND (OLD.deleted_at IS NULL) = (NEW.deleted_at IS NULL) THEN
+               AND OLD.owned_workspace_id IS NOT DISTINCT FROM NEW.owned_workspace_id THEN
                 RETURN NULL;
             END IF;
             IF TG_OP <> 'INSERT' THEN before_id := OLD.owned_workspace_id; END IF;
@@ -162,7 +157,7 @@ def install_workspace_move_fence(connection):
     schema = connection.execute("SELECT current_schema() AS schema_name").fetchone()["schema_name"]
     lineage = '"' + schema.replace('"', '""') + '"'
     body = _move_trigger_body(lineage)
-    has_meta = connection.execute("SELECT to_regclass(%s)", (f"{lineage}.lineage_meta",)).fetchone()[0] is not None
+    has_meta = connection.execute("SELECT to_regclass(%s) AS rel", (f"{lineage}.lineage_meta",)).fetchone()["rel"] is not None
     if (connection.execute("SELECT to_regclass(%s) AS relation", (f"{lineage}.workspace_move_scopes",)).fetchone()["relation"]
             and _move_triggers_installed(connection, schema, body)
             and (not has_meta or connection.execute(
@@ -180,7 +175,7 @@ def install_workspace_move_fence(connection):
     connection.execute(f"CREATE OR REPLACE FUNCTION {lineage}.{_MOVE_FENCE}() "
                        f"RETURNS trigger LANGUAGE plpgsql AS $body${body}$body$")
     for table in _BINDING_TABLES:
-        if connection.execute("SELECT to_regclass(%s)", (f"{lineage}.{table}",)).fetchone()[0] is None:
+        if connection.execute("SELECT to_regclass(%s) AS rel", (f"{lineage}.{table}",)).fetchone()["rel"] is None:
             continue
         connection.execute(f"CREATE OR REPLACE TRIGGER {_MOVE_FENCE} AFTER INSERT OR UPDATE OR DELETE "
                            f"ON {lineage}.{table} FOR EACH ROW EXECUTE FUNCTION {lineage}.{_MOVE_FENCE}()")
@@ -212,7 +207,7 @@ def _lock_move_scope(connection):
 
 def _move_relations(connection, lineage, ids):
     rows = connection.execute(f"""
-        SELECT 'owned', owned_workspace_id, resident_id, (deleted_at IS NULL)::text FROM {lineage}.residents
+        SELECT 'owned', owned_workspace_id, resident_id, 'true' FROM {lineage}.residents
         WHERE owned_workspace_id=ANY(%s)
         UNION ALL
         SELECT 'binding', workspace_id, resident_id, purpose FROM {lineage}.resident_workspace_bindings
@@ -394,8 +389,8 @@ def _pending_handoff_dependency(workspace_id, *, connection, unknown_reasons):
         f"SELECT i.source_workspace_id,i.target_workspace_id FROM {work} w "
         f"JOIN {edges} e ON e.edge_id=w.edge_id AND e.lineage_id=w.lineage_id "
         f"LEFT JOIN {items} i ON i.edge_id=w.edge_id "
-        "WHERE w.progress_json->>'status'='preparing' "
-        "AND e.edge_type='handoff' AND e.deleted_at IS NULL",
+        "WHERE w.kind='handoff' AND w.progress_json->>'status'='preparing' "
+        "AND e.edge_type='handoff'",
     )
     for row in rows:
         sources = (row["source_workspace_id"], row["target_workspace_id"])

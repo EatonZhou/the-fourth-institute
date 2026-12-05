@@ -25,7 +25,7 @@ PAPER_COLLECTOR_WORK_ROOT = PAPER_STORE_ROOT / "_work" / "collector"
 
 
 # Legacy or unconfirmed jobs cannot be resumed from a canonical input receipt.
-_TERMINAL_STATUSES = {"done", "error", "cancelled", "deleted"}
+_TERMINAL_STATUSES = {"done", "error", "cancelled"}
 
 
 def _all_paper_collection_jobs() -> list[dict]:
@@ -37,10 +37,11 @@ def _set_paper_collection_job(job_id: str, patch: dict) -> dict:
         current = _paper_collection_job_by_id(job_id)
         # Late progress/result callbacks cannot resurrect a deleted or ended job.
         # Only deletion and the writer's explicit release can change it further.
-        if current and (current.get("deleted") or current.get("status") in _TERMINAL_STATUSES):
-            if not patch.get("deleted"):
-                return _reconcile_paper_collection_retention(current, connection=connection)
-        if current and patch.get("status") in _TERMINAL_STATUSES and not patch.get("deleted"):
+        if current is None:
+            return {}
+        if current.get("status") in _TERMINAL_STATUSES:
+            return _reconcile_paper_collection_retention(current, connection=connection)
+        if patch.get("status") in _TERMINAL_STATUSES:
             from .job_records import tasks
             pending = connection.execute(f"SELECT cancel_requested_at FROM {tasks()} "
                                          "WHERE kind='paper-collection' AND task_id=%s FOR UPDATE", (job_id,)).fetchone()
@@ -57,16 +58,25 @@ def _reconcile_paper_collection_retention(job: dict, *, connection) -> dict:
     if job.get("status") not in _TERMINAL_STATUSES:
         return job
     task = read_task(connection, "paper-collection", job["job_id"])
-    ended_at = task["ended_at"] if task else None
-    if job.get("process_owner"):
-        if process_is_alive(job["process_owner"]):
-            return job
-        ended_at = _confirm_collector_end(job["job_id"], connection=connection)
-        job = _paper_collection_job_by_id(job["job_id"])
-    if ended_at is None or ended_at <= instant(0):
-        raise ValueError(f"Collector {job['job_id']} has no confirmed terminal time")
-    RetentionStore().finish(job['job_id'], at=ended_at, connection=connection)
+    if _release_terminal_writer(task, connection=connection):
+        return _paper_collection_job_by_id(job["job_id"])
     return job
+
+
+def _release_terminal_writer(task, *, connection, writer_finished=False):
+    if not task or task["state"] not in {"succeeded", "failed", "cancelled"}:
+        return False
+    job_id = task["task_id"]
+    owner = task["result_ref"].get("collector_process_owner")
+    ended_at = task["ended_at"]
+    if owner and not writer_finished and process_is_alive(owner):
+        return False
+    if owner or (writer_finished and (ended_at is None or ended_at <= instant(0))):
+        ended_at = _confirm_collector_end(job_id, connection=connection)
+    if ended_at is None or ended_at <= instant(0):
+        raise ValueError(f"Collector {job_id} has no confirmed terminal time")
+    RetentionStore().finish(job_id, at=ended_at, connection=connection)
+    return bool(owner)
 
 
 def _confirm_collector_end(job_id, *, connection):
@@ -93,18 +103,8 @@ def _finish_paper_collection_job(job_id: str) -> None:
     misses this acknowledgement is reconciled from its terminal job on listing.
     """
     with LOCK, paper_state_store.locked("collector_jobs") as connection:
-        found = _paper_collection_job_by_id(job_id)
-        if found is None:
-            raise KeyError("paper collection job not found")
-        if found.get('status') not in _TERMINAL_STATUSES:
-            # A failed terminal-state commit is not an end receipt. The task
-            # host must persist its outcome before retention can release files.
-            return
         task = read_task(connection, "paper-collection", job_id)
-        ended_at = task["ended_at"] if task else None
-        if found.get("process_owner") or ended_at is None or ended_at <= instant(0):
-            ended_at = _confirm_collector_end(job_id, connection=connection)
-        RetentionStore().finish(job_id, at=ended_at, connection=connection)
+        _release_terminal_writer(task, connection=connection, writer_finished=True)
 
 
 def reconcile_collection_retention() -> dict:
@@ -115,22 +115,29 @@ def reconcile_collection_retention() -> dict:
     must not prevent unrelated jobs from recording their release.
     """
     report = {'checked': 0, 'errors': []}
-    for job in _all_paper_collection_jobs():
-        if not job.get('deleted') and job.get('status') not in _TERMINAL_STATUSES:
-            continue
+    from .job_records import tasks
+    with paper_state_store.database().read() as connection:
+        # Hard-deleted jobs can still have a terminal writer awaiting confirmation.
+        rows = connection.execute(f"""SELECT t.task_id FROM {tasks()} t
+            WHERE t.kind='paper-collection' AND t.state IN ('succeeded','failed','cancelled')
+            AND (EXISTS (SELECT 1 FROM collector_jobs j WHERE j.job_id=t.task_id)
+                 OR t.result_ref->'collector_process_owner' <> '{{}}'::jsonb
+                 OR EXISTS (SELECT 1 FROM {RetentionStore().table} a WHERE a.owner_id=t.task_id
+                            AND a.category='background' AND a.eligible_at IS NULL))""").fetchall()
+    for row in rows:
+        job_id = row["task_id"]
         try:
-            with LOCK, paper_state_store.locked('collector_jobs') as connection:
-                current = _paper_collection_job_by_id(job['job_id'])
-                if current is not None:
-                    _reconcile_paper_collection_retention(current, connection=connection)
-                    report['checked'] += 1
+            with LOCK, paper_state_store.locked("collector_jobs") as connection:
+                task = read_task(connection, "paper-collection", job_id)
+                _release_terminal_writer(task, connection=connection)
+                report["checked"] += 1
         except Exception as error:
-            report['errors'].append(f"{job['job_id']}: {error}")
+            report["errors"].append(f"{job_id}: {error}")
     return report
 
 
 def _paper_collection_result_items(job: dict | None) -> list[dict]:
-    if not job or job.get("deleted"):
+    if not job:
         return []
     raw_results = job.get("results") if isinstance(job.get("results"), list) else []
     if not raw_results:
@@ -174,7 +181,7 @@ def _paper_collection_result_map(job_id: str) -> dict[str, dict]:
 
 def _paper_collection_filter_summary(job_id: str) -> dict | None:
     job = _paper_collection_job_by_id(job_id)
-    if not job or job.get("deleted"):
+    if not job:
         return None
     results = _paper_collection_result_items(job)
     return {
@@ -190,7 +197,7 @@ def _paper_collection_filter_summary(job_id: str) -> dict | None:
 
 
 def list_paper_collection_jobs(actor: str = "") -> dict:
-    jobs = [job for job in _all_paper_collection_jobs() if not job.get("deleted")]
+    jobs = [job for job in _all_paper_collection_jobs()]
     jobs.sort(key=lambda item: int(item.get("updated_at") or item.get("created_at") or 0), reverse=True)
     return {"jobs": [_public_paper_collection_job(job) for job in jobs[:30]]}
 
@@ -237,17 +244,20 @@ def delete_paper_collection_job(payload: dict, actor: str = "") -> dict:
         raise ValueError("paper collection job id required")
     with LOCK, paper_state_store.locked("collector_jobs") as connection:
         job = _paper_collection_job_by_id(job_id)
-        if not job or job.get("deleted"):
+        if not job:
             raise KeyError("paper collection job not found")
         from .job_records import tasks
         row = connection.execute(f"""SELECT state FROM {tasks()} WHERE kind='paper-collection'
             AND task_id=%s FOR UPDATE""", (job_id,)).fetchone()
-        if row["state"] in {"running", "expiring"}:
-            from management_common.tasks.store import request_cancel
+        from management_common.state import deletions
+        from management_common.tasks.store import request_cancel
+        if row["state"] in {"queued","running","expiring"}:
             request_cancel(connection, "paper-collection", job_id)
-            _set_paper_collection_job(job_id, {"deleted": True})
         else:
-            _set_paper_collection_job(job_id, {"deleted": True, "status": "deleted", "step": "deleted", "progress": 100})
+            _reconcile_paper_collection_retention(job, connection=connection)
+        deletions.record(connection, "paper-collection", job_id, cause="delete-collection:"+job_id,
+                         deleted_by=actor, owner_id=job.get("created_by") or "", title=job.get("direction") or "")
+        connection.execute("DELETE FROM collector_jobs WHERE job_id=%s", (job_id,))
     return {"ok": True, "job_id": job_id}
 
 
@@ -256,7 +266,7 @@ def run_task(job_id, payload):
     from management_common.principal.principal_core import OperationIdentity
     from .collector import require_job_input
     job = _paper_collection_job_by_id(job_id)
-    if not job or job.get("deleted") or job.get("status") in _TERMINAL_STATUSES:
+    if not job or job.get("status") in _TERMINAL_STATUSES:
         return
     # Only admission under require_actor can create a task carrying this principal.
     # Never recover authority from a legacy collector row.
@@ -277,7 +287,15 @@ def cancel_task(job_id, payload):
     """The scanner serializes cancellation with the writer's last file access."""
     with LOCK, paper_state_store.locked("collector_jobs") as connection:
         job = _paper_collection_job_by_id(job_id)
-        if not job or job["status"] in _TERMINAL_STATUSES:
+        if not job:
+            from management_common.tasks import store
+            attempt = store.current_attempt()
+            if not attempt or (attempt["kind"], attempt["task_id"]) != ("paper-collection", job_id):
+                raise RuntimeError("Collector cancellation requires its leased attempt")
+            if store.finish(connection, attempt, state="cancelled"):
+                _release_terminal_writer(read_task(connection, "paper-collection", job_id), connection=connection)
+            return
+        if job["status"] in _TERMINAL_STATUSES:
             return
         stopped = paper_state_store.merge("collector_jobs", job_id, {
             "status": "cancelled", "step": "cancelled", "updated_at": _now()})
@@ -287,7 +305,7 @@ def cancel_task(job_id, payload):
 def expire_task(job_id, payload, reason):
     with LOCK, paper_state_store.locked("collector_jobs"):
         job = _paper_collection_job_by_id(job_id)
-        if job and not job.get("deleted") and job.get("status") not in _TERMINAL_STATUSES:
+        if job and job.get("status") not in _TERMINAL_STATUSES:
             _set_paper_collection_job(job_id, {"status": "error", "step": "error", "error": str(reason)})
 
 

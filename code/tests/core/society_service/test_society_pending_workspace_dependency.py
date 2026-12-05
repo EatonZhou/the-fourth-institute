@@ -342,7 +342,7 @@ def test_retirement_receipt_requires_both_enabled_binding_triggers(registration)
 
     with get_lineage_data_store().database.transaction() as conn:
         assert deps.workspace_binding_fence_installed(connection=conn)
-        conn.execute("ALTER TABLE residents DISABLE TRIGGER workspace_binding_active_v2")
+        conn.execute("ALTER TABLE residents DISABLE TRIGGER workspace_binding_active_v3")
         assert not deps.workspace_binding_fence_installed(connection=conn)
         deps.install_workspace_binding_fence(conn)
         assert deps.workspace_binding_fence_installed(connection=conn)

@@ -110,7 +110,7 @@ class ResidentDomainHost:
                 "cancel_resident_session_restart",
             )),
             (resident_workspace_domain, (
-                "delete_resident_identities", "confirm_resident_deletion_projection",
+                "delete_resident_identities",
                 "get_resident_workspace_roots",
                 "add_resident_reference_workspace", "remove_resident_reference_workspace",
                 "resolve_resident_identity",

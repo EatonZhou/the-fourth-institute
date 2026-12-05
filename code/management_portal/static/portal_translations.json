@@ -2739,10 +2739,6 @@
     "en": "Model APIs",
     "zh-CN": "模型 API"
   },
-  "Backend 角色": {
-    "en": "Backend roles",
-    "zh-CN": "Backend 角色"
-  },
   "正在处理…": {
     "en": "Processing…",
     "zh-CN": "正在处理…"
@@ -2830,14 +2826,6 @@
   "默认模型": {
     "en": "Default model",
     "zh-CN": "默认模型"
-  },
-  "编辑 Backend 角色": {
-    "en": "Edit backend role",
-    "zh-CN": "编辑 Backend 角色"
-  },
-  "新增 Backend 角色": {
-    "en": "Add backend role",
-    "zh-CN": "新增 Backend 角色"
   },
   "账号策略": {
     "en": "Account policy",
@@ -8146,10 +8134,6 @@
   "Knowledge 自由关系图谱": {
     "en": "Knowledge free relationship graph",
     "zh-CN": "Knowledge 自由关系图谱"
-  },
-  "KnowledgeArchiveAgent 未运行，归档功能暂不可用。": {
-    "en": "KnowledgeArchiveAgent is not running, so the archive feature is temporarily unavailable.",
-    "zh-CN": "KnowledgeArchiveAgent 未运行，归档功能暂不可用。"
   },
   "LEADER PROPOSAL": {
     "en": "LEADER PROPOSAL",
@@ -27655,10 +27639,6 @@
     "en": "Archive",
     "zh-CN": "归档"
   },
-  "归档任务正在运行，完成后再清空。": {
-    "en": "Archive task is running. Clear after it completes.",
-    "zh-CN": "归档任务正在运行，完成后再清空。"
-  },
   "归档当前条目": {
     "en": "Archive current entry",
     "zh-CN": "归档当前条目"
@@ -27854,10 +27834,6 @@
   "当前工作正在停止，请稍后重试 session 重启": {
     "en": "The current work is stopping; please try restarting the session later",
     "zh-CN": "当前工作正在停止，请稍后重试 session 重启"
-  },
-  "当前归档页面和后台暂存文件都会被删除。": {
-    "en": "The current archive page and backend staging files will both be deleted.",
-    "zh-CN": "当前归档页面和后台暂存文件都会被删除。"
   },
   "当前文件没有可用的预览地址。": {
     "en": "The current file has no available preview URL.",
@@ -33331,10 +33307,6 @@
     "en": "Clear context",
     "zh-CN": "清空上下文"
   },
-  "清空归档页面？": {
-    "en": "Clear archive page?",
-    "zh-CN": "清空归档页面？"
-  },
   "清空当前 HATG 多选。": {
     "en": "Clear current HATG multi-selection.",
     "zh-CN": "清空当前 HATG 多选。"
@@ -34167,10 +34139,6 @@
     "en": "Knowledge base archive",
     "zh-CN": "知识库归档"
   },
-  "知识库归档 · {p0}": {
-    "en": "Knowledge base archive · {p0}",
-    "zh-CN": "知识库归档 · {p0}"
-  },
   "知识库文件信息": {
     "en": "Knowledge file metadata",
     "zh-CN": "知识库文件信息"
@@ -35002,10 +34970,6 @@
   "结果较长，这里只显示开头；复制或保存时取完整结果": {
     "en": "The result is long; only its beginning is shown here. Copy and Save take the full result",
     "zh-CN": "结果较长，这里只显示开头；复制或保存时取完整结果"
-  },
-  "给材料 -> 选候选 -> 确认入库": {
-    "en": "Provide material -> select candidates -> confirm ingestion",
-    "zh-CN": "给材料 -> 选候选 -> 确认入库"
   },
   "给每个目标 Resident 投递一次提示词。": {
     "en": "Deliver one prompt to each target Resident.",
@@ -36294,10 +36258,6 @@
   "请先等待分析结束，再修订计划": {
     "en": "Please wait for the analysis to finish before revising the plan",
     "zh-CN": "请先等待分析结束，再修订计划"
-  },
-  "请先输入材料或添加附件。": {
-    "en": "Please enter material or add an attachment first.",
-    "zh-CN": "请先输入材料或添加附件。"
   },
   "请先输入碎片内容。": {
     "en": "Please enter fragment content first.",
@@ -38182,10 +38142,6 @@
   "重新检查": {
     "en": "Check again",
     "zh-CN": "重新检查"
-  },
-  "重新生成候选": {
-    "en": "Regenerate candidates",
-    "zh-CN": "重新生成候选"
   },
   "重新编译": {
     "en": "Recompile",
@@ -42423,10 +42379,6 @@
     "en": "Your current identity does not have permission to delete this item.",
     "zh-CN": "当前身份没有删除权限。"
   },
-  "无法删除：Backend 角色 {p0} 仍引用该账号。请先将这些角色改用其他已启用账号。": {
-    "en": "Cannot delete: backend roles {p0} still reference this account. Assign these roles to another enabled account first.",
-    "zh-CN": "无法删除：Backend 角色 {p0} 仍引用该账号。请先将这些角色改用其他已启用账号。"
-  },
   "无法删除：执行账号 {p0} 仍使用此模型 API。请先处理这些账号的引用，再删除接口。": {
     "en": "Cannot delete: execution accounts {p0} still use this model API. Resolve these account references before deleting the API.",
     "zh-CN": "无法删除：执行账号 {p0} 仍使用此模型 API。请先处理这些账号的引用，再删除接口。"
@@ -42434,10 +42386,6 @@
   "服务账号由 Provider 管理，不能在此删除。": {
     "en": "This service account is managed by its provider and cannot be deleted here.",
     "zh-CN": "服务账号由 Provider 管理，不能在此删除。"
-  },
-  "查看 Backend 角色": {
-    "en": "View backend roles",
-    "zh-CN": "查看 Backend 角色"
   },
   "查看已接入的 AI": {
     "en": "View connected AI accounts",
@@ -44015,10 +43963,6 @@
     "zh-CN": "请先重新读取待办。",
     "en": "Reload the To Do items first."
   },
-  "请先修改引用该账号的 Backend 角色": {
-    "zh-CN": "请先修改引用该账号的 Backend 角色",
-    "en": "First change the Backend roles that reference this account"
-  },
   "请填写 Claude 默认模型。": {
     "zh-CN": "请填写 Claude 默认模型。",
     "en": "Enter the Claude default model."
@@ -44311,21 +44255,9 @@
     "zh-CN": "新会话沿用当前用户上次新建时的账号和模型。首次新建或上次账号不可用时，使用这里的默认值。",
     "en": "New sessions reuse the account and model you last created a session with. These defaults apply to your first session or when that account is unavailable."
   },
-  "新会话默认后端": {
-    "zh-CN": "新会话默认后端",
-    "en": "Default backend for new sessions"
-  },
-  "尚未配置默认模型偏好。请在账号的“设置与测试”中完成接入，或选择“新会话默认后端”。": {
-    "zh-CN": "尚未配置默认模型偏好。请在账号的“设置与测试”中完成接入，或选择“新会话默认后端”。",
-    "en": "Choose a default backend for new sessions, or set one in account setup."
-  },
   "该账号是新会话的默认账号。请先选择另一个默认账号。": {
     "zh-CN": "该账号是新会话的默认账号。请先选择另一个默认账号。",
     "en": "This account is the default for new sessions. Choose another default account first."
-  },
-  "以下后端配置正在使用此账号：{p0}。可在“新会话默认后端”调整 default，其他配置可通过 UpdateBackendRole 调整。": {
-    "zh-CN": "以下后端配置正在使用此账号：{p0}。可在“新会话默认后端”调整 default，其他配置可通过 UpdateBackendRole 调整。",
-    "en": "This account is in use by the following backend configurations: {p0}. Change default under Default backend for new sessions. Use UpdateBackendRole for other configurations."
   },
   "请先更改引用此账号的后端配置。": {
     "zh-CN": "请先更改引用此账号的后端配置。",
@@ -44730,5 +44662,13 @@
   "打开后，该 Resident 在这条消息触发的工作期间可申请发送方持有的任意权限；关闭时走问答卡片。": {
     "en": "When enabled, this Resident can request any permission held by the message sender during the work triggered by that message; when off, permission requests use question cards.",
     "zh-CN": "打开后，该 Resident 在这条消息触发的工作期间可申请发送方持有的任意权限；关闭时走问答卡片。"
+  },
+  "尚未配置知识归档 Resident": {
+    "en": "No Resident is configured for knowledge archiving.",
+    "zh-CN": "尚未配置知识归档 Resident"
+  },
+  "输入或附上归档材料，说明目标项目和归档要求": {
+    "en": "Enter or attach the material and describe the target project and archiving instructions.",
+    "zh-CN": "输入或附上归档材料，说明目标项目和归档要求"
   }
 }

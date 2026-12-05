@@ -165,7 +165,7 @@ def test_validation_deadline_survives_worker_loss_and_late_completion(validation
                 for name in ('paused', 'exited', 'finished', 'late')}
     assert calls == [(lineage, True)] * 4
     initial = reconcile()
-    assert initial['next_wake_at'] and not initial['events']
+    assert not initial['next_wake_at'] and not initial['events']
     timeouts.finish_validation(attempts['finished'])
 
     # Pause a separate worker after it records its stage, and let a second one exit abruptly.
@@ -183,11 +183,25 @@ def test_validation_deadline_survives_worker_loss_and_late_completion(validation
         timeouts.set_validation_stage(attempts['late'], 'baseline')
         # Advance only the isolated database deadlines. Recreate the observer after expiry.
         with timeouts.domain().transaction("append") as connection:
-            connection.execute("UPDATE pending_checks SET due_at = clock_timestamp() - interval '1 second' "
-                               "WHERE attempt_id = ANY(%s::uuid[])", (list(attempts.values()),))
+            from management_common.tasks import store
+            connection.execute(f"""UPDATE {store.schema()}.tasks
+                SET deadline_at=clock_timestamp()-interval '1 second',
+                    next_attempt_at=clock_timestamp()-interval '1 second'
+                WHERE kind=%s AND task_id=ANY(%s) AND ended_at IS NULL""",
+                (timeouts.TASK_KIND, list(attempts.values())))
         timeouts.set_validation_stage(attempts['late'], 'candidate')
         timeouts.finish_validation(attempts['late'])
         timeouts._domain.cache_clear()
+        from management_portal.resources.business_tasks_runtime import Scanner
+        scanner = Scanner({timeouts.TASK_KIND: (timeouts.wait_for_deadline, events.expire_provider_validation)},
+                          owner_service="SocietyService")
+        for name in ('paused', 'exited', 'late'):
+            with scanner.database.transaction() as connection:
+                claim = store.claim_one(connection, scanner.owner, timeouts.TASK_KIND, attempts[name],
+                                        owner_service="SocietyService", lease_seconds=20, expired=True)
+            assert claim is not None
+            scanner._work(claim)
+            scanner._work(claim)
         result = reconcile()
         payloads = [item['event']['payload'] for item in result['events']]
         assert sorted((p['candidate'], p['stage'], p['limit_seconds']) for p in payloads) == [
@@ -198,13 +212,15 @@ def test_validation_deadline_survives_worker_loss_and_late_completion(validation
         paused.kill()
         paused.wait(timeout=5)
 
-def test_external_scheduler_recovers_and_fires_registered_deadline(validation_lineage):
+def test_external_scheduler_recovers_and_fires_registered_deadline(validation_lineage, monkeypatch):
     from threading import Event
+    from management_common.provider import validation_timeouts as timeouts
+    from management_portal.society_service import changes
+    from management_portal.resources.business_tasks_runtime import Scanner
     from management_portal.society_service.coordinator import LineageCoordinator
 
     alarm = Event()
     payloads = []
-    lineage_domain.register_provider_validation('codex', 'recovery-test', 1)
 
     def reconcile(lineage_id):
         result = lineage_domain.reconcile_lineage_system_events(lineage_id, ACTOR)
@@ -213,16 +229,20 @@ def test_external_scheduler_recovers_and_fires_registered_deadline(validation_li
             alarm.set()
         return result
 
-    def recover():
-        result = reconcile(validation_lineage)
-        assert result['events'] or result['next_wake_at'], result
-        return {'wake_lineages': {validation_lineage: result['next_wake_at']}}
-
+    reconcile(validation_lineage)
+    lineage_domain.register_provider_validation('codex', 'recovery-test', 1)
     coordinator = LineageCoordinator(resume_residents=dict, resume_resident=lambda _: {},
-                                     reconcile_all=recover, reconcile_lineage=reconcile)
+                                      reconcile_all=dict, reconcile_lineage=reconcile)
+    monkeypatch.setattr(changes, 'lineage_changed', lambda key, *, runtime: coordinator.notify_lineage(key))
+    scanner = Scanner({timeouts.TASK_KIND: (timeouts.wait_for_deadline, events.expire_provider_validation)},
+                      owner_service="SocietyService")
+    from management_common.tasks import store
+    store.install()
     coordinator.start()
+    scanner.start()
     try:
         assert alarm.wait(10), coordinator.snapshot()
         assert [p['candidate'] for p in payloads] == ['recovery-test']
     finally:
+        scanner.stop()
         coordinator.stop()

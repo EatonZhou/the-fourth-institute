@@ -26,7 +26,7 @@ def test_scan_and_send_do_not_persist_diagnostics_or_rewrite_ready_baseline(remi
     due(r)
     assert len(r.server.sent) == 1
     with r.notices.router.connect() as c:
-        assert c.execute("SELECT count(*) FROM audit_events WHERE event_type IN ('notification_scan','notification_latency')").fetchone()[0] == 0
+        assert c.execute("SELECT to_regclass(current_schema() || '.audit_events')").fetchone()[0] is None
         assert c.execute('SELECT xmin::text FROM notification_preferences WHERE portal_actor=?', (ACTOR,)).fetchone()[0] == baseline
         assert c.execute("SELECT count(*) FROM notification_deliveries WHERE status='sent'").fetchone()[0] == 1
     due(r)
@@ -45,7 +45,7 @@ def test_unchanged_cursor_does_not_rewrite_meta(reminder):
     assert store.get_meta('test-cursor') == 'cursor-two'
 
 
-def test_full_reads_keep_cadence_in_memory_and_restart_revalidates(reminder):
+def test_restart_uses_durable_watch_boundary(reminder):
     from management_portal.features.telepus.notifications import Notifications
     r = reminder
     r.box['items'] = [mention('baseline')]
@@ -61,9 +61,10 @@ def test_full_reads_keep_cadence_in_memory_and_restart_revalidates(reminder):
         assert c.execute('SELECT xmin::text FROM meta WHERE key=?', (key,)).fetchone()[0] == before
     assert 'read_at' not in store.get_meta(key)
     restarted = Notifications(store, r.portal, clock=lambda: r.now[0])
+    r.watch['keys'] = []
     r.calls.clear()
     restarted.scan(ACTOR)
-    assert r.calls == ['GetMailbox']
+    assert r.calls == ['WatchMailbox']
     assert not restarted.pending(ACTOR)
 
 
@@ -72,18 +73,15 @@ def test_callback_expiry_is_bounded_and_keeps_live_payloads_and_receipts(reminde
     past = datetime.now(timezone.utc) - timedelta(days=1)
     expired = [store.create_callback_token('chat', {'kind': 'expired'}) for _ in range(3)]
     live = store.create_callback_token('chat', {'kind': 'live'})
-    store.append_audit('question_answer', payload={'status': 'sent'})
     with store.connect() as c:
         for token in expired:
-            c.execute('UPDATE callback_tokens SET expires_at=? WHERE token=?', (past, token))
-    assert store.prune_expired_callback_tokens(limit=2) == 2
-    assert store.prune_expired_callback_tokens(limit=2) == 1
-    assert store.prune_expired_callback_tokens(limit=2) == 0
+            c.execute('UPDATE attachment_deliveries SET expires_at=? WHERE token=?', (past, token))
+    assert store.prune_expired_attachments(limit=2) == 2
+    assert store.prune_expired_attachments(limit=2) == 1
+    assert store.prune_expired_attachments(limit=2) == 0
     assert store.get_callback_payload('chat', live) == {'kind': 'live'}
     assert store.get_callback_payload('other', live) is None
     assert all(store.get_callback_payload('chat', token) is None for token in expired)
-    with store.connect() as c:
-        assert c.execute("SELECT count(*) FROM audit_events WHERE event_type='question_answer'").fetchone()[0] == 1
 
 
 @pytest.mark.parametrize('fail', [False, True])
@@ -104,7 +102,7 @@ def test_refresh_maintains_expiry_once_per_minute_without_blocking_replies(monke
 
     monkeypatch.setattr(cli, 'time', SimpleNamespace(monotonic=lambda: now[0], sleep=lambda _: now.__setitem__(0, next(ticks))))
     monkeypatch.setattr(cli, 'TelegramClient', lambda: object())
-    monkeypatch.setattr(cli, 'telegram_adapter', lambda _: SimpleNamespace(router=SimpleNamespace(store=SimpleNamespace(prune_expired_callback_tokens=cleanup, prune_expired_attachments=lambda: 0)), refresh_routes=refresh))
+    monkeypatch.setattr(cli, 'telegram_adapter', lambda _: SimpleNamespace(router=SimpleNamespace(store=SimpleNamespace(prune_processed_updates=cleanup, prune_expired_attachments=lambda: 0)), refresh_routes=refresh))
     monkeypatch.setattr(weixin_adapter, 'WeixinAdapter', lambda: SimpleNamespace(quotes=SimpleNamespace(prune=lambda: 0), store=SimpleNamespace(active_actors=lambda: []), notifications=SimpleNamespace(diagnostic=lambda *args: diagnostics.append(args))))
     monkeypatch.setattr(refresh_service, 'NotificationScheduler', lambda _: SimpleNamespace(start=lambda: None, close=lambda: None))
     assert cli.run_telegram_refresh_daemon(['--max-iterations', '4']) == 0

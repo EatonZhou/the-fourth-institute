@@ -18,7 +18,7 @@ from tests.support.family_quota_test_support import quota_family, team, owners, 
 
 
 def _relay(family, root, *, actor="sample_admin", **extra):
-    return run("RelayMessage", {"resident_id": family["facade"], "message_id": root,
+    return run("RelayRequest", {"resident_id": family["facade"], "message_id": root,
         "member_id": family["right"], "reason": "Router 复核已核定目标", **extra}, actor=actor)
 
 
@@ -65,10 +65,10 @@ def test_failed_route_restores_original_once_with_failure_audit(family, failed_r
     assert _events(repo, family['facade'], root) == after_events
     assert sum(m["message_id"] == first["message_id"] for m in repo.input_states(family["right"])) == 1
     assert _relay(family, root, member_id=family["wrong"]).status == "failed"
-    reassigned = run("RelayMessage", {"resident_id": family["facade"], "message_id": root,
-        "member_id": family["wrong"], "reassign": True, "reason": "后续正常改派"}).raise_for_error()
+    reassigned = run("ReassignRequest", {"resident_id": family["facade"], "message_id": root,
+        "member_id": family["wrong"], "reason": "后续正常改派"}).raise_for_error()
     assert reassigned["status"] == "reassigned"
-    assert run("RelayMessage", {"resident_id": family["facade"], "message_id": root,
+    assert run("RelayRequest", {"resident_id": family["facade"], "message_id": root,
         "member_id": family["wrong"]}).raise_for_error()["message_id"] == reassigned["message_id"]
 
 
@@ -129,7 +129,7 @@ def test_saved_recovery_intent_survives_interruption_and_ignores_old_failure(fam
     monkeypatch.setattr(outward_messages, "deliver_to_resident",
                         lambda *a, **kw: pytest.fail("accepted input delivered twice"))
     assert repo.input_state(family["facade"], root)["state"] == "queued"
-    stale_route = run("RelayMessage", {"resident_id": family["facade"], "message_id": root,
+    stale_route = run("RelayRequest", {"resident_id": family["facade"], "message_id": root,
         "member_id": family["wrong"]})
     assert stale_route.status == "failed"
     family_recovery.routing_failed({"occurred_at": repo.message(family["facade"], root)["created_at"],

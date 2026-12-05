@@ -1,6 +1,8 @@
 """An article manuscript's Git repository: status, diffs, history, staging and commits."""
 from __future__ import annotations
 
+from management_portal.notifications.content_files import changed_files
+
 from typing import Any, Iterable
 
 from management_portal.features.article import registry as article_registry; from management_portal import permission_system; from management_portal.resources.git import scoped_git as git_workspace_backend
@@ -23,6 +25,7 @@ def article_git_status(
     return git_workspace_backend.scoped_git_status(article_root)
 
 
+@changed_files
 def pull_article_git(
     article_id: str, *, actor: str = "", credential: dict[str, Any] | None = None,
     remember: bool = False,
@@ -71,6 +74,7 @@ def run_article_git_operation(
     return result
 
 
+@changed_files
 def _change_checkout(article_id: str, operation: str, payload: dict[str, Any], actor: str) -> dict[str, Any]:
     _record, _root_item, root = article_registry._article_source_context(article_id)
     if operation in {"fetch", "push", "sync"}:
@@ -98,6 +102,7 @@ def article_git_commit_diff(
     return git_workspace_backend.scoped_git_commit_diff(article_root, sha, full_context=True)
 
 
+@changed_files
 def initialize_article_git(
     article_id: str,
 ) -> dict[str, Any]:
@@ -118,6 +123,7 @@ def article_git_history(
     return git_workspace_backend.scoped_git_history(article_root, limit=limit)
 
 
+@changed_files
 def stage_article_git_paths(
     article_id: str,
     paths: Iterable[str],
@@ -132,6 +138,7 @@ def stage_article_git_paths(
     )
 
 
+@changed_files
 def commit_article_git_changes(
     article_id: str,
     message: str,

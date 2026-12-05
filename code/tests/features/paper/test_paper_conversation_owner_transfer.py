@@ -13,7 +13,7 @@ def test_existing_resident_transfer_keeps_history_and_workspace(owners, monkeypa
     from management_portal.features.paper import conversations as conversations; from management_portal.web import portal_ui_state; from management_portal.hatg import isa_client
     from management_portal.workbench import http
     monkeypatch.setattr(tempfile, 'tempdir', str(owners.root))
-    monkeypatch.setattr(portal_ui_state.get_portal_ui_state_store(), 'key_lock_root', owners.root / 'transfer-locks')
+
     native = bind_paper(owners, monkeypatch)
     scope = 'surface-chat:' + ACTOR + ':paper:paper:paper_0123456789ab'
     target = seed_legacy(owners, scope)

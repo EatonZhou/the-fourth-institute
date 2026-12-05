@@ -269,9 +269,7 @@ class TurnControls:
                 remaining = deadline - time.monotonic()
                 if remaining <= 0 or self.changes.waits_stopped:
                     return payload
-                # Peer Dev/Release commits cannot signal this local Condition.
-                # Bound cancel, handover and input delivery latency independently
-                # of the Worker's much longer heartbeat interval.
+                delay = remaining if self.changes.listening else min(remaining, SHARED_SCHEDULER_POLL_SECONDS)
                 self.changes.wait_for_change_signal(
-                    "control", seen, min(remaining, SHARED_SCHEDULER_POLL_SECONDS),
+                    "control", seen, delay,
                 )

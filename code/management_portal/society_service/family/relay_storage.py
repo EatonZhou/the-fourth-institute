@@ -53,23 +53,15 @@ def install(c):
         CROSS JOIN LATERAL jsonb_each(section.value) item
         CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN section.key IN ('reassignments','route_restorations')
             THEN item.value ELSE jsonb_build_array(item.value) END) WITH ORDINALITY part(value,n)
-        WHERE r.deleted_at IS NULL AND l.deleted_at IS NULL
+        WHERE TRUE
         AND section.key NOT IN ('activity_review','supervision','progress')
         ON CONFLICT DO NOTHING""")
     c.execute("DROP TABLE family_relays")
-    from .storage import purge_published_tombstones
-
-    purge_published_tombstones(c)
-    _purge_owned(
-        c, "SELECT resident_id FROM residents WHERE deleted_at IS NOT NULL", ()
-    )
-    c.execute("""DELETE FROM family_relay_entries r USING residents target WHERE r.section='links'
-        AND target.resident_id=r.value->>'resident_id' AND target.deleted_at IS NOT NULL""")
 
 
 def _purge_owned(c, residents, params):
     for table, column in (
-        ("resident_recovery", "resident_id"),
+
         ("family_relay_entries", "resident_id"),
         ("family_chat_inputs", "facade_id"),
         ("family_chat_preferences", "facade_id"),
@@ -202,7 +194,7 @@ class RelayRepository:
                 """INSERT INTO family_relay_entries(lineage_id,resident_id,section,message_id,ordinal,value)
                 SELECT l.lineage_id,r.resident_id,'recoveries',%s,1,'{"status":"selecting"}'::jsonb
                 FROM residents r CROSS JOIN lineages l WHERE l.lineage_id=%s AND r.resident_id=%s
-                AND l.deleted_at IS NULL AND r.deleted_at IS NULL FOR SHARE OF l,r
+ FOR SHARE OF l,r
                 ON CONFLICT
                 (lineage_id,resident_id,section,message_id,ordinal) DO UPDATE SET
                 value=excluded.value,expires_at=excluded.expires_at WHERE family_relay_entries.expires_at<=now()""",
@@ -224,7 +216,7 @@ class RelayRepository:
                 return
             live = c.execute(
                 """SELECT 1 FROM residents r CROSS JOIN lineages l
-                WHERE l.lineage_id=%s AND r.resident_id=%s AND r.deleted_at IS NULL AND l.deleted_at IS NULL
+                WHERE l.lineage_id=%s AND r.resident_id=%s
                 FOR SHARE OF l,r""",
                 (lineage, resident),
             ).fetchone()

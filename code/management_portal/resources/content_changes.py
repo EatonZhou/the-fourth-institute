@@ -16,7 +16,7 @@ from management_common.execution.association import current_execution_id
 from management_common.portal.database import _database_schema, portal_database
 from management_common.tasks import store as tasks
 from .service_ports import service_ports
-from .content_change_storage import LAYOUT, install
+from .content_change_storage import table as receipt_table, install
 
 
 _CAPTURE = ContextVar("resource_content_changes", default=None)
@@ -31,20 +31,16 @@ class ContentChangeStore:
 
     def install(self):
         install(self.database)
-        from .content_retention import install as install_retention
-        install_retention(self.database)
 
     def append(self, execution_id, actor, change, *, connection=None):
         with nullcontext(connection) if connection is not None else self.database.transaction() as conn:
-            LAYOUT.gate(conn)
-            table = LAYOUT.address(conn)
+            table = receipt_table()
             conn.execute(f'INSERT INTO {table}(change_id,execution_id,actor,payload) VALUES (%s,%s,%s,%s)',
                          (change["change_id"], execution_id, actor, json.dumps(change, ensure_ascii=False)))
-            from .content_retention import recorded
-            recorded(conn, table, change)
 
     def for_execution(self, execution_id, actor):
-        with LAYOUT.connection(self.database) as (db, table):
+        with self.database.read() as db:
+            table = receipt_table()
             rows = db.execute(
                 f'SELECT payload FROM {table} WHERE execution_id=%s AND actor=%s ORDER BY ordinal',
                 (execution_id, actor),
@@ -53,7 +49,8 @@ class ContentChangeStore:
 
     def for_changes(self, change_ids):
         """Internal evidence lookup by immutable unique IDs; does not grant receipt access."""
-        with LAYOUT.connection(self.database) as (db, table):
+        with self.database.read() as db:
+            table = receipt_table()
             rows = db.execute(
                 f'SELECT ordinal, change_id, execution_id, actor, payload FROM {table} '
                 'WHERE change_id = ANY(%s)', (change_ids,),
@@ -63,34 +60,6 @@ class ContentChangeStore:
             "change": row["payload"],
         } for row in rows}
         return [by_id[value] for value in change_ids if value in by_id]
-
-
-    def protect_validated_recovery(self, change_ids, validate):
-        """Validate locked immutable evidence, then commit pins before file writes.
-
-        Only the actual Knowledge consumer supplies the scope/chain validator.
-        Ordinary lookup stays read-only and returns existing rows in input order.
-        Missing evidence is reported by that consumer with its existing error.
-        """
-        import psycopg
-        from .content_retention import protect_references
-        # An independent connection owns this commit. A nested store lookup in a
-        # validator cannot accidentally commit the locked evidence transaction.
-        with psycopg.connect(self.database.dsn) as db:
-            LAYOUT.gate(db)
-            table = LAYOUT.address(db)
-            rows = db.execute(
-                f'SELECT ordinal, change_id, execution_id, actor, payload FROM {table} '
-                'WHERE change_id = ANY(%s) ORDER BY change_id FOR KEY SHARE',
-                (change_ids,),
-            ).fetchall()
-            by_id = {row[1]: {
-                "ordinal": row[0], "change_id": row[1], "execution_id": row[2],
-                "actor": row[3], "change": row[4],
-            } for row in rows}
-            result = validate([by_id[value] for value in change_ids if value in by_id])
-            protect_references(db, table, change_ids, 'knowledge-recovery')
-        return result
 
 
 @contextmanager
@@ -114,8 +83,7 @@ def capture_content_changes(*, actor, resource_id):
         _CAPTURE.reset(token)
 
 
-def record_text_change(address, path, before, after, *, before_version=None, after_version=None,
-                       version_recovery_change_ids=None, connection=None):
+def record_text_change(address, path, before, after, *, before_version=None, after_version=None, connection=None):
     """Enlist a receipt in its owner transaction or a staged filesystem publication."""
     capture = _CAPTURE.get()
     if capture is None or before == after:
@@ -131,8 +99,6 @@ def record_text_change(address, path, before, after, *, before_version=None, aft
               "execution_id": capture["execution_id"], "actor": capture["actor"],
               "created_at": datetime.now(timezone.utc).isoformat(),
               "before": snapshot(before, before_version), "after": snapshot(after, after_version)}
-    if version_recovery_change_ids is not None:
-        change["version_recovery_change_ids"] = list(version_recovery_change_ids)
     batch = _FILE_BATCH.get()
     if batch is not None:
         batch[str(path)] = change
@@ -196,7 +162,7 @@ def _settle_files(store, resource_id, *, expired_change=None):
             # recovery after a process died between rename and acknowledgement.
             # Commit the receipt and task terminal together before allowing reuse.
             conn.execute(f"""UPDATE {table} SET state=%s,last_error=%s,ended_at=now(),updated_at=now(),
-                             result_ref=%s::jsonb, lease_owner=NULL,lease_until=NULL
+                             result_ref=%s::jsonb,payload=payload #- '{{change,before,text}}' #- '{{change,after,text}}', lease_owner=NULL,lease_until=NULL
                              WHERE kind=%s AND task_id=%s""",
                          ('succeeded' if published else 'failed',
                           '' if published else 'Prepared file publication not established',

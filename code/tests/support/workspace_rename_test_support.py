@@ -29,7 +29,8 @@ def workspace(tmp_path, monkeypatch):
                               mutation_provider_loader=install_mutation_providers)
     monkeypatch.setattr(service, "notify_source_changed", lambda **kw: {"targets": [], "finished": False})
     monkeypatch.setattr(isa, "_service", lambda: service)
-    monkeypatch.setattr(permission_system, "configured_mode", lambda: permission_system.OPEN)
+    from tests.support.permission_test_support import install_domain_test_backend
+    install_domain_test_backend(monkeypatch)
     kernel = InstructionKernel(isa.binding(), store=installed_instruction_store(portal_database(schema="rename_isa")))
 
     def call(instruction, arguments, *, actor="alice", **controls):

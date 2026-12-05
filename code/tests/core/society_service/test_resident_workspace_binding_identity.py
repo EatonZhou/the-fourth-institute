@@ -1,6 +1,7 @@
 """
 :module: resident.identity
 """
+from tests.support.resident_lifecycle_operations_test_support import due_sql
 
 from tests.support.resident_creation_test_support import future_creation_store as resident_creation_store  # noqa: F401 - fixture dependencies
 from tests.support.resident_workspace_binding_identity_test_support import future_creation_store
@@ -186,7 +187,7 @@ def test_workspace_document_failure_recovers_from_committed_bindings(
     current["workspace_bindings"][0]["purpose"] = "Recovery reads the latest binding"
     resident_record_domain.save_resident_record(current)
     operations.store.database.write(lambda connection: connection.execute(
-        'UPDATE resident_lifecycle_operations SET available_at=to_timestamp(0) WHERE operation_id=%s',
+        due_sql(),
         (result["operation_id"],),
     ))
     refreshed = []

@@ -100,12 +100,44 @@ def project_cycle(tmp_path, monkeypatch):
     payload = {'id': 'SameName', 'project_type': 'company'}
     def create(operation='first', actor='alice'):
         return project.create_project(payload, actor=actor, operation_id=operation)
+    from management_common.state import cleanup_rpc, deletions
+    from management_common.tasks import store as tasks
+    from management_common.tasks.attempts import attempt_scope
+    from management_portal.resources import isa as resource_isa
+    from management_portal.hatg import kernel
+
+    from management_portal.society_service import isa as society_isa
+    for build in (resource_isa.build_kernel, society_isa.build_kernel):
+        local = build()
+        local.store.install()
+        monkeypatch.setitem(kernel._KERNELS, local.owner, local)
+
+    def local_exchange(service, addresses, method, params, *, actor, **kwargs):
+        assert method == cleanup_rpc.METHOD
+        target = next(name for name, short in deletions.SERVICES.items() if short == service)
+        return cleanup_rpc.receive(target, actor, **params)
+    monkeypatch.setattr(cleanup_rpc, 'exchange', local_exchange)
+
+    def finish_effects():
+        with tasks.database().transaction() as conn:
+            record = deletions.get(conn, 'project', 'SameName')
+            kind, cause = 'deletion-cleanup.society', record['cause']
+            if tasks.read_task(conn, kind, cause)['state'] == 'succeeded':
+                return
+            attempt = tasks.claim_one(conn, 'project-fixture', kind, cause,
+                                      owner_service='SocietyService', lease_seconds=60)
+        assert attempt is not None
+        with attempt_scope(attempt):
+            deletions.run_cleanup(cause, attempt['payload'])
+        with tasks.database().transaction() as conn:
+            assert tasks.finish(conn, attempt)
+        assert effects.status_for_actor('SameName', 'alice')['effects']['status'] == 'complete'
+
     def finish(*, omit=None):
         if omit != 'directory':
             run_directory_tasks(get_directory_cleanup_store())
         if omit != 'effects':
-            result = effects.run('SameName')['effects']
-            assert result['status'] == 'complete', result
+            finish_effects()
         if omit != 'projection':
             assert finish_resource_releases(['SameName']) == []
     return SimpleNamespace(create=create, delete=lambda: project_domain.delete_project('SameName', 'alice'),
@@ -123,7 +155,8 @@ def test_recreation_waits_for_all_old_deletion_owners(project_cycle, pending):
     original = get_resource_creation('SameName')
     c.delete()
     c.finish(omit=pending)
-    with pytest.raises(RuntimeError, match='pending'):
+    expected = (ValueError, 'Previous deletion cleanup has not completed') if pending == 'effects' else (RuntimeError, 'pending')
+    with pytest.raises(expected[0], match=expected[1]):
         c.create('replacement', 'bob')
     assert is_deleted('SameName')
     assert get_resource_creation('SameName') == original
@@ -131,7 +164,11 @@ def test_recreation_waits_for_all_old_deletion_owners(project_cycle, pending):
     c.finish()
     c.create('replacement', 'bob')
     assert not is_deleted('SameName')
-    archived = get_registry_store().documents('retired_resource_creations')[original['operation_id']]
+    from management_common.tasks.store import read_task
+    with get_registry_store().database.readonly_snapshot() as conn:
+        history = read_task(conn, 'resource-creation', original['operation_id'])
+    assert history['result_ref']['retired'] and history['actor'] == original['actor']
+    archived = history['result_ref']['creation']
     assert {**archived, 'created_at': datetime.fromisoformat(archived['created_at'])} == original
 
 

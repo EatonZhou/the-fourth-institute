@@ -78,13 +78,6 @@ def test_production_auto_short_turn_attaches_only_runtime_observer_contracts(tmp
             "native_tool_loop_governor",
             "provider_error_continue",
         }
-        # Without a policy cell every turn runs the Backend's parameters.
-        assert decision.signals["policy_arm"] == "champion"
-        assert decision.signals["policy_version"] == 0
-        assert decision.signals["policy_overrides"] == {}
-        assert decision.signals["policy_cell"] == (
-            f"codex/{decision.signals['load_family']}"
-        )
         governor = decision.features["native_tool_loop_governor"]
         assert governor["provider_latency_threshold_seconds"] == 600
 
@@ -112,27 +105,6 @@ def test_production_auto_short_turn_attaches_only_runtime_observer_contracts(tmp
         invocation.request.execution_id = "execution-selective-bypass"
 
         assert harness.should_run(invocation)
-    with subtests.test(contract='test_policy_overrides_need_a_controlled_experiment'), isolated_portal_case() as case_path:
-        tmp_path = case_path
-        controller = AdaptiveHarnessController()
-        invocation = _invocation(
-            binding_id="override-outside-experiment",
-            policy_overrides={"offload_trigger_bytes": 32 * 1024},
-        )
-        invocation.request.metadata = {}
-        with pytest.raises(ValueError, match="only accepted in a controlled experiment"):
-            AgentHarness(adaptive_controller=controller)._effective_config(invocation)
-    with subtests.test(contract='test_unknown_or_unsafe_policy_override_is_rejected'), isolated_portal_case() as case_path:
-        tmp_path = case_path
-        controller = AdaptiveHarnessController()
-        for overrides in (
-            {"policy_variant": "candidate_v4"},
-            {"offload_trigger_bytes": 4 * 1024 * 1024},
-        ):
-            with pytest.raises(ValueError):
-                AgentHarness(adaptive_controller=controller)._effective_config(
-                    _invocation(binding_id="unsafe-override", policy_overrides=overrides)
-                )
     with subtests.test(contract='test_production_auto_keeps_large_single_image_lossless'), isolated_portal_case() as case_path:
         tmp_path = case_path
         large = tmp_path / "large.png"
@@ -341,36 +313,6 @@ def test_context_pressure_adapts_initial_reasoning_and_arms_active_compaction_co
         assert report["transitions"][-1]["source"] == "portal_tool_batch"
 
 
-def test_quality_feedback_protects_reasoning_effort_under_pressure(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """质量反馈在上下文压力下保留较高推理强度"""
-    controller = AdaptiveHarnessController()
-    invocation = _invocation(reasoning_effort="high")
-    scope = controller.resolve(invocation, {}).scope
-    controller.state_store.save(scope, {
-        "turn_count": 3,
-        "last_context_pressure_percent": 68,
-    })
-    monkeypatch.setattr(
-        controller.effectiveness_store,
-        "reasoning_quality_signal",
-        lambda **_kwargs: {
-            "sample_count": 8,
-            "failure_count": 3,
-            "failure_rate": 0.375,
-            "average_score": 0.6,
-            "guard": True,
-        },
-    )
-
-    decision = controller.resolve(invocation, {})
-    governor = decision.features["native_tool_loop_governor"]
-
-    assert governor["initial_reasoning_effort"] == "high"
-    assert governor["reasoning_quality_guard"] is True
-    assert decision.signals["reasoning_quality_sample_count"] == 8
 
 
 def test_turn_runtime_uses_live_native_totals_instead_of_previous_turn_contracts(tmp_path, subtests, isolated_portal_case):
@@ -515,68 +457,6 @@ def test_controller_failure_fails_open_to_manual_feature_contract() -> None:
     assert harness.should_run(invocation) is False
 
 
-def test_policy_cell_runs_its_challenger_on_a_fixed_share_of_sessions(isolated_portal_case):
-    """挑战策略按固定会话比例分配且晋升后全量生效"""
-    from management_portal.execution.harness.evolution import HarnessEvolutionStore, PolicyCellCache
-
-    with isolated_portal_case():
-        controller = AdaptiveHarnessController()
-        probe = controller.resolve(
-            _invocation(binding_id="cell-probe", tool_count=4), {},
-        )
-        family = probe.signals["load_family"]
-        assert probe.features["tool_output_offloading"]["offload_trigger_bytes"] == 64 * 1024
-
-        store = HarnessEvolutionStore()
-        store.start_challenger(
-            "codex",
-            family,
-            {"offload_trigger_bytes": 32 * 1024},
-            actor="unit-test",
-            share=0.25,
-        )
-        PolicyCellCache.reset_for_tests()
-        PolicyCellCache.shared().refresh()
-
-        arms: dict[str, str] = {}
-        for index in range(80):
-            binding_id = f"cell-session-{index}"
-            decision = controller.resolve(
-                _invocation(binding_id=binding_id, tool_count=4), {},
-            )
-            signals = decision.signals
-            assert signals["policy_cell"] == f"codex/{family}"
-            assert signals["policy_version"] == 1
-            assert signals["policy_selection_source"] == "policy_cell"
-            threshold = decision.features["tool_output_offloading"]["offload_trigger_bytes"]
-            if signals["policy_arm"] == "challenger":
-                assert signals["policy_overrides"] == {"offload_trigger_bytes": 32 * 1024}
-                assert threshold == 32 * 1024
-            else:
-                assert signals["policy_arm"] == "champion"
-                assert signals["policy_overrides"] == {}
-                assert threshold == 64 * 1024
-            arms[binding_id] = signals["policy_arm"]
-        challengers = sum(arm == "challenger" for arm in arms.values())
-        assert 5 <= challengers <= 35
-
-        # A session keeps its arm from turn to turn.
-        for binding_id, arm in list(arms.items())[:20]:
-            again = controller.resolve(
-                _invocation(binding_id=binding_id, tool_count=4), {},
-            )
-            assert again.signals["policy_arm"] == arm
-
-        # A promoted challenger becomes what every session runs.
-        store.promote("codex", family, actor="unit-test")
-        PolicyCellCache.reset_for_tests()
-        PolicyCellCache.shared().refresh()
-        promoted = controller.resolve(
-            _invocation(binding_id="cell-session-0", tool_count=4), {},
-        )
-        assert promoted.signals["policy_arm"] == "champion"
-        assert promoted.signals["policy_version"] == 2
-        assert promoted.features["tool_output_offloading"]["offload_trigger_bytes"] == 32 * 1024
 
 
 def test_reasoning_downgrade_pressure_is_a_policy_parameter():
@@ -603,16 +483,6 @@ def test_session_operations_do_not_resolve_adaptive_policy(operation):
     assert harness._effective_config(invocation)[1] is None
 
 
-def test_invalid_challenger_falls_back_to_the_validated_champion(monkeypatch):
-    """无效挑战策略回退到已校验的当前策略"""
-    from management_portal.execution.harness.evolution import PolicyCell, PolicyCellCache, EXPLORING
-    cell = PolicyCell("codex", "short_text", version=4, status=EXPLORING,
-                      champion={"offload_trigger_bytes": 48 * 1024}, challenger={"offload_trigger_bytes": -1}, challenger_share=1)
-    monkeypatch.setattr(PolicyCellCache, "shared", lambda: SimpleNamespace(lookup=lambda *_: cell))
-    result = AdaptiveHarnessController().resolve(_invocation(), {})
-    assert result.signals["policy_arm"] == "champion"
-    assert result.signals["policy_overrides"] == cell.champion
-    assert result.features["tool_output_offloading"]["offload_trigger_bytes"] == 48 * 1024
 
 
 def test_first_policy_state_write_removes_expired_rows():

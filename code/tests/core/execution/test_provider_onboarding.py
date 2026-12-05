@@ -438,29 +438,18 @@ def test_local_runtime_failure_reports_scheduler_submission_without_disclosing_e
     assert "private synthetic" not in check["log"]
 
 
-def test_unmapped_imported_role_requires_configuration(monkeypatch):
-    monkeypatch.setattr(registrations, "roles", lambda: [
-        {"role": "coding", "account_id": None}, {"role": "default", "account_id": "existing"}])
-    with pytest.raises(InstructionError, match="角色不存在"):
-        registrations.resolve_role("coding")
-
-
 def test_existing_bindings_keep_their_account(monkeypatch):
     from management_portal.society_service.resident import default_backend as defaults
-    configured = {"backend": "claude", "backend_route_id": "existing", "runtime_settings": {"model": "model"}}
-    monkeypatch.setattr(defaults, "role_configuration", lambda _: configured)
     assert defaults.configuration({"backend": "kimi", "backend_route_id": ""}, {}) is None
     assert defaults.configuration({"backend": "codex", "backend_route_id": "old"}, {}) is None
     assert defaults.configuration({"backend": "codex"}, {"backend_session_id": "running"}) is None
     with pytest.raises(ValueError, match="尚未选择执行账号"):
         defaults.configuration({"backend": "codex"}, {})
-    assert defaults.configuration({"backend": "codex", "execution_settings": {"backend_role": "coding"}}, {}) == configured
 
 
 def test_new_resident_without_choice_uses_no_account(tmp_path, monkeypatch):
     from management_portal.society_service.isa import residents
     registrations.create_registration({"config": {"account_dir": str(tmp_path / "accounts" / "claude_first")}, "account_id": "claude_first", "provider": "claude", "kind": "subscription_login"}, "alice")
-    registrations.update_role("coding", "claude_first", "model", "", None, "alice")
     created = []
     monkeypatch.setattr(residents, "_family_to_join", lambda *a: "")
     monkeypatch.setattr(residents, "placement", lambda *a: {})

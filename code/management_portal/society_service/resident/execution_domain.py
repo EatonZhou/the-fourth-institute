@@ -2114,11 +2114,7 @@ def bind_before_execution(record, actor):
         # Router and Steward retain accepted work until their account is configured.
         raise DefaultAccountUnavailable(str(error)) from error
     candidate = deepcopy(record)
-    # The role was configured separately. Resolve no remote model catalog while
-    # the execution caller holds this Resident's state lock.
-    # Imported/unconfigured Residents can retain the source site's model and
-    # effort. Resolve these together with the new account; absent role values
-    # mean the new Provider's defaults, never the source account's settings.
+    # Bind the account and its model settings together while holding the Resident lock.
     if configured:
         current = resident_runtime_domain.read_resident_runtime_settings(record)
         candidate.update(backend=configured["backend"], backend_route_id=configured["backend_route_id"])

@@ -30,7 +30,6 @@ PROGRESS = (
 )
 COLUMNS = {
     **dict.fromkeys(TEXT, "TEXT"),
-    "deleted": "BOOLEAN",
     "current_task_id": "TEXT NOT NULL",
     **{key + "_json": "JSONB" for key in JSON},
 }
@@ -44,7 +43,6 @@ TERMINAL = {
     "done": "succeeded",
     "error": "failed",
     "cancelled": "cancelled",
-    "deleted": "cancelled",
 }
 
 
@@ -67,17 +65,12 @@ def select_rows():
 def decode(row):
     if row is None:
         return None
-    record = {k: row[k] for k in (*TEXT, "deleted", "search_id") if row[k] is not None}
+    record = {k: row[k] for k in (*TEXT, "search_id") if row[k] is not None}
     record.update({k: row[k + "_json"] for k in JSON if row[k + "_json"] is not None})
     record.update(row["task_progress"])
-    if record.get("deleted"):
-        # The search is gone even if its worker still holds the cancellation lease.
-        record.update(step="deleted", progress=100)
     state = row["state"]
     record["status"] = (
-        "deleted"
-        if record.get("deleted")
-        else {
+        {
             "queued": "running"
             if row["attempts"] or record.get("observation_pending")
             else "queued",
@@ -118,11 +111,13 @@ def save(connection, record):
         "run_generation",
         "status",
         "error",
-        "deleted",
     }
     if unknown := record.keys() - fields:
         raise ValueError("Unknown search fields: " + ", ".join(sorted(unknown)))
     search = record["search_id"]
+    from management_common.state import deletions
+    if deletions.get(connection, "search", search):
+        raise SearchRunSuperseded("Search has been deleted")
     generation = int(record.get("run_generation") or 0)
     identity = task_id(search, generation)
     existing = connection.execute(
@@ -163,7 +158,7 @@ def save(connection, record):
             actor=record.get("task_actor", record.get("created_by", "")),
         )
     row = {k: record.get(k) for k in TEXT}
-    row.update(current_task_id=identity, deleted=record.get("deleted"))
+    row.update(current_task_id=identity)
     row.update({k + "_json": Jsonb(record[k]) if k in record else None for k in JSON})
     cursor = connection.execute(
         "INSERT INTO jobs (search_id,"
@@ -189,10 +184,6 @@ def save(connection, record):
         raise ValueError("Search ID already belongs to another surface")
     progress = {k: record[k] for k in PROGRESS if k in record}
     terminal = TERMINAL.get(record.get("status"))
-    if record.get("deleted") and existing:
-        if existing["state"] not in ("failed", "succeeded", "cancelled"):
-            tasks.request_cancel(connection, KIND, identity)
-        return
     if attempt and not terminal and not record.get("error"):
         tasks.update_progress(
             connection,

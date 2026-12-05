@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from functools import lru_cache
 import json
 import uuid
+from management_portal.notifications import publish_projection_change
 
 from management_common.domain_database import DomainDatabase
 from management_portal.features.article import files as article_files
@@ -84,6 +85,7 @@ def mutate(article_id, actor, payload):
         with database().transaction() as connection:
             connection.execute('INSERT INTO comment_threads VALUES (%s,%s,%s::jsonb)',
                                (article_id, thread['id'], json.dumps(thread)))
+            database().database.after_commit(lambda: publish_projection_change("article_comments", article_id))
         return thread
     if action not in {'reply', 'resolve', 'reopen', 'edit', 'delete'}:
         raise ValueError('未知评论操作')
@@ -120,6 +122,7 @@ def mutate(article_id, actor, payload):
         thread['updated_at'] = now
         connection.execute('UPDATE comment_threads SET document=%s::jsonb WHERE article_id=%s AND thread_id=%s',
                            (json.dumps(thread), article_id, thread_id))
+        database().database.after_commit(lambda: publish_projection_change("article_comments", article_id))
     return thread
 
 

@@ -8,6 +8,6 @@ def list_permission_resident_workspaces() -> dict[str, str]:
     with portal_database(schema="society").readonly_snapshot() as connection:
         rows = connection.execute(
             "SELECT resident_id, owned_workspace_id FROM residents "
-            "WHERE deleted_at IS NULL AND owned_workspace_id IS NOT NULL ORDER BY resident_id",
+            "WHERE owned_workspace_id IS NOT NULL ORDER BY resident_id",
         ).fetchall()
     return {row["resident_id"]: row["owned_workspace_id"] for row in rows}

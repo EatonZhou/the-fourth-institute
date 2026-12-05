@@ -8,8 +8,8 @@ let outer=await open();
 // The annotation editor can autosave as soon as it changes. Register the
 // failure route before creating the draft, so no successful write can race it.
 let rejectedSaves=0;
-await page.route('**/paper/api/reader/annotations',route=>{
-  if(route.request().method()!=='POST')return route.continue();
+await page.route('**/api/tools/execute',route=>{
+  if(route.request().postDataJSON().operation!=='CommitPaperAnnotations')return route.continue();
   rejectedSaves++;
   return route.fulfill({status:503,contentType:'application/json',body:'{"error":"injected unavailable"}'});
 });
@@ -18,9 +18,9 @@ assert.equal(await page.evaluate(()=>host.close()),false);
 assert(rejectedSaves>0,'the actual annotation POST was rejected');
 assert(await page.locator('dialog').count());assert(!await page.evaluate(()=>window.readerClosed===true));
 assert.equal(await outer.locator('[contenteditable=true]').last().innerText(),'formal fullscreen');
-await page.unroute('**/paper/api/reader/annotations');await page.evaluate(()=>host.close());assert.equal(await page.locator('dialog').count(),0);
+await page.unroute('**/api/tools/execute');await page.evaluate(()=>host.close());assert.equal(await page.locator('dialog').count(),0);
 outer=await open();await outer.getByText('formal fullscreen',{exact:true}).waitFor();
-const csrf=await context.request.post(url+'/paper/api/reader/open',{headers:{Origin:'https://foreign.invalid','X-Reader-Principal':'reader_one'},data:{paper_id:'paper_0123456789ab'}});assert.equal(csrf.status(),403);
+const csrf=await context.request.post(url+'/api/tools/execute',{headers:{Origin:'https://foreign.invalid','X-Reader-Principal':'reader_one'},data:{tool:'builtin:paper',operation:'OpenPaperReader',arguments:{expected_principal:'reader_one',paper_id:'paper_0123456789ab'}}});assert.equal(csrf.status(),403);
 await context.addCookies([{name:cookie,value:two,url}]);
 await outer.locator('button.note').click();await outer.frameLocator('iframe').first().locator('.page').first().click({position:{x:240,y:220}});await outer.locator('[contenteditable=true]').last().fill('must stay pending');await page.evaluate(()=>host.close());assert(await page.locator('dialog').count());
 console.log('PASS formal fullscreen ready/save/reopen/failure barrier/cookie switch');

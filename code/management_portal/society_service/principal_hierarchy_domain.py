@@ -8,7 +8,6 @@ from __future__ import annotations
 
 from management_common.principal.principal_core import is_user_or_resident
 
-import hashlib
 from typing import Any
 
 from . import personal_assistant, principal_hierarchy as contract
@@ -16,15 +15,14 @@ from .lineage import aggregate as lineage_aggregate
 
 
 def ensure_project(project_id: str, actor: str) -> dict[str, Any]:
-    from management_portal.runtime.shared_state import exclusive_file_lock
+    from management_common.principal.lock import principal_lock
     from .resident import domain_common as resident_domain_common, registration_domain as resident_registration_domain; from . import resource_client
 
     if not is_user_or_resident(actor):
         raise PermissionError("Project management permission is required")
     # Registration prepares folders outside state scopes. This lock serializes
     # the whole ensure operation without entering a graph mutation scope.
-    lock_name = hashlib.sha256(project_id.encode("utf-8")).hexdigest()
-    with exclusive_file_lock(lineage_aggregate.DATA_ROOT / "locks" / "project-principals" / f"{lock_name}.lock"):
+    with principal_lock("project-principals", project_id):
         for graph in lineage_aggregate.lineage_catalog_store().listing_records():
             if graph.get(contract.FIELD) == {"level": "project", "scope_id": project_id}:
                 resident_registration_domain.confirm_resident_registration(graph["leader_resident_id"], actor)
@@ -54,7 +52,7 @@ def ensure_personal_ama(username: str, actor: str) -> dict[str, Any]:
     account, and an administrator's backfill does the same.
     """
     from management_common.principal.principal_core import actor_principal
-    from management_portal.runtime.shared_state import exclusive_file_lock
+    from management_common.principal.lock import principal_lock
     from .resident import domain_common as resident_domain_common, registration_domain as resident_registration_domain, catalog as resident_catalog
 
     owner = actor_principal(username)
@@ -62,8 +60,7 @@ def ensure_personal_ama(username: str, actor: str) -> dict[str, Any]:
         raise ValueError("Ask Me Anything belongs to a User")
     if actor_principal(actor).id.casefold() != owner.id.casefold():
         raise PermissionError("Ask Me Anything 只能以用户本人身份创建")
-    lock_name = hashlib.sha256(owner.id.casefold().encode("utf-8")).hexdigest()
-    with exclusive_file_lock(lineage_aggregate.DATA_ROOT / "locks" / "personal-ama" / f"{lock_name}.lock"):
+    with principal_lock("personal-ama", owner.id.casefold()):
         personal = [g for g in lineage_aggregate.lineage_catalog_store().listing_records() if g.get("lineage_membership") == "personal"]
         for graph in personal:
             if str(graph.get("created_by") or "").casefold() == owner.id.casefold():
@@ -87,17 +84,16 @@ def delete_personal_ama(username: str, actor: str) -> dict[str, Any]:
     """
     from management_common.principal.principal_core import actor_principal
     from management_portal.permission_system.access.portal_access_control import get_portal_access_store
-    from management_portal.runtime.shared_state import exclusive_file_lock
+    from management_common.principal.lock import principal_lock
     from .lineage import lifecycle as lineage_lifecycle
 
     owner = actor_principal(username)
     if owner.kind != "user":
         raise ValueError("Ask Me Anything belongs to a User")
-    if get_portal_access_store().user(owner.id)["status"] != "deleted":
+    if not get_portal_access_store().is_deleted(owner.id):
         raise PermissionError("只有已删除用户的 Ask Me Anything 随账号删除")
-    lock_name = hashlib.sha256(owner.id.casefold().encode("utf-8")).hexdigest()
     deleted = []
-    with exclusive_file_lock(lineage_aggregate.DATA_ROOT / "locks" / "personal-ama" / f"{lock_name}.lock"):
+    with principal_lock("personal-ama", owner.id.casefold()):
         for graph in lineage_aggregate.lineage_catalog_store().listing_records():
             if graph.get("lineage_membership") == "personal" and str(graph.get("created_by") or "").casefold() == owner.id.casefold():
                 lineage_lifecycle.delete_lineage(graph["lineage_id"], "portal")
@@ -123,7 +119,7 @@ def delete_orphaned_personal_amas() -> dict[str, Any]:
     deleted: list[str] = []
     failed: dict[str, str] = {}
     for owner in sorted(owner for owner in owners if owner):
-        if store.user(owner)["status"] != "deleted":
+        if not store.is_deleted(owner):
             continue
         try:
             deleted.extend(delete_personal_ama(owner, "portal")["deleted_lineage_ids"])
@@ -240,15 +236,14 @@ def _name_personal_entry(lineage_id: str, resident_id: str, username: str, actor
 def ensure_personal_assistant(username: str, ama_id: str, actor: str) -> dict[str, Any]:
     """Resume one user's Family setup without touching their AMA session or history."""
     from management_common.principal.principal_core import actor_principal
-    from management_portal.runtime.shared_state import exclusive_file_lock
+    from management_common.principal.lock import principal_lock
     from .lineage import state as lineage_state, graph_edits as lineage_graph_edits, graph_state as lineage_graph_state; from .resident import catalog as resident_catalog
     from .templates import create_family
 
     owner = actor_principal(username)
     if owner.kind != "user" or actor_principal(actor) != owner:
         raise PermissionError("个人助手只能以用户本人身份初始化")
-    lock = hashlib.sha256(owner.id.casefold().encode()).hexdigest()
-    with exclusive_file_lock(lineage_aggregate.DATA_ROOT / "locks" / "personal-assistant" / f"{lock}.lock"):
+    with principal_lock("personal-assistant", owner.id.casefold()):
         ama = resident_catalog.get_catalog().get(ama_id)
         lineage_id = ama["lineage_id"]
         graph = lineage_aggregate.read_lineage(lineage_id, actor=actor)
@@ -279,3 +274,8 @@ def ensure_personal_assistant(username: str, ama_id: str, actor: str) -> dict[st
         key = personal_assistant.preferences_key(block["id"])
         lineage_graph_state.update_cell(lineage_id, key, {"preferences": [], "my_teams": []}, expected_value=None)
         return {"resident_id": family["facade"], "lineage_id": lineage_id, "family_id": family["resource_id"]}
+
+
+def cleanup_deleted_users(objects, cause):
+    for user in objects:
+        delete_personal_ama(user["resource_id"], "portal")

@@ -1,6 +1,5 @@
 from __future__ import annotations
 from management_common.canonical_json import canonical_json
-from management_common.portal.paths import path as portal_path
 
 import copy
 import hashlib
@@ -8,17 +7,14 @@ import json
 import re
 import threading
 from contextlib import contextmanager
-from pathlib import Path
 from typing import Any, Iterator, Mapping
 
-from ..runtime.shared_state import exclusive_file_lock
 from ..identity.presentation_store import database
 from management_common.database.time import iso_time
 from management_common.clock import utc_now_iso
 
 
 SCHEMA = "tfi.portal-ui-state.v1"
-DEFAULT_LOCK_ROOT = portal_path("runtime") / "locks" / "ui-association"
 _NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,159}$")
 _MAX_KEY_CHARS = 600
 _MAX_VALUE_BYTES = 1024 * 1024
@@ -65,9 +61,8 @@ def _value(value: object) -> dict[str, Any]:
 class PortalUIStateStore:
     """Cross-device, actor-scoped associations owned by Portal presentation."""
 
-    def __init__(self, *, lock_root: str | Path = DEFAULT_LOCK_ROOT) -> None:
+    def __init__(self) -> None:
         self.database = database()
-        self.key_lock_root = Path(lock_root).expanduser()
 
     def list(self, actor: object, namespace: object) -> list[dict[str, Any]]:
         with self.database.read() as connection:
@@ -127,9 +122,8 @@ class PortalUIStateStore:
         identity = "\0".join(
             (_actor(actor), _name(namespace, "namespace"), _key(key))
         )
-        digest = hashlib.sha256(identity.encode("utf-8")).hexdigest()
-        self.key_lock_root.mkdir(parents=True, exist_ok=True)
-        with exclusive_file_lock(self.key_lock_root / f"{digest}.lock"):
+        lock = hashlib.sha256(f"{self.database.database.schema}:ui-association:{identity}".encode()).digest()
+        with self.database.database.advisory_lock(int.from_bytes(lock[:8], "big", signed=True)):
             yield
 
 

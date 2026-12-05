@@ -504,7 +504,7 @@
   } = paperModule("PortalPaperProjection").createProjection({
     alertError, assetsJobRunning, cancelPdfRendering, ccfPaperEnrichment, ensureCcfPaperEnrichment,
     loadCollectorJobs, loadDetailSections, refreshAssetsProjection, refreshDeepReadProjection,
-    refreshExpProjection, refreshFigureProjection, resumePaperRegistrationPolling, resumeReviewPolling, state,
+    loadReviewStatus, refreshExpProjection, refreshFigureProjection, resumePaperRegistrationPolling, resumeReviewPolling, state,
   });
 
   const {

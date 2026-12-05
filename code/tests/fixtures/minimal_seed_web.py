@@ -198,7 +198,7 @@ def exercise_browser(client, root, source, request):
                         return
                 if url.path == '/api/workbenches/release' and route.request.method == 'POST':
                     operation = route.request.post_data_json.get('operation')
-                    if operation not in {'configs.list', 'configs.save'}:
+                    if operation != 'configs.list':
                         blocked.append({'path': url.path, 'operation': operation})
                         route.abort()
                         return
@@ -438,8 +438,15 @@ def exercise(root, include_examples, engineering, *, browser_only=False):
                             'destination': str(root / 'unused-output'), 'target_platforms': ['linux'],
                             'projects': [], 'lineages': [], 'projections': [], 'resource_types': [],
                             'feature_states': {}, 'permission_selection': {'enabled': True}}
-                saved = release('configs.save', {'name': 'First installation configuration',
-                    'snapshot': snapshot, 'request_key': 'first-installation-config'})['config']
+                arguments = {'config_id': 'first-installation-config', 'name': 'First installation configuration',
+                             'snapshot': snapshot}
+                envelope = {'instruction': 'SaveReleaseConfiguration', 'arguments': arguments,
+                            'idempotency_key': 'first-installation-save'}
+                for attempt in range(2):
+                    receipt = request('POST', '/api/instructions/execute', json=envelope).json()
+                    assert receipt['status'] == 'committed', receipt
+                    assert receipt['result'] == {'config_id': arguments['config_id'], 'name': arguments['name']}
+                saved = release('configs.get', {'config_id': arguments['config_id']})['config']
                 assert saved['config_id'] and saved['created_by'] == 'seed_admin'
                 assert saved['name'] == 'First installation configuration'
                 for key in ('version', 'source', 'destination', 'target_platforms'):

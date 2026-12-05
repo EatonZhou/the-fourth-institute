@@ -15,8 +15,8 @@ await p.locator('#paperFullscreenBtn').click();
 const outer=p.frames()[1];
 // Arm the failure before editing; the reader can autosave before navigation.
 let rejectedSaves=0;
-await p.route('**/paper/api/reader/annotations',route=>{
- if(route.request().method()!=='POST')return route.continue();
+await p.route('**/api/tools/execute',route=>{
+ if(route.request().postDataJSON().operation!=='CommitPaperAnnotations')return route.continue();
  rejectedSaves++;
  return route.fulfill({status:503,contentType:'application/json',body:'{"error":"save unavailable"}'});
 });
@@ -29,7 +29,7 @@ assert.equal(await outer.locator('[contenteditable=true]').last().innerText(),'n
 assert.equal(await p.evaluate(()=>posts),1,'blocked navigation does not open another recent paper');
 assert.equal(await p.evaluate(()=>state.selectedId),'paper_0123456789ab');
 assert(await p.evaluate(()=>originalFrame===document.querySelector('iframe')));
-await p.unroute('**/paper/api/reader/annotations');
+await p.unroute('**/api/tools/execute');
 const second=await p.evaluate(()=>detailOwner.loadDetail('paper_abcdef012345'));
 assert.equal(second.paper.title,'Second');
 await p.waitForFunction(()=>posts===2);

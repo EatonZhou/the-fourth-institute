@@ -4,6 +4,25 @@ from __future__ import annotations
 from threading import Event, Thread
 
 
+def route_wakeups(store, wake, stopped):
+    from management_common.postgres_notifications import listen, schema_payloads
+    import psycopg
+
+    def run():
+        while not stopped.is_set():
+            try:
+                with listen(store._dsn, "tfi_changes", connect_timeout=3) as connection:
+                    wake.set()
+                    while not stopped.is_set():
+                        for hint in schema_payloads(connection, store.schema, timeout=1):
+                            if hint.startswith("telepus:"):
+                                wake.set()
+            except psycopg.Error:
+                if not stopped.wait(5):
+                    wake.set()
+    Thread(target=run, name="telepus-route-changes", daemon=True).start()
+
+
 class NotificationScheduler:
     """Separate watch workers cannot delay ordinary reply refresh or hold send locks."""
     def __init__(self, adapter):
@@ -21,12 +40,20 @@ class NotificationScheduler:
         self.stopped.set()
 
     def _manage(self):
+        from management_common.state.notifications import generations
+        router = self.store.router
+        clock = generations(router._dsn)
         while not self.stopped.is_set():
+            token = clock.snapshot(router.schema + ":telepus:accounts", router.schema + ":telepus:preferences")
             try:
                 self.tick()
             except Exception as exc:
                 self.notifications.diagnostic('', exc)
-            self.stopped.wait(1)
+            if token is None:
+                self.stopped.wait(5)
+            else:
+                while not self.stopped.is_set() and clock.current(token):
+                    clock.wait(token, timeout=1)
 
     def _flush(self, actor):
         # New ledger work wakes the Web task owner immediately.

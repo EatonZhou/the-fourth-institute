@@ -66,7 +66,7 @@ def register_resident_and_lineage(
         'payload': payload, 'lineage_node': lineage_node,
         'project_principal': project_principal, 'personal_owner': personal_owner,
     }, operation_id or (f"{payload.get('lineage_id', '')}:{creation_key}" if creation_key else ''))
-    with intent.open(lambda: {}):
+    with intent.open(lambda: _registration_ids(payload)):
         if intent.snapshot.get('completed'):
             record = confirm_resident_registration(intent.snapshot['record']['resident_id'], actor_id)
             _prepare_registered_context(record, actor_id)
@@ -125,6 +125,11 @@ def _prepare_registered_context(record, actor):
         _prepare_retry(record["resident_id"], actor)
 
 
+def _registration_ids(payload):
+    return {"resident_id": unique_resident_id(),
+            "lineage_id": str(payload.get("lineage_id") or "").strip() or resident_domain_common.new_lineage_id()}
+
+
 def _prepare_registration_record(payload, actor_id, lineage_node, project_principal, personal_owner, intent):
     if "source_context_mode" in payload:
         raise ValueError("使用 fork_mode 与 recent_rounds，不再接受 source_context_mode")
@@ -142,6 +147,10 @@ def _prepare_registration_record(payload, actor_id, lineage_node, project_princi
     # Enrollment provisions an identity and mailbox before a user chooses an account.
     backend = str(payload.get("backend") or "codex").strip() or "codex"
     mode = str(payload.get("mode") or "new_session").strip().lower()
+    if not intent.snapshot.get("record") and not intent.snapshot.get("resident_id"):
+        # A pre-cutover rejection could have committed the request before allocating IDs.
+        intent.snapshot.update(_registration_ids(payload))
+        intent.save()
     resident_execution_provider.validate_registration(backend, mode)
     backend_route_id = "" if unconfigured else _registration_route(payload, backend)
     _refuse_supplied_session_ids(payload)
@@ -151,7 +160,7 @@ def _prepare_registration_record(payload, actor_id, lineage_node, project_princi
         workspace_path = Path(record['workspace_path'])
     else:
         record, workspace_path = _new_resident_record(
-            payload, actor_id,
+            payload, actor_id, resident_id=intent.snapshot["resident_id"], lineage_id=intent.snapshot["lineage_id"],
             title=title, project_id=project_id, backend=backend, backend_route_id=backend_route_id,
             project_principal=project_principal, owner=personal_owner or personal_member_owner,
         )
@@ -198,7 +207,7 @@ def prepare_lineage_registration(payload, actor, *, operation_id):
 
     actor = canonical_actor_id(actor)
     intent = CreationIntent('resident', actor, {'payload': payload, 'graph_registration': True}, operation_id)
-    with intent.open(lambda: {}):
+    with intent.open(lambda: _registration_ids(payload)):
         record, payload, workspace_path, runtime_settings = _prepare_registration_record(
             payload, actor, {}, False, '', intent,
         )
@@ -311,6 +320,8 @@ def _new_resident_record(
     payload: dict[str, Any],
     actor_id: str,
     *,
+    resident_id: str,
+    lineage_id: str,
     title: str,
     project_id: str,
     backend: str,
@@ -322,12 +333,8 @@ def _new_resident_record(
 
     from .projection import _optional_absolute_paths
     workspace_paths = _optional_absolute_paths(payload.get("workspace_paths"))
-    resident_id = unique_resident_id()
-    lineage_id = str(payload.get("lineage_id") or "").strip()
     if lineage_id and not identity_contract.is_valid_id(lineage_id, "lineage"):
         raise ValueError("lineage_id must be a canonical lineage_* ID")
-    if not lineage_id:
-        lineage_id = resident_domain_common.new_lineage_id()
     source_resident_id = str(payload.get("source_resident_id") or "").strip()
     if source_resident_id:
         identity_contract.validate_id(source_resident_id, "resident")

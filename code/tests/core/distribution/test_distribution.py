@@ -50,7 +50,7 @@ def test_selected_repo_and_paper_copy_actual_content(tmp_path):
 
 def test_configs_snapshots_and_request_identity():
     store = ReleaseStore()
-    config = store.save_config(name="release A", snapshot={"notes": "原始自然语言", "source": "Dev"}, actor="viewer")
+    config = store.save_config(config_id='release A', name="release A", snapshot={"notes": "原始自然语言", "source": "Dev"}, actor="viewer")
     args = dict(actor="viewer", config_id=config["config_id"], request_key="once", mode="full_test", tau_validation=True)
     first = store.create_run(**args)
     store.save_config(name="release A changed", snapshot={"notes": "changed"}, actor="viewer", config_id=config["config_id"])
@@ -95,18 +95,13 @@ def test_full_test_preserves_usage_report_without_automatic_tau_verdict():
     assert result["result"]["tau_report"]["evidence_gaps"] == ["截图未记录"]
 
 
-def test_config_save_receipt_retries():
+def test_client_identity_survives_repeat_saves():
+    from management_portal.distribution.api import save_configuration
     store = ReleaseStore()
-    args = dict(name='saved once', snapshot={'notes': 'exact text'}, actor='reader', request_key='create')
-    first = store.save_config(**args)
-    assert store.save_config(**args) == first
-    update = dict(args, name='updated', config_id=first['config_id'], request_key='update')
-    revised = store.save_config(**update)
-    assert 'revision' not in revised
-    assert revised['name'] == 'updated'
-    assert store.save_config(**update) == revised
-    with pytest.raises(ValueError):
-        store.save_config(**{**update, 'name': 'different'})
+    args = dict(name='saved once', snapshot={'notes': 'exact text'}, config_id='from-client')
+    assert save_configuration(args, 'reader') == {'config_id': 'from-client', 'name': 'saved once'}
+    save_configuration({**args, 'name': 'edited'}, 'reader')
+    assert [r['name'] for r in store.list_configs()] == ['edited']
 
 
 def test_generation_failure_is_durable_outside_generation_lock(monkeypatch, tmp_path):
@@ -151,7 +146,7 @@ def test_target_intent_and_installation_support_are_separate():
     snapshot = {'notes': 'legacy unchanged'}
     legacy = resolve_targets(snapshot, ['projects'])
     assert legacy['target_resolution'] == 'legacy-effective-linux' and 'target_platforms' not in snapshot
-    saved = ReleaseStore().save_config(name='cross platform', actor='reader', snapshot={'target_platforms':['windows','linux','windows']})
+    saved = ReleaseStore().save_config(config_id='cross platform', name='cross platform', actor='reader', snapshot={'target_platforms':['windows','linux','windows']})
     assert saved['snapshot']['target_platforms'] == ['windows', 'linux']
     resolved = resolve_targets(saved['snapshot'])
     assert resolved['installable'] and not resolved['capability_gaps']
@@ -162,13 +157,13 @@ def test_target_intent_and_installation_support_are_separate():
     assert preflight_manifest(legacy, host=host)['ok']
     assert not preflight_manifest({**legacy,'architecture_constraints':{'linux':['aarch64']}}, host=host)['ok']
     assert not preflight_manifest({**legacy,'dependency_requirements':[{'platform':'linux','names':['Python']}]}, host=host)['ok']
-    unknown = ReleaseStore().save_config(name='future platform', actor='reader', snapshot={'target_platforms':['future-os','linux']})
+    unknown = ReleaseStore().save_config(config_id='future platform', name='future platform', actor='reader', snapshot={'target_platforms':['future-os','linux']})
     assert unknown['snapshot']['target_platforms'] == ['future-os','linux']
     unavailable = resolve_targets(unknown['snapshot'])
     assert not unavailable['installable']
     assert any(g['platform'] == 'future-os' and g['implementation'] == 'unsupported' for g in unavailable['capability_gaps'])
     with pytest.raises(ValueError):
-        ReleaseStore().save_config(name='invalid',actor='reader',snapshot={'target_platforms':[]})
+        ReleaseStore().save_config(config_id='invalid', name='invalid',actor='reader',snapshot={'target_platforms':[]})
 
 
 def test_history_control_states_cannot_replay():
@@ -188,7 +183,7 @@ def test_history_control_states_cannot_replay():
     assert source['society','conversation_input_states'][0]['state'] == 'queued'
     assert not frozen['society','resident_mailbox'] and not frozen['society','resident_sessions']
     assert frozen['society','conversation_input_states'][0]['state'] == 'cancelled'
-    assert frozen['society','event_source_progress'][0]['checkpoint_json'] == {'paused': True}
+    assert frozen['society','lineage_program_work'][0]['payload'] == {'paused': True}
     assert evidence['archived_control_rows'] == 7
     assert frozen['society','trigger_path_work'] == []
     assert frozen['society','trigger_paths'][0]['status'] == 'cancelled'
@@ -200,9 +195,9 @@ def test_history_control_states_cannot_replay():
 
 def test_copy_anonymization_and_dangling_permissions():
     resident = "resident_123456789abc"
-    value = {"sender_id": "human", "nested": {"sender_id": resident, "password": "private"}, "backend_role": "coding", "backend_route_id": "source-account"}
+    value = {"sender_id": "human", "nested": {"sender_id": resident, "password": "private"}, "description": "coding", "backend_route_id": "source-account"}
     cleaned = scrub(value)
-    assert cleaned == {"sender_id": "tfi-exported-user", "nested": {"sender_id": resident}, "backend_role": "coding"}
+    assert cleaned == {"sender_id": "tfi-exported-user", "nested": {"sender_id": resident}, "description": "coding"}
     assert value["sender_id"] == "human"
     text = "---\nlinks:\n  related: [decision_111111111111, decision_222222222222]\n---\n[keep](decision_111111111111) [omit](decision_222222222222)"
     result = knowledge_links(text, {"decision_111111111111"})
@@ -305,9 +300,11 @@ def test_engineering_real_content_no_history_or_auth(tmp_path):
 def test_release_route_does_not_require_workbench_or_release_permissions(monkeypatch):
     from management_portal.workbench import http
     monkeypatch.setattr(http, "get_service", lambda: pytest.fail("ordinary workbench permission path used"))
-    result = http.post("/api/workbenches/release", {"id": "irrelevant", "panel": "packaging", "operation": "configs.save",
-                      "arguments": {"name": "low privilege", "snapshot": {"notes": "keep me"}}}, "viewer")
-    identity = result["config"]["config_id"]
+    from management_portal.distribution.api import save_configuration
+    args = {"config_id": "selected", "name": "low privilege", "snapshot": {"notes": "keep me"}}
+    with pytest.raises(ValueError, match="Unknown release operation"):
+        http.post("/api/workbenches/release", {"panel": "packaging", "operation": "configs.save", "arguments": args}, "viewer")
+    identity = save_configuration(args, "viewer")["config_id"]
     assert http.post("/api/workbenches/release", {"panel": "packaging", "operation": "configs.get", "arguments": {"config_id": identity}}, "viewer")["config"]["snapshot"]["notes"] == "keep me"
 
 
@@ -327,26 +324,6 @@ def test_packaging_preferences_are_separate_and_actor_scoped(monkeypatch):
     assert http.get('/api/workbenches/state', {'id':['active-development'],'panel':['packaging']}, 'different-reader') == {}
     with pytest.raises(PermissionError):
         http.post('/api/workbenches/state', {'id':'other-app','panel':'packaging','value':{}}, 'reader')
-
-
-def test_packaging_recovers_exact_old_draft_once(monkeypatch):
-    from management_portal.distribution import page
-    from management_portal.workbench.store import Store
-    monkeypatch.setattr(page, 'context', lambda actor, app_id='': {'workbench_id': 'published-development'})
-    monkeypatch.setattr(Store, 'get', lambda *args: pytest.fail('ordinary workbench ACL used'))
-    draft = {'submission': {'request_key': 'same-key', 'message_id': 'msg_old', 'text': '原任务\n不改正文'}, 'checklist': {'source': 'Release'}}
-    original = json.dumps({'panels': {'packaging': draft, 'architecture': {'private': 'other panel'}}}, ensure_ascii=False)
-    owner = Store()
-    with owner.connect() as c:
-        c.execute('INSERT INTO preferences VALUES(%s,%s,%s)', ('draft-reader', 'published-development', original))
-        c.execute('INSERT INTO preferences VALUES(%s,%s,%s)', ('other-reader', 'published-development', json.dumps({'panels': {'packaging': {'other': True}}})))
-    assert page.state('draft-reader', '') == draft
-    assert page.state('other-reader', '') == {'other': True}
-    assert page.state('no-draft-reader', '') == {}
-    page.state('draft-reader', '', {})
-    assert page.state('draft-reader', '') == {}  # Cleared new state cannot resurrect old submission.
-    with owner.connect() as c:
-        assert c.execute('SELECT data FROM preferences WHERE actor=%s AND app_id=%s', ('draft-reader', 'published-development')).fetchone()['data'] == json.loads(original)
 
 
 def test_candidate_times_and_platform_catalog_are_json_safe(monkeypatch):
@@ -392,6 +369,13 @@ def test_selected_sql_is_importable_and_source_is_unchanged(monkeypatch):
     with psycopg.connect(dsn, autocommit=True) as c:
         c.execute(sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(schema)))
         c.execute(sql.SQL("SET search_path TO {}").format(sql.Identifier(schema)))
+        c.execute("CREATE TABLE clear_local(secret text)")
+        c.execute("CREATE TABLE omit_local(secret text)")
+        c.execute("CREATE TABLE disabled_feature(secret text)")
+        c.execute("CREATE VIEW disabled_feature_view AS SELECT * FROM disabled_feature")
+        c.execute("CREATE VIEW nested_feature_view AS SELECT * FROM disabled_feature_view")
+        for table in ("clear_local", "omit_local"):
+            c.execute(sql.SQL("INSERT INTO {} VALUES ('private-policy-fixture')").format(sql.Identifier(table)))
         c.execute("CREATE TABLE lineages(lineage_id text PRIMARY KEY,title text,created_by text)")
         c.execute("CREATE TABLE lineage_nodes(node_id text PRIMARY KEY,lineage_id text REFERENCES lineages,node_type text)")
         c.execute("CREATE TABLE residents(resident_id text PRIMARY KEY,title text,created_by text)")
@@ -421,9 +405,18 @@ def test_selected_sql_is_importable_and_source_is_unchanged(monkeypatch):
         assert len(history[("society", "conversation_input_states")]) == 1
         selected_rows = {**definitions, **history, **{('agent', name): source.rows('agent', name)
                               for name in ['chat_actor_activity','chat_message_positions','payloads','executions']}}
+        from management_common.state.registry import Table
+        policies = source.export_policies()
+        for table, policy in (("clear_local", "clear"), ("omit_local", "omit")):
+            policies["society", table] = Table("society." + table, "runtime", policy)
+            selected_rows["society", table] = source.rows("society", table)
+        monkeypatch.setattr(source, "export_policies", lambda: policies)
+        archived_private = {"secret": "disabled-feature-private"}
+        selected_rows["society", "disabled_feature"] = [archived_private]
         archive = []
         report = source.prepare_references(selected_rows, archive)
         assert not report['missing_foreign_keys'] and len(archive) == 1
+        archive.append({"source_schema": "society", "source_table": "disabled_feature", "row": archived_private})
         # Live retry intents must not resume on the recipient of a portable export,
         # even when a previously frozen selection explicitly supplies such a row.
         for schema_name, table_name in [("society", "resident_terminal_outbox"),
@@ -432,11 +425,19 @@ def test_selected_sql_is_importable_and_source_is_unchanged(monkeypatch):
             selected_rows[schema_name, table_name] = [pending]
             archive.append({"source_schema": schema_name, "source_table": table_name, "row": pending})
         script = source.dump(selected_rows, frozen_history=archive)
-        assert "source-only-pending-" not in script
+        assert "source-only-pending-" not in script and "private-policy-fixture" not in script
+        from scripts.tfi_seed_selection import inserts
+        historical = [row for _, _, table, row in inserts(script) if table == ('distribution_history', 'records')]
+        assert [row['source_table'] for row in historical] == ['executions']
     assert "source human" not in script and omitted not in script
     with psycopg.connect(dsn, autocommit=True) as c:
         # Unnamespaced schemas below exist only on this disposable pytest server.
         c.execute(script)
+        assert c.execute("SELECT count(*) FROM society.clear_local").fetchone() == (0,)
+        assert c.execute("SELECT to_regclass('society.omit_local')").fetchone() == (None,)
+        assert c.execute("SELECT to_regclass('society.disabled_feature'), "
+                         "to_regclass('society.nested_feature_view')").fetchone() == (None, None)
+        assert not c.execute("SELECT 1 FROM distribution_history.records WHERE source_table='disabled_feature'").fetchone()
         assert c.execute("SELECT sender_id FROM society.conversation_input_states").fetchone()[0] == "tfi-exported-user"
         activity = c.execute('SELECT actor,latest_at::text FROM agent.chat_actor_activity ORDER BY actor').fetchall()
         assert len(activity) == 2
@@ -459,7 +460,7 @@ def test_selected_sql_is_importable_and_source_is_unchanged(monkeypatch):
 
 def test_new_run_uses_current_configuration_and_old_receipt_keeps_snapshot(monkeypatch):
     store = ReleaseStore()
-    config = store.save_config(actor='cas-publisher', name='reviewed', snapshot={'notes': 'reviewed'})
+    config = store.save_config(config_id='reviewed', actor='cas-publisher', name='reviewed', snapshot={'notes': 'reviewed'})
     args = dict(actor='cas-publisher', request_key='reviewed-run', mode='publish',
                 config_id=config['config_id'])
     run = store.create_run(**args)
@@ -486,7 +487,7 @@ def test_new_run_uses_current_configuration_and_old_receipt_keeps_snapshot(monke
 def test_existing_configuration_migrates_to_current_content_without_changing_runs():
     from management_portal.distribution.api import dispatch
     store = ReleaseStore()
-    config = store.save_config(actor='current-content', name='v0.7', snapshot={'notes': 'saved'})
+    config = store.save_config(config_id='v0.7', actor='current-content', name='v0.7', snapshot={'notes': 'saved'})
     run = store.create_run(actor='current-content', request_key='before-migration', mode='publish', config_id=config['config_id'])
     db = database()
     with db.transaction() as c:
@@ -495,9 +496,8 @@ def test_existing_configuration_migrates_to_current_content_without_changing_run
     assert store.get_config(config['config_id']) == config
     assert 'revision' not in store.list_configs()[0]
     assert store.get_run(run['run_id'])['snapshot'] == run['snapshot']
-    # A previously open browser's obsolete counter must not reject a current save.
-    updated = dispatch('configs.save', {'name': 'v0.7', 'config_id': config['config_id'],
-                       'snapshot': {'notes': 'latest'}, 'expected_revision': 1}, 'current-content')['config']
+    updated = store.save_config(actor='current-content', name='v0.7', config_id=config['config_id'],
+                                snapshot={'notes': 'latest'})
     assert updated['snapshot']['notes'] == 'latest'
     assert 'revision' not in updated
     assert len(store.list_configs()) == 1
@@ -505,6 +505,52 @@ def test_existing_configuration_migrates_to_current_content_without_changing_run
 
 
 from tests.support.lineage_primitives_test_support import primitive_store  # noqa: E402, F401
+
+
+@pytest.mark.isolated_storage_shape
+def test_public_archive_restores_empty_receipts_without_legacy_guards():
+    import uuid
+
+    import psycopg
+    from psycopg import sql
+    from psycopg.conninfo import make_conninfo
+
+    from management_common.portal.database import portal_database, portal_database_url
+    from management_portal.distribution.database import read_snapshot
+    from management_portal.hatg.store import ExecutionStore
+    from tests.support.runtime_configuration_support import configured_runtime
+
+    namespace = "guard_export_" + uuid.uuid4().hex[:12]
+    with configured_runtime(database_namespace=namespace):
+        db = portal_database(schema="society")
+        try:
+            ExecutionStore(db).install()
+            with db.transaction() as conn:
+                conn.execute("""INSERT INTO instruction_executions(instruction_id,caller,instruction,request_key,
+                    status,created_at,updated_at,scope_kind,scope_id,entry,fingerprint,references_json,error_json)
+                    VALUES ('private-fence','','','private-key','expired',now(),now(),'','','','','null','null')""")
+            with read_snapshot() as source:
+                archive = source.dump({("society", "instruction_executions"):
+                                       source.rows("society", "instruction_executions")})
+        finally:
+            db.close()
+    assert "private-fence" not in archive and "private-key" not in archive
+    dsn = portal_database_url()
+    target_name = "guard_restore_" + uuid.uuid4().hex
+    with psycopg.connect(dsn, autocommit=True) as admin:
+        admin.execute(sql.SQL("CREATE DATABASE {} TEMPLATE template0").format(sql.Identifier(target_name)))
+        try:
+            with psycopg.connect(make_conninfo(dsn, dbname=target_name)) as target:
+                target.execute(archive)
+                assert target.execute("SELECT inhparent=to_regclass(%s) FROM pg_inherits "
+                                      "WHERE inhrelid=to_regclass(%s)",
+                                      ("instruction_receipts.instruction_executions",
+                                       "society.instruction_executions")).fetchone() == (True,)
+                assert target.execute("SELECT count(*) FROM instruction_receipts.instruction_executions").fetchone() == (0,)
+                assert target.execute("SELECT to_regclass('instruction_receipts.instruction_retry_guards'), "
+                                      "to_regclass('society.instruction_retry_guards')").fetchone() == (None, None)
+        finally:
+            admin.execute(sql.SQL("DROP DATABASE {}").format(sql.Identifier(target_name)))
 
 
 @pytest.mark.parametrize("legacy", [False, True], ids=["current", "legacy"])
@@ -563,7 +609,8 @@ def test_default_archive_restores_and_rebuilds_directory_guards(primitive_store,
     assert 'CREATE SCHEMA directory_lifecycle;' not in archive
     assert ('CREATE TRIGGER directory_writer_fence' in archive) is legacy
     assert ('CREATE TRIGGER directory_dependency_guard' in archive) is legacy
-    assert 'CREATE TRIGGER workspace_binding_active_v2' in archive
+    assert 'CREATE TRIGGER workspace_binding_active_v3' in archive
+    assert 'CREATE TRIGGER workspace_binding_active_v2' not in archive
 
     seed = tmp_path / 'seed.sql'
     seed.write_text(archive, encoding='utf-8')
@@ -601,19 +648,19 @@ def test_default_archive_restores_and_rebuilds_directory_guards(primitive_store,
                     assert target.execute("SELECT to_regnamespace('society')").fetchone() == (None,)
                 drop_target()
             installer.import_database(instance, target_sql)
-            with psycopg.connect(target_dsn) as target:
-                for table in ("instruction_executions", "instruction_retry_guards"):
-                    owner = "society." + table
-                    parent = "instruction_receipts." + table
-                    assert target.execute("SELECT inhparent=to_regclass(%s) FROM pg_inherits "
-                                          "WHERE inhrelid=to_regclass(%s)", (parent, owner)).fetchone() == (True,)
-                    assert target.execute(sql.SQL("SELECT count(*) FROM {}").format(
-                        sql.Identifier("instruction_receipts", table))).fetchone() == (0,)
             with configured_runtime(database_url=target_dsn, database_namespace=''):
                 with psycopg.connect(target_dsn, autocommit=True) as target:
                     assert target.execute("SELECT to_regnamespace('directory_lifecycle')").fetchone() == (None,)
+                    assert target.execute("SELECT to_regclass('resource_registry.deleted_identities')").fetchone() == (None,)
+                    for table in ('lineages', 'residents'):
+                        assert target.execute(sql.SQL('SELECT directory_json FROM society.{}').format(
+                            sql.Identifier(table))).fetchall() == [(None,)]
                     with target.transaction():
                         assert initialize_directory_dependencies(target)['entries'] > 0
+                    assert target.execute("SELECT count(*) FROM resource_registry.deleted_identities").fetchone()[0] == 0
+                    for table, owner in [('lineages', selected), ('residents', WORK_A)]:
+                        assert target.execute(sql.SQL("SELECT directory_json->>'owner_id' FROM society.{}").format(
+                            sql.Identifier(table))).fetchone()[0] == owner
                     assert target.execute("SELECT ready FROM directory_lifecycle.directory_dependency_state").fetchone()[0]
                     assert target.execute("SELECT count(*) FROM directory_lifecycle.path_reservations").fetchone()[0] == 0
                     assert target.execute('SELECT lineage_id FROM society.lineages').fetchall()[0][0] == selected
@@ -634,7 +681,7 @@ def test_default_archive_restores_and_rebuilds_directory_guards(primitive_store,
                                           ([selected,WORK_A],)).fetchone()[0] == 2
                     functions = target.execute("""
                         SELECT prosrc FROM pg_proc WHERE pronamespace='society'::regnamespace
-                        AND proname IN ('workspace_binding_active_v2','workspace_binding_move_v3')
+                        AND proname IN ('workspace_binding_active_v3','workspace_binding_move_v3')
                     """).fetchall()
                     assert len(functions) == 2
                     assert all('"directory_lifecycle".cleanup:paths' in row[0] for row in functions)
@@ -647,6 +694,30 @@ def test_default_archive_restores_and_rebuilds_directory_guards(primitive_store,
                             SELECT resident_id, owned_workspace_id, 'fixture' FROM society.residents
                         """)
                     writer.rollback()
+                with psycopg.connect(target_dsn) as writer:
+                    workspace_id = writer.execute(
+                        "SELECT owned_workspace_id FROM society.residents WHERE resident_id=%s", (WORK_A,)
+                    ).fetchone()[0]
+
+                    def bind(candidate_id):
+                        writer.execute("INSERT INTO society.resident_workspace_bindings(resident_id,workspace_id,purpose) "
+                                       "VALUES (%s,%s,'fixture')", (WORK_A, candidate_id))
+
+                    bind(workspace_id)
+                    writer.rollback()
+                    writer.execute("INSERT INTO society.workspace_move_scopes(operation_id,workspace_ids,relations) "
+                                   "VALUES ('restore-move',%s,'{}')", ([workspace_id],))
+                    with pytest.raises(psycopg.errors.CheckViolation, match='Workspace binding reserved for directory move'):
+                        bind(workspace_id)
+                    writer.rollback()
+                    with pytest.raises(psycopg.errors.CheckViolation, match='reselect_workspace'):
+                        bind('workspace_000000000bad')
+                    writer.rollback()
+                    writer.execute("INSERT INTO resource_registry.deleted_identities(kind,resource_id,cause) "
+                                   "VALUES ('workspace',%s,'restore-test')", (workspace_id,))
+                    with pytest.raises(psycopg.errors.CheckViolation, match='reselect_workspace'):
+                        bind(workspace_id)
+                    writer.rollback()
         finally:
             drop_target()
 
@@ -658,6 +729,9 @@ def test_legacy_archive_repair_only_materializes_top_level_owner_trigger_ddl():
               'EXECUTE FUNCTION "source_directory_lifecycle".fence_lineages();')
     data = f"INSERT INTO payload VALUES ('kept'' text\n{legacy}\n');\n"
     function = f"CREATE FUNCTION other() RETURNS text AS $body$\n{legacy}\n$body$ LANGUAGE sql;\n"
+    old_registry = ('CREATE TRIGGER directory_dependency_guard AFTER INSERT ON resource_registry.registry_documents '
+                    'FOR EACH ROW EXECUTE FUNCTION "source_directory_lifecycle".guard_resource();')
+    assert portable_restore_sql(old_registry) == ''
     unrelated = legacy.replace("society.lineages", "workspace.workspaces") + '\n'
     assert portable_restore_sql(data + function + unrelated + legacy + '\n') == data + function + unrelated + '\n'
 

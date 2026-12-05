@@ -70,7 +70,7 @@ def initialize_imported_lineages():
         if not connection.execute("SELECT to_regclass('lineages')").fetchone()[0]:
             return 0
         lineages = connection.execute(
-            'SELECT lineage_id,project_id,title FROM lineages WHERE deleted_at IS NULL'
+            'SELECT lineage_id,project_id,title FROM lineages'
         ).fetchall()
     store = get_workspace_store()
     with database.transaction() as connection:
@@ -79,7 +79,7 @@ def initialize_imported_lineages():
             folder = lineage_folder_for_project(lid, lineage['project_id'])
             workspace = folder / 'workspace'
             row = connection.execute(
-                f'SELECT owner_id FROM {store.table} WHERE path=%s AND deleted_at IS NULL',
+                f'SELECT owner_id FROM {store.table} WHERE path=%s',
                 (stored_location(workspace),),
             ).fetchone()
             if row and row['owner_id'] != lid:
@@ -104,6 +104,10 @@ def initialize_directory_dependencies(connection):
     wrapped.execute(f"CREATE SCHEMA IF NOT EXISTS {task_schema()}")
     install_task_schema(wrapped)
     initialize_directory_owner(wrapped)
+    # An archive can include the registry view while omitting source deletion records.
+    # Workspace guards need the target registry before the dependency backfill.
+    from management_common.state import deletions
+    deletions.initialize(wrapped)
     from management_portal.resources.registry_store import initialize_current_owner_tables
     from management_portal.resources.repo_store import import_restored as import_repos
     schema=portal_database(schema='resource_registry').schema
@@ -112,8 +116,6 @@ def initialize_directory_dependencies(connection):
     import_repos(wrapped,schema)
     from management_portal.resources.discovery_store import import_restored as import_discovery
     import_discovery(wrapped,schema)
-    from management_portal.resources.tombstone_store import import_restored as import_tombstones
-    import_tombstones(wrapped,schema)
     from management_portal.resources.live_source_store import import_restored as import_live
     from management_portal.resources.projection_release_store import import_restored as import_projection_releases
     import_live(wrapped,schema)
@@ -125,6 +127,15 @@ def initialize_directory_dependencies(connection):
     from management_common.feature_contributions import contributions
     for _feature, restore in contributions('distribution.restore_resources'):
         restore(wrapped, schema)
+    # Distribution redacts directory_json. Each restored identity owns its
+    # directory on this instance; the dependency backfill validates that owner.
+    society = portal_database(schema='society').schema
+    from psycopg import sql
+    for name, key in (('lineages', 'lineage_id'), ('residents', 'resident_id')):
+        table = sql.Identifier(society, name)
+        if wrapped.execute('SELECT to_regclass(%s)', (table.as_string(),)).fetchone()[0]:
+            wrapped.execute(sql.SQL("UPDATE {} SET directory_json=jsonb_build_object('owner_id', {}) "
+                                    "WHERE directory_json IS NULL").format(table, sql.Identifier(key)))
     return initialize_installed_dependencies(wrapped)
 
 

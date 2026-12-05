@@ -1,10 +1,9 @@
 import {createPersistence} from './persistence.js';
 export async function openHttpDocument({paperId, principal, operations, fetcher = fetch}) {
-  async function call(path, body, headers, signal) {
+  async function getRange(path, headers, signal) {
     const response = await fetcher('/paper/api/reader/' + path, {
-      method: body ? 'POST' : 'GET', credentials: 'same-origin', cache: 'no-store',
-      signal, headers: {'X-Reader-Principal': principal, ...headers, ...(body ? {'Content-Type': 'application/json'} : {})},
-      ...(body ? {body: JSON.stringify(body)} : {}),
+      method: 'GET', credentials: 'same-origin', cache: 'no-store',
+      signal, headers: {'X-Reader-Principal': principal, ...headers},
     });
     if (!response.ok) {
       const error = await response.json().catch(() => ({}));
@@ -12,14 +11,14 @@ export async function openHttpDocument({paperId, principal, operations, fetcher 
     }
     return response;
   }
-  const opened = operations ? await operations.open(paperId) : await (await call('open', {paper_id: paperId}, {Prefer: 'return=minimal'})).json();
+  const opened = await operations.open(paperId);
   if (opened.principal !== principal) throw Error('principal mismatch');
   const document = opened.document;
   const query = new URLSearchParams(document);
   const pdfPath = 'pdf?' + query;
   const chunkSize = 65536;
   async function readRange(begin, end, expectedLength, signal) {
-    const response = await call(pdfPath, null, {Range: `bytes=${begin}-${end - 1}`}, signal);
+    const response = await getRange(pdfPath, {Range: `bytes=${begin}-${end - 1}`}, signal);
     // Older hosts may return the whole representation to the first range request.
     if (response.status === 200 && expectedLength === undefined) {
       const bytes = new Uint8Array(await response.arrayBuffer());
@@ -39,8 +38,8 @@ export async function openHttpDocument({paperId, principal, operations, fetcher 
   }
   const persistence = createPersistence({scope: {actorKey: principal, ...document}, transport: {
     actorKey: principal,
-    read: operations ? () => operations.read(document) : async () => (await call('annotations?' + query)).json(),
-    commit: operations ? operations.commit : async body => (await call('annotations', body)).json(),
+    read: () => operations.read(document),
+    commit: operations.commit,
   }});
   return {document, persistence, options: {
     load: async () => {

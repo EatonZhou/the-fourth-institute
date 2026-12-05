@@ -385,3 +385,51 @@ def test_provider_discovery_rechecks_caller_and_returns_fresh_records(active_use
     todos.delete("alice", identifier)
     with pytest.raises(KeyError):
         service.get(identifier, actor="alice")
+
+
+def test_user_todos_projection_follows_committed_owner_writes(active_users):
+    from management_portal.notifications import get_notification_hub
+
+    from management_portal.resources.providers import install_mutation_providers
+    from management_portal.resources.service import ResourceService
+
+    service = ResourceService()
+    install_mutation_providers.for_type(service, "mailbox_todo")
+    provider = service._mutation_providers.provider_for("mailbox_todo")
+    subject = "portal.projection.changed.user_todos.current"
+    events = []
+    stop = get_notification_hub().subscribe(
+        lambda event: events.append(event) if event.subject == subject else None
+    )
+    try:
+        with pytest.raises(ValueError, match="rollback"):
+            with todos.database().transaction():
+                new(ACTOR, "alice", resource_id=ID)
+                assert not events
+                raise ValueError("rollback")
+        with pytest.raises(KeyError):
+            todos.get("alice", ID)
+        assert not events
+
+        first = provider.register({"user_id": "alice", "text": "item", "date": "2026-11-26"},
+                                  actor=ACTOR, resource_id=ID)["attributes"]
+        assert new(ACTOR, "alice", resource_id=ID) == first
+        todos.update("alice", ID, {"indent": 0}, expected_version=1)
+        todos.update("alice", ID, {"order": {"direction": "up"}}, expected_version=1)
+        assert len(events) == 1
+        second = new(text="next")
+        active_users.add((ACTOR, (("@admin", "alice"),)))
+        provider.update(ID, {"completed": True, "expected_version": 1}, actor=ACTOR)
+        todos.update("alice", second["resource_id"], {"order": {"before_id": ID}}, expected_version=1)
+        with pytest.raises(KeyError):
+            todos.delete("bob", ID)
+        provider.unregister(ID, actor="alice")
+        version = todos.get("alice", second["resource_id"])["version"]
+        for change in ({"text": "edited"}, {"date": "2025-09-13"}, {"indent": 1}):
+            updated = provider.update(second["resource_id"], {**change, "expected_version": version}, actor="alice")
+            version = updated["version"]
+        assert len(events) == 8
+        for event in events:
+            assert event.payload == {"kind": "changed", "actor": "alice", "fields": ["items"]}
+    finally:
+        stop()

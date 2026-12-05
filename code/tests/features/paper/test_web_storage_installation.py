@@ -20,7 +20,7 @@ OWNERS = {
     'avatar_database': 'identity.avatar_database',
     'mailbox_todos': 'resources.mailbox_todos',
     'presentation_store': 'identity.presentation_store',
-    'conversation_receipt_store': 'society_service.conversation.receipt_store',
+    'conversation_receipt_store': 'management_common.state.reads',
     'chatroom_store': 'features.chatroom.store',
     'wall_store': 'features.wall.store',
     'notice_store': 'features.notice_board.store',
@@ -34,12 +34,11 @@ OWNERS = {
     'distribution.store': 'distribution.store',
     'telepus.contacts_store': 'features.telepus.contacts_store',
     'paper_reader_annotations': 'features.paper.reader_annotations',
-    'paper_reader_attachments': 'features.paper.reader_attachments',
     'paper_reader_service': 'features.paper.reader_documents',
     'paper_translation_cache': 'features.paper.translation_cache',
 }
 PAPER_OWNERS = {
-    'paper_reader_annotations': 'reader_annotations', 'paper_reader_attachments': 'reader_attachments',
+    'paper_reader_annotations': 'reader_annotations',
     'paper_reader_service': 'reader_service', 'paper_translation_cache': 'reader_translation',
 }
 
@@ -56,7 +55,7 @@ def schemas(config):
 
 @pytest.mark.parametrize('name', OWNERS)
 def test_owner_cold_install_reads_and_reinstall(configured, name):
-    module = importlib.import_module('management_portal.' + OWNERS[name])
+    module = importlib.import_module(OWNERS[name] if name == 'conversation_receipt_store' else 'management_portal.' + OWNERS[name])
     db = domain(name, module)
     assert db.database.schema not in schemas(configured)
     first_table = re.search(r'CREATE TABLE IF NOT EXISTS\s+(\w+)', module.DDL).group(1)
@@ -87,7 +86,7 @@ def test_owner_cold_install_reads_and_reinstall(configured, name):
 
 @pytest.mark.parametrize('name', OWNERS)
 def test_owner_failed_install_rolls_back_new_schema(configured, name, monkeypatch):
-    module = importlib.import_module('management_portal.' + OWNERS[name])
+    module = importlib.import_module(OWNERS[name] if name == 'conversation_receipt_store' else 'management_portal.' + OWNERS[name])
     db = domain(name, module)
     if name in PAPER_OWNERS:
         monkeypatch.setattr(module, 'DDL', module.DDL + '\nSELECT 1/0;')
@@ -102,7 +101,7 @@ def test_web_install_owner_coverage_and_idempotent_existing_data(configured):
     from management_portal.feature_storage import install_feature_storage
     install_feature_storage()
     for name in OWNERS:
-        module = importlib.import_module('management_portal.' + OWNERS[name])
+        module = importlib.import_module(OWNERS[name] if name == 'conversation_receipt_store' else 'management_portal.' + OWNERS[name])
         db = domain(name, module)
         with db.read() as conn:
             for table in re.findall(r'CREATE TABLE IF NOT EXISTS\s+(\w+)', module.DDL):
@@ -144,24 +143,21 @@ def test_identity_issuer_lock_no_install_and_rolls_back(configured):
 
 
 def test_reader_delete_uses_installed_tables_atomically(configured, monkeypatch):
-    from management_portal.features.paper import reader_service as service, reader_attachments as attachments, reader_annotations as annotations
-    for owner in (service, attachments, annotations): owner.install()
+    from management_portal.features.paper import reader_service as service, reader_documents as documents, reader_annotations as annotations
+    for owner in (service, annotations): owner.install()
     reader = service.ReaderService(locate=lambda p: None, authorize=lambda a,p: None, deleted=lambda p: True)
     with reader.database.transaction() as conn:
-        conn.execute("INSERT INTO reader_deletion_intents(paper_id,state) VALUES ('paper_a','prepared')")
-        conn.execute("INSERT INTO reader_attachment_heads(paper_id,attachment_id,storage_key) VALUES ('paper_a','attachment_a','key')")
-    original = attachments.purge_paper_records
+        conn.execute("INSERT INTO reader_attachment_heads(paper_id,attachment_id,deleting) VALUES ('paper_a','attachment_a',true)")
+    original = documents.purge_paper_records
     def fail_after_purge(conn, paper):
         original(conn, paper)
         raise RuntimeError('failure during purge')
     with patch.object(DomainDatabase, 'install', side_effect=AssertionError('delete called installer')):
         with monkeypatch.context() as m:
-            m.setattr(attachments, 'purge_paper_records', fail_after_purge)
-            with pytest.raises(RuntimeError, match='during purge'): reader.finish_delete('paper_a')
+            m.setattr(documents, 'purge_paper_records', fail_after_purge)
+            with pytest.raises(RuntimeError, match='during purge'): reader.recover_delete('paper_a')
         with reader.database.read() as conn:
             assert conn.execute('SELECT count(*) FROM reader_attachment_heads').fetchone()[0] == 1
-            assert conn.execute('SELECT state FROM reader_deletion_intents').fetchone()[0] == 'prepared'
-        reader.finish_delete('paper_a')
+        reader.recover_delete('paper_a')
         with reader.database.read() as conn:
             assert conn.execute('SELECT count(*) FROM reader_attachment_heads').fetchone()[0] == 0
-            assert conn.execute('SELECT state FROM reader_deletion_intents').fetchone()[0] == 'done'

@@ -42,7 +42,9 @@ from management_portal.resources import ResourceService, runtime
 from management_portal.resources.providers import install_mutation_providers
 from management_portal.resources.registry_store import get_registry_store
 
-permission_system.configured_mode = lambda: permission_system.OPEN
+from tests.support.permission_test_support import install_domain_test_backend
+from pytest import MonkeyPatch
+install_domain_test_backend(MonkeyPatch())
 projected = []
 
 def project_registered(resource_type, record):

@@ -242,16 +242,8 @@ class Claims:
 
     def _next_claim_wake_seconds(self, maximum: float) -> float:
         now = time.time()
-        # Dev and Release use separate ExecutionService processes backed by the
-        # same Scheduler PostgreSQL.  Condition notifications only wake claimers in
-        # the submitting process, so a bounded database poll is required for a
-        # worker waiting through the peer service endpoint.
-        candidates = [
-            max(
-                0.05,
-                min(float(maximum), SHARED_SCHEDULER_POLL_SECONDS),
-            )
-        ]
+        bound = maximum if self.changes.listening else min(maximum, SHARED_SCHEDULER_POLL_SECONDS)
+        candidates = [max(0.05, bound)]
         with self.changes.connect() as connection:
             dispatch = connection.execute(
                 '\n                SELECT MIN(next_dispatch_at) AS value\n                FROM capacity_dispatch_state\n                WHERE next_dispatch_at > %s\n                ',

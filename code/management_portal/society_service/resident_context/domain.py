@@ -40,14 +40,3 @@ def get_resident_contexts(actor: str, resident_ids: list[str]) -> dict[str, Any]
 
 def request_resident_summary_rebuild(actor: str, resident_id: str, reason: str = "manual") -> dict[str, Any]:
     return resident_context().request_rebuild(actor=actor, resident_id=resident_id, reason=reason or "manual")
-
-
-def submit_routing_eval_correction(
-    actor: str, query: str, predicted: list[dict[str, Any]], ground_truth_resident_id: str,
-    ground_truth_action: str, rationale: str = "",
-) -> dict[str, Any]:
-    return resident_context().submit_routing_eval_correction(
-        actor=actor, query=query, predicted=list(predicted or []),
-        ground_truth_resident_id=ground_truth_resident_id, ground_truth_action=ground_truth_action,
-        rationale=rationale,
-    )

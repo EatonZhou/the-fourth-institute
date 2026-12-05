@@ -161,7 +161,7 @@ def _tag_folders_from_doc(doc: dict[str, Any]) -> list[str]:
         if not isinstance(item, dict):
             continue
         folder = str(item.get("folder") or "").strip().strip("/")
-        if not folder or folder in seen:
+        if not folder or folder in seen or folder in {"todo", "review"} or item.get("id") in {"todo", "review"}:
             continue
         folders.append(folder)
         seen.add(folder)
@@ -247,11 +247,9 @@ class _ProjectCreation(Creation):
     def prepare(self, artifacts):
         from .. import project_deletion_effects as effects
         from ..directory.registrations import is_deleted
-        from management_common.resource.lifecycle import LifecycleStore
         with effects.exclusive(self.resource_id):
             self._retire_previous = None
-            if is_deleted(self.resource_id):
-                self._previous_lifecycle = LifecycleStore()
+            if is_deleted(self.resource_id, kind="project"):
                 with self.retire_previous_instance() as retire:
                     self._retire_previous = retire
                     with super().prepare(artifacts):
@@ -263,31 +261,26 @@ class _ProjectCreation(Creation):
     def _prepare_identity(self, connection):
         from ..directory.registrations import is_deleted, PROJECTION_RELEASES
         from ..registry_store import get_registry_store
-        if not is_deleted(self.resource_id, connection=connection):
+        if not is_deleted(self.resource_id, connection=connection, kind="project"):
             return
         if self._retire_previous is None:
             raise RuntimeError('Project was deleted during creation; retry with a new operation')
         registry = get_registry_store()
-        with registry.writer(project_registry.COLLECTION, 'project_deletions', 'project_instance_history',
+        with registry.writer(project_registry.COLLECTION,
                              PROJECTION_RELEASES, connection=connection) as writer:
             doc = writer.get(project_registry.COLLECTION, project_registry.DOCUMENT_ID) or {}
-            entry = writer.get('project_deletions', self.resource_id)
             if any(item.get('id') == self.resource_id for item in doc.get('projects', [])):
                 raise FileExistsError(self.resource_id)
-            if (not entry or entry.get('project_id') != self.resource_id
-                    or entry.get('effects', {}).get('status') != 'complete'
-                    or writer.get(PROJECTION_RELEASES, self.resource_id) is not None):
+            if writer.get(PROJECTION_RELEASES, self.resource_id) is not None:
                 raise RuntimeError('Previous Project deletion effects are pending')
             if any(row['status'] != 'completed' for row in self.queue.status(
                     owner_id=self.resource_id, connection=connection)):
                 raise RuntimeError('Previous Project directory cleanup is pending')
-            self._previous_lifecycle.prepare_name_reuse(self.resource_id, connection=connection)
+            from management_common.state.deletions import reuse
+            reuse(connection,"project",self.resource_id)
             self._retire_previous(connection)
-            # The deletion audit and old operation remain immutable history.
-            # Clearing the name and persisting its new intent commit together.
-            writer.put('project_instance_history', self.key, entry)
-            connection.execute(f'DELETE FROM "{registry.database.schema}".deleted_identities '
-                               'WHERE resource_id=%s', (self.resource_id,))
+
+
 
 
 def create_project(

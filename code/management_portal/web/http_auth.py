@@ -95,6 +95,7 @@ def _get_agent_api_auth(handler: SimpleHTTPRequestHandler, *, scope: str = "") -
             return None
         return {
             "type": "agent",
+            "resource_lifecycle_id": agent.get("resource_lifecycle_id", ""),
             "id": caller,
             **({"instruction_scope": "script"} if agent.get("instruction_scope") == "script" else {}),
             "execution_id": runtime_identity_header(handler.headers, "X-Portal-Execution-ID"),

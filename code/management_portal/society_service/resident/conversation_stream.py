@@ -62,9 +62,6 @@ class ResidentConversationRepository:
     ) -> list[str]:
         return self.events.archive_context(resident_id, archived_at=archived_at, message_ids=message_ids)
 
-    def prune_event_deliveries(self, *, older_than: str, limit: int = 5000) -> int:
-        return self.events.prune_event_deliveries(older_than=older_than, limit=limit)
-
     def events_after(
         self,
         resident_id: object,

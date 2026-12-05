@@ -38,7 +38,7 @@ def facts():
 @pytest.fixture
 def off(monkeypatch):
     implementation = PARPermissions()
-    monkeypatch.setattr(permission_system, "configured_mode", lambda: permission_system.OPEN)
+    monkeypatch.setattr(implementation, "passes", lambda *args, **kwargs: True)
     monkeypatch.setattr(permission_system, "_IMPLEMENTATION", implementation)
     yield implementation
     permission_system.forget_implementation()

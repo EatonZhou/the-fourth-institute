@@ -18,7 +18,7 @@ _RULES = ("方案规则文档（tfi.permission-scheme.v2）：scheme_id、title�
           "A 元素与它判定的对象由指令声明的判定槽给出，见词汇 instructions[].elements）")
 _ERRORS = "编译错误，每项含 path（规则中的 JSON 路径）与 message"
 _UNMAPPED = "方案没有分类的 A 元素（未归类）：它们落在 A 树默认节点上，固定槽落在 R 树默认节点上，默认方案中只有管理员能通过"
-_SCHEME_ID = "方案 ID；省略时为启用中的方案（权限系统关闭时为开启时将使用的方案）"
+_SCHEME_ID = "方案 ID；省略时为启用中的方案"
 _ENTRY = "表项：entry_id、effect、p、a、r、disabled、version；临时表项另有 issued_by、issued_at、expires_at（存储的最迟截止上限，不保证此前一直有效），随消息签发的另有 message_id，输入完成、失败或取消即删除"
 _CREDENTIAL = ("临时凭证：credential_id、principal_id（接收者）、a、resource_id、issued_by、issued_at、lifetime、deadline_at、expires_at；"
                "lifetime=task 时另有 message_id，绑定该消息输入，完成、失败或取消即失效，expires_at=null（任务结束时刻未知）；"
@@ -283,8 +283,4 @@ DECLARATIONS = (
     _d("RevokeTemporaryCredential", FIXED, "撤销一张临时凭证：签发者撤回，或接收者交还。任务结束自动删除或已经撤回的凭证再次撤销返回 instruction.not_found；到期清理删除后同样如此，不代表原授权仍有效，也不重新签发。", (
         R("credential_id", description="要撤销的临时凭证"),
     ), (R("revoked", description="被撤销的凭证 ID"),), mutates=True, target="credential_id"),
-    _d("SetPermissionSystemEnabled", FIXED, "切换权限系统；Portal 管理员保底放行，开启前按原 owner 生命周期补齐实例。", (
-        R("enabled", "boolean", "true 开启权限系统，false 关闭权限系统"),
-    ), (R("settings", "object", "切换后的运行设置，包含权限系统开关状态"),
-        P("reconciled", "object", "开启过程中由权限 owner 补齐实例的结果；未进行补齐时省略")), mutates=True, owner="lineage"),
 )

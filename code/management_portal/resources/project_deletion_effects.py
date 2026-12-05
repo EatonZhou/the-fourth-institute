@@ -10,41 +10,70 @@ from contextlib import contextmanager
 
 from .registry_store import get_registry_store
 
-COLLECTION = 'project_deletions'
+def _job(connection, project_id):
+    from management_common.state import deletions
+    from management_common.tasks.schema import schema
+    row = deletions.get(connection,"project",project_id)
+    if not row:
+        return None, None
+    job = connection.execute(f"""SELECT * FROM {schema()}.tasks WHERE task_id=%s AND kind IN
+        ('deletion-cleanup.society','deletion-cleanup.resource') AND payload->'project'->>'project_id'=%s""",
+        (row["cause"],project_id)).fetchone()
+    return row, dict(job) if job else None
 
 
-def status_for_actor(project_id, actor):
-    """Read the original deleter's receipt only while that identity is absent.
+def freeze(connection, project_id, project, receipt, cause):
+    from management_common.state import deletions
+    from management_common.tasks.schema import schema
+    from psycopg.types.json import Jsonb
+    from .directory.registrations import record_removal
+    actor=receipt["deleted_by"]
+    record_removal(connection,"project",project_id,actor=actor,title=project.get("title") or project_id,
+                   deleted_at=receipt["deleted_at"],project_id=project_id)
+    record=deletions.get(connection,"project",project_id)
+    if record["cause"]!=cause or record["deleted_by"]!=actor:
+        raise ValueError("Project deletion generation changed")
+    facts={key:value for key,value in receipt.items() if key!="effects"}
+    connection.execute(f"""UPDATE {deletions.table()} SET title=%s,deleted_at=%s,project_id=%s WHERE
+        kind='project' AND resource_id=%s AND cause=%s AND xmin=pg_current_xact_id()::xid""",
+        (project.get("title") or project_id,receipt["deleted_at"],project_id,project_id,cause))
+    changed=connection.execute(f"""UPDATE {schema()}.tasks SET payload=payload||%s::jsonb WHERE
+        kind='deletion-cleanup.society' AND task_id=%s AND actor=%s AND state='queued' AND attempts=0
+        AND xmin=pg_current_xact_id()::xid""",(Jsonb({"project":facts,"effects":[name for name,_ in _effects()]}),cause,actor))
+    if changed.rowcount!=1:
+        raise ValueError("Committed project cleanup cannot acquire a new generation")
 
-    Removing permission facts is part of deletion. Its completion observation
-    must not require permission on an object that no longer exists, nor expose
-    another actor's audit or mistake a reused Project name for the old object.
-    """
+
+def receipt_for_actor(project_id, actor):
     from management_portal.resources import project_registry
+    if not actor:
+        return None
+    registry=get_registry_store()
+    with registry.database.readonly_snapshot() as conn:
+        row,job=_job(conn,project_id)
+        if not row or row["deleted_by"]!=actor or not job or job["actor"]!=actor:
+            return None
+        entry=dict(job["payload"]["project"])
+        entry["effects"]={"status":{"succeeded":"complete","failed":"failed","cancelled":"cancelled"}.get(job["state"],"pending"),
+                          "attempts":job["attempts"],"completed":job["progress"].get("effects",{}),
+                          "errors":{"cleanup":job["last_error"]} if job["last_error"] else {}}
+        return entry
 
-    registry = get_registry_store()
-    entry = registry.get(COLLECTION, project_id)
-    if not actor or not entry or entry.get('deleted_by') != actor:
+
+def status_for_actor(project_id,actor):
+    entry=receipt_for_actor(project_id,actor)
+    if not entry:
         raise KeyError(project_id)
-    document = registry.get(project_registry.COLLECTION, project_registry.DOCUMENT_ID) or {}
-    if any(item.get('id') == project_id for item in document.get('projects', [])):
-        raise KeyError(project_id)
-    return {'project_id': project_id, 'registration_status': 'unregistered',
-            **({'deletion_id': entry['deletion_id']} if entry.get('deletion_id') else {}),
-            'deleted_at': entry.get('deleted_at'), 'effects': deepcopy(entry.get('effects') or {})}
+    return {**entry,"registration_status":"unregistered"}
 
 
 def registration_release_complete(project_id):
-    """Confirm the current Project owner has neither the identity nor unfinished deletion effects."""
-    from management_portal.resources import project_registry
-
-    registry = get_registry_store()
-    with exclusive(project_id):
-        if any(item['id'] == project_id for item in project_registry.projects_readonly()):
-            return False
-        _, deletions = registry.readonly_snapshot(COLLECTION)
-        entry = deletions.get(project_id)
-        return entry is None or entry.get('effects', {}).get('status') == 'complete'
+    from . import project_registry
+    if any(row["id"]==project_id for row in project_registry.projects_readonly()):
+        return False
+    with get_registry_store().database.readonly_snapshot() as conn:
+        row,job=_job(conn,project_id)
+        return not row or bool(job and job["state"]=="succeeded")
 
 
 def _permissions(entry):
@@ -91,107 +120,59 @@ def exclusive(project_id):
         yield
 
 
-def run(project_id):
-    return _resume_receipt(get_registry_store().get(COLLECTION, project_id))
-
-
-def _resume_receipt(entry):
+def cleanup_projects(objects,cause):
+    """Society's deletion task invokes the qualified Resource owner endpoint."""
     from . import get_resource_service
-
-    if not entry or not entry.get('effects') or entry['effects']['status'] == 'complete':
-        return entry
-    effects = get_resource_service().resume_project_deletion_effects(
-        entry['project_id'], deleted_by=entry['deleted_by'], deleted_at=entry['deleted_at'],
-        deletion_id=entry.get('deletion_id'))
-    return {**entry, 'effects': effects}
+    from management_common.tasks import store
+    job=store.current_attempt()
+    entry=job["payload"].get("project")
+    if entry and any(obj["resource_id"]==entry["project_id"] for obj in objects):
+        result=get_resource_service().resume_project_deletion_effects(entry["project_id"],
+            deleted_by=entry["deleted_by"],deleted_at=entry["deleted_at"],deletion_id=entry.get("deletion_id"))
+        if result.get("status")!="complete":
+            raise RuntimeError("Project cleanup lost its running generation")
 
 
 def resume_deletion(project_id, *, deleted_by, deleted_at, deletion_id=None):
+    from management_common.tasks import store
+    registry=get_registry_store()
     with exclusive(project_id):
-        return _resume_current(project_id, deleted_by, deleted_at, deletion_id)
+        with registry.database.readonly_snapshot() as conn:
+            row,job=_job(conn,project_id)
+        if not row or not job or row["deleted_by"]!=deleted_by or job["actor"]!=deleted_by:
+            raise ValueError("Project deletion receipt belongs to another generation or actor")
+        entry=job["payload"]["project"]
+        if not deleted_at or entry["deleted_at"]!=deleted_at or entry.get("deletion_id")!=deletion_id:
+            raise ValueError("Project deletion generation changed")
+        if job["state"]!="running":
+            return status_for_actor(project_id,deleted_by)["effects"]
+        completed=dict(job["progress"].get("effects",{}))
+        effects=dict(_effects())
+        for step in job["payload"]["effects"]:
+            if step in completed:
+                continue
+            with registry.database.transaction() as conn:
+                if not store.owned_attempt(conn,job):
+                    raise RuntimeError("Project deletion lost its lease")
+            completed[step]=effects[step](entry)
+            with registry.database.transaction() as conn:
+                if not store.update_progress(conn,job,{**dict(job["progress"]),"effects":completed},force=True):
+                    raise RuntimeError("Project deletion lost its lease")
+        return {"status":"complete","completed":completed,"attempts":job["attempts"],"errors":{}}
 
 
 def resume_scoped_deletion(project_id, *, scope_id, actor, deleted_at, deletion_id=None):
-    """Resume only the committed deletion still owned by this closing lifecycle."""
     from management_common.resource.lifecycle import LifecycleStore
-    with exclusive(project_id):
-        lifecycle = LifecycleStore()
-        scope = lifecycle.scope(scope_id)
-        if (not scope or scope['state'] != 'closing' or scope['actor'] != actor
-                or project_id not in lifecycle.pending(scope_id)):
-            raise ValueError('Project deletion recovery requires its pending closing allocation')
-        return _resume_current(project_id, actor, deleted_at, deletion_id)
-
-
-def _resume_current(project_id, actor, deleted_at, deletion_id):
-    """The owner holds the same name lock as creation for the entire pass."""
-    from . import project_registry
-
-    registry = get_registry_store()
-    entry = registry.get(COLLECTION, project_id)
-    if (not actor or not deleted_at or not entry or entry.get('project_id') != project_id
-            or entry.get('deleted_by') != actor or entry.get('deleted_at') != deleted_at
-            or entry.get('deletion_id') != deletion_id
-            or any(row['id'] == project_id for row in project_registry.projects_readonly())):
-        raise ValueError('Project deletion recovery receipt is no longer current')
-    status = (entry.get('effects') or {}).get('status')
-    if status == 'pending':
-        return _apply_pending(registry, project_id, entry)['effects']
-    if status == 'complete':
-        return entry['effects']
-    raise ValueError('Project deletion has no recoverable effects')
-
-
-def _apply_pending(registry, project_id, entry):
-    effects = entry['effects']
-    effects['attempts'] += 1
-    # A reader may observe the receipt while the first owner is still working.
-    with registry.writer(COLLECTION) as writer:
-        writer.put(COLLECTION, project_id, entry)
-    for name, apply in _effects():
-        if name in effects['completed']:
-            continue
-        try:
-            effects['completed'][name] = apply(entry)
-            effects['errors'].pop(name, None)
-        except Exception as exc:
-            effects['errors'][name] = str(exc) or type(exc).__name__
-        # Save each cursor independently: one unavailable feature does not
-        # discard other owners' progress. A crash repeats at most one effect.
-        with registry.writer(COLLECTION) as writer:
-            writer.put(COLLECTION, project_id, entry)
-    effects['status'] = 'pending' if effects['errors'] else 'complete'
-    with registry.writer(COLLECTION) as writer:
-        writer.put(COLLECTION, project_id, entry)
-    return entry
-
-
-def run_pending(*, limit=100):
-    """One bounded maintenance pass. Historical receipts without markers stay put."""
-    entries = get_registry_store().documents(COLLECTION)
-    results = []
-    for project_id, entry in entries.items():
-        if entry.get('effects', {}).get('status') != 'pending':
-            continue
-        try:
-            result = _resume_receipt(entry)
-            results.append({'project_id': project_id, 'effects': result['effects']})
-        except Exception as exc:
-            results.append({'project_id': project_id, 'error': str(exc)})
-        if len(results) >= limit:
-            break
-    return results
+    lifecycle=LifecycleStore()
+    scope=lifecycle.scope(scope_id)
+    if not scope or scope["actor"]!=actor or scope["state"]!="closing" or project_id not in lifecycle.pending(scope_id):
+        raise ValueError("Project deletion requires the original closing allocation")
+    return resume_deletion(project_id,deleted_by=actor,deleted_at=deleted_at,deletion_id=deletion_id)
 
 
 def finish(contents):
-    """Report the committed identity independently from file/projection progress."""
-    result = {**contents, 'registration_status': 'unregistered'}
-    try:
-        entry = _resume_receipt(contents)
-        if entry:
-            result['effects'] = entry.get('effects', {})
-    except Exception as exc:
-        result['effects'] = {**contents.get('effects', {}), 'status': 'pending', 'error': str(exc)}
-    result['unlinked'] = {name.removeprefix('relation:'): ids for name, ids in
-                          result.get('effects', {}).get('completed', {}).items() if name.startswith('relation:')}
+    current=receipt_for_actor(contents["project_id"],contents["deleted_by"])
+    result={**contents,**(current or {}),"registration_status":"unregistered"}
+    result["unlinked"]={name.removeprefix("relation:"):value for name,value in
+        result.get("effects",{}).get("completed",{}).items() if name.startswith("relation:")}
     return result

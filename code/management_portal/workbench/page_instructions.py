@@ -22,7 +22,13 @@ DECLARATIONS = (
     view("ReviseWorkbenchPlan", "按计划摘要保存变更。", (JOB, R("expected_plan_hash", description="修改所依据的计划内容摘要", allow_empty=True), R("plan", "object", "修改后的工作台计划")), (R("id", description="工作台生成或修改任务标识"),), write=True, target="job_id"),
     view("ApplyWorkbenchPlan", "确认并应用指定版本的计划。", (JOB, R("plan_hash", description="用户确认应用的计划摘要"), R("confirm", "boolean", "是否确认应用此计划")), (R("id", description="工作台生成或修改任务标识"),), write=True, target="job_id"),
     view("ListReleaseConfigurations", "列出发行面板中可见的配置。", (), (R("configs", "array", "当前可见的发行配置列表"),)),
-    view("SaveReleaseConfiguration", "保存命名的发行配置。", (R("name", description="已登记的原生工作台名称"), R("snapshot", "object", "要保存的发行配置快照")), (P("config", "object", "保存后的发行配置"),), write=True, target="name"),
+    view("StartReleaseRun", "启动发布运行并冻结本次配置。", (
+        R("request_key", description="由调用者固定的运行请求键"),
+        R("mode", description="publish 或 full_test"), P("snapshot", "object", "本次运行的选择快照"),
+        P("config_id", description="使用已保存的配置"), P("tau_validation", "boolean", "运行 TAU 验证"),
+        P("provenance", "object", "运行来源")),
+        (R("run_id", description="发布运行 ID"),), write=True, session=True, target="request_key"),
+    view("SaveReleaseConfiguration", "保存命名的发行配置。", (R("config_id", description="由客户端分配的稳定发行配置 ID"), R("name", description="配置名称"), R("snapshot", "object", "要保存的发行配置快照")), (R("config_id", description="保存的配置 ID"), R("name", description="配置名称", replay=True)), write=True, target="config_id"),
 )
 
 PANEL = P("panel", description="工作台内的功能区标识", allow_empty=True)

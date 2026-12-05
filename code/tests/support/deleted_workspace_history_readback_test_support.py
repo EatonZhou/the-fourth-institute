@@ -18,12 +18,11 @@ DELETED = "2026-10-08T00:00:00Z"
 @pytest.fixture
 def sparse_history(tmp_path, monkeypatch):
     store = LineageDataStore()
-    from tests.support.directory_fixture_support import resident_identity_write
-    with store.database.transaction() as connection, resident_identity_write(connection, RID):
-        connection.execute(
-            "INSERT INTO residents(resident_id,title,deleted_at,deleted_by) VALUES (%s,%s,%s,%s)",
-            (RID, "Known historical title", DELETED, "sample_admin"),
-        )
+    from management_common.state import deletions
+    with store.database.transaction() as connection:
+        deletions.record(connection, "resident", RID, cause="fixture-historical-deletion",
+                         deleted_by="sample_admin", title="Known historical title", deleted_at=DELETED)
+        assert connection.execute("SELECT 1 FROM residents WHERE resident_id=%s", (RID,)).fetchone() is None
     agents = AgentDataStore()
     agents.ensure_agent(RID, actor_ref="fixture")
     agents.display_chat_message(RID, {

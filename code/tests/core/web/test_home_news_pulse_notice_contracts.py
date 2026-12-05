@@ -71,23 +71,9 @@ def test_pulse_publication_owner_identity_and_idempotency(tmp_path, monkeypatch)
     assert pulse.update_publication("alice", item)["items"] == []
 
 
-def test_notice_classifier_changes_only_category(tmp_path, monkeypatch):
-    """自动分类帖子只修改 category，其余字段不变"""
-    monkeypatch.setattr(notice_board_backend, "publish_local_projection_change", lambda *args, **kwargs: None)
-    board = notice_board_backend.NoticeBoardBackend()
-    created = board.create_post("alice", "Fixture", "Body", "chat")["post"]
-    assert created["category"] == "chat"
-    source = board.classification_source(created["post_id"])
-    before = board._load_record()["posts"][0]
-    result = board.apply_automatic_category(created["post_id"], expected_fingerprint=source["fingerprint"], category="request")
-    after = board._load_record()["posts"][0]
-    assert result["changed"] is True
-    assert {key: value for key, value in before.items() if key != "category"} == {key: value for key, value in after.items() if key != "category"}
-
-
 def test_notice_mention_read_cursor_and_failed_delivery_are_independent(tmp_path, monkeypatch):
     """@ 提及事件不因已读而消失，新回复产生新的提及事件，通知投递失败时帖子仍保存"""
-    monkeypatch.setattr(notice_board_backend, "publish_local_projection_change", lambda *args, **kwargs: None)
+    monkeypatch.setattr(notice_board_backend, "publish_projection_change", lambda *args, **kwargs: None)
     board = notice_board_backend.NoticeBoardBackend()
     post = board.create_post("alice", "Fixture", "Please inspect @bob")["post"]
     event = board.mention_events("bob")[0]
@@ -101,14 +87,14 @@ def test_notice_mention_read_cursor_and_failed_delivery_are_independent(tmp_path
     def reject(*args, **kwargs):
         raise RuntimeError("offline delivery failure")
 
-    monkeypatch.setattr(notice_board_backend, "publish_local_projection_change", reject)
+    monkeypatch.setattr(notice_board_backend, "publish_projection_change", reject)
     with pytest.raises(RuntimeError, match="offline delivery failure"):
         board.create_post("alice", "Persisted despite notification failure", "@bob")
     assert any(item["title"] == "Persisted despite notification failure" for item in board._load_record()["posts"])
 def test_notice_backend_has_no_eight_image_post_limit(tmp_path, monkeypatch):
     """公告帖子可引用 9 张以上图片，内容原样保存"""
-    monkeypatch.setattr(notice_board_backend, "publish_local_projection_change", lambda *args, **kwargs: None)
+    monkeypatch.setattr(notice_board_backend, "publish_projection_change", lambda *args, **kwargs: None)
     board = notice_board_backend.NoticeBoardBackend()
-    content = "\n".join(f"![fixture](/api/notice-board/image?image_id=notice_image_{index:016x}.png)" for index in range(9))
+    content = "\n".join(f"![fixture](/api/uploads/upload_{index:012x})" for index in range(9))
     post = board.create_post("alice", "Nine references", content)["post"]
     assert post["content"] == content

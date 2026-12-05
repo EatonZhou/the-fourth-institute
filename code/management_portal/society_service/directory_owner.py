@@ -49,7 +49,7 @@ def record_resident_directory(connection, resident_id, lineage_id):
     row = connection.execute(
         'SELECT l.project_id FROM residents r JOIN lineage_nodes n ON n.node_id=r.resident_id '
         'JOIN lineages l ON l.lineage_id=n.lineage_id WHERE r.resident_id=%s AND n.lineage_id=%s '
-        "AND n.node_type='resident' AND r.deleted_at IS NULL AND l.deleted_at IS NULL",
+        "AND n.node_type='resident'",
         (resident_id, lineage_id)).fetchone()
     if row is None:
         raise ValueError('Resident directory requires current live membership')
@@ -62,7 +62,7 @@ def record_lineage_directory(connection, lineage_id, project_id, *, include_resi
     from .lineage.storage import lineage_folder_for_project
     from management_portal.resources.directory.identity_lifecycle import record_identity_directory
     row = connection.execute('SELECT project_id FROM lineages WHERE lineage_id=%s '
-                             'AND deleted_at IS NULL', (lineage_id,)).fetchone()
+                             '', (lineage_id,)).fetchone()
     if row is None or str(row['project_id'] or '') != project_id:
         raise ValueError('Lineage directory requires the current Project')
     root = lineage_folder_for_project(lineage_id, project_id)
@@ -70,7 +70,7 @@ def record_lineage_directory(connection, lineage_id, project_id, *, include_resi
     if include_residents:
         rows = connection.execute(
             'SELECT r.resident_id FROM lineage_nodes n JOIN residents r ON r.resident_id=n.node_id '
-            'WHERE n.lineage_id=%s AND r.deleted_at IS NULL ORDER BY r.resident_id',
+            'WHERE n.lineage_id=%s ORDER BY r.resident_id',
             (lineage_id,),
         ).fetchall()
         for row in rows:
@@ -102,7 +102,7 @@ def migrate_identity_directories(connection):
 
     roots = {}
     for row in connection.execute(
-        f'SELECT lineage_id,project_id,directory_json FROM {schema}.lineages WHERE deleted_at IS NULL ORDER BY lineage_id',
+        f'SELECT lineage_id,project_id,directory_json FROM {schema}.lineages WHERE TRUE ORDER BY lineage_id',
     ).fetchall():
         lid = row['lineage_id']
         directory_metadata(located_record(row['directory_json']), lid)
@@ -113,7 +113,7 @@ def migrate_identity_directories(connection):
     for row in connection.execute(
         f'SELECT r.resident_id,r.directory_json,n.lineage_id FROM {schema}.residents r '
         f"LEFT JOIN {schema}.lineage_nodes n ON n.node_id=r.resident_id AND n.node_type='resident' "
-        'WHERE r.deleted_at IS NULL ORDER BY r.resident_id',
+        'WHERE TRUE ORDER BY r.resident_id',
     ).fetchall():
         rid = row['resident_id']
         directory_metadata(located_record(row['directory_json']), rid)

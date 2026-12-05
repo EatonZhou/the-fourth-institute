@@ -359,11 +359,11 @@ def test_network_retry_backoff_and_expired_binding_stops_listening(reminder):
     assert len(r.calls) == calls
 
 
-def test_new_question_field_is_discovered_even_without_watch_key(reminder):
+def test_new_question_field_is_discovered_on_durable_question_change(reminder):
     r = reminder
     del r.box['pending_requests']
     enable(r, question=True)
-    r.watch['keys'] = []
+    r.watch['keys'] = ['resident:question-source']
     r.box['pending_requests'] = [question('existing')]
     r.now[0] += 31
     r.notices.scan(ACTOR)

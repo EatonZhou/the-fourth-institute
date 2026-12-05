@@ -4,7 +4,6 @@ No HTTP route or production resolver is installed by this module.
 """
 from management_common.canonical_json import canonical_json
 from dataclasses import dataclass, asdict
-import hashlib
 import json
 import math
 import re
@@ -21,9 +20,6 @@ CREATE TABLE IF NOT EXISTS reader_annotation_scopes (
 CREATE TABLE IF NOT EXISTS reader_annotations (
  scope_id BIGINT REFERENCES reader_annotation_scopes(id), annotation_id TEXT NOT NULL,
  value JSONB, revision BIGINT NOT NULL, PRIMARY KEY(scope_id,annotation_id));
-CREATE TABLE IF NOT EXISTS reader_annotation_operations (
- scope_id BIGINT REFERENCES reader_annotation_scopes(id), operation_id TEXT NOT NULL,
- request_digest TEXT NOT NULL, response JSONB NOT NULL, PRIMARY KEY(scope_id,operation_id));
 """
 MAX_BYTES = 256 * 1024
 MAX_READ_ROWS = 4096
@@ -32,8 +28,7 @@ MAX_READ_BYTES = 4 * 1024 * 1024
 
 def purge_paper_records(connection, paper_id):
     """Called only by the formal Paper deletion transaction after unregistering."""
-    for table in ('reader_annotation_operations', 'reader_annotations'):
-        connection.execute(f'DELETE FROM {table} WHERE scope_id IN (SELECT id FROM reader_annotation_scopes WHERE paper_id=%s)', (paper_id,))
+    connection.execute("DELETE FROM reader_annotations WHERE scope_id IN (SELECT id FROM reader_annotation_scopes WHERE paper_id=%s)", (paper_id,))
     connection.execute('DELETE FROM reader_annotation_scopes WHERE paper_id=%s', (paper_id,))
 
 
@@ -185,14 +180,8 @@ class AnnotationStore:
         if any(not isinstance(i, str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,128}', i) for i in ids) or len(set(ids)) != len(ids):
             raise ValueError('duplicate or invalid annotation id')
         actor, descriptor = self._scope(context, selector)
-        digest = hashlib.sha256(raw.encode()).hexdigest()
         with self.database.transaction() as db:
             scope_id, revision = self._locked(db, actor, descriptor)
-            receipt = db.execute('SELECT request_digest,response FROM reader_annotation_operations WHERE scope_id=%s AND operation_id=%s', (scope_id, operation)).fetchone()
-            if receipt:
-                if receipt[0] != digest:
-                    raise Conflict('operation_id used with different body')
-                return receipt[1]
             if str(revision) != expected:
                 raise Conflict('revision conflict')
             revision += 1
@@ -200,5 +189,4 @@ class AnnotationStore:
                 db.execute('INSERT INTO reader_annotations(scope_id,annotation_id,value,revision) VALUES (%s,%s,%s,%s) ON CONFLICT(scope_id,annotation_id) DO UPDATE SET value=excluded.value,revision=excluded.revision', (scope_id, identity, Jsonb(value) if value is not None else None, revision))
             db.execute('UPDATE reader_annotation_scopes SET revision=%s WHERE id=%s', (revision, scope_id))
             response = {'document': asdict(descriptor), 'revision': str(revision), 'acknowledged_operation_id': operation, 'saved_ids': [v['id'] for v in upserts], 'deleted_ids': deletes}
-            db.execute('INSERT INTO reader_annotation_operations VALUES (%s,%s,%s,%s)', (scope_id, operation, digest, Jsonb(response)))
         return response

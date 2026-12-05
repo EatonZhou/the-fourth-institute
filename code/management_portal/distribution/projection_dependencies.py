@@ -67,8 +67,8 @@ def declarations(source, projections):
     from .content import registered_content_path
     selected = {p['id']: p['revision'] for p in projections}
     result = []
-    for row in source.rows('workbenches', 'application_packages', predicates={'app_id': set(selected)}):
-        if row['revision'] != selected.get(row['app_id']):
+    for row in source.rows('workbenches', 'versions', predicates={'app_id': set(selected)}):
+        if row['revision'] != selected.get(row['app_id']) or not row.get('application'):
             continue
         app = json.loads(row['application']) if isinstance(row['application'], str) else row['application']
         repo_id = app['repo_id']

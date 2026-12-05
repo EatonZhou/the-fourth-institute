@@ -10,6 +10,7 @@ from contextlib import ExitStack, contextmanager
 from functools import lru_cache
 from psycopg.types.json import Jsonb
 from management_common.database.time import epoch_seconds, instant
+from management_common.state import changes
 from management_common.domain_database import DomainDatabase
 from management_common.location_records import located_record, stored_record
 
@@ -45,7 +46,7 @@ KINDS = {
         **TASK, "direction": "TEXT", "collector_contract": "TEXT",
         "requested_message_id": "TEXT", "process_owner": "JSONB",
         "max_papers": "INTEGER", "progress": "INTEGER", "registered_count": "INTEGER",
-        "existing_paper_ids": "TEXT[]", "deleted": "BOOLEAN",
+        "existing_paper_ids": "TEXT[]",
         "summary": "TEXT", "result_path": "TEXT", "stdout_path": "TEXT", "stderr_path": "TEXT",
         "results": "JSONB", "invocation": "JSONB", "usage": "JSONB",
     }),
@@ -73,52 +74,6 @@ CREATE TABLE IF NOT EXISTS curated_venues (
     position BIGSERIAL NOT NULL,
     venue JSONB NOT NULL CHECK (venue->>'dblp_conf_key' = dblp_conf_key)
 );
-CREATE TABLE IF NOT EXISTS review_catalog_clock (
-    singleton BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK(singleton), revision BIGINT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS review_catalog_changes (
-    paper_id TEXT PRIMARY KEY, revision BIGINT NOT NULL UNIQUE
-);
-CREATE TABLE IF NOT EXISTS review_projection_clock (
-    singleton BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK(singleton), revision BIGINT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS review_projection_changes (
-    review_id TEXT PRIMARY KEY, revision BIGINT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS review_projection_revision ON review_projection_changes(revision);
-CREATE OR REPLACE FUNCTION track_review_projection() RETURNS trigger LANGUAGE plpgsql
-SET search_path FROM CURRENT AS $$
-DECLARE tick BIGINT;
-BEGIN
-    INSERT INTO review_projection_clock VALUES(TRUE,1) ON CONFLICT(singleton)
-        DO UPDATE SET revision=review_projection_clock.revision+1 RETURNING revision INTO tick;
-    INSERT INTO review_projection_changes(review_id,revision)
-        SELECT DISTINCT id,tick FROM unnest(ARRAY[
-            CASE WHEN TG_OP <> 'INSERT' THEN OLD.review_id END,
-            CASE WHEN TG_OP <> 'DELETE' THEN NEW.review_id END]) AS t(id) WHERE id IS NOT NULL
-        ON CONFLICT(review_id) DO UPDATE SET revision=EXCLUDED.revision;
-    RETURN NULL;
-END $$;
-CREATE OR REPLACE TRIGGER track_review_projection AFTER INSERT OR UPDATE OR DELETE ON reviews
-    FOR EACH ROW EXECUTE FUNCTION track_review_projection();
-CREATE OR REPLACE FUNCTION track_catalog_review() RETURNS trigger LANGUAGE plpgsql
-SET search_path FROM CURRENT AS $$
-DECLARE target TEXT; tick BIGINT;
-BEGIN
-    IF TG_OP = 'UPDATE' AND NEW.paper_id IS NOT DISTINCT FROM OLD.paper_id THEN RETURN NULL; END IF;
-    FOR target IN SELECT DISTINCT id FROM unnest(ARRAY[
-        CASE WHEN TG_OP <> 'INSERT' THEN OLD.paper_id END,
-        CASE WHEN TG_OP <> 'DELETE' THEN NEW.paper_id END]) AS t(id) WHERE id IS NOT NULL
-    LOOP
-        INSERT INTO review_catalog_clock VALUES(TRUE,1) ON CONFLICT(singleton)
-            DO UPDATE SET revision=review_catalog_clock.revision+1 RETURNING revision INTO tick;
-        INSERT INTO review_catalog_changes VALUES(target,tick) ON CONFLICT(paper_id)
-            DO UPDATE SET revision=EXCLUDED.revision;
-    END LOOP;
-    RETURN NULL;
-END $$;
-CREATE OR REPLACE TRIGGER track_catalog_review AFTER INSERT OR UPDATE OF paper_id OR DELETE ON reviews
-    FOR EACH ROW EXECUTE FUNCTION track_catalog_review();
 """
 
 
@@ -133,7 +88,33 @@ def database():
 
 def install():
     """Install current owner tables explicitly before serving requests."""
-    database().install()
+    owner = database()
+    with owner.database.install_schema() as connection:
+        connection.executescript(DDL)
+        install_review_changes(connection)
+
+
+def install_review_changes(connection):
+    changes.install(connection)
+    physical = connection.execute("SELECT current_schema()").fetchone()[0]
+    changes.track(connection, physical, "reviews", stream="review-projection", key="review_id")
+    namespace = changes.schema()
+    connection.execute(f"""
+        CREATE OR REPLACE FUNCTION track_catalog_review() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN
+            IF TG_OP='UPDATE' AND NEW.paper_id IS NOT DISTINCT FROM OLD.paper_id THEN RETURN NULL; END IF;
+            IF TG_OP<>'INSERT' AND OLD.paper_id IS NOT NULL THEN
+                PERFORM "{namespace}".record('review-catalog','',OLD.paper_id,true);
+            END IF;
+            IF TG_OP<>'DELETE' AND NEW.paper_id IS NOT NULL THEN
+                PERFORM "{namespace}".record('review-catalog','',NEW.paper_id,true);
+            END IF;
+            RETURN NULL;
+        END $$;
+        DROP TRIGGER IF EXISTS track_catalog_review ON reviews;
+        CREATE CONSTRAINT TRIGGER track_catalog_review AFTER INSERT OR UPDATE OR DELETE ON reviews
+          DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION track_catalog_review();
+    """)
 
 
 def _kind(kind):
@@ -283,33 +264,22 @@ def count_for_papers(kind, *, paper_ids):
 
 def review_projection_changes(after, *, include_existing=False):
     """Read committed IDs and their upper watermark in one database snapshot."""
-    with database().read() as connection:
-        if after is None:
-            row = connection.execute("SELECT revision FROM review_projection_clock WHERE singleton").fetchone()
-            revision = int(row["revision"]) if row else 0
-            # Sample the clock first. Changes concurrent with enumeration
-            # can be replayed from that watermark.
-            ids = ([item["review_id"] for item in connection.execute("SELECT review_id FROM reviews").fetchall()]
-                   if include_existing else [])
-            return revision, ids
-        rows = connection.execute(
-            "SELECT review_id,revision FROM review_projection_changes WHERE revision>%s ORDER BY revision,review_id",
-            (after,),
-        ).fetchall()
-    return (int(rows[-1]["revision"]) if rows else after), [row["review_id"] for row in rows]
+    with database().database.snapshot() as connection:
+        page = changes.page(connection, "review-projection", after=after)
+        if page.reset:
+            ids = [row[0] for row in connection.execute("SELECT review_id FROM reviews")] if include_existing or after is not None else []
+            return page.head, ids, True
+        ids = [key for key, _, _ in page.items]
+        while page.cursor < page.head:
+            page = changes.page(connection, "review-projection", after=page.cursor)
+            ids.extend(key for key, _, _ in page.items)
+        return page.head, ids, False
 
 
 def catalog_review_changes(after, limit):
-    with database().read() as connection:
-        if after is None:
-            clock = connection.execute("SELECT revision FROM review_catalog_clock WHERE singleton").fetchone()
-            return (clock[0] if clock else 0), [], False
-        rows = connection.execute(
-            "SELECT paper_id,revision FROM review_catalog_changes WHERE revision>%s ORDER BY revision LIMIT %s",
-            (after, limit + 1),
-        ).fetchall()
-    page = rows[:limit]
-    return (page[-1]["revision"] if page else after), [row["paper_id"] for row in page], len(rows) > limit
+    with database().database.snapshot() as connection:
+        page = changes.page(connection, "review-catalog", after=after, limit=limit)
+        return page.cursor, [key for key, _, _ in page.items], page.cursor < page.head, page.reset
 
 
 def catalog_review_counts(paper_ids):

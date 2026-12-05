@@ -352,6 +352,11 @@ class ResourceService(SocietyFacts):
             wait_for_index=wait_for_index, index_timeout=index_timeout,
         )
 
+    def settle_terminal_changes(self, task_id, lease_owner, attempt):
+        from .content_changes import ContentChangeStore
+        from .content_retention import settle_terminal
+        return settle_terminal(ContentChangeStore(), task_id, lease_owner, attempt)
+
     def content_changes_committed(self, execution_id, resident_id, message_id, change_ids):
         from .content_changes import ContentChangeStore
         from .content_retention import acknowledge
@@ -400,6 +405,10 @@ class ResourceService(SocietyFacts):
         from .providers.knowledge import update_knowledge_file_name
         return update_knowledge_file_name(self, resource_id, filename, expected_version,
                                           actor=actor, operation_id=operation_id)
+
+    def cleanup_deleted_resources(self, cause, *, kind, attempt, actor):
+        from .state_declaration import apply_cleanup
+        return apply_cleanup(self,cause,kind,attempt,actor)
 
     def resume_project_deletion_effects(self, project_id, *, deleted_by, deleted_at, deletion_id=None):
         from .project_deletion_effects import resume_deletion
@@ -608,16 +617,6 @@ class ResourceService(SocietyFacts):
     def permission_facts(self) -> list:
         """Every live object as the permission system's fact adapter reads it; only this service knows them all."""
         return service_permissions.permission_facts(self)
-
-    def prepare_permissions(self, *, actor: str) -> dict[str, Any]:
-        """Bring the active permission scheme's instance up to date with every live object (补齐).
-
-        Turning the permission system on asks for this while checks are still
-        off, so whatever was made, moved or deleted meanwhile is in the
-        instance before checks resume, under the scheme activated while it was
-        off.  Rows already in the instance stay as they are.
-        """
-        return service_permissions.prepare_permissions(self, actor=actor)
 
     def ensure_permission_instance(self) -> dict[str, Any] | None:
         """At startup: give each built-in scheme's instance the rules a release changed, keeping its edits (§5.11).

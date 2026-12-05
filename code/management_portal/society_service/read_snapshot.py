@@ -19,11 +19,16 @@ def read_snapshot_scope():
         _SNAPSHOT.reset(token)
 
 
+def display_read(database):
+    """Shared facts are for display. Mutations and admission use current SQL facts."""
+    return _SNAPSHOT.get() is not None and database._current_connection() is None
+
+
 def request_cached(method):
     @wraps(method)
     def read(store, *args, **kwargs):
         snapshot = _SNAPSHOT.get()
-        if snapshot is None:
+        if snapshot is None or (hasattr(store, "database") and store.database._current_connection() is not None):
             return method(store, *args, **kwargs)
         def freeze(value):
             if isinstance(value, (list, tuple)):

@@ -8,8 +8,8 @@ from __future__ import annotations
 
 from typing import Any, Iterable
 
-from management_portal.society_service.conversation import receipt_store as store
-from management_portal.society_service.conversation.receipt_store import MAX_PINNED_ITEMS, VersionConflict  # noqa: F401
+from management_common.state import reads as store
+from management_common.state.reads import MAX_PINNED_ITEMS, VersionConflict  # noqa: F401
 
 
 def _transaction(actor):
@@ -55,8 +55,7 @@ def set_read(actor: str, key: str, *, unread_value: bool, expected_revision: obj
 
 def notification_key(lineage_id: object, notification_id: object) -> str:
     """The Mailbox key of a human notification, in a Lineage or the Portal."""
-    lineage = str(lineage_id or "").strip()
-    return f"lineage-notification:{lineage}:{notification_id}" if lineage else f"notification:{notification_id}"
+    return store.notification_key(lineage_id, notification_id)
 
 
 def alert(actors: Iterable[object], key: str, ref: str) -> list[str]:

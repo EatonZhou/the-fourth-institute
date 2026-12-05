@@ -1,12 +1,10 @@
-"""Instruction receipts and expiry fences partitioned by their writing service."""
+"""Instruction receipts partitioned by their writing service."""
 from psycopg import sql
 
 from management_common.portal.database import _database_schema
 
 
 TABLE = "instruction_executions"
-STAGE_VIEW = "instruction_guard_stage_one"
-RETRY_GUARDS = "instruction_retry_guards"
 PROJECTION_PENDING_CODE = "instruction.projection_pending"
 SERVICE_SCHEMAS = {
     "society": "society",
@@ -20,7 +18,6 @@ RELATIONS = {
         request_key TEXT NOT NULL, fingerprint TEXT NOT NULL, status TEXT NOT NULL,
         created_at TIMESTAMPTZ NOT NULL, updated_at TIMESTAMPTZ NOT NULL,
         references_json JSONB COMPRESSION lz4 NOT NULL, error_json JSONB NOT NULL, recovery_key TEXT NOT NULL DEFAULT ''"""),
-    RETRY_GUARDS: ("request_digest", "request_digest TEXT NOT NULL, expired_at TIMESTAMPTZ NOT NULL"),
 }
 
 
@@ -55,7 +52,7 @@ def create_schema(connection):
     connection.execute(f"CREATE INDEX IF NOT EXISTS {TABLE}_pending_idx ON {TABLE}(instruction_id) "
                        f"WHERE (error_json ->> 'code') = '{PROJECTION_PENDING_CODE}'")
     connection.execute(f"CREATE INDEX IF NOT EXISTS {TABLE}_expired_idx ON {TABLE}(updated_at) WHERE status='expired'")
-    connection.execute(f"CREATE INDEX IF NOT EXISTS {RETRY_GUARDS}_expiry_idx ON {RETRY_GUARDS}(expired_at)")
+    connection.execute(f"CREATE INDEX IF NOT EXISTS {TABLE}_executing_idx ON {TABLE}(instruction_id) WHERE status='executing'")
 
 
 def _install_partition(connection, parent_schema, schema, service, table, key, columns):

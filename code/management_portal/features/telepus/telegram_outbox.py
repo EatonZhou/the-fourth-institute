@@ -43,7 +43,13 @@ def collect(router, state, *, force=False):
                     chunk["reply_to_telegram_message_id"] = item.get("reply_to_telegram_message_id")
                 if index == len(pieces) - 1:
                     chunk.update(reply_markup=item.get("reply_markup"), question_session=item.get("question_session"))
-                task_id = f"{batch}.{len(task_ids):06d}"
+                if item.get("delivery"):
+                    chunk.update(delivery=item["delivery"], generation=item["generation"])
+                    task_id = outbound.delivery_id(chat, item, index)
+                    if task_id in task_ids:
+                        continue
+                else:
+                    task_id = f"{batch}.{len(task_ids):06d}"
                 payload = {"chat_id": chat, "telegram_user_id": row["telegram_user_id"],
                            "item": outbound.transport_item(chunk)}
                 outbound.tasks.enqueue(conn.raw, kind=KIND, task_id=task_id, payload=payload,

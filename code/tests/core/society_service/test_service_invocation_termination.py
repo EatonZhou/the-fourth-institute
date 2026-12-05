@@ -12,6 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 from unittest.mock import Mock
 
+from tests.support.shared_search_invocation_test_support import activate_search
 import pytest
 from tests.support.rpc_test_support import socket_rpc_authenticator
 
@@ -84,7 +85,7 @@ def test_explicit_controls_keep_terminal_and_unsubmitted_batch_statuses(runtime,
     for index, status in enumerate(("completed", "failed", "cancelled")):
         observe(plan, index, status)
     if control == "refresh":
-        prepare(runtime, job(generation=2))
+        prepare(runtime, activate_search(job(generation=2)))
     else:
         runtime.owner.cancel_invocation(job=job(), surface="knowledge", deleted=control == "delete")
     result = runtime.owner.read_plan(job=job(), surface="knowledge")
@@ -103,7 +104,7 @@ def test_failure_reason_survives_later_controls_and_new_generation_is_isolated(r
     plan = prepare(runtime)
     fail(runtime, plan)
     if control == "refresh":
-        new = prepare(runtime, job(generation=2))
+        new = prepare(runtime, activate_search(job(generation=2)))
         assert not new["fenced"] and new["fence_reason"] == ""
         assert submit(runtime, new, 0)["status"] == "queued"
     else:
@@ -123,9 +124,9 @@ def test_cancel_before_prepare_and_delete_across_generations_remain_fenced(runti
         prepare(runtime)
     if deleted:
         with pytest.raises(ServiceInvocationConflict):
-            prepare(runtime, job(generation=2))
+            prepare(runtime, activate_search(job(generation=2)))
     else:
-        assert not prepare(runtime, job(generation=2))["fenced"]
+        assert not prepare(runtime, activate_search(job(generation=2)))["fenced"]
     assert not prepare(runtime, job(actor="bob"))["fenced"]
     assert not prepare(runtime, job(search_id="another"))["fenced"]
 
@@ -135,7 +136,7 @@ def test_delete_fences_all_generations_even_when_requested_through_completed_his
     plan = prepare(runtime)
     for index in range(len(PROMPTS)):
         observe(plan, index, "completed")
-    prepare(runtime, job(generation=2))
+    prepare(runtime, activate_search(job(generation=2)))
     runtime.owner.cancel_invocation(job=job(), surface="knowledge", deleted=True)
     for generation, status in ((1, "completed"), (2, "prepared")):
         receipt = runtime.owner.read_plan(job=job(generation=generation), surface="knowledge")

@@ -2,6 +2,7 @@
 
 :module: workflow.paper
 """
+import hashlib
 from tests.support.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
 from management_common.runtime_configuration import configuration
 from pathlib import Path
@@ -188,7 +189,7 @@ def test_catalog_sync_uses_only_changed_ids_for_reviews_and_bookmarks(monkeypatc
         paper_state_store.append("reviews", {"review_id": "test-review", "paper_id": ids[0]})
         presentation_store.set_favorite("alice", "paper", ids[1], True)
         current = paper_library.sync_catalog(request, "alice")
-        assert current["favorite_added"] == [ids[1]]
+        assert current["favorite_ids"] == [ids[1]]
         assert [(row["id"], row["review_count"]) for row in current["upserts"]] == [(ids[0], 1)]
         assert not current["more"] and not current["reset"]
         request["cursor"] = current["cursor"]
@@ -196,7 +197,7 @@ def test_catalog_sync_uses_only_changed_ids_for_reviews_and_bookmarks(monkeypatc
         paper_state_store.delete("reviews", "test-review")
         presentation_store.forget_favorite_target("paper", ids[1])
         current = paper_library.sync_catalog(request, "alice")
-        assert current["favorite_removed"] == [ids[1]]
+        assert current["favorite_ids"] == []
         assert [(row["id"], row["review_count"]) for row in current["upserts"]] == [(ids[0], 0)]
         with pytest.raises(PermissionError):
             paper_library.sync_catalog(request, "bob")
@@ -238,7 +239,7 @@ def test_catalog_index_only_authorizes_changed_ids_and_emits_known_removals(monk
     assert inspected == ids[:1]
     inspected.clear()
     store.apply(ChangeSet(adapter="paper", deletes=(ids[1], hidden)))
-    assert poll()["removed"] == [ids[1]]
+    assert set(poll()["removed"]) == {hashlib.sha256(key.encode()).hexdigest() for key in (ids[1],hidden)}
     assert set(inspected) == {ids[1], hidden}
 
 
@@ -267,7 +268,7 @@ def test_catalog_bootstrap_replays_inflight_edits_after_restart(monkeypatch):
     assert not second["reset"] and second["more"] and len(second["upserts"]) == 2
     delta = page(reader, second["cursor"])
     assert not delta["more"] and not delta["reset"]
-    assert delta["removed"] == [deleted["resource_id"]]
+    assert delta["removed"] == [hashlib.sha256(deleted["resource_id"].encode()).hexdigest()]
     assert [row["title"] for row in delta["upserts"]] == ["Changed mid-scan"]
 
 

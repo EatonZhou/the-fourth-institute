@@ -24,7 +24,6 @@ DECLARATIONS = (
                R("area", description="实例清单中的数据区域名"), R("target", description="新数据区域的绝对路径"), mutates=True, target="area"),
     _operation("GetPortalInstanceOperation", "读取本实例最新控制任务，限网页登录管理员。"),
     _operation("GetPortalWallScheduling", "读取 WALL 调度状态，限网页登录管理员。"),
-    _operation("SetPortalWallScheduling", "切换 WALL 调度，限网页登录管理员。", R("enabled", "boolean", "是否启用该设置"), mutates=True),
     _operation("GetPortalFeatureSwitch", "读取具名 Portal 功能开关，限网页登录管理员。", R("name", description="Portal 功能开关名称")),
     _operation("SetPortalFeatureSwitch", "修改具名 Portal 功能开关，限网页登录管理员。",
                R("name", description="Portal 功能开关名称"), R("enabled", "boolean", "是否启用该设置"), mutates=True, target="name"),

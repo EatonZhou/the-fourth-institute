@@ -56,16 +56,8 @@ UPDATE_CONTRACT = {
                        "properties": {"number": deepcopy(_VERSION_NUMBER)},
                        "additionalProperties": True}],
         },
-        "version_recovery_change_ids": {
-            "type": "array", "minItems": 1, "maxItems": 8, "uniqueItems": True,
-            "items": {"type": "string", "minLength": 1, "description": "原内容变更审计 ID。"},
-            "description": "按原链顺序提供版本修复证据；必须同给完整 text 与非空版本，领域验证原链、身份及正文不变。",
-        },
     },
     "oneOf": [{"required": ["text"]}, {"required": ["body"]}],
-    "allOf": [{"if": {"required": ["version_recovery_change_ids"]},
-               "then": {"required": ["text", "expected_version"],
-                        "properties": {"expected_version": {"not": {"type": "null"}}}}}],
 }
 
 SKILL_UPDATE_CONTRACT = {

@@ -77,8 +77,7 @@ def test_digest_one_count_only_summary_per_window(reminder):
     assert len(r.server.sent) == 1
     r.box['pending_requests'] = [asked('a'), asked('e')]
     r.now[0] += DIGEST_SECONDS
-    # The durable send queue schedules retries on the PostgreSQL clock.
-    make_weixin_retry_due(r.adapter.router.store, ACTOR)
+    make_weixin_retry_due(r.notices.router, ACTOR)
     due(r)
     assert sent_text(r) == '❓ 1 个问题在等你：助手 1（回 Portal 回答）'
 

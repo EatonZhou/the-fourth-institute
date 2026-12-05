@@ -357,14 +357,13 @@ def execute_handoff(
 
 @contextmanager
 def _handoff_lease(lineage_id, handoff_id, actor=None):
-    import psycopg
     from management_common.portal.database import portal_database
     handoff_id = _text(handoff_id, 80).lower()
     key = int.from_bytes(hashlib.sha256(f'handoff:{lineage_id}:{handoff_id}'.encode()).digest()[:8],
                          'big', signed=True)
     db = portal_database(schema='directory_lifecycle')
-    with psycopg.connect(db.dsn, autocommit=True, connect_timeout=30) as session:
-        if not session.execute('SELECT pg_try_advisory_lock(%s)', (key,)).fetchone()[0]:
+    with db.advisory_lock(key, blocking=False, yield_session=True) as session:
+        if session is None:
             raise LineageConflictError("Handoff 正在准备，请等待当前 attempt 完成")
         writer = None
         try:

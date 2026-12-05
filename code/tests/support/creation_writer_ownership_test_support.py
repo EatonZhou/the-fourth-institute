@@ -35,7 +35,8 @@ def run_handoff_writer(runtime, host_home, root, lineage_id, handoff_id, pipe):
     with MonkeyPatch.context() as patch:
         patch.setattr(aggregate, "DATA_ROOT", root)
         patch.setattr(host_instances, "user_home", lambda: host_home)
-        patch.setattr(permission_system, "configured_mode", lambda: permission_system.OPEN)
+        from tests.support.permission_test_support import install_domain_test_backend
+        install_domain_test_backend(patch)
         install_resource_boundary(patch)
         patch.setattr(handoff_preparation, "prepare_items", pause)
         handoffs.execute_handoff(lineage_id, handoff_id, "sample_admin")

@@ -9,7 +9,7 @@ import pytest
 from management_common.portal.database import portal_database
 from management_common.lifetime_execution_lease import execution_lease
 from management_portal.resources.creation import Creation, get_resource_creation
-from management_portal.society_service.creation_intents import CreationIntent
+from management_portal.society_service.creation_intents import tasks, read_intent, CreationIntent
 from management_portal.society_service.isa import build_kernel
 from management_portal.hatg.contracts import InstructionCall, InstructionContext
 from tests.support.permission_test_support import Fact, enable
@@ -68,7 +68,7 @@ def test_cancel_idempotent_and_original_replay_refused(world, tmp_path):
     with pytest.raises(ValueError, match='cancelled'), intent.open(lambda: pytest.fail('reallocation')):
         pass
     with portal_database(schema='directory_lifecycle').read() as conn:
-        row = conn.execute('SELECT snapshot FROM society_creation_intents WHERE operation_id=%s', (intent.key,)).fetchone()
+        row = read_intent(conn,intent.key)
     assert row['snapshot']['cancellation']['actor'] == 'contributor'
 
 
@@ -160,8 +160,7 @@ def test_normal_synchronous_legacy_completion(world, tmp_path):
     assert result['cancelled'] and result['cleanup_complete'] and not result['errors']
     assert not (tmp_path/'allocated').exists()
     with creation.db.read() as conn:
-        snapshot = conn.execute('SELECT snapshot FROM society_creation_intents WHERE operation_id=%s',
-            (intent.key,)).fetchone()['snapshot']
+        snapshot = read_intent(conn,intent.key)['snapshot']
     proof = snapshot['normal_handler_completion']
     assert proof['receipt'] == kernel.store.get(original)
     assert proof['intent_key'] == intent.key and proof['creation_key'] == creation.key
@@ -195,7 +194,7 @@ def test_legacy_completion_refuses_unproven_paths(world, tmp_path, failure):
     elif failure in {'fork', 'pending_fork'}:
         if failure == 'fork':
             intent.request['payload']['initialize_from_source'] = True
-            creation.db.write(lambda conn: conn.execute('UPDATE society_creation_intents SET request=%s::jsonb WHERE operation_id=%s',
+            creation.db.write(lambda conn: conn.execute(f"UPDATE {tasks()} SET payload=jsonb_set(payload,'{{request}}',%s::jsonb) WHERE kind='resource-creation' AND task_id=%s",
                 (json.dumps(intent.request), intent.key)))
             creation.db.write(lambda conn: conn.execute('UPDATE resource_creations SET payload=%s::jsonb WHERE resource_id=%s',
                 (json.dumps(intent.request), RESOURCE)))
@@ -214,7 +213,7 @@ def test_legacy_completion_refuses_unproven_paths(world, tmp_path, failure):
         creation.db.write(lambda conn: conn.execute('UPDATE resource_creations SET artifacts=%s::jsonb WHERE resource_id=%s',
             (json.dumps(row['artifacts']), RESOURCE)))
     elif failure == 'intent_key':
-        creation.db.write(lambda conn: conn.execute('UPDATE society_creation_intents SET operation_id=%s WHERE operation_id=%s',
+        creation.db.write(lambda conn: conn.execute(f"UPDATE {tasks()} SET task_id=%s WHERE kind='resource-creation' AND task_id=%s",
             ('resident:wrong', intent.key)))
     elif failure == 'creation_key':
         creation.db.write(lambda conn: conn.execute('UPDATE resource_creations SET operation_id=%s WHERE resource_id=%s',

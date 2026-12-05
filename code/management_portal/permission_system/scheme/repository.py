@@ -4,7 +4,7 @@ Built-in rules are explicitly installed from verified published sources and are 
 in place; a built-in scheme is used as it is (its instance takes edits like
 any other), and rules built on it start as a copy.  Custom rules are stored
 in ``permission.schemes`` with a version for compare-and-set updates.
-``permission.active_scheme`` names the scheme the permission system uses
+``permission.state.scheme_id`` names the scheme the permission system uses
 (the default scheme until another one is activated): with the permission
 system on, decisions read its instance; with it off, its instance is
 brought up to date when the permission system is turned on.  The instance
@@ -20,6 +20,7 @@ import threading
 from pathlib import Path
 from typing import Any
 
+from ..versions import invalidate_after_commit
 from ..engine.store import DEFAULT_SCHEME, Store
 from management_portal.hatg.declarations import DecisionSlot, decision_elements
 
@@ -255,7 +256,7 @@ class Schemes:
     def active(self, connection=None) -> str:
         """The scheme the permission system uses; the default scheme until another one is activated."""
         with self.store.read(connection) as connection:
-            row = self.store.execute(connection, "SELECT scheme_id FROM {s}.active_scheme").fetchone()
+            row = self.store.execute(connection, "SELECT scheme_id FROM {s}.state").fetchone()
         return row["scheme_id"] if row is not None else DEFAULT_SCHEME
 
     def version(self, scheme_id: str, connection=None) -> int:
@@ -287,7 +288,7 @@ class Schemes:
         with self.store.read(connection) as connection:
             row = self.store.execute(
                 connection, "SELECT source_scheme_id, rules, digest, extract(epoch FROM recorded_at) AS recorded_at"
-                " FROM {s}.scheme_sources WHERE scheme_id = %s", (scheme_id,)).fetchone()
+                " FROM {s}.scheme_sources WHERE scheme_id = %s AND source_scheme_id IS NOT NULL", (scheme_id,)).fetchone()
             if row is None:
                 return None
             current = self._current_digest(row["source_scheme_id"], connection)
@@ -303,25 +304,14 @@ class Schemes:
         """The last merge recorded for ``scheme_id``: of its source's changes into a copy, or of a release's rules
         into a built-in scheme's own instance (``source_scheme_id`` is then the scheme itself)."""
         with self.store.read(connection) as connection:
-            merged = self.store.execute(
-                connection, "SELECT source_scheme_id, from_digest, to_digest, conflicts, unrestored, deleted_again, merged_by,"
-                " auth_diff, regenerated, extract(epoch FROM merged_at) AS merged_at FROM {s}.scheme_merges WHERE scheme_id = %s",
-                (scheme_id,)).fetchone()
-        if merged is None:
-            return None
-        return {"source_scheme_id": merged["source_scheme_id"], "from_digest": merged["from_digest"],
-                "to_digest": merged["to_digest"], "conflicts": list(merged["conflicts"]),
-                "unrestored": list(merged["unrestored"]), "deleted_again": list(merged["deleted_again"]),
-                "merged_by": merged["merged_by"], "merged_at": float(merged["merged_at"]),
-                # Merges recorded before the report existed have none.
-                "auth_diff": merged["auth_diff"],
-                # False when only instruction classifications changed: the instance stayed as it was.
-                "regenerated": merged["regenerated"]}
+            row = self.store.execute(connection,
+                "SELECT merge_report FROM {s}.scheme_sources WHERE scheme_id=%s", (scheme_id,)).fetchone()
+            return row["merge_report"] if row else None
 
     def locked_source(self, scheme_id: str, connection) -> dict[str, Any] | None:
         """The source record of ``scheme_id`` locked until the caller's transaction ends: one merge at a time."""
         row = self.store.execute(connection, "SELECT source_scheme_id, rules, digest FROM {s}.scheme_sources"
-                                             " WHERE scheme_id = %s FOR UPDATE", (scheme_id,)).fetchone()
+                                             " WHERE scheme_id = %s AND source_scheme_id IS NOT NULL FOR UPDATE", (scheme_id,)).fetchone()
         return None if row is None else {"scheme_id": row["source_scheme_id"], "rules": dict(row["rules"]), "digest": row["digest"]}
 
     def record_merge(self, scheme_id: str, source_id: str, *, from_digest: str, to_digest: str,
@@ -330,23 +320,19 @@ class Schemes:
         """Keep what the last merge of ``scheme_id`` left to a person: its conflicts, edits not written back, rows left deleted,
         what it granted and took away (``auth_diff``) and whether the instance was generated again.  A built-in scheme
         records a release's rules as its own merge."""
-        self.store.execute(
-            connection, "INSERT INTO {s}.scheme_merges (scheme_id, source_scheme_id, from_digest, to_digest, conflicts, unrestored,"
-            " deleted_again, merged_by, auth_diff, regenerated, merged_at)"
-            " VALUES (%s, %s, %s, %s, %s::jsonb, %s::jsonb, %s::jsonb, %s, %s::jsonb, %s, now())"
-            " ON CONFLICT (scheme_id) DO UPDATE SET"
-            " source_scheme_id = EXCLUDED.source_scheme_id, from_digest = EXCLUDED.from_digest, to_digest = EXCLUDED.to_digest,"
-            " conflicts = EXCLUDED.conflicts, unrestored = EXCLUDED.unrestored, deleted_again = EXCLUDED.deleted_again,"
-            " merged_by = EXCLUDED.merged_by, auth_diff = EXCLUDED.auth_diff, regenerated = EXCLUDED.regenerated,"
-            " merged_at = EXCLUDED.merged_at",
-            (scheme_id, source_id, from_digest, to_digest, json.dumps(conflicts, ensure_ascii=False),
-             json.dumps(unrestored, ensure_ascii=False), json.dumps(deleted_again, ensure_ascii=False), merged_by,
-             json.dumps(auth_diff, ensure_ascii=False), regenerated))
+        report = {"source_scheme_id": source_id, "from_digest": from_digest, "to_digest": to_digest,
+                  "conflicts": conflicts, "unrestored": unrestored, "deleted_again": deleted_again,
+                  "merged_by": merged_by, "auth_diff": auth_diff, "regenerated": regenerated}
+        self.store.execute(connection,
+            "INSERT INTO {s}.scheme_sources(scheme_id,merge_report) "
+            "VALUES (%s,%s::jsonb || jsonb_build_object('merged_at',extract(epoch FROM now()))) "
+            "ON CONFLICT(scheme_id) DO UPDATE SET merge_report=excluded.merge_report",
+            (scheme_id, json.dumps(report, ensure_ascii=False)))
 
     def sources(self) -> dict[str, dict[str, Any]]:
         """``{scheme_id: {scheme_id of its source, outdated}}`` for every copy that records its source."""
         with self.store.read() as connection:
-            rows = self.store.execute(connection, "SELECT scheme_id, source_scheme_id, digest FROM {s}.scheme_sources").fetchall()
+            rows = self.store.execute(connection, "SELECT scheme_id, source_scheme_id, digest FROM {s}.scheme_sources WHERE source_scheme_id IS NOT NULL").fetchall()
             source_ids = {row["source_scheme_id"] for row in rows}
             if not source_ids:
                 return {}
@@ -378,10 +364,12 @@ class Schemes:
     def activate(self, scheme_id: str, *, actor: str, connection=None) -> None:
         with self.store.transaction(connection) as connection:
             self.store.execute(
-                connection, "INSERT INTO {s}.active_scheme (singleton, scheme_id, selected_by, selected_at) VALUES (TRUE, %s, %s, now())"
-                " ON CONFLICT (singleton) DO UPDATE SET scheme_id = EXCLUDED.scheme_id,"
-                " selected_by = EXCLUDED.selected_by, selected_at = EXCLUDED.selected_at", (scheme_id, actor))
-            self.store.bump(connection)
+                connection, "INSERT INTO {s}.state (singleton, version, path_version, scheme_id, selected_by, selected_at)"
+                " VALUES (TRUE, 1, 1, %s, %s, now()) ON CONFLICT (singleton) DO UPDATE SET"
+                " version={s}.state.version+1,path_version={s}.state.path_version+1,"
+                " scheme_id=excluded.scheme_id,selected_by=excluded.selected_by,selected_at=excluded.selected_at",
+                (scheme_id, actor))
+            invalidate_after_commit(self.store.database, "permission", connection)
 
     def create(self, document: dict[str, Any], *, actor: str, connection=None) -> CompiledScheme:
         compiled = self.compile(document)
@@ -393,8 +381,9 @@ class Schemes:
                 connection, "INSERT INTO {s}.schemes (scheme_id, document, version, created_by, updated_by)"
                 " VALUES (%s, %s::jsonb, 1, %s, %s) ON CONFLICT DO NOTHING RETURNING version",
                 (scheme_id, json.dumps(document, ensure_ascii=False), actor, actor)).fetchone()
-        if row is None:
-            raise SchemeConflict(f"方案 {scheme_id} 已存在")
+            if row is None:
+                raise SchemeConflict(f"方案 {scheme_id} 已存在")
+            invalidate_after_commit(self.store.database, "permission", connection)
         return compiled
 
     def update(self, scheme_id: str, document: dict[str, Any], *, expected_version: int | None, actor: str,
@@ -427,8 +416,7 @@ class Schemes:
                 (scheme_id, expected_version, expected_version)).fetchone()
             if row is None:
                 self._conflict(connection, scheme_id, expected_version)
-            self.store.execute(connection, "DELETE FROM {s}.scheme_sources WHERE scheme_id = %s", (scheme_id,))
-            self.store.execute(connection, "DELETE FROM {s}.scheme_merges WHERE scheme_id = %s", (scheme_id,))
+            self.store.execute(connection, "DELETE FROM {s}.scheme_sources WHERE scheme_id = %s AND source_scheme_id IS NOT NULL", (scheme_id,))
             self.store.scoped(scheme_id).drop(connection)
 
     def _conflict(self, connection, scheme_id: str, expected_version: int | None) -> None:

@@ -10,7 +10,7 @@ def _live_resident_workspaces():
     with get_lineage_data_store().database.read() as connection:
         rows = connection.execute(
             "SELECT resident_id, owned_workspace_id FROM residents "
-            "WHERE deleted_at IS NULL AND owned_workspace_id IS NOT NULL"
+            "WHERE owned_workspace_id IS NOT NULL"
         ).fetchall()
     return {row["resident_id"]: row["owned_workspace_id"] for row in rows}
 

@@ -122,7 +122,7 @@ def run(job_id: str, *, backend) -> None:
     if not job:
         raise KeyError("paper collection job not found")
     actor = require_actor(str(job.get("created_by") or ""))
-    if job.get("status") in {"done", "error", "cancelled", "deleted"} or job.get("deleted"):
+    if job.get("status") in {"done", "error", "cancelled"}:
         return
     require_job_input(job)
     work_dir = backend.PAPER_COLLECTOR_WORK_ROOT / job_id
@@ -135,7 +135,7 @@ def run(job_id: str, *, backend) -> None:
 
     def cancelled() -> bool:
         latest = backend._paper_collection_job_by_id(job_id) or {}
-        if not latest or latest.get("deleted") or latest.get("status") in {"cancelled", "deleted"}:
+        if not latest or latest.get("status") in {"cancelled"}:
             return True
         from . import job_records, state_store
         if current_attempt():

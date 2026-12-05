@@ -26,62 +26,8 @@ def _read_lineage_for_deletion(lineage_id: str, actor: str) -> dict[str, Any]:
     return canonical_view(lineage_aggregate.read_lineage_state(lineage_id), resource_id=lineage_id, actor=_text(actor, 120))
 
 
-def _stage_empty_lineage_deletion(
-    lineage: dict[str, Any],
-    actor: str,
-) -> dict[str, Any]:
-    lineage_id = str(lineage["lineage_id"])
-    store = lineage_aggregate.lineage_catalog_store().state_store
-    from . import effect_script_journal as lineage_effect_script_journal
-    lineage_effect_script_journal.ensure_deletion_can_settle(lineage_id)
-    existing = lineage_aggregate.lineage_deletion_intent(lineage_id)
-    if existing:
-        if int(existing.get("definition_revision") or -1) != int(
-            lineage.get("revision") or 0
-        ):
-            raise LineageConflictError("Lineage changed after deletion was prepared")
-        return existing
-
-    source = lineage_state._lineage_dir(lineage_id)
-    from management_common.directory.paths import validate_removal
-    validate_removal(source)
-    operation_id = f"lineage-delete_{secrets.token_hex(12)}"
-    deleted_at = lineage_state._now_iso()
-    intent = {
-        "operation_id": operation_id,
-        "lineage_id": lineage_id,
-        "definition_revision": int(lineage.get("revision") or 0),
-        "source_path": str(source),
-        "deleted_at": deleted_at,
-        "deleted_by": actor,
-        "phase": "prepared",
-        "last_error": "",
-        "definition": _clone_json(lineage),
-    }
-    with store.lineage_deletion_operations.transaction(lineage_id) as state:
-        if state:
-            raise LineageConflictError("Another Lineage deletion is in progress")
-        state.update(intent)
-    return intent
-
-
 def _lineage_project_folder(lineage_id: str, project_id: str) -> Path:
     return lineage_storage.lineage_folder_for_project(lineage_id, project_id)
-
-def _sync_deleted_lineage_resource_identity(
-    lineage: dict[str, Any],
-    actor: str,
-    deleted_at: str,
-) -> None:
-    tombstone = {
-        **lineage,
-        "deleted_at": deleted_at,
-        "deleted_by": actor,
-        "updated_at": deleted_at,
-        "updated_by": actor,
-    }
-    lineage_state._sync_lineage_resource_identity(tombstone)
-
 
 def _new_lineage_base(
     lineage_id: str,
@@ -299,11 +245,9 @@ def update_lineage_metadata(
     payload: dict[str, Any],
     actor: str,
 ) -> dict[str, Any]:
-    """Update Lineage-owned metadata and fragments without accepting a whole graph body."""
+    """Update Lineage-owned metadata without accepting a whole graph body."""
 
     actor_id = _safe_actor(actor)
-    if "fragments" in payload and not isinstance(payload["fragments"], list):
-        raise ValueError("fragments 必须是数组")
     with lineage_aggregate.lineage_scope(lineage_id):
         current = lineage_aggregate.read_lineage(lineage_id, actor=actor)
         lineage_aggregate.ensure_manager(current, actor_id)
@@ -370,10 +314,6 @@ def _lineage_with_metadata(
     Validates the payload and writes nothing.
     """
     lineage = _clone_json(current)
-    if "fragments" in payload:
-        lineage["fragments"] = lineage_state._normalize_lineage_payload(
-            {**_clone_json(current), "fragments": payload["fragments"]}, current, actor_id,
-        )["fragments"]
     previous_project_id = _text(current.get("project_id"), 120)
     if "run_as_principal" in payload:
         raise ValueError("run_as_principal 已移除；自动运行使用 Lineage Leader 的身份")
@@ -437,10 +377,12 @@ def delete_lineage(lineage_id: str, actor: str) -> dict[str, Any]:
 def prepare_lineage_deletion(lineage_id: str, actor: str):
     """Own exclusion from termination through the enclosing identity commit."""
     with lineage_aggregate.execution_authority(lineage_id), lineage_aggregate.lineage_scope(lineage_id):
-        pending = lineage_aggregate.lineage_deletion_intent(lineage_id)
-        if pending.get('phase') == 'committed':
-            lineage_aggregate.ensure_manager(pending['definition'], actor)
-            yield lambda: _finish_empty_lineage_deletion(pending)
+        previous = lineage_aggregate.lineage_deletion_record(lineage_id)
+        if previous:
+            from management_portal import permission_system
+            if not permission_system.allows(actor, "DeleteLineage", {"lineage_id": lineage_id}):
+                raise PermissionError("Lineage deletion requires management access")
+            yield lambda: _deletion_result(lineage_id, previous)
             return
         lineage = _read_lineage_for_deletion(lineage_id, actor)
         lineage_aggregate.ensure_manager(lineage, actor)
@@ -448,8 +390,9 @@ def prepare_lineage_deletion(lineage_id: str, actor: str):
         resident_domain.terminate_lineage_scripts(lineage_id, actor)
         preparation = resident_domain.prepare_registered_lineage_deletion(lineage_id, preferred_resident_id, actor)
         if preparation is None:
-            intent = _stage_empty_lineage_deletion(lineage, actor)
-            yield lambda: _commit_empty_lineage_deletion(lineage_id, actor, lineage, intent)
+            from management_common.directory.paths import validate_removal
+            validate_removal(lineage_state._lineage_dir(lineage_id))
+            yield lambda: _commit_empty_lineage_deletion(lineage_id, actor, lineage)
             return
         with preparation as commit_residents:
             def commit():
@@ -469,47 +412,24 @@ def _check_project_principal_children(lineage):
             raise ValueError('Project principal still manages child Lineages')
 
 
-def _commit_empty_lineage_deletion(lineage_id, actor, lineage, intent):
+def _commit_empty_lineage_deletion(lineage_id, actor, lineage):
+    from .. import system_workflow_switches
+    from ..changes import lineage_changed
+
     _check_project_principal_children(lineage)
-    operation_id = str(intent["operation_id"])
-    removed = False
-    with lineage_aggregate.lineage_scope(lineage_id):
-        current = lineage_aggregate.lineage_deletion_intent(lineage_id)
-        if current:
-            if str(current.get("operation_id") or "") != operation_id:
-                raise LineageConflictError("Lineage deletion operation changed")
-            latest = lineage_aggregate.lineage_catalog_store().get(lineage_id)
-            if int(latest.get("revision") or 0) != int(
-                intent["definition_revision"]
-            ):
-                raise LineageConflictError("Lineage changed after deletion was prepared")
-            catalog = lineage_aggregate.lineage_catalog_store()
-            def commit():
-                catalog.remove(lineage_id, deleted_by=str(intent['deleted_by']))
-                with catalog.state_store.lineage_deletion_operations.transaction(lineage_id) as state:
-                    state.update({**intent, 'phase': 'committed'})
-                from .. import followup_tasks, system_workflow_switches
-                catalog.state_store.database.write(lambda c: followup_tasks.stage(
-                    c, "tombstone", operation_id, lineage_id=lineage_id, operation_id=operation_id))
-                system_workflow_switches.defer_definition_projection(lineage_id, lineage)
-            catalog.state_store.transaction(commit)
-            removed = True
-
-    if removed:
-        from management_portal.society_service.changes import lineage_changed
-
-        lineage_changed(lineage_id)
-    return _finish_empty_lineage_deletion(intent)
+    catalog = lineage_aggregate.lineage_catalog_store()
+    def commit():
+        if int(catalog.get(lineage_id)["revision"]) != int(lineage["revision"]):
+            raise LineageConflictError("Lineage changed after deletion was prepared")
+        catalog.remove(lineage_id, deleted_by=actor)
+        system_workflow_switches.defer_definition_projection(lineage_id, lineage)
+    catalog.state_store.transaction(commit)
+    lineage_changed(lineage_id)
+    return _deletion_result(lineage_id, lineage_aggregate.lineage_deletion_record(lineage_id))
 
 
-def _finish_empty_lineage_deletion(intent):
-    lineage_id = intent['lineage_id']
-    store = lineage_aggregate.lineage_catalog_store().state_store
-    from .. import followup_tasks
-    task = store.database.write(lambda c: followup_tasks.stage(c, "tombstone", intent["operation_id"],
-                         lineage_id=lineage_id, operation_id=intent["operation_id"]))
-    store.database.after_commit(lambda: followup_tasks.wake(task))
+def _deletion_result(lineage_id, decision):
+    from management_common.database.time import iso_time
     from management_common.directory.cleanup_store import get_directory_cleanup_store
-    return {'lineage_id': lineage_id, 'operation_id': intent['operation_id'],
-            'deleted_at': str(intent['deleted_at']),
-            'directory_cleanup': get_directory_cleanup_store().status(owner_id=lineage_id)}
+    return {"lineage_id": lineage_id, "operation_id": decision["cause"], "deleted_at": iso_time(decision["deleted_at"]),
+            "directory_cleanup": get_directory_cleanup_store().status(owner_id=lineage_id)}

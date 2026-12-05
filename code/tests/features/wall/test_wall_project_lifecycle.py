@@ -22,10 +22,11 @@ def _register(root, parent, actor):
 
 
 def _audit(key):
+    from management_common.state import deletions
     with store.database().read() as db:
-        return [dict(row) for row in db.execute(
-            "SELECT wall_id, project_id, actor, authority FROM wall_unregister_audit WHERE wall_id=%s", (key,),
-        )]
+        row = deletions.get(db, "wall", key)
+    return [dict(wall_id=key, project_id=row["project_id"], actor=row["deleted_by"],
+                 authority=row["cause"].split(":")[0])] if row else []
 
 
 def _setup(monkeypatch, tmp_path, permissions):

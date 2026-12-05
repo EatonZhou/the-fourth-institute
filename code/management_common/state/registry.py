@@ -1,0 +1,200 @@
+"""Owner and feature contracts for durable state, change hints and distribution."""
+from __future__ import annotations
+
+from dataclasses import dataclass, replace
+from importlib import import_module
+from hashlib import blake2s
+import re
+
+from management_common.portal.database import _database_schema
+
+
+@dataclass(frozen=True)
+class Table:
+    name: str
+    purpose: str
+    export: str
+    redact: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class DerivedRows:
+    table: str
+    foreign_id: str
+
+
+@dataclass(frozen=True)
+class ObjectKind:
+    kind: str
+    table: str
+    cascade: tuple[str, ...] = ()
+    explicit_delete: tuple[str, ...] = ()
+    derived: tuple[DerivedRows, ...] = ()
+
+
+@dataclass(frozen=True)
+class Stream:
+    name: str
+    sources: tuple[str, ...]
+    scope: str
+    key: str
+
+
+@dataclass(frozen=True)
+class Reading:
+    prefix: str
+    position: str
+
+
+@dataclass(frozen=True)
+class Cleanup:
+    kind: str
+    service: str
+    reference: str
+
+    def handler(self, objects, cause):
+        module, name = self.reference.split(":")
+        return getattr(import_module(module), name)(objects, cause)
+
+
+@dataclass(frozen=True)
+class Notification:
+    table: str
+    domain: str
+    key_column: str | None = None
+    columns: tuple[str, ...] = ()
+    revision_column: str | None = None
+    maintained_by: str | None = None
+
+
+@dataclass(frozen=True)
+class StateDeclaration:
+    owner: str
+    tables: tuple[Table, ...] = ()
+    objects: tuple[ObjectKind, ...] = ()
+    notifications: tuple[Notification, ...] = ()
+    streams: tuple[Stream, ...] = ()
+    reads: tuple[Reading, ...] = ()
+    tasks: tuple[str, ...] = ()
+    cleanups: tuple[Cleanup, ...] = ()
+
+
+def declarations(*services):
+    from management_common.feature_contributions import state_declarations
+    from management_common.tasks.kinds import KINDS
+    core = StateDeclaration("business_tasks", (
+        Table("business_tasks.tasks", "history", "clear"),
+        Table("business_tasks.scanner", "runtime", "clear"),
+    ))
+    from management_common.state.changes import STATE as change_streams
+    from management_common.state.reads import STATE as reading
+    result = (core, change_streams, reading, *services, *state_declarations())
+    from .deletions import cleanup_routes
+    routes = cleanup_routes()
+    # A cleanup-only feature may own no tables in this installation.
+    declared_names = {entry.owner for entry in result}
+    route_owners = {name.split(":")[0] for name in routes}
+    result += tuple(StateDeclaration(owner) for owner in sorted(route_owners - declared_names))
+    result = tuple(replace(entry, cleanups=tuple(
+        route for name, route in routes.items() if name.split(":")[0] == entry.owner
+    )) for entry in result)
+    owners = {}
+    declared_owners = set()
+    for entry in result:
+        if not isinstance(entry, StateDeclaration) or not entry.owner:
+            raise ValueError("A state declaration requires its owner")
+        if entry.owner in declared_owners:
+            raise ValueError(f"Duplicate state owner {entry.owner}")
+        declared_owners.add(entry.owner)
+        for rel in entry.tables:
+            physical_name(rel.name)
+            if rel.purpose not in {"business", "runtime", "cache", "history"}:
+                raise ValueError(f"Unknown table purpose for {rel.name}")
+            if rel.export not in {"keep", "clear", "omit"}:
+                raise ValueError(f"Missing export policy for {rel.name}")
+            if rel.name in owners:
+                raise ValueError(f"Duplicate table declaration for {rel.name}")
+            owners[rel.name] = entry.owner
+        for task in entry.tasks:
+            if task not in KINDS:
+                raise ValueError(f"Undeclared business task {task}")
+    for entry in result:
+        for rule in (*entry.objects, *entry.notifications):
+            if owners.get(rule.table) != entry.owner:
+                raise ValueError(f"{entry.owner} does not own {rule.table}")
+    return result
+
+
+def _identifier(value):
+    if not re.fullmatch("[a-z_][a-z_0-9]*", value) or len(value) > 63:
+        raise ValueError(f"Invalid SQL identifier {value!r}")
+    return value
+
+
+def physical_name(table):
+    schema, name = table.split(".")
+    return _database_schema(_identifier(schema)) + "." + _identifier(name)
+
+
+def trigger_names(rule):
+    if rule.maintained_by:
+        return (_identifier(rule.maintained_by),)
+    digest = blake2s(f"{rule.table}:{rule.domain}".encode(), digest_size=8).hexdigest()
+    prefix = f"notify_{digest}"
+    return (prefix,) if not rule.key_column else (prefix, prefix + "_update")
+
+
+def install_notifications(conn, entries):
+    """Install after owner DDL. Caller controls the transaction and schema namespace."""
+    rules = [rule for entry in entries for rule in entry.notifications]
+    schemas = {physical_name(rule.table).split(".")[0] for rule in rules}
+    for schema in sorted(schemas):
+        conn.execute(f"""CREATE OR REPLACE FUNCTION "{schema}".state_notify(
+                source text, domain text, object_key text, revision text DEFAULT NULL
+            ) RETURNS void LANGUAGE sql AS $$
+              SELECT pg_notify('tfi_changes', CASE WHEN octet_length(payload) >= 7800
+                   THEN source || ':' || domain || ':*' ELSE payload END)
+              FROM (SELECT concat_ws(':',source,domain,coalesce(object_key,'*'),revision) AS payload) p
+            $$""")
+    for rule in rules:
+        schema, name = physical_name(rule.table).split(".")
+        table = f'"{schema}"."{name}"'
+        domain = rule.domain
+        if not re.fullmatch("[a-z][a-z0-9_-]{0,62}", domain):
+            raise ValueError(f"Invalid notification domain {domain!r}")
+        triggers = trigger_names(rule)
+        if rule.maintained_by:
+            # Owner combines version advancement and state_notify in one trigger.
+            continue
+        base = triggers[0]
+        function = f'"{schema}"."{base}_fn"'
+        notify = f"""PERFORM "{schema}".state_notify(TG_TABLE_SCHEMA,'{domain}',"""
+        if not rule.key_column:
+            if rule.revision_column or rule.columns:
+                raise ValueError("Statement hints have no row columns")
+            body = notify + "'*');"
+            events = [("INSERT OR UPDATE OR DELETE OR TRUNCATE", "STATEMENT", "")]
+        else:
+            key = '"' + _identifier(rule.key_column) + '"'
+            revision = ('NEW."' + _identifier(rule.revision_column) + '"::text'
+                        if rule.revision_column else "NULL")
+            columns = dict.fromkeys((rule.key_column, *rule.columns))
+            if rule.revision_column:
+                columns[rule.revision_column] = None
+            condition = "WHEN (to_jsonb(OLD) IS DISTINCT FROM to_jsonb(NEW))"
+            if rule.columns:
+                comparisons = [f'OLD."{_identifier(c)}" IS DISTINCT FROM NEW."{c}"' for c in columns]
+                condition = "WHEN (" + " OR ".join(comparisons) + ")"
+            body = f"""IF TG_OP='DELETE' THEN
+                  {notify}OLD.{key}::text); RETURN NULL;
+                END IF;
+                IF TG_OP='UPDATE' AND OLD.{key} IS DISTINCT FROM NEW.{key} THEN
+                  {notify}OLD.{key}::text);
+                END IF;
+                {notify}NEW.{key}::text,{revision});"""
+            events = [("INSERT OR DELETE", "ROW", ""), ("UPDATE", "ROW", condition)]
+        conn.execute(f"CREATE OR REPLACE FUNCTION {function}() RETURNS trigger LANGUAGE plpgsql "
+                     f"AS $$ BEGIN {body} RETURN NULL; END $$")
+        for trigger, (event, level, when) in zip(triggers, events):
+            conn.execute(f'CREATE OR REPLACE TRIGGER "{trigger}" AFTER {event} ON {table} '
+                         f'FOR EACH {level} {when} EXECUTE FUNCTION {function}()')

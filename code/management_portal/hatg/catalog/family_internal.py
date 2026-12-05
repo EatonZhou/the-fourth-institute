@@ -55,23 +55,6 @@ DECLARATIONS = (
         R("resident_id", description="门面 Resident"), R("reply_to_message_id", description="门面外发消息 ID"),
         R("message", "object", "回复内容", properties=MESSAGE), P("business_ref", description="调用方业务记录"),
     ), (R("status", description="回复结果"), P("message_id", description="回复 ID"))),
-    _d("RelayMessage", ON_RESIDENT, "旧调用的兼容入口。新调用使用 RelayRequest、KeepFacadeNotice、ReassignRequest 或 ReplyToFacadeMessage。", (
-        R("resident_id", description="门面 Resident"),
-        P("message_id", description="门面中的原请求"),
-        P("member_id", description="转交或改派的成员"),
-        P("notice", "boolean", "由门面收下结果报告或告知。未转交的失败输入也可补收，原失败状态和回执保留"),
-        P("continue_previous", "boolean", "附带已核定的上一轮背景"),
-        P("reassign", "boolean", "把尚可改派的工作交给新成员"),
-        P("reason", description="转交、收下告知或改派的理由"),
-        P("reply_to_message_id", description="要回复的门面外发消息 ID"),
-        P("message", "object", "回复内容，含正文或附件 content_parts", properties=MESSAGE),
-        P("business_ref", description="回复的调用方业务记录"),
-    ), (
-        R("status", description="转交结果"),
-        P("message_id", description="承接或收到的消息 ID"),
-        P("member_id", description="实际承接的成员"),
-        P("previous_member_id", description="改派前的成员"),
-    ), one_of=(("message_id",), ("reply_to_message_id", "message"))),
     _d("GetFacadeSummaryStatus", ON_RESIDENT,
        "门面本人、本 Family Steward 或拥有该门面 @admin 权限的调用者可以读取成员摘要与来源版本。"
        "读取需要门面可见权限，并逐次核验上述身份。无变化时 needs_update=false。", (

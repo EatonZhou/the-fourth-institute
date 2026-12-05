@@ -19,6 +19,8 @@ def work_queries():
         f'"{_database_schema(schema)}"' for schema in ("society", "agent", "directory_lifecycle")
     )
     cutoff = "(CURRENT_TIMESTAMP - INTERVAL '1 day')"
+    from management_common.state.deletions import table as deleted_identities
+
     queries = {
         "society.queued_without_mailbox_or_active_group": f"""
             SELECT count(*) FROM {society}.conversation_input_states i
@@ -45,14 +47,15 @@ def work_queries():
               AND NOT EXISTS (SELECT FROM {society}.resident_mailbox m
                   WHERE (m.resident_id,m.message_id)=(i.resident_id,i.message_id))""",
         "society.deliveries_on_deleted_wires": f"""
-            SELECT count(*) FROM {society}.pending_event_deliveries d
-            LEFT JOIN {society}.lineage_edges w ON (w.lineage_id,w.edge_id)=(d.lineage_id,d.wire_id)
-            WHERE w.deleted_at < {cutoff} OR
-                (w.edge_id IS NULL AND (d.delivery_json->>'queued_at')::timestamptz < {cutoff})""",
+            SELECT count(*) FROM {society}.lineage_program_work d
+            LEFT JOIN {society}.lineage_edges w ON (w.lineage_id,w.edge_id)=(d.lineage_id,d.key)
+            LEFT JOIN {deleted_identities()} removed ON removed.kind='edge' AND removed.resource_id=d.key
+            WHERE d.collection='event_wires' AND w.edge_id IS NULL
+              AND (removed.deleted_at < {cutoff} OR (d.payload->>'queued_at')::timestamptz < {cutoff})""",
         "society.claimed_deliveries_without_attempt": f"""
-            SELECT count(*) FROM {society}.pending_event_deliveries
-            WHERE claim_token<>'' AND (delivery_json->>'queued_at')::timestamptz < {cutoff}
-              AND coalesce((delivery_json->>'attempt_count')::integer,0)=0""",
+            SELECT count(*) FROM {society}.lineage_program_work
+            WHERE collection='event_wires' AND secondary<>'' AND (payload->>'queued_at')::timestamptz < {cutoff}
+              AND coalesce((payload->>'attempt_count')::integer,0)=0""",
         "society.active_paths_without_open_steps": f"""
             SELECT count(*) FROM {society}.trigger_paths p
             WHERE p.status='active' AND p.occurred_at < {cutoff}
@@ -90,7 +93,7 @@ def followup_queries():
         "business_tasks.undeclared_kinds": f"""
             SELECT coalesce(jsonb_agg(x ORDER BY x.kind),'[]') FROM (
                 SELECT kind,count(*) AS affected FROM {tasks}
-                WHERE kind NOT IN (VALUES {kinds}) GROUP BY kind
+                WHERE kind NOT IN (VALUES {kinds}) AND state IN ('queued','running','expiring') GROUP BY kind
             ) x""",
         "business_tasks.scanners": f"""
             SELECT jsonb_agg(to_jsonb(x) ORDER BY x.owner_service) FROM (
@@ -112,9 +115,7 @@ def followup_queries():
             ) t""",
         "resource_registry.unconfirmed_changes": f"""
             SELECT count(*) FROM {registry}.content_changes c
-            LEFT JOIN {registry}.content_change_retention r USING (change_id)
-            WHERE r.committed_at IS NULL AND
-              coalesce(r.recorded_at, (c.payload->>'created_at')::timestamptz) < now() - interval '1 day'""",
+            WHERE (c.payload->>'created_at')::timestamptz < now() - interval '1 day'""",
         "resource_registry.projection_release_wait": f"""
             SELECT jsonb_build_object(
                 'pending',count(*), 'missing_enqueue_time',count(*)-count(enqueued_at),
@@ -137,11 +138,21 @@ def followup_queries():
 def observe_database(repo):
     counts, followup, unavailable = {}, {}, {}
     indexes, names, stats = [], {}, {}
+    state_protocol = {}
     try:
         from psycopg import Error as DatabaseError
 
         with portal_database(schema="society").readonly_snapshot() as connection:
             observed_at = connection.execute("SELECT CURRENT_TIMESTAMP").fetchone()[0].isoformat()
+            import management_portal  # assemble the installed feature declarations
+            from management_common.state.audit import catalog_report, source_report
+            from management_common.state.registry import declarations
+            try:
+                with connection.raw.transaction():
+                    entries = declarations()
+                    state_protocol = catalog_report(connection, entries)
+            except (DatabaseError, ValueError) as exc:
+                unavailable["state_protocol"] = str(exc)
             for queries, results in ((work_queries(), counts), (followup_queries(), followup)):
                 for metric, query in queries.items():
                     try:
@@ -171,6 +182,9 @@ def observe_database(repo):
         "followup_work": followup,
         "unavailable": unavailable,
     }
+    if "state_protocol" not in unavailable:
+        state_protocol.update(source_report(repo, entries, state_protocol["undeclared_tables"]))
+        result["state_protocol"] = state_protocol
     if "partial_indexes" not in unavailable:
         try:
             result["partial_indexes"] = compare_read_paths(repo, indexes, names, stats)

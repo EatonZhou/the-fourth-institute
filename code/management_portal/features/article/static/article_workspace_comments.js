@@ -23,7 +23,7 @@
     const input = $('articleCommentText'), quoteBox = $('articleCommentQuote'), status = $('articleCommentStatus');
     let articleId = '', threads = [], actor = '', writable = false, generation = 0, pending = null;
     let unconfirmed = null;
-    let busy = false, loading = null, timer = null, model = null, decorationIds = [], changedTimer = null;
+    let busy = false, loading = null, model = null, decorationIds = [], changedTimer = null;
     const events = new AbortController();
     const node = (tag, text, cls) => { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; };
     const button = (text, action) => { const e = node('button', text, 'portalButton is-quiet'); e.type = 'button'; e.onclick = action; return e; };
@@ -185,9 +185,8 @@
     function changed() { clearTimeout(changedTimer); changedTimer = setTimeout(mark, 150); }
     $('articleSourceEditor').addEventListener('input', changed, {signal:events.signal});
     document.addEventListener('visibilitychange', () => { if (!document.hidden && !panel.hidden) void refresh(); }, {signal:events.signal});
-    timer = setInterval(() => { if (!document.hidden && !panel.hidden) void refresh(); }, 5000);
-    window.addEventListener('pagehide', () => clearInterval(timer), {signal:events.signal});
-    window.addEventListener('pageshow', e => { if (e.persisted) timer = setInterval(() => { if (!document.hidden && !panel.hidden) void refresh(); }, 5000); }, {signal:events.signal});
+    const stopUpdates = window.PortalRefreshCoordinator.watchContent("article_comments", () => articleId,
+      () => { if (!document.hidden && !panel.hidden) return refresh(); });
     function bindEditor() {
       if (!editorView().getEditor()) return;
       editorView().addDisposables(editorView().getEditor().addAction({
@@ -205,7 +204,7 @@
       }));
       mark();
     }
-    return { selectArticle, bindEditor, destroy() { generation++; articleId = ''; clearInterval(timer); clearTimeout(changedTimer); events.abort(); clearMarks(); } };
+    return { selectArticle, bindEditor, destroy() { generation++; articleId = ''; stopUpdates(); clearTimeout(changedTimer); events.abort(); clearMarks(); } };
   }
   window.PortalArticleWorkspaceComments = Object.freeze({ createComments, dependencies: DEPENDENCIES });
 })();

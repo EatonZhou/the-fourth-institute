@@ -3,6 +3,7 @@
 :module: resident.identity
 """
 from __future__ import annotations
+from tests.support.resident_lifecycle_operations_test_support import task_relation, due_sql
 from tests.support.resident_lifecycle_operations_test_support import operations
 from tests.support.agent_data_test_support import register_session
 from management_portal.society_service.resident import backend as resident_backend
@@ -39,7 +40,7 @@ def test_lifecycle_pending_execution_preserves_step_and_does_not_report_failure(
     assert operations.pending("resident_111111111111")
     assert operations.health()["last_error"] == ""
     operations.store.database.write(lambda connection: connection.execute(
-        'UPDATE resident_lifecycle_operations SET available_at=to_timestamp(0) WHERE operation_id=%s', (operation_id,),
+        due_sql(), (operation_id,),
     ))
     assert operations.run(operation_id, lambda effect_id, step: calls.append(effect_id)) == "resident_111111111111"
     assert calls == [operation_id + ":0"] * 2
@@ -58,8 +59,8 @@ def test_permanent_lifecycle_failure_is_retained_without_retry(operations):
     assert operation_id not in operations.ready()
     operations.run(operation_id, lambda *_: pytest.fail('terminal operation retried'))
     with operations.store.database.read() as connection:
-        row = connection.execute('SELECT payload_json,last_error FROM resident_lifecycle_operations WHERE operation_id=%s', (operation_id,)).fetchone()
-    assert json_value(row['payload_json'])['status'] == 'failed'
+        row = connection.execute(f'SELECT state,last_error FROM {task_relation()} WHERE operation_id=%s', (operation_id,)).fetchone()
+    assert row['state'] == 'failed'
     assert 'invalid operation payload' in row['last_error']
     assert operations.health()['failed'] == 1
 
@@ -86,7 +87,7 @@ def test_lifecycle_recovery_resumes_only_unfinished_steps(operations):
     assert operations.pending("resident_111111111111")
     assert "offline" in operations.health()["last_error"]
     operations.store.database.write(lambda c: c.execute(
-        'UPDATE resident_lifecycle_operations SET available_at=to_timestamp(0) WHERE operation_id=%s', (operation_id,),
+        due_sql(), (operation_id,),
     ))
     recovered = ResidentLifecycleOperations(LineageDataStore())
     assert recovered.run(operation_id, lambda key, step: calls.append(step["kind"]))
@@ -165,7 +166,7 @@ def test_owned_preparation_prefix_does_not_starve_lifecycle_recovery(operations)
                 f"resident_{index:012x}", lambda _: [{"kind": "registration_abort"}],
             ))
         operations.store.database.write(lambda c: c.execute(
-            "UPDATE resident_lifecycle_operations SET available_at=to_timestamp(-1)",
+            due_sql(one=False),
         ))
         ready = operations.enqueue("resident_999999999999", [{"kind": "archive"}])
         assert operations.ready() == [ready]
@@ -255,7 +256,7 @@ def test_session_creation_preparation_recovers_exact_request_without_unproven_fi
     assert source.exists() and events == []
     outcome.update(status="completed", result={"status": "completed"})
     operations.store.database.write(lambda c: c.execute(
-        'UPDATE resident_lifecycle_operations SET available_at=to_timestamp(0) WHERE operation_id=%s', (key,),
+        due_sql(), (key,),
     ))
     assert operations.run(key, resident_lifecycle_steps_domain.apply_resident_lifecycle_step) == record["resident_id"]
     assert events == ["release", "ack"]
@@ -393,7 +394,7 @@ def test_lifecycle_retry_advances_identity_only_after_confirmed_failure(operatio
         assert not operations.run(operation_id, apply)
         assert operations.pending("resident_111111111111")
         operations.store.database.write(lambda c: c.execute(
-            'UPDATE resident_lifecycle_operations SET available_at=to_timestamp(0) WHERE operation_id=%s',
+            due_sql(),
             (operation_id,),
         ))
         # Recreate the owner each time to verify attempt allocation is durable.

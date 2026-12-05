@@ -271,7 +271,8 @@ def test_society_intent_files_are_closed_by_creation_owner(future_creation_store
     db = portal_database(schema='directory_lifecycle')
     with db.read() as conn:
         creation = conn.execute('SELECT * FROM resource_creations WHERE scope_id=%s', (scope,)).fetchone()
-        intent = conn.execute('SELECT * FROM society_creation_intents WHERE scope_id=%s', (scope,)).fetchone()
+        from management_portal.society_service.creation_intents import intent_rows
+        intent = conn.execute(intent_rows()+" AND t.payload->>'scope_id'=%s", (scope,)).fetchone()
     target = cleanup_path(creation['artifacts'][0]['path'])
     assert intent and target.is_dir() and not lifecycle.pending(scope)
     result = finish_run('society-run')

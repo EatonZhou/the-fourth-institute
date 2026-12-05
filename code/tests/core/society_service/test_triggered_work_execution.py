@@ -21,8 +21,8 @@ from management_portal.society_service.lineage.event_dispatch_rules import _prog
 # A task text written as one shell command.  It is still an ordinary task for the model.
 def _task(root):
     return (
-        "后台计划 knowledge-archive-agent-health.timer 到期。请以当前 Resident 身份执行一次既有任务：\n"
-        f"cd {root / 'example-agent'} && exec /usr/bin/python3 bin/knowledge-archive health\n"
+        "后台计划 example-agent-health.timer 到期。请以当前 Resident 身份执行一次既有任务：\n"
+        f"cd {root / 'example-agent'} && exec /usr/bin/python3 bin/example-agent health\n"
         "核对命令退出码及结果，并报告成功、失败或阻塞原因。相同 Event ID 已执行过时不要再次运行。"
     )
 

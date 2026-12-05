@@ -23,13 +23,9 @@ from management_portal.execution.harness import reference_index
 from management_portal.execution.agent_data.data_store import AgentDataStore
 from management_portal.execution.agent_data.artifacts import put_artifact
 from management_portal.execution.harness.artifacts import HarnessArtifactStore
-from management_portal.execution.harness.effectiveness import HarnessEffectivenessStore
-from management_portal.execution.harness.evolution import HarnessEvolutionStore
-from management_portal.execution.harness.evolution_offline import TurnCalls, load_turn_calls
 from management_portal.execution.harness.retention import prune_artifacts
 from management_portal.execution.service_settings import RETENTION_DAYS, ExecutionSettings
 from tests.support.database_test_support import connect
-from tests.support.harness_effectiveness_test_support import _decision
 
 KEEP = 30 * 86400
 
@@ -120,8 +116,7 @@ def test_retention_indexes_build_online_and_retry_cancelled_index(cold_agent_dat
     assert prune_artifacts(data, tmp_path, retention=KEEP, now=now) == 0
 
     def build():
-        with reference_index.reference_session(database) as builder:
-            reference_index.build_indexes(builder)
+        reference_index.build_indexes(database)
 
     with (
         ThreadPoolExecutor(max_workers=1) as jobs,
@@ -228,32 +223,8 @@ def test_retention_rechecks_candidates_and_serializes_writes_through_unlink(tmp_
     assert {name for name, handle in handles.items() if store._artifact_path(handle).exists()} == (handles.keys() - {"orphan"})
 
 
-def test_observations_are_pruned_in_bounded_batches():
-    """过期的 Harness 策略观测按限定数量分批删除"""
-    store = HarnessEffectivenessStore()
-    try:
-        for execution_id in ("old-a", "old-b", "current"):
-            store.record_turn(decision=_decision(execution_id), details={"status": "completed"}, result=None)
-        store.flush()
-        with connect(store.database) as connection:
-            connection.execute("UPDATE harness_strategy_observations SET recorded_at=to_timestamp(1) WHERE execution_id LIKE 'old-%%'")
-        assert store.prune(before=time.time() - KEEP, limit=1) == 1
-        assert store.prune(before=time.time() - KEEP, limit=1) == 1
-        assert store.prune(before=time.time() - KEEP, limit=1) == 0
-        with connect(store.database) as connection:
-            assert connection.execute("SELECT execution_id FROM harness_strategy_observations").fetchone()[0] == "current"
-    finally:
-        store.close()
 
 
-def test_retention_period_covers_every_harness_evaluation_window():
-    """harness_retention_days 的下限覆盖所有 Harness 评估所需的时间窗口"""
-    from management_portal.execution.harness.evolution_evaluation import EvolutionCriteria
-
-    criteria = EvolutionCriteria()
-    minimum, _maximum, default = RETENTION_DAYS["harness_retention_days"]
-    assert minimum >= max(criteria.maximum_challenger_days, criteria.offline_days, criteria.traffic_days)
-    assert default >= minimum
 
 
 def test_cleanup_follows_the_administrator_retention_period(tmp_path, monkeypatch):
@@ -261,35 +232,17 @@ def test_cleanup_follows_the_administrator_retention_period(tmp_path, monkeypatc
 
     Evidence, recorded calls and unreferenced artifacts 35 days old outlive 40 days, not 30."""
     aged = time.time() - 35 * 86400
-    observations = HarnessEffectivenessStore()
-    monkeypatch.setattr(HarnessEffectivenessStore, "shared", classmethod(lambda cls: observations))
     monkeypatch.setattr(config, "execution_state_root", lambda: tmp_path)
     artifacts = HarnessArtifactStore(tmp_path / "harness-artifacts")
     handle = artifacts.put(scope="session", value="old output").handle
     os.utime(artifacts._artifact_path(handle), (aged, aged))
-    calls = HarnessEvolutionStore()
-    calls.write_turn_calls([TurnCalls(
-        execution_id="aged-turn", agent_id="resident-test", provider="claude",
-        cell="claude/repository_work", arm="champion", version=1, recorded_at=aged,
-    )], keep_since=0)
     settings = ExecutionSettings()
     try:
-        observations.record_turn(decision=_decision("aged-observation"), details={"status": "completed"}, result=None)
-        observations.flush()
-        with connect(observations.database) as connection:
-            connection.execute("UPDATE harness_strategy_observations SET recorded_at=to_timestamp(%s)", (aged,))
-
-        def kept():
-            with connect(observations.database) as connection:
-                observed = connection.execute("SELECT count(*) FROM harness_strategy_observations").fetchone()[0]
-            return (observed, len(load_turn_calls(since=0, store=calls)), artifacts._artifact_path(handle).exists())
-
         settings.update_retention({"harness_retention_days": 40})
         harness_retention.maintain(AgentDataStore())
-        assert kept() == (1, 1, True)
+        assert artifacts._artifact_path(handle).exists()
         settings.update_retention({"harness_retention_days": 30})
         harness_retention.maintain(AgentDataStore())
-        assert kept() == (0, 0, False)
+        assert not artifacts._artifact_path(handle).exists()
     finally:
         settings.update_retention({"harness_retention_days": RETENTION_DAYS["harness_retention_days"][2]})
-        observations.close()

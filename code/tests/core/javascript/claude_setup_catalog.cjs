@@ -25,8 +25,7 @@ const model = registering ? 'sonnet' : 'opus-5.5';
     calls.push({name, args: structuredClone(args), options});
     if (name === 'ListProviders') return {providers: [{provider: 'claude', kinds: ['subscription_login'],
 }]};
-    if (name === 'ListProviderAccounts') return {accounts};
-    if (name === 'ListBackendRoles') return {roles: [{role: 'default', account_id: 'another'}]};
+    if (name === 'ListProviderAccounts') return {accounts: accounts.map(account => ({...account, aibackend: {manage: true}}))};
     if (name === 'ListModelApis') return {apis: []};
     if (name === 'RegisterProviderAccount') {
       accounts.push({...args, enabled: true, registration_version: 1}); return {registration: accounts.at(-1)};
@@ -51,7 +50,7 @@ const model = registering ? 'sonnet' : 'opus-5.5';
   const context = vm.createContext({window, document: window.document, Node: window.Node, AbortController,
     setTimeout: () => 1, clearTimeout() {}, setInterval: () => 1, clearInterval() {}, URL, console});
   vm.runInContext(source, context);
-  const panel = await context.mount(window.document.querySelector('main'), {me: {access: {permission_system: 'open'}}});
+  const panel = await context.mount(window.document.querySelector('main'), {me: {access: {user_category: 'portal_admin', allows: {RegisterProviderAccount: true, CreateModelApi: true, CheckModelApi: true, BrowseProviderAccountDirectories: true}}}});
   const click = label => {
     const scope = window.document.querySelector('dialog') || window.document;
     const button = [...scope.querySelectorAll('button')].find(b => b.textContent === label && !b.hidden);

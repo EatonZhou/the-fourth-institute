@@ -4,8 +4,8 @@ export const WEB_MECHANISM_KEYS = Object.freeze([
   'refresh-generation', 'instruction-retry', 'resident-cursors', 'document-edit',
   'home-activation', 'router-connection', 'web-request', 'identity-session',
   'chatroom-revision', 'resource-discussion', 'pulse-publication', 'business-task',
-  'paper-recovery', 'wall-action', 'archive-errors', 'http-stream', 'document-navigation',
-  'isa-commit-replay', 'backup-receipt',
+  'paper-recovery', 'wall-action', 'http-stream', 'document-navigation',
+  'isa-commit-replay',
 ]);
 export const WEB_ADAPTERS = Object.freeze(WEB_MECHANISM_KEYS.map(key => `portal.architecture.${key}.v1`));
 const own = (o, k) => Object.hasOwn(o, k);

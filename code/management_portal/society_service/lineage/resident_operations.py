@@ -43,22 +43,8 @@ def prepare_lineage_deletion(
     return LineageDeletionToken(lineage_id, actor, deleted_at, expected_folder, definition)
 
 
-def lineage_deletion_effect(token: LineageDeletionToken) -> dict[str, Any]:
-    return {
-        "kind": "lineage_tombstone", "lineage_id": token.lineage_id,
-        "definition": token.definition, "folder": str(token.folder),
-        "actor": token.actor, "deleted_at": token.deleted_at,
-    }
-
-
 def commit_lineage_deletion(token: LineageDeletionToken) -> None:
     lineage_aggregate.lineage_catalog_store().remove(token.lineage_id, deleted_by=token.actor)
-
-
-def project_lineage_deletion(step: dict[str, Any]) -> None:
-    lineage_lifecycle._sync_deleted_lineage_resource_identity(
-        step["definition"], step["actor"], step["deleted_at"],
-    )
 
 
 def finalize_deleted_resident_detach(lineage_id: str) -> None:

@@ -75,14 +75,14 @@ def test_member_reader_honors_scope_and_is_read_only(configured_family):
     a, b = family["members"]
     family_chat_preferences.change(family["facade"], ACTOR, b, "mute", True)
     result = ok("GetRelayContext", args, actor=family["router"])
-    assert [m["resident_id"] for m in result["members"]] == [a, family["steward"]]
+    assert {m["resident_id"] for m in result["members"]} == {a, b, family["steward"]}
     assert "previous_round" not in result and "summary" not in str(result)
     result = ok("GetRelayContext", {**args, "section": "previous_round"})
     assert result["previous_round"] is None
     state = get_lineage_data_store().family_relays.get(body["lineage_id"], family["facade"])
     assert args["message_id"] not in state.get("continuations", {})
     with get_lineage_data_store().database.read() as connection:
-        assert family_chat_storage.read_snapshot(connection, family["facade"], args["message_id"]) is None
+        assert family_chat_storage.read_snapshot(connection, family["facade"], args["message_id"]) == {"muted_member_ids": [], "solo_member_id": ""}
 
     # After admission the reader observes the request's frozen sender policy.
     get_lineage_data_store().database.write(lambda connection: family_chat_storage.capture(

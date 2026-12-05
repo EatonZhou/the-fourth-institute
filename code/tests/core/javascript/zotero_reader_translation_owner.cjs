@@ -3,8 +3,8 @@ const assert=require('node:assert/strict');
 (async()=>{const b=await engine.launch({headless:true});try{
 const [url,,name,value]=process.argv.slice(2),ctx=await b.newContext();await ctx.addCookies([{name,value,url}]);
 const p=await ctx.newPage(),requests=[],responses=[];
-p.on('request',r=>{if(r.method()==='POST'&&r.url().endsWith('/reader/translation'))requests.push(r.postDataJSON());});
-p.on('response',async r=>{if(r.request().method()==='POST'&&r.url().endsWith('/reader/translation'))responses.push(await r.json());});
+p.on('request',r=>{if(r.url().endsWith('/api/tools/execute')&&r.postDataJSON()?.operation==='RequestPaperReaderTranslation')requests.push(r.postDataJSON().arguments.request);});
+p.on('response',async r=>{if(r.url().endsWith('/api/tools/execute')&&r.request().postDataJSON()?.operation==='RequestPaperReaderTranslation')responses.push((await r.json()).result);});
 await p.goto(url+'/integration');await p.waitForFunction(()=>ready);await p.evaluate(()=>openPaper('paper_0123456789ab'));await p.waitForFunction(()=>posts===1);
 await p.locator('#paperFullscreenBtn').click();
 const outer=p.frames()[1];await outer.frameLocator('iframe').first().locator('.textLayer span').first().dblclick();

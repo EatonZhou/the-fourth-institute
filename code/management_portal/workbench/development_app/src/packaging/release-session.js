@@ -21,13 +21,13 @@ export function releaseSession({api,readState,writeState,collect,requestText}) {
       if(!name)throw Error('请填写配置名称');
       const previous=state().config;
       const request={name,checklist:structuredClone(collect(false)),request_key:crypto.randomUUID().replaceAll('-','')};
-      if(previous&&!copy){request.config_id=previous.config_id;}
-      // Persist a request identity before transport; the service generates the
-      // actual configuration ID and replays lost save receipts by request_key.
-      const pending=state().pending_config;
-      const same=pending&&pending.payload.config_id===request.config_id
-        &&pending.payload.name===request.name&&canonical(pending.payload.checklist)===canonical(request.checklist)&&pending.copy===copy;
-      const payload=same?pending.payload:request;
+      const editing = previous && !copy ? previous.config_id : null;
+      const pending = state().pending_config;
+      const same = pending && pending.copy === copy
+        && (editing ? editing === pending.payload.config_id : !previous || copy)
+        && pending.payload.name === name && canonical(pending.payload.checklist) === canonical(request.checklist);
+      request.config_id = editing || crypto.randomUUID().replaceAll('-','');
+      const payload = same ? pending.payload : request;
       await update({pending_config:{copy,payload}});
       const config=await api.saveConfig(payload);
       await update({config:remember(config),pending_config:null});

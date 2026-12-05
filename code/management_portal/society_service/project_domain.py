@@ -54,7 +54,7 @@ class ProjectExecutionControl:
                 'SELECT DISTINCT r.resident_id FROM lineage_nodes n '
                 'JOIN lineages l ON l.lineage_id=n.lineage_id '
                 'JOIN residents r ON r.resident_id=n.node_id '
-                'WHERE l.project_id=%s AND r.deleted_at IS NULL', (change.old_id,),
+                'WHERE l.project_id=%s', (change.old_id,),
             ).fetchall()}
         if change.moves:
             records, _runs = resident_lifecycle_domain.directory_execution_users(change.old_root)

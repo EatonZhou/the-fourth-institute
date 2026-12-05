@@ -335,47 +335,7 @@
       }
     }
 
-    // Follow active work quickly, then keep a low-frequency read while visible so
-    // an idle or empty panel also discovers newly configured schedules.
-    const SCHEDULED_TRIGGERED_FOLLOWUP_MS = 5_000;
-    const SCHEDULED_TRIGGERED_IDLE_REFRESH_MS = 30_000;
-    const SCHEDULED_TRIGGERED_FOLLOWUP_LIMIT = 120;
-    let scheduledTriggeredFollowupTimer = 0;
-    let scheduledTriggeredFollowupCount = 0;
     let scheduledTriggeredLoadInFlight = null;
-
-    function scheduledTriggeredWorkInFlight(monitor) {
-      return (Array.isArray(monitor?.items) ? monitor.items : []).some(item => item?.active_message_id
-        || ["queued", "running", "stopping"].includes(String(item?.state?.work_state || ""))
-        || String(item?.last_run?.status || "") === "running");
-    }
-
-    function scheduleScheduledTriggeredFollowup(monitor) {
-      window.clearTimeout(scheduledTriggeredFollowupTimer);
-      scheduledTriggeredFollowupTimer = 0;
-      if (document.hidden || !currentHomeController().isComponentVisible("scheduled-triggered")) {
-        scheduledTriggeredFollowupCount = 0;
-        return;
-      }
-      if (monitor?.refreshing || (monitor?.status === "loading" && !monitor.loaded)) {
-        scheduledTriggeredFollowupTimer = window.setTimeout(() => {
-          scheduledTriggeredFollowupTimer = 0;
-          if (document.hidden || !currentHomeController().isComponentVisible("scheduled-triggered")) return;
-          void loadScheduledTriggeredStatus(currentAgentStatusData(), undefined, false, { quiet: true });
-        }, SCHEDULED_TRIGGERED_FOLLOWUP_MS);
-        return;
-      }
-      if (!monitor?.loaded) return;
-      const active = scheduledTriggeredWorkInFlight(monitor);
-      if (!active) scheduledTriggeredFollowupCount = 0;
-      const fast = active && scheduledTriggeredFollowupCount < SCHEDULED_TRIGGERED_FOLLOWUP_LIMIT;
-      if (fast) scheduledTriggeredFollowupCount += 1;
-      scheduledTriggeredFollowupTimer = window.setTimeout(() => {
-        scheduledTriggeredFollowupTimer = 0;
-        if (document.hidden || !currentHomeController().isComponentVisible("scheduled-triggered")) return;
-        void loadScheduledTriggeredStatus(currentAgentStatusData(), undefined, true, { quiet: true });
-      }, fast ? SCHEDULED_TRIGGERED_FOLLOWUP_MS : SCHEDULED_TRIGGERED_IDLE_REFRESH_MS);
-    }
 
     async function loadScheduledTriggeredStatus(data, signal, force = false, { quiet = false, afterMutation = false } = {}) {
       if (scheduledTriggeredLoadInFlight) {
@@ -401,7 +361,6 @@
         }
         if (!signal?.aborted) {
           renderAgentStatus(currentAgentStatusData());
-          scheduleScheduledTriggeredFollowup(scheduledTriggeredStatusData);
         }
       })();
       scheduledTriggeredLoadInFlight = request;
@@ -411,14 +370,17 @@
 
     function connectScheduledTriggered({ root, context, signal }) {
       let ready = false;
-      const suspend = () => {
-        window.clearTimeout(scheduledTriggeredFollowupTimer);
-        scheduledTriggeredFollowupTimer = 0;
-        scheduledTriggeredFollowupCount = 0;
-      };
+      const updates = window.PortalRefreshCoordinator.create({
+        ...window.PortalRefreshCoordinator.contentOptions("home_status", () => "scheduled"),
+        shouldRefresh: () => ready && !signal.aborted && currentHomeController().isComponentVisible("scheduled-triggered"),
+        fetch: () => loadScheduledTriggeredStatus(undefined, signal, false, { quiet: true }),
+      });
+      signal.addEventListener("abort", updates.destroy, { once: true });
+      const suspend = updates.stop;
       const resume = () => {
         suspend();
         if (ready && !signal.aborted && !document.hidden && currentHomeController().isComponentVisible("scheduled-triggered")) {
+          updates.start();
           void loadScheduledTriggeredStatus(undefined, signal, true, { quiet: true });
         }
       };
@@ -429,9 +391,9 @@
       listen(document, "visibilitychange", () => document.hidden ? suspend() : resume(), signal);
       context.currentUserReady.catch(() => {}).then(() => {
         ready = true;
-        if (!signal.aborted) loadScheduledTriggeredStatus(undefined, signal, true);
+        resume();
       });
-      return suspend;
+      return updates.destroy;
     }
 
     return Object.freeze({

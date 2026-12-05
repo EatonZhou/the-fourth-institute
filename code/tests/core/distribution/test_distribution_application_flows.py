@@ -82,30 +82,30 @@ def test_serialized_manifest_initializes_only_new_request_entry(tmp_path, enable
         c.execute('CREATE TABLE society.lineage_nodes(node_id TEXT,node_type TEXT,lineage_id TEXT)')
         c.execute('CREATE TABLE society.lineage_components(node_id TEXT,client_key TEXT,config_json TEXT)')
         c.execute('CREATE TABLE society.lineage_edges(edge_id TEXT,lineage_id TEXT,edge_type TEXT,source_node_id TEXT,source_port TEXT,target_node_id TEXT,target_port TEXT)')
-        c.execute('CREATE TABLE society.event_source_progress(lineage_id TEXT,source_id TEXT,checkpoint_json TEXT,PRIMARY KEY(lineage_id,source_id))')
+        c.execute("CREATE TABLE society.lineage_program_work(lineage_id TEXT, key TEXT, payload TEXT, collection TEXT DEFAULT 'event_sources', secondary TEXT DEFAULT '', position INT DEFAULT 0, PRIMARY KEY(lineage_id,collection,key,secondary))")
         c.execute('INSERT INTO society.application_targets VALUES(%s,%s,%s)', ('resident_discovery', SYSTEM, RESIDENT))
         for table in ('lineage_nodes', 'lineage_components', 'lineage_edges'):
             for row in source.definitions['society', table]:
                 columns = list(row)
                 c.execute(f'INSERT INTO society.{table} ({",".join(columns)}) VALUES ({",".join(["%s"] * len(columns))})', list(row.values()))
-        c.execute('INSERT INTO society.event_source_progress VALUES(%s,%s,%s)', (SYSTEM, EVENT, '{"paused":true}'))
+        c.execute('INSERT INTO society.lineage_program_work(lineage_id,key,payload) VALUES(%s,%s,%s)', (SYSTEM, EVENT, '{"paused":true}'))
         install_target_execution_settings(c)
         instance = load(write_instance(tmp_path / 'instance'))
         try:
             c.execute('UPDATE society.application_targets SET resident_id=%s', ('resident_other',))
             with pytest.raises(ValueError, match='target differs'):
                 initialize(manifest, c, instance)
-            assert c.execute('SELECT checkpoint_json FROM society.event_source_progress').fetchone()['checkpoint_json'] == '{"paused":true}'
+            assert c.execute('SELECT payload AS checkpoint_json FROM society.lineage_program_work').fetchone()['checkpoint_json'] == '{"paused":true}'
             c.execute('UPDATE society.application_targets SET resident_id=%s', (RESIDENT,))
             result = initialize(manifest, c, instance)
             assert result['work_dispatched'] is False
             assert result['lineage_timer_required'] is False
-            checkpoint = json.loads(c.execute('SELECT checkpoint_json FROM society.event_source_progress').fetchone()['checkpoint_json'])
+            checkpoint = json.loads(c.execute('SELECT payload AS checkpoint_json FROM society.lineage_program_work').fetchone()['checkpoint_json'])
             assert checkpoint.get('paused', False) is (not enabled)
             # A retry on the same database keeps what its ledger already applied.
-            c.execute('UPDATE society.event_source_progress SET checkpoint_json=%s', ('{"paused":true,"local_marker":"unchanged"}',))
+            c.execute('UPDATE society.lineage_program_work SET payload=%s', ('{"paused":true,"local_marker":"unchanged"}',))
             initialize(manifest, c, instance)
-            assert json.loads(c.execute('SELECT checkpoint_json FROM society.event_source_progress').fetchone()['checkpoint_json']) == {'paused': True, 'local_marker': 'unchanged'}
+            assert json.loads(c.execute('SELECT payload AS checkpoint_json FROM society.lineage_program_work').fetchone()['checkpoint_json']) == {'paused': True, 'local_marker': 'unchanged'}
         finally:
             c.execute('DROP SCHEMA society CASCADE')
             c.execute('DROP SCHEMA IF EXISTS distribution_installation CASCADE')

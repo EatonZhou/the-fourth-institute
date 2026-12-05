@@ -82,10 +82,7 @@ def revoke(record):
     from management_portal.identity import agent_token_auth as auth
     private = runtime.PRIVATE_ROOT / (record['script_run_id'] + '.json')
     private.unlink(missing_ok=True)
-    tokens = auth.get_agent_token_store()
-    existing = tokens.get(record['script_run_id'])
-    if existing and existing.get('enabled'):
-        tokens.put(record['script_run_id'], {**existing, 'enabled': False})
+    auth.get_agent_token_store().remove(record["script_run_id"])
 
 
 def _user_manager_environment(environment=None):

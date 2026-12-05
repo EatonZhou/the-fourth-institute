@@ -10,6 +10,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Iterable
 
+from management_common.state import deletions
 from management_common.text_values import stripped_text
 from management_common.clock import utc_now_offset_micros as now
 from management_common.portal.database import portal_database, _database_schema, portal_database_url
@@ -75,8 +76,8 @@ def refresh_directory_dependency(connection, workspace_id):
     if not deps.installed(connection):
         return
     table = '"' + _database_schema('workspace') + '".workspaces'
-    row = connection.execute(f'SELECT path,owner_id,deleted_at FROM {table} WHERE workspace_id=%s', (workspace_id,)).fetchone()
-    entries = [] if row is None or row['deleted_at'] else [('', row['owner_id'], located_path(row['path']), 'owned')]
+    row = connection.execute(f'SELECT path,owner_id FROM {table} WHERE workspace_id=%s', (workspace_id,)).fetchone()
+    entries = [] if row is None else [('', row['owner_id'], located_path(row['path']), 'owned')]
     deps.replace(connection, 'workspace', workspace_id, entries)
 
 
@@ -91,6 +92,8 @@ def initialize_directory_owner(connection):
 class WorkspaceStore:
     def __init__(self):
         self.database = portal_database(schema="workspace")
+        from management_common.state.notifications import GenerationCache
+        self._descriptors = GenerationCache()
         self.table = f'"{self.database.schema}".workspaces'
         self.cleanup = get_directory_cleanup_store()
         # Load the Portal composition, including directory move participants.
@@ -99,35 +102,21 @@ class WorkspaceStore:
     def install(self):
         with self.database.install_schema() as connection:
             self._initialize(connection)
-
-    @property
-    def registrants(self):
-        # Who registered each Workspace. A table of its own: the registry table
-        # is read with SELECT * by running services and is never altered online.
-        return f'"{self.database.schema}".workspace_registrants'
-
-    def _initialize_registrants(self, connection):
-        if connection.execute("SELECT to_regclass(%s)", (self.registrants,)).fetchone()[0] is not None:
-            return
-        connection.execute(f"""CREATE TABLE {self.registrants} (
-            workspace_id TEXT PRIMARY KEY CHECK (workspace_id ~ '^workspace_[0-9a-f]{{12}}$'),
-            created_by TEXT NOT NULL CHECK (created_by <> ''),
-            created_for TEXT NOT NULL DEFAULT ''
-        )""")
+            from ..state_declaration import WORKSPACE_HINT, install_hint
+            install_hint(connection, WORKSPACE_HINT)
 
     def _record_registrant(self, connection, workspace_id, actor) -> bool:
         creator, created_for = registrant_fields(actor)
         if not creator:
             return False
         return connection.execute(
-            f"INSERT INTO {self.registrants} (workspace_id,created_by,created_for) VALUES (%s,%s,%s) "
-            "ON CONFLICT (workspace_id) DO NOTHING", (workspace_id, creator, created_for)).rowcount == 1
+            f"UPDATE {self.table} SET created_by=%s,created_for=%s WHERE workspace_id=%s AND created_by IS NULL",
+            (creator,created_for,workspace_id)).rowcount == 1
 
     def _initialize(self, connection):
         connection.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,0))",
                            (self.table + ":init",))
         if connection.execute("SELECT to_regclass(%s)", (self.table,)).fetchone()[0] is not None:
-            self._initialize_registrants(connection)
             return
         connection.execute(f"""CREATE TABLE {self.table} (
             workspace_id TEXT PRIMARY KEY CHECK (workspace_id ~ '^workspace_[0-9a-f]{{12}}$'),
@@ -138,15 +127,13 @@ class WorkspaceStore:
             operation_id TEXT UNIQUE,
             created_at TIMESTAMPTZ NOT NULL,
             updated_at TIMESTAMPTZ NOT NULL,
-            deleted_at TIMESTAMPTZ,
-            deleted_by TEXT
+            created_by TEXT,created_for TEXT
         )""")
         connection.execute(f"CREATE UNIQUE INDEX workspaces_live_path_idx "
-                           f"ON {self.table}(path) WHERE deleted_at IS NULL")
+                           f"ON {self.table}(path)")
         from management_common.directory.dependencies import guard_new_table
         guard_new_table(connection, table=self.table, kind='workspace', key='workspace_id',
-                        watched=['path', 'owner_id', 'deleted_at'], condition='NEW.deleted_at IS NULL')
-        self._initialize_registrants(connection)
+                        watched=['path','owner_id'])
 
     def lifecycle_facts(self, ids: Iterable[str]):
         """Current deletion facts without decoding or locating workspace paths."""
@@ -155,8 +142,9 @@ class WorkspaceStore:
             return {}
         with self.database.read() as connection:
             rows = connection.execute(
-                f"SELECT workspace_id AS resource_id,deleted_at FROM {self.table} WHERE workspace_id=ANY(%s)",
-                (ids,),
+                f"SELECT workspace_id AS resource_id,'active' AS status,NULL::timestamptz AS deleted_at FROM {self.table} WHERE workspace_id=ANY(%s) "
+                f"UNION ALL SELECT resource_id,'deleted',deleted_at FROM {deletions.table()} WHERE kind='workspace' AND resource_id=ANY(%s)",
+                (ids,ids),
             ).fetchall()
         return {row['resource_id']: dict(row) for row in rows}
 
@@ -164,18 +152,32 @@ class WorkspaceStore:
         ids = list(dict.fromkeys(ids))
         if not ids:
             return {}
+        # One statement sees a workspace before or after its retirement, including
+        # in a Society transaction which has not yet committed that retirement.
+        query = f"""
+            SELECT workspace_id, path, title, summary, owner_id, operation_id,
+                   created_at, updated_at, created_by, created_for,
+                   'active' AS status, NULL::timestamptz AS deleted_at, NULL::text AS deleted_by
+              FROM {self.table} WHERE workspace_id = ANY(%s)
+        """
+        parameters = [ids]
+        if include_deleted:
+            query += f"""
+                UNION ALL
+                SELECT resource_id, '', title, '', owner_id, NULL,
+                       NULL, deleted_at, NULL, NULL, 'deleted', deleted_at, deleted_by
+                  FROM {deletions.table()} WHERE kind = 'workspace' AND resource_id = ANY(%s)
+            """
+            parameters.append(ids)
         with nullcontext(connection) if connection is not None else self.database.read() as conn:
-            rows = conn.execute(f"SELECT w.*,r.created_by,r.created_for FROM {self.table} w "
-                                f"LEFT JOIN {self.registrants} r ON r.workspace_id=w.workspace_id "
-                                "WHERE w.workspace_id=ANY(%s)"
-                                + ("" if include_deleted else " AND w.deleted_at IS NULL"), (ids,)).fetchall()
+            rows = conn.execute(query, parameters).fetchall()
         return {row["workspace_id"]: _located(decode_times(row, ('created_at', 'updated_at', 'deleted_at')))
                 for row in rows}
 
     def live_owner_location(self, workspace_id, *, connection):
         """Stored location used to match an unpublished domain allocation in the caller's snapshot."""
         return connection.execute(
-            f"SELECT owner_id,path FROM {self.table} WHERE workspace_id=%s AND deleted_at IS NULL",
+            f"SELECT owner_id,path FROM {self.table} WHERE workspace_id=%s",
             (workspace_id,),
         ).fetchone()
 
@@ -183,7 +185,7 @@ class WorkspaceStore:
         """Fence location changes and new FK references until the retirement decision commits."""
         self.cleanup.lock(connection)
         connection.execute(
-            f"SELECT workspace_id FROM {self.table} WHERE workspace_id=%s AND deleted_at IS NULL FOR UPDATE",
+            f"SELECT workspace_id FROM {self.table} WHERE workspace_id=%s FOR UPDATE",
             (workspace_id,),
         ).fetchone()
         return self.rows([workspace_id], connection=connection)[workspace_id]
@@ -205,11 +207,9 @@ class WorkspaceStore:
             # An existing, unchanged registration is an observation, not a
             # path allocation. A concurrent deletion may follow this read;
             # this branch never writes and cannot revive it.
-            observed = conn.execute(f"SELECT path,deleted_at FROM {self.table} WHERE workspace_id=%s",
+            observed = conn.execute(f"SELECT path FROM {self.table} WHERE workspace_id=%s",
                                     (workspace_id,)).fetchone()
             if observed:
-                if observed['deleted_at'] is not None:
-                    raise ValueError("Deleted Workspace cannot be restored")
                 if observed['path'] == path:
                     return workspace_id
             self.cleanup.lock(conn)
@@ -220,8 +220,6 @@ class WorkspaceStore:
             row = conn.execute(f"SELECT * FROM {self.table} WHERE workspace_id=%s FOR UPDATE",
                                (workspace_id,)).fetchone()
             if row:
-                if row["deleted_at"] is not None:
-                    raise ValueError("Deleted Workspace cannot be restored")
                 if row["path"] != path:
                     self._require_distinct_location(conn, absolute, workspace_id)
                     self.cleanup.assert_available(absolute, connection=conn, operation_id=operation_id)
@@ -242,6 +240,8 @@ class WorkspaceStore:
 
     def _insert(self, connection, workspace_id, absolute, stored, *, title="", owner_id=None,
                 operation_id=None, child_of_operation=False, registrant=""):
+        from ..deleted_identity_boundary import require_live_identity
+        require_live_identity(connection, workspace_id)
         """Insert after the caller's locked identity and location decision."""
         from management_common.directory.dependencies import prepare_write
         prepare_write(connection)
@@ -268,12 +268,12 @@ class WorkspaceStore:
         # evidence across calls or trust it as a reservation.
         key = location_key(Path(absolute))
         return next((row for row in connection.execute(
-            f'SELECT workspace_id,path FROM {self.table} WHERE deleted_at IS NULL').fetchall()
+            f'SELECT workspace_id,path FROM {self.table}').fetchall()
             if location_key(Path(located_path(row['path']))) == key), None)
 
     def _require_distinct_location(self, connection, path, workspace_id):
         key = location_key(Path(path))
-        for row in connection.execute(f'SELECT workspace_id,path FROM {self.table} WHERE deleted_at IS NULL').fetchall():
+        for row in connection.execute(f'SELECT workspace_id,path FROM {self.table}').fetchall():
             if row['workspace_id'] != workspace_id and location_key(Path(located_path(row['path']))) == key:
                 raise ValueError('Workspace location already has a different identity: ' + row['workspace_id'])
 
@@ -282,9 +282,9 @@ class WorkspaceStore:
         """Validate a relocation snapshot under the identity owner's row lock."""
         row = connection.execute(f'SELECT * FROM {self.table} WHERE workspace_id=%s FOR UPDATE',
                                  (workspace_id,)).fetchone()
-        if row is None or row['deleted_at'] is not None:
+        if row is None:
             raise KeyError(workspace_id)
-        row = _located(decode_times(row, ('created_at', 'updated_at', 'deleted_at')))
+        row = _located(decode_times(row, ('created_at', 'updated_at')))
         if (row['updated_at'] != expected_version or row['owner_id'] != expected_owner
                 or row['path'] != str(expected_path)):
             raise ResourceVersionConflict('Workspace relocation snapshot changed',
@@ -335,9 +335,9 @@ class WorkspaceStore:
         def write(conn):
             row = conn.execute(f"SELECT * FROM {self.table} WHERE workspace_id=%s FOR UPDATE",
                                (workspace_id,)).fetchone()
-            if row is None or row["deleted_at"] is not None:
+            if row is None:
                 raise KeyError(workspace_id)
-            current = decode_times(row, ('created_at', 'updated_at', 'deleted_at'))
+            current = decode_times(row, ('created_at', 'updated_at'))
             authorize(self.descriptor(current))
             if expected_version != current["updated_at"]:
                 raise ResourceVersionConflict(
@@ -354,7 +354,7 @@ class WorkspaceStore:
                 "WHERE workspace_id=%s RETURNING *",
                 (next_title, next_summary, now(), workspace_id),
             ).fetchone()
-            return self.descriptor(decode_times(row, ('created_at', 'updated_at', 'deleted_at')))
+            return self.descriptor(decode_times(row, ('created_at', 'updated_at')))
 
         return self.database.write(write)
 
@@ -363,7 +363,7 @@ class WorkspaceStore:
 
     def owned_binding(self, owner_id, path, *, connection):
         row = connection.execute(
-            f"SELECT workspace_id FROM {self.table} WHERE path=%s AND owner_id=%s AND deleted_at IS NULL",
+            f"SELECT workspace_id FROM {self.table} WHERE path=%s AND owner_id=%s",
             (stored_location(canonical_path(path)), owner_id),
         ).fetchone()
         if row:
@@ -383,7 +383,7 @@ class WorkspaceStore:
         # the statement and cannot reserve a path for a later mutation.
         with self.database.read() as conn:
             row = conn.execute(f"SELECT workspace_id FROM {self.table} "
-                               "WHERE path=%s AND deleted_at IS NULL", (stored,)).fetchone()
+                               "WHERE path=%s", (stored,)).fetchone()
         if row:
             return identity(row)
 
@@ -400,11 +400,9 @@ class WorkspaceStore:
             # The location decision above already covered all live identities.
             # Check a supplied ID as well, including tombstones, without making
             # ensure scan the same registry for a second time.
-            existing = conn.execute(f"SELECT path,deleted_at FROM {self.table} "
+            existing = conn.execute(f"SELECT path FROM {self.table} "
                                     "WHERE workspace_id=%s FOR UPDATE", (workspace_id,)).fetchone()
             if existing:
-                if existing['deleted_at'] is not None:
-                    raise ValueError("Deleted Workspace cannot be restored")
                 raise ValueError("Workspace path differs from its registered location")
             self._insert(conn, workspace_id, absolute, stored, registrant=registrant)
             return workspace_id
@@ -413,35 +411,48 @@ class WorkspaceStore:
     def mark_deleted(self, workspace_id, *, deleted_at, deleted_by, connection):
         from management_common.directory.dependencies import prepare_write
         prepare_write(connection)
-        connection.execute(f"UPDATE {self.table} SET deleted_at=%s,deleted_by=%s,"
-                           "updated_at=GREATEST(%s::timestamptz, updated_at + interval '1 microsecond') "
-                           "WHERE workspace_id=%s AND deleted_at IS NULL",
-                           (deleted_at, deleted_by, deleted_at, workspace_id))
+        from ..directory.registrations import record_removal
+        row=connection.execute(f"DELETE FROM {self.table} WHERE workspace_id=%s RETURNING owner_id,title",
+                               (workspace_id,)).fetchone()
+        if row:
+            record_removal(connection,"workspace",workspace_id,actor=deleted_by,title=row["title"],
+                           owner_id=row["owner_id"],deleted_at=deleted_at)
         self.refresh_directory_dependency(workspace_id, connection=connection)
 
     @staticmethod
     def descriptor(row):
+        deleted = row.get("status") == "deleted"
         return {
             "schema": "tfi.collaboration-descriptor.v2",
             "resource_id": row["workspace_id"], "title": row["title"], "summary": row["summary"],
-            "status": "deleted" if row["deleted_at"] is not None else "active",
-            "attributes": {"path": located_path(row["path"]),
+            "status": "deleted" if deleted else "active",
+            "attributes": {**({} if deleted else {"path": located_path(row["path"])}),
                            "directory": {"owner_id": row['owner_id']},
                            # The registrant (relation 创建者); Portal-created Workspaces have none.
                            **({"created_by": row["created_by"]} if row.get("created_by") else {}),
                            **({"created_for": row["created_for"]} if row.get("created_for") else {})},
             "relations": [], "project_ids": [],
             "created_at": row["created_at"], "updated_at": row["updated_at"],
-            "deleted_at": row["deleted_at"] or "",
+            "deleted_at": row.get("deleted_at") or "",
         }
 
     def descriptors(self, ids=None, *, connection=None):
+        from copy import deepcopy
+        from management_common.state.notifications import generations
+
+        ids = None if ids is None else tuple(dict.fromkeys(ids))
+        if connection is not None or self.database._current_connection() is not None:
+            return self._read_descriptors(ids, connection)
+        keys = (f"{self.database.schema}:workspace:{wid}" for wid in (("*",) if ids is None else ids))
+        return deepcopy(self._descriptors.read(ids, keys, lambda: self._read_descriptors(ids, None),
+                                               clock=generations(self.database.dsn)))
+
+    def _read_descriptors(self, ids, connection):
         if ids is None:
             with nullcontext(connection) if connection is not None else self.database.read() as conn:
-                rows = conn.execute(f"SELECT w.*,r.created_by,r.created_for FROM {self.table} w "
-                                    f"LEFT JOIN {self.registrants} r ON r.workspace_id=w.workspace_id "
+                rows = conn.execute(f"SELECT w.* FROM {self.table} w "
                                     "ORDER BY w.workspace_id").fetchall()
-            return {row["workspace_id"]: self.descriptor(decode_times(row, ('created_at', 'updated_at', 'deleted_at')))
+            return {row["workspace_id"]: self.descriptor(decode_times(row, ('created_at', 'updated_at')))
                     for row in rows}
         return {wid: self.descriptor(row) for wid, row in
                 self.rows(ids, connection=connection, include_deleted=True).items()}

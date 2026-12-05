@@ -72,13 +72,13 @@ def test_work_survives_reopen_without_rewriting_other_sources(database):
     with database.read_transaction() as connection:
         assert work.read(connection, LINEAGE) == value
         before = {row["source_id"]: row["xmin"] for row in connection.execute(
-            "SELECT source_id,xmin FROM event_source_progress WHERE lineage_id=%s", (LINEAGE,),
+            "SELECT key AS source_id,xmin FROM lineage_program_work WHERE lineage_id=%s AND collection='event_sources'", (LINEAGE,),
         ).fetchall()}
     with work.transaction(database, LINEAGE) as state:
         state["event_sources"]["source-a"]["consumed_cursors"].append("three")
     with database.read_transaction() as connection:
         after = {row["source_id"]: row["xmin"] for row in connection.execute(
-            "SELECT source_id,xmin FROM event_source_progress WHERE lineage_id=%s", (LINEAGE,),
+            "SELECT key AS source_id,xmin FROM lineage_program_work WHERE lineage_id=%s AND collection='event_sources'", (LINEAGE,),
         ).fetchall()}
         assert before["source-b"] == after["source-b"]
         assert before["source-a"] != after["source-a"]

@@ -2,7 +2,6 @@
 from __future__ import annotations
 from management_common.canonical_json import canonical_json
 from pathlib import Path
-from management_common.backoff import delay_at
 from management_common.portal.paths import path as portal_path
 SOURCE_ROOT = Path(__file__).resolve().parents[3]
 
@@ -27,7 +26,9 @@ from ...permission_system.access.portal_access_control import get_portal_access_
 from ...runtime.shared_state import atomic_replace_text, exclusive_file_lock
 from .workflows import PROJECT_ACTIONS
 from ...resources.project_deletion_effects import exclusive as project_lifecycle_lock
+from management_common.state import reads as reading_state
 from .store import WallState
+from . import cleanup_tasks
 from .documents import KINDS, POINT_FORMAT_HINT, RESOURCE_ID, Source, apply_importance, digest, importance, index_sources, inside, parse_points, source_diagnostics, index_file, frontmatter, point_markdown, public_point, read_source, read_resource_source_with_version, replace_point, write_source, metadata_comment, source_version, document_markdown, remove_index_reference, update_frontmatter, has_point_annotations
 from management_common.knowledge.metadata import validate_metaness
 from management_common.site.config import portal_project_ids
@@ -62,22 +63,13 @@ def _read_state() -> dict[str, Any]:
     data.setdefault("projects", {}).setdefault("portal", _default_project())
     data.setdefault("jobs", {})
     data.setdefault("discussions", {})
-    data.setdefault("reads", {})
-    data.setdefault("reviews", {})
     data.setdefault("resident_cleanup", {})
     return data
 
 
 def scheduling_status() -> dict[str, bool]:
     """Global admission for new WALL scheduled jobs; manual jobs remain available."""
-    return {"enabled": _state_store().read_scheduling_enabled()}
-
-
-def set_scheduling_enabled(enabled: bool) -> dict[str, bool]:
-    if type(enabled) is not bool:
-        raise ValueError("WALL scheduled jobs enabled must be a boolean")
-    _state_store().set_scheduling_enabled(enabled)
-    return {"enabled": enabled}
+    return {"enabled": True}
 
 
 def _read_projects() -> dict[str, dict[str, Any]]:
@@ -147,15 +139,29 @@ def register(payload: dict[str, Any], actor: str) -> dict[str, Any]:
         with _state_store().transaction() as connection:
             enlist(connection, item['id'], access_project)
         data["projects"][item["id"]] = item
+        _notify_board(item["id"], "project")
         return item
     with project_lifecycle_lock(access_project):
         _require_project_change(actor, access_project)
-        return {"project": _change(put)}
+        result = _change(put)
+        return {"project": result}
 
 
 def _parent_registered(project_id: str) -> bool:
     from management_portal.resources import project_registry
     return any(row["id"] == project_id for row in project_registry.projects_readonly())
+
+
+def _notify_board(key, field, actor=""):
+    from .store import database
+    from ...notifications import publish_projection_change
+
+    def publish():
+        try:
+            publish_projection_change("wall", key if actor else "snapshot", actor=actor, fields=[field])
+        except Exception:
+            LOG.exception("WALL board notification failed for %s", key)
+    database().database.after_commit(publish)
 
 
 def invalidate(key: str, *, removed_id: str = "") -> None:
@@ -219,7 +225,9 @@ def _release_registration(record, actor, *, orphan):
             raise ValueError("父 Project 已不存在，请指定 orphaned_project_id 清理存量登记")
         if any(j["project"] == key and j["status"] in ACTIVE for j in data["jobs"].values()):
             raise ValueError("请先等待或停止这个工程的工作")
-        data['projects'][key]['deleting'] = True
+        if not data['projects'][key].get('deleting'):
+            data['projects'][key]['deleting'] = True
+            _notify_board(key, 'project')
     _change(prepare)
     from .residents import release
     def remove(data):
@@ -227,22 +235,17 @@ def _release_registration(record, actor, *, orphan):
         data["jobs"] = {k: j for k, j in data["jobs"].items() if j["project"] != key}
         data['discussions'] = {k: v for k, v in data['discussions'].items()
                                if v.get('project') != key}
-        data['resident_cleanup'] = {k: v for k, v in data['resident_cleanup'].items() if v['project'] != key}
-        for name in ('reads', 'reviews'):
-            for values in data[name].values():
-                values.pop(key, None)
+        with _state_store().transaction() as conn:
+            for task_id in cleanup_tasks.active(conn, key):
+                cleanup_tasks.mark(conn, task_id, "released")
     try:
         release(record, actor, _read_state(), blocks=None)
         with _state_store().transaction() as connection:
             _change(remove)
-            audit_id = connection.execute(
-                "INSERT INTO wall_unregister_audit (wall_id, project_id, actor, authority) "
-                "VALUES (%s,%s,%s,%s) RETURNING audit_id",
-                (key, parent, actor, "orphan_shared_admin" if orphan else "UpdateProject"),
-            ).fetchone()[0]
-            connection.execute(
-                "UPDATE wall_fixture_registrations SET unregister_audit_id=%s "
-                "WHERE wall_id=%s AND unregister_audit_id IS NULL", (audit_id, key))
+            reading_state.forget_conversation(connection, "wall:" + key)
+            from .fixture_lifecycle import record_removal
+            record_removal(connection, key, parent, actor,
+                           "orphan_shared_admin" if orphan else "UpdateProject")
     except Exception as exc:
         # Preparing deletion is already durable, and some identities may have
         # been released. The same project can resume through release_roles.
@@ -257,7 +260,12 @@ def _release_registration(record, actor, *, orphan):
         for cache_key in list(_CACHE):
             if cache_key[0] == key:
                 del _CACHE[cache_key]
+    _notify_board(key, "project")
     return {"removed": True}
+
+
+def _scan_result(entry):
+    return tuple(entry.get(key) for key in ("signature", "modules", "source_count", "warnings", "errors", "restricted"))
 
 
 def _scan(record: dict[str, Any], actor: str) -> None:
@@ -273,6 +281,7 @@ def _scan(record: dict[str, Any], actor: str) -> None:
         points: list[dict[str, Any]] = []
         warnings = []
         documents = {}
+        restricted = False
         def read(source):
             previous = previous_documents.get(source.address, {})
             same_source = previous.get("source") == source
@@ -303,6 +312,7 @@ def _scan(record: dict[str, Any], actor: str) -> None:
                     points.extend(copy.deepcopy(document["points"]))
                     warnings.extend(document["warnings"])
                 except PermissionError:
+                    restricted = True
                     continue
                 except Exception as exc:
                     errors.append({"source_id": source.address, "error": str(exc)})
@@ -331,17 +341,30 @@ def _scan(record: dict[str, Any], actor: str) -> None:
             reconciliation = previous.get("reconciliation", [])
             if removed and added:
                 reconciliation = (reconciliation + [{"previous": removed, "current": added}])[-5:]
-            _CACHE[cache_key] = {"points": points, "documents": documents, "importance_document": importance_document, "errors": errors, "warnings": sorted(warnings, key=lambda item: item["source_id"]), "loading": False, "generation": generation,
+            errors.sort(key=lambda item: (item.get("source_id", ""), item["error"]))
+            updated = {"points": points, "restricted": restricted, "documents": documents, "importance_document": importance_document, "errors": errors, "warnings": sorted(warnings, key=lambda item: item["source_id"]), "loading": False, "generation": generation,
                                  "checked_at": time.monotonic(), "updated_at": time.time(),
                                  "source_count": len(sources), "reconciliation": reconciliation, "modules": modules,
                                  "signature": digest(canonical_json(points, compact=False))}
+            changed = _scan_result(previous) != _scan_result(updated)
+            rescan_others = bool(previous.get("signature")) and changed
+            _CACHE[cache_key] = updated
     except Exception as exc:
         with _CACHE_LOCK:
             entry = _CACHE.setdefault(cache_key, {"points": []})
             if entry.get("generation", 0) != generation:
                 entry.update(loading=False, checked_at=0)
                 return
-            entry.update(loading=False, errors=[{"error": str(exc)}], checked_at=time.monotonic())
+            errors = [{"error": str(exc)}]
+            changed = entry.get("errors") != errors
+            rescan_others = False
+            entry.update(loading=False, errors=errors, checked_at=time.monotonic())
+
+
+    if rescan_others:
+        _notify_board(record["id"], "content")
+    elif changed:
+        _notify_board(record["id"], "scan", actor)
 
 
 def _cache(record: dict[str, Any], actor: str, refresh: bool = False) -> dict[str, Any]:
@@ -380,7 +403,7 @@ def _add_resident_work_states(points: list[dict[str, Any]], actor: str) -> list[
 def board(key: str, actor: str, refresh: bool = False, known_signature: str = "") -> dict[str, Any]:
     record = project(key, actor)
     entry = _cache(record, actor, refresh)
-    if entry["loading"] and not entry.get("signature"):
+    if entry["loading"] and not entry.get("signature") and not entry["errors"]:
         # The first scan has no cards to project yet. Keep scan-status polls
         # off the jobs, discussions, and reading-state tables.
         return {"project": record, "blocks": [], "jobs": [], "recent_completed": [],
@@ -389,12 +412,10 @@ def board(key: str, actor: str, refresh: bool = False, known_signature: str = ""
                 "capabilities": {"write": not record.get("deleting"), "register": True},
                 "codex_accounts": []}
     state = _read_state()
-    reads = state["reads"].get(actor, {}).get(key)
-    if reads is None and entry.get("signature") and not entry["loading"] and not entry["errors"]:
-        baseline = {point["id"]: _read_revision(point) for point in entry["points"]}
-        reads = _change(lambda data: data["reads"].setdefault(actor, {}).setdefault(key, baseline))
-        state["reads"].setdefault(actor, {})[key] = reads
-    loading = entry["loading"] and not entry.get("signature")
+    complete = entry.get("signature") and not entry["loading"] and not entry["errors"]
+    reading = _reading(key, actor, entry["points"] if complete else None, prune=not entry.get("restricted"))
+    reads = reading.get("reads")
+    loading = entry["loading"] and not entry.get("signature") and not entry["errors"]
     jobs = [job for job in state["jobs"].values() if job["project"] == key and job["actor"] == actor]
     jobs.sort(key=lambda job: (job.get("created_at", 0), job["id"]))
     can_write = not record.get("deleting")
@@ -410,16 +431,16 @@ def board(key: str, actor: str, refresh: bool = False, known_signature: str = ""
         job = latest.get(point["id"], {})
         point.update(job=job, discussion=_chat_identity(discussion), resident_id=discussion.get("resident_id") or job.get("resident_id") or "",
                      lineage_id=discussion.get("lineage_id") or job.get("lineage_id") or "")
-        point.update(_point_reading_fields(point, key, actor, state))
+        point.update(_point_reading_fields(point, reading))
         points.append(point)
     visible_targets = [*points, *(point["job"] for point in points if point["job"].get("resident_id")), *jobs[-80:]]
     warnings = [*entry.get("warnings", []), *_add_resident_work_states(visible_targets, actor)]
     discussions = {point["id"]: {name: point[name] for name in ("resident_id", "lineage_id", "resident_work_state", "discussion")}
                    for point in points if point["resident_id"]}
-    signature = digest(canonical_json({"documents": entry.get("signature"), "jobs": jobs,
+    signature = digest(canonical_json({"documents": entry.get("signature"), "source_count": entry.get("source_count", 0), "jobs": jobs,
                                   "modules": entry.get("modules", []),
                                   "discussions": discussions, "loading": loading, "reads": reads,
-                                  "reviews": state["reviews"].get(actor, {}).get(key, {}),
+                                  "reviews": reading.get("reviews", {}),
                                   "errors": entry["errors"], "warnings": warnings,
                                   "project": record, "capabilities": capabilities, "codex_accounts": accounts}, compact=False))
     if known_signature and known_signature == signature and not refresh:
@@ -492,7 +513,7 @@ def block(key: str, block_id: str, actor: str) -> dict[str, Any]:
     display_identity = identity if identity.get("resident_id") else job
     point.update(job=job, discussion=_chat_identity(identity), resident_id=display_identity.get("resident_id") or "",
                  lineage_id=display_identity.get("lineage_id") or "")
-    point.update(_point_reading_fields(point, key, actor, state))
+    point.update(_point_reading_fields(point, _reading(key, actor)))
     warnings = _add_resident_work_states([point], actor)
     point["test_binding"] = point_test_binding(block_id) if point["kind"] == "design" else None
     return {"block": point, "warnings": warnings}
@@ -578,12 +599,49 @@ def _read_revision(point: dict[str, Any]) -> str:
     return digest(json.dumps([point.get(field) for field in ("id", "kind", "status", "title", "content")], ensure_ascii=False))
 
 
-def _point_reading_fields(point: dict[str, Any], key: str, actor: str, state: dict[str, Any]) -> dict[str, Any]:
+def _require_live_read_target(connection, key):
+    # The built-in board exists before its first persisted configuration.
+    if key != "portal" and not connection.execute(
+            "SELECT 1 FROM wall_projects WHERE id=%s AND NOT coalesce(deleting,false)", (key,)).fetchone():
+        raise KeyError("工程未登记或正在取消登记")
+
+
+def _reading(key, actor, points=None, *, prune=True):
+    object_key = "wall:" + key
+    with _state_store().transaction() as connection:
+        _require_live_read_target(connection, key)
+        if points is None:
+            return reading_state.read_data(connection, actor, object_key)
+        data = reading_state.lock_data(connection, actor, object_key)
+        current = {point["id"] for point in points}
+        updates = {}
+        for field in ("reads", "reviews"):
+            if prune and field in data and data[field].keys() - current:
+                updates[field] = {k: v for k, v in data[field].items() if k in current}
+        if "reads" not in data:
+            updates["reads"] = {p["id"]: _read_revision(p) for p in points}
+        if updates:
+            reading_state.merge_data(connection, actor, object_key, updates)
+            data.update(updates)
+        return data
+
+
+def _point_reading_fields(point, reading):
     revision = _read_revision(point)
-    reads = state["reads"].get(actor, {}).get(key)
-    reviews = state["reviews"].get(actor, {}).get(key, {})
+    reads = reading.get("reads")
+    reviews = reading.get("reviews", {})
     return {"read_revision": revision, "unread": reads is not None and reads.get(point["id"]) != revision,
             "reviewed": reviews.get(point["id"]) == revision}
+
+
+def _mark_entry(key, actor, field, block, value):
+    object_key = "wall:" + key
+    with _state_store().transaction() as connection:
+        _require_live_read_target(connection, key)
+        data = reading_state.lock_data(connection, actor, object_key)
+        if data.get(field, {}).get(block) != value:
+            reading_state.set_entry(connection, actor, object_key, field, block, value)
+            _notify_board(key, "reading", actor)
 
 
 def set_reviewed(payload: dict[str, Any], actor: str) -> dict[str, Any]:
@@ -597,14 +655,8 @@ def set_reviewed(payload: dict[str, Any], actor: str) -> dict[str, Any]:
     if payload.get("read_revision") != revision:
         invalidate(key)
         raise ValueError("内容已变化，请查看最新内容后重新设置审核状态")
-    def save(data):
-        marks = data["reviews"].setdefault(actor, {}).setdefault(key, {})
-        if reviewed:
-            marks[block_id] = revision
-        else:
-            marks.pop(block_id, None)
-        return {"block": block_id, "reviewed": reviewed, "read_revision": revision}
-    return _change(save)
+    _mark_entry(key, actor, "reviews", block_id, revision if reviewed else None)
+    return {"block": block_id, "reviewed": reviewed, "read_revision": revision}
 
 
 def mark_read(payload: dict[str, Any], actor: str) -> dict[str, Any]:
@@ -614,10 +666,8 @@ def mark_read(payload: dict[str, Any], actor: str) -> dict[str, Any]:
     revision = _read_revision(point)
     if payload.get("read_revision") != revision:
         return {"read": False, "block": block_id}
-    def save(data):
-        data["reads"].setdefault(actor, {}).setdefault(key, {})[block_id] = revision
-        return {"read": True, "block": block_id, "read_revision": revision}
-    return _change(save)
+    _mark_entry(key, actor, "reads", block_id, revision)
+    return {"read": True, "block": block_id, "read_revision": revision}
 
 
 def create(payload: dict[str, Any], actor: str) -> dict[str, Any]:
@@ -655,7 +705,8 @@ def create(payload: dict[str, Any], actor: str) -> dict[str, Any]:
         _scan(record, actor)
     else:
         _cache_point(key, point, actor)
-    return {"block": {**public_point(point), **_point_reading_fields(point, key, actor, _read_state())}}
+    _notify_board(key, "content")
+    return {"block": {**public_point(point), **_point_reading_fields(point, _reading(key, actor))}}
 
 
 def _ensure_local_index(root: Path, address: str, kind: str) -> None:
@@ -736,22 +787,22 @@ def _edit_point(key: str, block_id: str, payload: dict[str, Any], actor: str) ->
         _scan(record, actor)
     else:
         _cache_point(key, edited, actor)
-    return {"updated": True, "block": {**public_point(edited), **_point_reading_fields(edited, key, actor, _read_state())}}
+    _notify_board(key, "content")
+    return {"updated": True, "block": {**public_point(edited), **_point_reading_fields(edited, _reading(key, actor))}}
 
 
 def _remove_point(record: dict[str, Any], block_id: str, actor: str) -> None:
-    cleanup_key = digest(f"{record['id']}\0{block_id}")
-    previous = _read_state()['resident_cleanup'].get(cleanup_key, {})
     try:
-        _, point, _, _ = _point(record['id'], block_id, actor)
-        resident_ids = [point['resident_id']] if point.get('resident_id') else []
+        _, point, _, _ = _point(record["id"], block_id, actor)
+        residents = [point["resident_id"]] if point.get("resident_id") else []
     except KeyError:
-        resident_ids = previous.get('resident_ids', [])
-    _change(lambda data: data['resident_cleanup'].__setitem__(cleanup_key, {
-        'project': record['id'], 'block': block_id, 'actor': actor, 'resident_ids': resident_ids,
-    }))
+        residents = []
+    with _state_store().transaction() as conn:
+        task_id = cleanup_tasks.enqueue(conn, record["id"], block_id, actor, residents)
     _remove_point_document(record, block_id, actor)
-    _change(lambda data: data['resident_cleanup'][cleanup_key].update(removed=True))
+    with _state_store().transaction() as conn:
+        cleanup_tasks.mark(conn, task_id, "removed")
+    _notify_board(record["id"], "content")
 
 
 def _check_document_attempt():
@@ -762,7 +813,12 @@ def _check_document_attempt():
     attempt = current_attempt()
     if attempt is not None:
         with _state_store().transaction() as connection:
-            lock_attempt(connection, attempt["task_id"])
+            if attempt["kind"] == cleanup_tasks.KIND:
+                from management_common.tasks.store import owned_attempt
+                if not owned_attempt(connection, attempt):
+                    raise RuntimeError("WALL cleanup lease lost")
+            else:
+                lock_attempt(connection, attempt["task_id"])
 
 
 def _remove_point_document(record: dict[str, Any], block_id: str, actor: str) -> None:
@@ -825,6 +881,7 @@ def _discuss(key: str, block_id: str, actor: str, *, backend_route_id: str = "")
     )
     _change(lambda data: data["discussions"].__setitem__(_discussion_key(key, block_id, actor),
                                                       {**identity, 'project': key, 'block': block_id}))
+    _notify_board(key, "discussion", actor)
     return {**identity, "title": point["title"]}
 
 
@@ -865,8 +922,8 @@ def _action(payload: dict[str, Any], actor: str) -> dict[str, Any]:
         raise ValueError("工程级操作不能指定卡片")
     point = None
     if name == 'reject':
-        cleanup_key = digest(f'{key}\0{block_id}')
-        if cleanup_key in _read_state()['resident_cleanup']:
+        if any(item["project"] == key and item["block"] == block_id
+               for item in _read_state()["resident_cleanup"].values()):
             _remove_point(record, block_id, actor)
             cleanup = _try_resident_cleanup(key, actor)
             return {'accepted': True, 'removed': True, 'cleanup': cleanup}
@@ -1016,6 +1073,7 @@ def _finish_locked(record: dict[str, Any], job: dict[str, Any], result: dict[str
                 + "。SPEC.md、IMPROVE.md、.wall/WALL.md 只作导航索引。设计写入 SPEC 链接的设计文档，Plan 为一改进一文件并由 IMPROVE.md 链接，"
                 "不一致写入 .wall/inconsistencies.md、方向写入 .wall/directions.md，一项一个一级列表点；修正后重新分析。"))
             invalidate(record["id"])
+            _notify_board(record["id"], "content")
             return
     if job["action"] == "verify":
         run_ids = result.get("test_run_ids", [])
@@ -1030,6 +1088,7 @@ def _finish_locked(record: dict[str, Any], job: dict[str, Any], result: dict[str
             and not re.fullmatch(r"[0-9a-f]{40}", str(result.get("publication_commit") or ""))):
         _patch_job(job["id"], status="blocked", error="发布结果缺少完整 publication_commit；尚未确认实际发布，保留 Dev 成果。")
         invalidate(record["id"])
+        _notify_board(record["id"], "content")
         return
     creates_dev = name in {"implement", "align-code", "delete", "approve-direction"}
     existing_dev = str(result.get("dev_block_id") or "").strip()
@@ -1066,6 +1125,7 @@ def _finish_locked(record: dict[str, Any], job: dict[str, Any], result: dict[str
     _patch_job(job["id"], status="completed", summary=str(result.get("summary") or ""), error="",
                completed_at=time.time(), result_block_ids=[existing_dev] if creates_dev else [])
     invalidate(record["id"])
+    _notify_board(record["id"], "content")
 
 
 def _save_job_submission(job_id: str, handle: dict) -> dict:
@@ -1231,7 +1291,23 @@ def _expire_job(job_id, payload, reason):
         _patch_job(job_id, status="cancelled" if job.get("cancel_requested") else "failed", error=str(reason))
 
 
+def _run_cleanup(task_id, payload):
+    key = payload["project"]
+    with exclusive_file_lock(WALL_LOCK_ROOT / f"project-{digest(key)}.lock"):
+        with _state_store().transaction() as conn:
+            if task_id not in cleanup_tasks.active(conn, key):
+                return
+        if _try_resident_cleanup(key, payload["actor"]) == "pending":
+            return 30
+
+
+def _expire_cleanup(task_id, payload, reason):
+    if _run_cleanup(task_id, payload):
+        raise RuntimeError("WALL cleanup still pending")
+
+
 def register_handlers():
+    business_tasks.register(cleanup_tasks.KIND, _run_cleanup, _expire_cleanup, on_cancel=_run_cleanup)
     business_tasks.register(JOB_KIND, _run_job, _expire_job)
 
 
@@ -1267,13 +1343,14 @@ def automation(payload: dict[str, Any], actor: str) -> dict[str, Any]:
         return record
     saved = _change(save)
     start_runtime()
+    _notify_board(key, "project")
     return {"automation": saved["automation"], "schedules": saved.get("schedules", {})}
 
 
 def _drain_resident_cleanup(key: str, actor: str) -> None:
     from .residents import release
     data = _read_state()
-    pending = {k: v for k, v in data['resident_cleanup'].items() if v['project'] == key}
+    pending = {k: v for k, v in data['resident_cleanup'].items() if v['project'] == key and v['actor'] == actor}
     if not pending:
         return
     record = project(key, actor)
@@ -1284,8 +1361,9 @@ def _drain_resident_cleanup(key: str, actor: str) -> None:
     blocks = {v['block'] for v in pending.values()}
     deleted = release(record, actor, data, blocks=blocks)
     def finish(current):
-        for token in pending:
-            current['resident_cleanup'].pop(token, None)
+        with _state_store().transaction() as conn:
+            for token in pending:
+                cleanup_tasks.mark(conn, token, "released")
         current['discussions'] = {k: v for k, v in current['discussions'].items()
                                   if v.get('resident_id') not in deleted}
     _change(finish)
@@ -1295,12 +1373,6 @@ def _try_resident_cleanup(key: str, actor: str) -> str:
     try:
         _drain_resident_cleanup(key, actor)
     except Exception as exc:
-        def defer(data):
-            for entry in data['resident_cleanup'].values():
-                if entry['project'] == key:
-                    attempt = int(entry.get('attempt', 0)) + 1
-                    entry.update(attempt=attempt, retry_at=time.time() + delay_at(5, 300, attempt))
-        _change(defer)
         LOG.warning('WALL Resident cleanup pending for %s: %s', key, exc)
         return 'pending'
     return 'completed'
@@ -1375,13 +1447,9 @@ def release_test_fixtures(root: Path, manifest: dict[str, Any], actor: str, *, t
     return {'projects': removed_projects, 'items': len(removed_items)}, errors
 
 
-def _tick() -> None:
+def _tick() -> float | None:
     data = _state_store().read_maintenance(now=time.time())
-    for key, actor in data['cleanup']:
-        with exclusive_file_lock(WALL_LOCK_ROOT / f'project-{digest(key)}.lock'):
-            _try_resident_cleanup(key, actor)
-    if not data["scheduling_enabled"]:
-        return
+    next_due = None
     for key, record in data["projects"].items():
         if record.get('deleting'):
             continue
@@ -1389,13 +1457,40 @@ def _tick() -> None:
         for name, auto in plans.items():
             if not auto.get("enabled") or not auto.get("actor"):
                 continue
-            if time.time() - auto.get("last_run", 0) < auto.get("interval_minutes", 60) * 60:
+            due = auto.get("last_run", 0) + auto.get("interval_minutes", 60) * 60
+            if due > time.time():
+                next_due = due if next_due is None else min(next_due, due)
                 continue
+            following = time.time() + auto.get("interval_minutes", 60) * 60
+            next_due = following if next_due is None else min(next_due, following)
             if _state_store().claim_schedule(key, name, now=time.time()):
+                _notify_board(key, "project")
                 try:
                     action({"project": key, "action": name, "backend_route_id": auto.get("backend_route_id", "")}, auto["actor"])
                 except Exception as exc:
                     LOG.warning("WALL scheduled %s %s: %s", name, key, exc)
+
+    return next_due
+
+
+def _wait_for_schedules(stop):
+    from management_common.portal.database import _database_schema, portal_database_url
+    from management_common.postgres_notifications import listen, notifications
+    from management_common.state.notifications import CHANNEL
+
+    prefix = f"{_database_schema('portal_wall')}:wall_schedule:"
+    with listen(portal_database_url(), CHANNEL, connect_timeout=3) as subscription:
+        # LISTEN is active before reading deadlines. A commit during the read
+        # remains queued even if the next plan is hours away.
+        while not stop.is_set():
+            due = _tick()
+            while not stop.is_set():
+                wait = 5 if due is None else min(5, due - time.time())
+                if wait <= 0:
+                    break
+                with notifications(subscription, timeout=wait, stop_after=256) as events:
+                    if any(event.payload.startswith(prefix) for event in events):
+                        break
 
 
 def start_runtime() -> None:
@@ -1409,10 +1504,14 @@ def start_runtime() -> None:
         def loop():
             while not stop.is_set():
                 try:
-                    _tick()
+                    _wait_for_schedules(stop)
                 except Exception:
-                    LOG.exception("WALL maintenance failed")
-                stop.wait(5)
+                    LOG.exception("WALL schedule subscription failed")
+                    try:
+                        _tick()
+                    except Exception:
+                        LOG.exception("WALL schedule reconciliation failed")
+                    stop.wait(5)
         thread = threading.Thread(target=loop, daemon=True, name="wall-maintenance")
         thread.start()
         # Publish ownership only after successful startup. Failed admission

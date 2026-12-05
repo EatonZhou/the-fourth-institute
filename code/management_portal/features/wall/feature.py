@@ -4,6 +4,7 @@ FEATURE = {
     'order': 5,
     'frontend': {'public_static': ('wall.css', 'wall.js')},
     'contributions': {
+        'state.declarations': 'management_portal.features.wall.declaration:STATE',
         'semantic_search.wall_catalog': 'management_portal.features.wall.search_catalog:search_catalog',
         'semantic_search.wall_project': 'management_portal.features.wall.backend:project',
         'tools.declarations': 'management_portal.features.wall.tools',
@@ -15,8 +16,6 @@ FEATURE = {
         'workbench.workflows.wall': 'management_portal.features.wall.workflows:definitions',
         'test.fixtures': 'management_portal.features.wall.backend:release_test_fixtures',
         'web.wall_scheduling_status': 'management_portal.features.wall.backend:scheduling_status',
-        'web.wall_set_scheduling_enabled': 'management_portal.features.wall.backend:set_scheduling_enabled',
-        'distribution.wall_scheduling': 'management_portal.features.wall.store:initialize_distributed_scheduling',
         'test.design_points': 'management_portal.features.wall.documents:test_design_point_ids',
         'test.wall_project_absent': 'management_portal.features.wall.backend:test_project_absent',
         'test.release_scoped_wall': 'management_portal.features.wall.fixture_lifecycle:release',

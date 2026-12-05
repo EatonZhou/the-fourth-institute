@@ -9,7 +9,6 @@ import pytest
 
 from management_portal.features.paper import http as http_paper, registration as paper_registration; from management_portal.web import serve_management_portal as server
 from management_portal.web import http_auth, http_overview, http_request_body, http_responses, http_static_files, web_accounts
-from management_portal.features.backup.backend import ResourceBackupBackend
 from tests.support.permission_entrypoints_test_support import checkpoint_entries
 from tests.support.permission_test_support import permissions  # noqa: F401
 from tests.support.portal_asgi_test_support import post_browser_instruction

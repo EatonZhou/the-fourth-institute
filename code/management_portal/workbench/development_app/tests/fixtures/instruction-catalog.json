@@ -10,7 +10,8 @@
       "Applied the approved D066 v2 catalogue delta to this historical teaching catalogue.",
       "Applied plan_1e95f54595a4 stage 1: separate Resident reporting and runtime settings.",
       "Applied plan_1e95f54595a4 stage 3: provider-owned register/update field contracts.",
-      "Moved the 14 notice_board and research_map capabilities to their tool modules (plan_4749d9159953)."
+      "Moved the 14 notice_board and research_map capabilities to their tool modules (plan_4749d9159953).",
+      "Refreshed Resident creation, execution account and model API declarations for the unified state and AI backend use scopes."
     ]
   },
   "catalog": {
@@ -1823,6 +1824,7 @@
         "instruction": "ListModelApis",
         "category": "environment",
         "category_title": "运行环境",
+        "discovery_group": "general",
         "owner": "execution",
         "owner_title": "ExecutionService",
         "description": "列出已登记的模型接口。",
@@ -1833,9 +1835,10 @@
         "instruction": "CreateModelApi",
         "category": "environment",
         "category_title": "运行环境",
+        "discovery_group": "operations",
         "owner": "execution",
         "owner_title": "ExecutionService",
-        "description": "登记一个新的模型接口。",
+        "description": "登记模型接口并自动登记协议兼容的执行路线；不启动模型调用。",
         "mutates": true,
         "streaming": false
       },
@@ -1843,9 +1846,10 @@
         "instruction": "UpdateModelApi",
         "category": "environment",
         "category_title": "运行环境",
+        "discovery_group": "operations",
         "owner": "execution",
         "owner_title": "ExecutionService",
-        "description": "修改一个模型接口的登记。",
+        "description": "修改模型接口并补齐缺少的协议兼容执行路线；保留现有路线和停用设置。",
         "mutates": true,
         "streaming": false
       },
@@ -1873,6 +1877,7 @@
         "instruction": "ListProviderAccounts",
         "category": "environment",
         "category_title": "运行环境",
+        "discovery_group": "general",
         "owner": "execution",
         "owner_title": "ExecutionService",
         "description": "读取执行账号的额度窗口、余额、Codex credits 或可用性与调度设置。",
@@ -2577,6 +2582,39 @@
         "owner_title": "ResourceService",
         "description": "分页列出目录的直接子项，沿 ReadResource 地址权限；目录优先，再按名称 casefold 和原名排序。每页重新核验授权与绑定；不是时间快照，新插入游标之前的项需重新列举。",
         "mutates": false,
+        "streaming": false
+      },
+      {
+        "instruction": "RegisterProviderAccount",
+        "category": "environment",
+        "category_title": "运行环境",
+        "discovery_group": "operations",
+        "owner": "execution",
+        "owner_title": "ExecutionService",
+        "description": "登记执行账号并创建 Provider 目录与服务。",
+        "mutates": true,
+        "streaming": false
+      },
+      {
+        "instruction": "SetBackendUseScope",
+        "category": "resource",
+        "category_title": "资源",
+        "discovery_group": "general",
+        "owner": "resource",
+        "owner_title": "ResourceService",
+        "description": "把一个 AI 接入的使用范围替换成给定的授权对象列表；范围已经相同时不产生变化。需要对该 AI 接入有 admin。",
+        "mutates": true,
+        "streaming": false
+      },
+      {
+        "instruction": "CheckModelApi",
+        "category": "environment",
+        "category_title": "运行环境",
+        "discovery_group": "operations",
+        "owner": "execution",
+        "owner_title": "ExecutionService",
+        "description": "向模型接口的各协议地址各发一次很短的请求，检测它为 Agent Harness 提供哪些协议；不保存任何内容。",
+        "mutates": true,
         "streaming": false
       }
     ],
@@ -3660,19 +3698,13 @@
             "name": "account_id",
             "type": "string",
             "required": false,
-            "description": "账号路线；省略时 Resident 调用者继承自己的账号，其他调用者使用系统默认账号"
-          },
-          {
-            "name": "backend_role",
-            "type": "string",
-            "required": false,
-            "description": "创建时解析的 Backend 角色；未映射时回退 default"
+            "description": "所选后端的账号路线；省略时使用命名 Backend 角色或注册默认配置，不读取调用者偏好"
           },
           {
             "name": "settings",
             "type": "object",
             "required": false,
-            "description": "初始运行设置；汇报创建后通过 UpdateResidentReporting 修改",
+            "description": "初始运行设置，随创建一次提交",
             "properties": {
               "model": {
                 "type": "string"
@@ -3685,7 +3717,8 @@
                 "type": "string"
               },
               "service_tier": {
-                "type": "string"
+                "type": "string",
+                "description": "速度：空字符串为 Standard，priority 为 Fast；按目标 Provider 能力校验"
               },
               "permission_preset": {
                 "type": "string"
@@ -3773,6 +3806,10 @@
               "allow_subagents": {
                 "type": "boolean"
               },
+              "allow_request_permission": {
+                "type": "boolean",
+                "description": "打开后该 Resident 在处理消息触发的工作期间可通过 RequestPermission 直接申请发送方此刻持有的权限；关闭时走问答卡片。默认开启。"
+              },
               "account_selection": {
                 "type": "string",
                 "enum": [
@@ -3783,11 +3820,63 @@
               },
               "auto_switch_on_quota": {
                 "type": "boolean",
-                "description": "同类型同模型自动换号。超过 20% 时选最空闲账号，否则选剩余额度最高的可用账号。新建和 fork 默认关闭。"
+                "description": "自动账号切换总开关。新建和 fork 默认开启。"
+              },
+              "emergency_switch_on_quota": {
+                "type": "boolean",
+                "description": "同类型同模型账号不可用时，按本 Resident 的应急顺序换号。新建和 fork 默认关闭。"
+              },
+              "switch_on_quota_close": {
+                "type": "boolean",
+                "description": "因额度不足暂停接单且有任务正在执行或排队时，按候选顺序换号。默认关闭。"
+              },
+              "quota_alert_percent": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 100
+              },
+              "quota_candidate_percent": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 100
+              },
+              "quota_account_order": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "quota_model_order": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string"
+                    },
+                    "model": {
+                      "type": "string"
+                    },
+                    "enabled": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "model"
+                  ]
+                }
+              },
+              "emergency_switch_order": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "本 Resident 允许的应急账号种类 ID，按使用顺序排列，默认空数组。"
               },
               "capability_config": {
                 "type": "object",
-                "description": "tfi.resident-capabilities.v1：tools/mcp/skills声明引用及enabled/required；MCP另有精确tools列表。保存不调用模型或重建会话"
+                "description": "tools/skills 声明引用及 enabled/required；MCP 可带 capabilities。保存不调用模型或重建会话"
               },
               "agent_harness": {
                 "type": "object"
@@ -3806,17 +3895,33 @@
               "backend_options": {
                 "type": "object",
                 "description": "后端专用参数；按所选后端的契约严格校验"
+              }
+            }
+          },
+          {
+            "name": "reporting",
+            "type": "object",
+            "required": false,
+            "description": "初始汇报策略，省略时使用 Resident 默认",
+            "properties": {
+              "initiative": {
+                "type": "string",
+                "enum": [
+                  "off",
+                  "low",
+                  "medium",
+                  "high"
+                ],
+                "description": "主动汇报级别"
               },
-              "emergency_switch_on_quota": {
-                "type": "boolean",
-                "description": "同类型同模型账号不可用时，按本 Resident 的应急顺序换号。新建和 fork 默认关闭。"
-              },
-              "emergency_switch_order": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                },
-                "description": "本 Resident 允许的应急账号种类 ID，按使用顺序排列，默认空数组。"
+              "quality": {
+                "type": "string",
+                "enum": [
+                  "low",
+                  "medium",
+                  "high"
+                ],
+                "description": "汇报质量级别"
               }
             }
           },
@@ -3878,12 +3983,6 @@
             "type": "string",
             "required": false,
             "description": "新 Resident 加入的 Family；没有加入时省略"
-          },
-          {
-            "name": "backend_role_fallback",
-            "type": "object",
-            "required": false,
-            "description": "角色未映射时的 requested 与 used"
           }
         ],
         "target": "lineage_id"
@@ -12800,10 +12899,10 @@
             "name": "apis",
             "type": "array",
             "required": true,
-            "description": "Leader Resident，须是 definition 中的成员节点；有成员时自动补齐；整条 Family 的门面即 Leader，自动任务使用其身份及权限"
+            "description": "模型接口登记：api_id、base_url、default_model、provider、enabled、version、harness_protocols（上游原生协议）、compatible_harness_protocols（含本机转换的 Harness 协议）…；不含密钥"
           }
         ],
-        "target": "Leader Resident，须是 definition 中的成员节点；有成员时自动补齐；整条 Family 的门面即 Leader，自动任务使用其身份及权限"
+        "target": ""
       },
       "CreateModelApi": {
         "instruction": "CreateModelApi",
@@ -12811,7 +12910,7 @@
         "category_title": "运行环境",
         "owner": "execution",
         "owner_title": "ExecutionService",
-        "description": "登记一个新的模型接口。",
+        "description": "登记模型接口并自动登记协议兼容的执行路线；不启动模型调用。",
         "mutates": true,
         "streaming": false,
         "parameters": [
@@ -12819,25 +12918,37 @@
             "name": "api_id",
             "type": "string",
             "required": true,
-            "description": "Leader Resident，须是 definition 中的成员节点；有成员时自动补齐；整条 Family 的门面即 Leader，自动任务使用其身份及权限"
+            "description": "新模型接口的 ID"
           },
           {
             "name": "base_url",
             "type": "string",
             "required": true,
-            "description": "Leader Resident，须是 definition 中的成员节点；有成员时自动补齐；整条 Family 的门面即 Leader，自动任务使用其身份及权限"
+            "description": "接口基础地址；OpenAI 通常包含 /v1，Anthropic 使用不含 /v1 的基础地址"
+          },
+          {
+            "name": "kind",
+            "type": "string",
+            "required": false,
+            "description": "主要协议：openai_compatible_chat（默认）、openai_responses、anthropic_messages 或 typesafe_system_one"
           },
           {
             "name": "default_model",
             "type": "string",
             "required": true,
-            "description": "Leader Resident，须是 definition 中的成员节点；有成员时自动补齐；整条 Family 的门面即 Leader，自动任务使用其身份及权限"
+            "description": "调用时未指定 model 所用的模型"
           },
           {
             "name": "secret_file",
             "type": "string",
-            "required": true,
+            "required": false,
             "description": "密钥文件路径"
+          },
+          {
+            "name": "secret",
+            "type": "string",
+            "required": false,
+            "description": "一次性密钥，只写入站点密钥文件，不回显"
           },
           {
             "name": "provider",
@@ -12855,23 +12966,47 @@
             }
           },
           {
+            "name": "models",
+            "type": "array",
+            "required": false,
+            "description": "模型目录；每项含唯一的 id，可选 reasoning_efforts（该模型接受的推理强度，如 low、medium、high）、enabled 等",
+            "items": {
+              "type": "object"
+            }
+          },
+          {
+            "name": "protocols",
+            "type": "object",
+            "required": false,
+            "description": "上游原生支持的附加协议：openai_chat（可声明 supports_prompt_cache_key 布尔值；Google默认不接收此缓存路由提示，业务字段原样保留）、openai_responses（{}）、anthropic_messages（可含 base_url 与 auth=bearer|x-api-key）；google_genai（必填 base_url，SDK 根地址不含 v1beta；Kimi/OpenCode 使用原生 Google SDK 保留工具思考签名）。Claude Code 与 Codex 可经本机转换使用其他协议，无需虚报原生支持"
+          },
+          {
             "name": "default_parameters",
             "type": "object",
             "required": false,
             "description": "协议允许的默认生成参数"
           },
           {
+            "name": "use_scope",
+            "type": "array",
+            "required": false,
+            "description": "新 AI 接入的使用范围：“*”（所有人）或 User、Resident、Lineage、Project 的 ID；省略时只有管理者可用",
+            "items": {
+              "type": "string"
+            }
+          },
+          {
             "name": "timeout_seconds",
             "type": "number",
             "required": false,
-            "description": "Leader Resident，须是 definition 中的成员节点；有成员时自动补齐；整条 Family 的门面即 Leader，自动任务使用其身份及权限",
+            "description": "单次请求超时秒数，默认 360",
             "minimum": 1
           },
           {
             "name": "retries",
             "type": "integer",
             "required": false,
-            "description": "Leader Resident，须是 definition 中的成员节点；有成员时自动补齐；整条 Family 的门面即 Leader，自动任务使用其身份及权限",
+            "description": "请求失败后的重试次数，默认 0",
             "minimum": 0
           },
           {
@@ -12884,7 +13019,7 @@
             "name": "enabled",
             "type": "boolean",
             "required": false,
-            "description": "Leader Resident，须是 definition 中的成员节点；有成员时自动补齐；整条 Family 的门面即 Leader，自动任务使用其身份及权限"
+            "description": "是否启用，默认 true；停用后不能调用"
           }
         ],
         "result": [
@@ -12892,10 +13027,19 @@
             "name": "api",
             "type": "object",
             "required": true,
-            "description": "Leader Resident，须是 definition 中的成员节点；有成员时自动补齐；整条 Family 的门面即 Leader，自动任务使用其身份及权限"
+            "description": "模型接口登记：api_id、base_url、default_model、provider、enabled、version、routes…；不含密钥"
+          },
+          {
+            "name": "accounts",
+            "type": "array",
+            "required": false,
+            "description": "该接口可用的执行路线登记",
+            "items": {
+              "type": "object"
+            }
           }
         ],
-        "target": "Leader Resident，须是 definition 中的成员节点；有成员时自动补齐；整条 Family 的门面即 Leader，自动任务使用其身份及权限"
+        "target": ""
       },
       "UpdateModelApi": {
         "instruction": "UpdateModelApi",
@@ -12903,7 +13047,7 @@
         "category_title": "运行环境",
         "owner": "execution",
         "owner_title": "ExecutionService",
-        "description": "修改一个模型接口的登记。",
+        "description": "修改模型接口并补齐缺少的协议兼容执行路线；保留现有路线和停用设置。",
         "mutates": true,
         "streaming": false,
         "parameters": [
@@ -12911,13 +13055,19 @@
             "name": "api_id",
             "type": "string",
             "required": true,
-            "description": "Leader Resident，须是 definition 中的成员节点；有成员时自动补齐；整条 Family 的门面即 Leader，自动任务使用其身份及权限"
+            "description": "模型接口 ID"
           },
           {
             "name": "changes",
             "type": "object",
             "required": true,
-            "description": "Leader Resident，须是 definition 中的成员节点；有成员时自动补齐；整条 Family 的门面即 Leader，自动任务使用其身份及权限"
+            "description": "要修改的登记字段，如 base_url、default_model、models、protocols、enabled；不能改 api_id"
+          },
+          {
+            "name": "secret",
+            "type": "string",
+            "required": false,
+            "description": "一次性密钥"
           }
         ],
         "result": [
@@ -12925,13 +13075,22 @@
             "name": "api",
             "type": "object",
             "required": true,
-            "description": "Leader Resident，须是 definition 中的成员节点；有成员时自动补齐；整条 Family 的门面即 Leader，自动任务使用其身份及权限"
+            "description": "模型接口登记：api_id、base_url、default_model、provider、enabled、version、routes…；不含密钥"
           },
           {
             "name": "version",
             "type": "integer",
             "required": true,
-            "description": "Leader Resident，须是 definition 中的成员节点；有成员时自动补齐；整条 Family 的门面即 Leader，自动任务使用其身份及权限"
+            "description": "修改后的登记版本"
+          },
+          {
+            "name": "accounts",
+            "type": "array",
+            "required": false,
+            "description": "该接口可用的执行路线登记",
+            "items": {
+              "type": "object"
+            }
           }
         ],
         "target": "api_id"
@@ -13043,13 +13202,13 @@
             "name": "account_id",
             "type": "string",
             "required": false,
-            "description": "Leader Resident，须是 definition 中的成员节点；有成员时自动补齐；整条 Family 的门面即 Leader，自动任务使用其身份及权限"
+            "description": "只读取这个执行账号；省略时读取全部"
           },
           {
             "name": "refresh",
             "type": "boolean",
             "required": false,
-            "description": "Leader Resident，须是 definition 中的成员节点；有成员时自动补齐；整条 Family 的门面即 Leader，自动任务使用其身份及权限"
+            "description": "先请求重新采集额度与余额"
           }
         ],
         "result": [
@@ -13057,7 +13216,45 @@
             "name": "accounts",
             "type": "array",
             "required": true,
-            "description": "Leader Resident，须是 definition 中的成员节点；有成员时自动补齐；整条 Family 的门面即 Leader，自动任务使用其身份及权限"
+            "description": "执行账号：account_id、provider、额度窗口或余额、login_state、max_concurrency、派发间隔、close_threshold、registration；Agent 账号包含 kind 和 migration_type（id、label、default_priority），用于自动迁移的账号种类排序。rate_limits[].observed_at 和 refresh_cards.observed_at 为 UTC Unix 秒数，可能含小数，采样时间未知时为 null 或省略。",
+            "items": {
+              "type": "object",
+              "properties": {
+                "rate_limits": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "observed_at": {
+                        "type": [
+                          "number",
+                          "null"
+                        ],
+                        "description": "窗口采样时间，UTC Unix 秒数"
+                      }
+                    }
+                  }
+                },
+                "refresh_cards": {
+                  "type": "object",
+                  "properties": {
+                    "observed_at": {
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "description": "刷新卡采样时间，UTC Unix 秒数"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "name": "quota_model_defaults",
+            "type": "array",
+            "required": true,
+            "description": "现有目录中的备用组合、默认顺序及勾选状态"
           },
           {
             "name": "default_routes",
@@ -13066,7 +13263,7 @@
             "description": "Provider 到默认执行路由 ID 的映射"
           }
         ],
-        "target": "Leader Resident，须是 definition 中的成员节点；有成员时自动补齐；整条 Family 的门面即 Leader，自动任务使用其身份及权限"
+        "target": ""
       },
       "GetProviderAccountConfiguration": {
         "instruction": "GetProviderAccountConfiguration",
@@ -17043,6 +17240,214 @@
           }
         ],
         "target": "address"
+      },
+      "RegisterProviderAccount": {
+        "instruction": "RegisterProviderAccount",
+        "category": "environment",
+        "category_title": "运行环境",
+        "owner": "execution",
+        "owner_title": "ExecutionService",
+        "description": "登记执行账号并创建 Provider 目录与服务。",
+        "mutates": true,
+        "streaming": false,
+        "parameters": [
+          {
+            "name": "account_id",
+            "type": "string",
+            "required": true,
+            "description": "新执行账号 ID：小写字母开头，可含数字、_ 和 -"
+          },
+          {
+            "name": "provider",
+            "type": "string",
+            "required": true,
+            "description": "ListProviders 返回的 Provider 名称"
+          },
+          {
+            "name": "kind",
+            "type": "string",
+            "required": true,
+            "description": "账号种类，须是该 Provider 支持的种类",
+            "enum": [
+              "subscription_login",
+              "api_profile",
+              "service"
+            ]
+          },
+          {
+            "name": "route_id",
+            "type": "string",
+            "required": false,
+            "description": "执行路由 ID；省略时由账号 ID 得出（codex 去掉 codex_ 前缀），provider_api 与 kimi 留空"
+          },
+          {
+            "name": "config",
+            "type": "object",
+            "required": false,
+            "description": "Provider 专属设置：api_profile 为 api_id；账号选择由 Backend 角色的 account_selection 管理；claude 为 models、default_model；subscription_login 的 account_dir 可省略或留空，由系统按实例/provider/account_id 生成并创建默认目录；显式路径须是主机规范绝对路径，允许尚未创建"
+          },
+          {
+            "name": "max_concurrency",
+            "type": "integer",
+            "required": false,
+            "description": "并发上限，默认 10",
+            "minimum": 2,
+            "maximum": 256
+          },
+          {
+            "name": "reuse_existing",
+            "type": "boolean",
+            "required": false,
+            "description": "默认 false；为 true 时仅复用显式指定的现有订阅登录目录，禁止空值落到默认新建目录"
+          },
+          {
+            "name": "enabled",
+            "type": "boolean",
+            "required": false,
+            "description": "是否启用，默认 true"
+          },
+          {
+            "name": "secret",
+            "type": "string",
+            "required": false,
+            "description": "api_profile 的一次性密钥"
+          },
+          {
+            "name": "use_scope",
+            "type": "array",
+            "required": false,
+            "description": "新 AI 接入的使用范围：“*”（所有人）或 User、Resident、Lineage、Project 的 ID；省略时只有管理者可用",
+            "items": {
+              "type": "string"
+            }
+          }
+        ],
+        "result": [
+          {
+            "name": "registration",
+            "type": "object",
+            "required": true,
+            "description": "账号登记：account_id、provider、kind、route_id、config、max_concurrency、enabled、version、login_state…"
+          }
+        ],
+        "target": ""
+      },
+      "SetBackendUseScope": {
+        "instruction": "SetBackendUseScope",
+        "category": "resource",
+        "category_title": "资源",
+        "owner": "resource",
+        "owner_title": "ResourceService",
+        "description": "把一个 AI 接入的使用范围替换成给定的授权对象列表；范围已经相同时不产生变化。需要对该 AI 接入有 admin。",
+        "mutates": true,
+        "streaming": false,
+        "parameters": [
+          {
+            "name": "resource_id",
+            "type": "string",
+            "required": true,
+            "description": "AI 接入的统一 ID（aibackend_…）"
+          },
+          {
+            "name": "use_scope",
+            "type": "array",
+            "required": true,
+            "description": "完整的授权对象列表：“*”（所有人，即全部 User 和 Resident）或 User、Resident、Lineage、Project 的 ID；空数组表示只有管理者可用",
+            "items": {
+              "type": "string"
+            }
+          }
+        ],
+        "result": [
+          {
+            "name": "resource_id",
+            "type": "string",
+            "required": true,
+            "description": "AI 接入的统一 ID"
+          },
+          {
+            "name": "use_scope",
+            "type": "array",
+            "required": true,
+            "description": "保存后的使用范围"
+          },
+          {
+            "name": "version",
+            "type": "integer",
+            "required": true,
+            "description": "AI 接入记录的版本"
+          }
+        ],
+        "target": "resource_id"
+      },
+      "CheckModelApi": {
+        "instruction": "CheckModelApi",
+        "category": "environment",
+        "category_title": "运行环境",
+        "owner": "execution",
+        "owner_title": "ExecutionService",
+        "description": "向模型接口的各协议地址各发一次很短的请求，检测它为 Agent Harness 提供哪些协议；不保存任何内容。",
+        "mutates": true,
+        "streaming": false,
+        "parameters": [
+          {
+            "name": "api_id",
+            "type": "string",
+            "required": false,
+            "description": "已登记的模型接口；其余参数覆盖它的登记值"
+          },
+          {
+            "name": "base_url",
+            "type": "string",
+            "required": false,
+            "description": "接口基础地址"
+          },
+          {
+            "name": "default_model",
+            "type": "string",
+            "required": false,
+            "description": "检测请求使用的模型"
+          },
+          {
+            "name": "secret_file",
+            "type": "string",
+            "required": false,
+            "description": "密钥文件路径"
+          },
+          {
+            "name": "secret",
+            "type": "string",
+            "required": false,
+            "description": "一次性密钥，只用于本次检测，不保存、不回显"
+          },
+          {
+            "name": "headers",
+            "type": "object",
+            "required": false,
+            "description": "不含密钥"
+          },
+          {
+            "name": "anthropic_base_url",
+            "type": "string",
+            "required": false,
+            "description": "Anthropic Messages 地址；省略时用登记的地址或去掉 /v1 的接口基础地址"
+          }
+        ],
+        "result": [
+          {
+            "name": "model",
+            "type": "string",
+            "required": true,
+            "description": "检测请求使用的模型"
+          },
+          {
+            "name": "results",
+            "type": "object",
+            "required": true,
+            "description": "按协议（openai_chat、openai_responses、anthropic_messages）给出 status（supported、unsupported、auth_failed、rejected、error、unreachable）、http_status 与 message；anthropic_messages 支持时另有 auth（bearer 或 x-api-key）"
+          }
+        ],
+        "target": "api_id"
       }
     }
   }

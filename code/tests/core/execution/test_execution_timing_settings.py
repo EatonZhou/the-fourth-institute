@@ -21,8 +21,8 @@ def test_switch_preserves_observed_completion_and_never_invents_dispatch():
     assert model_timing({}, FINISH) == {'started_at': '', 'finished_at': FINISH}
     settings.update(False)
     assert ExecutionSettings().get() == {
-        'model_request_timing_enabled': False, 'harness_recording_enabled': True,
-        'harness_retention_days': 30, 'permission_system_enabled': True,
+        'model_request_timing_enabled': False,
+        'harness_retention_days': 30,
     }
     assert model_timing(value, FINISH) == {'started_at': '', 'finished_at': FINISH}
     assert value['started_at'] == START

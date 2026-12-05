@@ -31,6 +31,7 @@ export function TranslationMode({mode, onChange}) {
 export function useTranslation({selection, mode, isCurrent, request}) {
   const [view, setView] = useState({state: 'idle'});
   const generation = useRef(0), pending = useRef(null);
+  const operation = useRef(null);
   const run = async (input, selectedMode) => {
     pending.current?.abort();
     const controller = new AbortController();
@@ -40,11 +41,16 @@ export function useTranslation({selection, mode, isCurrent, request}) {
     const started = performance.now();
     setView({state: 'loading'});
     try {
-      const result = await request(input, selectedMode, crypto.randomUUID(), controller.signal);
+      if (operation.current?.selection !== input || operation.current.mode !== selectedMode) {
+        operation.current = {selection: input, mode: selectedMode, id: crypto.randomUUID()};
+      }
+      const result = await request(input, selectedMode, operation.current.id, controller.signal);
       if (own !== generation.current || controller.signal.aborted || !isCurrent()) return;
+      operation.current = null;
       setView({state: 'success', result, started, elapsedMs: performance.now() - started});
     } catch (error) {
       if (own !== generation.current || controller.signal.aborted || !isCurrent()) return;
+      if (error.terminal) operation.current = null;
       setView({state: 'error', error: error.message});
     }
   };

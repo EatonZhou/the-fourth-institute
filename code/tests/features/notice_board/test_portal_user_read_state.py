@@ -134,7 +134,7 @@ def test_targeted_conversation_payload_returns_an_authoritative_deleted_tombston
 
 
 def _row(actor: str, key: str) -> dict:
-    return conversation_read_state.row(conversation_read_state.load(actor), key)
+    return conversation_read_state.row({"rows": conversation_read_state.read_rows(actor, [key])}, key)
 
 
 def test_one_row_handles_manual_unread_read_and_new_alerts(isolated_portal_case):
@@ -251,7 +251,7 @@ def test_the_schema_check_takes_no_lock_on_an_existing_read_state_table(isolated
 
     :design: decision_15f7df737ed5
     """
-    from management_portal.society_service.conversation import receipt_store as store
+    from management_common.state import reads as store
 
     with isolated_portal_case():
         database = store.database()

@@ -1,5 +1,4 @@
 """A code update must not report missing published application assets as healthy."""
-import json
 
 from .store import Store
 from .application_build import read_artifact, _artifact_root
@@ -8,12 +7,12 @@ from .application_build import read_artifact, _artifact_root
 def update(instance, phase, plan):
     store = Store()  # Workbench owns its additive table preparation.
     with store.database.read() as db:
-        rows = db.execute('SELECT a.id,p.build FROM apps a JOIN application_packages p '
-                          'ON p.app_id=a.id AND p.revision=a.published').fetchall()
+        rows = db.execute('SELECT a.id,p.build FROM apps a JOIN versions p '
+                          'ON p.app_id=a.id AND p.revision=a.published AND p.build IS NOT NULL').fetchall()
     result = {'applications': [], 'blockers': []}
     for row in rows:
         try:
-            build = json.loads(row['build'])
+            build = row['build']
             if not isinstance(build, dict) or not isinstance(build.get('entries'), dict) or not build['entries']:
                 raise ValueError('Published application has no entrypoints')
             # Verify entrypoint bytes with the normal serving contract, and

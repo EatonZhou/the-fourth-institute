@@ -344,5 +344,5 @@ def test_route_relay_capability_is_bound_to_the_persisted_router_input(monkeypat
     )
     monkeypatch.setattr(resident_conversation_stream, "get_repository", lambda: repository)
     effect = EFFECT if mutation != "other-effect" else "effect_999999999999"
-    authorized = _family_note_context(view, effect, "RelayMessage", args, context, lineage_id=LINEAGE, event=event)
+    authorized = _family_note_context(view, effect, "RelayRequest", args, context, lineage_id=LINEAGE, event=event)
     assert authorized.caller == (FACADE if mutation is None else context.caller)

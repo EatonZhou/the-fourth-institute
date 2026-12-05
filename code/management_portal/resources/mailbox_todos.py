@@ -46,6 +46,14 @@ def install():
     database().install()
 
 
+def _notify_reader_after_commit(user_id):
+    from management_portal.notifications import publish_projection_change
+
+    database().database.after_commit(
+        lambda: publish_projection_change("user_todos", "current", actor=user_id, fields=["items"])
+    )
+
+
 def _identity(value):
     if not isinstance(value, str) or not ID_PATTERN.fullmatch(value):
         raise KeyError(value)
@@ -166,6 +174,7 @@ def create(caller, text, *, user_id, date=None, resource_id=None):
             VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)""", (identifier,recipient,text,day,position,caller,now,now,fingerprint))
         item = _body(_row(connection, identifier))
         permission_system.sync_resource(resource_record(item), resource_type=RESOURCE_TYPE, connection=connection)
+        _notify_reader_after_commit(recipient)
         return item
 
 
@@ -204,7 +213,8 @@ def update(caller, resource_id, changes, *, expected_version):
         if row["version"] != expected_version:
             raise ResourceVersionConflict(expected_version=expected_version, current_version=row["version"])
         if operation == "order":
-            _reorder(connection, row, values["order"], caller)
+            if _reorder(connection, row, values["order"], caller):
+                _notify_reader_after_commit(user_id)
         elif any(row[key] != value for key, value in values.items()):
             item = {**dict(row), **values}
             if not row["completed"] and not item["completed"] and item["text"] != row["text"]:
@@ -222,6 +232,7 @@ def update(caller, resource_id, changes, *, expected_version):
                    updated_at=%s,version=version+1 WHERE todo_id=%s""",
                 (item["text"], item["date"], item["completed"], item["indent"], item["position"], _now(), resource_id),
             )
+            _notify_reader_after_commit(user_id)
         return _body(_row(connection, resource_id))
 
 
@@ -245,15 +256,18 @@ def _reorder(connection, row, order, caller):
         current = ids.index(identifier)
         target = current + (-1 if order["direction"] == "up" else 1)
         if not 0 <= target < len(ids):
-            return
+            return False
         ids[current], ids[target] = ids[target], ids[current]
     now = _now()
+    changed = False
     for position, value in enumerate(ids):
         old = previous_rows.get(value)
         if old is not None and old["position"] == position and previous_order[value] == position:
             continue
         connection.execute("""UPDATE mailbox_todos SET position=%s,date=%s,updated_at=%s,version=version+1
             WHERE todo_id=%s""", (position,day,now,value))
+        changed = True
+    return changed
 
 
 def delete(caller, resource_id):
@@ -264,8 +278,9 @@ def delete(caller, resource_id):
         item = _body(_authorized(connection, resource_id, caller, "delete"))
         connection.execute("DELETE FROM mailbox_todos WHERE todo_id=%s", (resource_id,))
         permission_system.unregister_resources([resource_id], connection=connection)
-        from .registration import ResourceRegistrationStore
-        ResourceRegistrationStore().forget(resource_id, connection=connection)
+        from .directory.registrations import record_removal
+        record_removal(connection,"mailbox_todo",resource_id,actor=caller,title=item.get("title",""),owner_id=user_id)
+        _notify_reader_after_commit(user_id)
         return item
 
 

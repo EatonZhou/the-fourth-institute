@@ -159,7 +159,7 @@ def rename_project_scopes(connection, old_id, new_id, *, apply):
     pairs = sorted(PROJECT_SCOPE_ASSIGNMENTS)
     predicate = ' OR '.join("(principal_hierarchy_json->>'level'=%s AND principal_hierarchy_json->>'category'=%s)" for _ in pairs)
     rows = connection.execute(
-        f'SELECT resident_id,principal_hierarchy_json FROM {table} WHERE deleted_at IS NULL '
+        f'SELECT resident_id,principal_hierarchy_json FROM {table} WHERE TRUE '
         f'AND ({predicate}) AND principal_hierarchy_json->\'scope_ids\' @> %s::jsonb '
         'ORDER BY resident_id' + (' FOR UPDATE' if apply else ''),
         (*[part for pair in pairs for part in pair], Jsonb([old_id])),

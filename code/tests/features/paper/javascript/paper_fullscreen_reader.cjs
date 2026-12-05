@@ -21,11 +21,13 @@ const pdf = path.resolve(__dirname,'../../../fixtures/paper-synthetic-means.pdf'
     let revision = 0, denySave = false, denyLoad = false;
     page.setDefaultTimeout(10000);
     page.on('pageerror',e=>errors.push(e.message));
+    await page.addInitScript({path:path.resolve(__dirname,'../../../../management_portal/static/portal_api.js')});
+    await page.addInitScript({path:path.resolve(__dirname,'../../../../management_portal/static/portal_instruction_client.js')});
     await page.route(origin+'/**', async route => {
       const request = route.request(), url = new URL(request.url()), p = url.pathname;
       if (p === '/') return route.fulfill({contentType:'text/html',body:`<!doctype html><meta charset="utf-8">
         <link rel="stylesheet" href="/static/paper.css"><div id="host" style="width:780px;height:560px"></div><button id="open">全屏阅读</button>
-        <script>window.PortalI18n={t:s=>s};</script><script type="module">
+        <script>window.PortalI18n={t:s=>s,message:s=>s,requestLanguage:()=>'zh-CN'};</script><script type="module">
         import {openReader} from '/static/paper_fullscreen_reader.js';
         document.querySelector('#open').onclick=()=>{window.reader=openReader({
           paper:{id:'${paperId}',title:'Synthetic fixture',pdf_url:'/fixture.pdf'},
@@ -42,22 +44,27 @@ const pdf = path.resolve(__dirname,'../../../fixtures/paper-synthetic-means.pdf'
         assert.equal(request.method(),'GET','versioned Reader must leave the legacy store unchanged');
         return route.fulfill({json:{highlights:[...legacy.values()]}});
       }
-      assert.equal(request.headers()['x-reader-principal'],principal,'all versioned Reader operations bind the principal');
-      if (p === '/paper/api/reader/open') {
-        assert.equal(request.postDataJSON().paper_id,paperId);
-        return route.fulfill({json:{principal,document:selector}});
-      }
-      const packet = {document:selector,revision:String(revision)};
-      if (p === '/paper/api/reader/pdf' || request.method()==='GET') {
+      if (p === '/paper/api/reader/pdf') {
+        assert.equal(request.headers()['x-reader-principal'],principal);
         assert.deepEqual(Object.fromEntries(url.searchParams),selector);
+        return route.fulfill({path:pdf,contentType:'application/pdf'});
       }
-      if (p === '/paper/api/reader/pdf') return route.fulfill({path:pdf,contentType:'application/pdf'});
-      assert.equal(p,'/paper/api/reader/annotations');
-      if (request.method()==='GET') {
-        if (denyLoad) return route.fulfill({status:403,json:{error:'annotation read denied'}});
-        return route.fulfill({json:{...packet,annotations:[...versions.get(url.searchParams.get('attachment_version')).values()]}});
+      assert.equal(p,'/api/tools/execute');
+      const {operation,arguments:args}=request.postDataJSON();
+      assert.equal(args.expected_principal,principal);
+      const reply=result=>route.fulfill({json:{status:'committed',result}});
+      if (operation === 'OpenPaperReader') {
+        assert.equal(args.paper_id,paperId);
+        return reply({principal,document:selector});
       }
-      const batch = request.postDataJSON();
+      const packet={document:selector,revision:String(revision)};
+      if (operation==='ReadPaperAnnotations') {
+        assert.deepEqual(args.document,selector);
+        if (denyLoad) return route.fulfill({status:403,json:{error:{message:'annotation read denied'}}});
+        return reply({...packet,annotations:[...versions.get(selector.attachment_version).values()]});
+      }
+      assert.equal(operation,'CommitPaperAnnotations');
+      const batch=args.batch;
       assert.equal(batch.format,'zotero-reader-v1');
       for (const [key,value] of Object.entries(selector)) assert.equal(batch[key],value);
       assert.equal(batch.expected_revision,String(revision));
@@ -65,7 +72,7 @@ const pdf = path.resolve(__dirname,'../../../fixtures/paper-synthetic-means.pdf'
       if (denySave) return route.fulfill({status:403,json:{error:'annotation write denied'}});
       for (const item of batch.upserts) records.set(item.id,item);
       for (const id of batch.deletes) records.delete(id);
-      return route.fulfill({json:{...packet,revision:String(++revision),acknowledged_operation_id:batch.operation_id}});
+      return reply({...packet,revision:String(++revision),acknowledged_operation_id:batch.operation_id});
     });
     await page.goto(origin);
     async function start(fromHost=false) {

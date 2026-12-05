@@ -4,6 +4,7 @@ from __future__ import annotations
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from datetime import datetime
+from functools import partial
 import json
 import logging
 import sys
@@ -410,9 +411,12 @@ class AccountMonitor:
                                 continue
                             with self._lock:
                                 if account.account_id not in self._inflight:
+                                    previous = self._samples.get(account.account_id)
                                     self._inflight[account.account_id] = pool.submit(
                                         self.refresh_account, account,
                                         force=force and real, passive=not real)
+                                    self._inflight[account.account_id].add_done_callback(
+                                        partial(self._sample_ready, account.account_id, previous))
                     except Exception as error:
                         if not self.stopped.is_set():
                             # Directory/database outages are not empty account catalogs.
@@ -431,6 +435,14 @@ class AccountMonitor:
             with self._lock:
                 self._inflight.clear()
                 self._refreshing = False
+
+    def _sample_ready(self, account_id, previous, future):
+        with self._lock:
+            if self.stopped.is_set() or future.cancelled() or self._samples.get(account_id) is previous:
+                return
+        from management_portal.notifications import publish_projection_change
+        publish_projection_change("account_quota", "current", fields=["sample"])
+        publish_projection_change("home_status", "accounts", fields=["sample"])
 
     def snapshot(self, *, account_facts=None):
         from .migration_types import migration_type

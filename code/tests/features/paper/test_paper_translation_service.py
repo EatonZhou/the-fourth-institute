@@ -32,12 +32,12 @@ def test_google_success_and_actual_source_private_cache(owner):
     assert first['status'] == 'succeeded' and first['provider'] == 'google'
     assert first['google_request_ms'] == 12 and first['total_ms'] >= 0
     assert ask(owner, 'second')['cache'] == 'hit'
-    assert ask(owner)['cache'] == 'operation'
+    assert ask(owner)['cache'] == 'hit'
     assert owner.google.calls == 1 and owner.execution.submits == 0
     ask(owner, 'other', actor='b')
     assert owner.google.calls == 2
     with pytest.raises(PermissionError): owner.get('b', first['task_id'])
-    with pytest.raises(Conflict): ask(owner, mode='deepseek')
+    # Operation/body conflicts are checked at the instruction entry point.
 
 
 def test_only_real_google_timeout_falls_back_and_preserves_source(owner):

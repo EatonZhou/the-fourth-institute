@@ -69,7 +69,7 @@ def test_empty_report_for_account_with_no_usage_is_valid():
     """没有用量的账号可以保存空的按日用量报告"""
     store = AccountUsageStore()
     assert store.save("codex", "new", sample(), observed_at=1000)["daily_buckets"] == []
-    assert store.read("codex", "new")["observed_at"] == 1000
+    assert store.read("codex", "new") == {}
 
 
 def test_concurrent_service_writers_preserve_all_days_and_newest_observation():

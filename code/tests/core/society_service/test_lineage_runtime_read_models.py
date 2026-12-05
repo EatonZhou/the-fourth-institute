@@ -277,19 +277,13 @@ def test_idle_relay_reads_indexed_tail_without_scanning_conversation_states(tmp_
     monkeypatch.setattr(repository.state_store.database, 'read', traced_read)
     assert relay._events_after(0) == []
     assert not any('conversation_states' in statement for statement in statements)
-    query = next(statement for statement in statements if 'from conversation_event_delivery' in statement)
-    assert 'where sequence > %s' in query
-    assert 'order by sequence limit %s' in query
+    assert any('revision' in statement and 'scope=any' in statement for statement in statements)
     assert not any('payload_json' in statement for statement in statements)
-    with repository.state_store.database.read() as connection:
-        indexes = {
-            row['indexname']
-            for row in connection.execute(
-                "SELECT indexname FROM pg_indexes "
-                "WHERE schemaname=current_schema() AND tablename='conversation_event_delivery'"
-            ).fetchall()
-        }
-    assert 'conversation_event_delivery_pkey' in indexes
+    from management_common.state import changes
+    with original_read() as connection:
+        index = connection.execute("SELECT indexdef FROM pg_indexes WHERE schemaname=%s AND indexname='changes_since'",
+                                   (changes.schema(),)).fetchone()
+    assert "(stream, scope, revision)" in index["indexdef"]
 
 
 @pytest.mark.parametrize('retry_first', [False, True])

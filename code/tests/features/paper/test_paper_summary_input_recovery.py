@@ -271,7 +271,8 @@ def test_background_confirmation_expires_once_without_redelivery(env, monkeypatc
     monkeypatch.setattr(summaries.paper_summary_input, "CONFIRMATION_SECONDS", 24)
     sent.side_effect = TimeoutError("No receipt")
     while delay := summaries.run_task(JOB, {"paper_id": PAPER, "actor": ACTOR}):
-        wait(delay)
+        assert delay.reason == "Waiting for original summary input confirmation"
+        wait(delay.delay)
     assert sleeps == [5, 10, 9]
     assert read_job()["status"] == "error"
     assert "timed out" in read_job()["error"]

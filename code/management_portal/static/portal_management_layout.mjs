@@ -61,7 +61,7 @@ export default (function () {
     tabs.querySelector('[data-management-tab="execution"]').hidden = !portalAdmin && !panelState.permissionsOff
       && !["GetExecutionSettings", "UpdateExecutionSettings", "SetPermissionSystemEnabled"].some(name => allows[name] === true);
     tabs.querySelector('[data-management-tab="resource-types"]').hidden = allows.ListResourceTypes !== true && !panelState.permissionsOff;
-    tabs.querySelector('[data-management-tab="backend"]').hidden = allows.ListProviders !== true && allows.ListProviderAccounts !== true && allows.RegisterProviderAccount !== true && !panelState.permissionsOff;
+    tabs.querySelector('[data-management-tab="backend"]').hidden = allows.ListProviders !== true && allows.ListProviderAccounts !== true && allows.RegisterProviderAccount !== true && allows.CreateModelApi !== true;
     tabs.querySelector('[data-management-tab="paths"]').hidden = me.access?.user_category !== "portal_admin";
     tabs.querySelector('[data-management-tab="network"]').hidden = !portalAdmin;
     tabs.querySelector('[data-management-tab="instances"]').hidden = !portalAdmin;

@@ -8,54 +8,32 @@ from management_portal.features.paper.reader_annotations import Conflict, MAX_BY
 
 
 def routes(*, service, get_auth, authenticate, read_json, respond):
-    def handle(operation):
-        def route(request, parsed, _actor):
-            try:
-                auth = get_auth(request)
-                if not auth: return respond(request, 401, {'error': 'authentication required'})
-                actor = authenticate(auth)
-                if not actor or request.headers.get('X-Reader-Principal') != actor:
-                    return respond(request, 409, {'error': 'principal changed; reopen Reader'})
-                if operation in ('open', 'commit'):
-                    from management_portal.web.http_auth import _same_origin_request
-                    if request.headers.get('Sec-Fetch-Site') == 'cross-site' or not _same_origin_request(request):
-                        raise PermissionError('cross-origin mutation denied')
-                    if request.headers.get('Content-Type', '').split(';')[0].strip().lower() != 'application/json':
-                        raise ValueError('Content-Type must be application/json')
-                    length = int(request.headers.get('Content-Length') or '0')
-                    if not 0 <= length <= MAX_BYTES: return respond(request, 413, {'error': 'request limit'})
-                    payload = read_json(request)
-                    if not isinstance(payload, dict): raise ValueError('JSON object required')
-                else:
-                    payload = {k: values[0] for k, values in parse_qs(parsed.query).items()}
-                if operation == 'open':
-                    if set(payload) != {'paper_id'}: raise ValueError('only paper_id accepted')
-                    value = service.open(actor, payload['paper_id'],
-                                         include_annotations=request.headers.get('Prefer') != 'return=minimal')
-                elif operation == 'commit': value = service.commit(actor, payload)
-                elif operation == 'read': value = service.read(actor, payload)
-                else:
-                    with service.pdf(actor, payload) as stream:
-                        stat = fstat(stream.fileno())
-                        plan = plan_media_response(request, size=stat.st_size, mtime_ns=stat.st_mtime_ns)
-                        replace(plan, cache_control='private, no-store').send_headers(request, 'application/pdf')
-                        if plan.status in (200, 206):
-                            stream.seek(plan.start)
-                            remaining = plan.length
-                            while remaining:
-                                chunk = stream.read(min(remaining, 65536))
-                                if not chunk: break
-                                request.wfile.write(chunk)
-                                remaining -= len(chunk)
-                    return
-                return respond(request, 200, value)
-            except PermissionError: return respond(request, 403, {'error': 'Paper access denied'})
-            except (KeyError, FileNotFoundError): return respond(request, 404, {'error': 'Paper or version missing'})
-            except Conflict as exc: return respond(request, 409, {'error': str(exc)})
-            except ValueError as exc: return respond(request, 400, {'error': str(exc)})
-        return route
-    return tuple(RouteDefinition(method, '/paper/api/reader/' + path, handle(op), 'paper-reader', phase='dual-auth')
-                 for method, path, op in [('POST', 'open', 'open'), ('GET', 'annotations', 'read'), ('POST', 'annotations', 'commit'), ('GET', 'pdf', 'pdf')])
+    def route(request, parsed, _actor):
+        try:
+            auth = get_auth(request)
+            if not auth: return respond(request, 401, {'error': 'authentication required'})
+            actor = authenticate(auth)
+            if not actor or request.headers.get('X-Reader-Principal') != actor:
+                return respond(request, 409, {'error': 'principal changed; reopen Reader'})
+            payload = {k: values[0] for k, values in parse_qs(parsed.query).items()}
+            with service.pdf(actor, payload) as stream:
+                stat = fstat(stream.fileno())
+                plan = plan_media_response(request, size=stat.st_size, mtime_ns=stat.st_mtime_ns)
+                replace(plan, cache_control='private, no-store').send_headers(request, 'application/pdf')
+                if plan.status in (200, 206):
+                    stream.seek(plan.start)
+                    remaining = plan.length
+                    while remaining:
+                        chunk = stream.read(min(remaining, 65536))
+                        if not chunk: break
+                        request.wfile.write(chunk)
+                        remaining -= len(chunk)
+            return
+        except PermissionError: return respond(request, 403, {'error': 'Paper access denied'})
+        except (KeyError, FileNotFoundError): return respond(request, 404, {'error': 'Paper or version missing'})
+        except Conflict as exc: return respond(request, 409, {'error': str(exc)})
+        except ValueError as exc: return respond(request, 400, {'error': str(exc)})
+    return (RouteDefinition('GET', '/paper/api/reader/pdf', route, 'paper-reader', phase='dual-auth'),)
 
 
 def production_routes(portal=None, *, get_auth=None, read_json=None, respond=None):

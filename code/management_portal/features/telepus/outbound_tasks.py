@@ -1,6 +1,8 @@
 """Channel transport projections of the Web owner's durable task rows."""
 from __future__ import annotations
 
+import hashlib
+
 from management_common.portal.database import _database_schema
 from management_common.tasks import store as tasks
 
@@ -13,6 +15,39 @@ OPEN = "('queued','running','expiring')"
 
 def table():
     return f'"{_database_schema("business_tasks")}".tasks'
+
+
+def delivery_prefix(chat, message_id):
+    return hashlib.sha256((chat + "\0" + message_id).encode()).hexdigest() + "."
+
+
+def delivery_generation(store, chat, message_id):
+    """Under the collection transaction, serialize acceptance for one reply."""
+    kind = WEIXIN if chat.startswith("weixin:") else TELEGRAM
+    prefix = delivery_prefix(chat, message_id)
+    with store.connect() as c:
+        c.execute("SELECT pg_advisory_xact_lock(hashtextextended(?,0))", (kind + prefix,))
+        rows = c.execute(f"SELECT progress,payload FROM {table()} WHERE kind=? AND order_key=? AND jsonb_exists(payload->'item','generation') AND payload->'item'->>'delivery'=?",
+                         (kind, chat, message_id)).fetchall()
+    if any(not row['progress'].get('delivery_released') for row in rows):
+        return None
+    return max((int(row['payload']['item'].get('generation', 0)) for row in rows), default=-1) + 1
+
+
+def delivery_id(chat, item, piece):
+    part = "question" if item.get("question_session") else "text"
+    return f"{delivery_prefix(chat, item['delivery'])}{item['generation']}.{part}.{piece}"
+
+
+def release_delivery(store, chat, item):
+    kind = WEIXIN if chat.startswith("weixin:") else TELEGRAM
+    prefix = delivery_prefix(chat, item["delivery"])
+    with store.transaction() as c:
+        c.execute("SELECT pg_advisory_xact_lock(hashtextextended(?,0))", (kind + prefix,))
+        c.execute(f"UPDATE {table()} SET progress=progress || '{{\"delivery_released\":true}}'::jsonb "
+                  "WHERE kind=? AND order_key=? AND payload->'item'->>'delivery'=? AND state IN ('failed','cancelled') "
+                  "AND (payload->'item'->>'generation')::integer=?",
+                  (kind, chat, item["delivery"], item["generation"]))
 
 
 def wake_web(store):

@@ -119,25 +119,27 @@
         `;
     }
 
+    let reviewReadSequence = 0;
     let reviewPollTarget = '';
     const currentReview = paperId => !state.leaving && !document.hidden && String(state.selectedId || '') === String(paperId);
     function scheduleReviewPoll(paperId) {
       clearTimeout(state.reviewPollTimer);
       if (!currentReview(paperId)) {state.reviewPollTimer = 0; return;}
-      state.reviewPollTimer = setTimeout(() => loadReviewStatus(paperId).catch(() => {}), 3000);
+      state.reviewPollTimer = setTimeout(() => loadReviewStatus(paperId).catch(() => {}), 120000);
     }
 
     function resumeReviewPolling() {
       if (reviewPollTarget) scheduleReviewPoll(reviewPollTarget);
     }
 
-    async function loadReviewStatus(paperId) {
+    async function loadReviewStatus(paperId, { refreshDetails = true } = {}) {
       if (!paperId || !currentReview(paperId)) return;
+      const sequence = ++reviewReadSequence;
       reviewPollTarget = paperId;
       const pollEpoch = state.paperPollEpoch || 0;
       try {
         const response = await paperApi.get(`/paper/api/reviews/status?paper_id=${encodeURIComponent(paperId)}`);
-        if (!currentReview(paperId) || pollEpoch !== (state.paperPollEpoch || 0)) return;
+        if (sequence !== reviewReadSequence || !currentReview(paperId) || pollEpoch !== (state.paperPollEpoch || 0)) return;
         const previous = state.reviewJob;
         state.reviewJob = response.job || null;
         state.reviewPollError = "";
@@ -146,12 +148,12 @@
         state.reviewPollTimer = 0;
         if (state.reviewInFlight) scheduleReviewPoll(paperId);
         else reviewPollTarget = '';
-        if (state.reviewJob?.status === "done" && (previous?.job_id !== state.reviewJob.job_id || previous?.status !== "done" || !(state.detail?.reviews || []).some(review => review.review_id === state.reviewJob.review_id))) {
+        if (refreshDetails && state.reviewJob?.status === "done" && (previous?.job_id !== state.reviewJob.job_id || previous?.status !== "done" || !(state.detail?.reviews || []).some(review => review.review_id === state.reviewJob.review_id))) {
           await loadDetailSections(paperId, ["reviews"], { force: true });
         }
         if (state.mode === "review") renderWorkspace();
       } catch (error) {
-        if (!currentReview(paperId) || pollEpoch !== (state.paperPollEpoch || 0)) return;
+        if (sequence !== reviewReadSequence || !currentReview(paperId) || pollEpoch !== (state.paperPollEpoch || 0)) return;
         clearTimeout(state.reviewPollTimer);
         state.reviewPollTimer = 0;
         if ([401, 403, 404].includes(Number(error.status))) {

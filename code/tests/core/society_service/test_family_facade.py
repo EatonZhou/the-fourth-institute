@@ -694,7 +694,7 @@ def test_stopping_a_facade_message_targets_the_member_work(facade, monkeypatch):
 def test_a_request_stopped_while_routed_is_withdrawn_and_reaches_no_member(facade, monkeypatch, permissions):
     """路由中的门面请求可以停止，撤回后不会交给任何成员
 
-    Router 还在选择成员时门面的停止可用；发送者或门面 owner 用 CancelInput 撤回门面上排队的请求（门面没有执行队列），之后 RelayMessage 回报 withdrawn、不投递；其他人无权撤回。
+    Router 还在选择成员时门面的停止可用；发送者或门面 owner 用 CancelInput 撤回门面上排队的请求（门面没有执行队列），之后 RelayRequest 回报 withdrawn、不投递；其他人无权撤回。
 
     CASE-A 10-09: the facade can be stopped while the Router chooses; the Router's late choice relays nothing.
 
@@ -718,7 +718,7 @@ def test_a_request_stopped_while_routed_is_withdrawn_and_reaches_no_member(facad
 
     repository = resident_conversation_stream.get_repository()
     assert repository.input_state(facade_id, "msg_00000000000000f7")["state"] == "cancelled"
-    receipt = run("RelayMessage", {"resident_id": facade_id, "message_id": "msg_00000000000000f7",
+    receipt = run("RelayRequest", {"resident_id": facade_id, "message_id": "msg_00000000000000f7",
                                   "member_id": MEMBER}, actor="CASE-A")
     assert receipt.raise_for_error() == {
         "status": "withdrawn", "member_id": MEMBER,

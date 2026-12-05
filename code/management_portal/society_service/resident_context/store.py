@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import re
 import secrets
-from array import array
 from datetime import datetime, timedelta, timezone
 from typing import Any, Iterable
 
@@ -13,8 +12,7 @@ from management_common.portal.database import portal_database
 from management_common.database.time import instant, iso_time, decode_times
 
 from . import tasks as work
-from .embedder import MODEL_VERSION, resident_embeddings_available
-from .evidence import embedding_document, check_budget, fingerprint, project_summary_metadata, summary_text, utc_now
+from .evidence import check_budget, fingerprint, project_summary_metadata, summary_text, utc_now
 
 SCHEMA = "resident_context"
 RESIDENT_ID = re.compile(r"resident_[0-9a-f]{12}")
@@ -22,24 +20,22 @@ DOCUMENT_COLUMNS = """
     r.resident_id, r.lineage_id, r.lineage_title, r.project_id, r.title,
     r.lineage_description, r.status, r.metadata_fingerprint,
     r.active, r.discovery_visible, r.global_summary_managed, r.discovered_at, r.updated_at, r.last_checked_at,
-    l.layers, l.maintenance, w.revision AS summary_revision, w.writer_id, s.source_cursor, s.source_fingerprint,
-    s.message_fingerprint, s.message_ids_json, s.generation, s.incremental_generations,
-    s.model_version, s.account_id, s.prompt_version,
-    CASE WHEN r.global_summary_managed THEN COALESCE(s.stale, TRUE)
+    w.layers, w.maintenance, w.revision AS summary_revision, w.writer_id, r.source_cursor, r.source_fingerprint,
+    r.message_fingerprint, r.message_ids_json, r.generation, r.incremental_generations,
+    r.model_version, r.account_id, r.prompt_version,
+    CASE WHEN r.global_summary_managed THEN COALESCE(r.stale, TRUE)
          ELSE COALESCE(w.revision, 0)=0 OR EXISTS (
              SELECT 1 FROM work_summary_rounds c WHERE c.resident_id=r.resident_id AND NOT c.covered)
     END AS stale,
-    s.last_error, s.rebuilt_at, w.updated_at AS summary_updated_at
+    r.last_error, r.rebuilt_at, w.updated_at AS summary_updated_at
 """
-DOCUMENT_FROM = """residents r LEFT JOIN snapshots s USING(resident_id)
+DOCUMENT_FROM = """residents r
     LEFT JOIN work_summaries w USING(resident_id)
-    LEFT JOIN work_summary_layers l USING(resident_id)"""
+"""
 SCHEMA_SQL = (
-    """CREATE TABLE IF NOT EXISTS work_summary_layers (
-        resident_id TEXT PRIMARY KEY, layers JSONB NOT NULL, maintenance JSONB NOT NULL)""",
     """CREATE TABLE IF NOT EXISTS work_summaries (
         resident_id TEXT PRIMARY KEY,
-        revision BIGINT NOT NULL DEFAULT 0, source_versions JSONB NOT NULL DEFAULT '{}',
+        layers JSONB, maintenance JSONB, revision BIGINT NOT NULL DEFAULT 0, source_versions JSONB NOT NULL DEFAULT '{}',
         updated_at TIMESTAMPTZ, writer_id TEXT NOT NULL DEFAULT '')""",
     """CREATE TABLE IF NOT EXISTS work_summary_rounds (
         resident_id TEXT NOT NULL, message_id TEXT NOT NULL, covered BOOLEAN NOT NULL DEFAULT FALSE,
@@ -58,55 +54,12 @@ SCHEMA_SQL = (
         discovered_at TIMESTAMPTZ NOT NULL,
         updated_at TIMESTAMPTZ NOT NULL,
         last_checked_at TIMESTAMPTZ,
-        global_summary_managed BOOLEAN NOT NULL DEFAULT TRUE
+        global_summary_managed BOOLEAN NOT NULL DEFAULT TRUE,
+        source_cursor BIGINT, source_fingerprint TEXT, message_fingerprint TEXT, message_ids_json JSONB,
+        generation BIGINT, incremental_generations BIGINT, model_version TEXT, account_id TEXT,
+        prompt_version TEXT, stale BOOLEAN, last_error TEXT, rebuilt_at TIMESTAMPTZ, snapshot_updated_at TIMESTAMPTZ
     )""",
     "CREATE INDEX IF NOT EXISTS residents_checked ON residents(active, last_checked_at)",
-    """CREATE TABLE IF NOT EXISTS snapshots (
-        resident_id TEXT PRIMARY KEY REFERENCES residents(resident_id) ON DELETE CASCADE,
-        source_cursor BIGINT NOT NULL DEFAULT 0,
-        source_fingerprint TEXT NOT NULL DEFAULT '',
-        message_fingerprint TEXT NOT NULL DEFAULT '',
-        message_ids_json JSONB NOT NULL DEFAULT '[]',
-        generation BIGINT NOT NULL DEFAULT 0,
-        incremental_generations BIGINT NOT NULL DEFAULT 0,
-        model_version TEXT NOT NULL DEFAULT '',
-        account_id TEXT NOT NULL DEFAULT '',
-        prompt_version TEXT NOT NULL DEFAULT '',
-        stale BOOLEAN NOT NULL DEFAULT TRUE,
-        last_error TEXT NOT NULL DEFAULT '',
-        rebuilt_at TIMESTAMPTZ,
-        updated_at TIMESTAMPTZ
-    )""",
-    """CREATE TABLE IF NOT EXISTS resident_embeddings (
-        resident_id TEXT PRIMARY KEY REFERENCES residents(resident_id) ON DELETE CASCADE,
-        model_version TEXT NOT NULL,
-        source_fingerprint TEXT NOT NULL,
-        dimensions BIGINT NOT NULL,
-        vector BYTEA NOT NULL,
-        updated_at TIMESTAMPTZ NOT NULL
-    )""",
-    "CREATE INDEX IF NOT EXISTS resident_embeddings_model ON resident_embeddings(model_version)",
-    """CREATE TABLE IF NOT EXISTS routing_eval_cases (
-        case_id TEXT PRIMARY KEY,
-        query TEXT NOT NULL,
-        ground_truth_json JSONB NOT NULL,
-        ground_truth_identity TEXT NOT NULL,
-        tags_json JSONB NOT NULL DEFAULT '[]',
-        rationale TEXT NOT NULL DEFAULT '',
-        created_at TIMESTAMPTZ NOT NULL
-    )""",
-    """CREATE TABLE IF NOT EXISTS routing_eval_submissions (
-        submission_id TEXT PRIMARY KEY,
-        query TEXT NOT NULL,
-        predicted_json JSONB NOT NULL DEFAULT '[]',
-        ground_truth_resident_id TEXT NOT NULL,
-        ground_truth_action TEXT NOT NULL,
-        rationale TEXT NOT NULL DEFAULT '',
-        submitted_by TEXT NOT NULL,
-        dataset_case_id TEXT NOT NULL DEFAULT '',
-        dataset_added BOOLEAN NOT NULL DEFAULT FALSE,
-        created_at TIMESTAMPTZ NOT NULL
-    )""",
     """CREATE TABLE IF NOT EXISTS service_state (
         key TEXT PRIMARY KEY,
         value_json JSONB NOT NULL,
@@ -167,7 +120,6 @@ def _layers(row: Any) -> tuple[dict, dict]:
 class ResidentContextStore:
     def __init__(self, *, database: Any = None) -> None:
         self._database = database
-        self.embedding_model = lambda: MODEL_VERSION if resident_embeddings_available() else None
 
     @property
     def database(self) -> Any:
@@ -277,7 +229,6 @@ class ResidentContextStore:
                         connection, resident_id, mode="full" if known is None else "incremental",
                         reason=reason, available_at=now, revive_failed=True,
                     )
-                self._enqueue_embedding(connection, resident_id, reason=reason)
             connection.execute(
                 "UPDATE residents SET active=FALSE, updated_at=%s WHERE active AND NOT (resident_id = ANY(%s))",
                 (now, sorted(rows)),
@@ -288,8 +239,7 @@ class ResidentContextStore:
     @staticmethod
     def _discard_inactive_jobs(connection: Any) -> dict[str, int]:
         residents = [row["resident_id"] for row in connection.execute("SELECT resident_id FROM residents WHERE NOT active")]
-        return {key: work.cancel(connection, kind, residents, "Resident inactive") if residents else 0
-                for kind, key in ((work.SUMMARY, "summary_jobs"), (work.EMBEDDING, "embedding_jobs"))}
+        return {"summary_jobs": work.cancel(connection, work.SUMMARY, residents, "Resident inactive") if residents else 0}
 
     def discard_inactive_jobs(self) -> dict[str, int]:
         with self.transaction() as connection:
@@ -314,10 +264,8 @@ class ResidentContextStore:
                 (sorted(resident_ids),),
             )]
             if gone:
-                connection.execute("DELETE FROM work_summary_layers WHERE resident_id = ANY(%s)", (gone,))
                 connection.execute("DELETE FROM work_summary_rounds WHERE resident_id = ANY(%s)", (gone,))
                 connection.execute("DELETE FROM work_summaries WHERE resident_id = ANY(%s)", (gone,))
-                # Snapshots, jobs and vectors follow by ON DELETE CASCADE.
                 connection.execute("DELETE FROM residents WHERE resident_id = ANY(%s)", (gone,))
         return len(gone)
 
@@ -380,7 +328,7 @@ class ResidentContextStore:
         items: dict[str, dict[str, Any]] = {}
         with self.read() as connection:
             rows = {row["resident_id"]: row for row in connection.execute(
-                "SELECT w.*,l.layers,l.maintenance FROM work_summaries w LEFT JOIN work_summary_layers l USING(resident_id) "
+                "SELECT * FROM work_summaries "
                 "WHERE resident_id = ANY(%s)", (ids,)).fetchall()}
             missing: dict[str, list[str]] = {}
             for row in connection.execute(
@@ -442,21 +390,18 @@ class ResidentContextStore:
                            if summary is not None or consolidation is not None else None)
                 self._write_summary(connection, row, writer, content, source_versions,
                                     preserve_layers=True, force_revision=previous_layers != _document(layers))
-                connection.execute("INSERT INTO work_summary_layers VALUES (%s,%s,%s) ON CONFLICT(resident_id) DO UPDATE SET layers=EXCLUDED.layers,maintenance=EXCLUDED.maintenance",
-                                   (resident_id, _document(layers), _document(state)))
+                connection.execute("UPDATE work_summaries SET layers=%s,maintenance=%s WHERE resident_id=%s",
+                                   (_document(layers), _document(state), resident_id))
             else:
                 self._write_summary(connection, row, writer, summary, source_versions)
             for mid in message_ids:
                 connection.execute("INSERT INTO work_summary_rounds VALUES (%s,%s,TRUE) ON CONFLICT(resident_id,message_id) DO UPDATE SET covered=TRUE", (resident_id,mid))
-            self._enqueue_embedding(connection, resident_id, reason="summary_updated")
         return self.work_summary(resident_id)
 
     @staticmethod
     def _lock_work_summary(connection: Any, resident_id: str):
         connection.execute("INSERT INTO work_summaries(resident_id) VALUES (%s) ON CONFLICT DO NOTHING", (resident_id,))
         row = dict(connection.execute("SELECT * FROM work_summaries WHERE resident_id=%s FOR UPDATE", (resident_id,)).fetchone())
-        saved = connection.execute("SELECT layers,maintenance FROM work_summary_layers WHERE resident_id=%s", (resident_id,)).fetchone()
-        row.update(dict(saved) if saved else {"layers": None, "maintenance": None})
         return row
 
     @staticmethod
@@ -479,13 +424,8 @@ class ResidentContextStore:
                            (revision, _document(source_versions), changed_at, author, resident_id))
         if summary is not None and not preserve_layers:
             layers, state = summary_layers.initial(summary, iso_time(instant(changed_at)) if changed_at else "")
-            connection.execute("INSERT INTO work_summary_layers VALUES (%s,%s,%s) ON CONFLICT(resident_id) "
-                               "DO UPDATE SET layers=EXCLUDED.layers,maintenance=EXCLUDED.maintenance",
-                               (resident_id, _document(layers), _document(state)))
-        if changed and connection.execute("SELECT 1 FROM residents WHERE resident_id=%s", (resident_id,)).fetchone():
-            # Lexical search reads the new text immediately; don't rank with the old vector meanwhile.
-            connection.execute("DELETE FROM resident_embeddings WHERE resident_id=%s", (resident_id,))
-
+            connection.execute("UPDATE work_summaries SET layers=%s,maintenance=%s WHERE resident_id=%s",
+                               (_document(layers), _document(state), resident_id))
         return revision
 
     def missing_work_round(self, resident_id: str, message_id: str) -> bool:
@@ -499,27 +439,10 @@ class ResidentContextStore:
         with self.transaction() as connection:
             work.cancel(connection, work.SUMMARY, [resident_id], "summary superseded")
 
-    def vectors(self, model_version: str, resident_ids: Iterable[str] | None = None) -> dict[str, array]:
-        query = (
-            "SELECT e.resident_id, e.vector FROM resident_embeddings e JOIN residents r USING(resident_id) "
-            "WHERE r.active AND e.model_version=%s"
-        )
-        parameters: tuple[Any, ...] = (model_version,)
-        if resident_ids is not None:
-            query += " AND e.resident_id = ANY(%s)"
-            parameters += (sorted({str(value) for value in resident_ids if str(value)}),)
-        output: dict[str, array] = {}
-        with self.read() as connection:
-            for row in connection.execute(query, parameters):
-                values = array("f")
-                values.frombytes(bytes(row["vector"]))
-                output[str(row["resident_id"])] = values
-        return output
-
     def set_message_fingerprint_baseline(self, resident_id: str, value: str) -> None:
         with self.transaction() as connection:
             connection.execute(
-                "UPDATE snapshots SET message_fingerprint=%s WHERE resident_id=%s AND generation>0",
+                "UPDATE residents SET message_fingerprint=%s WHERE resident_id=%s AND generation>0",
                 (str(value or ""), resident_id),
             )
 
@@ -575,7 +498,6 @@ class ResidentContextStore:
             if not work.transition(connection, job, state="succeeded", step_name="recorded",
                                    result={"resident_id":resident, "revision":result["revision"]}):
                 raise KeyError("摘要认领已过期")
-            self._enqueue_embedding(connection, resident, reason="summary_updated")
         return {"resident_id":resident, "mode":job["mode"], **result}
 
     def release_claim(self, claim_id, holder, error, *, retry_at, max_attempts, failed_source):
@@ -595,7 +517,6 @@ class ResidentContextStore:
             result = self._write_snapshot(connection, resident, mode="pending", summary=summary,
                 summary_text=summary_text, source=source, model_version="", account_id=None,
                 prompt_version=prompt_version, now=utc_now())
-            self._enqueue_embedding(connection, resident, reason='summary_updated')
             return result
 
     @staticmethod
@@ -606,9 +527,11 @@ class ResidentContextStore:
     ) -> dict[str, Any]:
         previous = connection.execute(
             "SELECT generation, incremental_generations, account_id, rebuilt_at, model_version "
-            "FROM snapshots WHERE resident_id=%s FOR UPDATE",
+            "FROM residents WHERE resident_id=%s FOR UPDATE",
             (resident_id,),
         ).fetchone()
+        if previous is None:
+            raise KeyError(resident_id)
         generation = int(previous["generation"] or 0) + 1 if previous else 1
         prior_incrementals = int(previous["incremental_generations"] or 0) if previous else 0
         if mode == "pending":
@@ -629,23 +552,14 @@ class ResidentContextStore:
             raise ValueError("工作摘要版本已变化，请重新读取后提交")
         revision = ResidentContextStore._write_summary(connection, row, writer, summary, {})
         connection.execute("""
-            INSERT INTO snapshots(
-                resident_id, source_cursor, source_fingerprint,
-                message_fingerprint, message_ids_json, generation, incremental_generations,
-                model_version, account_id, prompt_version, stale, last_error, rebuilt_at, updated_at
-            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, FALSE, '', %s, %s)
-            ON CONFLICT(resident_id) DO UPDATE SET
-                source_cursor=excluded.source_cursor, source_fingerprint=excluded.source_fingerprint,
-                message_fingerprint=excluded.message_fingerprint, message_ids_json=excluded.message_ids_json,
-                generation=excluded.generation, incremental_generations=excluded.incremental_generations,
-                model_version=excluded.model_version, account_id=excluded.account_id,
-                prompt_version=excluded.prompt_version, stale=FALSE, last_error='',
-                rebuilt_at=excluded.rebuilt_at, updated_at=excluded.updated_at
+            UPDATE residents SET source_cursor=%s,source_fingerprint=%s,message_fingerprint=%s,message_ids_json=%s,
+                generation=%s,incremental_generations=%s,model_version=%s,account_id=%s,prompt_version=%s,
+                stale=FALSE,last_error='',rebuilt_at=%s,snapshot_updated_at=%s WHERE resident_id=%s
         """, (
-            resident_id, source_cursor,
+            source_cursor,
             str(source.get("fingerprint") or ""), str(source.get("message_fingerprint") or ""),
             _document(message_ids), generation, incremental_generations,
-            model_version, account, prompt_version, instant(rebuilt_at), now,
+            model_version, account, prompt_version, instant(rebuilt_at), now, resident_id,
         ))
         return {"generation": generation, "incremental_generations": incremental_generations, "revision": revision}
 
@@ -660,126 +574,9 @@ class ResidentContextStore:
                                next_at=retry_at, failed_source=failed_source):
             return False
         connection.execute("""
-            INSERT INTO snapshots(resident_id, stale, last_error, updated_at) VALUES (%s, TRUE, %s, now())
-            ON CONFLICT(resident_id) DO UPDATE SET stale=TRUE,last_error=excluded.last_error,updated_at=now()
-        """, (job['resident_id'], error[:1000]))
+            UPDATE residents SET stale=TRUE,last_error=%s,snapshot_updated_at=now() WHERE resident_id=%s
+        """, (error[:1000], job['resident_id']))
         return True
-
-    def _enqueue_embedding(self, connection, resident_id, *, reason):
-        model = self.embedding_model()
-        if not model:
-            return False
-        row = connection.execute(f"""SELECT {DOCUMENT_COLUMNS}, e.model_version AS vector_model,
-            e.source_fingerprint AS vector_source FROM {DOCUMENT_FROM}
-            LEFT JOIN resident_embeddings e ON e.resident_id=r.resident_id
-            WHERE r.resident_id=%s AND r.active FOR UPDATE OF r""", (resident_id,)).fetchone()
-        if not row:
-            return False
-        source = fingerprint(embedding_document(_decode(row)))
-        if (row['vector_model'],row['vector_source']) == (model,source):
-            return False
-        previous = work.latest(connection, work.EMBEDDING, resident_id, lock=True)
-        if previous and previous['payload'].get('model_version') == model and previous['payload'].get('source_fingerprint') == source:
-            if previous['state'] not in ('cancelled','succeeded'):
-                return False
-        if previous and previous['state'] == 'queued':
-            work.cancel(connection, work.EMBEDDING, [resident_id], 'embedding input changed')
-        return work.tasks.enqueue(connection, kind=work.EMBEDDING, subject=resident_id,
-            task_id=f"{resident_id}:{secrets.token_hex(12)}",
-            payload={"resident_id":resident_id, "reason":reason, "model_version":model, "source_fingerprint":source})
-
-    def enqueue_embedding_backfill(self):
-        model = self.embedding_model()
-        if not model:
-            return 0
-        with self.read() as connection:
-            rows = connection.execute(f"""SELECT {DOCUMENT_COLUMNS},e.model_version AS vector_model,
-                e.source_fingerprint AS vector_source FROM {DOCUMENT_FROM}
-                LEFT JOIN resident_embeddings e ON e.resident_id=r.resident_id WHERE r.active""")
-            outdated = [row['resident_id'] for row in rows if row['vector_model'] != model
-                        or row['vector_source'] != fingerprint(embedding_document(_decode(row)))]
-        admitted = 0
-        for resident in sorted(outdated):
-            with self.transaction() as connection:
-                admitted += self._enqueue_embedding(connection, resident, reason='missing_or_changed')
-        return admitted
-
-    def complete_embedding(
-        self, resident_id: str, *, vector: list[float], model_version: str, source_fingerprint: str,
-        summary_revision: int,
-    ) -> bool:
-        if not vector:
-            raise ValueError("embedding vector is empty")
-        values = array("f", (float(value) for value in vector))
-        now = utc_now()
-        with self.transaction() as connection:
-            connection.execute("INSERT INTO work_summaries(resident_id) VALUES (%s) ON CONFLICT DO NOTHING", (resident_id,))
-            row = connection.execute("SELECT revision FROM work_summaries WHERE resident_id=%s FOR UPDATE", (resident_id,)).fetchone()
-            current = connection.execute(f"SELECT {DOCUMENT_COLUMNS} FROM {DOCUMENT_FROM} "
-                "WHERE r.resident_id=%s AND r.active FOR UPDATE OF r", (resident_id,)).fetchone()
-            if (not current or row["revision"] != summary_revision or self.embedding_model() != model_version
-                    or fingerprint(embedding_document(_decode(current))) != source_fingerprint):
-                return False
-            from management_common.tasks.attempts import current_attempt
-            attempt = current_attempt()
-            if attempt and attempt["kind"] == work.EMBEDDING:
-                if not work.tasks.finish(connection, attempt, result_ref={"resident_id":resident_id,"model_version":model_version}):
-                    return False
-            connection.execute("""
-                INSERT INTO resident_embeddings(resident_id, model_version, source_fingerprint, dimensions, vector, updated_at)
-                VALUES (%s, %s, %s, %s, %s, %s)
-                ON CONFLICT(resident_id) DO UPDATE SET
-                    model_version=excluded.model_version, source_fingerprint=excluded.source_fingerprint,
-                    dimensions=excluded.dimensions, vector=excluded.vector, updated_at=excluded.updated_at
-            """, (resident_id, model_version, source_fingerprint, len(values), values.tobytes(), now))
-        return True
-
-    # -- routing evaluation -----------------------------------------------------
-
-    def add_routing_eval_case(self, case: dict[str, Any]) -> dict[str, Any]:
-        """Add a ground-truth case unless the same query already has this ground truth."""
-
-        ground_truth = _document(case["ground_truth"])
-        with self.transaction() as connection:
-            connection.execute("SELECT pg_advisory_xact_lock(hashtextextended('routing_eval_cases', 0))")
-            existing = connection.execute(
-                "SELECT case_id FROM routing_eval_cases WHERE query=%s AND ground_truth_identity=%s",
-                (case["query"], ground_truth),
-            ).fetchone()
-            if existing is not None:
-                return {"case_id": str(existing["case_id"]), "added": False}
-            connection.execute("""
-                INSERT INTO routing_eval_cases(case_id, query, ground_truth_json, ground_truth_identity, tags_json, rationale, created_at)
-                VALUES (%s, %s, %s, %s, %s, %s, %s) ON CONFLICT(case_id) DO NOTHING
-            """, (
-                case["case_id"], case["query"], ground_truth, ground_truth, _document(list(case.get("tags") or [])),
-                str(case.get("rationale") or ""), str(case.get("created_at") or utc_now()),
-            ))
-        return {"case_id": case["case_id"], "added": True}
-
-    def record_routing_eval_submission(self, submission: dict[str, Any]) -> dict[str, Any]:
-        row = {
-            "submission_id": submission["submission_id"],
-            "query": submission["query"],
-            "predicted_json": _document(submission.get("predicted") or []),
-            "ground_truth_resident_id": submission["ground_truth_resident_id"],
-            "ground_truth_action": submission["ground_truth_action"],
-            "rationale": str(submission.get("rationale") or ""),
-            "submitted_by": submission["submitted_by"],
-            "dataset_case_id": str(submission.get("dataset_case_id") or ""),
-            "dataset_added": bool(submission.get("dataset_added")),
-            "created_at": str(submission.get("created_at") or utc_now()),
-        }
-        with self.transaction() as connection:
-            connection.execute(
-                f"INSERT INTO routing_eval_submissions({', '.join(row)}) VALUES ({', '.join(['%s'] * len(row))})",
-                tuple(row.values()),
-            )
-        output = {key: value for key, value in row.items() if key != "predicted_json"}
-        output["predicted"] = list(submission.get("predicted") or [])
-        return output
-
-    # -- worker lease and status ------------------------------------------------
 
     @staticmethod
     def _fence_worker(connection: Any, holder: str) -> None:
@@ -839,13 +636,10 @@ class ResidentContextStore:
         with self.read() as connection:
             row = connection.execute("""SELECT
                 (SELECT COUNT(*) FROM residents WHERE active) AS residents,
-                (SELECT COUNT(*) FROM snapshots WHERE generation>0) AS snapshots,
-                (SELECT COUNT(*) FROM snapshots s JOIN residents r USING(resident_id)
-                 WHERE r.active AND s.stale) AS stale_snapshots,
-                (SELECT COUNT(*) FROM resident_embeddings) AS embeddings""").fetchone()
+                (SELECT COUNT(*) FROM residents WHERE generation>0) AS snapshots,
+                (SELECT COUNT(*) FROM residents WHERE active AND stale) AS stale_snapshots""").fetchone()
             counts = dict(row)
-            for field in ("queued_jobs","preparing_jobs","ready_jobs","claimed_jobs","failed_jobs",
-                          "queued_embedding_jobs","failed_embedding_jobs"):
+            for field in ("queued_jobs","preparing_jobs","ready_jobs","claimed_jobs","failed_jobs"):
                 counts[field] = 0
             rows = connection.execute(f"""SELECT t.kind,t.state,
                     t.last_error, jsonb_build_object('claim_id',t.progress->'claim_id') AS progress,
@@ -854,14 +648,11 @@ class ResidentContextStore:
                 CROSS JOIN LATERAL (SELECT kind,state,last_error,progress,payload FROM {work.table()}
                     WHERE subject=r.resident_id AND kind=kinds.kind ORDER BY created_at DESC,task_id DESC LIMIT 1) t
                 WHERE r.active""",
-                ([work.SUMMARY,work.EMBEDDING],))
+                ([work.SUMMARY],))
             for item in rows:
                 state = item['state']
-                if item['kind'] == work.SUMMARY:
-                    phase = work.step({**dict(item), "payload":{"evidence":item["prepared"]}})
-                    key = ('queued' if phase == 'retry' else phase) + '_jobs'
-                else:
-                    key = state + '_embedding_jobs'
+                phase = work.step({**dict(item), "payload":{"evidence":item["prepared"]}})
+                key = ('queued' if phase == 'retry' else phase) + '_jobs'
                 if key in counts:
                     counts[key] += 1
         return counts

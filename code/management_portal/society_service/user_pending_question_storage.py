@@ -4,8 +4,9 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import Any
 
+from . import background_tasks as tasks
+
 TABLE = "user_pending_requests"
-REPAIR_TABLE = "user_pending_request_repairs"
 READY_KEY = "user_pending_requests"
 CLEANUP_KEY = "user_pending_requests_cleanup_after"
 # Created when absent; an existing table is not locked on process start.
@@ -34,13 +35,6 @@ BEGIN
             END IF;
         END IF;
     END IF;
-    IF to_regclass('user_pending_request_repairs') IS NULL THEN
-        CREATE TABLE user_pending_request_repairs (
-            resident_id TEXT NOT NULL,
-            message_id TEXT NOT NULL,
-            PRIMARY KEY (resident_id, message_id)
-        );
-    END IF;
 END
 $user_pending_requests$
 """
@@ -68,10 +62,13 @@ class Pending:
 
     def write(self, connection: Any) -> None:
         if self.rows is None:
-            connection.execute(
-                f"INSERT INTO {REPAIR_TABLE}(resident_id, message_id) VALUES (%s,%s) ON CONFLICT DO NOTHING",
-                (self.resident_id, self.message_id),
-            )
+            key = (self.resident_id, self.message_id)
+            previous = tasks.current(connection, tasks.REPAIR, key, writing=True)
+            if previous and previous["state"] != "queued":
+                tasks.close(connection, previous)
+                previous = None
+            if not previous:
+                tasks.admit(connection, tasks.REPAIR, key, {})
             return
         record(connection, self.rows)
 
@@ -88,7 +85,6 @@ def record(connection: Any, rows: Iterable[tuple[Any, ...]]) -> None:
 
 TABLE_COLUMNS = {
     TABLE: tuple(part.strip() for part in COLUMNS.split(",")),
-    REPAIR_TABLE: ("resident_id", "message_id"),
 }
 INDEXES = frozenset({"user_pending_requests_source_idx"})
 

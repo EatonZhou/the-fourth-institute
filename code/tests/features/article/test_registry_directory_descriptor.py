@@ -35,7 +35,10 @@ def dependency_rows(connection):
 def test_registry_locations_and_dependency_rows_share_authoritative_transaction(tmp_path, column_type):
     from management_portal.resources.registry_store import registered_paths
     registry = get_registry_store()
-    assert registry_document_column_type(registry) == column_type
+    from management_portal.resources.registry_store import collection_tables
+    tables = collection_tables()
+    for name in {tables[kind] for kind in COLLECTIONS}:
+        assert registry_document_column_type(registry, table=name) == column_type
     expected = []
     with registry.database.transaction() as connection:
         with registry.writer(*COLLECTIONS, connection=connection) as writer:

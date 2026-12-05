@@ -30,6 +30,7 @@ FEATURE = {
         ),
     },
     'contributions': {
+        'state.declarations': 'management_portal.features.article.state_inventory:STATE',
         'isa.instructions': 'management_portal.features.article.instructions',
         'web.instructions': 'management_portal.features.article.web_isa',
         'resource.registry_owner': 'management_portal.features.article.record_storage:OWNER',

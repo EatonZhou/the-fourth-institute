@@ -95,7 +95,7 @@ def test_home_schedule_edit_checks_the_single_component_operation(permissions, m
     edit = permissions.grant(caller, LINEAGE, '@contributor')
     assert_button(True)
     permissions.implementation.manage('DeletePermissionEntry', {'entry_ids': [edit.entry_id]},
-                                      actor='portal', enforce=False)
+                                      actor='portal')
     assert_button(False)
 
 

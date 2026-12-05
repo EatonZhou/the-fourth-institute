@@ -56,6 +56,7 @@ class ResidentExecutions:
     def input_execution_diagnostics(self, resident_id, message_id, execution_id):
         """Exact-input submission receipts, without loading preparation or queue bodies."""
         from datetime import datetime
+        from ..resident.lifecycle import TASK_KINDS, table
 
         with self.database.read_current() as connection:
             row = connection.execute(
@@ -76,11 +77,12 @@ class ResidentExecutions:
                 "length(progress_json->>'intake_admitted_at')>0 AS intake_admitted,"
                 "(SELECT r.registration_state='ready' FROM residents r WHERE r.resident_id=w.resident_id) AS registration_ready,"
                 "(SELECT r.intake_open FROM residents r WHERE r.resident_id=w.resident_id) AS intake_open,"
-                "EXISTS(SELECT 1 FROM resident_lifecycle_operations l WHERE l.resident_id=w.resident_id) AS lifecycle_pending,"
-                "(SELECT l.payload_json->'steps'->((l.payload_json->>'next_step')::int)->>'kind' "
-                "FROM resident_lifecycle_operations l WHERE l.resident_id=w.resident_id) AS lifecycle_step "
-                "FROM resident_execution_work w WHERE resident_id=%s AND input_message_id=%s AND execution_id=%s",
-                (resident_id, message_id, execution_id),
+                "l.kind IS NOT NULL AS lifecycle_pending,"
+                 "l.progress->'steps'->((l.progress->>'next_step')::int)->>'kind' AS lifecycle_step "
+                f"FROM resident_execution_work w LEFT JOIN {table()} l ON l.subject=w.resident_id "
+                "AND l.kind=ANY(%s) AND l.state NOT IN ('succeeded','cancelled') "
+                "WHERE w.resident_id=%s AND w.input_message_id=%s AND w.execution_id=%s",
+                (list(TASK_KINDS), resident_id, message_id, execution_id),
             ).fetchone()
         if row is None:
             return {"current_job_matches": False}
@@ -114,7 +116,7 @@ class ResidentExecutions:
         """
         def write(connection):
             resident = connection.execute(
-                'SELECT resident_id FROM residents WHERE resident_id=%s AND deleted_at IS NULL FOR UPDATE',
+                'SELECT resident_id FROM residents WHERE resident_id=%s FOR UPDATE',
                 (resident_id,),
             ).fetchone()
             if resident is None:
@@ -151,7 +153,7 @@ class ResidentExecutions:
         payload = deepcopy(dict(value))
         queue = payload.pop('queue', [])
         def write(connection):
-            resident = connection.execute('SELECT r.resident_id,r.backend,c.backend_route_id FROM residents r LEFT JOIN resident_execution_configuration c USING(resident_id) WHERE r.resident_id=%s AND r.deleted_at IS NULL FOR UPDATE OF r', (resident_id,)).fetchone()
+            resident = connection.execute('SELECT r.resident_id,r.backend,r.backend_route_id FROM residents r WHERE r.resident_id=%s FOR UPDATE OF r', (resident_id,)).fetchone()
             if resident is None:
                 raise KeyError(resident_id)
             revision,previous = resident_execution_storage.read(connection,[resident_id]).get(resident_id,(0,{}))

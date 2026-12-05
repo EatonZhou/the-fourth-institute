@@ -9,8 +9,6 @@ from __future__ import annotations
 import hashlib
 from contextlib import contextmanager
 
-import psycopg
-
 from management_portal.hatg.contracts import InstructionError, invalid, not_found
 from ..lineage import effect_script_journal as journal
 from ..state_store import get_lineage_data_store
@@ -27,14 +25,8 @@ def activation_guard(lineage_id: str, activation_key: str):
     key = int.from_bytes(hashlib.sha256(
         f"{database.schema}:effect-activation:{lineage_id}:{activation_key}".encode()
     ).digest()[:8], "big", signed=True)
-    with psycopg.connect(database.dsn, autocommit=True, connect_timeout=30) as connection:
-        acquired = connection.execute("SELECT pg_try_advisory_lock(%s)", (key,)).fetchone()[0]
-        try:
-            yield acquired
-        finally:
-            if acquired:
-                # The next claimant need not wait for PostgreSQL to process disconnect.
-                connection.execute("SELECT pg_advisory_unlock(%s)", (key,))
+    with database.advisory_lock(key, blocking=False) as acquired:
+        yield acquired
 
 
 def has_unknown_calls(record: dict) -> bool:

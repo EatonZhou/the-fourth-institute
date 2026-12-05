@@ -1,6 +1,6 @@
-"""Append-only account refresh evidence, independent of Home presentation caches.
+"""Account refresh evidence, independent of Home presentation caches.
 
-The history window includes equal values and failures. The last observation per
+Consecutive equivalent readings share an observation interval. The last observation per
 account is also the restart snapshot.
 checked_at is not a new Provider observation: each window keeps its source time.
 No raw adapter responses, credentials, exception messages or model catalogs enter
@@ -83,12 +83,26 @@ def merge_windows(sample, previous, *, now):
     return result
 
 
+# Ignore observation times for equality. Reset, grant and expiry times describe
+# the quota itself and remain significant. Preserve array ordering.
+SAMPLE_VALUE_SQL = """CREATE OR REPLACE FUNCTION observation_value(sample jsonb)
+RETURNS jsonb LANGUAGE sql IMMUTABLE STRICT AS $$
+ SELECT (sample - ARRAY['checked_at','login_observed_at','rate_limits','balance','credits','refresh_cards'])
+ || jsonb_build_object('rate_limits', coalesce((SELECT jsonb_agg(w-'observed_at' ORDER BY n)
+      FROM jsonb_array_elements(sample->'rate_limits') WITH ORDINALITY AS x(w,n)), '[]'::jsonb))
+ || jsonb_strip_nulls(jsonb_build_object(
+     'balance',(sample->'balance')-'updated_at', 'credits',(sample->'credits')-'observed_at',
+     'refresh_cards',(sample->'refresh_cards')-'observed_at'))
+$$"""
+
+
 class AccountObservationStore:
     def __init__(self):
         self.database = portal_database(schema='execution_account_observations')
 
     def install(self):
         with self.database.install_schema() as c:
+            c.execute(SAMPLE_VALUE_SQL)
             c.execute('''CREATE TABLE IF NOT EXISTS observations (
                 id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
                 provider TEXT NOT NULL, account_id TEXT NOT NULL,
@@ -104,13 +118,7 @@ class AccountObservationStore:
                 profile_attempted_at DOUBLE PRECISION,
                 profile JSONB NOT NULL DEFAULT '{}',
                 PRIMARY KEY(provider, account_id))''')
-            c.execute('''CREATE TABLE IF NOT EXISTS subscription_observations (
-                id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-                provider TEXT NOT NULL, account_id TEXT NOT NULL,
-                observed_at TIMESTAMPTZ NOT NULL DEFAULT now(), profile JSONB NOT NULL)''')
             c.execute("CREATE INDEX IF NOT EXISTS observations_expiry ON observations(finished_at, id)")
-            c.execute("CREATE INDEX IF NOT EXISTS subscription_observations_expiry "
-                      "ON subscription_observations(observed_at, id)")
 
     @contextmanager
     def connection(self):
@@ -121,11 +129,24 @@ class AccountObservationStore:
 
     def append(self, provider, account_id, sample, *, started_at, finished_at, forced=False):
         with self.connection() as c:
+            # Serialize the empty-history case as well as appends to an existing interval.
+            c.execute("SELECT pg_advisory_xact_lock(hashtextextended(current_schema() || ':observation:' || %s,0))",
+                      (provider + ':' + account_id,))
+            value = json_text(evidence(sample))
+            row = c.execute("""UPDATE observations o SET started_at=least(started_at,%s), finished_at=%s, sample=%s::jsonb
+                WHERE id=(SELECT id FROM observations WHERE provider=%s AND account_id=%s
+                          ORDER BY finished_at DESC,id DESC LIMIT 1)
+                  AND finished_at <= %s AND forced=%s
+                  AND observation_value(o.sample)=observation_value(%s::jsonb)
+                RETURNING id""",
+                (instant(started_at), instant(finished_at), value, provider, account_id, instant(finished_at), bool(forced), value)).fetchone()
+            if row:
+                return row['id']
             return c.execute('''INSERT INTO observations
                 (provider,account_id,started_at,finished_at,forced,sample)
                 VALUES(%s,%s,%s,%s,%s,%s) RETURNING id''',
                 (provider, account_id, instant(started_at), instant(finished_at), bool(forced),
-                 json_text(evidence(sample)))).fetchone()['id']
+                 value)).fetchone()['id']
 
     def prune_history(self, *, now):
         """Expire bounded batches. Return whether another batch might be ready."""
@@ -143,13 +164,7 @@ class AccountObservationStore:
                     ORDER BY old.finished_at,old.id LIMIT %s FOR UPDATE OF old SKIP LOCKED)""",
                 (cutoff, PRUNE_BATCH_SIZE),
             ).rowcount
-            profiles = c.execute(
-                """DELETE FROM subscription_observations WHERE id IN (
-                    SELECT id FROM subscription_observations WHERE observed_at < %s
-                    ORDER BY observed_at,id LIMIT %s FOR UPDATE SKIP LOCKED)""",
-                (cutoff, PRUNE_BATCH_SIZE),
-            ).rowcount
-        return max(removed, profiles) == PRUNE_BATCH_SIZE
+        return removed == PRUNE_BATCH_SIZE
 
     def state(self, provider, account_id):
         with self.connection() as c:
@@ -229,9 +244,6 @@ class AccountObservationStore:
                 profile_attempted_at=CASE WHEN %s THEN NULL ELSE profile_attempted_at END
                 WHERE provider=%s AND account_id=%s''',
                       (json_text(profile), failed, provider, account_id))
-            c.execute('INSERT INTO subscription_observations(provider,account_id,profile) VALUES(%s,%s,%s)',
-                      (provider, account_id, json_text(profile)))
-
     def read(self, provider, account_id, *, since, until=None, after_id=0, limit=1000):
         if type(limit) is not int or not 1 <= limit <= 1000 or type(after_id) is not int or after_id < 0:
             raise ValueError('Invalid history page')

@@ -25,9 +25,8 @@ from tests.support.resident_creation_test_support import future_creation_store  
 def test_personal_ama_waits_for_explicit_account_choice(future_creation_store, monkeypatch):
     """注册用户先取得 AMA 身份，明确选择后再绑定执行配置。"""
     from management_portal.execution.accounts import registrations as account_registrations
-    from management_portal.society_service.resident import default_backend as resident_default_backend, runtime_domain as resident_runtime_domain
+    from management_portal.society_service.resident import runtime_domain as resident_runtime_domain
     from management_portal.society_service.resident import backend as resident_backend
-    monkeypatch.setattr(account_registrations, "roles", lambda: [])
     result = principal_hierarchy_domain.ensure_personal_ama("first_user", "first_user")
     record = resident_catalog.get_catalog().get(result["resident_id"])
     assert record["backend_route_id"] == ""
@@ -35,48 +34,47 @@ def test_personal_ama_waits_for_explicit_account_choice(future_creation_store, m
     from management_portal.execution.accounts.accounts import DefaultAccountUnavailable
     with pytest.raises(DefaultAccountUnavailable):
         resident_execution_domain.bind_before_execution(record, "first_user")
-    settings.update(backend_role="coding", allow_subagents=True, permission_preset="read-only")
+    settings.update(allow_subagents=True, permission_preset="read-only")
     resident_runtime_domain.write_resident_runtime_settings(record, settings)
-    monkeypatch.setattr(resident_default_backend, "role_configuration", lambda _: {
-        "backend": "codex", "backend_route_id": "one", "runtime_settings": {"backend_role": "coding"}})
+    monkeypatch.setattr(resident_execution_domain, "configuration", lambda record, binding: {
+        "backend": "codex", "backend_route_id": "one", "runtime_settings": {}})
     monkeypatch.setattr(resident_backend, "session_record", lambda _: {})
     resident_execution_domain.bind_before_execution(record, "first_user")
     saved = resident_catalog.get_catalog().get(result["resident_id"])
     assert saved["backend_route_id"] == "one"
     saved_settings = resident_runtime_domain.read_resident_runtime_settings(saved)
-    assert saved_settings["backend_role"] == "coding"
+    assert saved["backend"] == "codex"
     assert saved_settings["allow_subagents"] is True
     from management_portal.execution.providers.codex.runtime_settings import codex_cli_overrides
     assert saved_settings["permission_preset"] == "read-only"
     assert codex_cli_overrides(saved_settings)["sandbox"] == "read-only"
 
 
-@pytest.mark.parametrize("role_model", [None, "deepseek-v4-flash"])
-def test_first_api_binding_replaces_source_site_model(future_creation_store, monkeypatch, role_model):
-    """首次绑定角色账号时不沿用源站点 GPT 模型；已绑定后不随站点默认变化。"""
+@pytest.mark.parametrize("selected_model", [None, "deepseek-v4-flash"])
+def test_first_api_binding_replaces_source_site_model(future_creation_store, monkeypatch, selected_model):
+    """首次绑定所选账号时不沿用源站点 GPT 模型；已绑定后不随站点默认变化。"""
     from management_portal.execution.accounts import registrations as account_registrations
-    from management_portal.society_service.resident import default_backend as defaults, runtime_domain as runtime
+    from management_portal.society_service.resident import runtime_domain as runtime
     from management_portal.society_service.resident import backend as resident_backend
-    monkeypatch.setattr(account_registrations, "roles", lambda: [])
     result = principal_hierarchy_domain.ensure_personal_ama("api_user", "api_user")
     record = resident_catalog.get_catalog().get(result["resident_id"])
     settings = runtime.read_resident_runtime_settings(record)
-    settings.update(backend_role="coding", model="gpt-6-luna", reasoning_effort="high", service_tier="priority")
+    settings.update(model="gpt-6-luna", reasoning_effort="high", service_tier="priority")
     runtime.write_resident_runtime_settings(record, settings)
-    role_settings = {"backend_role": "coding", **({"model": role_model} if role_model else {})}
-    monkeypatch.setattr(defaults, "role_configuration", lambda _: {
-        "backend": "provider_api", "backend_route_id": "deepseek_api", "runtime_settings": role_settings})
+    selected_settings = {"model": selected_model} if selected_model else {}
+    monkeypatch.setattr(resident_execution_domain, "configuration", lambda record, binding: {
+        "backend": "provider_api", "backend_route_id": "deepseek_api", "runtime_settings": selected_settings})
     monkeypatch.setattr(resident_backend, "session_record", lambda _: {})
     resident_execution_domain.bind_before_execution(record, "api_user")
     saved = resident_catalog.get_catalog().get(result["resident_id"])
     actual = runtime.read_resident_runtime_settings(saved)
     assert (saved["backend"], saved["backend_route_id"]) == ("provider_api", "deepseek_api")
-    assert (actual["model"], actual["reasoning_effort"], actual["service_tier"]) == (role_model or "", "", "")
-    monkeypatch.setattr(defaults, "role_configuration", lambda _: pytest.fail("bound Residents must keep their route"))
+    assert (actual["model"], actual["reasoning_effort"], actual["service_tier"]) == (selected_model or "", "", "")
+    monkeypatch.setattr(resident_execution_domain, "configuration", lambda record, binding: None)
     resident_execution_domain.bind_before_execution(saved, "api_user")
     assert runtime.read_resident_runtime_settings(saved) == actual
     # Exercise the production request and API adapter without a real account or
-    # network: both explicit role models and a blank model reach this API.
+    # network: both explicitly selected models and a blank model reach this API.
     from management_portal.society_service.resident import execution_domain as execution
     from management_portal.execution.backend_contracts import BackendInvocation
     from management_portal.execution.chat.completion_service import ChatCompletionService
@@ -115,8 +113,7 @@ def test_first_api_binding_replaces_source_site_model(future_creation_store, mon
 
 
 @pytest.mark.empty_execution_registrations
-@pytest.mark.parametrize("configure_before_input", [False, True])
-def test_first_api_binding_preserves_pending_input_provenance(future_creation_store, monkeypatch, configure_before_input):
+def test_first_api_binding_preserves_pending_input_provenance(future_creation_store, monkeypatch):
     """首个 API 接管待执行输入时保留消息，不能重写旧执行的 Codex 来源。"""
     from management_portal.execution.accounts import registrations as account_registrations
     from management_portal.execution.agent_data.data_store import get_agent_data_store
@@ -125,16 +122,13 @@ def test_first_api_binding_preserves_pending_input_provenance(future_creation_st
     ama = principal_hierarchy_domain.ensure_personal_ama("api_user", "api_user")
     account_registrations.create_registration({"account_id": "deepseek_only", "provider": "provider_api",
         "kind": "api_profile", "config": {"api_id": "deepseek_test"}}, "api_user")
-    if configure_before_input:
-        account_registrations.update_role("coding", "deepseek_only", "", "", 0, "api_user")
     resident_domain.deliver_resident_message_content(ama["resident_id"], "api_user", "original input")
     record = resident_catalog.get_catalog().get(ama["resident_id"])
-    record.setdefault("execution_settings", {})["backend_role"] = "coding"
     original = resident_execution_work.read(record)
     store = get_agent_data_store()
     assert store.execution(original["execution_id"])["provider"] == "codex"
-    if not configure_before_input:
-        account_registrations.update_role("coding", "deepseek_only", "", "", 0, "api_user")
+    monkeypatch.setattr(resident_execution_domain, "configuration", lambda record, binding: {
+        "backend": "provider_api", "backend_route_id": "deepseek_test", "runtime_settings": {}})
     resident_execution_domain.bind_before_execution(record, "api_user")
     current = resident_execution_work.read(record)
     # The real store reserves on every progress write: this reproduced the
@@ -147,6 +141,8 @@ def test_first_api_binding_preserves_pending_input_provenance(future_creation_st
     old = store.execution(original["execution_id"])
     assert (old["provider"], old["status"]) == ("codex", "cancelled")
     assert store.execution(current["execution_id"])["provider"] == "deepseek_test"
+    # The worker admits the waiting input to the conversation before reading API history.
+    resident_execution_work.materialize_conversation_input(record, current)
     request = resident_execution_engine_domain.durable_resident_execution_request(record, current,
         lambda: resident_execution_domain._build_resident_execution_request(record, current))
     assert request.provider == "deepseek_test"

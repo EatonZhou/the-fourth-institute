@@ -55,7 +55,6 @@ class SocietyFacts:
 _backend_readers: dict[str, RecordReader] = {}
 _resources: ResourceFacts | None = None
 _society: SocietyFacts | None = None
-_mode: Callable[[], bool] | None = None
 
 
 def bind_backend_readers(*, provider_account: RecordReader, model_api: RecordReader) -> None:
@@ -76,13 +75,6 @@ def bind_society_facts(provider: SocietyFacts) -> None:
     _society = provider
 
 
-def bind_permission_switch(reader: Callable[[], bool]) -> None:
-    global _mode
-    _mode = reader
-    from . import forget_mode
-    forget_mode()
-
-
 def resource_facts() -> ResourceFacts:
     if _resources is None:
         raise RuntimeError("Permission Resource facts are not configured")
@@ -93,9 +85,3 @@ def society_facts() -> SocietyFacts:
     if _society is None:
         raise RuntimeError("Permission Society facts are not configured")
     return _society
-
-
-def permission_enabled() -> bool:
-    if _mode is None:
-        raise RuntimeError("Permission switch reader is not configured")
-    return _mode()

@@ -87,7 +87,6 @@ def test_personal_ama_projection_keeps_exact_owner_delegation_boundary(world):
     (RECORD, False),
 ])
 def test_missing_target_scope_or_invalid_identity_does_not_enable_delete(monkeypatch, record, valid_actor):
-    monkeypatch.setattr(permission_system, "configured_mode", lambda: permission_system.OPEN)
     monkeypatch.setattr(resident_access, "actor_can_manage_residents", lambda actor: valid_actor)
     assert not delete_allowed(record)
 

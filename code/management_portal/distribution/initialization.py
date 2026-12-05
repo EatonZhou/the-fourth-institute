@@ -5,7 +5,7 @@ runtime settings client is used. The installer owns target validation,
 backup/restore, its transaction boundary and the no-active-work check.
 """
 
-from management_common.feature_contributions import contribution
+from . import target_switches
 from contextlib import contextmanager
 import json
 from pathlib import Path
@@ -41,8 +41,8 @@ def _lineage_timer_sources(cursor, results):
                 or action['status'] not in {'applied', 'preserved_existing'}):
             continue
         for event in action.get('event_sources', []):
-            row = cursor.execute('SELECT c.config_json,p.checkpoint_json FROM society.lineage_components c '
-                                 'JOIN society.event_source_progress p ON p.source_id=c.node_id '
+            row = cursor.execute('SELECT c.config_json,p.payload AS checkpoint_json FROM society.lineage_components c '
+                                 "JOIN society.lineage_program_work p ON p.key=c.node_id AND p.collection='event_sources' AND p.secondary='' "
                                  'WHERE c.node_id=%s AND p.lineage_id=%s',
                                  (event['source_id'], event['lineage_id'])).fetchone()
             if not row:
@@ -93,10 +93,10 @@ def restore_lineage_events(manifest, connection):
             previously_restored = {(event['lineage_id'], event['source_id']) for event in evidence.get('event_sources', [])}
             events = []
             for row in cursor.execute(
-                    "SELECT n.lineage_id,n.node_id,c.config_json,p.checkpoint_json FROM society.lineage_nodes n "
+                    "SELECT n.lineage_id,n.node_id,c.config_json,p.payload AS checkpoint_json FROM society.lineage_nodes n "
                     "JOIN society.lineage_components c ON c.node_id=n.node_id "
-                    "JOIN society.event_source_progress p ON p.source_id=n.node_id AND p.lineage_id=n.lineage_id "
-                    "WHERE n.node_type='event_source' AND n.deleted_at IS NULL AND n.lineage_id<>%s "
+                    "JOIN society.lineage_program_work p ON p.key=n.node_id AND p.lineage_id=n.lineage_id AND p.collection='event_sources' AND p.secondary='' "
+                    "WHERE n.node_type='event_source' AND n.lineage_id<>%s "
                     "FOR UPDATE OF p", (SYSTEM,)).fetchall():
                 config = json.loads(row['config_json']) if isinstance(row['config_json'], str) else row['config_json']
                 checkpoint = json.loads(row['checkpoint_json']) if isinstance(row['checkpoint_json'], str) else row['checkpoint_json']
@@ -107,8 +107,7 @@ def restore_lineage_events(manifest, connection):
                         or not config.get('event_type') or config['event_type'] == 'time.reached'):
                     continue
                 update_pause_checkpoint(checkpoint, 'event_source', False, config)
-                cursor.execute('UPDATE society.event_source_progress SET checkpoint_json=%s WHERE lineage_id=%s AND source_id=%s',
-                               (json.dumps(checkpoint), row['lineage_id'], row['node_id']))
+                target_switches.write_checkpoint(cursor, row['lineage_id'], 'event_source', row['node_id'], checkpoint)
                 events.append({'lineage_id': row['lineage_id'], 'source_id': row['node_id']})
             evidence = {'status': 'applied', 'event_sources': events, 'work_dispatched': False}
             cursor.execute('INSERT INTO distribution_installation.feature_initializations(id,evidence) VALUES(%s,%s)',
@@ -132,7 +131,7 @@ def initialize(manifest, connection, instance, *, site_config_path=None):
     if resolution.get('valid') is not True or resolution.get('conflicts'):
         raise ValueError('Feature initialization contains unresolved conflicts')
     actions = resolution.get('initialization', {}).get('actions', [])
-    supported = {'execution_setting','permission_setting','embedding_setting','wall_setting','application_admission','lineage_events','telepus_services',
+    supported = {'execution_setting','application_admission','lineage_events','telepus_services',
                  'native_component_switch'}
     if any(a.get('adapter') not in supported or type(a.get('effective_enabled')) is not bool for a in actions):
         raise ValueError('Unknown or unresolved feature initialization adapter')
@@ -150,7 +149,6 @@ def initialize(manifest, connection, instance, *, site_config_path=None):
             native_plans = {}
             for action in actions:
                 if action['adapter'] == 'native_component_switch':
-                    from . import target_switches
                     native_plans[action['id']] = target_switches.plan(action, c, site, preserve=action['id'] in applied)
             c.execute('CREATE SCHEMA IF NOT EXISTS distribution_installation')
             c.execute('CREATE TABLE IF NOT EXISTS distribution_installation.feature_initializations(id TEXT PRIMARY KEY,evidence JSONB NOT NULL)')
@@ -175,29 +173,10 @@ def initialize(manifest, connection, instance, *, site_config_path=None):
                 if action.get('application_binding'):
                     from .application_flows import validate_target
                     validate_target(c, action['application_binding'])
-                if adapter in {'execution_setting', 'permission_setting'}:
+                if adapter == 'execution_setting':
                     from management_portal.execution.service_settings import ExecutionSettings
                     owner = ExecutionSettings(_TargetDatabase(connection, 'execution_runtime'))
-                    if adapter == 'permission_setting':
-                        owner.update_permission_system(enabled)
-                    else:
-                        owner.update_unmanaged({action['field']: enabled})
-                elif adapter == 'embedding_setting':
-                    # The location management_common.embedding_feature reads.
-                    path = instance.directory('runtime') / 'settings/resident_embeddings.json'
-                    if path.exists():
-                        evidence['status'] = 'preserved_existing'
-                    else:
-                        path.parent.mkdir(parents=True, exist_ok=True)
-                        with path.open('x', encoding='utf-8') as stream:
-                            stream.write(json.dumps({'enabled': enabled}) + '\n')
-                elif adapter == 'wall_setting':
-                    with _TargetDatabase(connection, 'wall').transaction() as wall:
-                        initialize_scheduling = contribution("distribution.wall_scheduling")
-                        if initialize_scheduling is None:
-                            raise RuntimeError("WALL scheduling initializer is unavailable")
-                        if initialize_scheduling(wall, enabled):
-                            evidence['status'] = 'preserved_existing'
+                    owner.update_unmanaged({action['field']: enabled})
                 elif adapter == 'application_admission':
                     with _TargetDatabase(connection, 'society').transaction() as target:
                         exists = target.execute("SELECT to_regclass('society.application_targets') AS present").fetchone()['present']
@@ -223,9 +202,7 @@ def initialize(manifest, connection, instance, *, site_config_path=None):
                             from management_portal.society_service.graph.runtime import _resume_event_source
                             config = definition['config_json']
                             _resume_event_source(checkpoint, json.loads(config) if isinstance(config,str) else config)
-                        c.execute('INSERT INTO society.event_source_progress(lineage_id,source_id,checkpoint_json) VALUES(%s,%s,%s) '
-                                  'ON CONFLICT(lineage_id,source_id) DO UPDATE SET checkpoint_json=EXCLUDED.checkpoint_json',
-                                  (event['lineage_id'], event['source_id'], json.dumps(checkpoint)))
+                        target_switches.write_checkpoint(c, event['lineage_id'], 'event_source', event['source_id'], checkpoint)
                 if action['missing_requirements'] and evidence['status'] == 'applied':
                     evidence['status'] = 'needs_configuration'
                 if action.get('workflow_binding') and evidence['status'] not in {'preserved_existing'}:

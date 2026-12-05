@@ -210,7 +210,7 @@ def request_permission(
         except KeyError:
             _refuse("a live Resident identity")
         config = connection.execute(
-            "SELECT execution_settings_json FROM resident_execution_configuration WHERE resident_id=%s FOR SHARE",
+            "SELECT execution_settings_json FROM residents WHERE resident_id=%s FOR SHARE",
             (caller,),
         ).fetchone()
         settings = located_record(config["execution_settings_json"]) if config else {}

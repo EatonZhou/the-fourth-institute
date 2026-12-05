@@ -16,7 +16,7 @@ def test_install_indexes_existing_targets_and_reads_only_published_revision(monk
     with store.database.transaction() as db:
         db.execute('DROP INDEX binding_targets_resident_idx')
         db.execute("INSERT INTO apps VALUES ('page','alice','paper',3,2,now(),now(),'')")
-        db.execute("INSERT INTO native_entrypoints VALUES ('paper','page')")
+        db.execute("UPDATE apps SET native_entrypoint='paper' WHERE id='page'")
         db.execute("INSERT INTO versions SELECT 'page',rev,'','','','',now() FROM generate_series(1,3) rev")
         db.execute("INSERT INTO bindings SELECT 'page',rev,'main','lineage' FROM generate_series(1,3) rev")
         db.execute("""

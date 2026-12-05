@@ -9,7 +9,7 @@ from http.server import SimpleHTTPRequestHandler
 from pathlib import Path
 from urllib.parse import parse_qs
 
-from management_common.site.registry import get_portal_summary, get_runtime_config
+from management_common.site.registry import get_runtime_config
 from management_portal.hatg import isa_client
 from management_portal.hatg.contracts import InstructionError
 from management_portal.web import http_auth, http_instance, http_responses, web_clients
@@ -247,10 +247,6 @@ def _route_config(request, _parsed, _actor: str):
     return http_responses._serve_json(request, 200, _runtime_config_payload(request))
 
 
-def _route_summary(request, _parsed, _actor: str):
-    return http_responses._serve_json(request, 200, get_portal_summary())
-
-
 def _route_daily_news(request, parsed, _actor: str):
     editions = daily_news_editions()
     edition = parse_qs(parsed.query).get("edition", [next(iter(editions), "")])[0]
@@ -274,6 +270,5 @@ def routes() -> tuple[RouteDefinition, ...]:
         http_auth._principal_route("GET", "/api/users", _route_users, "portal-overview"),
         http_auth._principal_route("GET", "/api/agent-context-options", _route_agent_context_options, "portal-overview"),
         RouteDefinition("GET", "/api/config", _route_config, "portal-overview"),
-        RouteDefinition("GET", "/api/summary", _route_summary, "portal-overview"),
         http_auth._principal_route("GET", "/api/daily-news", _route_daily_news, "portal-overview"),
     )

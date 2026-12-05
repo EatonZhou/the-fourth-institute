@@ -1,7 +1,7 @@
 const engine=require("../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright")[process.argv[3]],assert=require('node:assert/strict');
 (async()=>{const b=await engine.launch({headless:true});try{
 const [url,,name,value]=process.argv.slice(2),ctx=await b.newContext();await ctx.addCookies([{name,value,url}]);const p=await ctx.newPage();let calls=0,release;
-await p.route('**/paper/api/reader/translation',async r=>{calls++;await new Promise(resolve=>release=resolve);await r.fulfill({json:{task_id:'synthetic',status:'succeeded',text:'延迟译文',provider:'google',model:'translate_a/single:gtx',cache:'miss'}});});
+await p.route('**/api/tools/execute',async r=>{if(r.request().postDataJSON().operation!=="RequestPaperReaderTranslation")return r.continue();calls++;await new Promise(resolve=>release=resolve);await r.fulfill({json:{status:'committed',result:{task_id:'synthetic',status:'succeeded',text:'延迟译文',provider:'google',model:'translate_a/single:gtx',cache:'miss'}}});});
 await p.goto(url+'/integration');await p.waitForFunction(()=>ready);await p.evaluate(()=>openPaper('paper_0123456789ab'));await p.waitForFunction(()=>posts===1);
 // The fixed reader mirrors this host's rectangle. Scroll the document host into view before selecting text.
 await p.locator('#paperPdfViewer').evaluate(host => host.scrollIntoView({block:'center'}));
@@ -11,7 +11,7 @@ assert.equal(await p.getByLabel('翻译模式').isVisible(),false);
 await pdf.locator('.textLayer span').first().dblclick();
 await outer.locator('.portalTranslateSelection').waitFor({state:'visible'});
 assert.equal(calls,0,'selection alone must not request translation');
-const translation=p.waitForRequest(request=>request.url().endsWith('/paper/api/reader/translation')&&request.method()==='POST');
+const translation=p.waitForRequest(request=>request.url().endsWith('/api/tools/execute')&&request.postDataJSON()?.operation==='RequestPaperReaderTranslation');
 await Promise.all([translation, outer.locator('.portalTranslateSelection').click()]);
 await p.getByLabel('翻译模式').waitFor();
 assert.equal(calls,1);

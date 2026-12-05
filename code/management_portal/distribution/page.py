@@ -12,7 +12,7 @@ def context(actor, app_id='', *, original_build=False):
     from management_portal.workbench import tables
     owner = Store()
     with owner.connect() as connection:
-        row = connection.execute("SELECT apps.* FROM apps JOIN native_entrypoints n ON n.app_id=apps.id WHERE n.name='development'").fetchone()
+        row = connection.execute("SELECT * FROM apps WHERE native_entrypoint='development'").fetchone()
         if row is None or not row['published'] or (app_id and app_id != row['id']):
             raise ProjectionError('release.page', '发布工作台尚未就绪', 404)
         app = deepcopy(tables.manifest(connection, row, row['published']))
@@ -39,7 +39,7 @@ def context(actor, app_id='', *, original_build=False):
 
 
 def state(actor, app_id, value=None):
-    app = context(actor, app_id)
+    context(actor, app_id)
     from psycopg.types.json import Jsonb
     with database().transaction('preferences:' + actor) as connection:
         if value is not None:
@@ -48,20 +48,7 @@ def state(actor, app_id, value=None):
             connection.execute('INSERT INTO page_preferences(actor,value) VALUES(%s,%s) ON CONFLICT(actor) DO UPDATE SET value=excluded.value', (actor, Jsonb(value)))
             return value
         row = connection.execute('SELECT value FROM page_preferences WHERE actor=%s', (actor,)).fetchone()
-        if row:
-            return row['value']
-        # Recover only this actor's packaging panel after validating the published
-        # entrypoint above. No ordinary Workbench read or other panel is exposed.
-        from management_portal.workbench.store import Store
-        with Store().connect() as legacy:
-            old = legacy.execute('SELECT data FROM preferences WHERE actor=%s AND app_id=%s',
-                                 (actor, app.get('workbench_id') or app_id)).fetchone()
-        container = old['data'] if old else {}
-        recovered = container.get('panels', {}).get('packaging', {})
-        if not isinstance(recovered, dict):
-            raise ValueError('原发布页面偏好必须是JSON对象')
-        connection.execute('INSERT INTO page_preferences(actor,value) VALUES(%s,%s)', (actor, Jsonb(recovered)))
-        return recovered
+        return row['value'] if row else {}
 
 
 class PublishedPackaging:

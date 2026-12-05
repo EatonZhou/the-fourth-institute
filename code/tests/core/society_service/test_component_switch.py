@@ -33,7 +33,7 @@ def test_effect_switch_is_durable_and_does_not_change_definition(primitive_store
     before = lineage_reads.get_lineage(lid, ACTOR)
     assert instruction("SetComponentPaused", lid, EFFECT, paused=True)["runtime"]["paused"] is True
     with get_lineage_data_store().database.read() as connection:
-        row = connection.execute("SELECT checkpoint_json FROM component_work WHERE lineage_id=%s AND operator_id=%s",
+        row = connection.execute("SELECT payload AS checkpoint_json FROM lineage_program_work WHERE lineage_id=%s AND collection='component_states' AND key=%s",
                                  (lid, EFFECT)).fetchone()
     assert json_value(row["checkpoint_json"])["paused"] is True
     assert instruction("GetComponentRuntime", lid, EFFECT)["components"][0]["state"] == "paused"

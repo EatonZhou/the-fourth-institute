@@ -88,7 +88,7 @@ class LineageResidentSource:
         with get_lineage_data_store().database.read_current() as connection:
             rows = connection.execute("""SELECT DISTINCT fr.resident_id FROM family_residents fr
                 JOIN families f USING(family_id) WHERE fr.resident_id=ANY(%s)
-                AND f.deleted_at IS NULL AND (fr.role<>'facade' OR f.personal_ama_id<>'')""", (resident_ids,)).fetchall()
+ AND (fr.role<>'facade' OR f.personal_ama_id<>'')""", (resident_ids,)).fetchall()
         return set(resident_ids) - {r["resident_id"] for r in rows}
 
     def global_summary_resident_ids(self, resident_ids: list[str]) -> set[str]:
@@ -97,7 +97,7 @@ class LineageResidentSource:
         with get_lineage_data_store().database.read_current() as connection:
             rows = connection.execute("""SELECT DISTINCT fr.resident_id FROM family_residents fr
                 JOIN families f USING(family_id) WHERE fr.resident_id=ANY(%s)
-                AND f.deleted_at IS NULL""", (resident_ids,)).fetchall()
+""", (resident_ids,)).fetchall()
         return set(resident_ids) - {r["resident_id"] for r in rows}
 
     def personal_assistant_resident_ids(self, resident_ids: list[str]) -> set[str]:
@@ -106,7 +106,7 @@ class LineageResidentSource:
         with get_lineage_data_store().database.read_current() as connection:
             rows = connection.execute("""SELECT DISTINCT fr.resident_id FROM family_residents fr
                 JOIN families f USING(family_id) WHERE fr.resident_id=ANY(%s)
-                AND f.deleted_at IS NULL AND f.personal_ama_id<>''""", (resident_ids,)).fetchall()
+ AND f.personal_ama_id<>''""", (resident_ids,)).fetchall()
         return {r["resident_id"] for r in rows}
 
     def _without_summary_duty_runs(self, resident_id: str, messages: list[dict[str, Any]]) -> list[dict[str, Any]]:

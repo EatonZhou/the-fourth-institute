@@ -18,6 +18,15 @@ from tests.support.telepus_bridge_support import ACTOR, FACADE, telepus_schema  
 T0 = 1_795_000_000_000
 
 
+@pytest.fixture(autouse=True)
+def diagnostic_events(bridge, monkeypatch):
+    # Inspect the caller's diagnostic metadata without retaining chat data in the database.
+    store = bridge[0].router.store
+    store.diagnostics = []
+    monkeypatch.setattr(store, "append_audit", lambda event, **fields:
+                        store.diagnostics.append((event, fields.get("payload") or {})))
+
+
 @pytest.fixture
 def clock(monkeypatch):
     now = [T0]
@@ -45,9 +54,7 @@ def last_text(portal):
 
 
 def last_quote_audit(adapter):
-    with adapter.router.store.connect() as c:
-        return c.execute("SELECT payload_json FROM audit_events WHERE event_type='quote_received' "
-                         "ORDER BY event_id DESC LIMIT 1").fetchone()[0]
+    return next(payload for event, payload in reversed(adapter.router.store.diagnostics) if event == 'quote_received')
 
 
 def test_zero_ids_are_not_ids(bridge):
@@ -107,11 +114,11 @@ def test_record_is_pruned_after_seven_days(bridge):
     adapter, server, portal, _ = bridge
     send(adapter, server, '/where', 1, T0)
     with adapter.router.store.connect() as c:
-        assert c.execute('SELECT count(*) FROM weixin_messages').fetchone()[0] >= 2
-        c.execute("UPDATE weixin_messages SET created_at=CURRENT_TIMESTAMP - INTERVAL '8 days'")
+        assert c.execute('SELECT count(*) FROM platform_message_ids WHERE at_ms IS NOT NULL').fetchone()[0] >= 2
+        c.execute("UPDATE platform_message_ids SET quote_created_at=CURRENT_TIMESTAMP - INTERVAL '8 days'")
     assert adapter.quotes.prune() >= 2
     with adapter.router.store.connect() as c:
-        assert c.execute('SELECT count(*) FROM weixin_messages').fetchone()[0] == 0
+        assert c.execute('SELECT count(*) FROM platform_message_ids WHERE at_ms IS NOT NULL').fetchone()[0] == 0
 
 
 # ET, 2026-11-28 22:46 HKT: the quote gives 14:25:43.000 (whole seconds); the
@@ -167,8 +174,8 @@ def test_record_segments_and_whole_second_quotes(bridge, clock):
     clock[0] = T0 + 10_600
     adapter.flush(ACTOR, manual=True)
     with adapter.router.store.connect() as c:
-        assert c.execute("SELECT count(*) FROM weixin_messages w JOIN message_links l ON l.chat_id=w.chat_id "
-                         "AND l.telegram_message_id=w.local_id WHERE l.message_id='reply'").fetchone()[0] == 2
+        assert c.execute("SELECT count(*) FROM platform_message_ids w JOIN message_links l ON l.chat_id=w.chat_id "
+                         "AND l.telegram_message_id=w.id WHERE l.message_id='reply'").fetchone()[0] == 2
     send(adapter, server, '这是什么', 2, T0 + 60_000, time_only(T0 + 10_000))
     assert portal.delivered[-1][2]['quote'] == {'message_id': 'reply'}
     audit = last_quote_audit(adapter)

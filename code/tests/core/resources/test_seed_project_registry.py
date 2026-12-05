@@ -33,12 +33,12 @@ def test_case_filter_preserves_other_project_metadata_and_unrelated_sql():
     registry = {'schema_version': 1, 'projects': [retained, {'id': selection.LENIA_PROJECT}],
                 'status_vocab': ['active'], 'tag_vocab': ['quote\'s']}
     literal = json.dumps(registry, ensure_ascii=False).replace("'", "''")
-    statement = 'INSERT INTO "resource_registry"."registry_documents" ("collection","document_id","revision","document_json") VALUES '
+    statement = 'INSERT INTO "resource_registry"."project_registration_records" ("collection","document_id","revision","document_json") VALUES '
     statement += "('project_registry','projects',7,'" + literal + "'::jsonb);"
     unrelated = 'INSERT INTO "other"."table" ("text") VALUES (\'unchanged\');'
     filtered, _, _ = selection.selection(statement + '\n' + unrelated, {'files': {}})
     row, = [row for _, _, table, row in selection.inserts(filtered)
-            if table == ('resource_registry', 'registry_documents')]
+            if table == ('resource_registry', 'project_registration_records')]
     assert row['document_json'] == {**registry, 'projects': [retained]}
     assert row['revision'] == '7'
     assert filtered.endswith(unrelated)

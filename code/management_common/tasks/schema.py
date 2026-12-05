@@ -37,10 +37,12 @@ def install_schema(c):
                   ON CONFLICT DO NOTHING""",
         (list(SERVICES),),
     )
+    c.execute(f"""CREATE UNIQUE INDEX IF NOT EXISTS tasks_active_paper_translation
+                  ON {s}.tasks(kind,merge_key) WHERE kind='paper-translation' AND ended_at IS NULL""")
     for name, target in (
         (
             "tasks_owner_due",
-            f"(owner_service,kind,coalesce(lease_until,next_attempt_at),task_id) WHERE state IN {ACTIVE}",
+            f"(owner_service,coalesce(lease_until,next_attempt_at),kind,task_id) WHERE state IN {ACTIVE}",
         ),
         ("tasks_owner_deadline", f"(owner_service,deadline_at,kind,task_id) WHERE state IN {ACTIVE}"),
         ("tasks_owner_active", f"(owner_service,state,kind) WHERE state IN {ACTIVE}"),
@@ -53,6 +55,7 @@ def install_schema(c):
         ),
     ):
         c.execute(f"CREATE INDEX IF NOT EXISTS {name} ON {s}.tasks {target}")
+    install_due_statistics(c)
     c.execute(
         f"CREATE UNIQUE INDEX IF NOT EXISTS tasks_queued_merge ON {s}.tasks(kind,merge_key) WHERE {MERGEABLE}"
     )
@@ -85,6 +88,14 @@ def install_schema(c):
         WHEN ((OLD.state,OLD.task_id,OLD.progress,OLD.result_ref,OLD.cancel_requested_at,OLD.next_attempt_at,OLD.last_error,OLD.deadline_at,OLD.subject,OLD.actor)
          IS DISTINCT FROM (NEW.state,NEW.task_id,NEW.progress,NEW.result_ref,NEW.cancel_requested_at,NEW.next_attempt_at,NEW.last_error,NEW.deadline_at,NEW.subject,NEW.actor))
         EXECUTE FUNCTION {s}.notify_task_change()""")
+
+
+def install_due_statistics(connection):
+    # PG cannot reliably estimate the time range using expression statistics
+    # from a partial index. A bad estimate makes the idle scanner read all rows.
+    s = schema()
+    connection.execute(f"CREATE STATISTICS IF NOT EXISTS {s}.tasks_attempt_due_stats "
+                       f"ON (coalesce(lease_until,next_attempt_at)) FROM {s}.tasks")
 
 
 def constraint_rules():

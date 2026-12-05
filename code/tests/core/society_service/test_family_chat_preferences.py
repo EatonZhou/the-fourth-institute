@@ -45,6 +45,10 @@ def test_admission_snapshot_survives_later_toggle(family_chat):
     get_lineage_data_store().database.write(lambda conn: chat_storage.capture(conn, f["resident_id"], ACTOR, msg["message_id"]))
     p.change(f['resident_id'], ACTOR, m, 'mute', True)
     assert p.allowed(f, family_facade.routing_snapshot(f, msg)) == [m]
+    with get_lineage_data_store().database.transaction() as conn:
+        assert not conn.execute("SELECT 1 FROM family_chat_inputs WHERE facade_id=%s AND message_id=%s",
+                                (f["resident_id"], msg["message_id"])).fetchone()
+        chat_storage.capture(conn, f["resident_id"], ACTOR, 'msg_chat_2')
     assert p.allowed(f, family_facade.routing_snapshot(f, {**msg, 'message_id': 'msg_chat_2'})) == []
 
 

@@ -120,7 +120,8 @@ def test_workspace_current_state_on_every_page(directory_workspace, monkeypatch,
         from management_portal import permission_system
         from management_portal.society_service.lineage import access_policy as lineage_access_policy
         from management_portal.permission_system import temporary
-        monkeypatch.setattr(permission_system, 'configured_mode', lambda: permission_system.OPEN)
+        from tests.support.permission_test_support import install_domain_test_backend
+        install_domain_test_backend(monkeypatch)
         monkeypatch.setattr(permission_system.active(), 'current', lambda: (None, None, None), raising=False)
         monkeypatch.setattr(temporary, 'delegated_ids', lambda *a, **k: set())
         monkeypatch.setattr(lineage_access_policy, 'personal_folders',

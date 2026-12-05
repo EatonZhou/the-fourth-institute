@@ -108,12 +108,6 @@ function wall(scene) {
     heading('动作任务',s.job_created?'<div class="web-success">建立新任务</div>':s.job_reused?'<div class="web-success">复用已有活动任务</div>':s.error?`<div class="web-rejected">${s.error==='stale revision'?'旧评审不生效':'当前状态不适用该动作'}</div>`:note('评审通过以后，还需单独检查动作是否适用。')))
     + note('保存评审与启动动作是两个决定；版本、动作适用性和已有任务分别约束它们。');
 }
-function archive(scene) {
-  const s=scene.state, map={http403:['403','权限失败'],http404:['404','资源不存在'],http503:['503','远端不可用'],invalid_json:['非 JSON','响应协议损坏'],'remote result':['合法 JSON','远端业务结果']};
-  const result=map[s.result];
-  return `<div class="web-transfer">${packet('Portal 归档连接器','向已配置的归档服务发出请求')}<span aria-hidden="true">⇄</span>${packet('远端归档服务',result?`${value('响应',result[0])}${note(result[1])}`:'等待返回',passed(scene,'fail')?'failed':'')}</div>`
-    + note('权限错误、资源不存在、服务不可用和坏响应各自保留含义；连接器不把错误变成空结果，也不额外提交本地候选。');
-}
 function navigation(scene) {
   const s=scene.state;
   return `<div class="web-tabs"><span class="${s.binding==='previous-document'?'active':''}">先前文档</span><span class="${s.binding==='new-document'?'active':''}">新文档</span></div>`
@@ -128,13 +122,6 @@ function commitReplay(scene) {
       heading('结果投影',s.projection==='complete'?packet(passed(scene,'replay')?'同键重放完成':'投影完成',passed(scene,'replay')?'沿已有提交记录修复投影，返回原业务引用。':'可返回已提交的业务结果。','arrived'):s.committed?packet('投影暂未完成','业务提交仍有效；重试应读取同一幂等记录。','failed'):note('未提交的业务没有可恢复投影。')))
     + note('处理次数和投影状态分别记录。投影暂态失败不能把已经提交的业务重新执行一次。');
 }
-function backup(scene) {
-  const s=scene.state;
-  return split(heading('真实图上的备份入口',`${tag(scene.inputs.available?'入口可用':'入口暂停或断开',scene.inputs.available)}${tag(scene.inputs.active?'已有活动操作':'无活动冲突',!scene.inputs.active)}${note('先读取绑定与运行状态，再决定能否触发同一 Event。')}`),
-      heading('目标执行回执',flow([['Event',s.triggered,s.triggered?'已触发':'未触发'],['目标 Effect',s.accepted_effect,s.accepted_effect?'回执确认执行':'尚未确认']])) )
-    + `<div class="web-backup-receipts">${packet('请求接受',s.status==='queued'?'<b class="web-success">已排队</b>':s.status==='unavailable_or_conflict'?'<b class="web-rejected">不可用或冲突，未确认接受</b>':'等待入口与目标回执')}${packet('成功快照',s.backup_success?'外部状态已确认新快照':'本情境没有确认新的成功恢复点；继续读取外部备份状态。')}</div>`
-    + note('事件被触发、目标 Effect 接受、备份成功是三个不同的事实。排队回执不能更新成功恢复点。');
-}
 
 export const WEB_VIEWS = Object.freeze({
   'resident-cursors':cursors, 'document-edit':documentEdit, 'http-stream':stream,
@@ -142,6 +129,6 @@ export const WEB_VIEWS = Object.freeze({
   'router-connection':router, 'web-request':request, 'identity-session':identity,
   'chatroom-revision':chatroom, 'resource-discussion':discussion, 'pulse-publication':pulse,
   'business-task':task, 'paper-recovery':paper, 'wall-action':wall,
-  'archive-errors':archive, 'document-navigation':navigation,
-  'isa-commit-replay':commitReplay, 'backup-receipt':backup,
+  'document-navigation':navigation,
+  'isa-commit-replay':commitReplay,
 });

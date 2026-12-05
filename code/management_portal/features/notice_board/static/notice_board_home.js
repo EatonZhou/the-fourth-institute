@@ -250,9 +250,9 @@ function ensureNoticeBoardRefresh() {
   if (noticeBoardRefresh) return noticeBoardRefresh;
   noticeBoardRefresh = window.PortalRefreshCoordinator.create({
     key: () => `notice-board:${portalUsername || "anonymous"}`,
-    interval: 60000,
-    initialDelay: 60000,
-    repairInterval: 60000,
+    interval: 120000,
+    initialDelay: 120000,
+    repairInterval: 120000,
     fetch: ({ signal }) => noticeBoardTool("ListPosts", {}, { signal }),
     apply: renderNoticeBoard,
     subscribe: window.PortalRefreshCoordinator.portalSubscription({

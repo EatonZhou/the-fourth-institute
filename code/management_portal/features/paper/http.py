@@ -4,7 +4,6 @@ import re
 from pathlib import Path
 from .page_access import authorize_write, payload_project_ids
 from management_portal.features.paper.http_reader import production_routes as reader_routes
-from management_portal.features.paper.http_translation import production_routes as translation_routes
 from urllib.parse import parse_qs
 
 from management_portal.web import http_auth, http_documents, http_files, http_request_body, http_responses, page_api_auth, web_accounts, web_resources; from management_portal.features.paper import assets as paper_assets, ccf as paper_ccf, ccf_enrichment as paper_ccf_enrichment, detail as paper_detail, favorites as paper_favorites, figure_jobs as paper_figure_jobs, figures as paper_figures, highlights as paper_highlights, library as paper_library, notes as paper_notes, reading_jobs as paper_reading_jobs, refs as paper_refs, registration as paper_registration, exp_adoption as paper_exp_adoption, resources as paper_resources, reviews as paper_reviews, summaries as paper_summaries
@@ -362,7 +361,6 @@ def routes(portal):
     )
     return (
         *reader_routes(portal),
-        *translation_routes(),
         *(RouteDefinition(method, f"/paper/api/{path}", handler, "paper", phase="dual-auth")
           for method, path, handler in api),
         # Bearer callers of a missing Paper API get 401/403 before 404, like the routes above.

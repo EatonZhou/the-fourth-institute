@@ -11,7 +11,8 @@ from management_portal.hatg.kernel import Invocation
 from .common import domain
 
 
-STREAM_POLL_SECONDS = 1.0
+from .. import watch_state
+
 STREAM_HEARTBEAT_SECONDS = 15.0
 
 
@@ -131,6 +132,7 @@ def watch_trigger_path(inv: Invocation) -> Iterator[list[dict[str, Any]]]:
     cursor = int(inv.argument("after_cursor") or 0)
     last_yield = time.monotonic()
     while True:
+        snapshot = watch_state.snapshot(("trigger_path", inv.argument("trigger_path_id")))
         result = _observe(inv, trigger_path_id=inv.argument("trigger_path_id"), limit=200)
         path = result["path"]
         revision = int(path["cursor"])
@@ -150,7 +152,7 @@ def watch_trigger_path(inv: Invocation) -> Iterator[list[dict[str, Any]]]:
             yield []
         if path["status"] in TERMINAL_STATUSES:
             return
-        if wait_for_shutdown(STREAM_POLL_SECONDS):
+        if (yield from watch_state.wait(snapshot, last_yield, STREAM_HEARTBEAT_SECONDS, wait_for_shutdown)):
             return
 
 

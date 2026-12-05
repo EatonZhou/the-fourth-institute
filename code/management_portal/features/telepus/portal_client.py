@@ -99,14 +99,17 @@ class PortalClient:
             _tag(exc, instruction)
             raise
 
-    def first_batch(self, actor: str, instruction: str, arguments: dict[str, Any]) -> list[dict[str, Any]]:
-        """The first batch of a streaming instruction; the subscription is closed after it."""
+    def subscribe(self, actor, instruction, arguments):
         from management_portal.hatg import routing
         from management_portal.hatg.contracts import InstructionContext
 
+        return routing.stream({"instruction": instruction, "arguments": arguments},
+                              InstructionContext(caller=actor, entry="web", channel=self.channel))
+
+    def first_batch(self, actor: str, instruction: str, arguments: dict[str, Any]) -> list[dict[str, Any]]:
+        """The first batch of a streaming instruction; close after reading."""
         try:
-            stream = routing.stream({"instruction": instruction, "arguments": arguments},
-                                    InstructionContext(caller=actor, entry="web", channel=self.channel))
+            stream = self.subscribe(actor, instruction, arguments)
         except Exception as exc:
             _tag(exc, instruction)
             raise
@@ -168,12 +171,10 @@ class PortalClient:
 
     def events(self, actor: str, resident_id: str, after_cursor: int, limit: int = 500) -> tuple[list[dict[str, Any]], int]:
         """Conversation events after ``after_cursor`` and the cursor to resume from."""
-        items = self.first_batch(actor, "WatchConversationEvents", {
+        page = self.call(actor, "GetConversationEvents", {
             "resident_id": resident_id, "after_cursor": int(after_cursor), "limit": int(limit),
         })
-        events = [item for item in items if isinstance(item.get("event"), dict)]
-        cursor = max([int(after_cursor), *(int(item.get("cursor") or 0) for item in items)])
-        return events, cursor
+        return [{"cursor": int(event["cursor"]), "event": event} for event in page["events"]], int(page["cursor"])
 
     def input_state(self, actor: str, resident_id: str, message_id: str) -> dict[str, Any]:
         return self.call(actor, "GetInputState", {"resident_id": resident_id, "message_id": message_id}).get("input_state") or {}

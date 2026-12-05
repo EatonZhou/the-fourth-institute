@@ -11,9 +11,9 @@ are replaced.
 """
 from __future__ import annotations
 
-from tests.support.resident_context_test_support import prepare_due, process_one_embedding
+from tests.support.resident_context_test_support import prepare_due
 from management_portal.society_service.resident_context import tasks as work
-from tests.support.resident_context_test_support import A, B, C, FakeEmbedder, FakeSource, WRITER, _record, _summarize, _turn, context
+from tests.support.resident_context_test_support import A, B, C, FakeSource, WRITER, _record, _summarize, _turn, context
 import threading
 import uuid
 from types import SimpleNamespace
@@ -76,7 +76,7 @@ def test_catalog_sync_queues_new_residents_and_deletes_missing_ones(context: Res
     """
     assert context.sync_catalog()["created"] == 2
     counts = context.store.counts()
-    assert (counts["residents"], counts["queued_jobs"], counts["queued_embedding_jobs"]) == (2, 2, 2)
+    assert (counts["residents"], counts["queued_jobs"]) == (2, 2)
     # An unchanged catalog queues nothing more.
     assert context.sync_catalog() == {"schema": "tfi.resident-context.catalog-sync.v1",
                                       "seen": 2, "created": 0, "changed": 0, "purged": 0}
@@ -178,11 +178,11 @@ def test_a_periodic_rebuild_needs_incremental_changes_since_the_last_full_summar
     _summarize(context, A, "PDF 预览")
     with context.store.transaction() as connection:
         work.cancel(connection,work.SUMMARY,[A,B],"fixture cleanup")
-        connection.execute("UPDATE snapshots SET prompt_version='another-prompt', rebuilt_at='2026-01-01T00:00:00Z' WHERE resident_id=%s", (A,))
+        connection.execute("UPDATE residents SET prompt_version='another-prompt', rebuilt_at='2026-01-01T00:00:00Z' WHERE resident_id=%s", (A,))
     context.reconcile(limit=10)
     assert context.store.summary_job(A) is None  # Nothing new to rebuild from.
     with context.store.transaction() as connection:
-        connection.execute("UPDATE snapshots SET incremental_generations=3 WHERE resident_id=%s", (A,))
+        connection.execute("UPDATE residents SET incremental_generations=3 WHERE resident_id=%s", (A,))
     context.reconcile(limit=10)
     assert (context.store.summary_job(A) or {}).get("reason") == "periodic_full_rebuild"
 
@@ -334,7 +334,7 @@ def test_new_turns_without_completed_work_only_record_pending_requests(context: 
     context.sync_catalog()
     _summarize(context, A, "PDF 预览")
     with context.store.transaction() as connection:
-        connection.execute("UPDATE snapshots SET prompt_version='another-prompt' WHERE resident_id=%s", (A,))
+        connection.execute("UPDATE residents SET prompt_version='another-prompt' WHERE resident_id=%s", (A,))
     # A new request that has not finished: no writer is needed.
     context.source.converse(A, _turn(1, "PDF 打开慢", "已改为渐进渲染") + _turn(2, "再加缩放", "", "running"), cursor=5)
     context.store.enqueue(A, mode="incremental", reason="context_cursor_advanced")
@@ -443,7 +443,7 @@ def test_a_claim_without_a_count_takes_every_ready_job() -> None:
     for record in source.records:
         source.converse(record["resident_id"], _turn(1, "PDF 打开慢", "已改"), cursor=3)
     context = ResidentContext(
-        store=ResidentContextStore(), source=source, embedder=FakeEmbedder(),
+        store=ResidentContextStore(), source=source,
         settings=Settings(debounce_seconds=0, evidence_budget_chars=1_000_000),
     )
     context.sync_catalog()
@@ -452,47 +452,19 @@ def test_a_claim_without_a_count_takes_every_ready_job() -> None:
     assert len(claimed["jobs"]) == 12 and claimed["remaining_ready"] == 0
 
 
-def test_search_combines_words_and_vectors_within_the_callers_read_access(context: ResidentContext) -> None:
-    """Resident 搜索在调用者可读范围内合并词语与向量结果，向量模型不可用时只按词语检索
+def test_lexical_search_respects_callers_read_access(context: ResidentContext) -> None:
+    """Resident 搜索只返回调用者可读的词语匹配结果
 
     :module: resident.workspace-memory"""
     context.source.records.append(_record(C, "Paper reader", "论文阅读"))
     context.sync_catalog()
     _summarize(context, A, "Lineage 页面 Preview 的 PDF 预览")
-    while process_one_embedding(context):
-        pass
     result = context.search(actor="CASE-A", query="Lineage 页面 Preview PDF 慢", limit=3)
     assert result["results"][0]["resident_id"] == A
-    assert result["retrieval"] == "hybrid"
-    assert set(result["results"][0]["retrieval_sources"]) == {"lexical", "vector"}
+    assert result["retrieval"] == "lexical"
+    assert set(result["results"][0]["retrieval_sources"]) == {"lexical"}
     context.source.visible = {B, C}
     assert A not in [item["resident_id"] for item in context.search(actor="guest", query="Lineage Preview PDF")["results"]]
-    # Without the model, search still answers from words.
-    context._embedder = SimpleNamespace(model_version="test-embedder", loaded=False,
-                                        embed_query=lambda _q: (_ for _ in ()).throw(RuntimeError("no model")))
-    context.source.visible = None
-    assert context.search(actor="CASE-A", query="Lineage Preview")["retrieval"] == "lexical"
-
-
-def test_disabling_embeddings_stops_cached_model_search(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Turning off embeddings takes effect even after the shared model was loaded."""
-    from management_portal.society_service.resident_context import service as service_module
-
-    switch = {"enabled": True}
-    model = FakeEmbedder()
-    monkeypatch.setattr(service_module, "resident_embeddings_available", lambda: switch["enabled"])
-    monkeypatch.setattr(service_module, "shared_embedder", lambda: model)
-    store = SimpleNamespace(vectors=lambda *_args: pytest.fail("stored vectors were read while disabled"))
-    context = ResidentContext(store=store, source=object())
-    assert context.embeddings_available
-    assert context.embedder is model
-
-    switch["enabled"] = False
-    assert not context.embeddings_available
-    results = context._hybrid_candidates("Preview", [
-        {"resident_id": A, "title": "Preview", "lineage_title": "Portal", "summary_text": ""},
-    ], limit=8)
-    assert results[0]["retrieval_sources"] == ["lexical"]
 
 
 def test_routing_recall_interleaves_ranked_title_and_ownership_matches(context: ResidentContext) -> None:
@@ -535,24 +507,6 @@ def test_contexts_and_rebuilds_answer_with_the_callers_read_access(context: Resi
         context.request_rebuild(actor="u", resident_id=requested[-1])
 
 
-def test_a_routing_correction_becomes_one_ground_truth_case(context: ResidentContext) -> None:
-    """路由纠正只形成一个基准用例
-
-    同一请求与同一正确答案重复提交只新增一次基准用例，两次提交都有记录；非法动作被拒绝。
-
-    :design: decision_d19b9909a674
-    """
-    context.sync_catalog()
-    arguments = {"actor": "sample_peer", "query": "缩进丢失", "predicted": [{"resident_id": A, "reason": "猜的"}],
-                 "ground_truth_resident_id": B, "ground_truth_action": "open", "rationale": "直接负责"}
-    first = context.submit_routing_eval_correction(**arguments)
-    second = context.submit_routing_eval_correction(**arguments)
-    assert (first["dataset_added"], second["dataset_added"]) == (True, False)
-    assert first["submission"]["dataset_case_id"] == second["submission"]["dataset_case_id"]
-    with pytest.raises(ValueError):
-        context.submit_routing_eval_correction(**{**arguments, "ground_truth_action": "delete"})
-
-
 def test_one_worker_holds_the_lease_until_it_expires() -> None:
     """Dev 与 Release 之间同一时刻只有一个发现 worker
 
@@ -585,10 +539,8 @@ def test_the_worker_pass_syncs_prepares_and_embeds(context: ResidentContext) -> 
     ran = worker.run_once(sync_catalog=True, reconcile=True)
     assert ran == {"catalog": True, "reconcile": True}
     prepare_due(context)
-    process_one_embedding(context)
     counts = context.store.counts()
     assert counts["ready_jobs"] + counts["queued_jobs"] == 2
-    assert counts["embeddings"] == 1
 
 
 def test_searches_run_in_the_service_process_and_the_rest_in_the_read_pool(monkeypatch) -> None:

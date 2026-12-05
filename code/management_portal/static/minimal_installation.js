@@ -39,13 +39,39 @@ export async function mount(root, {view, signal} = {}) {
     list.replaceChildren(...result.configs.map(config => node('li',config.name)));
     if(!result.configs.length) list.append(node('li','尚无发行配置'));
   };
+  const username = window.PortalIdentity?.username?.();
+  const pendingKey = username && 'tfi.release.pending:' + username;
+  let pendingSave;
+  if (pendingKey) {
+    try {
+      pendingSave = JSON.parse(sessionStorage.getItem(pendingKey));
+      if (pendingSave?.id && pendingSave.input) {
+        for (const [name, input] of Object.entries(fields)) input.value = pendingSave.input[name];
+        platform.value = pendingSave.input.platform;
+      }
+    } catch { pendingSave = undefined; }
+  }
   form.addEventListener('submit', async event => {
     event.preventDefault(); submit.disabled=true;
     try {
-      await window.PortalInstructionClient.execute('SaveReleaseConfiguration', {name:fields.name.value.trim(), snapshot:{
+      const fieldsToSave = {name:fields.name.value.trim(), snapshot:{
         version:fields.version.value.trim(), source:fields.source.value.trim(), destination:fields.destination.value.trim(),
         target_platforms:[platform.value], projects:[], lineages:[], projections:[], resource_types:[],
-        feature_states:{}, permission_selection:{enabled:true}}}, {signal: lifetime.signal, idempotencyKey: globalThis.PortalUIPrimitives.randomUUID()});
+        feature_states:{}, permission_selection:{enabled:true}}};
+      const input = {name:fieldsToSave.name, version:fields.version.value.trim(), source:fields.source.value.trim(),
+        destination:fields.destination.value.trim(), platform:platform.value};
+      if (JSON.stringify(pendingSave?.input) !== JSON.stringify(input)) {
+        pendingSave = {input, id:globalThis.PortalUIPrimitives.randomUUID()};
+        if (pendingKey) {
+          try { sessionStorage.setItem(pendingKey, JSON.stringify(pendingSave)); } catch { /* Keep retry available in memory. */ }
+        }
+      }
+      await window.PortalInstructionClient.execute('SaveReleaseConfiguration',
+        {config_id:pendingSave.id, ...fieldsToSave}, {signal:lifetime.signal, idempotencyKey:pendingSave.id});
+      pendingSave = undefined;
+      if (pendingKey) {
+        try { sessionStorage.removeItem(pendingKey); } catch { /* The committed receipt remains authoritative. */ }
+      }
       await refresh(); status.textContent='配置已保存。';
     } catch(error) {if(!lifetime.signal.aborted) status.textContent=error.message;}
     finally {submit.disabled=false;}

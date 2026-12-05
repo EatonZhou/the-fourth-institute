@@ -118,7 +118,7 @@ function Reader({paper, principal, operations, anchor, close, control, readingRe
   </div>;
 }
 
-export function openReader({paper, principal, toolClient, anchor, onClose, onReady, container, chat, isCurrent = () => true}) {
+export function openReader({paper, principal, toolClient = window.PortalToolClient, anchor, onClose, onReady, container, chat, isCurrent = () => true}) {
   const previousFocus = document.activeElement;
   const dialog = document.createElement('dialog');
   dialog.className = 'paperReadingDialog'; dialog.setAttribute('aria-label', t('全屏论文阅读'));
@@ -195,7 +195,7 @@ export function openReader({paper, principal, toolClient, anchor, onClose, onRea
   const toggle = () => container ? setFullscreen(!fullscreen) : close();
   dialog.addEventListener('cancel', event => { event.preventDefault(); toggle(); });
   if (container) {dialog.show(); layout();} else dialog.showModal();
-  root.render(<Reader paper={paper} principal={principal} operations={toolClient && readerOperations(principal, toolClient)} chat={chat} anchor={anchor} close={toggle} control={value => { bridge = value; bridge.setFullscreen(fullscreen); }}
+  root.render(<Reader paper={paper} principal={principal} operations={readerOperations(principal, toolClient)} chat={chat} anchor={anchor} close={toggle} control={value => { bridge = value; bridge.setFullscreen(fullscreen); }}
     isFullscreen={() => fullscreen} enterFullscreen={() => setFullscreen(true)}
     isCurrent={() => !closed && isCurrent()}
     frameReady={value => { sourceWindow = value; }}

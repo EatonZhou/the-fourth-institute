@@ -9,7 +9,7 @@ from typing import Any
 from . import data_definitions as lineage_data_definitions, data_residents as lineage_data_residents, metadata_storage as lineage_metadata_storage
 
 
-PROJECT_GRAPH_FILTER = "lineage_id IN (SELECT lineage_id FROM project_lineage_entries)"
+PROJECT_GRAPH_FILTER = "lineage_id IN (SELECT lineage_id FROM lineages WHERE is_project_entry)"
 # Projects whose principal graph a membership transaction must re-project
 # when it finishes; None outside such a transaction.
 _HIERARCHY_SYNC_PENDING: ContextVar[set[str] | None] = ContextVar(
@@ -124,7 +124,7 @@ class ProjectGraphs:
                 raise ValueError("A Project can have only one principal graph")
             seen.add(row["project_id"])
             leader_exists = connection.execute(
-                'SELECT 1 FROM residents WHERE resident_id=%s AND deleted_at IS NULL', (row["leader_resident_id"],),
+                'SELECT 1 FROM residents WHERE resident_id=%s', (row["leader_resident_id"],),
             ).fetchone()
             if not leader_exists:
                 continue  # Registration commits the new leader immediately after its graph.

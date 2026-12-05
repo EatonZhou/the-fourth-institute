@@ -30,9 +30,9 @@ def _available(connection, field, target_id: str, *, lock: bool=False) -> bool:
     if not target_id:
         return False
     if field == 'lineage_id':
-        query = 'SELECT lineage_id FROM lineages WHERE lineage_id=%s AND deleted_at IS NULL'
+        query = 'SELECT lineage_id FROM lineages WHERE lineage_id=%s'
     else:
-        query = "SELECT r.resident_id FROM residents r JOIN lineage_nodes n ON n.node_id=r.resident_id JOIN lineages l ON l.lineage_id=n.lineage_id WHERE r.resident_id=%s AND r.deleted_at IS NULL AND n.deleted_at IS NULL AND n.node_type='resident' AND l.deleted_at IS NULL"
+        query = "SELECT r.resident_id FROM residents r JOIN lineage_nodes n ON n.node_id=r.resident_id JOIN lineages l ON l.lineage_id=n.lineage_id WHERE r.resident_id=%s AND n.node_type='resident'"
     return bool(connection.execute(query + (' FOR SHARE' if lock else ''), (target_id,)).fetchone())
 
 def _view(connection, application, field, row) -> dict:

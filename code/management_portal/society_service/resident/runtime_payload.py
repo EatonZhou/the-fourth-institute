@@ -20,7 +20,7 @@ def runtime_settings_updates_from_payload(
         "permission_preset", "collaboration_mode", "agent_harness",
         "prompt_injection", "capability_config", "allow_subagents", "allow_request_permission",
         "prompt_context", "backend_options",
-        "backend_role", "account_selection", *QUOTA_SETTINGS,
+        "account_selection", *QUOTA_SETTINGS,
     }
     unknown = set(data) - allowed
     if unknown:
@@ -42,7 +42,6 @@ def runtime_settings_updates_from_payload(
         updates["collaboration_mode"] = mode
 
     for source_key, target_key in (
-        ("backend_role", "backend_role"),
         ("model", "model"),
         ("reasoning_effort", "reasoning_effort"),
         ("service_tier", "service_tier"),

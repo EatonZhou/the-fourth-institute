@@ -338,7 +338,7 @@ class ResourceServiceServer(LocalServiceSocketMixin, DrainingStreamServer):
                 raise PermissionError("authenticated RPC actor required")
             from .rpc_auth import DOMAIN_PROJECTION_METHODS
             if (self._rpc_auth_required or method in PERMISSION_RPC_METHODS or method in DOMAIN_PROJECTION_METHODS or method in SOCIETY_FACT_METHODS
-                    or method in {"resource.resume_scoped_project_deletion", "resource.resume_project_deletion_effects"}):
+                    or method in {"state.apply_deletion_cleanup", "resource.resume_scoped_project_deletion", "resource.resume_project_deletion_effects", "resource.cleanup_deleted_resources"}):
                 raise PermissionError("authenticated RPC actor required")
             return str(params.pop("actor", "") or "").strip()
         if self._rpc_signing_key is None:
@@ -365,11 +365,6 @@ class ResourceServiceServer(LocalServiceSocketMixin, DrainingStreamServer):
             if actor != "society-service":
                 raise PermissionError("Resource facts require authenticated SocietyService")
             return getattr(self.service, SOCIETY_FACT_METHODS[method])(**params)
-        if method == "permission.prepare":
-            # Asked while the permission system is still off, just before it is turned on.
-            if params:
-                raise ValueError("Preparing the permission instance takes no parameters")
-            return self.service.prepare_permissions(actor=actor)
         if method == "resource.status":
             return {
                 **self._status(),
@@ -402,6 +397,10 @@ class ResourceServiceServer(LocalServiceSocketMixin, DrainingStreamServer):
             return self.service.query(actor=actor, **params)
         if method == "resource.suggest":
             return self.service.suggest(actor=actor, **params)
+        if method == "resource.content_changes.settle_terminal":
+            return self.service.settle_terminal_changes(
+                self._required(params, "task_id"), self._required(params, "lease_owner"),
+                params["attempt"])
         if method == "resource.content_changes.committed":
             return self.service.content_changes_committed(
                 self._required(params,"execution_id"),self._required(params,"resident_id"),
@@ -478,6 +477,11 @@ class ResourceServiceServer(LocalServiceSocketMixin, DrainingStreamServer):
             return self.service.capabilities(
                 self._required(params, "resource_type")
             )
+        if method == "state.apply_deletion_cleanup":
+            from management_common.state.cleanup_rpc import receive
+            return receive("ResourceService", actor, **params)
+        if method == "resource.cleanup_deleted_resources":
+            return self.service.cleanup_deleted_resources(**params,actor=actor)
         if method == "resource.resume_project_deletion_effects":
             if actor != "directory-retention":
                 raise PermissionError("Project deletion maintenance requires authenticated directory retention")

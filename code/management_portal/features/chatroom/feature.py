@@ -4,6 +4,7 @@ FEATURE = {
     'order': 8,
     'frontend': {'named_modules': {'chatroom': 'portal_chatroom_view.js'}},
     'contributions': {
+        'state.declarations': 'management_portal.features.chatroom.declaration:STATE',
         'isa.instructions': 'management_portal.features.chatroom.instructions',
         'web.instructions': 'management_portal.features.chatroom.web_isa',
         'mailbox.source': 'management_portal.features.chatroom.backend:MAILBOX_SOURCE',

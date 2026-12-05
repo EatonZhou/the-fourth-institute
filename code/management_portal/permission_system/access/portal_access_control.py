@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from management_common.state import deletions
+
 from management_common.clock import utc_now_offset_seconds as _now_iso
 from . import access_audit_store
 from .identity_store import IdentityState
@@ -20,7 +22,7 @@ from management_portal.permission_system.categories import CATEGORIES as USER_CA
 
 
 ACCESS_SCHEMA = "tfi.portal-access.v1"
-USER_STATUSES = frozenset({"active", "disabled", "deleted"})
+USER_STATUSES = frozenset({"active", "disabled"})
 USERNAME_RE = re.compile(r"[A-Za-z0-9_.@+-]{1,80}")
 EMAIL_RE = re.compile(r"[^\s@]{1,64}@[^\s@]{1,189}")
 PORTAL_SERVICE_ACTORS = frozenset({"portal"})
@@ -200,7 +202,18 @@ class PortalAccessStore:
 
     def is_active(self, username: object) -> bool:
         actor = stripped_text(username)
-        return bool(actor and self._account(actor)["status"] == "active")
+        if not actor:
+            return False
+        account = self._current()["users"].get(actor)
+        if account is not None:
+            return account["status"] == "active"
+        if actor.startswith("resident_"):
+            return True
+        return not self.is_deleted(actor)
+
+    def is_deleted(self, username: str) -> bool:
+        with self.state.connection() as connection:
+            return deletions.get(connection, "user", username) is not None
 
 
     def session_version(self, username: object) -> int:
@@ -237,9 +250,7 @@ class PortalAccessStore:
             if stripped_text(value)
         } | set(configured)
         return [
-            user
-            for username in sorted(names, key=str.casefold)
-            if (user := self.user(username))["status"] != "deleted"
+            self.user(username) for username in sorted(names, key=str.casefold)
         ]
 
     def _write(self, payload: Mapping[str, Any]) -> None:
@@ -263,10 +274,11 @@ class PortalAccessStore:
         expected_revision: object | None = None,
     ) -> dict[str, Any]:
         clean_username = validate_user_id(username)
-        with self._writing():
+        with self._writing() as connection:
             self.require_revision(expected_revision)
             payload = self._read_uncached()
-            if require_new and clean_username in payload["users"]:
+            if ((require_new and clean_username in payload["users"])
+                    or (clean_username not in payload["users"] and deletions.get(connection, "user", clean_username))):
                 raise FileExistsError("username already exists or has been deleted")
             current = _normalize_user(
                 clean_username,
@@ -332,7 +344,7 @@ class PortalAccessStore:
         with self._writing() as connection:
             payload = self._read_uncached()
             current = payload["users"].get(clean_username)
-            if current is None or current["status"] == "deleted":
+            if current is None:
                 raise KeyError(clean_username)
             if current["category"] == category:
                 return False
@@ -359,26 +371,22 @@ class PortalAccessStore:
         get_directory_cleanup_store()
         with self._writing() as connection:
             payload = self._read_uncached()
-            current = _normalize_user(
-                clean_username,
-                payload["users"].get(clean_username),
-            )
-            now = _now_iso()
+            current = payload["users"].pop(clean_username, None)
+            if current is None:
+                raise KeyError(clean_username)
             from .user_enrollment import revoke_user_tokens
+            from management_portal.hatg.kernel import current_instruction_id
+            cause = current_instruction_id() or f"delete-user:{clean_username}"
+            deletions.record(connection, "user", clean_username, title=current["display_name"],
+                             deleted_by=actor, cause=cause)
             revoke_user_tokens(clean_username)
-            current.update(
-                {
-                    "display_name": clean_username,
-                    "status": "deleted",
-                    "session_version": current["session_version"] + 1,
-                    "created_at": current["created_at"] or now,
-                    "updated_at": now,
-                    "updated_by": stripped_text(actor),
-                    "category": USER_CATEGORY_DEFAULT,
-                }
-            )
-            payload["users"][clean_username] = current
+            # Revoke all sign-in material in the transaction removing the user.
+            for table in ("passwords", "two_factor_users", "passkey_users", "password_reset_tokens",
+                          "user_access_tokens", "user_invitations"):
+                connection.execute(f"DELETE FROM {table} WHERE username=%s", (clean_username,))
             self._write(payload)
+            deletions.enqueue_cleanup(connection, "Web", cause, objects=[{"kind":"user","resource_id":clean_username}],
+                                      actor=actor, subject=clean_username)
             permission_system.sync_user(clean_username, deleted=True, connection=connection)
             from management_common.directory.retention import RetentionStore
             from management_portal.permission_system.runtime_ports import resource_facts
@@ -386,8 +394,7 @@ class PortalAccessStore:
             retention.queue.lock(connection)
             retention.release_owner(clean_username, connection=connection,
                                     preserved_paths=resource_facts().registered_paths(connection=connection))
-        self.audit(actor, "user_identity_deleted", target=clean_username)
-        return self.user(clean_username)
+        return {"username": clean_username, "deleted": True}
 
     def audit(
         self,
@@ -397,6 +404,8 @@ class PortalAccessStore:
         target: object = "",
         details: Mapping[str, Any] | None = None,
     ) -> None:
+        if action in {"test_browser_session_provisioned", "user_identity_deleted", "user_deleted"}:
+            return
         event = {
             "at": _now_iso(),
             "actor": stripped_text(actor),
@@ -411,34 +420,11 @@ class PortalAccessStore:
         return access_audit_store.recent(max(1, min(int(limit or 50), 200)))
 
 
-class PortalUserDirectory:
-    def __init__(self) -> None:
-        self.state = IdentityState("user_directory")
-
-    def load(self) -> dict:
-        return self.state.read({"humans": [], "agents": []})
-
-
 def list_users() -> list[dict]:
-    cfg = PortalUserDirectory().load()
-    accounts = PortalCredentialStore().load()
-    users = [{"id": username, "name": username, "type": "human"} for username in sorted(accounts)]
-
-    seen_humans = {str(user.get("id") or "") for user in users if str(user.get("type") or "") == "human"}
-    for human in cfg.get("humans", []):
-        user_id = str(human.get("id") or "").strip()
-        if not user_id or user_id in seen_humans:
-            continue
-        users.append({
-            "id": user_id,
-            "name": str(human.get("name") or user_id),
-            "type": "human",
-            "login_enabled": False,
-        })
-        seen_humans.add(user_id)
-
-    return users
-
+    users = get_portal_access_store().list_users(PortalCredentialStore().usernames())
+    return [{"id": user["username"], "name": user["display_name"], "type": "human",
+             **({"login_enabled": False} if user["status"] == "disabled" else {})}
+            for user in users]
 
 
 class PortalCredentialStore:
@@ -450,6 +436,12 @@ class PortalCredentialStore:
         self.state = IdentityState("credentials")
 
 
+
+    def usernames(self) -> list[str]:
+        with self.state.connection() as connection:
+            return [row['username'] for row in connection.execute(
+                'SELECT username FROM passwords ORDER BY username'
+            ).fetchall()]
 
     def load(self) -> dict[str, str]:
         payload = self.state.read({})

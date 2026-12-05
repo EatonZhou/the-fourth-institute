@@ -58,7 +58,7 @@ from knowledge_board_lan.knowledge_source import (
     knowledge_version_record,
     public_item_record,
 )
-from knowledge_board_lan.knowledge_versions import _knowledge_version_recovery_source, replace_knowledge_body, stamp_knowledge_version
+from knowledge_board_lan.knowledge_versions import replace_knowledge_body, stamp_knowledge_version
 from skill_board_lan import skill_backend
 
 _ITEM_GRAPH_CACHE: dict[str, dict] = {}
@@ -1278,16 +1278,11 @@ def update_item_text(
     status: str | None = None,
     actor: str = "",
     expected_version: object = None,
-    version_recovery_change_ids: object = None,
 ) -> dict:
     if sum(value is not None for value in (text, body, status)) != 1:
         raise ValueError("Knowledge update requires exactly one of text, body or status")
-    if status is not None and version_recovery_change_ids is not None:
-        raise ValueError("Knowledge version recovery requires complete text, not status")
     if body is not None and not isinstance(body, str):
         raise ValueError("Knowledge body must be a string")
-    if body is not None and version_recovery_change_ids is not None:
-        raise ValueError("Knowledge version recovery requires complete text, not body")
     clean_address = str(address or "").strip()
     if not clean_address:
         raise ValueError("knowledge address required")
@@ -1301,13 +1296,9 @@ def update_item_text(
     if path.suffix.lower() not in _EDITABLE_TEXT_FILE_EXTENSIONS:
         raise ValueError("text file required")
     content = str(text or "")
-    if version_recovery_change_ids is not None and expected_version is None:
-        raise ValueError("Knowledge version recovery requires expected_version")
     if str(record.get("type") or "") == _UNIFIED_SKILL_TYPE:
         if body is not None or status is not None:
             raise ValueError("Knowledge body or status update requires a Knowledge Markdown primary")
-        if version_recovery_change_ids is not None:
-            raise ValueError("Knowledge version recovery requires a Knowledge Markdown primary")
         status, result = skill_backend.save_address_text(
             str(record.get("address") or clean_address),
             content,
@@ -1399,20 +1390,11 @@ def update_item_text(
             document_metaness(_yaml_front_matter(content))
         elif body is not None:
             raise ValueError("Knowledge body update requires a Knowledge Markdown primary")
-        version_source = previous_primary
-        if version_recovery_change_ids is not None:
-            if version_path is None or path.resolve() != version_path.resolve():
-                raise ValueError("Knowledge version recovery requires a Knowledge Markdown primary")
-            if content != previous_primary:
-                raise ValueError("Knowledge version recovery must preserve current complete text")
-            version_source = _knowledge_version_recovery_source(
-                root_id, version_path, previous_primary, version_recovery_change_ids,
-            )
         stored_content = (
             stamp_knowledge_version(
                 content,
                 actor=actor,
-                previous_text=version_source,
+                previous_text=previous_primary,
             )
             if version_path is not None and path.resolve() == version_path.resolve()
             else content
@@ -1428,8 +1410,7 @@ def update_item_text(
         from management_portal.resources.content_changes import file_change_batch, record_text_change
         with file_change_batch(root_id):
             record_text_change(clean_address, path, previous_content, stored_content,
-                               before_version=before_version, after_version=version,
-                               version_recovery_change_ids=version_recovery_change_ids)
+                               before_version=before_version, after_version=version)
             _write_text_atomic(path, stored_content)
             if secondary and primary_after != previous_primary:
                 record_text_change(root_id, version_path, previous_primary, primary_after,

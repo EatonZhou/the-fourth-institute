@@ -9,7 +9,7 @@ from management_common.rpc_auth import load_rpc_signing_key, sign_rpc_auth
 # Bringing the active scheme's instance up to date needs every object ResourceService
 # knows; SocietyService asks for it while turning the permission system on.
 PERMISSION_RPC_METHODS = frozenset({"permission.prepare"})
-DOMAIN_PROJECTION_METHODS = frozenset({"resource.content_changes.committed", "resource.collaboration.sync", "resource.collaboration.sync-many"})
+DOMAIN_PROJECTION_METHODS = frozenset({"resource.content_changes.settle_terminal", "resource.content_changes.committed", "resource.collaboration.sync", "resource.collaboration.sync-many"})
 WEB_PROJECTION_METHODS = frozenset({"resource.personal_entry_candidates", "resource.disk_workspace_paths"})
 KNOWLEDGE_RPC_METHODS = frozenset({
     "resource.delete_knowledge_detail",
@@ -39,6 +39,8 @@ RPC_ACTOR_METHODS = frozenset(
         "resource.move_knowledge_items",
         "resource.resume_scoped_project_deletion",
         "resource.resume_project_deletion_effects",
+        "resource.cleanup_deleted_resources",
+        "state.apply_deletion_cleanup",
         "resource.check_device_ssh",
         "resource.update_device_ssh_credential",
         "resource.delete_device_ssh_credential",

@@ -17,21 +17,24 @@ const esbuild = require(path.resolve(__dirname, "../../../../management_portal/f
     import React from 'react'; import {createRoot} from 'react-dom/client';
     import {TranslationPanel} from './translation_panel.jsx';
     import {translateSelection} from './translation_client.js';
+    import {readerOperations} from './reader_operations.js';
     const selection = {text:'Synthetic mathematical text', document:{paper_id:'fixture',attachment_id:'fixture',attachment_version:'v1'}};
     window.start = mode => createRoot(document.getElementById('root')).render(<TranslationPanel full selection={selection} mode={mode} isCurrent={()=>true}
-      request={(input,mode,operationId,signal)=>translateSelection({selection:input,mode,operationId,principal:'fixture',signal})}/>);
+      request={(input,mode,operationId,signal)=>translateSelection({selection:input,mode,operationId,principal:'fixture',operations:readerOperations('fixture',window.PortalToolClient),signal})}/>);
   `,resolveDir:app,loader:'jsx'}, bundle:true,write:false,format:'iife'}).outputFiles[0].text;
   for (const engine of [chromium, firefox]) {
     const browser = await engine.launch({headless:true});
     try {
       const page = await browser.newPage(); let scenario = 'success', calls = [], observed = [];
       page.on('pageerror', error => console.error(error.message));
+      await page.addInitScript({path:path.resolve(app,'../../../static/portal_api.js')});
+      await page.addInitScript({path:path.resolve(app,'../../../static/portal_instruction_client.js')});
       await page.route('http://localhost:18579/**', async route => {
-        if (!route.request().url().includes('/paper/api/reader/translation')) return route.fulfill({contentType:'text/html',body:'<meta charset="utf-8"><div id="root"></div><script>'+script+'</script>'});
-        const method = route.request().method(); calls.push(method); observed.push(Date.now());
+        if (!route.request().url().includes('/api/tools/execute')) return route.fulfill({contentType:'text/html',body:'<meta charset="utf-8"><div id="root"></div><script>'+script+'</script>'});
+        const method = route.request().postDataJSON().operation === 'RequestPaperReaderTranslation' ? 'POST' : 'GET'; calls.push(method); observed.push(Date.now());
         const running = scenario === 'poll' && method === 'POST';
         await new Promise(resolve=>setTimeout(resolve,100));
-        return route.fulfill({json:{total_ms:2842.137625091709,task_total_ms:1873.413,google_request_ms:1228.4772149287164,task_id:'fixed',status:running?'running':'succeeded',text:running?null:'这是 Kimi 译文',provider:scenario==='invalid'?'unregistered':scenario==='google'?'google':'kimi',model:scenario==='google'?'translate_a/single:gtx':'fixture-kimi',cache:scenario==='google'?'inflight':'miss'}});
+        return route.fulfill({json:{status:'committed',result:{total_ms:2842.137625091709,task_total_ms:1873.413,google_request_ms:1228.4772149287164,task_id:'fixed',status:running?'running':'succeeded',text:running?null:'这是 Kimi 译文',provider:scenario==='invalid'?'unregistered':scenario==='google'?'google':'kimi',model:scenario==='google'?'translate_a/single:gtx':'fixture-kimi',cache:scenario==='google'?'inflight':'miss'}}});
       });
       await page.goto('http://localhost:18579/');
       if (before) {

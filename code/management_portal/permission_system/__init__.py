@@ -1,96 +1,15 @@
-"""The single door between Portal's business code and its permission system (decision_b820faf42218).
-
-Business code states the facts it owns — who calls, which resources, the
-records of objects it creates, moves or deletes — and asks this module.  The
-switch in 执行设置 says whether there is a permission system:
-
-- on (``par``), the PAR engine answers on the instance of the active
-  permission scheme (its rules plus the instance saved with it);
-- off (``open``), there is none: every signed-in User and Resident may do
-  everything, and only a Portal 管理员 changes the administrator list;
-  nothing else is asked, no scheme and no table.  Permission instructions still work —
-  schemes and their rows stay editable, checks and temporary credentials
-  answer under the active scheme — and nothing asks whether their caller may.
-
-The PAR implementation (engine, scheme, facts, requests, temporary
-credentials, management) is loaded the first time a question needs it, so a
-Portal running with the switch off loads it only for permission
-instructions.
-
-Business code never asks for a level or a role.  It asks whether the
-instruction that protects what it is about to do would pass: "may manage this
-Lineage" is ``permitted(actor, "UpdateLineage", "lineage_id", [lineage])``, a
-list filter asks the list's read instruction, a button asks the instruction
-it calls.
-
-A personal AMA's Resident is judged as its owner User, in both modes and
-under every scheme (decision_b820faf42218 §5.5).  That a personal AMA is
-known only to its owner is a rule of personal AMAs, kept by Society
-(``personal_ama``), not asked here.  In both modes and
-under every scheme, a Portal 管理员 may turn the switch and activate a scheme,
-and only a Portal 管理员 changes the administrator list
-(``administrators.py``, §3.1).  Every User has a
-category — Portal 管理员, 一般用户 or 实习用户 (``categories.py``) — that
-schemes place Users by.  Every other fact a scheme reads (who created an
-object, its Project, its steward …) is in the object's own record, so
-nothing is kept here while the switch is off (decision_b820faf42218 §5.7).
-Authentication, identity integrity, safety rules and workflow roles are not
-permissions; their owners keep them.
-"""
+"""Permission decisions and resource synchronization for the active PAR scheme."""
 from __future__ import annotations
 
-import logging
 import threading
-import time
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from typing import Any
 
 from . import administrators, runtime_ports
 
 PAR = "par"
-OPEN = "open"
-
-# Every process re-reads the saved choice this often, so a change in 执行设置
-# reaches all Portal services within seconds and without a restart.
-MODE_REFRESH_SECONDS = 3.0
-
-PROMPT_RULE_OFF = ("权限系统已关闭：已登录的 User 与 Resident 可以查看、使用、修改和删除所有对象。"
-                   "以自己的 Resident 身份调用。")
-
-LOGGER = logging.getLogger(__name__)
 _LOCK = threading.Lock()
 _IMPLEMENTATION: Any = None
-_MODE: tuple[str, float] | None = None
-
-
-def configured_mode() -> str:
-    """The mode saved in 执行设置; until it can be read the permission system stays on."""
-    global _MODE
-    now = time.monotonic()
-    cached = _MODE
-    if cached is not None and now < cached[1]:
-        return cached[0]
-    with _LOCK:
-        cached = _MODE
-        if cached is not None and now < cached[1]:
-            return cached[0]
-        try:
-            value = PAR if runtime_ports.permission_enabled() else OPEN
-        except Exception:
-            value = cached[0] if cached is not None else PAR
-            LOGGER.warning("permission system mode unreadable; keeping %s", value, exc_info=True)
-        _MODE = (value, now + MODE_REFRESH_SECONDS)
-        return value
-
-
-def forget_mode() -> None:
-    """Read the saved mode again at the next question (after this process changed it)."""
-    global _MODE
-    _MODE = None
-
-
-def _off() -> bool:
-    return configured_mode() == OPEN
 
 
 def active(*, read_only: bool = False) -> Any:
@@ -111,7 +30,7 @@ def active(*, read_only: bool = False) -> Any:
 
 
 def mode() -> str:
-    return configured_mode()
+    return PAR
 
 
 def install_storage() -> None:
@@ -119,7 +38,11 @@ def install_storage() -> None:
     from .engine.store import Store
     from .paper_catalog import DDL
 
-    Store(extra_ddl=(("paper_catalog", DDL),)).install()
+    from management_common.state import changes
+    store = Store(extra_ddl=(("paper_catalog", DDL.replace("{changes_schema}", changes.schema())),))
+    with store.database.transaction() as conn:
+        changes.install(conn)
+    store.install()
 
 
 def install_published_builtins(documents):
@@ -134,8 +57,7 @@ def paper_catalog_access(actor: str, cursor: dict[str, Any] | None = None) -> di
     """Return the next permission cursor and Paper IDs to recheck with the normal read policy."""
     from .paper_catalog import page
 
-    current_mode = mode()
-    return page(actor, cursor, active() if current_mode == PAR and _signed_in(actor) else None, current_mode)
+    return page(actor, cursor, active() if _signed_in(actor) else None, PAR)
 
 
 def forget_implementation() -> None:
@@ -154,7 +76,7 @@ def _principal(actor: Any):
 
 
 def _signed_in(actor: Any) -> bool:
-    """A User or Resident, or the Portal itself: with the switch off, everyone who may call at all."""
+    """A User or Resident, or the Portal itself: accepted at the Portal entry point."""
     principal = _principal(actor)
     return principal is not None and (principal.kind in {"user", "resident"}
                                       or (principal.kind == "service" and principal.id == "portal"))
@@ -183,7 +105,7 @@ def authorize_instruction(declaration: Any, arguments: Mapping[str, Any], contex
     """Raise InstructionError when the caller may not run this HATG call."""
     if _upload_read(declaration, arguments, context):
         return None
-    if _off() or administrators.passes(context.caller, declaration.name, arguments):
+    if administrators.passes(context.caller, declaration.name, arguments):
         return None
     return active(read_only=declaration.name in PREVIEW_INSTRUCTIONS).authorize_instruction(declaration, arguments, context, instruction_id=instruction_id)
 
@@ -204,28 +126,24 @@ def authorize_reads(declaration: Any, arguments: list[Mapping[str, Any]], contex
                 positions.append(index)
                 remaining.append(item)
         if remaining:
-            decisions = [None] * len(remaining) if _off() else active().authorize_reads(declaration, remaining, context)
+            decisions = active().authorize_reads(declaration, remaining, context)
             for index, decision in zip(positions, decisions):
                 results[index] = decision
         return results
-    if _off():
-        return [None] * len(arguments)
     return active(read_only=declaration.name in PREVIEW_INSTRUCTIONS).authorize_reads(declaration, arguments, context)
 
 
 def readable_ids(instruction: str, parameter: str, identifiers: Iterable[str], *, actor: str, entry: str = "web") -> set[str]:
     """The identifiers whose exact read ``instruction`` would allow ``actor``."""
-    if _off():
-        return {str(value) for value in identifiers if value}
     return active().readable_ids(instruction, parameter, identifiers, actor=actor, entry=entry)
 
 
 def instruction_requirement(name: str) -> dict[str, Any]:
     """What a call of ``name`` needs under the active scheme, as GetInstructionSchema shows it.
 
-    ``portal_admin`` states the Portal 管理员 guarantee (§3.1) for the instructions it covers, in both modes.
+    ``portal_admin`` states the Portal 管理员 guarantee (§3.1) for the instructions it covers,.
     """
-    found = {"required": False, "requirements": []} if _off() else dict(active().instruction_requirement(name))
+    found = dict(active().instruction_requirement(name))
     guarantee = administrators.requirement(name)
     return {**found, "portal_admin": guarantee} if guarantee else found
 
@@ -239,8 +157,6 @@ def allows(actor: str, instruction: str, arguments: Mapping[str, Any] | None = N
     For a button or a setting guarded by one instruction, such as whether to
     show the account management page (``CreateUser``).
     """
-    if _off():
-        return _signed_in(actor)
     if administrators.passes(actor, instruction, arguments):
         return True
     return active(read_only=instruction in PREVIEW_INSTRUCTIONS).allows(actor, instruction, dict(arguments or {}))
@@ -256,8 +172,6 @@ def allows_roles(actor: str, requirements: Iterable[tuple[str, str]]) -> bool:
     items = list(requirements)
     if not items or any(not action.startswith("@") or not resource for action, resource in items):
         return False
-    if _off():
-        return _signed_in(actor)
     return active().allows_roles(actor, items)
 
 
@@ -266,8 +180,6 @@ def allows_elements(actor: str, requirements: Iterable[tuple[str, str]]) -> bool
     items = list(requirements)
     if not items or any(not action or action.startswith("@") or not resource for action, resource in items):
         return False
-    if _off():
-        return _signed_in(actor)
     return active().allows_elements(actor, items)
 
 
@@ -287,11 +199,6 @@ def permitted(
     request, and requirements on other parameters pass.  Callers that need
     only the first answer stop iterating early.
     """
-    if _off():
-        signed_in = _signed_in(actor)
-        for resource_id in resource_ids:
-            yield resource_id, signed_in
-        return
     yield from active().permitted(actor, instruction, parameter, list(resource_ids), batch=batch)
 
 
@@ -306,22 +213,16 @@ def owners_only() -> bool:
     Retracting one's own message and personal to-dos are the actor's own
     records and keep their owner whatever this answers.
     """
-    return not _off()
+    return True
 
 
-def users_permitted(instruction: str, parameter: str, resource_id: str) -> list[str] | None:
-    """Active Users whose own lasting entries let ``instruction`` pass on ``resource_id``; ``None`` with the switch off.
-
-    With no permission system there are no entries to name anyone; the
-    caller decides whom to tell instead.
-    """
-    if _off():
-        return None
+def users_permitted(instruction: str, parameter: str, resource_id: str) -> list[str]:
+    """Active Users with lasting grants for this instruction and resource."""
     return active().users_permitted(instruction, parameter, resource_id)
 
 
 def user_categories() -> dict[str, str]:
-    """The category of every User that is not a 一般用户 (``member``), in either mode."""
+    """The category of every User that is not a 一般用户 (``member``), in the active scheme."""
     from .categories import categories
 
     return categories().all()
@@ -337,17 +238,14 @@ def user_category(username: str) -> str:
 def set_user_category(username: str, category: str, *, actor: str) -> bool:
     """Write a User's category into the account record (UpdateUser changes.category, the first administrator).
 
-    Returns whether it changed.  With the permission system on, the User
-    moves to its category's P node in the account's transaction; turning it
-    on later moves the User there.
+    Returns whether it changed.  The category and its P node change in the account transaction.
     """
     from .categories import accounts, category_name
 
     username, category = str(username or "").strip(), category_name(category)
 
     def place(connection: Any) -> None:
-        if not _off():
-            active().sync_user(username, category=category, connection=connection)
+        active().sync_user(username, category=category, connection=connection)
     return accounts().set_category(username, category, actor=actor, before_commit=place)
 
 
@@ -371,10 +269,8 @@ def sync_resource(record: Mapping[str, Any], *, resource_type: str, connection: 
     in which the object's own record is written: the object and its place in
     the trees commit together (decision_b820faf42218 §5.7).  Every fact comes
     from ``record``: its creator is ``created_by`` (and ``created_for``, see
-    ``on_behalf_of``).  With the switch off there is no instance to keep.
+    ``on_behalf_of``).
     """
-    if _off():
-        return False
     return active().sync_resource(record, resource_type=resource_type, connection=connection)
 
 
@@ -402,23 +298,19 @@ def on_behalf_of(actor: str) -> str:
 
 
 def unregister_resources(resource_ids: Iterable[str], *, connection: Any = None) -> list[str]:
-    """Deleted objects leave the trees with every entry that names them (turning the switch on catches up)."""
-    if _off():
-        return []
+    """Deleted objects leave the trees with every entry that names them."""
     return active().unregister_resources(list(resource_ids), connection=connection)
 
 
 def sync_user(username: str, *, deleted: bool = False, connection: Any = None) -> None:
     """A User account was created or deleted, in ``connection``: the account's transaction (decision_b820faf42218 §5.7)."""
-    if _off():
-        return None
     return active().sync_user(username, deleted=deleted, connection=connection)
 
 
 def rename_element(connection: Any, old_id: str, new_id: str, *, apply: bool) -> int:
     """Enlist typed Project nodes, credentials and member targets in the rename.
 
-    Applies to every saved scheme, even while permission checking is off.
+    Applies to every saved scheme.
     Returns the number of changed P/R paths; evidence and declarations stay put.
     """
     from .inline import rename_paths
@@ -458,8 +350,7 @@ def activate_approved_task_credentials(connection: Any, *, issuer: str, resident
 def end_task_credentials(connection: Any, resident_id: str, message_id: str) -> int:
     """A Resident's input ended (completed, failed, cancelled): the temporary credentials lent with that message end too.
 
-    ``connection`` is the transaction recording the input's end; with the
-    permission system on or off.
+    ``connection`` records the input's end.
     """
     from .inline import end_with_input
 
@@ -467,9 +358,7 @@ def end_task_credentials(connection: Any, resident_id: str, message_id: str) -> 
 
 
 def maintain() -> None:
-    """Periodic cleanup: expired temporary credentials (with the switch on; turning it on resumes it)."""
-    if _off():
-        return None
+    """Periodic cleanup: expired temporary credentials."""
     return active().maintain()
 
 
@@ -527,16 +416,13 @@ def manage(instruction: str, arguments: Mapping[str, Any], *, actor: str, collec
     ``actor`` is the authenticated reader; ``principal_id`` is only the subject
     being checked. The port must not run the operation or impersonate its subject.
     """
-    if _off() and not _signed_in(actor):
+    if not _signed_in(actor):
         from management_portal.hatg.contracts import InstructionError
-
         raise InstructionError("instruction.forbidden", "需要已登录的 User 或 Resident")
-    return active(read_only=instruction in PREVIEW_INSTRUCTIONS).manage(instruction, dict(arguments), actor=actor, collect_facts=collect_facts, enforce=not _off(),
+    return active(read_only=instruction in PREVIEW_INSTRUCTIONS).manage(instruction, dict(arguments), actor=actor, collect_facts=collect_facts,
                            expected_version=expected_version, derive_arguments=derive_arguments)
 
 
 def prompt_rule() -> str:
     """One sentence telling a Resident how its calls are checked."""
-    if _off():
-        return PROMPT_RULE_OFF
     return active().prompt_rule()

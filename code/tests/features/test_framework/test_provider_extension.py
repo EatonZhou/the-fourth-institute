@@ -76,7 +76,6 @@ def test_a_provider_is_taken_up_from_its_declaration_alone() -> None:
     # This declaration test has no built-in API fixture. Do not inherit site
     # defaults whose API metadata is intentionally absent in the child process.
     with database().transaction("provider-extension-fixture") as connection:
-        connection.execute("DELETE FROM backend_roles")
         connection.execute("DELETE FROM registrations")
         # Provision this hypothetical Provider's account explicitly. A route
         # catalog describes capabilities; it no longer discovers identities.

@@ -212,24 +212,18 @@ def reply_to_facade_message(inv: Invocation) -> dict[str, Any]:
     return {**result, "status": "replied"}
 
 
-def relay_message(inv: Invocation) -> dict[str, Any]:
+def relay_request(inv: Invocation) -> dict[str, Any]:
     from ..relay_domain import relay_message as transfer
 
-    resident_id = inv.argument("resident_id")
-    reply_to = inv.argument("reply_to_message_id")
-    if reply_to is not None:
-        if inv.argument("message") is None or any(inv.argument(key) is not None for key in (
-                "message_id", "member_id", "notice", "continue_previous", "reassign", "reason",
-        )):
-            raise invalid("回复必须提供 message，不能同时指定转交参数")
-        return reply_to_facade_message(inv)
-    if inv.argument("message") is not None or inv.argument("business_ref") is not None:
-        raise invalid("message 和 business_ref 只用于回复门面外发消息")
-    return transfer(
-        resident_id, inv.argument("message_id"), inv.argument("member_id"), inv.caller,
-        notice=inv.name == "KeepFacadeNotice" or inv.argument("notice") is True, continue_previous=inv.argument("continue_previous") is True,
-        reassign=inv.argument("reassign") is True, reason=inv.argument("reason") or "",
-    )
+    return transfer(inv.argument("resident_id"), inv.argument("message_id"), inv.argument("member_id"),
+                    inv.caller, continue_previous=inv.argument("continue_previous") is True, reason=inv.argument("reason") or "")
+
+
+def keep_facade_notice(inv: Invocation) -> dict[str, Any]:
+    from ..relay_domain import relay_message as transfer
+
+    return transfer(inv.argument("resident_id"), inv.argument("message_id"), None,
+                    inv.caller, notice=True, reason=inv.argument("reason") or "")
 
 
 def _forwarded_item(caller: str, item: Any) -> dict[str, Any]:
@@ -353,6 +347,18 @@ def get_message_artifact(inv: Invocation) -> dict[str, Any]:
     return {"artifact": protocol().get_resident_artifact(inv.argument("resident_id"), inv.caller, inv.argument("artifact_id"))}
 
 
+def get_conversation_events(inv: Invocation):
+    cursor = int(inv.argument("after_cursor") or 0)
+    result = protocol().get_resident_events(
+        inv.argument("resident_id"), inv.caller, cursor, limit=int(inv.argument("limit") or 500),
+        input_message_id=inv.argument("input_message_id") or "")
+    high = int(result["cursor"])
+    events = result.get("events") or []
+    if cursor > high:
+        return {"events": [], "cursor": high, "high_watermark": high, "snapshot_required": True}
+    return {"events": events, "cursor": int(events[-1]["cursor"]) if events else cursor, "high_watermark": high}
+
+
 def watch_conversation_events(inv: Invocation) -> Iterator[list[dict[str, Any]]]:
     resident_id = inv.argument("resident_id")
     cursor = int(inv.argument("after_cursor") or 0)
@@ -361,17 +367,21 @@ def watch_conversation_events(inv: Invocation) -> Iterator[list[dict[str, Any]]]
     tail = conversation_tail.subscribe(resident_id)
     limit = max(1, min(limit, 2000))
     revision = tail.identity_revision
+    from .. import watch_state
+    clock, identity = watch_state.snapshot(("resident", resident_id))
     initial = True
     while not shutdown_requested():
         # Subscribe before reading. An event committed during the read or
         # while the consumer holds a yielded batch remains visible on resume.
-        if not initial and tail.quiet(cursor, revision):
+        if not initial and clock.current(identity) and tail.quiet(cursor, revision):
             yield [{"cursor": cursor, "high_watermark": cursor}]
-            tail.wait(cursor, revision, STREAM_HEARTBEAT_SECONDS)
+            tail.wait(cursor, revision, STREAM_HEARTBEAT_SECONDS if identity else 4, state=(clock, identity))
             continue
         revision = tail.identity_revision
+        identity_changed = not clock.current(identity)
+        clock, identity = watch_state.snapshot(("resident", resident_id))
         target = protocol().watch_event_target(resident_id, inv.caller, input_message_id, tail)
-        result = None if initial else tail.batch(cursor, limit)
+        result = None if initial or identity_changed else tail.batch(cursor, limit)
         if result is None:
             # Initial backlog, relay interruption, stale cursor or a slow reader.
             result = conversation_stream.get_repository().events_after(resident_id, cursor, limit=limit)
@@ -389,7 +399,7 @@ def watch_conversation_events(inv: Invocation) -> Iterator[list[dict[str, Any]]]
                {"cursor": cursor, "high_watermark": watermark,
                 **({"snapshot_required": True} if snapshot_required else {})}]
         if cursor >= watermark:
-            tail.wait(cursor, revision, STREAM_HEARTBEAT_SECONDS)
+            tail.wait(cursor, revision, STREAM_HEARTBEAT_SECONDS if identity else 4, state=(clock, identity))
 
 
 
@@ -511,17 +521,17 @@ def request_permission(inv: Invocation) -> dict[str, Any]:
 
 HANDLERS = {
     "RequestPermission": request_permission,
-    "RelayRequest": relay_message,
-    "KeepFacadeNotice": relay_message,
+    "RelayRequest": relay_request,
+    "KeepFacadeNotice": keep_facade_notice,
     "ReassignRequest": reassign_request,
     "ReplyToFacadeMessage": reply_to_facade_message,
-    "RelayMessage": relay_message,
     "DeliverMessage": deliver_message,
     "PrepareResidentInput": prepare_resident_input,
     "DeliverUserMessage": deliver_user_message,
     "ForwardMessagesToResident": forward_messages_to_resident,
     "ForwardMessagesToChatroom": forward_messages_to_chatroom,
     "GetConversation": get_conversation,
+    "GetConversationEvents": get_conversation_events,
     "ListMessages": list_messages,
     "ListMessageAttempts": list_message_attempts,
     "ListResidentInputHistory": list_input_history,

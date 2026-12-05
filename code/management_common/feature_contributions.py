@@ -51,3 +51,8 @@ def migrate_workflow_script(source: str, *, script_path: str | None = None) -> s
 
 def resident_input_variants(snapshot: dict, prompt: str) -> dict | None:
     return _provider().resident_input_variants(snapshot, prompt)
+
+
+def state_declarations():
+    """StateDeclaration instances contributed by installed feature packages."""
+    return tuple(part for _, part in contributions("state.declarations"))

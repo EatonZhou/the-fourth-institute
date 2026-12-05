@@ -2,6 +2,7 @@
 
 :module: workflow.wall
 """
+from tests.support.resident_lifecycle_operations_test_support import task_relation, due_sql
 from tests.support.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
 from management_common.runtime_configuration import configuration
 from pathlib import Path
@@ -121,12 +122,12 @@ def assert_deleted_reference(target):
 
 def pending_cursor(target, operation_id):
     with target.operations.store.database.read() as connection:
-        row = connection.execute('SELECT payload_json,last_error FROM resident_lifecycle_operations WHERE operation_id=%s', (operation_id,)).fetchone()
+        row = connection.execute(f'SELECT payload_json,last_error FROM {task_relation()} WHERE operation_id=%s', (operation_id,)).fetchone()
     return json_value(row["payload_json"]), row["last_error"]
 
 
 def recover_operations(target, operation_id):
-    target.operations.store.database.write(lambda connection: connection.execute('UPDATE resident_lifecycle_operations SET available_at=to_timestamp(0) WHERE operation_id=%s', (operation_id,)))
+    target.operations.store.database.write(lambda connection: connection.execute(due_sql(), (operation_id,)))
     return ResidentLifecycleOperations(LineageDataStore())
 
 

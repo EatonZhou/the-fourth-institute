@@ -44,7 +44,6 @@ def install_builtins(declarations, *, migration_report=None):
             if migration_report is not None:
                 migration_report.update(changes)
         rows = {row["template_id"]: row for row in read_rows(connection, "templates")}
-        installed = {row["builtin_key"] for row in read_rows(connection, "installed_builtins")}
         published = {row["builtin_key"]: row for row in read_rows(connection, "builtin_template_sources")}
         published_ids = {row["template_id"]: key for key, row in published.items()}
         existing_ids = {row["builtin_key"]: row["template_id"] for row in rows.values() if row["builtin_key"]}
@@ -60,16 +59,11 @@ def install_builtins(declarations, *, migration_report=None):
             connection.execute(
                 "INSERT INTO builtin_template_sources(builtin_key,template_id,declaration,content_hash) "
                 "VALUES (%s,%s,%s,%s) ON CONFLICT (builtin_key) DO UPDATE SET "
-                "declaration=excluded.declaration,content_hash=excluded.content_hash "
-                "WHERE builtin_template_sources.declaration IS DISTINCT FROM excluded.declaration",
+                "installed_at=coalesce(builtin_template_sources.installed_at,excluded.installed_at), declaration=excluded.declaration,content_hash=excluded.content_hash "
+                "WHERE builtin_template_sources.installed_at IS NULL OR builtin_template_sources.declaration IS DISTINCT FROM excluded.declaration",
                 (key, template_id, Jsonb(template), source),
             )
-            if key not in installed:
-                connection.execute(
-                    "INSERT INTO installed_builtins(builtin_key,installed_at) VALUES (%s,%s)",
-                    (key, now()),
-                )
-            elif previous is None:
+            if published.get(key, {}).get('installed_at') and previous is None:
                 continue
             if previous is not None and (
                 previous["builtin_source"] != content_hash(previous)

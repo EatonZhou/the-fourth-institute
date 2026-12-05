@@ -37,7 +37,7 @@ def _update_knowledge(
 ) -> dict[str, Any]:
     import knowledge_board_lan.knowledge_backend as knowledge_backend
 
-    unknown = set(payload) - {"address", "text", "body", "status", "expected_version", "version_recovery_change_ids"}
+    unknown = set(payload) - {"address", "text", "body", "status", "expected_version"}
     if unknown:
         raise ValueError(
             "unsupported Knowledge update fields: "
@@ -59,10 +59,6 @@ def _update_knowledge(
         update_options["body"] = payload["body"]
     if "expected_version" in payload:
         update_options["expected_version"] = payload.get("expected_version")
-    if "version_recovery_change_ids" in payload:
-        if payload["version_recovery_change_ids"] is None:
-            raise ValueError("version_recovery_change_ids cannot be null")
-        update_options["version_recovery_change_ids"] = payload["version_recovery_change_ids"]
     try:
         result = knowledge_backend.update_item_text(
             address,

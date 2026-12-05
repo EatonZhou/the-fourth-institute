@@ -171,7 +171,7 @@ def test_review_capture_preserves_effective_source_and_authority(lineage, charte
     assert child['elements'] == []
     from management_portal.society_service.state_store import get_lineage_data_store
     with get_lineage_data_store().database.read() as c:
-        policy = c.execute("SELECT enabled,review_seconds FROM family_maintenance_policy WHERE family_id=%s",
+        policy = c.execute("SELECT policy_enabled AS enabled,policy_review_seconds AS review_seconds FROM families WHERE family_id=%s",
                            (family['id'],)).fetchone()
     assert 'review' in policy['enabled'] and policy['review_seconds'] == expected_interval
     ok('UpdateTemplate', {'template_id': installed['template_id'], 'title': 'Source changed'})

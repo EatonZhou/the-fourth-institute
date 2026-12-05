@@ -533,6 +533,7 @@
         ]),
         apply: ([roomResult, page]) => {
           if (revision !== this.revision) return;
+          if (page.snapshot_required) return this.loadChatroom(id, { refresh: true });
           this.room = roomResult.chatroom || this.room;
           this.mergeMessages(page.messages);
           this.mergeChanges(page.updated_messages);

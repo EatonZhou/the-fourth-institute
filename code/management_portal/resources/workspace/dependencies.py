@@ -19,12 +19,18 @@ def require_active_workspaces(workspace_ids, *, connection, allow_unregistered=F
         raise RuntimeError("Workspace dependency validation requires the owner transaction")
     workspaces = get_workspace_store()
     workspaces.cleanup.lock(connection)
+    from ..deleted_identity_boundary import reject_deleted
+    from management_common.portal.database import _database_schema
+    try:
+        reject_deleted(connection,_database_schema("resource_registry"),identities)
+    except PermissionError as error:
+        raise WorkspaceRetired() from error
     rows = connection.execute(
-        f"SELECT deleted_at FROM {workspaces.table} WHERE workspace_id=ANY(%s) "
+        f"SELECT workspace_id FROM {workspaces.table} WHERE workspace_id=ANY(%s) "
         "ORDER BY workspace_id FOR SHARE",
         (identities,),
     ).fetchall()
-    if any(row["deleted_at"] is not None for row in rows) or (not allow_unregistered and len(rows) != len(identities)):
+    if not allow_unregistered and len(rows) != len(identities):
         raise WorkspaceRetired()
 
 

@@ -140,8 +140,15 @@ class AdapterLayer:
         # Real paths of each adapter's sources from its last change check;
         # a changed-file update reuses them instead of resolving every record.
         self._source_resolutions: dict[str, dict[str, Path]] = {}
+        self._content_files = None
         if start_worker:
             if configuration().watch_filesystem:
+                content_types = {"article", "repo"}.intersection(
+                    kind for adapter in self.adapters.values() for kind in adapter.resource_types
+                )
+                if content_types:
+                    from management_portal.notifications.content_files import RegisteredFileEvents
+                    self._content_files = RegisteredFileEvents(content_types)
                 self._file_detector = RecursiveFileChangeWatcher(
                     self._watch_roots,
                     self._handle_file_change,
@@ -175,6 +182,9 @@ class AdapterLayer:
     ) -> dict[str, Any]:
         if self._stop_event.is_set():
             return result
+        if self._content_files and self.adapters[adapter].resource_types & self._content_files.types:
+            if forced or result.get("changed"):
+                self._content_files.refresh.set()
         callback = self._on_projection_changed
         if callback is not None and (forced or bool(result.get("changed"))):
             try:
@@ -232,6 +242,8 @@ class AdapterLayer:
             self._condition.notify_all()
         for _ in self._workers:
             self._queue.put("")
+        if self._content_files:
+            self._content_files.stop()
         if self._file_detector is not None:
             self._file_detector.stop()
         deadline = time.monotonic() + timeout

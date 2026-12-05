@@ -14,6 +14,14 @@ from tests.support.telepus_bridge_test_support import chat  # noqa: F401
 from tests.support.telepus_bridge_support import ACTOR, FACADE, telepus_schema  # noqa: F401
 
 
+@pytest.fixture(autouse=True)
+def diagnostic_events(monkeypatch):
+    # Inspect the caller's diagnostic metadata without retaining chat data in the database.
+    monkeypatch.setattr(RouterStore, "diagnostics", [], raising=False)
+    monkeypatch.setattr(RouterStore, "append_audit", lambda self,event, **fields:
+                        self.diagnostics.append((event, fields.get("payload") or {})))
+
+
 def quoted_incoming(adapter, server, reference, message_id=2):
     server.messages = [dict(message_id=message_id, from_user_id='scanner', message_type=1,
         context_token='test-context', item_list=[{'type': 1, 'text_item': {'text': 'follow up'},
@@ -28,9 +36,8 @@ def test_weixin_quotes_own_input_by_both_identifiers(bridge, reference):
     original = portal.delivered[0][2]['message_id']
     quoted_incoming(adapter, server, reference)
     assert portal.delivered[-1][2]['quote'] == {'message_id': original}
-    with adapter.router.store.connect() as c:
-        row = c.execute("SELECT payload_json FROM audit_events WHERE event_type='quote_received'").fetchone()
-    assert row[0] == {'has_id': True, 'id_valid': True, 'matched_by': 'id', 'shape': quote_shape(reference, '')}
+    payload = next(p for event,p in reversed(adapter.router.store.diagnostics) if event == 'quote_received')
+    assert payload == {'has_id': True, 'id_valid': True, 'matched_by': 'id', 'shape': quote_shape(reference, '')}
 
 
 @pytest.mark.parametrize('reference', [
@@ -47,11 +54,10 @@ def test_unique_text_match_deduplicates_same_portal_reply(bridge, reference):
     quoted_incoming(adapter, server, reference, 3)
     assert portal.delivered[-1][2]['quote'] == {'message_id': 'reply'}
     assert portal.delivered[-1][2]['content_parts'][0]['text'] == 'follow up'
-    with adapter.router.store.connect() as c:
-        row = c.execute("SELECT payload_json FROM audit_events WHERE event_type='quote_received'").fetchone()
-    assert row[0] == {'has_id': bool(reference.get('svr_id')), 'id_valid': bool(reference.get('svr_id')), 'matched_by': 'text',
+    payload = next(p for event,p in reversed(adapter.router.store.diagnostics) if event == 'quote_received')
+    assert payload == {'has_id': bool(reference.get('svr_id')), 'id_valid': bool(reference.get('svr_id')), 'matched_by': 'text',
                       'shape': quote_shape(reference, quote_excerpt(reference))}
-    assert 'important' not in str(row[0])
+    assert 'important' not in str(payload)
 
 
 @pytest.mark.parametrize('ambiguous', [False, True])
@@ -63,13 +69,10 @@ def test_unresolved_or_ambiguous_quote_keeps_excerpt(bridge, ambiguous):
     quoted_incoming(adapter, server, {'svr_id': 999, 'title': 'same words'}, 3)
     assert 'quote' not in portal.delivered[-1][2]
     assert portal.delivered[-1][2]['content_parts'][0]['text'] == '> same words\n\nfollow up'
-    with adapter.router.store.connect() as c:
-        row = c.execute("SELECT payload_json FROM audit_events WHERE event_type='quote_received'").fetchone()
-    assert row[0] == {'has_id': True, 'id_valid': True, 'matched_by': 'none', 'text_source': 'quote',
+    payload = next(p for event,p in reversed(adapter.router.store.diagnostics) if event == 'quote_received')
+    assert payload == {'has_id': True, 'id_valid': True, 'matched_by': 'none', 'text_source': 'quote',
                       'shape': {'keys': ['svr_id', 'title'], 'excerpt_length': len('same words')}}
-    with adapter.router.store.connect() as c:
-        delivered = c.execute("SELECT payload_json FROM audit_events WHERE event_type='message_delivered' "
-                              "ORDER BY event_id DESC LIMIT 1").fetchone()[0]
+    delivered = next(p for event,p in reversed(adapter.router.store.diagnostics) if event == 'message_delivered')
     assert delivered['quoted'] is False and delivered['quote_text'] is True
 
 
@@ -118,10 +121,8 @@ def test_quote_of_image_and_unreadable_quote_use_labels(bridge):
     assert portal.delivered[-1][2]['content_parts'][0]['text'] == '> [文件 a.pdf]\n\nfollow up'
     quoted_incoming(adapter, server, {'svr_id': '405'}, 5)
     assert portal.delivered[-1][2]['content_parts'][0]['text'] == '> [引用了一条消息，内容未能读取]\n\nfollow up'
-    with adapter.router.store.connect() as c:
-        row = c.execute("SELECT payload_json FROM audit_events WHERE event_type='quote_received' "
-                        "ORDER BY event_id DESC LIMIT 1").fetchone()
-    assert row[0] == {'has_id': True, 'id_valid': True, 'matched_by': 'none', 'text_source': 'none',
+    payload = next(p for event,p in reversed(adapter.router.store.diagnostics) if event == 'quote_received')
+    assert payload == {'has_id': True, 'id_valid': True, 'matched_by': 'none', 'text_source': 'none',
                       'shape': {'keys': ['svr_id'], 'excerpt_length': 0}}
 
 
@@ -177,9 +178,7 @@ def test_telegram_can_reply_to_own_message(chat):
 
 
 def received_rows(store):
-    with store.connect() as c:
-        return [row[0] for row in c.execute("SELECT payload_json FROM audit_events "
-                                             "WHERE event_type='message_received' ORDER BY event_id")]
+    return [p for event,p in store.diagnostics if event == 'message_received']
 
 
 def test_telegram_received_audit_has_shape_not_text(chat):

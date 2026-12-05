@@ -228,7 +228,7 @@ def test_resident_and_remote_instruction_context_keep_case_identity(tmp_path):
     scope = open_scope(tmp_path)
     resident = 'resident_abcdefabcdef'
     store.bind(scope, resident)
-    context = InstructionContext(caller=resident, entry='web')
+    context = InstructionContext(caller=resident, entry='web', resource_lifecycle_id=store.for_actor(resident))
     with InstructionKernel._identity_scope(context):
         rid = get_resource_type_registry().new_id('skill')
         assert current_lifecycle() == scope
@@ -243,14 +243,15 @@ def test_resident_and_remote_instruction_context_keep_case_identity(tmp_path):
         store.released(scope, allocated)
     store.complete(scope)
     assert store.for_actor(resident) == ''
-    with InstructionKernel._identity_scope(context):
+    with InstructionKernel._identity_scope(InstructionContext(caller=resident, entry="web")):
         assert current_lifecycle() == ''  # Ordinary later work is no longer a test.
     with pytest.raises(ValueError, match='closed'):
         with lifecycle_scope(scope, actor='test-actor'):
             pytest.fail('an explicitly late test request was accepted')
     next_scope = open_scope(tmp_path / 'next')
     store.bind(next_scope, resident)
-    with InstructionKernel._identity_scope(context):
+    next_context = InstructionContext(caller=resident, entry="web", resource_lifecycle_id=store.for_actor(resident))
+    with InstructionKernel._identity_scope(next_context):
         assert current_lifecycle() == next_scope
 
 
@@ -360,7 +361,7 @@ def test_workspace_allocation_rpc_preserves_authenticated_lifecycle(tmp_path, mo
         with lifecycle_scope(scope, actor='test-actor'):
             with pytest.raises(PermissionError, match='authenticated actor'):
                 client.workspace_id_for_path(tmp_path / 'unattributed')
-        context = InstructionContext(caller=owner, entry='web')
+        context = InstructionContext(caller=owner, entry='web', resource_lifecycle_id=LifecycleStore().for_actor(owner))
         with InstructionKernel._identity_scope(context):
             created = client.workspace_id_for_path(tmp_path / 'new', registrant=owner)
             assert client.workspace_id_for_path(tmp_path / 'new') == created

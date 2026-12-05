@@ -75,16 +75,16 @@ class NativeTargetFixture:
         self.c.execute('DROP SCHEMA IF EXISTS distribution_installation CASCADE')
         self.c.execute('DROP SCHEMA IF EXISTS society CASCADE')
         self.c.execute('CREATE SCHEMA society')
-        self.c.execute('CREATE TABLE society.lineages(lineage_id text PRIMARY KEY,deleted_at text)')
-        self.c.execute('CREATE TABLE society.lineage_nodes(node_id text PRIMARY KEY,lineage_id text,node_type text,deleted_at text)')
+        self.c.execute('CREATE TABLE society.lineages(lineage_id text PRIMARY KEY)')
+        self.c.execute('CREATE TABLE society.lineage_nodes(node_id text PRIMARY KEY,lineage_id text,node_type text)')
         self.c.execute('CREATE TABLE society.lineage_components(node_id text PRIMARY KEY,config_json jsonb)')
         with _TargetDatabase(self.c, 'society').transaction() as cur:
             program_work_storage.create_schema(cur)
-        self.c.execute("INSERT INTO society.lineages VALUES('local_lineage',NULL)")
+        self.c.execute("INSERT INTO society.lineages VALUES('local_lineage')")
         self.configs = {'event_a': {'event_type': 'manual.triggered'}, 'event_b': {'event_type': 'time.reached',
                         'schedule_mode': 'at', 'scheduled_at': '2000-01-01T00:00:00Z'}, 'effect_a': {}}
         for cid, cfg in self.configs.items():
-            self.c.execute('INSERT INTO society.lineage_nodes VALUES(%s,%s,%s,NULL)',
+            self.c.execute('INSERT INTO society.lineage_nodes VALUES(%s,%s,%s)',
                            (cid, 'local_lineage', 'effect' if cid.startswith('effect') else 'event_source'))
             self.c.execute('INSERT INTO society.lineage_components VALUES(%s,%s)', (cid, json.dumps(cfg)))
         self.site = self.instance.root / 'site.json'
@@ -111,8 +111,9 @@ class NativeTargetFixture:
                           self.c, self.instance, site_config_path=self.site)
 
     def checkpoints(self):
-        return {t: self.c.execute(f'SELECT * FROM society.{t} ORDER BY 1,2').fetchall()
-                for t in ('event_source_progress','component_work')}
+        return {kind: self.c.execute("SELECT * FROM society.lineage_program_work WHERE collection=%s ORDER BY key",
+                                     (kind,)).fetchall()
+                for kind in ('event_sources', 'component_states')}
 
     @contextmanager
     def native_runtime(self):

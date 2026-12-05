@@ -160,47 +160,30 @@ def execution_feature_slice(code, enabled):
     path = code / 'management_portal/execution/service_settings.py'
     if not path.exists():
         return
-    omitted = {'model_request_timing', 'harness_recording'} - set(enabled)
-    if not omitted:
+    if 'model_request_timing' in enabled:
         return
     tree = ast.parse(path.read_text())
     owner = next(node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == 'ExecutionSettings')
     methods = {node.name: node for node in owner.body if isinstance(node, ast.FunctionDef)}
-    for feature in sorted(omitted):
-        field = feature + '_enabled'
-        # Rewrite the actual installer SQL, not the constructor. Refuse to
-        # emit an engineering tree if the owner's SQL no longer matches.
-        before, after = {
-            'model_request_timing': ('VALUES (1, TRUE)', 'VALUES (1, FALSE)'),
-            'harness_recording': (
-                'harness_recording_enabled BOOLEAN NOT NULL DEFAULT TRUE',
-                'harness_recording_enabled BOOLEAN NOT NULL DEFAULT FALSE',
-            ),
-        }[feature]
-        installer_sql = [
-            node for node in ast.walk(methods['install_tables'])
-            if isinstance(node, ast.Constant) and isinstance(node.value, str)
-            and before in node.value
-            and (feature != 'model_request_timing' or
-                 'INSERT INTO service_settings(singleton, provider_timing_proxy_enabled)' in node.value)
-        ]
-        if len(installer_sql) != 1 or installer_sql[0].value.count(before) != 1:
-            raise ValueError('Execution default changed; review distribution adapter: ' + feature)
-        installer_sql[0].value = installer_sql[0].value.replace(before, after)
-        for node in ast.walk(methods['get']):
-            if isinstance(node, ast.Dict):
-                for index, key in enumerate(node.keys):
-                    if isinstance(key, ast.Constant) and key.value == field:
-                        node.values[index] = ast.Constant(False)
-        if feature == 'model_request_timing':
-            methods['model_request_timing_enabled'].body = ast.parse('return False').body
-        else:
-            methods['admit_harness_recording'].body = ast.parse('yield False').body
-        client_key = {'model_request_timing': 'system:request-timing:enabled',
-                      'harness_recording': 'system:harness-recording:enabled'}[feature]
-        methods['_set'].body[0:0] = ast.parse(
-            f'if enabled and client_key == {client_key!r}:\n'
-            f'    raise ValueError({("Feature not included in this distribution: " + feature)!r})').body
+    installer_sql = [
+        node for node in ast.walk(methods['install_tables'])
+        if isinstance(node, ast.Constant) and isinstance(node.value, str)
+        and 'INSERT INTO service_settings(singleton, provider_timing_proxy_enabled)' in node.value
+        and 'VALUES (1, TRUE)' in node.value
+    ]
+    if len(installer_sql) != 1:
+        raise ValueError('Execution timing default changed; review distribution adapter')
+    installer_sql[0].value = installer_sql[0].value.replace('VALUES (1, TRUE)', 'VALUES (1, FALSE)')
+    for node in ast.walk(methods['get']):
+        if isinstance(node, ast.Dict):
+            for index, key in enumerate(node.keys):
+                if isinstance(key, ast.Constant) and key.value == 'model_request_timing_enabled':
+                    node.values[index] = ast.Constant(False)
+    methods['model_request_timing_enabled'].body = ast.parse('return False').body
+    methods['_set'].body[0:0] = ast.parse(
+        "if enabled and client_key == 'system:request-timing:enabled':\n"
+        "    raise ValueError('Feature not included in this distribution: model_request_timing')"
+    ).body
     path.write_text(ast.unparse(ast.fix_missing_locations(tree)) + '\n', encoding='utf-8')
 
 

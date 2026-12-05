@@ -40,7 +40,6 @@ class PlanInputs:
     configured_reasoning_effort: str
     initial_reasoning_effort: str
     reasoning_task_complexity: bool
-    reasoning_quality_guard: bool
 
 
 @dataclass(frozen=True)
@@ -77,7 +76,6 @@ def _native_tool_loop_governor(inputs: PlanInputs, configured: Mapping[str, dict
         "configured_reasoning_effort": inputs.configured_reasoning_effort,
         "initial_reasoning_effort": inputs.initial_reasoning_effort,
         "reasoning_task_complexity": inputs.reasoning_task_complexity,
-        "reasoning_quality_guard": inputs.reasoning_quality_guard,
         "timing": "before_turn",
     })
 

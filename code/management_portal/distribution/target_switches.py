@@ -22,23 +22,34 @@ def _object(value):
 
 def _storage(kind):
     if kind == 'event_source':
-        return 'event_source_progress', 'source_id'
+        return 'event_sources'
     if kind == 'effect':
-        return 'component_work', 'operator_id'
+        return 'component_states'
     raise ValueError('Unsupported native switch component kind')
 
 
 def _read(cursor, binding, component):
-    table, key = _storage(component['kind'])
-    row = cursor.execute(sql.SQL('SELECT checkpoint_json FROM society.{} WHERE lineage_id=%s AND {}=%s FOR UPDATE')
-                         .format(sql.Identifier(table), sql.Identifier(key)),
-                         (binding['lineage_id'], component['id'])).fetchone()
+    row = cursor.execute(
+        "SELECT payload FROM society.lineage_program_work WHERE lineage_id=%s "
+        "AND collection=%s AND key=%s AND secondary='' FOR UPDATE",
+        (binding['lineage_id'], _storage(component['kind']), component['id']),
+    ).fetchone()
     if row is None:
         return None
-    checkpoint = _object(row['checkpoint_json'])
+    checkpoint = _object(row['payload'])
     if 'paused' in checkpoint and type(checkpoint['paused']) is not bool:
         raise ValueError('Native checkpoint paused must be boolean')
     return checkpoint
+
+
+
+def write_checkpoint(cursor, lineage_id, kind, component_id, checkpoint):
+    cursor.execute(
+        "INSERT INTO society.lineage_program_work(lineage_id,collection,key,secondary,position,payload) "
+        "VALUES (%s,%s,%s,'',0,%s) ON CONFLICT(lineage_id,collection,key,secondary) "
+        "DO UPDATE SET payload=excluded.payload",
+        (lineage_id, _storage(kind), component_id, json.dumps(checkpoint)),
+    )
 
 
 def plan(action, cursor, site, *, preserve=False):
@@ -115,11 +126,7 @@ def apply(action, prepared, cursor, site):
         if prepared['status'] == 'applied':
             checkpoint = deepcopy(component['checkpoint']) if component['checkpoint'] is not None else {'paused': True}
             update_pause_checkpoint(checkpoint, component['kind'], not action['effective_enabled'], component['config'])
-            table, key = _storage(component['kind'])
-            cursor.execute(sql.SQL('INSERT INTO society.{}(lineage_id,{},checkpoint_json) VALUES(%s,%s,%s) '
-                                   'ON CONFLICT(lineage_id,{}) DO UPDATE SET checkpoint_json=EXCLUDED.checkpoint_json')
-                           .format(sql.Identifier(table), sql.Identifier(key), sql.Identifier(key)),
-                           (binding['lineage_id'], component['id'], json.dumps(checkpoint)))
+            write_checkpoint(cursor, binding['lineage_id'], component['kind'], component['id'], checkpoint)
         actual = _read(cursor, binding, component)
         if actual is None:
             raise ValueError('Native switch readback missing')

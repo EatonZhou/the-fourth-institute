@@ -28,11 +28,8 @@ class LineageCoordinator:
         recover_program: Callable[[], dict[str, Any]] | None = None,
         housekeeping: Callable[[], Any] | None = None,
         observe_quota_intake: Callable[[], Any] | None = None,
-        family_maintenance: Callable[[], Any] | None = None,
         housekeeping_seconds: float = 300.0,
         recovery_seconds: float = 30.0,
-        lifecycle_ready: Callable[[], list[str]] | None = None,
-        lifecycle_run: Callable[[str], Any] | None = None,
         cancel_execution: Callable[[str, str], Any] | None = None,
         dispatch_arrival: Callable[[str, str, str], Any] | None = None,
         wake_for_due_sources: bool = True,
@@ -53,7 +50,6 @@ class LineageCoordinator:
         self._reconcile_lineage = reconcile_lineage
         self._recover_program = recover_program
         self._observe_quota_intake = observe_quota_intake
-        self._family_maintenance = family_maintenance
         self._housekeeping = housekeeping
         self._housekeeping_seconds = max(
             60.0,
@@ -65,7 +61,6 @@ class LineageCoordinator:
         self._thread: threading.Thread | None = None
         self._lock = threading.Lock()
         self._executor: ThreadPoolExecutor | None = None
-        self._lifecycle_executor: ThreadPoolExecutor | None = None
         self._cancellation_executor: ThreadPoolExecutor | None = None
         self._cancel_execution = cancel_execution
         # Message arrivals dispatch their Events on their own lane, one worker
@@ -77,8 +72,6 @@ class LineageCoordinator:
         self._work: dict[tuple[str, str], Future] = {}
         self._work_local = threading.local()
         self._worker_count = 8
-        self._lifecycle_ready = lifecycle_ready
-        self._lifecycle_run = lifecycle_run
         self._pending_residents: set[str] = set()
         self._resident_retries: dict[str, float] = {}
         self._reconcile_failures: dict[str, int] = {}
@@ -116,10 +109,6 @@ class LineageCoordinator:
             max_workers=self._worker_count,
             thread_name_prefix="lineage-coordination",
         )
-        self._lifecycle_executor = ThreadPoolExecutor(
-            max_workers=self._worker_count,
-            thread_name_prefix="resident-lifecycle-effects",
-        )
         self._cancellation_executor = ThreadPoolExecutor(
             max_workers=self._worker_count,
             thread_name_prefix="resident-execution-cancellation",
@@ -145,9 +134,6 @@ class LineageCoordinator:
         if self._executor is not None:
             self._executor.shutdown(wait=False, cancel_futures=True)
             self._executor = None
-        if self._lifecycle_executor is not None:
-            self._lifecycle_executor.shutdown(wait=False, cancel_futures=True)
-            self._lifecycle_executor = None
         if self._cancellation_executor is not None:
             self._cancellation_executor.shutdown(wait=False, cancel_futures=True)
             self._cancellation_executor = None
@@ -190,7 +176,7 @@ class LineageCoordinator:
 
         with self._lock:
             executors = {
-                "lifecycle": self._lifecycle_executor, "cancel": self._cancellation_executor,
+                "cancel": self._cancellation_executor,
                 "arrival": self._arrival_executor,
             }
             executor = executors.get(key[0], self._executor)
@@ -367,7 +353,7 @@ class LineageCoordinator:
                       'pending_lineages': len(self._pending_lineages),
                       'retry_lineages': len(self._lineage_retries),
                       'wake_lineages': len(self._lineage_wakes)}
-            executors = [('coordination', self._executor), ('lifecycle', self._lifecycle_executor),
+            executors = [('coordination', self._executor),
                          ('cancellation', self._cancellation_executor), ('arrival', self._arrival_executor)]
         result['executors'] = {name: {'threads': len(executor._threads),
                                       'queued': executor._work_queue.qsize(),
@@ -574,7 +560,6 @@ class LineageCoordinator:
             time.monotonic() + self._housekeeping_seconds
         )
         next_recovery = time.monotonic() + self._recovery_seconds
-        next_lifecycle = time.monotonic()
         next_timer_lease = time.monotonic() if self._timer_lease is not None else float("inf")
         while not self._stop.is_set():
             next_retry = self._next_lineage_retry_at()
@@ -586,7 +571,6 @@ class LineageCoordinator:
                     next_housekeeping,
                     next_recovery,
                     next_resident_retry,
-                    next_lifecycle,
                     next_timer_lease,
                     next_retry if next_retry is not None else float("inf"),
                 )
@@ -636,20 +620,7 @@ class LineageCoordinator:
             if now >= next_timer_lease:
                 next_timer_lease = now + self._timer_lease_seconds
                 self._renew_timer_lease()
-            if now >= next_lifecycle:
-                if self._lifecycle_ready is not None and self._lifecycle_run is not None:
-                    try:
-                        for operation_id in self._lifecycle_ready():
-                            self._submit(
-                                ("lifecycle", operation_id),
-                                lambda oid=operation_id: self._lifecycle_run(oid),
-                            )
-                    except Exception as exc:
-                        self._record_error(exc)
-                next_lifecycle = now + 1.0
             if now >= next_recovery:
-                if self._timer_owner and self._family_maintenance is not None:
-                    self._submit(("maintenance", "family-inputs"), self._family_maintenance)
                 if self._timer_owner and self._observe_quota_intake is not None:
                     self._submit(("maintenance", "quota-intake"), self._observe_quota_intake)
                 self._submit(("maintenance", "recover"), self._recover)

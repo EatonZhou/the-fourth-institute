@@ -133,13 +133,13 @@ def test_normal_startup_never_runs_explicit_migration(monkeypatch):
     monkeypatch.setattr(business_tasks_runtime, "service_lifespan", calls.append)
     service = object.__new__(server.SocietyServiceServer)
     service.projections_enabled = True
-    for name in ("instruction_maintenance", "resident_conversation_event_relay",
-                 "family_resource_projection",
-                 "effect_recovery_worker", "coordinator"):
+    from management_portal.society_service.lineage import effect_script_journal
+    monkeypatch.setattr(effect_script_journal, "recover_orphaned_activations", lambda: calls.append("recover"))
+    for name in ("instruction_maintenance", "resident_conversation_event_relay", "coordinator"):
         setattr(service, name, SimpleNamespace(start=lambda name=name: calls.append(name)))
     for _ in range(3):
         service.serve_forever()
     assert calls.count("restore") == 3
     assert calls.count("SocietyService") == 3
     assert calls.index("restore") < calls.index("SocietyService") < calls.index("coordinator")
-    assert calls.index("effect_recovery_worker") < calls.index("coordinator") < calls.index("serve")
+    assert calls.index("resident_conversation_event_relay") < calls.index("recover") < calls.index("coordinator") < calls.index("serve")

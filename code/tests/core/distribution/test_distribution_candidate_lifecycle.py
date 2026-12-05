@@ -31,16 +31,15 @@ class Source:
         return current_records(self, records)
 
 
-@pytest.mark.parametrize('descriptor_table', ['registry_documents', 'discovery_descriptors'])
 @pytest.mark.parametrize('json_text', [False, True])
-def test_deleted_missing_and_deleted_are_consistent_before_pagination(monkeypatch, json_text, descriptor_table):
+def test_deleted_missing_and_deleted_are_consistent_before_pagination(monkeypatch, json_text):
     ids = ['lineage_'+c*12 for c in 'abcdef']
     records = {rid: {'resource_id':rid, 'resource_type':'lineage', 'title':rid} for rid in ids}
     source = Source(records, {
         ('society','lineages'):[{'lineage_id':rid, 'deleted_at':'2026-01-01' if n==1 else None}
                               for n,rid in enumerate(ids) if n!=2],
-        ('resource_registry','deleted_identities'):[{'resource_id':ids[3]}],
-        ('resource_registry',descriptor_table):[{'collection':'lineage','document_id':ids[4],
+        ('resource_registry','deleted_identities'):[{'resource_id':ids[3], 'kind':'lineage'}],
+        ('resource_registry','discovery_descriptors'):[{'collection':'lineage','document_id':ids[4],
                                                     'document_json':json.dumps({'status':'deleted'}) if json_text else {'status':'deleted'}}]})
     monkeypatch.setattr(candidates, 'read_snapshot', lambda: nullcontext(source))
     page = candidates.candidate('SearchResources', {'resource_type':'lineage','limit':1})
@@ -82,7 +81,7 @@ def test_project_registry_and_repo_canonical_root_are_authoritative(tmp_path):
     records = {'live': {'resource_type':'project'}, 'removed': {'resource_type':'project'},
                'repo_x': {'resource_type':'repo', 'source':{'path':str(tmp_path/'old')},
                           'attributes':{'canonical_checkout':str(tmp_path)}}}
-    source = Source(records, {('resource_registry','registry_documents'):[
+    source = Source(records, {('resource_registry','project_registration_records'):[
         {'collection':'project_registry','document_id':'projects',
          'document_json':json.dumps({'projects':[{'id':'live'}]})}]})
     assert set(current_records(source,records)) == {'live','repo_x'}
@@ -98,8 +97,6 @@ def test_registered_release_candidates_from_postgres(isolate_portal_databases):
     from management_portal.features.home_report.record_storage import selected_rows as select_reports
     from management_portal.features.article.resource_index import REGISTRY_PROJECTION as article
     from management_portal.features.home_report.store import REGISTRY_PROJECTION as report
-    from management_portal.features.deliverable_archive.deliverable_index import REGISTRY_PROJECTION as deliverable
-    from management_portal.features.deliverable_archive.record_storage import selected_rows as select_archive
     from management_portal.resources.config import resource_database_schema
     from management_portal.resources.registry_store import get_registry_store
     from management_portal.society_service.shared.resource_index_store import install_index_schema
@@ -108,22 +105,17 @@ def test_registered_release_candidates_from_postgres(isolate_portal_databases):
     install_directory_owners()
     install_index_schema()
     registry = get_registry_store()
-    pid, aid, rid, did = 'CandidateProject', 'article_aaaaaaaaaaaa', 'report_bbbbbbbbbbbb', 'deliverable_cccccccccccc'
+    pid, aid, rid = 'CandidateProject', 'article_aaaaaaaaaaaa', 'report_bbbbbbbbbbbb'
     docs = {'article': {'resource_id': aid, 'title': 'Paper', 'project_ids': [pid]},
             'report': {'resource_id': rid, 'title': 'source-only report title', 'updated_at': '2026-01-01',
-                       'revisions': {'1': {'private': 'source-only'}}},
-            'deliverable': {'resource_id': did, 'status': 'withdrawn', 'revision': 2, 'title': 'Preview',
-                            'summary': 'Published metadata', 'author_id': 'alice', 'created_by': 'alice',
-                            'created_for': 'alice', 'projects': [pid], 'updated_at': '2026-01-02'}}
-    with registry.writer('project_registry', *docs, 'deliverable_revisions', 'article_restorations') as w:
+                       'revisions': {'1': {'private': 'source-only'}}}}
+    with registry.writer('project_registry', *docs, 'article_restorations') as w:
         w.put('project_registry', 'projects', {'projects': [{'id': pid}]})
         for kind, doc in docs.items():
             w.put(kind, doc['resource_id'], doc)
-        for revision, status in [(1, 'draft'), (2, 'withdrawn')]:
-            w.put('deliverable_revisions', f'{did}/{revision}', {'status': status})
         w.put('article_restorations', aid, {'private': 'recovery'})
     records = {pid: {'resource_type': 'project', 'resource_id': pid, 'title': pid}}
-    for kind, projector in [('article', article), ('report', report), ('deliverable', deliverable)]:
+    for kind, projector in [('article', article), ('report', report)]:
         doc = docs[kind]
         records[doc['resource_id']] = projector.project(doc, adapter='resource_registry')
     with portal_database(schema=resource_database_schema()).transaction() as conn:
@@ -136,54 +128,23 @@ def test_registered_release_candidates_from_postgres(isolate_portal_databases):
         return candidates.candidate('resolve_many', {'addresses': ids})['results']
 
     assert candidates.candidate('GetProject', {'project_id': pid})['project'] == records[pid]
-    assert [r['result']['resource'] for r in resolve([aid, rid, did, aid])] == [records[i] for i in (aid, rid, did, aid)]
+    assert [r['result']['resource'] for r in resolve([aid, rid, aid])] == [records[i] for i in (aid, rid, aid)]
     for identity, record in records.items():
         page = candidates.candidate('SearchResources', {'resource_type': record['resource_type'], 'q': identity})
         assert page['items'] == [record] and page['total'] == 1
     assert 'source-only' not in json.dumps(records[rid])
     with read_snapshot() as snapshot:
-        assert snapshot.read_index(resource_ids=[aid, rid, did]) == {i: records[i] for i in (aid, rid, did)}
+        assert snapshot.read_index(resource_ids=[aid, rid]) == {i: records[i] for i in (aid, rid)}
         for selector, identity, table in [(select_articles, aid, 'article_registration_records'),
                                            (select_reports, rid, 'report_records')]:
             rows = selector(snapshot, {identity})
             assert set(rows) == {('resource_registry', table)}
             assert [row['document_id'] for row in rows['resource_registry', table]] == [identity]
-        selected = select_archive(snapshot, {did})
-        assert [r['document_id'] for r in selected['resource_registry', 'deliverable_revision_records']] == [did+'/2']
-        with registry.writer('article', 'report', 'deliverable') as w:
+        with registry.writer('article', 'report') as w:
             w.delete('article', aid)
-            w.put('report', rid, {**docs['report'], 'deleted_at': '2026-01-03'})
-            w.put('deliverable', did, {**docs['deliverable'], 'status': 'draft'})
-        assert snapshot.read_index(resource_ids=[aid, rid, did]) == {i: records[i] for i in (aid, rid, did)}
-    # A stale generic copy can coexist in a transfer window. No fallback by ID.
-    with registry.database.transaction() as conn:
-        dependencies.prepare_write(conn)
-        conn.execute('INSERT INTO registry_documents VALUES (%s,%s,91,%s)', ('article',aid,Jsonb(docs['article'])))
-    assert not any(r['ok'] for r in resolve([aid, rid, did]))
-    with registry.writer('deliverable', 'deliverable_revisions') as w:
-        w.put('deliverable', did, {**docs['deliverable'], 'status': 'published'})
-        w.put('deliverable_revisions', did+'/2', {'status': 'draft'})
-    assert not resolve([did])[0]['ok']
-    with registry.writer('deliverable_revisions') as w:
-        w.delete('deliverable_revisions', did+'/2')
-    assert not resolve([did])[0]['ok']
-
-
-@pytest.mark.parametrize('encode', [lambda x: x, json.dumps], ids=['jsonb','text'])
-def test_legacy_and_mixed_descriptor_sources(encode):
-    records = {k: {'resource_type': k} for k in ('article','report','deliverable','project')}
-    def generic(kind, key, doc):
-        return {'collection': kind, 'document_id': key, 'document_json': encode(doc)}
-    tables = {('resource_registry','registry_documents'): [
-        generic('project_registry','projects',{'projects':[{'id':'project'}]}),
-        generic('unrelated','projects',{}), generic('article','article',{}), generic('report','report',{}),
-        generic('deliverable','deliverable',{'status':'published','revision':1}),
-        generic('deliverable_revisions','deliverable/1',{'status':'published'})]}
-    source = Source(records,tables)
-    assert current_records(source,records) == records
-    tables['resource_registry','project_registration_records'] = []
-    tables['resource_registry','report_records'] = []
-    assert set(current_records(source,records)) == {'article','deliverable'}
+            w.delete('report', rid)
+        assert snapshot.read_index(resource_ids=[aid, rid]) == {i: records[i] for i in (aid, rid)}
+    assert not any(r['ok'] for r in resolve([aid, rid]))
 
 
 @pytest.mark.isolated_storage_shape
@@ -203,11 +164,8 @@ def test_offline_project_seed_via_release_dispatch(isolate_portal_databases):
     identity = 'LegacyProject'
     record = {'resource_type': 'project', 'resource_id': identity, 'title': 'Offline',
               'legacy_extension': {'nested': [1, False, None]}}
-    with registry.database.transaction() as conn:
-        dependencies.prepare_write(conn)
-        conn.execute('ALTER TABLE project_registration_records RENAME TO saved_project_owner')
-        conn.execute('INSERT INTO registry_documents VALUES (%s,%s,42,%s)',
-                     ('project_registry', 'projects', Jsonb({'projects': [{'id': identity}]})))
+    with registry.writer('project_registry') as w:
+        w.put('project_registry', 'projects', {'projects': [{'id': identity}]})
     with portal_database(schema=resource_database_schema()).transaction() as conn:
         conn.execute('INSERT INTO resource_index_records(resource_id,adapter,record_json) VALUES (%s,%s,%s)',
                      (identity, 'resource_registry', Jsonb(record)))
@@ -215,7 +173,7 @@ def test_offline_project_seed_via_release_dispatch(isolate_portal_databases):
     with pytest.raises(PermissionError, match='Login required'):
         dispatch('candidates', payload, '')
     assert dispatch('candidates', payload, 'publisher')['project'] == record
-    with registry.database.transaction() as conn:
-        conn.execute('ALTER TABLE saved_project_owner RENAME TO project_registration_records')
+    with registry.writer('project_registry') as w:
+        w.put('project_registry', 'projects', {'projects': []})
     with pytest.raises(KeyError, match='Release candidate not found'):
         dispatch('candidates', payload, 'publisher')

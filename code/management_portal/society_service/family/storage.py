@@ -1,6 +1,7 @@
 """Typed Family facts and the read projection on Function Blocks."""
 from __future__ import annotations
 
+from .resource_projection import enqueue
 from typing import Any
 from management_common.json_columns import json_text
 from management_common.location_records import located_record
@@ -8,7 +9,7 @@ from . import chat_storage as family_chat_storage
 ROLES = ("member", "facade", "router", "steward")
 COLUMNS = {
     **family_chat_storage.COLUMNS,
-    "families": ("family_id", "lineage_id", "title", "goal", "previous_leader_id", "deleted_at", "human_familizer_id", "route_threshold", "review_interval_seconds", "lineage_scope", "resource_id", "created_at", "updated_at", "personal_ama_id", "history_before", "history_before_ordinal", "independent_duties", "role_bindings", "duty_bindings"),
+    "families": ("family_id", "lineage_id", "title", "goal", "previous_leader_id", "human_familizer_id", "route_threshold", "review_interval_seconds", "lineage_scope", "resource_id", "created_at", "updated_at", "personal_ama_id", "history_before", "history_before_ordinal", "independent_duties", "role_bindings", "duty_bindings","policy_enabled","policy_queue_threshold","policy_review_seconds"),
     "family_residents": ("family_id", "resident_id", "role"),
 }
 RECOVERY_INDEXES = {"family_steward_recovery_idx": "ON family_residents(resident_id,family_id) WHERE role='steward'"}
@@ -19,7 +20,7 @@ def create_schema(connection: Any) -> None:
     connection.execute("""CREATE TABLE families (
         family_id TEXT PRIMARY KEY, lineage_id TEXT NOT NULL REFERENCES lineages(lineage_id) ON DELETE CASCADE,
         title TEXT NOT NULL, goal TEXT NOT NULL, previous_leader_id TEXT NOT NULL DEFAULT '',
-        deleted_at TIMESTAMPTZ, human_familizer_id TEXT NOT NULL DEFAULT '',
+        human_familizer_id TEXT NOT NULL DEFAULT '',
         route_threshold INTEGER NOT NULL DEFAULT 60,
         review_interval_seconds INTEGER NOT NULL DEFAULT 86400,
         lineage_scope BOOLEAN NOT NULL DEFAULT FALSE,
@@ -29,13 +30,13 @@ def create_schema(connection: Any) -> None:
         history_before TEXT NOT NULL DEFAULT '',
         history_before_ordinal BIGINT NOT NULL DEFAULT 0,
         independent_duties TEXT[] NOT NULL DEFAULT '{}', role_bindings JSONB NOT NULL DEFAULT '{}'::jsonb,
-        duty_bindings JSONB)
+        duty_bindings JSONB, policy_enabled TEXT[], policy_queue_threshold INTEGER, policy_review_seconds INTEGER)
     """)
-    connection.execute("CREATE INDEX families_lineage_idx ON families(lineage_id) WHERE deleted_at IS NULL")
-    connection.execute("CREATE UNIQUE INDEX family_lineage_scope ON families(lineage_id) WHERE lineage_scope AND deleted_at IS NULL")
+    connection.execute("CREATE INDEX families_lineage_idx ON families(lineage_id)")
+    connection.execute("CREATE UNIQUE INDEX family_lineage_scope ON families(lineage_id) WHERE lineage_scope")
     connection.execute("""CREATE TABLE family_residents (
         family_id TEXT NOT NULL REFERENCES families(family_id) ON DELETE CASCADE,
-        resident_id TEXT NOT NULL REFERENCES residents(resident_id) DEFERRABLE INITIALLY DEFERRED,
+        resident_id TEXT NOT NULL REFERENCES residents(resident_id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED,
         role TEXT NOT NULL CHECK(role IN ('member','facade','router','steward')),
         PRIMARY KEY(family_id,resident_id))
     """)
@@ -57,7 +58,7 @@ def install_membership_versions(connection):
     # Historical versions before installation cannot prove which members changed.
     connection.execute("""INSERT INTO family_membership_versions
         SELECT f.family_id,'',l.revision FROM families f JOIN lineages l USING(lineage_id)
-        WHERE f.deleted_at IS NULL""")
+        WHERE TRUE""")
 
 
 def store_program(connection: Any, lineage_id: str, definition: dict, now: str) -> None:
@@ -83,8 +84,17 @@ def store_program(connection: Any, lineage_id: str, definition: dict, now: str) 
             member = parents[member]
         checked.update(trail)
     ids = [item["id"] for item in blocks]
-    connection.execute("DELETE FROM family_residents WHERE family_id IN (SELECT family_id FROM families WHERE lineage_id=%s AND NOT(family_id=ANY(%s)))", (lineage_id, ids))
-    connection.execute("UPDATE families SET deleted_at=%s,updated_at=%s WHERE lineage_id=%s AND deleted_at IS NULL AND NOT(family_id=ANY(%s))", (now, now, lineage_id, ids))
+    from ..graph.deletions import deletion_scope
+    from management_portal.resources.directory.registrations import record_removal
+    retiring = connection.execute("""SELECT f.family_id,f.resource_id,f.title,l.project_id
+        FROM families f JOIN lineages l USING(lineage_id) WHERE f.lineage_id=%s AND NOT(f.family_id=ANY(%s))
+        ORDER BY f.resource_id FOR UPDATE OF f""", (lineage_id, ids)).fetchall()
+    if retiring:
+        with deletion_scope(connection):
+            for row in retiring:
+                record_removal(connection, "family", row["resource_id"], title=row["title"], parent_id=lineage_id,
+                               actor=definition.get("updated_by") or "", project_id=row["project_id"] or "", deleted_at=now)
+            connection.execute("DELETE FROM families WHERE family_id=ANY(%s)", ([r["family_id"] for r in retiring],))
     desired_rosters: dict[str, set[tuple[str, str]]] = {}
     resource_ids = {row["family_id"]: row["resource_id"] for row in connection.execute(
         "SELECT family_id,resource_id FROM families WHERE family_id=ANY(%s::text[])", (ids,),
@@ -126,14 +136,12 @@ def store_program(connection: Any, lineage_id: str, definition: dict, now: str) 
                 goal=excluded.goal,previous_leader_id=excluded.previous_leader_id,
                 human_familizer_id=excluded.human_familizer_id,route_threshold=excluded.route_threshold,
                 review_interval_seconds=excluded.review_interval_seconds,lineage_scope=excluded.lineage_scope,
-                updated_at=excluded.updated_at,deleted_at=NULL,personal_ama_id=excluded.personal_ama_id,
+                updated_at=excluded.updated_at,personal_ama_id=excluded.personal_ama_id,
                 history_before=excluded.history_before,history_before_ordinal=excluded.history_before_ordinal,
                 independent_duties=excluded.independent_duties,role_bindings=excluded.role_bindings,
                 duty_bindings=excluded.duty_bindings
             """, family_rows)
     from .maintenance_store import save_policies
-    connection.execute("""DELETE FROM family_maintenance_policy p USING families f
-        WHERE p.family_id=f.family_id AND f.lineage_id=%s AND f.deleted_at IS NOT NULL""",(lineage_id,))
     save_policies(connection, definition, blocks)
     family_ids = sorted(desired_rosters)
     existing_rosters: dict[str, set[tuple[str, str]]] = {family_id: set() for family_id in family_ids}
@@ -175,7 +183,7 @@ def hydrate_programs(connection: Any, definitions: dict[str, dict]) -> None:
     if not definitions:
         return
     # Named columns: a prepared SELECT * breaks on long-lived connections when a column is added.
-    rows = connection.execute(f"SELECT {','.join(COLUMNS['families'])} FROM families WHERE lineage_id=ANY(%s) AND deleted_at IS NULL", (list(definitions),)).fetchall()
+    rows = connection.execute(f"SELECT {','.join(COLUMNS['families'])} FROM families WHERE lineage_id=ANY(%s)", (list(definitions),)).fetchall()
     families = {row["family_id"]: {key: value for key, value in dict(row).items()
                                  if key not in {"family_id", "lineage_id", "deleted_at", "created_at", "updated_at"}} for row in rows}
     for family in families.values():
@@ -218,7 +226,7 @@ def rename_facade(connection: Any, resident_id: str, title: str) -> list[str]:
     renamed = connection.execute('''
         UPDATE families f SET title=%s,updated_at=date_trunc('second',clock_timestamp()) FROM family_residents fr
         WHERE fr.family_id=f.family_id AND fr.resident_id=%s AND fr.role='facade'
-          AND f.deleted_at IS NULL AND f.title IS DISTINCT FROM %s
+ AND f.title IS DISTINCT FROM %s
         RETURNING f.resource_id
     ''', (title, resident_id, title)).fetchall()
     connection.execute('''UPDATE function_blocks b SET title=%s FROM family_residents fr
@@ -227,34 +235,6 @@ def rename_facade(connection: Any, resident_id: str, title: str) -> list[str]:
     for row in renamed:
         enqueue(connection, row['resource_id'])
     return [row['resource_id'] for row in renamed if row['resource_id']]
-
-
-def purge_published_tombstones(connection):
-    """Old installations can still have a Family row after its deletion was published."""
-    from management_common.portal.database import portal_database
-    from management_portal.resources.tombstone_store import TABLE, SOURCE_COLLECTION
-    from psycopg import sql
-
-    schema = portal_database(schema="resource_registry").schema
-    receipts = sql.Identifier(schema, TABLE)
-    readable = connection.execute("""SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
-        WHERE n.nspname=%s AND c.relname=%s AND has_schema_privilege(n.oid,'USAGE')
-        AND has_table_privilege(c.oid,'SELECT')""", (schema, TABLE)).fetchone()
-    if readable:
-        connection.execute(sql.SQL("""DELETE FROM families f USING {} receipt WHERE f.deleted_at IS NOT NULL
-            AND receipt.collection=%s AND receipt.document_id=f.resource_id
-            AND receipt.document_json->>'resource_id'=f.resource_id
-            AND (receipt.document_json->>'deleted_at')::timestamptz=f.deleted_at""").format(receipts),
-            (SOURCE_COLLECTION,))
-
-
-def confirm_deletions(connection, descriptors):
-    deleted = [(item["resource_id"], item["deleted_at"]) for item in descriptors
-               if item.get("status") == "deleted" and item["resource_id"].startswith("family_")]
-    if deleted:
-        connection.execute("""DELETE FROM families f USING unnest(%s::text[],%s::timestamptz[])
-            published(resource_id,deleted_at) WHERE f.resource_id=published.resource_id
-            AND f.deleted_at=published.deleted_at""", tuple(map(list, zip(*deleted))))
 
 
 def resource_records(connection: Any, *, resource_ids: list[str] | None = None,
@@ -270,18 +250,14 @@ def resource_records(connection: Any, *, resource_ids: list[str] | None = None,
         params.append(lineage_id)
     columns = ','.join(f'f.{column}' for column in COLUMNS['families'])
     rows = connection.execute(f'''SELECT {columns},l.project_id,l.lineage_membership,
-        l.created_by AS lineage_created_by,l.deleted_at AS lineage_deleted_at
+        l.created_by AS lineage_created_by
         FROM families f JOIN lineages l USING(lineage_id)
         WHERE {condition} ORDER BY f.resource_id''', params).fetchall()
     records = {r['family_id']: dict(r) for r in rows}
     for value in records.values():
         value.update(members=[], facade="", steward="", router="")
-        for field in ('created_at', 'updated_at', 'deleted_at', 'lineage_deleted_at'):
+        for field in ('created_at', 'updated_at'):
             value[field] = iso_time(value[field])
-        value['deleted_at'] = value['deleted_at'] or value.pop('lineage_deleted_at')
-        value.pop('lineage_deleted_at', None)
-        if value['deleted_at']:
-            value['updated_at'] = value['deleted_at']
     if records:
         for row in connection.execute('SELECT family_id,resident_id,role FROM family_residents WHERE family_id=ANY(%s) ORDER BY role,resident_id',
                                       (list(records),)).fetchall():
@@ -298,7 +274,7 @@ def resident_roles(connection: Any, resident_ids: list[str]) -> dict[str, dict]:
         SELECT DISTINCT ON (fr.resident_id) fr.resident_id,fr.role,f.family_id,f.previous_leader_id,f.human_familizer_id,
             f.personal_ama_id,f.history_before,f.history_before_ordinal
         FROM family_residents fr JOIN families f USING(family_id)
-        WHERE fr.resident_id=ANY(%s) AND f.deleted_at IS NULL
+        WHERE fr.resident_id=ANY(%s)
         ORDER BY fr.resident_id, (fr.role='member'), f.family_id''', (resident_ids,)).fetchall()}
 
 
@@ -307,7 +283,7 @@ def roles_of(connection: Any, family_id: str) -> dict[str, list[str]]:
     roles = {role: [] for role in ROLES}
     for row in connection.execute('''
         SELECT fr.resident_id,fr.role FROM family_residents fr JOIN families f USING(family_id)
-        WHERE fr.family_id=%s AND f.deleted_at IS NULL ORDER BY fr.resident_id
+        WHERE fr.family_id=%s ORDER BY fr.resident_id
     ''', (family_id,)).fetchall():
         roles[row['role']].append(row['resident_id'])
     return roles
@@ -325,7 +301,7 @@ def routing_nodes(connection: Any, family_id: str) -> set[str]:
         "LEFT JOIN function_blocks role ON role.function_block_id=f.role_bindings->>'router' "
         "JOIN function_block_elements e ON e.function_block_id IN "
         "(f.family_id, role.role_json->'duties'->>'route') "
-        "WHERE f.family_id=%s AND f.deleted_at IS NULL AND e.element_kind='component' "
+        "WHERE f.family_id=%s AND e.element_kind='component' "
         "AND e.element_key IN ('inbox','router','route_relay')", (family_id, family_id),
     ).fetchall()}
 
@@ -340,7 +316,7 @@ def families_around(connection: Any, resident_id: str, *, max_hops: int = 4) -> 
             SELECT f.family_id, facade.resident_id AS facade_id
             FROM family_residents fr JOIN families f USING(family_id)
             JOIN family_residents facade ON facade.family_id=f.family_id AND facade.role='facade'
-            WHERE fr.resident_id=%s AND fr.role<>'facade' AND f.deleted_at IS NULL
+            WHERE fr.resident_id=%s AND fr.role<>'facade'
             ORDER BY f.family_id LIMIT 1
         ''', (current,)).fetchone()
         if row is None or row['family_id'] in seen:
@@ -349,38 +325,6 @@ def families_around(connection: Any, resident_id: str, *, max_hops: int = 4) -> 
         seen.add(row['family_id'])
         current = row['facade_id']
     return chain
-
-
-def install_projection_queue(connection):
-    if connection.execute("""SELECT to_regclass(quote_ident(current_schema()) ||
-        '.collaboration_projection_work') AS existing""").fetchone()['existing']:
-        _queue_existing_tombstones(connection)
-        return
-    connection.execute("""CREATE TABLE collaboration_projection_work (
-        resource_id text PRIMARY KEY, lease_token text NOT NULL DEFAULT '',
-        available_at timestamptz NOT NULL DEFAULT now())""")
-    connection.execute("""CREATE INDEX IF NOT EXISTS collaboration_projection_due
-        ON collaboration_projection_work(available_at)""")
-    connection.execute("""INSERT INTO collaboration_projection_work(resource_id)
-        SELECT f.resource_id FROM families f JOIN lineages l USING(lineage_id)
-        WHERE f.deleted_at IS NULL AND l.deleted_at IS NULL""")
-    _queue_existing_tombstones(connection)
-
-
-def _queue_existing_tombstones(connection):
-    migrated = connection.execute("""INSERT INTO lineage_meta(key,value)
-        VALUES ('family_tombstone_publication','ready') ON CONFLICT DO NOTHING RETURNING key""").fetchone()
-    if migrated:
-        purge_published_tombstones(connection)
-        connection.execute("""INSERT INTO collaboration_projection_work(resource_id)
-            SELECT resource_id FROM families WHERE deleted_at IS NOT NULL ORDER BY resource_id
-            ON CONFLICT DO NOTHING""")
-
-
-def enqueue(connection, resource_id):
-    connection.execute("""INSERT INTO collaboration_projection_work(resource_id) VALUES (%s)
-        ON CONFLICT(resource_id) DO UPDATE SET lease_token='',
-        available_at=now()""", (resource_id,))
 
 
 def enqueue_family_changes(connection, previous, current):
@@ -392,8 +336,7 @@ def enqueue_family_changes(connection, previous, current):
     changed = sorted(key for key in before.keys() | after.keys()
                      if before.get(key) != after.get(key) or scope_changed)
     if changed:
-        connection.execute("""
-            INSERT INTO collaboration_projection_work(resource_id)
-            SELECT resource_id FROM families WHERE family_id=ANY(%s) ORDER BY resource_id
-            ON CONFLICT(resource_id) DO UPDATE SET lease_token='',available_at=now()
-        """, (changed,))
+        rows = connection.execute("SELECT resource_id FROM families WHERE family_id=ANY(%s) ORDER BY resource_id",
+                                  (changed,)).fetchall()
+        for row in rows:
+            enqueue(connection, row["resource_id"])

@@ -4,6 +4,7 @@ Messages belong to the Mailbox and completed execution facts to Agent storage.
 """
 from __future__ import annotations
 
+import json
 from copy import deepcopy
 
 from management_common.terminal_status import TERMINAL_STATUSES as TERMINAL
@@ -62,7 +63,7 @@ def encode(value):
 def create_schema(connection):
     connection.execute('CREATE SEQUENCE resident_execution_revision')
     connection.execute("""CREATE TABLE resident_execution_work (
-        resident_id TEXT PRIMARY KEY REFERENCES residents(resident_id), revision BIGINT NOT NULL,
+        resident_id TEXT PRIMARY KEY REFERENCES residents(resident_id) ON DELETE CASCADE, revision BIGINT NOT NULL,
         execution_id TEXT NOT NULL UNIQUE, input_message_id TEXT NOT NULL,
         event_cursor BIGINT NOT NULL, preparation_json JSONB NOT NULL, progress_json JSONB NOT NULL)""")
 
@@ -140,13 +141,17 @@ def receipt(value):
 
 
 def put(connection, resident_id, revision, value):
+    from ..workflow.scheduled_changes import notify_resident
     values = pack(value)
     row = connection.execute('SELECT * FROM resident_execution_work WHERE resident_id=%s', (resident_id,)).fetchone()
     if row is None:
         connection.execute('INSERT INTO resident_execution_work VALUES (%s,%s,%s,%s,%s,%s,%s)', (resident_id,revision,*values))
+        notify_resident(connection, resident_id)
         return
     # Event polling writes the cursor and small progress only. An unchanged
     # prompt/request never travels through UPDATE or gets re-toasted.
-    changes = {column: item for column,item in zip(COLUMNS[2:],values) if row[column] != item}
+    changes = {column: item for column,item in zip(COLUMNS[2:],values) if row[column] != (json.loads(item) if column.endswith('_json') else item)}
     changes['revision'] = revision
     connection.execute('UPDATE resident_execution_work SET '+','.join(f'{column}=%s' for column in changes)+' WHERE resident_id=%s', (*changes.values(),resident_id))
+    if changes.keys() - {"revision", "event_cursor"}:
+        notify_resident(connection, resident_id)

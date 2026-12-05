@@ -14,7 +14,7 @@ import time
 from dataclasses import dataclass
 
 from management_portal.resources import search_identity_backend, semantic_search_store
-from management_portal.notifications import publish_local_projection_change
+from management_portal.notifications import publish_projection_change
 from management_portal.resources.semantic_search_runs import SearchRunSuperseded, run_generation
 from management_portal.resources.semantic_search_store import SearchStore
 from management_portal.tools.semantic_search_surfaces import RESOURCE_SCOPES, canonical_surface
@@ -105,11 +105,9 @@ def set_search(surface_name: str, search_id: str, patch: dict, *,
         job = search_by_id(declared.name, target)
         if job is not None:
             if expected_generation is not None and (
-                    job.get("deleted") or run_generation(job) != expected_generation
+                    run_generation(job) != expected_generation
                     or (expected_status is not None and job.get("status") not in expected_status)):
                 raise SearchRunSuperseded("semantic search run is no longer current")
-            if job.get("deleted"):
-                return dict(job)
             if "run_generation" in patch and patch["run_generation"] != run_generation(job):
                 job = {key:value for key,value in job.items() if key not in (
                     'observation_pending','batch_count','completed_batch_count','input_failure','message_id')}
@@ -121,7 +119,7 @@ def set_search(surface_name: str, search_id: str, patch: dict, *,
         if found['search_id'] != target or found['surface'] != declared.name:
             raise ValueError('Search identity cannot be changed by a status update')
         declared.store.save(found)
-    publish_local_projection_change(
+    publish_projection_change(
         "semantic-search", target,
         fields=[f"scope:{found.get('surface') or declared.name}"],
     )
@@ -160,7 +158,7 @@ def _named_search(surface_name: str, payload: dict, actor: str) -> tuple[SearchS
     if not search_id:
         raise ValueError("semantic search id required")
     job = search_by_id(declared.name, search_id)
-    if (not job or job.get("deleted") or job.get("surface") != declared.name
+    if (not job or job.get("surface") != declared.name
             or (declared.project == "required" and str(job.get("project") or "") != project)):
         raise KeyError("semantic search not found")
     return declared, job
@@ -171,7 +169,7 @@ def list_searches(surface_name: str, actor: str = "", *, project: str = "") -> d
     actor = str(actor or "").strip()
     project_id = _project(declared, project, actor)
     jobs = [job for job in declared.store.load()
-            if not job.get("deleted") and job.get("surface") == declared.name
+            if job.get("surface") == declared.name
             and (declared.project != "required" or str(job.get("project") or "") == project_id)]
     jobs.sort(key=lambda item: int(item.get("updated_at") or item.get("created_at") or 0), reverse=True)
     return {"searches": [public_search(job) for job in jobs[:80]]}
@@ -179,7 +177,7 @@ def list_searches(surface_name: str, actor: str = "", *, project: str = "") -> d
 
 def get_search(surface_name: str, search_id: str, actor: str = "") -> dict:
     job = search_by_id(surface_name, search_id)
-    if not job or job.get("deleted") or job.get("surface") != surface(surface_name).name:
+    if not job or job.get("surface") != surface(surface_name).name:
         raise KeyError("semantic search not found")
     return public_search(job)
 
@@ -254,19 +252,17 @@ def refresh_search(surface_name: str, payload: dict, actor: str = "") -> dict:
                             expected_status=(str(job.get("status") or ""),))
     except SearchRunSuperseded:
         current = search_by_id(declared.name, search_id)
-        if not current or current.get("deleted"):
+        if not current:
             raise KeyError("semantic search not found")
         return public_search(current)
     return public_search(start_task(queued))
 
 
 def delete_search(surface_name: str, payload: dict, actor: str = "") -> dict:
-    from management_portal.resources.semantic_search_runtime import runtime
-
     declared, job = _named_search(surface_name, payload, actor)
     search_id = str(job["search_id"])
-    set_search(declared.name, search_id, {"deleted": True, "status": "deleted", "step": "deleted", "progress": 100})
-    runtime().cancel_run(job, deleted=True)
+    declared.store.remove(job, actor)
+    publish_projection_change("semantic-search", search_id, fields=["scope:" + declared.name])
     return {"ok": True, "search_id": search_id}
 
 
@@ -277,7 +273,7 @@ def search_view(search_id: str, *, actor: str, surfaces: tuple[str, ...]) -> dic
         selected = surface(name).store
         stores.setdefault(selected.surface, selected)
     job = next((found for found in (store.get(search_id) for store in stores.values()) if found), None)
-    if not str(actor or "").strip() or not job or job.get("deleted") or job.get("surface") not in surfaces:
+    if not str(actor or "").strip() or not job or job.get("surface") not in surfaces:
         raise KeyError("semantic search not found")
     declared = surface(job["surface"])
     result_map = {}

@@ -19,7 +19,7 @@ def recipients(record: Mapping[str, Any], *, message: Mapping[str, Any] | None =
     if not family_id:
         return []
     with get_lineage_data_store().database.read() as connection:
-        family = connection.execute("SELECT human_familizer_id FROM families WHERE family_id=%s AND deleted_at IS NULL", (family_id,)).fetchone()
+        family = connection.execute("SELECT human_familizer_id FROM families WHERE family_id=%s", (family_id,)).fetchone()
     human = str(family['human_familizer_id']) if family else ''
     return [human] if human else []
 
@@ -59,7 +59,7 @@ def register_familizer(facade_id: str, actor: str) -> None:
     def save(connection):
         row = connection.execute("""SELECT f.family_id,f.human_familizer_id FROM families f
             JOIN family_residents fr USING(family_id) WHERE fr.resident_id=%s AND fr.role='facade'
-            AND f.deleted_at IS NULL FOR UPDATE OF f""", (facade_id,)).fetchone()
+ FOR UPDATE OF f""", (facade_id,)).fetchone()
         if not row:
             raise ValueError('Familize contact requires a live Family facade')
         if row['human_familizer_id'] and row['human_familizer_id'] != actor:

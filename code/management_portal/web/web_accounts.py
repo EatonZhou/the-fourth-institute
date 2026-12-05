@@ -8,7 +8,6 @@ against these stores.
 from __future__ import annotations
 
 from .views.user_permissions import with_user_allows
-from management_common.feature_contributions import contributions
 from management_common.runtime_configuration import configuration
 
 import os
@@ -184,19 +183,22 @@ def _portal_user_allowed(username: str) -> bool:
 
 
 def _delete_portal_user_personal_data(username: str) -> dict:
-    """Remove a deleted User's own data; each feature removes its part (``user.deleted``) under its key."""
+    """Remove the deleted user’s Web preferences, files and avatar."""
     from management_portal.identity.user_avatar import user_avatar_store
 
     clean_username = str(username or "").strip()
     if not USERNAME_RE.fullmatch(clean_username):
         raise ValueError("invalid username")
 
-    preferences_removed = presentation_store.delete_preferences(clean_username)
+    from management_common.postgres.database import atomic_transaction
+    from management_portal.identity import avatar_database
 
-    conversation_read_state.delete_actor(clean_username)
-
-    favorites_removed = presentation_store.delete_actor_favorites(clean_username)
-    presentation_store.delete_actor_associations(clean_username)
+    with atomic_transaction(presentation_store.database().database, avatar_database.database().database):
+        preferences_removed = presentation_store.delete_preferences(clean_username)
+        conversation_read_state.delete_actor(clean_username)
+        favorites_removed = presentation_store.delete_actor_favorites(clean_username)
+        presentation_store.delete_actor_associations(clean_username)
+        avatar_removed = user_avatar_store().delete(clean_username)
 
     removed_upload_roots: list[str] = []
     for root in _PORTAL_USER_UPLOAD_ROOTS:
@@ -209,15 +211,18 @@ def _delete_portal_user_personal_data(username: str) -> dict:
             continue
         removed_upload_roots.append(root.name)
 
-    avatar_removed = user_avatar_store().delete(clean_username)
-
     return {
         "preferences": preferences_removed,
         "favorites": favorites_removed,
         "upload_roots": removed_upload_roots,
         "avatar": avatar_removed,
-        **{feature: bool(forget(clean_username)) for feature, forget in contributions("user.deleted")},
     }
+
+
+def cleanup_deleted_users(objects, cause):
+    for obj in objects:
+        username = obj["resource_id"]
+        _delete_portal_user_personal_data(username)
 
 
 def _require_authenticated_actor(actor: str) -> None:
@@ -300,51 +305,12 @@ def _admin_access_action(actor: str, payload: dict) -> dict:
         }
     if action == "delete":
         identity = _PORTAL_ACCESS.user(username)
-        if identity["status"] == "deleted" or (
-            username not in _load_users() and not identity["configured"]
-        ):
+        if username not in _load_users() and not identity["configured"]:
             raise KeyError("user not found")
         if username.casefold() in {actor.casefold()}:
             raise ValueError("you cannot delete your own account")
 
-        # Deletion is deletion: sign-in stops first, then the account is removed.
-        _PORTAL_ACCESS.upsert_user(
-            username,
-            actor=actor,
-            status="disabled",
-            revoke_sessions=True,
-        )
-        _PORTAL_PASSWORD_RESETS.invalidate_user(username)
-        deleted_data = _delete_portal_user_personal_data(username)
-        deleted_data["credential"] = _PORTAL_CREDENTIALS.delete_user(username)
-        deleted_data["two_factor"] = _PORTAL_TWO_FACTOR.delete_user(username)
-        deleted_data["passkeys"] = _PORTAL_PASSKEYS.delete_user(username)
-        # Deleting the account also takes the User out of the permission trees, in the same transaction.
-        _PORTAL_ACCESS.delete_user(username, actor=actor)
-        # The account's Ask Me Anything only its owner could open goes with it.
-        try:
-            from management_portal.society_service import get_society_service
-
-            deleted_data["personal_ama"] = get_society_service().lineage.delete_personal_ama(username, actor)["deleted_lineage_ids"]
-        except Exception as exc:  # noqa: BLE001 - the account is already gone; the audit records what is left
-            deleted_data["personal_ama_error"] = str(exc) or type(exc).__name__
-        retained = [
-            "access audit and identity tombstone",
-            "Lineage and Project resources",
-            "conversation and execution history",
-        ]
-        _PORTAL_ACCESS.audit(
-            actor,
-            "user_deleted",
-            target=username,
-            details={"deleted_data": deleted_data, "retained": retained},
-        )
-        return {
-            "username": username,
-            "deleted": True,
-            "deleted_data": deleted_data,
-            "retained": retained,
-        }
+        return _PORTAL_ACCESS.delete_user(username, actor=actor)
     raise ValueError("unknown access-control action")
 
 

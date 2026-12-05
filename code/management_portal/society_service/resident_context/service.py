@@ -1,17 +1,14 @@
-"""Resident discovery: catalog, summary jobs, embeddings and search.
+"""Resident discovery: catalog, summary jobs and lexical search.
 
 The discovery worker reconciles the catalog. SocietyService tasks prepare
-evidence and compute changed embeddings.  Summaries are written by the
+evidence.  Summaries are written by the
 Resident holding the Portal duty ``resident-summary``, through
 ``claim_summary_jobs`` (which hands out the evidence) → ``submit_summary`` (or
 ``release_summary_job``), with that Resident's own model and account.
 """
 from __future__ import annotations
 
-import hashlib
-import logging
 import re
-import secrets
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -19,15 +16,10 @@ from typing import Any
 from management_common.backoff import delay_at
 from management_common.location_records import located_record
 
-from .embedder import (
-    EMBEDDING_RUNTIME_LOCK, ResidentEmbedder, resident_embeddings_available,
-    shared_embedder,
-)
 from .evidence import (
     PROMPT_VERSION,
     SUMMARY_FIELDS,
     SUMMARY_INSTRUCTIONS,
-    embedding_document,
     fingerprint,
     message_fingerprint,
     message_id,
@@ -44,7 +36,6 @@ from .evidence import (
 from .source import LineageResidentSource
 from .store import ResidentContextStore, after
 
-LOGGER = logging.getLogger(__name__)
 CONVERSATION_REASONS = {"context_cursor_advanced", "conversation_messages_changed"}
 
 
@@ -68,28 +59,11 @@ class ResidentContext:
         *,
         store: ResidentContextStore | None = None,
         source: LineageResidentSource | None = None,
-        embedder: ResidentEmbedder | None = None,
         settings: Settings | None = None,
     ) -> None:
         self.store = store or ResidentContextStore()
         self.source = source or LineageResidentSource()
-        self._embedder = embedder
-        self._explicit_embedder = embedder is not None
         self.settings = settings or Settings()
-        self.store.embedding_model = lambda: self.embedder.model_version if self.embeddings_available else None
-
-    @property
-    def embedder(self) -> ResidentEmbedder:
-        if self._embedder is None:
-            self._embedder = shared_embedder()
-        return self._embedder
-
-    @property
-    def embeddings_available(self) -> bool:
-        # A previously loaded shared model must not bypass a switch turned off at runtime.
-        # Explicitly injected embedders are used by isolated callers and tests.
-        return self._explicit_embedder or resident_embeddings_available()
-
     # -- catalog and change detection -----------------------------------------
 
     def sync_catalog(self, *, lease_holder: str | None = None) -> dict[str, Any]:
@@ -349,27 +323,6 @@ class ResidentContext:
         )
         return {**result, "status": "parked" if result["parked"] else "retry"}
 
-    # -- embeddings -------------------------------------------------------------
-
-    def embed(self, payload):
-        resident_id = payload['resident_id']
-        with EMBEDDING_RUNTIME_LOCK:
-            if not self.embeddings_available:
-                return {"resident_id":resident_id,"result":"disabled"}
-            current = self.store.resident(resident_id)
-            if not current or not current.get('active'):
-                return {"resident_id":resident_id,"result":"discarded"}
-            document = embedding_document(current)
-            source = fingerprint(document)
-            if (payload.get("source_fingerprint",source) != source or
-                    payload.get("model_version",self.embedder.model_version) != self.embedder.model_version):
-                return {"resident_id":resident_id,"result":"superseded"}
-            vector = self.embedder.embed_document(document)
-            recorded = self.store.complete_embedding(
-                resident_id, vector=vector, model_version=self.embedder.model_version,
-                source_fingerprint=source, summary_revision=int(current.get("summary_revision") or 0))
-            return {"resident_id":resident_id,"result":"embedded" if recorded else "superseded","dimensions":len(vector)}
-
     # -- reads ------------------------------------------------------------------
 
     def _discovery_documents(self, resident_ids: list[str] | None = None) -> list[dict[str, Any]]:
@@ -509,119 +462,20 @@ class ResidentContext:
         self.store.enqueue(resident_id, mode="full", reason=f"manual:{reason}"[:300], available_at=utc_now(), actor=actor)
         return {"schema": "tfi.resident-context.rebuild-requested.v1", "resident_id": resident_id, "queued": True}
 
-    def submit_routing_eval_correction(
-        self, *, actor: str, query: str, predicted: list[dict[str, Any]],
-        ground_truth_resident_id: str, ground_truth_action: str, rationale: str = "",
-    ) -> dict[str, Any]:
-        actor_id = str(actor or "").strip()
-        clean_query = str(query or "").strip()[:4000]
-        resident_id = str(ground_truth_resident_id or "").strip()
-        action = str(ground_truth_action or "").strip()
-        if not actor_id or not clean_query:
-            raise ValueError("actor and query are required")
-        if action not in {"open", "fork"}:
-            raise ValueError("ground_truth_action must be open or fork")
-        predicted_items = [item for item in list(predicted or [])[:8] if isinstance(item, dict)]
-        visible = self.source.authorized_resident_ids(
-            actor_id, [resident_id] + [str(item.get("resident_id") or "").strip() for item in predicted_items],
-        )
-        if resident_id not in visible:
-            raise PermissionError("Ground-truth Resident is not visible to the current actor")
-        record = self.store.resident(resident_id)
-        if not record or not record.get("active"):
-            raise KeyError("Ground-truth Resident not found")
-        compact = []
-        for item in predicted_items:
-            predicted_id = str(item.get("resident_id") or "").strip()
-            if predicted_id not in visible:
-                continue
-            predicted_action = str(item.get("recommended_action") or "open").strip()
-            compact.append({
-                "resident_id": predicted_id,
-                "title": str(item.get("title") or "")[:200],
-                "recommended_action": predicted_action if predicted_action in {"open", "fork"} else "open",
-                "reason": str(item.get("reason") or "")[:800],
-            })
-        clean_rationale = str(rationale or "").strip()[:1200]
-        digest = hashlib.sha256(f"{clean_query}\n{resident_id}\n{action}".encode("utf-8")).hexdigest()[:16]
-        dataset = self.store.add_routing_eval_case({
-            "case_id": f"portal-correction-{digest}",
-            "query": clean_query,
-            "ground_truth": {"resident_ids": [resident_id], "recommended_action": action},
-            "tags": ["portal-correction", "production-regression"],
-            "rationale": clean_rationale,
-        })
-        submission = self.store.record_routing_eval_submission({
-            "submission_id": f"routing_eval_{secrets.token_hex(12)}",
-            "query": clean_query,
-            "predicted": compact,
-            "ground_truth_resident_id": resident_id,
-            "ground_truth_action": action,
-            "rationale": clean_rationale,
-            "submitted_by": actor_id,
-            "dataset_case_id": dataset["case_id"],
-            "dataset_added": dataset["added"],
-        })
-        return {
-            "schema": "tfi.resident-routing-eval-correction.v1",
-            "submission": submission,
-            "dataset_added": bool(dataset["added"]),
-        }
-
-    # -- ranking ------------------------------------------------------------------
-
     def _hybrid_candidates(self, query: str, documents: list[dict[str, Any]], *, limit: int) -> list[dict[str, Any]]:
-        with EMBEDDING_RUNTIME_LOCK:
-            return self._hybrid_candidates_locked(query, documents, limit=limit)
-
-    def _hybrid_candidates_locked(self, query: str, documents: list[dict[str, Any]], *, limit: int) -> list[dict[str, Any]]:
-        lexical = lexical_candidates(query, documents, limit=limit)
-        vector = []
-        if self.embeddings_available:
-            try:
-                vector = self._vector_candidates(query, documents, limit=limit)
-            except Exception:  # noqa: BLE001 - search degrades to lexical without the model
-                LOGGER.warning("Resident vector search failed; ranking is lexical only", exc_info=True)
-        combined: dict[str, dict[str, Any]] = {}
-        scores: dict[str, float] = {}
-        sources: dict[str, set[str]] = {}
-        for source, weight, values in (("lexical", 0.45, lexical), ("vector", 0.55, vector)):
-            for rank, item in enumerate(values, start=1):
-                resident_id = str(item["resident_id"])
-                combined[resident_id] = {**combined.get(resident_id, {}), **item}
-                scores[resident_id] = scores.get(resident_id, 0.0) + weight / (60.0 + rank)
-                sources.setdefault(resident_id, set()).add(source)
+        candidates = lexical_candidates(query, documents, limit=limit)
         normalized_query = query.strip().casefold()
-        for resident_id, item in combined.items():
-            if resident_id.casefold() == normalized_query:
-                scores[resident_id] += 1.0
+        for rank, item in enumerate(candidates, start=1):
+            score = 0.45 / (60.0 + rank)
+            if item["resident_id"].casefold() == normalized_query:
+                score += 1
             title = str(item.get("title") or "").strip().casefold()
             if len(title) >= 3 and title in normalized_query:
-                # An exact title mention identifies the object, not a topic.
-                scores[resident_id] += 1.0
-            item["hybrid_score"] = round(scores[resident_id], 8)
-            item["retrieval_sources"] = sorted(sources[resident_id])
-        return sorted(
-            combined.values(),
-            key=lambda item: (-float(item["hybrid_score"]), str(item.get("title") or ""), str(item["resident_id"])),
-        )[:max(1, int(limit))]
-
-    def _vector_candidates(self, query: str, documents: list[dict[str, Any]], *, limit: int) -> list[dict[str, Any]]:
-        by_id = {str(item["resident_id"]): item for item in documents}
-        vectors = self.store.vectors(self.embedder.model_version, by_id)
-        if not vectors:
-            return []
-        query_vector = self.embedder.embed_query(query)
-        scored = []
-        for resident_id, vector in vectors.items():
-            if len(vector) != len(query_vector):
-                continue
-            score = float(sum(left * right for left, right in zip(query_vector, vector)))
-            item = dict(by_id[resident_id])
-            item["vector_score"] = round(score, 6)
-            scored.append((-score, str(item.get("title") or ""), resident_id, item))
-        scored.sort(key=lambda value: value[:3])
-        return [item for *_key, item in scored[:max(1, int(limit))]]
+                score += 1
+            item["hybrid_score"] = round(score, 8)
+            item["retrieval_sources"] = ["lexical"]
+        return sorted(candidates, key=lambda item: (-item["hybrid_score"], str(item.get("title") or ""),
+                                                     item["resident_id"]))[:max(1, int(limit))]
 
 
 def _require(actor: str, query: str) -> tuple[str, str]:
@@ -741,7 +595,7 @@ _SHARED: ResidentContext | None = None
 
 
 def resident_context() -> ResidentContext:
-    """The process's Resident discovery, sharing one store and one embedder."""
+    """The process's Resident discovery, sharing one store."""
 
     global _SHARED
     if _SHARED is None:

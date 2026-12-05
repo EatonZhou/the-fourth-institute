@@ -1,22 +1,22 @@
 ---
 name: write-research-plan
-description: 为研究方向、论文想法、科研 TODO 或自动化科研 agent 任务写最小可执行科研规划，并作为 research 类型 TODO 条目归档。用户要求规划研究项目、把科研想法变成可执行计划、定义 AI agent 的研究任务，或在实验、实现、综述、论文写作前先写研究规划时使用。
+description: 为研究方向、论文想法、科研 TODO 或自动化科研 agent 任务写最小可执行科研规划，并作为 所在项目的 plan 条目归档。用户要求规划研究项目、把科研想法变成可执行计划、定义 AI agent 的研究任务，或在实验、实现、综述、论文写作前先写研究规划时使用。
 metadata:
   id: skill_98fd817c2e1e
 ---
 
 # 写最小科研规划
 
-使用本技能把一个研究方向压缩成 AI agent 可以执行、验证、复用并回写知识库的规划。规划创建后会保存为 `todo` 文件，用于 TODO board 跟踪研究任务。
+使用本技能把一个研究方向压缩成 AI agent 可以执行、验证、复用并回写知识库的规划。规划保存为所在项目的 `plan` 条目。
 
 ## 归档目标和格式来源
 
 本技能只定义研究规划正文应该包含什么。创建文件、生成 frontmatter、命名文件、写入 `id`、处理附件和设置链接时，读取并遵循：
 
 - `${code_root}/core_skills/manage-knowledge-base/SKILL.md`
-- `${code_root}/core_skills/manage-knowledge-base/archive-todo-item.md`
+- `${code_root}/core_skills/manage-knowledge-base/archive-plan-item.md`
 
-归档时使用 `type: todo`，并把 `task_kind` 设为 `research`。不要在本技能中另行发明 TODO 文件格式；如果上述 TODO 规则更新，以 TODO 规则为准。
+归档时使用 `type: plan`，通过正式资源接口创建条目。
 
 ## 工作流
 
@@ -24,7 +24,7 @@ metadata:
 2. 阅读用户提供的 project summary、TODO、idea、decision、thinking、concept、experiment、plan 或 information 条目。
 3. 只提取会改变规划的内容：任务目标、约束、证据、资源、风险和可复用条目 ID。
 4. 写出能指导执行的最小规划。
-5. 按 TODO 归档规则创建 research TODO 文件。
+5. 通过资源创建指令，在所属项目创建研究 Plan，保留相关条目链接。
 6. 检查必填部分是否完整，且每一部分都足够具体。
 
 如果项目不明确，先询问项目。若用户用标题或路径提到相关条目，尽量解析成知识库条目 ID。

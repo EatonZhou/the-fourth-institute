@@ -164,12 +164,6 @@ function errorText(error) {
   if (error.details?.reason === "model_api.routes_incomplete") return t("接口已保存，运行器配置未完成。请重试保存；不会重复创建接口或账号。");
   if (error.details?.reason === "account.busy") return t("账号仍关联 {p0} 个会话、{p1} 个排队或运行中的执行。请先迁移会话并等待或取消执行；也可先停用账号。", {
     p0: error.details?.session_count ?? "—", p1: error.details?.execution_count ?? "—"});
-  if (error.details?.reason === "account.role_in_use") {
-    const references = error.details.roles || [];
-    return references.length
-      ? t("请先更改引用此账号的后端配置。") + " " + references.join("、")
-      : t("请先更改引用此账号的后端配置。");
-  }
   if (error.details?.reason === "account.api_in_use") return t("无法删除：执行账号 {p0} 仍使用此模型 API。请先处理这些账号的引用，再删除接口。", {
     p0: (error.details.account_ids || []).join("、") || "—"});
   return error.message ? t(error.message) : t("操作失败，请重试。");
@@ -572,17 +566,18 @@ export async function mount(root, {me = {}, accountId = ""} = {}) {
   const abort = new AbortController();
   // Each account and model API is an AI backend: its row says whether the caller manages it.
   // Registering one is open to everyone; choosing a host directory and site-wide settings are not.
-  const permissionsOpen = me.access?.permission_system === "open";
-  const canRegister = permissionsOpen || me.access?.allows?.RegisterProviderAccount === true;
-  const canAdminister = permissionsOpen || me.access?.allows?.UpdateBackendRole === true;
-  const canChooseDirectory = permissionsOpen || me.access?.allows?.BrowseProviderAccountDirectories === true;
-  const manages = item => permissionsOpen || item?.aibackend?.manage === true;
+  const canCreateApi = me.access?.allows?.CreateModelApi === true;
+  const canProbeApi = me.access?.allows?.CheckModelApi === true;
+  const canRegister = me.access?.allows?.RegisterProviderAccount === true;
+  const canAdminister = me.access?.user_category === "portal_admin";
+  const canChooseDirectory = me.access?.allows?.BrowseProviderAccountDirectories === true;
+  const manages = item => item?.aibackend?.manage === true;
   const execute = (name, args = {}, options = {}) => call(name, args, {...options, signal: abort.signal});
   const state = {providers: [], accounts: [], apis: []};
   let providersReady = false;
   const addAccount = button("新增执行账号", () => accountEditor(), true);
   const addSubscription = button("接入订阅帐号", () => accountEditor("subscription_login"), true);
-  const addApi = button("新增模型 API", () => apiEditor(), !canRegister);
+  const addApi = button("新增模型 API", () => apiEditor(), !canCreateApi);
   function syncAccountButton() {
     addAccount.disabled = !canRegister || busy || !providersReady || !state.providers.some(p => p.kinds.length);
     addSubscription.disabled = !canRegister || busy || !providersReady || !state.providers.some(p => p.kinds.includes("subscription_login"));
@@ -1052,7 +1047,7 @@ export async function mount(root, {me = {}, accountId = ""} = {}) {
         extra.append(button("新建模型 API 并接入", () => {
           if (id.value && !id.reportValidity()) return;
           apiEditor(null, {newProvider: provider.value});
-        }, !canRegister));
+        }, !canCreateApi));
         if (compatible.length) {
           const api = select(extra, "使用已有模型 API", "api_id", compatible.map(api => [api.api_id, `${api.api_id} · ${api.default_model}`]));
           api.required = true;
@@ -1183,8 +1178,8 @@ export async function mount(root, {me = {}, accountId = ""} = {}) {
         if (results.anthropic_messages?.auth) anthropicAuth.value = results.anthropic_messages.auth;
         showAnthropic(); renderHarnesses();
       } catch (error) { probeResults.replaceChildren(node("li", errorText(error), {role: "alert"})); }
-      finally { probe.disabled = !canRegister; }
-    })(), !canRegister);
+      finally { probe.disabled = api ? !manages(api) : !canProbeApi; }
+    })(), api ? !manages(api) : !canProbeApi);
     probe.name = "probe_protocols"; options.append(probe);
     hint(probe, "向三种协议各发一次很短的请求并按结果勾选上面的协议，可再修改；会调用模型，可能产生少量费用。");
     options.append(probeResults);
@@ -1443,7 +1438,7 @@ export async function mount(root, {me = {}, accountId = ""} = {}) {
     finally { if (!destroyed) checkUpdates.disabled = !canAdminister; }
   }, !canAdminister);
   sections.providers.actions.append(checkUpdates);
-  sections.apis.actions.append(button("新增模型 API", () => apiEditor(), !canRegister));
+  sections.apis.actions.append(button("新增模型 API", () => apiEditor(), !canCreateApi));
   for (const key of Object.keys(sections)) sections[key].actions.append(button("刷新", () => void refresh(key)));
   // Opening registration needs the catalog, not runtime probes or account health.
   const catalogReady = refresh("providers", {include_runtime: false});

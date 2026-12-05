@@ -144,10 +144,6 @@ def hidden(actor: object, owners: Mapping[str, object], *, action: str = "ReadRe
             kept[resource_id] = key
     if not kept:
         return set()
-    from management_portal.permission_system import OPEN, configured_mode
-
-    if configured_mode() == OPEN:
-        return set(kept)
     from management_portal.permission_system import active, temporary
 
     _scheme, engine, _instance = active().current()

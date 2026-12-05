@@ -6,7 +6,7 @@ from functools import lru_cache
 from collections.abc import Mapping
 from typing import Any
 
-from management_common.database.time import epoch_seconds, iso_time
+from management_common.database.time import epoch_seconds, instant, iso_time
 
 from ..contracts import TERMINAL_STATUSES, ExecutionSnapshot
 from .admission import Admission
@@ -217,7 +217,7 @@ class SchedulerViews:
                 include_result=include_result,
             )
 
-        signal = self.changes.execution_signal(execution_id)
+        signal = self.changes.execution_signal(execution_id, include_events=include_events)
         with self.changes.change_notifications():
             while True:
                 if not after_updated_at:
@@ -254,3 +254,6 @@ class SchedulerViews:
                     if not self.changes.waits_stopped and signal.generation == seen:
                         delay = remaining if self.changes.listening else min(remaining, SHARED_SCHEDULER_POLL_SECONDS)
                         signal.wait(delay)
+                    hint = signal.status_hint if signal.generation != seen else None
+                if hint and hint[1] and (hint[0] in TERMINAL_STATUSES or iso_time(instant(hint[1])) != after_updated_at):
+                    return full_snapshot()

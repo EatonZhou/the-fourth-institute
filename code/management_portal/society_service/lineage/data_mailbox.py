@@ -68,7 +68,7 @@ def lock_active_resident(connection: Any, resident_id: str) -> None:
     # Holding this lock through admission serializes with deletion. An
     # earlier service lookup alone cannot protect the retained identity.
     row = connection.execute(
-        'SELECT 1 FROM residents WHERE resident_id=%s AND deleted_at IS NULL FOR SHARE',
+        'SELECT 1 FROM residents WHERE resident_id=%s FOR SHARE',
         (resident_id,),
     ).fetchone()
     if row is None:

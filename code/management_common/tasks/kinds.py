@@ -21,21 +21,33 @@ _WEB_DAY = _hours("Web", 24)
 _RESOURCE_DAY = _hours("ResourceService", 24)
 _SOCIETY_DAY = _hours("SocietyService", 24)
 _SOCIETY_WEEK = _hours("SocietyService", 168)
+_RESIDENT_LIFECYCLE = TaskKind("SocietyService", timedelta(days=7), order_by=("stream",))
 _EXECUTION_HOUR = _hours("ExecutionService", 1)
 SERVICES = ("Web", "SocietyService", "ResourceService", "ExecutionService")
 
 KINDS = {
+    "society.registration_compensation": _RESIDENT_LIFECYCLE,
+    "society.discard_branch": _RESIDENT_LIFECYCLE,
+    "society.workspace_document": _RESIDENT_LIFECYCLE,
+    "society.workspace_transfer": _RESIDENT_LIFECYCLE,
+    "society.resident_context_cleanup": _RESIDENT_LIFECYCLE,
     "chatroom.delivery": _hours("Web", 168),
     "execution.after_login": _EXECUTION_HOUR,
     "execution.failed_session_binding": _EXECUTION_HOUR,
     "home_report.explanation_media": _hours("Web", 2),
     "home_report.media": _hours("Web", 2),
-    "notice_board.classify": _WEB_DAY,
     "resource-creation": _RESOURCE_DAY,
     "resource-registration": _RESOURCE_DAY,
     "resource-file-change": _RESOURCE_DAY,
     "resource-fork-creation": _SOCIETY_DAY,
     "resource-lineage-creation": _SOCIETY_DAY,
+    "provider.validation_deadline": _SOCIETY_DAY,
+    "society.collaboration_projection": TaskKind("SocietyService", timedelta(days=7),
+                                               order_by=("stream",), merge_by=("subject",)),
+    "society.family_input_duty": TaskKind("SocietyService", timedelta(days=7), merge_by=("identity",)),
+    "society.family_recovery_notice": TaskKind("SocietyService", timedelta(days=7), merge_by=("identity",)),
+    "society.effect_cleanup": _SOCIETY_WEEK,
+    "society.question_repair": _SOCIETY_WEEK,
     "society.followup": _SOCIETY_WEEK,
     "society.resident_terminal": _SOCIETY_WEEK,
     "tau-input-cancellation": _WEB_DAY,
@@ -49,7 +61,6 @@ KINDS = {
     "society.service_invocation": _SOCIETY_WEEK,
     "society.service_invocation_cancel": _SOCIETY_DAY,
     "resident-summary": _SOCIETY_WEEK,
-    "resident-embedding": _SOCIETY_DAY,
     "society.resident_projection": TaskKind("SocietyService", timedelta(days=7),
                                            order_by=("stream",), merge_by=("subject",)),
     "society.resident_delivery": TaskKind("SocietyService", timedelta(days=7),
@@ -59,6 +70,11 @@ KINDS = {
     "directory-cleanup.society": _SOCIETY_WEEK,
     "directory-cleanup.resource": _hours("ResourceService", 168),
     "directory-cleanup.web": _hours("Web", 168),
+    "deletion-cleanup.web": _hours("Web", 168),
+    "deletion-cleanup.society": _SOCIETY_WEEK,
+    "deletion-cleanup.resource": _hours("ResourceService", 168),
+    "deletion-cleanup.execution": _hours("ExecutionService", 168),
+    "wall.resident_cleanup": _hours("Web", 168),
     "wall-job": _WEB_DAY,
     "workbench.generation": _WEB_DAY,
     "workbench.projection_release": _hours("Web", 168),

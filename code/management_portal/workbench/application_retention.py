@@ -3,7 +3,6 @@
 Current and previous revisions (plus a still-served published revision) protect
 shared content hashes. Losing the last protected reference starts seven days.
 """
-import json
 from datetime import timedelta
 
 from management_common.directory.retention import RetentionStore, utc_now
@@ -18,10 +17,10 @@ def reconcile(connection, *, now=None, deleted_hashes=()):
     now = now or utc_now()
     schema = _database_schema('workbenches')
     rows = connection.execute(f'''SELECT p.build,p.revision,a.revision AS current,a.published
-        FROM "{schema}".application_packages p JOIN "{schema}".apps a ON a.id=p.app_id''').fetchall()
+        FROM "{schema}".versions p JOIN "{schema}".apps a ON a.id=p.app_id WHERE p.build IS NOT NULL''').fetchall()
     protected = set()
     for row in rows:
-        build = json.loads(row['build'])
+        build = row['build']
         if row['revision'] in {row['current'], row['current'] - 1, row['published']}:
             if build.get('status') == 'ready':
                 protected.add(cleanup_location(_artifact_root() / build['artifact_hash']))

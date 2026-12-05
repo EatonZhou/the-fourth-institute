@@ -14,7 +14,6 @@ LINEAGE_OPERATIONS = (
 
 _LINEAGE_SLOTS = tuple(On(name, "resident" if name == "delete_resident.resident_id" else "lineage", optional=True)
                        for name in LINEAGE_OPERATIONS)
-_RELAY_SLOTS = (On("relay", "resident", optional=True), On("reply", "resident", optional=True))
 
 
 def decision_slots(name, catalog):
@@ -23,17 +22,12 @@ def decision_slots(name, catalog):
         return None
     if name == "ApplyLineageChanges" or (name == "GetLineageChangesPreview" and "ApplyLineageChanges" in catalog):
         return _LINEAGE_SLOTS
-    if name == "RelayMessage":
-        return _RELAY_SLOTS
     return declaration.decides
 
 
 def arguments(instruction, values):
     from .requests import Unresolved
 
-    if instruction == "RelayMessage":
-        branch = "reply" if values.get("reply_to_message_id") else "relay"
-        return {branch: values.get("resident_id")}
     if instruction not in {"ApplyLineageChanges", "GetLineageChangesPreview"}:
         return values
     requirements = values.get("_permission_operations")

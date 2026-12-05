@@ -6,6 +6,7 @@ from management_common.portal.database import portal_database_url
 from management_common.runtime_configuration import configuration
 
 from management_common.canonical_json import canonical_json, canonical_json_digest
+from management_common.state.registry import StateDeclaration, Table
 from management_common.tasks.store import enqueue
 from . import tasks
 
@@ -13,6 +14,14 @@ import uuid
 from functools import lru_cache
 
 from management_common.domain_database import DomainDatabase
+
+STATE = StateDeclaration("distribution", (
+    Table("distribution.configurations", "business", "omit"),
+    Table("distribution.runs", "history", "omit"),
+    Table("distribution.stages", "history", "omit"),
+    Table("distribution.page_preferences", "business", "omit"),
+), tasks=(tasks.KIND,))
+
 
 DDL = """
 CREATE TABLE IF NOT EXISTS configurations (
@@ -31,9 +40,6 @@ CREATE TABLE IF NOT EXISTS stages (
  run_id TEXT NOT NULL REFERENCES runs(run_id), sequence BIGINT NOT NULL,
  stage TEXT NOT NULL, evidence JSONB NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
  PRIMARY KEY(run_id,sequence));
-CREATE TABLE IF NOT EXISTS config_requests (
- actor TEXT NOT NULL,request_key TEXT NOT NULL,request_hash TEXT NOT NULL,response JSONB NOT NULL,
- PRIMARY KEY(actor,request_key));
 CREATE TABLE IF NOT EXISTS page_preferences(actor TEXT PRIMARY KEY,value JSONB NOT NULL);
 """
 STATES = {"awaiting_supervisor", "resolving", "generating", "generated", "installing",
@@ -69,41 +75,31 @@ def install():
 
 
 class ReleaseStore:
-    def save_config(self, *, name, snapshot, actor, config_id=None, provenance=None, request_key=None):
+    def save_config(self, *, name, snapshot, actor, config_id, provenance=None):
         if not isinstance(name, str) or not name.strip() or len(name) > 120:
             raise ValueError("Configuration name must contain 1–120 characters")
         if not isinstance(snapshot, dict):
             raise ValueError("Configuration snapshot must be an object")
-        identity = config_id or uuid.uuid4().hex
-        fingerprint = digest({"name": name, "snapshot": snapshot, "config_id": config_id, "provenance": provenance})
-        if request_key is not None and (not isinstance(request_key, str) or not request_key or len(request_key) > 200):
-            raise ValueError("Invalid configuration request key")
-        with database().transaction("config-request:" + actor + ":" + request_key if request_key else "config:" + identity) as c:
-            if request_key:
-                receipt = c.execute("SELECT request_hash,response FROM config_requests WHERE actor=%s AND request_key=%s", (actor, request_key)).fetchone()
-                if receipt:
-                    if receipt["request_hash"] != fingerprint:
-                        raise ValueError("Configuration request key reused with different inputs")
-                    return {key: value for key, value in receipt["response"].items() if key != "revision"}
+        if not isinstance(config_id, str) or not config_id.strip() or len(config_id) > 128:
+            raise ValueError("Invalid configuration ID")
+        with database().transaction("config:" + config_id) as c:
             from management_common.distribution.targets import normalize_targets
             from .features import normalize_snapshot
             snapshot = normalize_snapshot(snapshot)
             from .resource_dependencies import freeze
             snapshot = freeze(snapshot)
             snapshot = {**snapshot, 'target_platforms': normalize_targets(snapshot.get('target_platforms', ['linux']))}
-            old = c.execute("SELECT * FROM configurations WHERE config_id=%s FOR UPDATE", (identity,)).fetchone()
-            if config_id and old is None:
-                raise KeyError("Configuration does not exist")
-            if old:
-                c.execute("UPDATE configurations SET name=%s,snapshot=%s::jsonb,updated_at=now() WHERE config_id=%s",
-                          (name.strip(), canonical(snapshot), identity))
-            else:
-                c.execute("INSERT INTO configurations(config_id,name,snapshot,provenance,created_by) VALUES (%s,%s,%s::jsonb,%s::jsonb,%s)",
-                          (identity, name.strip(), canonical(snapshot), canonical(provenance or {}), actor))
-            response = record(c.execute("SELECT * FROM configurations WHERE config_id=%s", (identity,)).fetchone())
-            if request_key:
-                c.execute("INSERT INTO config_requests VALUES(%s,%s,%s,%s::jsonb)", (actor, request_key, fingerprint, canonical(response)))
-            return response
+            row = c.execute("""
+                INSERT INTO configurations(config_id,name,snapshot,provenance,created_by)
+                VALUES (%s,%s,%s::jsonb,%s::jsonb,%s)
+                ON CONFLICT(config_id) DO UPDATE
+                SET name=excluded.name,snapshot=excluded.snapshot,updated_at=now()
+                RETURNING *
+            """, (config_id, name.strip(), canonical(snapshot), canonical(provenance or {}), actor)).fetchone()
+            from management_portal.hatg.owner_outcomes import confirmed
+            confirmed("SaveReleaseConfiguration", {"config_id": config_id},
+                      {"config_id": config_id, "name": row["name"]}, connection=c)
+            return record(row)
 
     def get_config(self, config_id):
         with database().read() as c:
@@ -123,11 +119,13 @@ class ReleaseStore:
             raise ValueError("tau_validation must be boolean")
         request_hash = digest({"config_id": config_id, "snapshot": snapshot, "mode": mode,
                                "tau_validation": tau_validation, "provenance": provenance})
+        from management_portal.hatg.owner_outcomes import confirmed
         with database().transaction("request:" + actor + ":" + request_key) as c:
             old = c.execute(f"SELECT * FROM {tasks.runs()} run WHERE actor=%s AND request_key=%s", (actor, request_key)).fetchone()
             if old:
                 if old["request_hash"] != request_hash:
                     raise ValueError("Idempotency key reused with different release inputs")
+                confirmed("StartReleaseRun", {"request_key": request_key}, {"run_id": old["run_id"]}, connection=c)
                 return {**record(old), "replayed": True}
             config = None
             if config_id:
@@ -159,6 +157,7 @@ class ReleaseStore:
                  team['supervisor'] if mode == "full_test" else ""))
             enqueue(c, kind=tasks.KIND, task_id=run_id, subject=config_id or run_id, actor=actor, payload={"run_id":run_id})
             tasks.write_stage(c, run_id, "awaiting_supervisor" if mode == "full_test" else "resolving")
+            confirmed("StartReleaseRun", {"request_key": request_key}, {"run_id": run_id}, connection=c)
             return {**record(c.execute(f"SELECT * FROM {tasks.runs()} run WHERE run_id=%s", (run_id,)).fetchone()), "replayed": False}
 
     def get_run(self, run_id):

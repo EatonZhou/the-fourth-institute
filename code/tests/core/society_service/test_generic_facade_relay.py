@@ -165,7 +165,7 @@ def test_relay_reply_uses_received_source_and_retains_message_only_permission(te
         permission_fixture = request.getfixturevalue("permissions")
         permission_fixture.place(Fact("resident", facade), Fact("resident", SPARE))
         permission_fixture.grant(SPARE, facade, "@message")
-        permission_fixture.deny(SPARE, facade, "RelayMessage:relay")
+        permission_fixture.deny(SPARE, facade, "RelayRequest")
     repository = resident_conversation_stream.get_repository()
     source = resident_input_queue_domain.build_message("user", "接口何时冻结？", facade)
     repository.append_message(SPARE, source)
@@ -179,17 +179,17 @@ def test_relay_reply_uses_received_source_and_retains_message_only_permission(te
         "reply_to_message_id": source["message_id"],
         "message": {"content_parts": [{"type": "text", "text": "今天冻结。"}]},
     }
-    reply = run("RelayMessage", arguments, actor=SPARE, key="same-relay-reply").raise_for_error()
+    reply = run("ReplyToFacadeMessage", arguments, actor=SPARE, key="same-relay-reply").raise_for_error()
     assert reply["status"] == "replied"
     stored = repository.message(facade, reply["message_id"])
     assert stored["author_id"] == SPARE
     assert stored["quote"]["message_id"] == record["message_id"]
     assert family_facade.quoted_member({"resident_id": facade}, stored) == MEMBER
-    replay = run("RelayMessage", arguments, actor=SPARE, key="same-relay-reply").raise_for_error()
+    replay = run("ReplyToFacadeMessage", arguments, actor=SPARE, key="same-relay-reply").raise_for_error()
     assert replay["status"] == "replied"
     assert replay["message_id"] == reply["message_id"]
     if permission_mode:
-        denied = run("RelayMessage", {"resident_id": facade, "message_id": reply["message_id"],
+        denied = run("RelayRequest", {"resident_id": facade, "message_id": reply["message_id"],
                                        "member_id": MEMBER}, actor=SPARE)
         assert denied.error["code"] == "instruction.forbidden"
 

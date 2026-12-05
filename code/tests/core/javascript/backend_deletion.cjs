@@ -12,9 +12,9 @@ const flush = async () => { for (let i = 0; i < 5; i++) await new Promise(resolv
     w.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
     w.HTMLDialogElement.prototype.close = function () { this.open = false; };
     const calls = [];
-    let accounts = [{account_id: 'my-ai', provider: 'provider_api', kind: 'api_profile', enabled: true,
+    let accounts = [{aibackend: {manage: true}, account_id: 'my-ai', provider: 'provider_api', kind: 'api_profile', enabled: true,
       registration_version: 1, config: {api_id: 'my-api'}, registration: {version: 1, enabled: true, config: {api_id: 'my-api'}}}];
-    let apis = [{api_id: 'my-api', provider: 'deepseek', default_model: 'test-model', enabled: true}];
+    let apis = [{aibackend: {manage: true}, api_id: 'my-api', provider: 'deepseek', default_model: 'test-model', enabled: true}];
     let rejection = null, finishDelete;
     w.PortalInstructionClient = {execute: async (name, args) => {
       calls.push({name, args});
@@ -22,7 +22,6 @@ const flush = async () => { for (let i = 0; i < 5; i++) await new Promise(resolv
       if (name === 'ListProviderAccounts') return {accounts};
       if (name === 'ListModelApis') return {apis};
       if (name === 'SetBackendUseScope') return {resource_id: args.resource_id, use_scope: args.use_scope, version: 2};
-      if (name === 'ListBackendRoles') return {roles: [{role: 'default', account_id: 'my-ai', version: 1}]};
       if (name === 'DeleteProviderAccount' || name === 'DeleteModelApi') {
         if (rejection) throw Object.assign(new Error('conflict'), {code: 'instruction.conflict', details: rejection});
         await new Promise(resolve => { finishDelete = resolve; });
@@ -34,7 +33,7 @@ const flush = async () => { for (let i = 0; i < 5; i++) await new Promise(resolv
     }};
     w.eval(fs.readFileSync('management_portal/static/portal_management_backend.js', 'utf8')
       .replaceAll('export ', '') + '\nwindow.mountBackend = mount;');
-    panel = await w.mountBackend(h.root, {me: {access: {permission_system: 'open'}}});
+    panel = await w.mountBackend(h.root, {me: {access: {user_category: 'portal_admin', allows: {RegisterProviderAccount: true, CreateModelApi: true, CheckModelApi: true, BrowseProviderAccountDirectories: true}}}});
     const section = key => d.querySelector(`[data-backend-section="${key}"]`);
     const deleteButton = key => [...section(key).querySelectorAll('button')].find(b => b.textContent === '删除');
     const choose = async accept => {
@@ -47,11 +46,11 @@ const flush = async () => { for (let i = 0; i < 5; i++) await new Promise(resolv
     assert(!/已保存|已删除/.test(d.querySelector('[data-backend-notice]').textContent), 'cancel must not claim success');
     assert(!deleteButton('accounts').disabled);
 
-    rejection = {reason: 'account.role_in_use', roles: ['coding', 'router_fast']};
+    rejection = {reason: 'account.busy', session_count: 2, execution_count: 1};
     deleteButton('accounts').click(); await flush(); await choose(true);
     let alert = section('accounts').querySelector('[role=alert]:not([hidden])');
     assert(alert, 'deletion errors stay beside the account, not only above the scrolled table');
-    assert.match(alert.textContent, /coding/); assert.match(alert.textContent, /router_fast/);
+    assert.match(alert.textContent, /2/); assert.match(alert.textContent, /1/);
     assert.equal(d.activeElement, alert, 'a failed deletion focuses its visible explanation');
     assert.equal(accounts.length, 1);
     await flush();
@@ -59,11 +58,6 @@ const flush = async () => { for (let i = 0; i < 5; i++) await new Promise(resolv
     assert(!section('roles'));
     assert(!calls.some(c => c.name === 'ListBackendRoles'));
 
-    rejection = {reason: 'account.busy', session_count: 2, execution_count: 1};
-    deleteButton('accounts').click(); await flush(); await choose(true);
-    alert = section('accounts').querySelector('[role=alert]:not([hidden])');
-    assert.match(alert.textContent, /2/); assert.match(alert.textContent, /1/);
-    assert.equal(accounts.length, 1);
     assert(!calls.some(c => /RestartSession|CancelInput|UpdateBackendRole/.test(c.name)), 'no implicit migration or cascading');
 
     rejection = {reason: 'account.api_in_use', account_ids: ['my-ai']};

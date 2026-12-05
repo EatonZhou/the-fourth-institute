@@ -942,14 +942,19 @@ export function mountNativeView(host, { elements }) {
   let initialized = false;
   const coordinator = window.PortalRefreshCoordinator.create({
     key: () => `wall:${state.project}`,
-    repairInterval: 5000,
+    repairInterval: false,
     subscribe: window.PortalRefreshCoordinator.portalSubscription({
-      domains: ["task"],
-      matches: detail => detail.snapshot_required || detail.task_changes?.some(
-        change => change.kind === "wall-job" && change.subject === state.project
-      ),
+      domains: ["task", "projection"],
+      matches: detail => {
+        const events = detail.projection_changes?.wall;
+        const fields = events?.[state.project];
+        if (fields?.includes("content") || events?.snapshot?.includes("content") || detail.snapshot_required) state.scan = true;
+        return detail.snapshot_required || events?.snapshot !== undefined || fields !== undefined || detail.task_changes?.some(
+          change => change.kind === "wall-job" && change.subject === state.project
+        );
+      },
     }),
-    interval: () => state.board?.loading && !state.board?.signature ? 1500 : 5000,
+    interval: 120000,
     pauseWhenHidden: true,
     shouldRefresh: () => active && !!state.project,
     fetch: ({ signal, force }) => {

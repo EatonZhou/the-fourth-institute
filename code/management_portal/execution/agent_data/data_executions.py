@@ -14,11 +14,9 @@ from management_common.json_columns import json_value
 from management_common.location_records import located_record
 
 from .record_values import json_document, utc_now
-from .operations import put_operation
+from .data_traces import ensure_agent_row
 from ..conversation_projection import CHAT_PREDICATE, CHAT_SEGMENT, REPLY_SEGMENT
 from .. import execution_inputs
-
-
 
 
 def _later_than(value: str, boundary: str) -> bool:
@@ -262,8 +260,8 @@ class ExecutionRecords:
 
         def write(connection: Any) -> str:
             execution = connection.execute(
-                "SELECT agent_id,provider FROM executions WHERE execution_id=%s FOR UPDATE",
-                (execution_id,),
+                "SELECT agent_id,provider,subscription_native_link->%s::text AS receipt "
+                "FROM executions WHERE execution_id=%s FOR UPDATE", (operation_id, execution_id),
             ).fetchone()
             if execution is None:
                 raise KeyError(execution_id)
@@ -271,10 +269,8 @@ class ExecutionRecords:
                     "provider": provider, "account_id": account_id,
                     "backend_route_id": backend_route_id, "native_session_id": native_session_id,
                     "native_turn_id": native_turn_id}
-            previous = connection.execute(
-                "SELECT data_json FROM agent_operations WHERE operation_id=%s", (operation_id,),
-            ).fetchone()
-            old = located_record(previous["data_json"]) if previous else {}
+            receipt = json_value(execution["receipt"]) if execution["receipt"] is not None else {}
+            old = receipt.get("data", {})
             turns = list(old.get("native_turn_ids") or ([old["native_turn_id"]] if old.get("native_turn_id") else []))
             conflicts = {field for field in ("provider", "account_id", "backend_route_id", "native_session_id")
                          if old.get(field) and data[field] and old[field] != data[field]}
@@ -291,35 +287,30 @@ class ExecutionRecords:
                 diagnostic["conflict_fields"] = sorted(set(old.get("conflict_fields") or []) | conflicts)
                 diagnostic.setdefault("raw_locator", {"account_id": diagnostic["account_id"],
                                                        "native_session_id": diagnostic["native_session_id"]})
-                if previous:
-                    if diagnostic != old:
-                        connection.execute("UPDATE agent_operations SET data_json=%s WHERE operation_id=%s",
-                                           (json_document(diagnostic), operation_id))
-                else:
-                    put_operation(connection, operation_id=operation_id, kind="subscription_native_link",
-                                  agent_id=execution["agent_id"], created_at=utc_now(), data=diagnostic)
-                return operation_id
-            for field in ("provider", "account_id", "backend_route_id", "native_session_id"):
-                data[field] = old.get(field) or data[field]
-            if native_turn_id and native_turn_id not in turns:
-                turns.append(native_turn_id)
-            # The original accepted turn remains stable; continuations are
-            # independently accepted turns of the same account and session.
-            data["native_turn_id"] = old.get("native_turn_id") or native_turn_id
-            if len(turns) > 1:
-                data["native_turn_ids"] = turns
-            data["identity_status"] = "observed" if data["native_session_id"] else "unavailable"
-            if old.get("conflict_fields"):
-                data.update(identity_status="incomplete", conflict_fields=old["conflict_fields"])
-            data["raw_locator"] = {"account_id": data["account_id"],
-                                   "native_session_id": data["native_session_id"]}
-            if previous:
-                if data != old:
-                    connection.execute("UPDATE agent_operations SET data_json=%s WHERE operation_id=%s",
-                                       (json_document(data), operation_id))
+                data = diagnostic
             else:
-                put_operation(connection, operation_id=operation_id, kind="subscription_native_link",
-                              agent_id=execution["agent_id"], created_at=utc_now(), data=data)
+                for field in ("provider", "account_id", "backend_route_id", "native_session_id"):
+                    data[field] = old.get(field) or data[field]
+                if native_turn_id and native_turn_id not in turns:
+                    turns.append(native_turn_id)
+                # The original accepted turn remains stable; continuations are
+                # independently accepted turns of the same account and session.
+                data["native_turn_id"] = old.get("native_turn_id") or native_turn_id
+                if len(turns) > 1:
+                    data["native_turn_ids"] = turns
+                data["identity_status"] = "observed" if data["native_session_id"] else "unavailable"
+                if old.get("conflict_fields"):
+                    data.update(identity_status="incomplete", conflict_fields=old["conflict_fields"])
+                data["raw_locator"] = {**(old.get("raw_locator") or {}), "account_id": data["account_id"],
+                                       "native_session_id": data["native_session_id"]}
+                data = {**old, **data}
+            if data != old:
+                entry = receipt or {"agent_id": execution["agent_id"], "session_ref": "", "created_at": utc_now()}
+                connection.execute(
+                    "UPDATE executions SET subscription_native_link = "
+                    "coalesce(subscription_native_link, '{}'::jsonb) || jsonb_build_object(%s::text,%s::jsonb) "
+                    "WHERE execution_id=%s", (operation_id, json_document({**entry, "data": data}), execution_id),
+                )
             return operation_id
 
         return self.database.write(write)
@@ -338,6 +329,8 @@ class ExecutionRecords:
             raise ValueError("Execution reservation requires identity, agent, actor and provider")
 
         def write(connection: Any) -> dict[str, Any]:
+            if re.fullmatch(r"resident_[0-9a-f]{12}", agent_id):
+                ensure_agent_row(connection, agent_id, actor_ref=actor_ref)
             connection.execute(
                 "INSERT INTO executions(execution_id,agent_id,actor_ref,provider,provider_session_ref,"
                 "provider_turn_id,created_at,started_at,finished_at,status,usage_json) "
@@ -405,6 +398,8 @@ class ExecutionRecords:
                 elif existing["started_at"] != identity[3]:
                     raise ValueError("Execution identity refers to different immutable provenance")
                 return _execution_record(existing)
+            if re.fullmatch(r"resident_[0-9a-f]{12}", agent_id):
+                ensure_agent_row(connection, agent_id, actor_ref=actor_ref)
             connection.execute(
                 "INSERT INTO executions(execution_id,agent_id,actor_ref,provider,provider_session_ref,"
                 "provider_turn_id,created_at,started_at,finished_at,status,usage_json) "

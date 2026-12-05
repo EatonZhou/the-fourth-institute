@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import json
-import math
+import hashlib
 import time
 
 from management_common.backoff import delay_at
@@ -96,12 +96,10 @@ class Notifications:
         # Only the discovery callback may reuse this short-lived, complete read.
         # Nothing here survives a process restart or goes into the bridge DB.
         self._snapshots = {}
-        self._read_at = {}
 
     def _discard_transient(self, actor):
         """Retire local watch state even when another process changed settings."""
         self._snapshots.pop(actor, None)
-        self._read_at.pop(actor, None)
 
     def _rows(self, actor):
         self.router.init_schema()
@@ -214,7 +212,11 @@ class Notifications:
             if category not in current:
                 continue
             entries = current[category]
-            for key, item in entries.items():
+            known = {row['key'] for row in c.execute(
+                'SELECT key FROM notification_deliveries WHERE portal_actor=? AND category=? AND key=ANY(?)',
+                (actor, category, list(entries))).fetchall()} if entries else set()
+            for key in entries.keys() - known:
+                item = entries[key]
                 c.execute('INSERT INTO notification_deliveries(key,portal_actor,category,source_resident_id,source_message_id,'
                           'chatroom_id,status,discovered_at) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING',
                           (key, actor, category, item.get('source_resident_id', ''), item['source_message_id'],
@@ -240,26 +242,18 @@ class Notifications:
             return
         key = 'notification-watch:' + actor
         state = json.loads(self.router.get_meta(key, '{}'))
-        # Poll cadence is process-local. Restart always re-reads a complete
-        # snapshot; only the durable cursor and retry state survive it.
-        state.pop('read_at', None)
-        read_at = self._read_at.get(actor)
         if self.clock() < state.get('retry_at', 0):
             return state['retry_at'] - self.clock()
         try:
-            due = not state or read_at is None or self.clock() - read_at >= 30
-            watch = {}
-            if not due:
-                # Shorten only at the full-read deadline so quiet streams still
-                # get their complete fallback snapshot every thirty seconds.
-                timeout = min(25, max(1, math.ceil(30 - (self.clock() - read_at))))
-                batch = self.portal.first_batch(actor, 'WatchMailbox', {
-                    'user_id': actor, 'after_cursor': state.get('cursor', ''), 'timeout_seconds': timeout})
-                watch = batch[-1] if batch else {}
+            # Obtain a durable boundary before loading the snapshot. Changes during
+            # the load remain visible after that cursor, including after restart.
+            batch = self.portal.first_batch(actor, 'WatchMailbox', {
+                'user_id': actor, 'after_cursor': state.get('cursor', ''), 'timeout_seconds': 25})
+            watch = batch[-1] if batch else {}
             current = None
-            if due or watch.get('keys') or watch.get('snapshot_required') or self.clock() - read_at >= 30:
-                # A full Mailbox read is slow; never block replies on that I/O.
+            if not state.get('cursor') or watch.get('keys') or watch.get('snapshot_required'):
                 current = self.snapshot(actor)
+                digest = hashlib.sha256(json.dumps(current, sort_keys=True).encode()).hexdigest()
                 snapshot_completed = self.clock()
             with self.store.lock(actor, blocking=False) as acquired:
                 if not acquired:
@@ -268,10 +262,12 @@ class Notifications:
                 if not account or account['status'] != 'active' or not any(self.preferences(actor).values()):
                     self._discard_transient(actor)
                     return
-                # Periodic complete reads also discover a newly supported category field.
-                if current is not None:
+                # A concurrent settings reset or another watcher invalidates this read.
+                if json.loads(self.router.get_meta(key, '{}')) != state:
+                    return 0
+                if current is not None and digest != state.get("digest"):
                     self.reconcile(actor, current)
-                    self._read_at[actor] = self.clock()
+                    state["digest"] = digest
                 state.update(cursor=watch.get('cursor', state.get('cursor', '')), failures=0, retry_at=0)
                 self.router.set_meta(key, json.dumps(state))
                 pending = bool(self.pending(actor))

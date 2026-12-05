@@ -4,6 +4,7 @@ FEATURE = {
     'order': 12,
     'frontend': {'named_modules': {'report': 'home_report.js'}},
     'contributions': {
+        'state.declarations': 'management_portal.features.home_report.state_inventory:STATE',
         'isa.instructions': 'management_portal.features.home_report.explanation_instructions',
         'web.instructions': 'management_portal.features.home_report.explanation_web_isa',
         'resource.registry_owner': 'management_portal.features.home_report.record_storage:OWNER',

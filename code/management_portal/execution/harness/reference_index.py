@@ -101,12 +101,13 @@ def index_states(connection) -> dict[tuple[str, str], bool]:
     }
 
 
-def build_indexes(connection) -> None:
+def build_indexes(database) -> None:
     """Build online; an interrupted concurrent build is removed and rebuilt."""
-    if not connection.autocommit:
-        raise RuntimeError("Harness reference indexes require an autocommit connection")
-    connection.execute("SELECT pg_advisory_lock(hashtextextended(current_schema() || ':harness-index-install', 0))")
-    try:
+    with database.read() as session:
+        key = session.execute("SELECT hashtextextended(current_schema() || ':harness-index-install',0)").fetchone()[0]
+    with database.advisory_lock(key, yield_session=True) as locked:
+        connection = locked.cursor(row_factory=dict_row)
+        connection.execute(sql.SQL("SET search_path TO {}").format(sql.Identifier(database.schema)))
         existing = index_states(connection)
         for name, table, expression in INDEXES:
             if existing.get((name, table)):
@@ -118,8 +119,6 @@ def build_indexes(connection) -> None:
             ))
         if not indexes_valid(connection):
             raise RuntimeError("Harness reference indexes did not become valid")
-    finally:
-        connection.execute("SELECT pg_advisory_unlock(hashtextextended(current_schema() || ':harness-index-install', 0))")
 
 
 def indexes_valid(connection) -> bool:

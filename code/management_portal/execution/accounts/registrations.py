@@ -1,4 +1,4 @@
-"""Versioned execution identities and backend roles, owned by ExecutionService.
+"""Versioned execution identities, owned by ExecutionService.
 
 Scheduler settings and login observations have their own owners. Registration
 contains only identity, initial capacity and non-secret Provider configuration.
@@ -179,27 +179,10 @@ def _check_relationships(c, row):
         raise InstructionError("instruction.conflict", "Provider 路线已被其他账号登记")
 
 
-def require_no_role_references(account_id, connection=None):
-    if connection is None:
-        with database().read() as c:
-            return require_no_role_references(account_id, c)
-    names = [row["role"] for row in connection.execute(
-        "SELECT role FROM backend_roles WHERE account_id=%s ORDER BY role", (account_id,))]
-    if names:
-        raise InstructionError("instruction.conflict", "请先修改引用该账号的 Backend 角色",
-                               details={"reason": "account.role_in_use", "roles": names})
-
-
 def delete_registration(account_id):
     """Remove the execution identity; account directories belong to the host."""
     with database().transaction("registrations") as c:
-        require_no_role_references(account_id, c)
         return bool(c.execute("DELETE FROM registrations WHERE account_id=%s", (account_id,)).rowcount)
-
-
-def roles():
-    with database().read() as c:
-        return [_decode(row) for row in c.execute("SELECT * FROM backend_roles WHERE role <> 'default' ORDER BY role")]
 
 
 def _check_version(object_id, current, expected, message):
@@ -207,52 +190,3 @@ def _check_version(object_id, current, expected, message):
     if expected is not None and current != expected:
         raise InstructionError("instruction.version_conflict", message, details={
             "object_id": object_id, "expected_version": expected, "current_version": current})
-
-
-def update_role(role, account_id, model, reasoning_effort, expected_version, actor, account_selection="auto", backend_priority=None):
-    from .selection_contract import mode
-    account_selection = mode(account_selection)
-    if backend_priority is not None:
-        from .migration_types import validate_priority
-        backend_priority = validate_priority(backend_priority)
-    if role == "default":
-        raise invalid("站点默认后端已移除，请显式指定后端或命名角色")
-    if not IDENTIFIER.fullmatch(str(role or "")):
-        raise invalid("角色名格式无效")
-    with database().transaction("registrations") as c:
-        account = c.execute("SELECT * FROM registrations WHERE account_id=%s", (account_id,)).fetchone()
-        if account is None or not account["enabled"]:
-            raise invalid("角色必须指向已启用的执行账号")
-        row = c.execute("SELECT version,backend_priority FROM backend_roles WHERE role=%s FOR UPDATE", (role,)).fetchone()
-        _check_version(role, row["version"] if row else 0, expected_version, "Backend 角色版本已改变")
-        priority = backend_priority if backend_priority is not None else (row["backend_priority"] if row else [])
-        return _decode(c.execute("""INSERT INTO backend_roles
-            (role,account_id,model,reasoning_effort,account_selection,backend_priority,version,created_at,created_by,updated_at,updated_by)
-            VALUES (%s,%s,%s,%s,%s,%s,1,%s,%s,%s,%s) ON CONFLICT(role) DO UPDATE SET
-            account_id=EXCLUDED.account_id,model=EXCLUDED.model,reasoning_effort=EXCLUDED.reasoning_effort,account_selection=EXCLUDED.account_selection,backend_priority=EXCLUDED.backend_priority,
-            version=backend_roles.version+1,updated_at=EXCLUDED.updated_at,updated_by=EXCLUDED.updated_by RETURNING *""",
-            (role, account_id, model, reasoning_effort, account_selection, Jsonb(priority), now(), actor, now(), actor)).fetchone())
-
-
-def resolve_role(requested):
-    by_role = {row["role"]: row for row in roles()}
-    if requested in by_role and by_role[requested].get("account_id"):
-        return by_role[requested]
-    raise InstructionError("instruction.conflict", "指定的 Backend 角色不存在",
-                           details={"reason": "backend_role.not_configured", "role": requested})
-
-
-def role_configuration(requested):
-    """Resolve an explicitly named role into a Resident configuration."""
-    role = resolve_role(requested)
-    row = registration(role["account_id"])
-    if not row or not row["enabled"]:
-        raise invalid("Backend 角色引用的账号已停用或不存在")
-    settings = {"backend_role": requested, "account_selection": role["account_selection"]}
-    if role["model"]:
-        settings["model"] = role["model"]
-    if role["reasoning_effort"]:
-        settings["reasoning_effort"] = role["reasoning_effort"]
-    return {"backend": row["provider"],
-            "backend_route_id": row["config"]["api_id"] if row["provider"] == "provider_api" else row["route_id"],
-            "runtime_settings": settings}

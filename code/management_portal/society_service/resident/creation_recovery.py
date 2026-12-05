@@ -1,11 +1,10 @@
 """Registration cancellation and recovery from its durable compensation outbox."""
-import hashlib
 
 from management_portal.resources import get_resource_service
 from management_portal.resources.creation import cancel_resource_creation
 from ..creation_intents import resident_creation_intent, record_intent_cancellation
 from . import record_domain as resident_record_domain
-from .lifecycle import LifecycleStepPending
+from .lifecycle import LifecyclePermanentFailure, LifecycleStepPending
 
 
 def terminal_failure(failure):
@@ -52,13 +51,13 @@ def recover_registration(step):
 
     The step was persisted before initialization. Even failure to save a
     cancellation request leaves this owner responsible for the allocation.
-    Unknown outcomes remain pending; neither age nor an idle lease is failure.
+    The allocation lock excludes the writer. An unknown outcome requires review.
     """
     key = step.get('creation_operation_id')
     if not key:
         return  # Historical compensation did not declare this responsibility.
     resource_id, actor = step['record']['resident_id'], step['actor']
-    with resident_creation_intent(resource_id) as intent:
+    with resident_creation_intent(resource_id, operation_id=key) as intent:
         if intent.key != key or intent.snapshot['record']['created_by'] != actor:
             raise ValueError('Registration recovery allocation mismatch')
         if intent.snapshot.get('completed') or resident_record_domain.find_resident(resource_id) is not None:
@@ -69,32 +68,17 @@ def recover_registration(step):
                 raise ValueError('Invalid cancellation disposition')
             result = _cancel(intent, actor, resource_id)
         else:
-            instruction_id = step.get('creation_instruction_id')
-            if not instruction_id:
-                raise LifecycleStepPending('Registration outcome requires original owner recovery')
-            expected = 'resident:' + hashlib.sha256((actor + '\0' + step['creation_request_id']).encode()).hexdigest()
-            if expected != key:
-                raise ValueError('Registration instruction identity mismatch')
-            from management_portal.hatg.store import ExecutionStore
-            from ..state_store import get_lineage_data_store
-            store = ExecutionStore(get_lineage_data_store().database)
-            with store.active_execution(instruction_id) as acquired:
-                if not acquired:
-                    raise LifecycleStepPending('Registration instruction is still active')
-                receipt = store.get(instruction_id)
-                if (not receipt or receipt['instruction_id'] != instruction_id
-                        or receipt['caller'] != actor or receipt['status'] != 'failed'):
-                    raise LifecycleStepPending('Registration has no definitive failure receipt')
-                failure = receipt.get('error') or {}
-                cleanup = (failure.get('details') or {}).get('creation_cleanup') or {}
-                # Journal preparation can commit even when registration does not.
-                # Use the registration owner's disposition only for this allocation.
-                if (failure.get('commit_state') == 'unknown' and cleanup.get('operation_id') == key
-                        and cleanup.get('resource_id') == resource_id
-                        and cleanup.get('registration_rejected') is True):
-                    failure = {**failure, 'commit_state': 'not_committed'}
-                if not terminal_failure(failure):
-                    raise LifecycleStepPending('Registration has no definitive failure receipt')
-                result = cancel_failed_registration(intent, actor, failure)
+            from management_portal.resources.creation import creation_operation_key
+            with intent.db.transaction() as conn:
+                journal = conn.execute("SELECT actor,operation_id,payload,aborted,cleanup_complete FROM resource_creations "
+                                       "WHERE resource_id=%s FOR SHARE", (resource_id,)).fetchone()
+                if (journal and journal['aborted'] and journal['cleanup_complete']
+                        and journal['actor'] == actor and journal['payload'] == intent.request
+                        and journal['operation_id'] == creation_operation_key(actor, key)):
+                    record_intent_cancellation(intent, actor, conn)
+                    return
+            raise LifecyclePermanentFailure(
+                f'Registration {key} for {resource_id} has no durable outcome; manual review required'
+            )
         if not result['cleanup_complete']:
             raise LifecycleStepPending('Registration directory cleanup is pending')

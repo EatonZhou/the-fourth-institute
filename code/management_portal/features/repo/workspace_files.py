@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from management_portal.notifications.content_files import changed_files
+
 import hashlib
 import mimetypes
 import os
@@ -326,6 +328,7 @@ def search_repo_files(
     }
 
 
+@changed_files
 def write_repo_file(
     repo_id: str,
     path: str,
@@ -383,6 +386,7 @@ def write_repo_file(
         return result
 
 
+@changed_files
 def create_repo_entry(
     repo_id: str,
     path: str,
@@ -416,6 +420,7 @@ def create_repo_entry(
         )
 
 
+@changed_files
 def move_repo_entry(
     repo_id: str,
     path: str,
@@ -450,6 +455,7 @@ def move_repo_entry(
         }
 
 
+@changed_files
 def delete_repo_file(
     repo_id: str,
     path: str,

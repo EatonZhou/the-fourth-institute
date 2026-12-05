@@ -14,7 +14,7 @@ def entry(actor, *, packaging=False):
         return None
     from management_portal.workbench.store import Store
     with Store().connect() as connection:
-        if connection.execute("SELECT 1 FROM native_entrypoints WHERE name='development'").fetchone():
+        if connection.execute("SELECT 1 FROM apps WHERE native_entrypoint='development'").fetchone():
             return None
     return {'schema': 'tfi.installation-view.v1', 'view': 'packaging' if packaging else 'development',
             'module': '/static/minimal_installation.js'}

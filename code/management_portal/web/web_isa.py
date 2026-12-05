@@ -14,7 +14,6 @@ import importlib
 import re
 import sys
 import time
-import uuid
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor, wait
 from contextlib import contextmanager
@@ -32,8 +31,6 @@ from management_portal.web.http_timing import log_slow_mailbox_read, timed_call
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-_INBOX_WATCH_EPOCH = uuid.uuid4().hex
-_INBOX_NON_INDEX_EVENTS = frozenset({"resident.activity.changed", "resident.queue.changed", "resident.runtime_settings.changed"})
 
 
 _WEB_ADAPTERS = {
@@ -277,50 +274,19 @@ def update_inbox_item(inv: Invocation) -> dict[str, Any]:
     return {"item": _inbox_entry(actor, key) or state}
 
 
-def inbox_change_keys(payload: dict[str, Any]) -> tuple[list[str], bool]:
-    """Interpret the same authorized change payload consumed by the browser."""
-    keys = {
-        f"resident:{event['resident_id']}"
-        for event in payload.get("resident_events") or []
-        if event.get("resident_id") and event.get("event_type") not in _INBOX_NON_INDEX_EVENTS
-    }
-    keys.update(f"resident:{resident_id}" for resident_id, scopes in (payload.get("resident_changes") or {}).items()
-                if "projection" in scopes)
-    projections = payload.get("projection_changes") or {}
-    index_changed = bool(projections.get("agent-conversation-index"))
-    details = (payload.get("projection_details") or {}).get("agent-conversation-index") or {}
-    explicit = {str(key) for target in details.values() for key in target.get("keys") or []}
-    keys.update(explicit)
-    snapshot = bool(payload.get("snapshot_required")) or (index_changed and not explicit)
-    return sorted(keys), snapshot
-
-
 def watch_inbox(inv: Invocation):
-    from management_portal.notifications import get_notification_hub
+    from management_portal.notifications.mailbox import watch
+    from management_portal.web.views import mailbox_sources
 
-    user_id = _named_user(inv)
-    hub = get_notification_hub()
-    current = hub.sequence
-    cursor = str(inv.argument("after_cursor") or "")
-    prefix = f"mailbox-watch-v1:{_INBOX_WATCH_EPOCH}:"
-    reset = not cursor or not cursor.startswith(prefix)
-    try:
-        after = current if reset else int(cursor.removeprefix(prefix))
-    except ValueError as exc:
-        raise invalid("无效的 WatchMailbox 游标") from exc
-    reset = reset or after < 0 or after > current or hub.cursor_has_gap(after)
-    if reset:
-        after = current
-        yield [{"keys": [], "cursor": f"{prefix}{after}", "snapshot_required": True}]
-    deadline = time.monotonic() + int(inv.argument("timeout_seconds") or 30)
-    while time.monotonic() < deadline:
-        notifications, high_watermark = hub.wait(after, timeout=max(0, deadline - time.monotonic()))
-        gap = hub.cursor_has_gap(after)
-        after = high_watermark
-        payload = web("web_read_caches")._portal_change_payload(user_id, notifications, {"resident", "projection"})
-        keys, snapshot = inbox_change_keys(payload)
-        if keys or snapshot or gap or not notifications:
-            yield [{"keys": keys, "cursor": f"{prefix}{after}", "snapshot_required": snapshot or gap}]
+    actor = _named_user(inv)
+    for batch in watch(actor, str(inv.argument("after_cursor") or ""), int(inv.argument("timeout_seconds") or 30)):
+        for update in batch:
+            try:
+                for key in update["keys"]:
+                    _require_inbox_read_target(actor, key, mailbox_sources.source_of(key))
+            except (PermissionError, LookupError, InstructionError):
+                update.update(keys=[], snapshot_required=True)
+        yield batch
 
 
 def _named_user(inv: Invocation) -> str:

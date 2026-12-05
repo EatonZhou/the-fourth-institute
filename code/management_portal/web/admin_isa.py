@@ -130,11 +130,6 @@ def wall_status(inv):
     return _scheduling("web.wall_scheduling_status")()
 
 
-@_result(unavailable=True, failure_message="无法保存 WALL 定时任务状态", bad_input=True)
-def wall_enabled(inv):
-    return _scheduling("web.wall_set_scheduling_enabled")(inv.argument("enabled"))
-
-
 @_result(unavailable=True, bad_input=True)
 def feature_status(inv):
     return portal_feature_switches.status(inv.argument("name"), inv.caller)
@@ -178,7 +173,6 @@ HANDLERS = {
     "SubmitPortalDataAreaMove": move_area,
     "GetPortalInstanceOperation": instance_operation,
     "GetPortalWallScheduling": wall_status,
-    "SetPortalWallScheduling": wall_enabled,
     "GetPortalFeatureSwitch": feature_status,
     "SetPortalFeatureSwitch": feature_enabled,
     "GetPortalAccessControl": access_control,

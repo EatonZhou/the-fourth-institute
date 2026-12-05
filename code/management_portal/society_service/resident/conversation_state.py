@@ -11,7 +11,7 @@ from management_common.location_records import located_record
 
 
 from .conversation_events import ConversationEvents
-from .conversation_settings import runtime_settings
+from .conversation_settings import PROJECTION, runtime_settings
 from .conversation_inputs import ConversationInputs
 from .conversation_messages import ConversationMessages
 from .conversation_records import ACTIVITY_CHANGED, DEFAULT_HISTORY_LIMIT, INPUT_STATES, LIVE_CHANNEL, LIVE_EVENT_TYPES, MAX_HISTORY_LIMIT, QUEUE_CHANGED, RESIDENT_CONVERSATION_SCHEMA, STATE_CHANGED, compact_json, default_state, live_activity_event, message_from_storage, normalized_state, protocol_activities, protocol_queue, required_resident_id
@@ -102,7 +102,7 @@ class ConversationProjection:
                 row = connection.execute(
                     f"SELECT c.{column}{intake_columns} FROM residents AS r "
                     "LEFT JOIN conversation_states AS c ON c.resident_id = r.resident_id "
-                    "WHERE r.resident_id = %s AND r.deleted_at IS NULL",
+                    "WHERE r.resident_id = %s",
                     (stream_id,),
                 ).fetchone()
                 if row is None:
@@ -198,7 +198,7 @@ class ConversationProjection:
         stream_id = required_resident_id(resident_id)
         with self.state_store.database.read() as connection:
             row = connection.execute(
-                'SELECT * FROM conversation_states WHERE resident_id = %s',
+                PROJECTION + ' WHERE resident_id = %s',
                 (stream_id,),
             ).fetchone()
             if row is None:
@@ -206,7 +206,8 @@ class ConversationProjection:
                     'SELECT 1 FROM residents WHERE resident_id = %s',
                     (stream_id,),
                 ).fetchone()
-                if resident is None:
+                from management_common.state import deletions
+                if resident is None and deletions.get(connection, "resident", stream_id) is None:
                     raise KeyError(stream_id)
         return self._current_projection_from_row(stream_id, row, self.queues([stream_id])[stream_id])
 
@@ -255,8 +256,7 @@ class ConversationProjection:
                 batch = selected[offset:offset + 500]
                 placeholders = ",".join("%s" for _ in batch)
                 for row in connection.execute(
-                    "SELECT * FROM conversation_states "
-                    f"WHERE resident_id IN ({placeholders})",
+                    PROJECTION + f" WHERE resident_id IN ({placeholders})",
                     batch,
                 ).fetchall():
                     rows[str(row["resident_id"])] = row
@@ -264,7 +264,7 @@ class ConversationProjection:
                     str(row["resident_id"])
                     for row in connection.execute(
                         "SELECT resident_id FROM residents "
-                        f"WHERE resident_id IN ({placeholders}) AND deleted_at IS NULL",
+                        f"WHERE resident_id IN ({placeholders})",
                         batch,
                     ).fetchall()
                 )
@@ -282,7 +282,7 @@ class ConversationProjection:
         if not selected:
             return {}
         with self.state_store.database.read_transaction() as connection:
-            rows = connection.execute('SELECT resident_id,intake_open FROM residents WHERE resident_id=ANY(%s) AND deleted_at IS NULL',(selected,)).fetchall()
+            rows = connection.execute('SELECT resident_id,intake_open FROM residents WHERE resident_id=ANY(%s)',(selected,)).fetchall()
             turns = resident_execution_storage.read(connection, selected, content=False)
             queued = {}
             for row in connection.execute(
@@ -397,7 +397,7 @@ class ConversationProjection:
         queue = self.queues([resident_id])[resident_id]
         with self.state_store.database.read() as connection:
             row = connection.execute(
-                'SELECT * FROM conversation_states WHERE resident_id = %s',
+                PROJECTION + ' WHERE resident_id = %s',
                 (resident_id,),
             ).fetchone()
             if row is None:

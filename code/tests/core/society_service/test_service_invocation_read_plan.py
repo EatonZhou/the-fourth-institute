@@ -13,6 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 from unittest.mock import Mock
 
+from tests.support.shared_search_invocation_test_support import activate_search
 import pytest
 
 from management_portal.society_service import server
@@ -143,7 +144,7 @@ def test_historical_plan_read_projects_existing_fences_without_changing_receipts
     for batch in plan["batches"]:
         store.observe(job(), "knowledge", batch["batch_id"], plan["plan_fingerprint"], status)
     if fence == "refresh":
-        prepare(runtime, job(generation=2))
+        prepare(runtime, activate_search(job(generation=2)))
     else:
         store.cancel(job(), "knowledge", deleted=fence == "delete")
     expected = store.get(job(), "knowledge")
@@ -192,8 +193,7 @@ def test_parent_and_fence_projection_share_one_committed_read_snapshot(runtime, 
 
     def commit_new_head():
         # Another connection commits a newer search head while the read is in progress.
-        with store.database.transaction() as writer:
-            writer.execute("UPDATE service_search_heads SET generation=2")
+        activate_search(job(generation=2))
 
     def publish_new_head(selected_store, connection, key, record):
         writer = threading.Thread(target=commit_new_head)
@@ -205,7 +205,7 @@ def test_parent_and_fence_projection_share_one_committed_read_snapshot(runtime, 
     assert runtime.owner.read_plan(job=job(), surface="knowledge") == plan
     monkeypatch.setattr(ServiceInvocationStore, "_project", project)
     current = runtime.owner.read_plan(job=job(), surface="knowledge")
-    assert not current["fenced"] and not current["is_current_generation"]
+    assert current["fence_reason"] == "superseded" and not current["is_current_generation"]
 
 
 def test_read_plan_reaches_rpc_read_dispatch_with_nullable_and_error_contracts(runtime, tmp_path, socket_rpc_authenticator):

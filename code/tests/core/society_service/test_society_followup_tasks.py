@@ -2,6 +2,7 @@
 
 :module: lineage.team
 """
+from tests.support.resident_lifecycle_operations_test_support import task_relation
 from tests.support import society_publication_test_support as pub
 import pytest
 
@@ -63,7 +64,7 @@ def test_failed_branch_compensation_survives_worker_restart(future_creation_stor
         pub.followup(followup_tasks.task_key("branch_attachment", rid))
     assert ops.pending(rid)
     with ops.store.database.read() as c:
-        key = c.execute("SELECT operation_id FROM resident_lifecycle_operations WHERE resident_id=%s", (rid,)).fetchone()[0]
+        key = c.execute(f"SELECT operation_id FROM {task_relation()} WHERE resident_id=%s", (rid,)).fetchone()[0]
     if error is RuntimeError:
         assert inline_attempts == [key]
     errors = []

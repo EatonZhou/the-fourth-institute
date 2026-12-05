@@ -61,8 +61,6 @@ DECLARATIONS += (
     view("StartResidentRecommendation", "请求推荐 Resident。", (R("query", description="用于匹配候选项的查询文本"), P("limit", "integer", "本次最多返回的条目数"), P("resident_ids", "array", "将检索限制到这些候选 Resident")), (P("resident_id", description="Resident 的稳定 ID"), P("message_id", description="消息的稳定 ID")), write=True, category="resident"),
     view("GetLatestResidentRecommendation", "读取当前调用者最近的推荐。", (), (R("status", description="当前操作或任务的状态"),), category="resident"),
     view("GetResidentRecommendationResult", "读取推荐请求的结果。", (R("resident_id", description="Resident 的稳定 ID"), R("message_id", description="消息的稳定 ID")), (R("status", description="当前操作或任务的状态"),), category="resident"),
-    view("SearchRoutingEvalResidents", "查询路由校正使用的 Resident 目录。", (P("query", description="用于匹配候选项的查询文本"), P("limit", "integer", "本次最多返回的条目数")), (P("residents", "array", "当前调用者可见的 Resident 列表"),), category="resident"),
-    view("SubmitRoutingEvalCorrection", "保存路由评估的校正。", (R("query", description="用于匹配候选项的查询文本"), P("predicted", "array", "需要校正的原始预测列表"), P("ground_truth_resident_id", description="校正后应选择的 Resident"), P("ground_truth_action", description="校正后应执行的动作"), P("rationale", description="给出本次校正的理由")), (P("status", description="当前操作或任务的状态"),), write=True, category="resident"),
 )
 
 RESIDENT = R("resident_id", description="Resident 的稳定 ID")
@@ -95,7 +93,6 @@ def knowledge(name, description, parameters, result, write=False, *, target=""):
 
 
 KB = R("kb_id", description="知识条目的统一标识")
-ARCHIVE = R("archive_id", description="当前用户的知识归档任务 ID")
 SCOPE = P("resource_scope", description="资源目录类别 knowledge、skill、repo、article、experiment 或已启用的 paper，省略时读取 knowledge")
 SEARCH = R("search_id", description="语义检索任务的稳定 ID")
 DECLARATIONS += (
@@ -112,17 +109,6 @@ DECLARATIONS += (
     knowledge("DeleteKnowledgeDetail", "移除知识条目及其所属文件。", (KB,), (R("deleted", "boolean", "是否已删除目标对象", replay=True), P("kb_id", description="知识条目的统一标识", replay=True)), True, target="kb_id"),
     knowledge("GetKnowledgeChat", "读取知识条目绑定的聊天。", (KB, P("project_id", description="所属 Project 的登记 ID")), (P("resident_id", description="Resident 的稳定 ID"),)),
     knowledge("PrepareKnowledgeChat", "准备条目聊天的发送或设置操作。", (KB, P("message", description="准备发送给条目聊天的消息"), P("purpose", description="准备发送消息或设置会话", enum=("send", "settings")), P("project_id", description="所属 Project 的登记 ID")), (P("resident_id", description="Resident 的稳定 ID"),), True, target="kb_id"),
-    knowledge("ListKnowledgeArchives", "列出当前用户的知识归档任务。", (P("limit", "integer", "本次最多返回的条目数"),), (R("jobs", "array", "当前可见的任务及其状态"),)),
-    knowledge("GetKnowledgeArchive", "读取一个归档任务的状态。", (ARCHIVE,), (R("job", "object", "后台任务及其当前状态"),)),
-    knowledge("CreateKnowledgeArchive", "提交原始材料建立归档任务。",
-              (P("source_kind", description="归档原材料的来源类别"), P("title", description="显示标题", allow_empty=True), P("project_hint", description="建议归档到的 Project", allow_empty=True), P("archive_policy", description="本次归档使用的条目整理策略"), P("user_hint", description="用户对归档内容的补充要求", allow_empty=True), P("source_text", description="用于归档的原始材料文本", allow_empty=True), P("source_items", "array", "提交归档的结构化材料列表")),
-              (R("job", "object", "后台任务及其当前状态"),), True),
-    knowledge("SendKnowledgeArchiveMessage", "向归档任务发送消息。", (ARCHIVE, R("content", description="本次操作的正文"), P("message_id", description="消息的稳定 ID"), P("input_media", "array", "附加到归档消息的媒体引用")), (R("job", "object", "后台任务及其当前状态"),), True, target="archive_id"),
-    knowledge("UpdateArchiveCandidates", "更新归档候选条目。", (ARCHIVE, R("candidates", "array", "更新后的归档候选条目列表")), (R("job", "object", "后台任务及其当前状态"),), True, target="archive_id"),
-    knowledge("GenerateArchiveDrafts", "生成所选条目的归档草稿。", (ARCHIVE,), (R("job", "object", "后台任务及其当前状态"),), True, target="archive_id"),
-    knowledge("SaveArchiveDraft", "保存指定归档草稿。", (ARCHIVE, R("draft_id", description="归档任务内的草稿标识"), R("content", description="本次操作的正文", allow_empty=True)), (R("job", "object", "后台任务及其当前状态"),), True, target="archive_id"),
-    knowledge("ApplyArchiveDrafts", "正式应用所选归档草稿并更新索引。", (ARCHIVE, R("draft_ids", "array", "本次应用的归档草稿标识列表")), (P("job", "object", "后台任务及其当前状态"),), True, target="archive_id"),
-    knowledge("DeleteKnowledgeArchive", "删除当前用户的指定归档任务。", (ARCHIVE,), (P("deleted", "boolean", "是否已删除目标对象"),), True, target="archive_id"),
     view("ListCatalogSemanticSearches", "列出当前调用者可见的目录语义检索。", (SCOPE,), (R("searches", "array", "当前主体在该目录内可见的检索任务"),), category="resource"),
     view("StartCatalogSemanticSearch", "在所选资源目录启动语义检索。", (SCOPE, R("query", description="用于匹配候选项的查询文本"), P("project_id", description="Paper 检索可选的工程筛选")), (SEARCH,), category="resource", write=True),
     view("RefreshCatalogSemanticSearch", "刷新已有目录语义检索。", (SCOPE, SEARCH), (SEARCH,), category="resource", write=True, target="search_id"),

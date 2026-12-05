@@ -31,7 +31,6 @@ def new_lineage_base(
         "nodes": [],
         "edges": [],
         "function_blocks": [],
-        "fragments": [],
         "revision": 0,
         "layout_revision": 0,
         "runtime_revision": 0,

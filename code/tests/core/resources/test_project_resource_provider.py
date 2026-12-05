@@ -257,7 +257,9 @@ def test_project_summary_seed_uses_current_layout_and_preserves_edits(
     :module: workflow.project
     :design: decision_4648f7fa3295
     """
-    write_projects({"projects": [], "status_vocab": ["active"]})
+    write_projects({"projects": [], "status_vocab": ["active"], "tag_vocab": [
+        {"id": name, "folder": name, "description": name} for name in ("plan", "review", "todo")
+    ]})
     monkeypatch.setattr(project, "PROJECTS_ROOT", tmp_path / "Projects")
     payload = {"id": "摘要项目", "project_type": "company", "language": language}
     project.create_project(payload, actor="alice", operation_id="summary-seed")
@@ -268,6 +270,7 @@ def test_project_summary_seed_uses_current_layout_and_preserves_edits(
     assert {p.name for p in root.iterdir()} == {"summary.md", "workspace", "agents", "knowledge_base"}
     for directory in ("workspace", "agents", "knowledge_base"):
         assert f"`{directory}/`" in summary["text"] and (root / directory).is_dir()
+    assert {p.name for p in (root / "knowledge_base").iterdir()} == {"plan"}
     assert (root / "workspace" / "README.md").is_file()
     assert (root / "workspace" / "HDD").is_dir()
     assert "language" not in project_registry.project("摘要项目")

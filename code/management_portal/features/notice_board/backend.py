@@ -1,28 +1,24 @@
 from __future__ import annotations
 
 from management_common.canonical_json import canonical_json
-import base64
 import hashlib
 import os
 import re
 import secrets
 import threading
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 from typing import Any
 
 
 from management_common.clock import utc_now as _now_datetime, utc_now_iso_micros as _now_iso
-from ...society_service.conversation import read_state as conversation_read_state
+from management_common.state import deletions, reads
 from ...web.views.mailbox_sources import MailboxSource
-from ...notifications import publish_local_projection_change
-from .store import NoticeState
-from . import classification_store
+from ...notifications import publish_projection_change
+from .store import NoticeState, database, post_revision, read_positions
+
 
 
 NOTICE_BOARD_SCHEMA = "tfi.portal.notice_board.v1"
-NOTICE_BOARD_MODERATION_SCHEMA = "tfi.portal.notice_board_moderation.v1"
-NOTICE_BOARD_READS_SCHEMA = "tfi.portal.notice_board_reads.v1"
 NOTICE_BOARD_CATEGORIES = (
     {"id": "bug", "label": "Bug"},
     {"id": "request", "label": "需求"},
@@ -92,24 +88,18 @@ class NoticeBoardBackend:
         stale_after_days: int = NOTICE_BOARD_STALE_AFTER_DAYS,
     ) -> None:
         self.posts = NoticeState("posts")
-        self.moderation = NoticeState("moderation")
-        self.reads = NoticeState("reads")
         self.stale_after_days = max(1, int(stale_after_days))
         self._thread_lock = threading.RLock()
 
     def list_posts(self, actor: str) -> dict[str, Any]:
         clean_actor = self._require_actor(actor)
-        with self._thread_lock, self.posts.transaction():
+        with self._thread_lock, self.posts.transaction() as connection:
             record = self._load_record()
-            moderation = self._load_moderation()
-            reads = self._load_reads(record)
+            positions = read_positions(connection, clean_actor)
         posts = []
         for post in record["posts"]:
-            summary = self._post_summary(
-                post,
-                featured=self._featured_entry(moderation, post["post_id"]),
-            )
-            read_revision = self._read_revision(reads, clean_actor, post["post_id"])
+            summary = self._post_summary(post)
+            read_revision = positions[post["post_id"]]
             summary["unread"] = read_revision < post["notification_revision"]
             summary["unread_kind"] = (
                 "post" if summary["unread"] and read_revision <= 0 else
@@ -135,69 +125,19 @@ class NoticeBoardBackend:
     def get_post(self, actor: str, post_id: str) -> dict[str, Any]:
         self._require_actor(actor)
         clean_post_id = self._clean_post_id(post_id)
-        with self._thread_lock, self.posts.transaction():
+        with self._thread_lock, self.posts.transaction() as connection:
             post = self._find_post(self._load_record(), clean_post_id)
-            featured = self._featured_entry(
-                self._load_moderation(),
-                clean_post_id,
-            )
         return {
             "post": self._public_post(
                 post,
-                featured=featured,
                 actor=actor,
             ),
-        }
-
-    def classification_source(self, post_id: str) -> dict[str, str]:
-        clean_post_id = self._clean_post_id(post_id)
-        with self._thread_lock, self.posts.transaction():
-            post = self._find_post(self._load_record(), clean_post_id)
-        return {
-            "post_id": clean_post_id,
-            "title": post["title"],
-            "content": post["content"],
-            "category": post["category"],
-            "fingerprint": self._classification_fingerprint(post),
-        }
-
-    def apply_automatic_category(
-        self,
-        post_id: str,
-        *,
-        expected_fingerprint: str,
-        category: object,
-    ) -> dict[str, Any]:
-        clean_post_id = self._clean_post_id(post_id)
-        clean_category = self._clean_category(category)
-        changed = False
-        with self._thread_lock, self.posts.transaction():
-            record = self._load_record()
-            post = self._find_post(record, clean_post_id)
-            if self._classification_fingerprint(post) != expected_fingerprint:
-                return {"post_id": clean_post_id, "status": "stale", "changed": False}
-            if post["category"] != clean_category:
-                post["category"] = clean_category
-                self._write_record(record)
-                changed = True
-        if changed:
-            classification_store.database().after_commit(lambda: publish_local_projection_change(
-                "notice-board",
-                clean_post_id,
-                fields=["category"],
-                details={"source": "automatic-classifier"},
-            ))
-        return {
-            "post_id": clean_post_id,
-            "status": "updated" if changed else "unchanged",
-            "changed": changed,
-            "category": clean_category,
         }
 
     def mention_events(self, actor: str) -> list[dict[str, Any]]:
         clean_actor = self._require_actor(actor)
         actor_key = clean_actor.casefold()
-        with self._thread_lock, self.posts.transaction():
+        with self._thread_lock, self.posts.transaction() as connection:
             record = self._load_record()
         events: list[dict[str, Any]] = []
         for post in record["posts"]:
@@ -276,26 +216,17 @@ class NoticeBoardBackend:
         }
         with self._thread_lock, self.posts.transaction() as connection:
             record = self._load_record()
-            reads = self._load_reads(record)
             if len(record["posts"]) >= MAX_POSTS:
                 raise ValueError("notice board has reached its post limit")
             record["posts"].append(post)
-            self._set_read_revision(
-                reads,
-                clean_actor,
-                post["post_id"],
-                post["notification_revision"],
-                read_at=created_at,
-            )
+            reads.set_position(connection, clean_actor, mailbox_key(post["post_id"]), post["notification_revision"])
             self._write_record(record)
-            self._write_reads(reads)
             self._sync_permissions(post["post_id"], author=clean_actor, connection=connection)
-            classification_store.create_job(connection, post, self._classification_fingerprint(post))
-        mentioned = self._mentions_in_text(clean_content) - {clean_actor.casefold()}
-        self._alert_mentions(post["post_id"], mentioned, f"post:{created_at}")
+            mentioned = self._mentions_in_text(clean_content) - {clean_actor.casefold()}
+            self._alert_mentions(connection, post, mentioned, f"post:{created_at}")
         self._publish_mentions_changed(post["post_id"], mentioned)
         return {
-            "post": self._public_post(post, featured={}, actor=actor),
+            "post": self._public_post(post, actor=actor),
         }
 
     def update_post(
@@ -320,9 +251,8 @@ class NoticeBoardBackend:
             field="post content",
             max_chars=MAX_POST_CHARS,
         )
-        with self._thread_lock, self.posts.transaction():
+        with self._thread_lock, self.posts.transaction() as connection:
             record = self._load_record()
-            moderation = self._load_moderation()
             post = self._find_post(record, clean_post_id)
             _require_post_revision(post, expected_revision)
             previous_mentions = self._mentions_in_text(post["content"])
@@ -340,10 +270,11 @@ class NoticeBoardBackend:
             for added in current_mentions - previous_mentions:
                 post_mentions[added] = {"mentioned_at": edited_at}
             post["mentions"] = post_mentions
+            added = current_mentions - previous_mentions - {clean_actor.casefold()}
+            if added:
+                post["notification_revision"] += 1
             self._write_record(record)
-        self._alert_mentions(
-            clean_post_id, current_mentions - previous_mentions - {clean_actor.casefold()}, f"post:{edited_at}",
-        )
+            self._alert_mentions(connection, post, added, f"post:{edited_at}")
         self._publish_mentions_changed(
             clean_post_id,
             (previous_mentions | current_mentions) - {clean_actor.casefold()},
@@ -351,30 +282,9 @@ class NoticeBoardBackend:
         return {
             "post": self._public_post(
                 post,
-                featured=self._featured_entry(moderation, clean_post_id),
                 actor=actor,
             ),
         }
-
-    def resolve_image(self, actor: str, image_id: str) -> tuple[bytes, str]:
-        """The bytes and content type of an image pasted by the earlier board."""
-        from .legacy_images import IMAGE_ID, get
-
-        self._require_actor(actor)
-        clean_image_id = str(image_id or "").strip()
-        if not IMAGE_ID.fullmatch(clean_image_id):
-            raise ValueError("invalid notice board image ID")
-        document = get(clean_image_id)
-        if document is None:
-            raise FileNotFoundError("notice board image not found")
-        content_type = {
-            ".png": "image/png",
-            ".jpg": "image/jpeg",
-            ".jpeg": "image/jpeg",
-            ".gif": "image/gif",
-            ".webp": "image/webp",
-        }[Path(clean_image_id).suffix.casefold()]
-        return base64.b64decode(str(document.get("data_base64") or "")), content_type
 
     def add_reply(self, actor: str, post_id: str, content: str, *,
                   expected_revision: object | None = None) -> dict[str, Any]:
@@ -386,10 +296,8 @@ class NoticeBoardBackend:
             max_chars=MAX_REPLY_CHARS,
         )
         created_at = _now_iso()
-        with self._thread_lock, self.posts.transaction():
+        with self._thread_lock, self.posts.transaction() as connection:
             record = self._load_record()
-            moderation = self._load_moderation()
-            reads = self._load_reads(record)
             post = self._find_post(record, clean_post_id)
             _require_post_revision(post, expected_revision)
             replies = post["replies"]
@@ -405,23 +313,15 @@ class NoticeBoardBackend:
             )
             post["notification_revision"] += 1
             post["updated_at"] = created_at
-            self._set_read_revision(
-                reads,
-                clean_actor,
-                post["post_id"],
-                post["notification_revision"],
-                read_at=created_at,
-            )
+            reads.set_position(connection, clean_actor, mailbox_key(post["post_id"]), post["notification_revision"])
             self._write_record(record)
-            self._write_reads(reads)
-        mentioned = self._mentions_in_text(clean_content) - {clean_actor.casefold()}
-        self._alert_mentions(clean_post_id, mentioned, f"reply:{replies[-1]['reply_id']}")
+            mentioned = self._mentions_in_text(clean_content) - {clean_actor.casefold()}
+            self._alert_mentions(connection, post, mentioned, f"reply:{replies[-1]['reply_id']}")
         self._publish_mentions_changed(clean_post_id, mentioned)
         return {
             "reply": dict(replies[-1]),
             "post": self._public_post(
                 post,
-                featured=self._featured_entry(moderation, clean_post_id),
                 actor=actor,
             ),
         }
@@ -439,31 +339,23 @@ class NoticeBoardBackend:
             raise ValueError("pinned must be a boolean")
         if featured is not None and not isinstance(featured, bool):
             raise ValueError("featured must be a boolean")
-        with self._thread_lock, self.posts.transaction():
+        with self._thread_lock, self.posts.transaction() as connection:
             record = self._load_record()
             post = self._find_post(record, clean_post_id)
             _require_post_revision(post, expected_revision)
-            moderation = self._load_moderation()
             marked_at = _now_iso() if pinned or featured else ""
             if pinned is not None:
                 post["pinned"] = pinned
                 post["pinned_at"] = marked_at if pinned else ""
                 post["pinned_by"] = clean_actor if pinned else ""
-                self._write_record(record)
             if featured is not None:
-                featured_posts = moderation["featured_posts"]
-                if featured:
-                    featured_posts[clean_post_id] = {
-                        "featured_at": marked_at,
-                        "featured_by": clean_actor,
-                    }
-                else:
-                    featured_posts.pop(clean_post_id, None)
-                self._write_moderation(moderation)
+                post.update(featured=featured, featured_at=marked_at if featured else "",
+                            featured_by=clean_actor if featured else "")
+            self._write_record(record)
+        self._publish_mentions_changed(clean_post_id, set())
         return {
             "post": self._public_post(
                 post,
-                featured=self._featured_entry(moderation, clean_post_id),
                 actor=actor,
             ),
         }
@@ -478,20 +370,20 @@ class NoticeBoardBackend:
         self._require_actor(actor)
         clean_post_id = self._clean_post_id(post_id)
         with self._thread_lock, self.posts.transaction() as connection:
+            if deletions.get(connection, "notice", clean_post_id):
+                return {"deleted": True, "post_id": clean_post_id}
             record = self._load_record()
             post = self._find_post(record, clean_post_id)
             _require_post_revision(post, expected_revision)
             mentioned_actors = self._mentioned_actors_in_post(post)
+            from ...hatg.kernel import current_instruction_id, new_instruction_id
+
+            deletions.record(connection, "notice", clean_post_id, title=post["title"],
+                             owner_id=post["author"], deleted_by=actor,
+                             cause=current_instruction_id() or new_instruction_id("web"))
             record["posts"].remove(post)
-            reads = self._load_reads(record)
-            reads["baseline_revisions"].pop(clean_post_id, None)
-            for user_state in reads["users"].values():
-                user_state["posts"].pop(clean_post_id, None)
+            reads.forget_conversation(connection, mailbox_key(clean_post_id))
             self._write_record(record)
-            self._write_reads(reads)
-            moderation = self._load_moderation()
-            if moderation["featured_posts"].pop(clean_post_id, None) is not None:
-                self._write_moderation(moderation)
             self._sync_permissions(clean_post_id, deleted=True, connection=connection)
         self._publish_mentions_changed(clean_post_id, mentioned_actors)
         return {"deleted": True, "post_id": clean_post_id}
@@ -512,32 +404,20 @@ class NoticeBoardBackend:
             raise ValueError("notification revision must be an integer") from exc
         if requested_revision < 1:
             raise ValueError("notification revision must be positive")
-        with self._thread_lock, self.posts.transaction():
-            record = self._load_record()
-            post = self._find_post(record, clean_post_id)
+        with self._thread_lock, self.posts.transaction() as connection:
+            post = post_revision(connection, clean_post_id)
             _require_post_revision(post, expected_revision)
-            reads = self._load_reads(record)
             accepted_revision = min(
                 requested_revision,
                 int(post["notification_revision"]),
             )
-            self._set_read_revision(
-                reads,
-                clean_actor,
-                clean_post_id,
-                accepted_revision,
-            )
-            self._write_reads(reads)
+            key = mailbox_key(clean_post_id)
+            previous = reads.get_position(connection, clean_actor, key)
+            saved_revision = max(post["read_baseline"] if previous is None else previous, accepted_revision)
+            reads.set_position(connection, clean_actor, key, saved_revision)
             current_revision = int(post["notification_revision"])
-            saved_revision = self._read_revision(reads, clean_actor, clean_post_id)
-        # Reading the whole post on Home reads its mentions in Mailbox too.
-        if saved_revision >= current_revision and conversation_read_state.read_through(
-            clean_actor, [mailbox_key(clean_post_id)],
-        ):
-            publish_local_projection_change(
-                "agent-conversation-index", clean_post_id, fields=["notice-board-mentions"],
-                details={"source": "notice-board"},
-            )
+        if previous != saved_revision:
+            self._publish_mentions_changed(clean_post_id, {clean_actor}, private=True)
         return {
             "post_id": clean_post_id,
             "read_revision": saved_revision,
@@ -550,17 +430,16 @@ class NoticeBoardBackend:
 
         clean_actor = self._require_actor(actor)
         clean_post_id = self._clean_post_id(post_id)
-        with self._thread_lock, self.posts.transaction():
-            record = self._load_record()
-            post = self._find_post(record, clean_post_id)
+        with self._thread_lock, self.posts.transaction() as connection:
+            post = post_revision(connection, clean_post_id)
             _require_post_revision(post, expected_revision)
-            reads = self._load_reads(record)
             current_revision = int(post["notification_revision"])
             revision = max(0, current_revision - 1)
-            user = reads["users"].setdefault(str(clean_actor).casefold(), {"actor": clean_actor, "posts": {}})
-            user["actor"] = clean_actor
-            user["posts"][clean_post_id] = {"revision": revision, "read_at": _now_iso()}
-            self._write_reads(reads)
+            key = mailbox_key(clean_post_id)
+            previous = reads.get_position(connection, clean_actor, key)
+            reads.set_position(connection, clean_actor, key, revision)
+        if previous != revision:
+            self._publish_mentions_changed(clean_post_id, {clean_actor}, private=True)
         return {
             "post_id": clean_post_id,
             "read_revision": revision,
@@ -579,9 +458,8 @@ class NoticeBoardBackend:
         clean_actor = self._require_actor(actor)
         clean_post_id = self._clean_post_id(post_id)
         clean_reply_id = self._clean_reply_id(reply_id)
-        with self._thread_lock, self.posts.transaction():
+        with self._thread_lock, self.posts.transaction() as connection:
             record = self._load_record()
-            moderation = self._load_moderation()
             post = self._find_post(record, clean_post_id)
             _require_post_revision(post, expected_revision)
             reply = next(
@@ -606,7 +484,6 @@ class NoticeBoardBackend:
         return {
             "post": self._public_post(
                 post,
-                featured=self._featured_entry(moderation, clean_post_id),
                 actor=actor,
             ),
         }
@@ -634,21 +511,23 @@ class NoticeBoardBackend:
         return actors
 
     @staticmethod
-    def _alert_mentions(post_id: str, actors: set[str], event: str) -> None:
-        """The mentioned users' Mailbox rows are created with the mention."""
+    def _alert_mentions(connection, post, actors, event):
         if actors:
-            conversation_read_state.alert(actors, mailbox_key(post_id), event)
+            reads.alert(connection, actors, mailbox_key(post["post_id"]), event,
+                        position=post["notification_revision"])
 
     @staticmethod
-    def _publish_mentions_changed(post_id: str, actors: set[str]) -> None:
+    def _publish_mentions_changed(post_id: str, actors: set[str], *, private=False) -> None:
+        db = database().database
+        db.after_commit(lambda: publish_projection_change("notice-board", post_id, actors=sorted(actors) if private else None))
         if not actors:
             return
-        publish_local_projection_change(
+        db.after_commit(lambda: publish_projection_change(
             "agent-conversation-index",
             post_id,
             fields=["notice-board-mentions"],
-            details={"source": "notice-board"},
-        )
+            details={"source": "notice-board"}, actors=sorted(actors),
+        ))
 
     def _load_record(self) -> dict[str, Any]:
         payload = self.posts.read({"schema": NOTICE_BOARD_SCHEMA, "posts": []})
@@ -662,139 +541,8 @@ class NoticeBoardBackend:
             "posts": [self._normalize_post(post) for post in posts if isinstance(post, dict)],
         }
 
-    def _load_moderation(self) -> dict[str, Any]:
-        payload = self.moderation.read({"schema": NOTICE_BOARD_MODERATION_SCHEMA, "featured_posts": {}})
-        if not isinstance(payload, dict):
-            raise RuntimeError(
-                "notice board moderation storage must contain a JSON object"
-            )
-        raw_featured = payload.get("featured_posts")
-        if not isinstance(raw_featured, dict):
-            raise RuntimeError(
-                "notice board moderation storage has an invalid featured_posts map"
-            )
-        return {
-            "schema": NOTICE_BOARD_MODERATION_SCHEMA,
-            "featured_posts": {
-                str(post_id): {
-                    "featured_at": str(entry.get("featured_at") or ""),
-                    "featured_by": str(entry.get("featured_by") or ""),
-                }
-                for post_id, entry in raw_featured.items()
-                if _POST_ID_RE.fullmatch(str(post_id))
-                and isinstance(entry, dict)
-            },
-        }
-
-    def _load_reads(self, record: dict[str, Any]) -> dict[str, Any]:
-        payload = self.reads.read()
-        if payload is None:
-            reads = {
-                "schema": NOTICE_BOARD_READS_SCHEMA,
-                "baseline_revisions": {
-                    post["post_id"]: int(post["notification_revision"])
-                    for post in record.get("posts") or []
-                    if isinstance(post, dict) and _POST_ID_RE.fullmatch(post["post_id"])
-                },
-                "users": {},
-            }
-            return reads
-        if not isinstance(payload, dict):
-            raise RuntimeError("notice board read-state storage must contain an object")
-        raw_baseline = payload.get("baseline_revisions")
-        raw_users = payload.get("users")
-        if not isinstance(raw_baseline, dict) or not isinstance(raw_users, dict):
-            raise RuntimeError("notice board read-state storage has an invalid shape")
-        baseline: dict[str, int] = {}
-        for post_id, revision in raw_baseline.items():
-            try:
-                normalized_revision = max(0, int(revision))
-            except (TypeError, ValueError):
-                continue
-            if _POST_ID_RE.fullmatch(str(post_id)):
-                baseline[str(post_id)] = normalized_revision
-        users: dict[str, dict[str, Any]] = {}
-        for actor_key, raw_user in raw_users.items():
-            if not isinstance(raw_user, dict):
-                continue
-            raw_posts = raw_user.get("posts")
-            if not isinstance(raw_posts, dict):
-                continue
-            posts: dict[str, dict[str, Any]] = {}
-            for post_id, raw_entry in raw_posts.items():
-                if not _POST_ID_RE.fullmatch(str(post_id)):
-                    continue
-                if isinstance(raw_entry, dict):
-                    revision = raw_entry.get("revision")
-                    read_at = str(raw_entry.get("read_at") or "")
-                else:
-                    revision = raw_entry
-                    read_at = ""
-                try:
-                    normalized_revision = max(0, int(revision))
-                except (TypeError, ValueError):
-                    continue
-                posts[str(post_id)] = {
-                    "revision": normalized_revision,
-                    "read_at": read_at,
-                }
-            clean_actor_key = str(actor_key or "").strip().casefold()
-            if clean_actor_key:
-                users[clean_actor_key] = {
-                    "actor": str(raw_user.get("actor") or actor_key),
-                    "posts": posts,
-                }
-        return {
-            "schema": NOTICE_BOARD_READS_SCHEMA,
-            "baseline_revisions": baseline,
-            "users": users,
-        }
-
     def _write_record(self, record: dict[str, Any]) -> None:
         self.posts.replace(record)
-
-    def _write_moderation(self, moderation: dict[str, Any]) -> None:
-        self.moderation.replace(moderation)
-
-    def _write_reads(self, reads: dict[str, Any]) -> None:
-        self.reads.replace(reads)
-
-    @staticmethod
-    def _read_revision(
-        reads: dict[str, Any],
-        actor: str,
-        post_id: str,
-    ) -> int:
-        baseline = int(reads["baseline_revisions"].get(post_id) or 0)
-        user = reads["users"].get(str(actor or "").casefold()) or {}
-        entry = (user.get("posts") or {}).get(post_id)
-        return int(entry.get("revision") or 0) if entry is not None else baseline
-
-    @classmethod
-    def _set_read_revision(
-        cls,
-        reads: dict[str, Any],
-        actor: str,
-        post_id: str,
-        revision: int,
-        *,
-        read_at: str | None = None,
-    ) -> None:
-        actor_key = str(actor or "").casefold()
-        user = reads["users"].setdefault(
-            actor_key,
-            {"actor": actor, "posts": {}},
-        )
-        user["actor"] = actor
-        accepted_revision = max(
-            cls._read_revision(reads, actor, post_id),
-            int(revision),
-        )
-        user["posts"][post_id] = {
-            "revision": accepted_revision,
-            "read_at": str(read_at or _now_iso()),
-        }
-
 
     @staticmethod
     def _normalize_post(post: dict[str, Any]) -> dict[str, Any]:
@@ -835,6 +583,10 @@ class NoticeBoardBackend:
                 int(post.get("notification_revision") or (len(replies) + 1)),
             ),
             "mentions": mentions,
+            "read_baseline": int(post.get("read_baseline") or 0),
+            "featured": bool(post.get("featured")),
+            "featured_at": post.get("featured_at") or "",
+            "featured_by": post.get("featured_by") or "",
             "pinned": bool(post.get("pinned")),
             "pinned_at": str(post.get("pinned_at") or ""),
             "pinned_by": str(post.get("pinned_by") or ""),
@@ -853,8 +605,6 @@ class NoticeBoardBackend:
     @staticmethod
     def _post_summary(
         post: dict[str, Any],
-        *,
-        featured: dict[str, Any],
     ) -> dict[str, Any]:
         return {
             "post_id": post["post_id"],
@@ -870,9 +620,9 @@ class NoticeBoardBackend:
             "pinned": post["pinned"],
             "pinned_at": post["pinned_at"],
             "pinned_by": post["pinned_by"],
-            "featured": bool(featured),
-            "featured_at": str(featured.get("featured_at") or ""),
-            "featured_by": str(featured.get("featured_by") or ""),
+            "featured": bool(post.get("featured")),
+            "featured_at": str(post.get("featured_at") or ""),
+            "featured_by": str(post.get("featured_by") or ""),
         }
 
     @classmethod
@@ -880,13 +630,12 @@ class NoticeBoardBackend:
         cls,
         post: dict[str, Any],
         *,
-        featured: dict[str, Any],
         actor: str,
     ) -> dict[str, Any]:
         """The full post; post mutations follow the permission scheme, and replies belong to their authors."""
         from management_common.actor_identity import same_actor
 
-        result = cls._post_summary(post, featured=featured)
+        result = cls._post_summary(post)
         result["content"] = post["content"]
         result["can_edit"] = True
         result["can_delete"] = True
@@ -931,22 +680,6 @@ class NoticeBoardBackend:
     @classmethod
     def _time_sort_key(cls, value: object) -> datetime:
         return cls._parse_datetime(value) or datetime.min.replace(tzinfo=timezone.utc)
-
-    @staticmethod
-    def _classification_fingerprint(post: dict[str, Any]) -> str:
-        source = canonical_json({
-                "title": str(post.get("title") or ""),
-                "content": str(post.get("content") or ""),
-            }).encode("utf-8")
-        return hashlib.sha256(source).hexdigest()
-
-    @staticmethod
-    def _featured_entry(
-        moderation: dict[str, Any],
-        post_id: str,
-    ) -> dict[str, Any]:
-        entry = (moderation.get("featured_posts") or {}).get(post_id)
-        return dict(entry) if isinstance(entry, dict) else {}
 
     @classmethod
     def _should_fold(

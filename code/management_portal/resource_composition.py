@@ -73,16 +73,6 @@ def install_permission_ports():
         return backends.api_backends(ids, arguments)
 
     runtime_ports.bind_backend_readers(provider_account=account_backends, model_api=api_backends)
-    settings = None
-
-    def permission_enabled():
-        nonlocal settings
-        if settings is None:
-            from .execution.service_settings import ExecutionSettings
-            settings = ExecutionSettings(initialize=False)
-        return settings.permission_system_enabled()
-
-    runtime_ports.bind_permission_switch(permission_enabled)
     runtime_ports.bind_resource_facts(runtime_ports.ResourceFacts(**{
         name: resource_fact(name) for name in (
             'descriptors', 'readonly_residents', 'projects', 'registered_paths',
@@ -97,20 +87,9 @@ def install_permission_ports():
 @cache
 def install_resource_and_permission_ports():
     install_directory_move_participants()
-    from management_portal.permission_system.runtime_ports import bind_permission_switch
     from management_portal.resources.permission_facts_adapter import install_permission_resource_facts
     from management_portal.resources.service_ports import ResourceServicePorts, bind_resource_service_ports
     from management_portal.society_service.resource_port_adapter import install_society_resource_ports
-
-    settings = None
-
-    def permission_enabled():
-        nonlocal settings
-        if settings is None:
-            from management_portal.execution.service_settings import ExecutionSettings
-
-            settings = ExecutionSettings(initialize=False)
-        return settings.permission_system_enabled()
 
     def execution_status(execution_id, *, include_events, include_result):
         from management_portal.execution.service import get_execution_service
@@ -167,7 +146,6 @@ def install_resource_and_permission_ports():
         return cancel_run(job, deleted=deleted)
 
     install_search(SearchRuntime(cancel_search))
-    bind_permission_switch(permission_enabled)
     install_permission_resource_facts()
     install_society_resource_ports()
     def install_workbench_resolver(service):

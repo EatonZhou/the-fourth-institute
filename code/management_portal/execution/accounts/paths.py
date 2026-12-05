@@ -25,8 +25,6 @@ def account_home(provider: str, account_id: str) -> Path:
     return registered_home(row)
 
 
-
-
 def codex_socket_path(account_id: str) -> Path:
     return instance_runtime_root() / "s" / f"codex-{validate_account_id(account_id)}.sock"
 

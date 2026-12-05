@@ -6,15 +6,14 @@ from management_portal.execution.resident import tool_prompt_store as owner
 
 def test_generation_replay_unknown_values_and_no_change_revision():
     with owner.database().transaction() as c:
-        c.execute("INSERT INTO tool_prompt_receipts VALUES('session',91,%s::jsonb)", ('{"generation":"g1","fingerprints":{"a":"old"},"opaque":{"false":false,"empty":null}}',))
-        c.execute('INSERT INTO tool_prompt_revision VALUES(1,100)')
+        c.execute("INSERT INTO tool_prompt_receipts VALUES('session',%s::jsonb)", ('{"generation":"g1","fingerprints":{"a":"old"},"opaque":{"false":false,"empty":null}}',))
     assert owner.compacted('session','g2')
     assert not owner.delivered('session',{'a':'stale'},'g1')
     assert owner.delivered('session',{'a':'new'},'g2')
-    with owner.database().read() as c:before=c.execute("SELECT xmin::text,revision FROM tool_prompt_receipts WHERE session_key='session'").fetchone()
+    with owner.database().read() as c:before=c.execute("SELECT xmin::text FROM tool_prompt_receipts WHERE session_key='session'").fetchone()
     assert not owner.compacted('session','g2')
     assert not owner.delivered('session',{'a':'new'},'g2')
-    with owner.database().read() as c:after=c.execute("SELECT xmin::text,revision FROM tool_prompt_receipts WHERE session_key='session'").fetchone()
+    with owner.database().read() as c:after=c.execute("SELECT xmin::text FROM tool_prompt_receipts WHERE session_key='session'").fetchone()
     assert before==after
     assert owner.get('session')['opaque']=={'false':False,'empty':None}
     with pytest.raises(RuntimeError):

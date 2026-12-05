@@ -44,7 +44,8 @@ def retire_identity_directory(identity, root, *, connection, actor, deleted_at):
     deps.require_ready(connection)
     s = deps.schema()
     location = cleanup_location(root)
-    previous = connection.execute(f'SELECT root,plan FROM {s}.identity_retirements WHERE identity=%s', (identity,)).fetchone()
+    from management_common.state import deletions
+    previous = deletions.directory_plan(connection, identity)
     if previous:
         if previous['root'] != location:
             raise ValueError('Retired identity directory changed')
@@ -80,7 +81,7 @@ def retire_identity_directory(identity, root, *, connection, actor, deleted_at):
     for wid in workspace_ids:
         row = connection.execute(f'SELECT * FROM {store.table} WHERE workspace_id=%s FOR UPDATE', (wid,)).fetchone()
         expected = next(e for e in selected if e['kind'] == 'workspace' and e['object_id'] == wid)
-        if (not row or row['deleted_at'] or row['owner_id'] != identity
+        if (not row or row['owner_id'] != identity
                 or cleanup_location(cleanup_path(row['path'])) != expected['location']):
             raise deps.DirectoryDependenciesMissing('Workspace ownership changed without dependency refresh')
         workspace_paths.append(str(cleanup_path(row['path'])))
@@ -98,8 +99,7 @@ def retire_identity_directory(identity, root, *, connection, actor, deleted_at):
         'workspace_ids': workspace_ids, 'workspace_paths': workspace_paths,
         'preserved_paths': sorted(preserved), 'cleanup_roots': [str(path) for path in sorted(roots)],
         'cleanup_ids': cleanup_ids}
-    connection.execute(f'INSERT INTO {s}.identity_retirements(identity,root,plan) VALUES (%s,%s,%s)',
-                       (identity, location, json.dumps(plan)))
+    deletions.freeze_directory(connection, identity, location, plan)
     return plan
 
 
@@ -144,15 +144,15 @@ def migrate_dependencies(connection, *, identities=None, identity_source=None, c
         queue.refresh_reservations(row['operation_id'], connection=connection)
     workspace_table = '"' + _database_schema('workspace') + '".workspaces'
     deps.install_source_guard(connection, table=workspace_table, kind='workspace', key='workspace_id',
-        watched=['path', 'owner_id', 'deleted_at'], condition='NEW.deleted_at IS NULL')
-    for row in connection.execute(f'SELECT workspace_id FROM {workspace_table} WHERE deleted_at IS NULL').fetchall():
+        watched=['path','owner_id'])
+    for row in connection.execute(f'SELECT workspace_id FROM {workspace_table}').fetchall():
         check_budget()
         refresh_workspace(connection, row['workspace_id'])
     from ..registry_store import collection_groups
     # Feature descriptors keep the same Resource directory contract, while
     # their owner tables must be guarded after an offline archive restore too.
     groups = dict(collection_groups(sorted(COLLECTIONS)))
-    for name in sorted({'registry_documents', *groups}):
+    for name in sorted(groups):
         table = '"' + _database_schema('resource_registry') + '".' + name
         deps.install_source_guard(connection, table=table, kind='resource',
             key="collection || ':' || {row}.document_id", watched=['collection','document_id','document_json'],

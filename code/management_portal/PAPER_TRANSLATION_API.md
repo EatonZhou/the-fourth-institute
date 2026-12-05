@@ -1,29 +1,17 @@
-# Reader translation HTTP contract
+# Reader translation instructions
 
-This module owns the Google/DeepSeek Reader feature and the explicit Moonshot Model API option. It does not enable the
-earlier Resident/Kimi translation experiments or change any default model route.
+The Reader uses the authenticated `builtin:paper` tool through `/api/tools/execute`.
+`RequestPaperReaderTranslation` accepts `expected_principal` and a `request`
+containing the selected text, language codes, mode, current document descriptor
+and operation ID. Optional `refresh` requests a new translation. The client sends
+the same operation ID as the instruction idempotency key for retransmission.
 
-POST `/paper/api/reader/translation` accepts exactly:
+`GetPaperReaderTranslation` takes the task ID and checks the caller's current
+access to the document before returning the result. Replayed submissions carry
+the task reference. The client retrieves its current representation with this
+instruction. `CancelPaperReaderTranslation` also requires the original requester.
+PDF bytes are served by the authenticated ranged GET endpoint.
 
-```json
-{"operation_id":"client-generated-stable-id","text":"The experiment uses three samples.","source_language":"en","target_language":"zh-CN","mode":"auto","document":{"paper_id":"...","attachment_id":"...","attachment_version":"..."},"refresh":false}
-```
-
-`mode` is `auto`, `google`, `deepseek` or `kimi`; default UI choice is `auto`. Text is
-1–16000 UTF8 bytes; total JSON body at most 32768 bytes. `refresh` is optional.
-Document fields are selectors only: the authoritative Reader owner resolves them
-and checks current Paper access. Browser actor, provider/model, paths, arbitrary
-prompts and claimed shared scopes are rejected. Terminology currently uses an
-explicit empty `none-v1` recipe; new terms/settings require a new key.
-
-GET the same path with `?task_id=...` observes an existing task/Execution and may
-publish its completed result. It does not start a Google request or submit an
-Execution. POST with the original operation/body can recover a prepared binding;
-only its original saved Execution ID and exact request can be resubmitted through
-ExecutionService's durable idempotence. An interrupted Google request is *not*
-inferred to be a timeout; it fails and requires an explicit new operation.
-
-POST `/paper/api/reader/translation/cancel` accepts only `{"task_id":"..."}`.
 Cancelling a merged task affects all waiters of that same private task. Already
 completed results stay completed. While Google is active, cancel acknowledgement
 may still show `running`; its observer drops late output and settles `cancelled`.
@@ -36,13 +24,10 @@ constraints. Authorization is repeated on every lookup, cache hit, observation,
 before model admission and result publication. A disabled account cannot read or
 publish through its stale context. No alternate privileged actor is used.
 
-Successful HTTP responses have task_id, status, text, error, cache, provider,
+Successful instruction results have task_id, status, text, error, cache, provider,
 model, google_request_ms and total_ms. Status is queued/running/succeeded/failed/
 cancelled. Error is null or `{code,message}`; failed results are never cached.
-`cache` is miss/inflight/hit/operation. API errors use `{error:{code,message}}`:
-400 invalid_request, 401 authentication_required, 403 access_denied,
-404 not_found, 409 principal_changed/operation_conflict, 413 request_too_large,
-503 service_unavailable. No upstream body or credentials are returned.
+`cache` is miss/inflight/hit/operation. The instruction kernel reports authorization, validation and owner errors. No upstream body or credentials are returned.
 
 `google_request_ms` measures the original real Google transport interval. The
 absolute 3-second budget starts immediately before HTTP open, after preflight,
@@ -135,7 +120,7 @@ Execution ID; timeout60s and zero retries. The final body contains one concise
 system instruction, the user translation material, `thinking:{type:"disabled"}`,
 `max_tokens:4096`, `stream:false`. Only wire `response.model` is reported; missing
 model stays null. Failed/truncated responses do not become successful cache hits.
-GET observes only, cancellation uses the existing execution owner, a new manual
+GetPaperReaderTranslation observes only, cancellation uses the existing execution owner, a new manual
 operation is required to retry a failed task; no cross-provider retry occurs.
 
 Official model instructions: https://huggingface.co/moonshotai/Kimi-K2.6
@@ -158,15 +143,15 @@ model retries; the Kimi fallback receives a different, durable immutable Executi
 ID. The DeepSeek request/ID and fallback reason remain in delivery storage; final
 provider/model and fallback provenance are cached with the actual result.
 
-POST admits one bounded local continuation per task/owner (maximum16 concurrent,
+RequestPaperReaderTranslation admits one bounded local continuation per task/owner (maximum16 concurrent,
 180s observation window). Existing database leases and Execution idempotence
 remain authoritative across observers; models are never raced. This continuation
 only observes and advances a terminal predecessor, retaining original context and
 rechecking current principal/document authorization at each step. It holds no DB
-transaction during RPC/network waits. GET does not prepare or submit a new stage.
+transaction during RPC/network waits. GetPaperReaderTranslation does not prepare or submit a new stage.
 Cancellation is rechecked before each stage and submission. A process restart,
 authorization loss or an exhausted observation window cannot invent a failure or
-advance an unproven predecessor; a new explicit POST can resume the same task and
+advance an unproven predecessor; a new explicit request can resume the same task and
 saved Execution IDs. No task is automatically reposted by the browser. Kimi is
 attempted at most once and has no further fallback. Missing frozen Kimi configuration
 ends the failed chain explicitly without choosing an alternative API.

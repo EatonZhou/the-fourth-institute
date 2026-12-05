@@ -10,17 +10,19 @@ from collections import defaultdict
 from collections.abc import Mapping
 from typing import Any
 from management_common.database.time import decode_times
+from management_common.json_columns import json_text
 
 from .. import blackboard_storage; from . import edge_storage
 from ..lineage.definition_contract import EDGE_FAMILIES, PROGRAM_SCHEMA
 from ..definition_collections import column, declarations, decode, matches_encoded_row, typed_values, upsert_many, validate_fields
 
 
-NODE_TYPES = ("resident", "event_source", "effect", "seed", "function_block")
-WIRE_TYPES = ("route", "target", "watch")
+# Historical decision components keep their stored kind when the board constraint is widened.
+NODE_TYPES = ("resident", "event_source", "effect", "seed", "function_block", "blackboard",
+              "loop", "filter", "selector", "reducer")
+WIRE_TYPES = ("route", "target", "watch", "attach")
 RELATION_TYPES = ("inheritance", "absorption", "handoff", "candidate_fork")
 COMPONENT_FIELDS = {"title": "text", "client_key": "text", "config": "object", "created_by_principal_id": "text"}
-RESIDENT_FIELDS = {"origin_seed_id": "text"}
 CONTROL_FIELDS = {"control_kind":"text", "control_settings":"object"}
 EDGE_FIELDS = {
     "label": "text", "client_key": "text", "config": "object",
@@ -31,18 +33,15 @@ BLOCK_FIELDS = {"title": "text", "template_id": "text", "created_at": "instant",
 
 COLUMNS = {
     **edge_storage.COLUMNS,
-    "lineage_decision_nodes": ("node_id", "control_kind", "control_settings_json"),
-    "lineage_nodes": ("node_id", "lineage_id", "node_type", "deleted_at"),
+    "lineage_nodes": ("node_id", "lineage_id", "node_type", "control"),
     "lineage_node_references": ("lineage_id", "node_id"),
     "lineage_components": ("node_id", *[column(k, v) for k, v in COMPONENT_FIELDS.items()]),
-    "lineage_resident_nodes": ("node_id", *[column(k, v) for k, v in RESIDENT_FIELDS.items()]),
-    "lineage_edges": ("edge_id", "lineage_id", "edge_type", "source_node_id", "source_port", "target_node_id", "target_port", *[column(k, v) for k, v in EDGE_FIELDS.items()], "deleted_at"),
-    "lineage_observation_targets": ("edge_id", "target_edge_id"),
+    "lineage_edges": ("edge_id", "lineage_id", "edge_type", "source_node_id", "source_port", "target_node_id", "target_port", *[column(k, v) for k, v in EDGE_FIELDS.items()], "target_edge_id"),
     "function_blocks": ("function_block_id", "lineage_id", "title", "template_id", "x", "y", "created_at", "created_by", "updated_at", "updated_by", "role_json"),
     "function_block_elements": ("function_block_id", "element_id", "element_kind", "element_key"),
 }
 RECOVERY_INDEXES = {
-    "lineage_event_sources_idx": "ON lineage_nodes(lineage_id,node_id) WHERE node_type='event_source' AND deleted_at IS NULL",
+    "lineage_event_sources_idx": "ON lineage_nodes(lineage_id,node_id) WHERE node_type='event_source'",
 }
 
 
@@ -50,66 +49,53 @@ def observation_lineage_ids(connection: Any, event_types: set[str]) -> set[str]:
     """Bootstrap enabled observations, including timers not yet assigned a cursor."""
     return {row["lineage_id"] for row in connection.execute("""
         SELECT n.lineage_id FROM lineage_nodes n JOIN lineage_components c USING(node_id)
-        LEFT JOIN event_source_progress p ON p.lineage_id=n.lineage_id AND p.source_id=n.node_id
-        WHERE n.node_type='event_source' AND n.deleted_at IS NULL
+        LEFT JOIN lineage_program_work p ON p.lineage_id=n.lineage_id AND p.collection='event_sources' AND p.key=n.node_id
+        WHERE n.node_type='event_source'
             AND c.config_json->>'event_type'=ANY(%s)
-            AND COALESCE(p.checkpoint_json->>'paused','false')<>'true'
+            AND COALESCE(p.payload->>'paused','false')<>'true'
     """, (sorted(event_types),)).fetchall()}
-
-
-def install_decision_nodes(connection):
-    """Install optional authoring metadata before the owner starts taking requests."""
-    connection.execute("""CREATE TABLE IF NOT EXISTS lineage_decision_nodes (
-        node_id TEXT PRIMARY KEY REFERENCES lineage_nodes(node_id) ON DELETE CASCADE,
-        control_kind TEXT NOT NULL CHECK(control_kind IN ('filter','selector','reducer','loop')),
-        control_settings_json JSONB NOT NULL)""")
 
 
 def create_schema(connection: Any) -> None:
     connection.execute(f"""CREATE TABLE lineage_nodes (
-        node_id TEXT PRIMARY KEY, lineage_id TEXT NOT NULL REFERENCES lineages(lineage_id),
-        node_type TEXT CHECK(node_type IN {NODE_TYPES}), deleted_at TIMESTAMPTZ,
-        CHECK(node_type <> 'resident' OR deleted_at IS NULL),
-        CHECK(node_type IS NOT NULL OR deleted_at IS NOT NULL))""")
-    connection.execute("CREATE INDEX lineage_nodes_lineage_idx ON lineage_nodes(lineage_id,node_type,node_id) WHERE deleted_at IS NULL")
+        node_id TEXT PRIMARY KEY, lineage_id TEXT NOT NULL REFERENCES lineages(lineage_id) ON DELETE CASCADE,
+        node_type TEXT NOT NULL CHECK(node_type IN {NODE_TYPES}),
+        control JSONB CHECK(control IS NULL OR (control ? 'control_kind' AND control->>'control_kind' IN ('filter','selector','reducer','loop'))))""")
+    connection.execute("CREATE INDEX lineage_nodes_lineage_idx ON lineage_nodes(lineage_id,node_type,node_id)")
     connection.execute("""CREATE TABLE lineage_node_references (
-        lineage_id TEXT NOT NULL REFERENCES lineages(lineage_id),
-        node_id TEXT NOT NULL REFERENCES lineage_nodes(node_id) DEFERRABLE INITIALLY DEFERRED,
+        lineage_id TEXT NOT NULL REFERENCES lineages(lineage_id) ON DELETE CASCADE,
+        node_id TEXT NOT NULL REFERENCES lineage_nodes(node_id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED,
         PRIMARY KEY(lineage_id,node_id))""")
-    for table, fields in (("lineage_components", COMPONENT_FIELDS), ("lineage_resident_nodes", RESIDENT_FIELDS)):
-        connection.execute(f"CREATE TABLE {table} (node_id TEXT PRIMARY KEY REFERENCES lineage_nodes(node_id), {declarations(fields)})")
+    connection.execute(f"CREATE TABLE lineage_components (node_id TEXT PRIMARY KEY REFERENCES lineage_nodes(node_id) "
+                       f"ON DELETE CASCADE, {declarations(COMPONENT_FIELDS)})")
     connection.execute(f"""CREATE TABLE lineage_edges (
-        edge_id TEXT PRIMARY KEY, lineage_id TEXT NOT NULL REFERENCES lineages(lineage_id),
+        edge_id TEXT PRIMARY KEY, lineage_id TEXT NOT NULL REFERENCES lineages(lineage_id) ON DELETE CASCADE,
         edge_type TEXT CHECK(edge_type IN {WIRE_TYPES + RELATION_TYPES}),
-        source_node_id TEXT REFERENCES lineage_nodes(node_id) DEFERRABLE INITIALLY DEFERRED,
-        source_port TEXT, target_node_id TEXT REFERENCES lineage_nodes(node_id) DEFERRABLE INITIALLY DEFERRED,
+        source_node_id TEXT REFERENCES lineage_nodes(node_id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED,
+        source_port TEXT, target_node_id TEXT REFERENCES lineage_nodes(node_id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED,
         target_port TEXT, {declarations(EDGE_FIELDS)},
-        deleted_at TIMESTAMPTZ,
-        CONSTRAINT lineage_edges_endpoints_check CHECK(deleted_at IS NOT NULL OR
-            (edge_type IS NOT NULL AND source_node_id IS NOT NULL AND (target_node_id IS NOT NULL OR edge_type='watch'))),
+        target_edge_id TEXT REFERENCES lineage_edges(edge_id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED,
+        CONSTRAINT lineage_edges_endpoints_check CHECK(edge_type IS NOT NULL AND source_node_id IS NOT NULL AND (target_node_id IS NOT NULL OR edge_type='watch')),
         CONSTRAINT lineage_edges_binding_ports_check CHECK(edge_type NOT IN ('watch','target') OR
             (target_port IS NULL AND source_port IS NOT NULL AND (edge_type<>'watch' OR source_port='watch'))))""")
     edge_storage.create_schema(connection)
-    connection.execute("CREATE INDEX lineage_edges_lineage_idx ON lineage_edges(lineage_id,edge_type,edge_id) WHERE deleted_at IS NULL")
+    connection.execute("CREATE INDEX lineage_edges_lineage_idx ON lineage_edges(lineage_id,edge_type,edge_id)")
     connection.execute("CREATE INDEX lineage_edges_source_idx ON lineage_edges(source_node_id)")
     connection.execute("CREATE INDEX lineage_edges_target_idx ON lineage_edges(target_node_id)")
     for name, definition in RECOVERY_INDEXES.items():
         connection.execute(f"CREATE INDEX {name} {definition}")
-    connection.execute("""CREATE TABLE lineage_observation_targets (
-        edge_id TEXT PRIMARY KEY REFERENCES lineage_edges(edge_id),
-        target_edge_id TEXT NOT NULL REFERENCES lineage_edges(edge_id) DEFERRABLE INITIALLY DEFERRED)""")
     create_function_block_schema(connection)
 
 
 def create_function_block_schema(connection: Any) -> None:
     connection.execute("""CREATE TABLE function_blocks (
-        function_block_id TEXT PRIMARY KEY REFERENCES lineage_nodes(node_id),
-        lineage_id TEXT NOT NULL REFERENCES lineages(lineage_id),
+        function_block_id TEXT PRIMARY KEY REFERENCES lineage_nodes(node_id) ON DELETE CASCADE,
+        lineage_id TEXT NOT NULL REFERENCES lineages(lineage_id) ON DELETE CASCADE,
         title TEXT NOT NULL DEFAULT '', template_id TEXT, x DOUBLE PRECISION, y DOUBLE PRECISION,
         created_at TIMESTAMPTZ NOT NULL, created_by TEXT NOT NULL,
         updated_at TIMESTAMPTZ NOT NULL, updated_by TEXT NOT NULL, role_json JSONB)""")
     connection.execute("""CREATE TABLE function_block_elements (
-        function_block_id TEXT NOT NULL REFERENCES function_blocks(function_block_id),
+        function_block_id TEXT NOT NULL REFERENCES function_blocks(function_block_id) ON DELETE CASCADE,
         element_id TEXT NOT NULL,
         element_kind TEXT NOT NULL CHECK(element_kind IN ('resident','component','wire','function_block')),
         element_key TEXT, PRIMARY KEY(function_block_id,element_id))""")
@@ -176,43 +162,36 @@ def put(connection: Any, lineage_id: str, value: Mapping[str, Any]) -> None:
         connection.executemany("INSERT INTO lineage_nodes(node_id,lineage_id,node_type) VALUES (%s,%s,'resident') "
                                "ON CONFLICT(node_id) DO NOTHING", [(rid, lineage_id) for rid in missing])
         homes.update(resident_homes(missing))
-    resident_rows = []
     controls = []
     for item in value.get("nodes") or []:
         rid = item["id"]
         if homes[rid] != lineage_id:
             continue
-        validate_fields(item, {"id", *RESIDENT_FIELDS, *CONTROL_FIELDS, "title", "resident_title", "backend", "created_at", "updated_at", "x", "y", "role", "workspace", "status", "last_execution"}, "Resident graph projection")
+        validate_fields(item, {"id", *CONTROL_FIELDS, "title", "resident_title", "backend", "created_at", "updated_at", "x", "y", "role", "workspace", "status", "last_execution"}, "Resident graph projection")
         if item.get("control_kind"):
-            controls.append({"node_id":rid, **typed_values(item, CONTROL_FIELDS)})
-        resident_rows.append({"node_id": rid, **typed_values(item, RESIDENT_FIELDS)})
-    upsert_many(connection, "lineage_resident_nodes", ("node_id",), resident_rows)
+            controls.append((rid, {k: item[k] for k in CONTROL_FIELDS if k in item}))
     _reconcile(connection, "lineage_node_references", "lineage_id", lineage_id, ("node_id",), [{"node_id": rid} for rid in resident_ids if homes[rid] != lineage_id])
     component_nodes = []
     component_rows = []
     for item in components:
         validate_fields(item, {"id", "kind", "x", "y", *COMPONENT_FIELDS, *CONTROL_FIELDS}, "component")
-        if blackboard_storage.is_board(item):
-            # Blackboards are stored beside the graph tables (blackboard_storage).
-            continue
         if item.get("control_kind"):
-            controls.append({"node_id":item["id"], **typed_values(item, CONTROL_FIELDS)})
+            controls.append((item["id"], {k: item[k] for k in CONTROL_FIELDS if k in item}))
         component_nodes.append({"node_id": item["id"], "lineage_id": lineage_id, "node_type": item["kind"]})
         component_rows.append({"node_id": item["id"], **typed_values(item, COMPONENT_FIELDS)})
     _put_nodes(connection, component_nodes)
     upsert_many(connection, "lineage_components", ("node_id",), component_rows)
-    connection.execute("""DELETE FROM lineage_decision_nodes d USING lineage_nodes n
-        WHERE d.node_id=n.node_id AND n.lineage_id=%s AND NOT (d.node_id=ANY(%s))""",
-        (lineage_id, [row["node_id"] for row in controls]))
-    upsert_many(connection, "lineage_decision_nodes", ("node_id",), controls)
+    connection.execute("UPDATE lineage_nodes SET control=NULL WHERE lineage_id=%s AND control IS NOT NULL "
+                       "AND NOT(node_id=ANY(%s))", (lineage_id, [node for node, _ in controls]))
+    if controls:
+        connection.executemany("UPDATE lineage_nodes SET control=%s WHERE node_id=%s AND control IS DISTINCT FROM %s",
+                               [(json_text(control), node, json_text(control)) for node, control in controls])
     desired_owners = {e["id"]: b["id"] for b in blocks for e in b.get("elements") or []}
     removed_members = [(row['function_block_id'], row['element_id']) for row in connection.execute(
         "SELECT e.function_block_id,e.element_id FROM function_block_elements e JOIN function_blocks b USING(function_block_id) WHERE b.lineage_id=%s", (lineage_id,)).fetchall()
         if desired_owners.get(row['element_id']) != row['function_block_id']]
     if removed_members:
         connection.executemany("DELETE FROM function_block_elements WHERE function_block_id=%s AND element_id=%s", removed_members)
-    block_ids = [b["id"] for b in blocks]
-    connection.execute("DELETE FROM function_blocks WHERE lineage_id=%s AND NOT(function_block_id=ANY(%s))", (lineage_id, block_ids))
     block_nodes, block_rows = [], []
     for item in blocks:
         validate_fields(item, {"id", "x", "y", "elements", "family", "duty", *BLOCK_FIELDS}, "Function Block")
@@ -227,17 +206,12 @@ def put(connection: Any, lineage_id: str, value: Mapping[str, Any]) -> None:
     edge_ids = {e["id"] for e in all_edges}
     if len(edge_ids) != len(all_edges):
         raise ValueError("Graph edge IDs must be unique")
-    blackboard_storage.put(connection, lineage_id, value)
-    boards = blackboard_storage.board_ids(value)
-    all_edges = [e for e in all_edges if not blackboard_storage.is_binding(e, boards)]
-    edge_rows, observations = [], []
+    edge_rows = []
     for item in all_edges:
         validate_fields(item, {"id", "type", "kind", "family", "source", "target", "source_port", "target_port", *EDGE_FIELDS, "items", "execution"}, "edge")
         kind = item.get("kind") or item["type"]
         observed_edge = kind == "watch" and item["target"] in edge_ids
-        edge_rows.append({"edge_id": item["id"], "lineage_id": lineage_id, "edge_type": kind, "source_node_id": item["source"], "source_port": item.get("source_port"), "target_node_id": None if observed_edge else item["target"], "target_port": item.get("target_port"), **typed_values(item, EDGE_FIELDS)})
-        if observed_edge:
-            observations.append({"edge_id": item["id"], "target_edge_id": item["target"]})
+        edge_rows.append({"edge_id": item["id"], "lineage_id": lineage_id, "edge_type": kind, "source_node_id": item["source"], "source_port": item.get("source_port"), "target_node_id": None if observed_edge else item["target"], "target_port": item.get("target_port"), "target_edge_id": item["target"] if observed_edge else None, **typed_values(item, EDGE_FIELDS)})
     # The definition lock is held by the writer. Compare canonical JSON values,
     # not wire JSON strings against the driver's decoded dictionaries.
     if edge_rows:
@@ -248,13 +222,6 @@ def put(connection: Any, lineage_id: str, value: Mapping[str, Any]) -> None:
                      or not matches_encoded_row(old_edges[row['edge_id']], row)]
     upsert_many(connection, "lineage_edges", ("edge_id",), edge_rows)
     edge_storage.put_many(connection, all_edges)
-    current_observations = {row['edge_id']: row['target_edge_id'] for row in connection.execute(
-        'SELECT edge_id,target_edge_id FROM lineage_observation_targets WHERE edge_id=ANY(%s)', (list(edge_ids),)).fetchall()}
-    removed = set(current_observations) - {row['edge_id'] for row in observations}
-    if removed:
-        connection.execute('DELETE FROM lineage_observation_targets WHERE edge_id=ANY(%s)', (list(removed),))
-    upsert_many(connection, 'lineage_observation_targets', ('edge_id',), [
-        row for row in observations if current_observations.get(row['edge_id']) != row['target_edge_id']])
 
 
 def read_many(connection: Any, lineage_ids: list[str]) -> dict[str, dict[str, Any]]:
@@ -265,16 +232,14 @@ def read_many(connection: Any, lineage_ids: list[str]) -> dict[str, dict[str, An
     node_ids = [n["node_id"] for n in nodes]
     resident_ids = {n["node_id"] for n in nodes if n["node_type"] == "resident"}
     residents = {r["resident_id"]: decode_times(r, ("created_at", "updated_at")) for r in connection.execute("SELECT resident_id,title,backend,created_at,updated_at FROM residents WHERE resident_id=ANY(%s)", (list(resident_ids),)).fetchall()} if resident_ids else {}
-    controls = {row["node_id"]:decode(row, CONTROL_FIELDS) for row in connection.execute(
-        "SELECT * FROM lineage_decision_nodes WHERE node_id=ANY(%s)", (node_ids,)).fetchall()}
-    resident_facts = {r["node_id"]: decode(r, RESIDENT_FIELDS) for r in connection.execute("SELECT * FROM lineage_resident_nodes WHERE node_id=ANY(%s)", (list(resident_ids),)).fetchall()} if resident_ids else {}
+    controls = {row["node_id"]: row["control"] for row in nodes if row["control"]}
     for lid, rid in [(n["lineage_id"], n["node_id"]) for n in nodes if n["node_type"] == "resident"]:
         # Registration publishes the node before the Resident in one transaction.
         # A deferred FK checks the completed pair at commit.
         row = residents.get(rid, {})
-        result[lid]["nodes"].append({"id": rid, **{k: v for k, v in row.items() if k != "resident_id" and v is not None}, **resident_facts.get(rid, {}), **controls.get(rid, {})})
+        result[lid]["nodes"].append({"id": rid, **{k: v for k, v in row.items() if k != "resident_id" and v is not None}, **controls.get(rid, {})})
     components = {r["node_id"]: decode(r, COMPONENT_FIELDS) for r in connection.execute("SELECT * FROM lineage_components WHERE node_id=ANY(%s)", (node_ids,)).fetchall()} if node_ids else {}
-    blocks = {r["function_block_id"]: {"id": r["function_block_id"], **decode(r, BLOCK_FIELDS), "x": r["x"], "y": r["y"], "elements": []} for r in connection.execute("SELECT b.* FROM function_blocks b JOIN lineage_nodes n ON n.node_id=b.function_block_id WHERE b.lineage_id=ANY(%s) AND n.deleted_at IS NULL", (lineage_ids,)).fetchall()}
+    blocks = {r["function_block_id"]: {"id": r["function_block_id"], **decode(r, BLOCK_FIELDS), "x": r["x"], "y": r["y"], "elements": []} for r in connection.execute("SELECT b.* FROM function_blocks b JOIN lineage_nodes n ON n.node_id=b.function_block_id WHERE b.lineage_id=ANY(%s)", (lineage_ids,)).fetchall()}
     if blocks:
         for row in connection.execute("SELECT * FROM function_block_elements WHERE function_block_id=ANY(%s) ORDER BY element_id", (list(blocks),)).fetchall():
             blocks[row["function_block_id"]]["elements"].append({"id": row["element_id"], "kind": row["element_kind"], "key": row["element_key"]})
@@ -286,8 +251,7 @@ def read_many(connection: Any, lineage_ids: list[str]) -> dict[str, dict[str, An
             program["components"].append(item)
         elif nid in blocks:
             result[n["lineage_id"]]["function_blocks"].append(blocks[nid])
-    rows = connection.execute("""SELECT e.*,o.target_edge_id FROM lineage_edges e
-        LEFT JOIN lineage_observation_targets o USING(edge_id) WHERE e.lineage_id=ANY(%s) AND e.deleted_at IS NULL ORDER BY e.edge_id""", (lineage_ids,)).fetchall()
+    rows = connection.execute("""SELECT e.* FROM lineage_edges e WHERE e.lineage_id=ANY(%s) ORDER BY e.edge_id""", (lineage_ids,)).fetchall()
     details = edge_storage.read_many(connection, rows)
     for row in rows:
         kind = row["edge_type"]
@@ -298,9 +262,6 @@ def read_many(connection: Any, lineage_ids: list[str]) -> dict[str, dict[str, An
         else:
             item["family"] = EDGE_FAMILIES[kind]
             result[row["lineage_id"]]["edges"].append(item)
-    for lid, boards in blackboard_storage.read_many(connection, lineage_ids).items():
-        result[lid]["program"]["components"].extend(boards["components"])
-        result[lid]["program"]["wires"].extend(boards["wires"])
     for value in result.values():
         value["function_blocks"].sort(key=lambda block: block["id"])
         value["nodes"].sort(key=lambda n: n["id"])
@@ -326,16 +287,13 @@ def selected_wires(connection: Any, lineage_id: str, wire_ids: list[str]) -> lis
         return []
     fields = {key: EDGE_FIELDS[key] for key in ("label", "client_key", "config")}
     rows = connection.execute("""SELECT e.edge_id,e.edge_type,e.source_node_id,e.target_node_id,
-        e.source_port,e.target_port,e.label,e.client_key,e.config_json,o.target_edge_id
-        FROM lineage_edges e LEFT JOIN lineage_observation_targets o USING(edge_id)
+        e.source_port,e.target_port,e.label,e.client_key,e.config_json,e.target_edge_id
+        FROM lineage_edges e
         WHERE e.lineage_id=%s AND e.edge_id=ANY(%s) AND e.edge_type=ANY(%s)
-          AND e.deleted_at IS NULL ORDER BY e.edge_id""",
+ ORDER BY e.edge_id""",
         (lineage_id, wire_ids, list(WIRE_TYPES)),
     ).fetchall()
     wires = [_edge_view(row, True, fields) for row in rows]
-    remaining = sorted(set(wire_ids) - {wire["id"] for wire in wires})
-    if remaining:
-        wires.extend(blackboard_storage.read_bindings(connection, [lineage_id], wire_ids=remaining))
     return wires
 
 
@@ -350,23 +308,18 @@ def _edge_view(row, wire, fields):
 
 
 def active_nodes(connection: Any, lineage_ids: list[str], *, node_type: str | None = None) -> list:
-    """Home membership uses its index; cross-Lineage display is an explicit relation.
-
-    Resident deletion is owned exclusively by residents. Non-Resident nodes
-    own their deletion state in lineage_nodes. No identity can be resurrected.
-    """
+    """List active home nodes and explicit cross-Lineage references."""
     filter_type = " AND n.node_type=%s" if node_type else ""
     params = (lineage_ids, node_type) if node_type else (lineage_ids,)
-    return connection.execute(f"""SELECT n.node_id,n.node_type,n.lineage_id
-        FROM lineage_nodes n LEFT JOIN residents r ON r.resident_id=n.node_id
-        WHERE n.lineage_id=ANY(%s) AND n.deleted_at IS NULL
-          AND (n.node_type <> 'resident' OR r.deleted_at IS NULL){filter_type}
+    return connection.execute(f"""SELECT n.node_id,n.node_type,n.lineage_id,n.control
+        FROM lineage_nodes n
+        WHERE n.lineage_id=ANY(%s)
+          {filter_type}
         UNION ALL
-        SELECT n.node_id,n.node_type,ref.lineage_id
+        SELECT n.node_id,n.node_type,ref.lineage_id,n.control
         FROM lineage_node_references ref JOIN lineage_nodes n USING(node_id)
-        LEFT JOIN residents r ON r.resident_id=n.node_id
         WHERE ref.lineage_id=ANY(%s) AND n.lineage_id<>ref.lineage_id
-          AND n.deleted_at IS NULL AND (n.node_type <> 'resident' OR r.deleted_at IS NULL){filter_type}
+          {filter_type}
         """, params * 2).fetchall()
 
 
@@ -374,9 +327,8 @@ def active_objects(connection: Any, lineage_id: str) -> dict[str, str]:
     objects = {n['node_id']: ('resident' if n['node_type']=='resident' else
                'function_block' if n['node_type']=='function_block' else 'component')
                for n in active_nodes(connection, [lineage_id])}
-    for row in connection.execute('SELECT edge_id,edge_type FROM lineage_edges WHERE lineage_id=%s AND deleted_at IS NULL', (lineage_id,)).fetchall():
+    for row in connection.execute('SELECT edge_id,edge_type FROM lineage_edges WHERE lineage_id=%s', (lineage_id,)).fetchall():
         objects[row['edge_id']] = 'wire' if row['edge_type'] in WIRE_TYPES else 'edge'
-    objects.update(blackboard_storage.active_objects(connection, lineage_id))
     return objects
 
 
@@ -386,34 +338,33 @@ def assert_writable_ids(connection: Any, value: Mapping[str, Any]) -> None:
     node_ids.extend(n['id'] for n in value.get('function_blocks') or [])
     node_ids.extend(n['id'] for n in value.get('nodes') or [])
     edge_ids = [e['id'] for e in [*(value.get('edges') or []), *(program.get('wires') or [])]]
-    deleted = connection.execute("""SELECT n.node_id AS id FROM lineage_nodes n
-        LEFT JOIN residents r ON r.resident_id=n.node_id
-        WHERE n.node_id=ANY(%s) AND (n.deleted_at IS NOT NULL OR r.deleted_at IS NOT NULL)
-        UNION ALL SELECT edge_id FROM lineage_edges WHERE edge_id=ANY(%s) AND deleted_at IS NOT NULL""", (node_ids,edge_ids)).fetchall()
-    deleted = [r['id'] for r in deleted] + blackboard_storage.deleted_ids(connection, [*node_ids, *edge_ids])
-    if deleted:
-        raise ValueError('Deleted graph IDs cannot be reused: ' + ', '.join(deleted))
+    from management_common.portal.database import _database_schema
+    from management_portal.resources.deleted_identity_boundary import reject_deleted
+    schema = _database_schema("resource_registry")
+    boards = blackboard_storage.board_ids(value)
+    blocks = {b["id"] for b in value.get("function_blocks", ())}
+    residents = {node["id"] for node in value.get("nodes", ())}
+    try:
+        for kind, ids in (("resident", residents), ("function_block", blocks),
+                          ("blackboard", boards), ("node", set(node_ids) - blocks - residents - boards), ("edge", set(edge_ids))):
+            reject_deleted(connection,schema,sorted(ids),kind=kind)
+    except PermissionError as exc:
+        raise ValueError("Cannot reuse a deleted graph identity") from exc
 
 
-def delete_missing(connection: Any, lineage_id: str, current: set[str], desired: set[str], now: str) -> None:
+def delete_missing(connection: Any, lineage_id: str, current: set[str], desired: set[str], now: str, *, actor: str) -> None:
+    from .deletions import remove_graph_objects
+
     removed = sorted(current - desired)
     if not removed:
         return
-    connection.execute("UPDATE lineage_nodes SET deleted_at=%s WHERE lineage_id=%s AND node_id=ANY(%s) AND node_type<>'resident' AND deleted_at IS NULL", (now,lineage_id,removed))
-    from .retirement import retire_wires_in
-    edges = connection.execute("UPDATE lineage_edges SET deleted_at=%s WHERE lineage_id=%s "
-                               "AND edge_id=ANY(%s) AND deleted_at IS NULL RETURNING edge_id,edge_type",
-                               (now,lineage_id,removed)).fetchall()
-    retire_wires_in(connection, lineage_id, [edge["edge_id"] for edge in edges if edge["edge_type"] in WIRE_TYPES])
-    connection.execute("DELETE FROM component_work WHERE lineage_id=%s AND operator_id=ANY(%s)", (lineage_id, removed))
-    blackboard_storage.delete_missing(connection, lineage_id, removed, now)
+    remove_graph_objects(connection, lineage_id, removed, actor=actor, at=now)
     # A departing Project leader reference can still belong to a block in its home Lineage.
     connection.execute("""DELETE FROM function_block_elements e USING function_blocks b
         WHERE b.function_block_id=e.function_block_id AND b.lineage_id=%s AND e.element_id=ANY(%s)""",
         (lineage_id, removed))
     connection.execute('DELETE FROM lineage_layout_positions WHERE lineage_id=%s AND object_id=ANY(%s)', (lineage_id,removed))
-    for table in ("workspace_handoff_work", "context_absorption_work"):
-        connection.execute(f"DELETE FROM {table} WHERE lineage_id=%s AND edge_id=ANY(%s)", (lineage_id,removed))
+    connection.execute("DELETE FROM workspace_handoff_work WHERE lineage_id=%s AND edge_id=ANY(%s)", (lineage_id,removed))
 
 
 def transfer(connection: Any, source: str, target: str, object_ids: list[str]) -> None:
@@ -422,7 +373,6 @@ def transfer(connection: Any, source: str, target: str, object_ids: list[str]) -
         from management_common.directory.dependencies import prepare_write
         prepare_write(connection)
     connection.execute('UPDATE function_blocks SET lineage_id=%s WHERE lineage_id=%s AND function_block_id=ANY(%s)', (target,source,object_ids))
-    blackboard_storage.transfer(connection, source, target, object_ids)
     # move_resident_identities has already committed each Resident's new home
     # and directory projection inside this same membership transaction.
     residents = connection.execute("SELECT node_id,lineage_id FROM lineage_nodes WHERE node_id=ANY(%s) "
@@ -430,6 +380,6 @@ def transfer(connection: Any, source: str, target: str, object_ids: list[str]) -
     if any(row['lineage_id'] != target for row in residents):
         raise ValueError('Resident transfer requires the membership owner')
     connection.execute("UPDATE lineage_nodes SET lineage_id=%s WHERE lineage_id=%s AND node_id=ANY(%s) "
-                       "AND node_type<>'resident' AND deleted_at IS NULL", (target, source, object_ids))
+                       "AND node_type<>'resident'", (target, source, object_ids))
     connection.execute("UPDATE lineage_edges SET lineage_id=%s WHERE lineage_id=%s AND edge_id=ANY(%s) "
-                       "AND deleted_at IS NULL", (target, source, object_ids))
+                       "", (target, source, object_ids))

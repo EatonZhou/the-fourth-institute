@@ -373,7 +373,7 @@ def _save_admission_observations(record: Mapping[str, Any]) -> None:
         connection.execute("UPDATE resident_sessions SET session_state=%s WHERE resident_id=%s",
                            (resident_record_domain.record_backend_session_state(record), record["resident_id"]))
         if "last_error" in record:
-            connection.execute("UPDATE resident_observation_cache SET last_error=%s WHERE resident_id=%s",
+            connection.execute("UPDATE resident_sessions SET last_error=%s WHERE resident_id=%s",
                                (record["last_error"], record["resident_id"]))
     get_catalog().state_store.database.write(write)
 
@@ -853,9 +853,9 @@ def _deliver_to_facade(
             raise ValueError("旧授权回答只绑定到了门面，请由原提问成员重新发起权限请求")
         return _deliver_projected_permission_answer(request, record, facade_item, approval=approval)
 
-    replayed = existing_resident_delivery(record_id, facade_item)
-    if not replayed:
-        with _input_commit(request) as connection:
+    with _input_commit(request) as connection:
+        replayed = existing_resident_delivery(record_id, facade_item)
+        if not replayed:
             family_chat_storage.capture(connection, record_id, facade_message["author_id"], facade_message_id,
                                         relay_source=_accepted_relay_source(request),
                                         require_speaker=not resident_domain_port.is_personal_mobile_message(record, facade_message))

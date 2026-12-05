@@ -319,7 +319,7 @@ def test_asgi_bridge_preserves_json_response_contracts(subtests, isolated_portal
             executor = ThreadPoolExecutor(max_workers=1)
             app = SimpleNamespace(state=SimpleNamespace(notification_fanout=fanout, sse_payload_executor=executor, realtime_lifecycle=asgi.RealtimeConnectionLifecycle()))
             request = _request('/api/events', app=app)
-            with mock.patch.object(http_auth, '_get_session_username', return_value='alice'), mock.patch.object(asgi, 'ensure_notification_listener'), mock.patch.object(asgi, 'ensure_knowledge_archive_projection_watcher'), mock.patch.object(hub, 'wait', side_effect=AssertionError('sync wait used')), mock.patch.object(web_read_caches, '_portal_change_payload', return_value={'domains': ['resource'], 'changed': {'resource': ['skill-one']}, 'snapshot_required': False}):
+            with mock.patch.object(http_auth, '_get_session_username', return_value='alice'), mock.patch.object(asgi, 'ensure_notification_listener'), mock.patch.object(hub, 'wait', side_effect=AssertionError('sync wait used')), mock.patch.object(web_read_caches, '_portal_change_payload', return_value={'domains': ['resource'], 'changed': {'resource': ['skill-one']}, 'snapshot_required': False}):
                 response = await asgi.portal_events(request)
                 iterator = response.body_iterator
                 assert await anext(iterator) == b'retry: 1500\n\n'
@@ -343,7 +343,7 @@ def test_asgi_bridge_preserves_json_response_contracts(subtests, isolated_portal
             executor = ThreadPoolExecutor(max_workers=1)
             app = SimpleNamespace(state=SimpleNamespace(notification_fanout=fanout, sse_payload_executor=executor, realtime_lifecycle=asgi.RealtimeConnectionLifecycle()))
             subscription = fanout.subscribe()
-            with mock.patch.object(http_auth, '_get_session_username', return_value='alice'), mock.patch.object(asgi, 'ensure_notification_listener'), mock.patch.object(asgi, 'ensure_knowledge_archive_projection_watcher'):
+            with mock.patch.object(http_auth, '_get_session_username', return_value='alice'), mock.patch.object(asgi, 'ensure_notification_listener'):
                 open_stream = (await asgi.portal_events(_request('/api/events', app=app))).body_iterator
                 await anext(open_stream)
                 await anext(open_stream)
@@ -367,7 +367,7 @@ def test_asgi_bridge_preserves_json_response_contracts(subtests, isolated_portal
             executor = ThreadPoolExecutor(max_workers=1)
             lifecycle = asgi.RealtimeConnectionLifecycle()
             app = SimpleNamespace(state=SimpleNamespace(notification_fanout=fanout, sse_payload_executor=executor, realtime_lifecycle=lifecycle))
-            with mock.patch.object(http_auth, '_get_session_username', return_value='alice'), mock.patch.object(asgi, 'ensure_notification_listener'), mock.patch.object(asgi, 'ensure_knowledge_archive_projection_watcher'):
+            with mock.patch.object(http_auth, '_get_session_username', return_value='alice'), mock.patch.object(asgi, 'ensure_notification_listener'):
                 response = await asgi.portal_events(_request('/api/events', app=app))
                 asgi.end_realtime_streams(app.state)
                 with pytest.raises(StopAsyncIteration):
@@ -464,7 +464,6 @@ def test_asgi_events_replace_a_stalled_payload_with_snapshot_recovery() -> None:
         with (
             mock.patch.object(http_auth, "_get_session_username", return_value="alice"),
             mock.patch.object(asgi, "ensure_notification_listener"),
-            mock.patch.object(asgi, "ensure_knowledge_archive_projection_watcher"),
             mock.patch.object(web_read_caches, "_portal_change_payload", side_effect=stalled_payload),
             mock.patch.object(asgi, "SSE_PAYLOAD_TIMEOUT_SECONDS", 0.01),
         ):
@@ -690,7 +689,6 @@ def test_resident_detail_subscription_filters_before_fanout_and_keeps_read_permi
         with (
             mock.patch.object(http_auth, "_get_session_username", return_value="viewer"),
             mock.patch.object(asgi, "ensure_notification_listener"),
-            mock.patch.object(asgi, "ensure_knowledge_archive_projection_watcher"),
             mock.patch.object(permission_system, "readable_ids", side_effect=lambda instruction, parameter, identifiers, **kw: set(identifiers) & {visible_id, other_id}),
         ):
             response = await asgi.portal_events(request)
@@ -784,7 +782,6 @@ def test_asgi_realtime_drain_expires_inflight_payload_before_returning_event() -
         with (
             mock.patch.object(http_auth, "_get_session_username", return_value="alice"),
             mock.patch.object(asgi, "ensure_notification_listener"),
-            mock.patch.object(asgi, "ensure_knowledge_archive_projection_watcher"),
             mock.patch.object(web_read_caches, "_portal_change_payload", side_effect=blocked_payload),
         ):
             response = await asgi.portal_events(_request("/api/events", app=app))

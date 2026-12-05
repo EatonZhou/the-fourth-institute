@@ -30,7 +30,7 @@ def test_only_discovery_callback_reuses_complete_snapshot_for_two_seconds(remind
     assert len(r.server.sent) == 1
     assert not r.notices._snapshots
     with r.notices.router.connect() as c:
-        assert c.execute("SELECT count(*) FROM audit_events WHERE event_type IN ('notification_scan','notification_latency')").fetchone()[0] == 0
+        assert c.execute("SELECT to_regclass(current_schema() || '.audit_events')").fetchone()[0] is None
 
 
 def test_expired_snapshot_reread_can_cancel_or_fail_without_sending(reminder):
@@ -89,7 +89,6 @@ def test_restart_owner_unavailable_is_quiet_but_persistent_and_permission_errors
         r.now[0] += delay
     with r.notices.router.connect() as c:
         c.execute("DELETE FROM meta WHERE key=?", ('notification-watch:' + ACTOR,))
-    r.notices.scan(ACTOR)
     code[0] = 'instruction.forbidden'
     r.notices.scan(ACTOR)
     assert 'instruction.forbidden' in capsys.readouterr().err

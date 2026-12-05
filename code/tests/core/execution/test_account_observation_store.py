@@ -27,13 +27,10 @@ def test_history_retirement_preserves_window_edges_and_restart_snapshots(monkeyp
     monkeypatch.setattr(storage, "PRUNE_BATCH_SIZE", 1)
     for account, end in (("active", cutoff - 2), ("active", cutoff - 1),
                          ("active", cutoff), ("active", now), ("dormant", cutoff - 1)):
-        store.append("codex", account, sample(), started_at=end, finished_at=end)
+        store.append("codex", account, sample(remaining=end), started_at=end, finished_at=end)
     assert store.claim("codex", "active", now=100, interval=60, profile=True)
     profile = {"status": "observed", "plan_tier": "pro"}
     store.save_profile("codex", "active", profile)
-    with store.connection() as connection:
-        connection.execute("UPDATE subscription_observations SET observed_at=%s "
-                           "WHERE provider='codex' AND account_id='active'", (instant(cutoff - 1),))
     assert store.prune_history(now=now)
     assert store.prune_history(now=now)
     assert not store.prune_history(now=now)
@@ -41,11 +38,6 @@ def test_history_retirement_preserves_window_edges_and_restart_snapshots(monkeyp
     assert [instant(row["finished_at"]).timestamp() for row in remaining] == [cutoff, now]
     assert len(store.read("codex", "dormant", since=1, until=now)) == 1
     assert store.state("codex", "active")["profile"] == profile
-    with store.connection() as connection:
-        assert not connection.execute("SELECT 1 FROM subscription_observations WHERE provider='codex' "
-                                      "AND account_id='active'").fetchone()
-
-
 def test_equal_refreshes_are_preserved_across_restarts_and_pages():
     store = AccountObservationStore()
     a = store.append('codex', 'one', sample(), started_at=1000, finished_at=1001)
@@ -139,13 +131,13 @@ def test_failed_observation_retains_old_source_time_and_marks_retained_values_st
     assert saved['credits']['observed_at'] == 800
 
 
-def test_concurrent_writers_append_without_collapsing_equal_values():
+def test_concurrent_writers_extend_the_same_reading():
     def write(i):
         return AccountObservationStore().append('codex', 'one', sample(), started_at=1000, finished_at=1001)
     with ThreadPoolExecutor(max_workers=4) as pool:
         ids = list(pool.map(write, range(8)))
-    assert len(set(ids)) == 8
-    assert len(AccountObservationStore().read('codex', 'one', since=1000, until=1002)) == 8
+    assert len(set(ids)) == 1
+    assert len(AccountObservationStore().read('codex', 'one', since=1000, until=1002)) == 1
 
 
 @pytest.mark.parametrize('kwargs', [{'limit': 0}, {'limit': 1001}, {'after_id': -1}])

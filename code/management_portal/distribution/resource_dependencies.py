@@ -71,6 +71,11 @@ def feature_requirements(types):
     return required
 
 
+def project_entries(source, projects):
+    rows = source.rows('society', 'lineages', predicates={'project_id': set(projects)}) if projects else []
+    return [row for row in rows if row.get('is_project_entry')]
+
+
 def resolve(snapshot, source, *, additional_ids=()):
     from management_common.resource.identity import get_resource_type_registry
     from management_common.knowledge.resource_types import KNOWLEDGE_TYPES
@@ -91,7 +96,7 @@ def resolve(snapshot, source, *, additional_ids=()):
     selected_presentations = set(presentation_selection(snapshot))
     apps = source.rows('workbenches', 'apps') if types or snapshot.get('projections') or selected_presentations else []
     bindings = source.rows('workbenches', 'bindings') if apps else []
-    projection_projects = source.rows('workbenches', 'projects') if apps else []
+    versions = source.rows('workbenches', 'versions', predicates={'app_id': {app['id'] for app in apps}}) if apps else []
     targets = {row['application']: row for row in source.rows('society', 'application_targets')} if types else {}
 
     def include(collection, identity, reason):
@@ -118,10 +123,11 @@ def resolve(snapshot, source, *, additional_ids=()):
         for binding in selected:
             include(lineages, binding['lineage_id'], app['id'])
             edges.append({'from': app['id'], 'to': binding['lineage_id'], 'relation': 'published_binding', 'revision': revision})
-        for row in projection_projects:
+        for row in versions:
             if row['app_id'] == app['id'] and row['revision'] == revision:
-                include(projects, row['project_id'], app['id'])
-                edges.append({'from': app['id'], 'to': row['project_id'], 'relation': 'projection_project', 'revision': revision})
+                for project_id in row['project_ids']:
+                    include(projects, project_id, app['id'])
+                    edges.append({'from': app['id'], 'to': project_id, 'relation': 'projection_project', 'revision': revision})
 
     for kind in sorted(types):
         declaration = declarations.get(kind)
@@ -204,15 +210,12 @@ def resolve(snapshot, source, *, additional_ids=()):
     # Project entry ownership is a native persisted relation, not a title or
     # the ordinary resource-chat Project Lineage. It selects only that graph;
     # its references must never pull unselected sibling Lineages into export.
-    entries = source.rows('society', 'project_lineage_entries', predicates={'project_id': set(projects)}) if projects else []
-    entry_definitions = {row['lineage_id']: row for row in source.rows(
-        'society', 'lineages', predicates={'lineage_id': {row['lineage_id'] for row in entries}})} if entries else {}
+    entries = project_entries(source, projects)
     project_principals = []
-    for entry in entries:
-        project, identity = entry['project_id'], entry['lineage_id']
-        graph = entry_definitions.get(identity)
-        if not graph or graph.get('deleted_at') or graph.get('project_id') != project or graph.get('lineage_membership') == 'personal':
-            gaps.append({'id': identity, 'project_id': project, 'reason': 'Project principal entry has no matching active Project graph'})
+    for graph in entries:
+        project, identity = graph['project_id'], graph['lineage_id']
+        if graph.get('lineage_membership') == 'personal':
+            gaps.append({'id': identity, 'project_id': project, 'reason': 'Project principal entry must be shared'})
             continue
         include(lineages, identity, 'project_principal:' + project)
         project_principals.append({'project_id': project, 'lineage_id': identity})

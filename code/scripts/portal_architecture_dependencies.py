@@ -13,7 +13,7 @@ from scripts.portal_architecture_http import HttpInventory, function_name, strin
 
 
 RESOURCE_INTERNALS = {
-    'semantic_search_jobs', 'google_cloud_devices', 'principal_favorites', 'knowledge_archive_backend',
+    'semantic_search_jobs', 'google_cloud_devices', 'principal_favorites',
     'creation', 'project_registry', 'collaboration_registry', 'workspace_seed',
 }
 # Owner APIs that intentionally participate in the caller's database snapshot.

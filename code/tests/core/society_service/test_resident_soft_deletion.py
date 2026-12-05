@@ -21,21 +21,19 @@ def deleted_identity(monkeypatch):
         "deleted_at": "2026-10-08T00:00:00Z",
         "deleted_by": "original-owner",
     }
-    confirmations = []
     monkeypatch.setattr(resident_catalog, "get_catalog", lambda: SimpleNamespace(
-        get_historical=lambda resident_id: dict(record),
+        state_store=SimpleNamespace(resident_deletion=lambda resident_id: dict(record)),
     ))
-    monkeypatch.setattr(resident_workspace_domain, "confirm_resident_deletion_projection", confirmations.append)
     monkeypatch.setattr(resident_access, "can_manage", lambda record, actor: actor == "allowed")
     monkeypatch.setattr(resident_access, "is_active_actor", lambda actor: actor == "allowed")
-    return record, confirmations
+    return record
 
 
 def test_repeat_delete_keeps_first_facts_and_does_not_allocate_cleanup(deleted_identity, monkeypatch):
-    """重复删除 Resident 保留首次删除的时间和操作者，只重新确认删除投影，不再规划清理
+    """重复删除 Resident 保留首次删除的时间和操作者，并沿用首次清理计划
 
     :design-point:"""
-    record, confirmations = deleted_identity
+    record = deleted_identity
 
     def unexpected(*args, **kwargs):
         pytest.fail("A deletion replay must not prepare another cleanup plan")
@@ -44,29 +42,20 @@ def test_repeat_delete_keeps_first_facts_and_does_not_allocate_cleanup(deleted_i
     repeated = resident_workspace_domain.retry_deleted_resident(record["resident_id"], "allowed")
     assert repeated["deleted_at"] == record["deleted_at"]
     assert repeated["deleted_by"] == record["deleted_by"]
-    assert confirmations == [record["resident_id"]]
 
 
 def test_repeat_delete_rechecks_permission_before_publication(deleted_identity):
     """重复删除前重新检查权限，无权调用者不触发删除投影确认
 
     :design-point:"""
-    record, confirmations = deleted_identity
+    record = deleted_identity
     with pytest.raises(PermissionError):
         resident_workspace_domain.retry_deleted_resident(record["resident_id"], "intruder")
-    assert confirmations == []
 
 
-def test_repeat_delete_reports_unfinished_resource_confirmation(deleted_identity, monkeypatch):
-    """重复删除时资源墓碑尚未确认则报超时，删除记录保持不变
-
-    :design-point:"""
-    record, _ = deleted_identity
-
-    def unavailable(resident_id):
-        raise TimeoutError("Resource tombstone is pending")
-
-    monkeypatch.setattr(resident_workspace_domain, "confirm_resident_deletion_projection", unavailable)
-    with pytest.raises(TimeoutError, match="tombstone is pending"):
-        resident_workspace_domain.retry_deleted_resident(record["resident_id"], "allowed")
-    assert record["deleted_by"] == "original-owner"
+def test_delete_replay_preserves_unknown_historical_timestamp(deleted_identity):
+    record = deleted_identity
+    record["deleted_at"] = None
+    replay = resident_workspace_domain.retry_deleted_resident(record["resident_id"], "allowed")
+    assert replay["deleted_at"] is None
+    assert replay["deleted_by"] == record["deleted_by"]

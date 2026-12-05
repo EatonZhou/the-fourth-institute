@@ -82,6 +82,9 @@ def record_outcome(connection, record):
     subject = record.get("lineage_id") or identifier
     actor = record.get("caller_id") or ""
     state = step if step in {"succeeded", "cancelled"} else "failed"
+    # A terminal transition may change only the permanent task row.
+    connection.execute("SELECT pg_notify('tfi_changes', %s)",
+                       (_database_schema("script_runs") + ":home_scheduled:" + subject,))
     reason = record.get("error_code") or (f"Script {step}" if state == "failed" else "")
     connection.execute(
         f"""UPDATE {table()} SET state=%s, progress=jsonb_build_object('step',%s::text),

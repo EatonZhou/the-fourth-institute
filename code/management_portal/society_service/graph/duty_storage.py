@@ -108,8 +108,8 @@ def held_by(connection: Any, holder_id: str) -> list[dict]:
     rows = connection.execute(
         f"SELECT {', '.join('d.' + column for column in COLUMNS[TABLE])}, b.lineage_id, b.title "
         f"FROM {TABLE} d JOIN function_blocks b ON b.function_block_id=d.function_block_id "
-        "JOIN lineage_nodes n ON n.node_id=b.function_block_id AND n.deleted_at IS NULL "
-        "JOIN lineages l ON l.lineage_id=b.lineage_id AND l.deleted_at IS NULL "
+        "JOIN lineage_nodes n ON n.node_id=b.function_block_id "
+        "JOIN lineages l ON l.lineage_id=b.lineage_id "
         "WHERE d.holder_id=%s ORDER BY b.lineage_id, d.position, b.created_at, d.function_block_id",
         (holder_id,),
     ).fetchall()

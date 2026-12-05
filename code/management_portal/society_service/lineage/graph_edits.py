@@ -28,7 +28,6 @@ LINEAGE_GRAPH_PATCH_FIELDS = frozenset(
         "nodes",
         "edges",
         "program",
-        "fragments",
         "leader_resident_id",
     }
 )
@@ -256,11 +255,9 @@ def _retry_resident_deletions(lineage_id, resident_ids, actor, authorize, *, dry
     if len(set(resident_ids)) != len(resident_ids):
         return None
     with lineage_aggregate.lineage_scope(lineage_id):
-        try:
-            records = [resident_catalog.get_catalog().get_historical(resident_id) for resident_id in resident_ids]
-        except KeyError:
-            return None
-        if not all(record.get("deleted_at") and record.get("lineage_id") == lineage_id for record in records):
+        store = resident_catalog.get_catalog().state_store
+        records = [store.resident_deletion(resident_id) for resident_id in resident_ids]
+        if not all(record and record.get("lineage_id") == lineage_id for record in records):
             return None
         if authorize is not None:
             authorize(_lineage_change_requirements(lineage_id, [], resident_ids, {}))
@@ -590,7 +587,7 @@ def delete_lineage_graph_objects(
                 current = store.lock_lineage_definition(lineage_id) or {}
                 assigned = store.database.write(lambda c: c.execute(
                     "SELECT 1 FROM family_residents m JOIN families f USING(family_id) "
-                    "WHERE m.resident_id=%s AND f.deleted_at IS NULL", (require_unattached_fork,),
+                    "WHERE m.resident_id=%s", (require_unattached_fork,),
                 ).fetchone())
                 edges = current.get("edges", [])
                 if (assigned or resident_ids != [require_unattached_fork] or any(

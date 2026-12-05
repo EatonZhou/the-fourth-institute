@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from . import tables, generation_storage
+from . import tables, generation_storage, reading_state
+from management_common.state import reads
 
 from management_common.principal.principal_core import is_user_or_resident
 
@@ -115,11 +116,11 @@ class Store:
             return []
         with self.database.read_current() as db:
             rows = db.execute(
-                "SELECT DISTINCT t.target_id AS resident_id,n.name AS application,t.name, b.lineage_id "
-                "FROM native_entrypoints n JOIN apps a ON a.id=n.app_id "
+                "SELECT DISTINCT t.target_id AS resident_id,a.native_entrypoint AS application,t.name, b.lineage_id "
+                "FROM apps a "
                 "JOIN binding_targets t ON t.app_id=a.id AND t.revision=a.published "
                 "JOIN bindings b ON b.app_id=t.app_id AND b.revision=t.revision AND b.alias=t.alias "
-                "WHERE t.kind='residents' AND t.target_id=ANY(%s)", (resident_ids,),
+                "WHERE a.native_entrypoint IS NOT NULL AND t.kind='residents' AND t.target_id=ANY(%s)", (resident_ids,),
             ).fetchall()
         from .personal_bindings import personal_scope
         return [dict(row) for row in rows if not personal_scope(row['name'])]
@@ -138,9 +139,6 @@ class Store:
                 CREATE TABLE IF NOT EXISTS preferences (
                     actor TEXT NOT NULL, app_id TEXT NOT NULL, data JSONB NOT NULL,
                     PRIMARY KEY(actor, app_id)
-                );
-                CREATE TABLE IF NOT EXISTS native_entrypoints (
-                    name TEXT PRIMARY KEY, app_id TEXT NOT NULL UNIQUE
                 );
                 CREATE TABLE IF NOT EXISTS role_requests (
                     workbench_id TEXT NOT NULL, lineage_id TEXT NOT NULL,
@@ -246,7 +244,7 @@ class Store:
 
     def get(self, app_id: str, actor: str, *, published: bool = False, registration: bool = False) -> dict:
         with self.connect() as connection:
-            row = connection.execute('SELECT * FROM apps WHERE id=%s' + (' FOR SHARE' if registration else ''),
+            row = connection.execute('SELECT * FROM apps WHERE id=%s FOR SHARE',
                                      (app_id,)).fetchone()
             if row is None:
                 raise ProjectionError("projection.not_found", "工作台不存在或已删除", 404)
@@ -273,9 +271,9 @@ class Store:
         with self.connect() as connection:
             rows = connection.execute(
                 "SELECT apps.id, "
-                "EXISTS (SELECT 1 FROM native_entrypoints WHERE native_entrypoints.app_id=apps.id), "
-                "ARRAY(SELECT project_id FROM projects WHERE projects.app_id=apps.id AND projects.revision=apps.revision) "
-                "FROM apps ORDER BY created_at DESC, id DESC",
+                "apps.native_entrypoint IS NOT NULL, "
+                "v.project_ids "
+                "FROM apps JOIN versions v ON v.app_id=apps.id AND v.revision=apps.revision ORDER BY created_at DESC, id DESC",
             ).fetchall()
         changeable = _changeable(actor, [row[0] for row in rows])
         readable = readable_projects(actor, (project for row in rows for project in row[2]))
@@ -294,7 +292,7 @@ class Store:
     def native_ids(self) -> set[str]:
         """The workbenches that currently serve a built-in entry."""
         with self.connect() as connection:
-            return {row[0] for row in connection.execute('SELECT app_id FROM native_entrypoints')}
+            return {row[0] for row in connection.execute('SELECT id FROM apps WHERE native_entrypoint IS NOT NULL')}
 
     def get_revision(self, app_id: str, actor: str, revision: int) -> dict:
         """Read an immutable revision under the current workbench permission."""
@@ -302,7 +300,7 @@ class Store:
         if type(revision) is not int or revision < 1:
             raise ProjectionError("projection.revision", "工作台修订无效", 404)
         with self.connect() as connection:
-            row = connection.execute('SELECT * FROM apps WHERE id=%s', (app_id,)).fetchone()
+            row = connection.execute('SELECT * FROM apps WHERE id=%s FOR SHARE', (app_id,)).fetchone()
             if row is None or revision > row["revision"]:
                 raise ProjectionError("projection.revision", "工作台修订不存在", 404)
             data = tables.manifest(connection, row, revision)
@@ -325,7 +323,7 @@ class Store:
 
     def builtin(self, name: str, actor: str) -> dict | None:
         with self.connect() as connection:
-            row = connection.execute('SELECT app_id FROM native_entrypoints WHERE name=%s', (name,)).fetchone()
+            row = connection.execute('SELECT id FROM apps WHERE native_entrypoint=%s', (name,)).fetchone()
         return self.get(row[0], actor, published=True) if row else None
 
     def activate_builtin(self, app_id: str, actor: str, *, previous_app_id: str, name: str = "") -> dict:
@@ -345,14 +343,14 @@ class Store:
                 raise ProjectionError("projection.not_found", "工作台不存在或已删除", 404)
             if current["revision"] != app["revision"] or current["published"] != app["revision"] or current["builtin"] != (app.get("builtin") or app_id):
                 raise ProjectionError("projection.activation_conflict", "工作台版本已变更，请重新发布并核对入口", 409)
-            row = connection.execute('SELECT app_id FROM native_entrypoints WHERE name=%s', (name,)).fetchone()
+            row = connection.execute('SELECT id FROM apps WHERE native_entrypoint=%s', (name,)).fetchone()
             actual = row[0] if row else ""
             if actual == app_id:
                 return app
             if actual != previous_app_id:
                 raise ProjectionError("projection.activation_conflict", "业务入口已变更，请重新核对原入口", 409)
-            connection.execute('UPDATE apps SET builtin=%s WHERE id=%s', (name, app_id))
-            connection.execute('INSERT INTO native_entrypoints(name,app_id) VALUES (%s,%s) ON CONFLICT(name) DO UPDATE SET app_id=excluded.app_id', (name, app_id))
+            connection.execute('UPDATE apps SET native_entrypoint=NULL WHERE id=%s', (actual,))
+            connection.execute('UPDATE apps SET builtin=%s,native_entrypoint=%s WHERE id=%s', (name, name, app_id))
         return self.get(app_id, actor)
 
     @staticmethod
@@ -410,6 +408,7 @@ class Store:
             result = connection.execute('UPDATE apps SET published=%s WHERE id=%s AND revision=%s', (revision, app_id, revision))
             if result.rowcount != 1:
                 raise ProjectionError("projection.conflict", "发布版本已变化，请重新预览", 409)
+            tables.prune_versions(connection, app_id)
             reconcile(connection)
         return self.get(app_id, actor)
 
@@ -433,8 +432,8 @@ class Store:
         """
         schema = self.database.schema
         rows = connection.execute(f'''SELECT a.id FROM "{schema}".apps a
-            JOIN "{schema}".projects p ON p.app_id=a.id AND p.revision=a.revision
-            WHERE p.project_id=%s ORDER BY a.id FOR UPDATE OF a''', (project_id,)).fetchall()
+            JOIN "{schema}".versions p ON p.app_id=a.id AND p.revision=a.revision
+            WHERE %s=ANY(p.project_ids) ORDER BY a.id FOR UPDATE OF a''', (project_id,)).fetchall()
         ids = [row['id'] for row in rows]
         self._delete_rows(connection, ids, actor)
         return ids
@@ -447,10 +446,10 @@ class Store:
         from management_portal.resources.directory.registrations import unregister_identity
         schema = self.database.schema
         connection.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))', (schema,))
-        if connection.execute(f'SELECT 1 FROM "{schema}".native_entrypoints WHERE app_id=ANY(%s)', (app_ids,)).fetchone():
+        if connection.execute(f'SELECT 1 FROM "{schema}".apps WHERE native_entrypoint IS NOT NULL AND id=ANY(%s)', (app_ids,)).fetchone():
             raise ProjectionError("projection.active_entrypoint", "不能删除正在使用的权威业务入口；请先显式切换到已验证的工作台", 409)
-        builds = [json.loads(row[0]) for row in connection.execute(
-            f'SELECT build FROM "{schema}".application_packages WHERE app_id=ANY(%s)', (app_ids,))]
+        builds = [row[0] for row in connection.execute(
+            f'SELECT build FROM "{schema}".versions WHERE build IS NOT NULL AND app_id=ANY(%s)', (app_ids,))]
         connection.execute(f'DELETE FROM "{schema}".apps WHERE id=ANY(%s)', (app_ids,))
         connection.execute(f"""UPDATE {generation_storage.tasks()} SET state='cancelled', last_error='所属工作台已删除',
                               updated_at=now(), ended_at=now(), lease_owner=NULL, lease_until=NULL,
@@ -461,6 +460,7 @@ class Store:
         connection.execute(f'DELETE FROM "{schema}".role_requests WHERE workbench_id=ANY(%s)', (app_ids,))
         reconcile(connection, deleted_hashes=[build['artifact_hash'] for build in builds if build.get('artifact_hash')])
         for app_id in app_ids:
+            reads.forget_conversation(connection, "workbench:" + app_id)
             unregister_identity(app_id, connection=connection, actor=actor)
 
     def require_write(self, app: dict, actor: str) -> None:
@@ -532,27 +532,30 @@ class Store:
         app = self.get(app_id, actor)
         if panel and panel not in {item['id'] for item in app.get('manifest', {}).get('sidebar', [])}:
             raise ProjectionError("projection.panel", "功能区不存在")
+        key = 'workbench:' + app_id
         with self.connect() as connection:
-            if panel:
-                connection.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))', (f'projection-state:{actor}:{app_id}',))
-                stored = connection.execute('SELECT data FROM preferences WHERE actor=%s AND app_id=%s', (actor, app_id)).fetchone()
-                container = stored[0] if stored else {}
-                if value is None:
-                    return container.get('panels', {}).get(panel, {})
-                if not isinstance(value, dict):
-                    raise ProjectionError("projection.state", "页面偏好必须是 JSON 对象")
-                panel_value = value
-                value = {**container, 'panels': {**container.get('panels', {}), panel: value}}
-            if value is not None:
-                if not isinstance(value, dict):
-                    raise ProjectionError("projection.state", "页面偏好必须是 JSON 对象")
-                encoded = json.dumps(value, ensure_ascii=False)
-                if len(encoded.encode()) > 64_000:
-                    raise ProjectionError("projection.state_size", "页面偏好最多 64 KB")
-                connection.execute('INSERT INTO preferences VALUES (%s, %s, %s) ON CONFLICT(actor,app_id) DO UPDATE SET data=excluded.data', (actor, app_id, encoded))
-                return panel_value if panel else value
-            row = connection.execute('SELECT data FROM preferences WHERE actor=%s AND app_id=%s', (actor, app_id)).fetchone()
-        return row[0] if row else {}
+            # Serialize SDK replacements and panel patches, including first writes.
+            if not connection.execute("SELECT 1 FROM apps WHERE id=%s FOR KEY SHARE", (app_id,)).fetchone():
+                raise ProjectionError("projection.not_found", "工作台不存在或已删除", 404)
+            connection.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))',
+                               (f'projection-state:{reads.actor_key(actor)}:{app_id}',))
+            row = connection.execute('SELECT data FROM preferences WHERE actor=%s AND app_id=%s',
+                                     (actor, app_id)).fetchone()
+            progress = reads.read_data(connection, actor, key).get('workbench', {})
+            document = reading_state.restore(row[0] if row else {}, progress)
+            if value is None:
+                return document.get('panels', {}).get(panel, {}) if panel else document
+            if not isinstance(value, dict):
+                raise ProjectionError("projection.state", "页面偏好必须是 JSON 对象")
+            document = {**document, 'panels': {**document.get('panels', {}), panel: value}} if panel else value
+            if len(json.dumps(document, ensure_ascii=False).encode()) > 64_000:
+                raise ProjectionError("projection.state_size", "页面偏好最多 64 KB")
+            preferences, updated = reading_state.split(document)
+            connection.execute('INSERT INTO preferences VALUES (%s,%s,%s) ON CONFLICT(actor,app_id) '
+                               'DO UPDATE SET data=excluded.data', (actor, app_id, json.dumps(preferences)))
+            if updated != progress:
+                reads.merge_data(connection, actor, key, {'workbench': updated})
+            return value
 
     def latest_generation(self, app_id: str, actor: str) -> dict | None:
         self.get(app_id, actor)

@@ -22,6 +22,7 @@ from datetime import datetime, timezone
 from functools import lru_cache
 from typing import Any, Callable, Iterable
 
+from .map_history import delta, replay
 from management_common.domain_database import DomainDatabase
 from management_common.clock import utc_now_iso
 
@@ -38,9 +39,9 @@ NOTES_PER_DIRECTION = 20
 
 DDL = """
 CREATE TABLE IF NOT EXISTS maps (project_id TEXT PRIMARY KEY, revision BIGINT NOT NULL, document JSONB NOT NULL,
- layout JSONB NOT NULL, layout_revision BIGINT NOT NULL, updated_at TIMESTAMPTZ NOT NULL, updated_by TEXT NOT NULL);
+ layout JSONB NOT NULL, layout_revision BIGINT NOT NULL, updated_at TIMESTAMPTZ NOT NULL, updated_by TEXT NOT NULL, lineage_id TEXT, installed_at TIMESTAMPTZ, installed_by TEXT);
 CREATE TABLE IF NOT EXISTS revisions (project_id TEXT NOT NULL, revision BIGINT NOT NULL, changed_at TIMESTAMPTZ NOT NULL,
- changed_by TEXT NOT NULL, changes JSONB NOT NULL, document JSONB NOT NULL, PRIMARY KEY (project_id, revision));
+ changed_by TEXT NOT NULL, changes JSONB NOT NULL, delta JSONB NOT NULL, PRIMARY KEY (project_id, revision));
 CREATE TABLE IF NOT EXISTS directions (direction_id TEXT PRIMARY KEY, project_id TEXT NOT NULL, created_by TEXT NOT NULL,
  removed BOOLEAN NOT NULL);
 CREATE INDEX IF NOT EXISTS directions_project_idx ON directions(project_id);
@@ -48,8 +49,6 @@ CREATE TABLE IF NOT EXISTS notes (note_id TEXT PRIMARY KEY, project_id TEXT NOT 
  revision BIGINT NOT NULL, noted_at TIMESTAMPTZ NOT NULL, noted_by TEXT NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL,
  refs JSONB NOT NULL);
 CREATE INDEX IF NOT EXISTS notes_direction_idx ON notes(project_id, direction_id, noted_at);
-CREATE TABLE IF NOT EXISTS automation (project_id TEXT PRIMARY KEY, lineage_id TEXT NOT NULL,
- installed_at TIMESTAMPTZ NOT NULL, installed_by TEXT NOT NULL);
 """
 
 
@@ -325,8 +324,8 @@ def read(project_id: str, *, revision: int | None = None, goal: str = "") -> dic
                     "layout": {}, "layout_revision": 0, "notes": []}
         document, changed_at, changed_by = current["document"], current["updated_at"], current["updated_by"]
         if revision is not None and revision != current["revision"]:
-            row = connection.execute("SELECT document, changed_at, changed_by FROM revisions WHERE project_id=%s AND revision=%s",
-                                     (project_id, revision)).fetchone()
+            rows = _versions(connection, project_id, until=revision)
+            row = next((item for item in rows if item["revision"] == revision), None)
             if row is None:
                 raise LookupError(f"研究地图没有修订 {revision}")
             document, changed_at, changed_by = row["document"], row["changed_at"], row["changed_by"]
@@ -336,12 +335,26 @@ def read(project_id: str, *, revision: int | None = None, goal: str = "") -> dic
                 "notes": _notes(connection, project_id, revision=revision)}
 
 
+def _versions(connection, project_id, *, after=0, until=None, limit=None):
+    rows = connection.execute(
+        "SELECT revision, changed_at, changed_by, changes, delta FROM revisions WHERE project_id=%s"
+        " AND (%s::bigint IS NULL OR revision <= %s) ORDER BY revision",
+        (project_id, until, until))
+    document = empty_document()
+    returned = 0
+    for row in rows:
+        document = replay(document, row["delta"])
+        if row["revision"] > after:
+            yield {**dict(row), "document": document}
+            returned += 1
+            if limit is not None and returned >= limit:
+                break
+
+
 def history(project_id: str, *, after: int = 0, limit: int = 100) -> list[dict[str, Any]]:
     """Revisions after ``after`` in order: who changed what, and the directions as they then stood."""
     with database().read() as connection:
-        rows = connection.execute(
-            "SELECT revision, changed_at, changed_by, changes, document FROM revisions"
-            " WHERE project_id=%s AND revision > %s ORDER BY revision LIMIT %s", (project_id, after, limit)).fetchall()
+        rows = list(_versions(connection, project_id, after=after, limit=limit)) if limit else []
         note_ids = [change["note_id"] for row in rows for change in row["changes"] if change.get("note_id")]
         notes = {row["note_id"]: dict(row) for row in connection.execute(
             "SELECT note_id, text, refs FROM notes WHERE project_id=%s AND note_id = ANY(%s)",
@@ -357,15 +370,21 @@ def history(project_id: str, *, after: int = 0, limit: int = 100) -> list[dict[s
 def automation(project_id: str) -> dict[str, Any] | None:
     """Where the map's daily digest was installed, or None before it was."""
     with database().read() as connection:
-        row = connection.execute("SELECT lineage_id, installed_at, installed_by FROM automation WHERE project_id=%s",
+        row = connection.execute("SELECT lineage_id, installed_at, installed_by FROM maps WHERE project_id=%s AND lineage_id IS NOT NULL",
                                  (project_id,)).fetchone()
     return {**dict(row), "installed_at": _iso(row["installed_at"])} if row else None
 
 
 def record_automation(project_id: str, lineage_id: str, *, actor: str) -> None:
     with database().transaction(key=project_id) as connection:
-        connection.execute("INSERT INTO automation VALUES (%s,%s,%s,%s) ON CONFLICT (project_id) DO NOTHING",
-                           (project_id, lineage_id, utc_now_iso(), actor))
+        from psycopg.types.json import Jsonb
+        now = utc_now_iso()
+        connection.execute("""INSERT INTO maps(project_id, revision, document, layout, layout_revision, updated_at,
+                                updated_by,lineage_id,installed_at,installed_by)
+                            VALUES (%s,0,%s,%s,0,%s,%s,%s,%s,%s) ON CONFLICT(project_id) DO UPDATE SET
+                              lineage_id=excluded.lineage_id,installed_at=excluded.installed_at,
+                              installed_by=excluded.installed_by WHERE maps.lineage_id IS NULL""",
+                           (project_id, Jsonb(empty_document()), Jsonb({}), now, actor, lineage_id, now, actor))
 
 
 def apply(project_id: str, expected_revision: int, changes: list[Any], *, actor: str, resident: bool,
@@ -379,7 +398,7 @@ def apply(project_id: str, expected_revision: int, changes: list[Any], *, actor:
         revision = current["revision"] if current else 0
         if expected_revision != revision:
             raise MapConflict(revision)
-        document = current["document"] if current else empty_document(goal)
+        document = current["document"] if revision else empty_document(goal)
         result = apply_changes(document, changes, actor=actor, now=now, new_id=lambda: _new_direction_id(connection),
                                resident=resident)
         revision += 1
@@ -387,10 +406,10 @@ def apply(project_id: str, expected_revision: int, changes: list[Any], *, actor:
             connection.execute("UPDATE maps SET revision=%s, document=%s, updated_at=%s, updated_by=%s WHERE project_id=%s",
                                (revision, Jsonb(result["document"]), now, actor, project_id))
         else:
-            connection.execute("INSERT INTO maps VALUES (%s,%s,%s,%s,0,%s,%s)",
+            connection.execute("INSERT INTO maps(project_id,revision,document,layout,layout_revision,updated_at,updated_by) VALUES (%s,%s,%s,%s,0,%s,%s)",
                                (project_id, revision, Jsonb(result["document"]), Jsonb({}), now, actor))
         connection.execute("INSERT INTO revisions VALUES (%s,%s,%s,%s,%s,%s)",
-                           (project_id, revision, now, actor, Jsonb(result["applied"]), Jsonb(result["document"])))
+                           (project_id, revision, now, actor, Jsonb(result["applied"]), Jsonb(delta(current["document"] if current else empty_document(), result["document"]))))
         for change in result["applied"]:
             if change["op"] == "add_direction":
                 connection.execute("INSERT INTO directions VALUES (%s,%s,%s,FALSE)", (change["direction_id"], project_id, actor))
@@ -464,7 +483,7 @@ def project_relations(project_id: str, new_project_id: str = "", *, write: bool 
             "SELECT direction_id FROM directions WHERE project_id=%s ORDER BY direction_id", (project_id,)).fetchall()]
         if not write:
             return ids
-        tables = ("maps", "revisions", "directions", "notes", "automation")
+        tables = ("maps", "revisions", "directions", "notes")
         if new_project_id:
             for table in tables:
                 connection.execute(f"UPDATE {table} SET project_id=%s WHERE project_id=%s", (new_project_id, project_id))

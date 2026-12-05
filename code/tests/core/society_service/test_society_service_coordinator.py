@@ -33,10 +33,9 @@ def test_cancellation_notification_bypasses_busy_coordination_and_lifecycle_lane
             while coordinator._work and time.monotonic() < deadline:
                 time.sleep(0.01)
             for index in range(coordinator._worker_count):
-                for lane in ("resident", "lifecycle"):
-                    while not coordinator._submit((lane, str(index)), lambda: release.wait(5)):
-                        assert time.monotonic() < deadline
-                        time.sleep(0.01)
+                while not coordinator._submit(("resident", str(index)), lambda: release.wait(5)):
+                    assert time.monotonic() < deadline
+                    time.sleep(0.01)
             coordinator.notify_execution_cancellation("execution-stop", "original-actor")
             assert delivered.wait(0.5), "Stop must not wait for a normal worker slot"
             for _ in range(10):
@@ -63,9 +62,17 @@ def test_cancellation_notification_bypasses_busy_coordination_and_lifecycle_lane
             resume_residents=lambda: {},
             resume_resident=lambda _: admitted.set() or {},
             reconcile_all=lambda: {}, reconcile_lineage=lambda _: {},
-            lifecycle_ready=lambda: [str(index) for index in range(8)],
-            lifecycle_run=effect,
         )
+        from management_portal.resources import business_tasks_runtime as runtime
+        from management_common.tasks import store
+        kind = "society.workspace_document"
+        scanner = runtime.Scanner({kind:(lambda key, _: effect(key), None)}, "SocietyService")
+        with scanner.database.transaction() as conn:
+            for i in range(8):
+                store.enqueue(conn,kind=kind,task_id=str(i),subject=str(i),
+                              payload={"resident_id":str(i),"stream":"lifecycle:"+str(i)})
+        for i in range(8):
+            assert scanner.advance(kind,str(i))
         coordinator.start()
         try:
             assert all_effects_entered.wait(2)
@@ -74,6 +81,8 @@ def test_cancellation_notification_bypasses_busy_coordination_and_lifecycle_lane
         finally:
             release.set()
             coordinator.stop()
+            for _, worker in scanner.workers:
+                worker.join(4)
     with subtests.test(contract='test_periodic_recovery_does_not_poll_all_lineages'), isolated_portal_case() as case_path:
         calls: list[str] = []
         coordinator = LineageCoordinator(

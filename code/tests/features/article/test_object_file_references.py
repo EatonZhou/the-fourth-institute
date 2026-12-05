@@ -340,7 +340,8 @@ def test_registered_providers_follow_current_placement(files, tmp_path, monkeypa
     from management_portal.resources.workspace.store import get_workspace_store
     from tests.support.registry_support import put_registry_document, remove_registry_document
 
-    monkeypatch.setattr(permission_system, "configured_mode", lambda: permission_system.OPEN)
+    from tests.support.permission_test_support import install_domain_test_backend
+    install_domain_test_backend(monkeypatch)
     service = ResourceService(resolver_loader=install_resolvers, access_policy=files.policy)
     record = {"id": files.identifier, "status": "active"}
     collection = resource_identity_backend.REPO_COLLECTION if files.kind == "repo" else article_registry.ARTICLE_COLLECTION

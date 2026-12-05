@@ -19,18 +19,14 @@ from management_common.runtime_configuration import configuration
 from management_portal.distribution import database as distribution_database
 from management_portal.distribution.history import freeze
 from management_portal.execution.accounts.monitor import AccountMonitor
-from management_portal.execution.accounts.usage_partition_migration import (
-    activate_usage_partition_migration, prepare_usage_partition_migration, readback_usage_partition_migration,
-)
 from management_portal.execution.accounts.usage_store import AccountUsageStore
 from management_portal.society_service.lineage import lifecycle
 from scripts import tfi_release_install as installer
-from tests.core.execution.test_execution_account_usage_partition_migration import _legacy_writer
 from tests.support.lineage_primitives_test_support import ACTOR, WORK_A, WORK_B, _worker, primitive_store
 from tests.support.runtime_configuration_support import configured_runtime
 
 
-@pytest.mark.parametrize('source_layout', ['legacy', 'active', 'pre-f5'])
+@pytest.mark.parametrize('source_layout', ['current', 'without-usage-schema'])
 def test_default_archive_reinstalls_first_account_usage(primitive_store, tmp_path, monkeypatch, source_layout):
     from management_portal.execution.schema import install_execution_schema
 
@@ -40,12 +36,9 @@ def test_default_archive_reinstalls_first_account_usage(primitive_store, tmp_pat
     sample = {'status': 'ok', 'daily_buckets': [{'date': '2026-09-02', 'tokens': 3141592657}]}
     source.save('codex', private, sample, observed_at=time.time())
     assert source.read('codex', private)['daily_buckets'] == sample['daily_buckets']
-    if source_layout == 'active':
-        prepare_usage_partition_migration()
-        activate_usage_partition_migration()
     chosen = lifecycle.create_lineage({'title': 'Chosen', 'nodes': [_worker(WORK_A)], 'edges': []}, ACTOR)['lineage_id']
     omitted = lifecycle.create_lineage({'title': 'Omitted', 'nodes': [_worker(WORK_B)], 'edges': []}, ACTOR)['lineage_id']
-    if source_layout == 'pre-f5':
+    if source_layout == 'without-usage-schema':
         # Reproduce older archive policy: the old monitor schema was not a
         # default DDL export. Restore must still install it from scratch.
         monkeypatch.setattr(distribution_database, 'SCHEMAS', tuple(
@@ -87,21 +80,12 @@ def test_default_archive_reinstalls_first_account_usage(primitive_store, tmp_pat
         installer.import_database(instance, target_sql)
         with configured_runtime(database_url=target_dsn, database_namespace=''):
             with psycopg.connect(target_dsn) as target:
-                attached = target.execute(
-                    "SELECT count(*) FROM pg_inherits WHERE inhrelid IN "
-                    "(to_regclass('execution_account_usage.accounts'), "
-                    "to_regclass('execution_account_usage.daily_usage'))"
-                ).fetchone()[0]
-                assert attached == (2 if source_layout == 'active' else 0)
-                installed = target.execute(
-                    "SELECT to_regclass('execution_account_usage.daily_usage')").fetchone()[0]
-                assert bool(installed) is (source_layout != 'pre-f5')
+                installed = target.execute("SELECT to_regclass('execution_account_usage.daily_usage')").fetchone()[0]
+                assert bool(installed) is (source_layout == 'current')
             install_execution_schema()
             with psycopg.connect(target_dsn) as target:
                 assert target.execute('SELECT lineage_id FROM society.lineages').fetchall() == [(chosen,)]
-                for name in ('accounts', 'daily_usage'):
-                    assert target.execute(sql.SQL('SELECT count(*) FROM {}').format(
-                        sql.Identifier('execution_account_usage', name))).fetchone() == (0,)
+                assert target.execute("SELECT count(*) FROM execution_account_usage.daily_usage").fetchone() == (0,)
             target_store = AccountUsageStore()
             assert target_store.read('codex', private) == {}
             now = time.time()
@@ -116,33 +100,11 @@ def test_default_archive_reinstalls_first_account_usage(primitive_store, tmp_pat
                 monitor.refresh_usage(account)
                 assert target_store.read('codex', name)['daily_buckets'] == returned['daily_buckets']
 
-            # A public release does not transport the activation ledger.
-            # The installer makes the legacy address writable before activation.
-            assert not readback_usage_partition_migration()['active']
             monitor_first_write('target-first-monitor')
-            _legacy_writer('codex', 'target-writer', now, 41)
-            prepare_usage_partition_migration()
-            activate_usage_partition_migration()
-            readback = readback_usage_partition_migration()
-            assert readback['active'] and readback['indexes_valid'] and readback['digest_matches']
-            assert all(table['attached'] for table in readback['tables'].values())
-            monitor_first_write('target-first-routed-monitor')
-            _legacy_writer('codex', 'target-first-routed-monitor', now + 10, 91)
-            expected = [{'date': '2026-09-01', 'tokens': 91}, {'date': '2026-09-02', 'tokens': 73}]
-            assert target_store.read('codex', 'target-first-routed-monitor')['daily_buckets'] == expected
-            assert target_store.read('codex', 'target-writer')['daily_buckets'] == [
-                {'date': '2026-09-01', 'tokens': 41}]
-            with psycopg.connect(target_dsn) as target:
-                leaves = target.execute('SELECT DISTINCT tableoid::regclass::text '
-                    'FROM execution_accounts.daily_usage').fetchall()
-                assert leaves == [('execution_account_usage.daily_usage',)]
-            if evidence_root:
-                (out / f'{source_layout}.receipt.json').write_text(json.dumps({
-                    'selected_lineage': chosen, 'omitted_lineage': omitted,
-                    'source_layout': source_layout, 'target_first_writes': expected,
-                    'usage_leaves': leaves, 'old_account_restored': False,
-                    'attachments_before_activation': attached, 'activation_readback': readback,
-                }, indent=2)+'\n', encoding='utf-8')
+            target_store.save('codex', 'target-first-monitor', {
+                'status':'ok','daily_buckets':[{'date':'2026-09-01','tokens':91}]}, observed_at=now+10)
+            assert target_store.read('codex', 'target-first-monitor')['daily_buckets'] == [
+                {'date':'2026-09-01','tokens':91}, {'date':'2026-09-02','tokens':73}]
     finally:
         with psycopg.connect(source_dsn, autocommit=True) as admin:
             admin.execute(sql.SQL('DROP DATABASE IF EXISTS {} WITH (FORCE)').format(sql.Identifier(target_name)))
@@ -154,18 +116,12 @@ def test_usage_rows_are_excluded_even_if_supplied_to_default_dump():
     identity = 'fixture-explicitly-selected-private-usage'
     reading = {'status': 'ok', 'daily_buckets': [{'date': '2026-10-01', 'tokens': 2718281828}]}
     source.save('codex', identity, reading, observed_at=time.time())
-    prepare_usage_partition_migration()
-    activate_usage_partition_migration()
     with distribution_database.read_snapshot() as snapshot:
-        supplied = {(schema, table): snapshot.rows(schema, table)
-                    for schema in ('execution_account_usage', 'execution_accounts')
-                    for table in ('accounts', 'daily_usage')}
-        assert all(supplied.values())
-        supplied['execution_accounts', 'account_usage_partition_state'] = snapshot.rows(
-            'execution_accounts', 'account_usage_partition_state')
+        key = ('execution_account_usage', 'daily_usage')
+        supplied = {key: snapshot.rows(*key)}
+        assert supplied[key]
         frozen = [{'source_schema': schema, 'source_table': table, 'row': row}
                   for (schema, table), rows in supplied.items() for row in rows]
         archive = snapshot.dump(supplied, frozen_history=frozen)
     assert identity not in archive and '2718281828' not in archive
-    assert 'INSERT INTO distribution_history.records' not in archive
-    assert 'INSERT INTO "execution_accounts"."account_usage_partition_state"' not in archive
+    assert 'INSERT INTO "distribution_history"."records"' not in archive

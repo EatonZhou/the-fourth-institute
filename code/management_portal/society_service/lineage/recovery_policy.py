@@ -17,10 +17,6 @@ def permanent_error(event: dict) -> str:
 
 def deleted_resident(resident_id: str) -> bool:
     """Whether the Resident was registered and has since been deleted."""
-    from ..resident.catalog import get_catalog
+    from ..state_store import get_lineage_data_store
 
-    try:
-        record = get_catalog().get(resident_id, include_deleted=True)
-    except KeyError:
-        return False
-    return bool(str(record.get("deleted_at") or "").strip())
+    return get_lineage_data_store().resident_deletion(resident_id) is not None

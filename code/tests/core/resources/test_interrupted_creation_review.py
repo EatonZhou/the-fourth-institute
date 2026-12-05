@@ -15,7 +15,7 @@ from management_portal.permission_system.access.portal_access_control import Por
 from management_portal.resources.creation import Creation
 from management_portal.resources.registry_store import get_registry_store
 from management_portal.resources.directory.registrations import register_owned
-from management_portal.society_service.creation_intents import CreationIntent, initialize_society_creation_schema
+from management_portal.society_service.creation_intents import read_intent, CreationIntent, initialize_society_creation_schema
 from scripts.migrations import reconcile_resource_creations as migration
 from tests.support.experiment_resource_provider_test_support import experiment_service
 from tests.support.feature_storage_installation_support import database_environment
@@ -59,7 +59,7 @@ def test_review_rechecks_then_cancels_only_original_fork(workspace, record_prope
     assert first['forks'][0]['cleanup_complete'] and second['forks'][0]['already_applied']
     assert not root.exists() and not migration.review()['forks']
     with intent.db.read() as conn:
-        snapshot = conn.execute(f'SELECT snapshot FROM {intent.table} WHERE operation_id=%s', (intent.key,)).fetchone()[0]
+        snapshot = read_intent(conn,intent.key)['snapshot']
         assert snapshot['cancellation']['actor'] == migration.MIGRATION
         assert not conn.execute("SELECT 1 FROM path_reservations WHERE operation_id LIKE %s",
                                 (creation.key + '%',)).fetchall()
@@ -131,34 +131,50 @@ def test_failed_registration_keeps_same_id_and_clears_failure_on_success(experim
     rid = ledger.existing('experiment', payload, actor=actor, operation_id=operation)
     def outcome():
         with ledger._database.read() as conn:
-            return tuple(conn.execute('SELECT completed,last_registration_error FROM resource_registration_operations '
-                                      'WHERE resource_id=%s', (rid,)).fetchone())
-    assert outcome() == (False, 'provider/ValueError')
+            row = ledger._find(conn, ledger._key(actor, operation))
+            return row['state'], row['last_error']
+    assert outcome() == ('queued', 'provider/ValueError')
     assert service.register('experiment', payload, actor=actor, operation_id=operation)['resource_id'] == rid
     ledger.record_failure(rid, 'late concurrent failure')
-    assert outcome() == (True, None)
+    assert outcome() == ('succeeded', '')
 
 
-def test_manifest_only_annotates_matched_receipt_and_preserves_new_rows(workspace):
+@pytest.fixture
+def legacy_registration_ledger(workspace):
+    from management_portal.resources.registration import ResourceRegistrationStore
+    prepare(workspace)
+    ledger = ResourceRegistrationStore()
+    # This offline annotation consumes the legacy schema and never allocates IDs.
+    with ledger._database.transaction() as c:
+        c.execute("""CREATE TABLE resource_registration_operations(operation_id text PRIMARY KEY,
+            resource_id text,resource_type text,scope_id text,fingerprint text,actor text,created_at timestamptz,
+            completed boolean DEFAULT false,deleted boolean DEFAULT false,last_registration_error text)""")
+    return ledger
+
+
+@pytest.mark.isolated_storage_shape
+def test_manifest_only_annotates_matched_receipt_and_preserves_new_rows(legacy_registration_ledger):
     from management_common.clock import utc_now_iso
     from management_common.portal.database import portal_database
     from management_portal.hatg.contracts import InstructionCall
     from management_portal.resources.registration import ResourceRegistrationStore
     from tests.support.isa_test_support import installed_instruction_store
-    prepare(workspace)
-    ledger = ResourceRegistrationStore()
-    ledger.install()
+    ledger = legacy_registration_ledger
     # Install every authoritative source consulted for this kind.
     receipts = installed_instruction_store(portal_database(schema='resource_instructions'))
     actor, key, iid = 'fixture-user', 'rejected-request', 'inst_res_fixture'
     call = InstructionCall('RegisterResource', {'resource_type':'plan'}, idempotency_key=key)
     receipts.begin(instruction_id=iid, call=call, caller=actor, entry='web', scope=('caller',actor), now=utc_now_iso())
-    known, _ = ledger.reserve('plan', {'test':1}, actor=actor, allocate=lambda:'plan_111111111111',
-                              operation_id='RegisterResource:' + key)
+    def legacy_reservation(op, rid):
+        with ledger._database.transaction() as c:
+            c.execute("""INSERT INTO resource_registration_operations(operation_id,resource_id,resource_type,scope_id,
+                fingerprint,actor,created_at) VALUES (%s,%s,'plan','','fixture',%s,now())""",(ledger._key(actor,op),rid,actor))
+        return rid
+    known = legacy_reservation('RegisterResource:' + key,'plan_111111111111')
     receipts.finish(iid, status='failed', now=utc_now_iso(), error={'code':'invalid','commit_state':'not_committed'})
     review = migration.review()
     assert [r['resource_id'] for r in review['registrations'] if r['receipt']] == [known]
-    other, _ = ledger.reserve('plan', {}, actor=actor, allocate=lambda:'plan_222222222222', operation_id='other')
+    other = legacy_reservation('other','plan_222222222222')
     first = migration.apply(review)
     assert first['registration_failure_receipts'] == [known]
     assert migration.apply(review) == first
@@ -177,6 +193,7 @@ def test_empty_namespace_dry_run_and_apply(database_environment):
     assert installed_schemas() == []
     assert migration.apply(original) == migration.apply(original)
     assert migration.verify(original)['verified_registration_fences'] == 0
+    assert installed_schemas() == []
 
 
 def test_permission_path_cache_reloads_after_commit_not_rollback(isolated_portal_case, monkeypatch, record_property):
@@ -253,12 +270,10 @@ def test_fork_owner_and_directory_deadline(workspace, failure):
                                     (creation.key,)).fetchone()
 
 
-def test_reviewed_reservation_deadline_rechecks_and_keeps_identity(workspace):
+@pytest.mark.isolated_storage_shape
+def test_pre_cutover_registration_enrollment(legacy_registration_ledger):
     from scripts.migrations import resource_lifecycle_tasks as migration
-    from management_portal.resources.lifecycle_tasks import REGISTRATION, expire_registration
-    from management_portal.resources.registration import ResourceRegistrationStore
-    prepare(workspace)
-    ledger = ResourceRegistrationStore()
+    ledger = legacy_registration_ledger
     key = 'reviewed-reservation'
     rid = 'plan_0123456789af'
     with ledger._database.transaction() as conn:
@@ -274,13 +289,46 @@ def test_reviewed_reservation_deadline_rechecks_and_keeps_identity(workspace):
     assert migration.apply(review) == [{'operation_id': key, 'state': 'enrolled'}]
     assert migration.apply(review) == [{'operation_id': key, 'state': 'already_enrolled'}]
     assert not migration.verify(review)[0]['domain_terminal']
-    expire_registration(key, {}, 'expired')
-    expire_registration(key, {}, 'expired')
-    assert migration.verify(review)[0]['domain_terminal']
+
+
+def test_reviewed_reservation_deadline_rechecks_and_keeps_identity(workspace):
+    from scripts.migrations import resource_lifecycle_tasks as migration
+    from management_portal.resources.lifecycle_tasks import REGISTRATION, expire_registration
+    from management_portal.resources.registration import ResourceRegistrationStore
+    prepare(workspace)
+    ledger = ResourceRegistrationStore()
+    key = 'reviewed-reservation'
+    rid = 'plan_0123456789af'
+    from management_common.tasks import store
+    from management_common.tasks.attempts import attempt_scope
+    from scripts.migrations import reconcile_resource_creations as incident
+    old_manifest = {**incident.review(), "registrations": [{"operation_id":key}]}
+    with pytest.raises(ValueError, match="pre-cutover"):
+        incident.apply(old_manifest)
+    with pytest.raises(ValueError, match="pre-cutover"):
+        migration.preview()
+    payload = {"title":"original"}
+    ledger.reserve("plan",payload,actor="alice",operation_id=key,allocate=lambda:rid)
+    with pytest.raises(ValueError, match="different arguments"):
+        ledger.reserve("plan",{"title":"changed"},actor="alice",operation_id=key,allocate=lambda:pytest.fail())
+    task_id = ledger._key("alice",key)
+    with ledger._database.transaction() as conn:
+        conn.execute(f"UPDATE {store.schema()}.tasks SET deadline_at=now(),next_attempt_at=now() WHERE kind=%s AND task_id=%s",
+                     (REGISTRATION,task_id))
+    with pytest.raises(ValueError, match="deadline"):
+        ledger.existing("plan",payload,actor="alice",operation_id=key)
+    with ledger._database.transaction() as conn:
+        job = store.claim_one(conn,"resource-owner",REGISTRATION,task_id,owner_service="ResourceService",
+                              lease_seconds=90,expired=True)
+    with attempt_scope(job):
+        expire_registration(task_id,job["payload"],"expired")
+        expire_registration(task_id,job["payload"],"expired")
     with ledger._database.read() as conn:
-        row = conn.execute('SELECT failed,completed,deleted,resource_id,fingerprint FROM '
-                           'resource_registration_operations WHERE operation_id=%s', (key,)).fetchone()
-        assert tuple(row) == (True, False, False, rid, 'original')
+        row = ledger._find(conn,task_id)
+        assert row["state"] == "failed" and row["subject"] == rid
+        assert row["payload"]["fingerprint"] == ledger._fingerprint("plan",payload,actor="alice")
+    with pytest.raises(ValueError, match="expired|review"):
+        ledger.existing("plan",payload,actor="alice",operation_id=key)
 
 
 def test_expired_creation_waits_for_writer_then_releases_its_claim(workspace):

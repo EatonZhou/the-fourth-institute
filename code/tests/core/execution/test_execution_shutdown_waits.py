@@ -40,7 +40,7 @@ def test_shutdown_drains_real_rpc_long_polls_without_changing_snapshots(tmp_path
         waiting[kind].set()
         return original(kind, seen, timeout)
     monkeypatch.setattr(scheduler.changes, "wait_for_change_signal", observe)
-    signal = scheduler.changes.execution_signal(request.execution_id)
+    signal = scheduler.changes.execution_signal(request.execution_id, include_events=False)
     execution_wait = signal.wait
     def observe_execution(timeout):
         waiting["execution"].set()
@@ -165,5 +165,8 @@ def test_event_append_wakes_only_its_execution():
     changes = SchedulerChanges(Mock())
     target = changes.execution_signal("execution-one")
     other = changes.execution_signal("execution-two")
+    status_only = changes.execution_signal("execution-one", include_events=False)
     changes.publish_events([{"execution_id": "execution-one", "sequence": 1}])
-    assert target.generation > 0 and other.generation == 0
+    assert target.generation > 0 and other.generation == status_only.generation == 0
+    changes.notify_execution("execution-one", status_hint=("completed", "2026-01-01T00:00:00Z"))
+    assert status_only.generation == 1 and status_only.status_hint[0] == "completed"

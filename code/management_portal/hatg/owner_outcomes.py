@@ -22,4 +22,4 @@ def confirmed(name, targets, result, *, connection=None):
     inv, store = current
     if store is None or inv.name != name or any(inv.argument(k) != v for k, v in targets.items()):
         return
-    store.save_owner_result(inv.instruction_id, result, connection=connection)
+    store.save_owner_result(inv.instruction_id, result, connection=connection, declaration=inv.declaration)

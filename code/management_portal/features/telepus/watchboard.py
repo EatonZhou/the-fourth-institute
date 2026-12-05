@@ -151,3 +151,8 @@ def remove_user_contacts(username: str) -> list[str]:
     from management_portal.features.telepus.weixin_binding import WeixinBinding
     WeixinBinding().unbind(canonical_actor_id(username))
     return removed
+
+
+def cleanup_deleted_users(objects, cause):
+    for user in objects:
+        remove_user_contacts(user["resource_id"])

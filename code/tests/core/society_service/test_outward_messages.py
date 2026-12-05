@@ -619,7 +619,7 @@ def test_an_upload_crosses_real_nested_family_relays(nested_upload_route, monkey
     original = repo.message(outer, sent["message_id"])
     assert original["author_id"] == sender
     assert original["origin"]["initiated_by"]["id"] == uploader
-    first = run("RelayMessage", {"resident_id": outer, "message_id": sent["message_id"],
+    first = run("RelayRequest", {"resident_id": outer, "message_id": sent["message_id"],
                                       "member_id": inner}, actor="sample_admin").raise_for_error()
     assert family_facade.relay_source_of(inner, first["message_id"]) == (outer, sent["message_id"])
     inner_message = repo.message(inner, first["message_id"])
@@ -665,7 +665,7 @@ def test_an_upload_crosses_real_nested_family_relays(nested_upload_route, monkey
 
         monkeypatch.setattr(relay_ledger, "relay_links", without_original)
     args = {"resident_id": inner, "message_id": first["message_id"], "member_id": worker}
-    receipt = run("RelayMessage", args, actor="sample_admin")
+    receipt = run("RelayRequest", args, actor="sample_admin")
     if mutation not in {"none", "file"}:
         assert receipt.status == "failed"
         assert receipt.error["code"] == "instruction.forbidden"
@@ -678,7 +678,7 @@ def test_an_upload_crosses_real_nested_family_relays(nested_upload_route, monkey
     assert delivered["author_id"] == sender
     assert family_facade.relay_sources_of(worker, second["message_id"]) == [
         (inner, first["message_id"]), (outer, sent["message_id"])]
-    assert run("RelayMessage", args, actor="sample_admin").raise_for_error() == second
+    assert run("RelayRequest", args, actor="sample_admin").raise_for_error() == second
 
 
 def test_only_a_familys_message_out_has_its_facade_send_a_members_uploads(delivery_resident, monkeypatch, tmp_path,

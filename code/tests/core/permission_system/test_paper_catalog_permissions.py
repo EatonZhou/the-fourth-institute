@@ -112,18 +112,12 @@ def test_project_scope_pages_papers_and_path_moves(permissions):
     assert ResourceAccessPolicy().readable_ids(page["ids"], actor=USER) == {moved}
 
 
-def test_global_scope_and_mode_switch_reset(permissions, monkeypatch):
+def test_global_scope_reset(permissions, monkeypatch):
     baseline = setup(permissions)
     permissions.deny(USER, "@shared")
     reset = poll(baseline)
     assert reset["reset"] and reset["ids"] == []
     assert not poll(reset)["reset"]
-    monkeypatch.setattr(permission_system, "configured_mode", lambda: permission_system.OPEN)
-    opened = poll(reset)
-    assert opened["reset"] and opened["ids"] == []
-    assert not poll(opened)["reset"]
-    monkeypatch.setattr(permission_system, "configured_mode", lambda: permission_system.PAR)
-    assert poll(opened)["reset"]
 
 
 def test_grant_move_rollback_and_scheme_switch(permissions):

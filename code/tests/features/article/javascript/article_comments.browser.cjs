@@ -7,7 +7,7 @@ const { chromium } = require(path.join(STATIC, '../features/test_framework/tau_r
 const html = fs.readFileSync(path.join(STATIC, '../features/article/templates/article_workspace.html'), 'utf8')
   .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '').replace(/<link\b[^>]*>/gi, '')
   .replace('</head>', '<link rel="stylesheet" href="/static/article_workspace.css"><style>body{margin:0} .articleEditorPane{display:flex;flex-direction:column;width:900px;height:700px}.articleCodeEditor{min-height:180px}#articleSourceEditor{height:100%}</style></head>')
-  .replace('</body>', '<script src="/static/portal_ui_primitives.js"></script><script src="/static/article_workspace_comments.js"></script><script src="/static/vendor/monaco/vs/loader.js"></script></body>');
+  .replace('</body>', '<script src="/static/portal_ui_primitives.js"></script><script src="/static/portal_refresh_coordinator.js"></script><script src="/static/article_workspace_comments.js"></script><script src="/static/vendor/monaco/vs/loader.js"></script></body>');
 (async () => {
   let browser;
   const server = http.createServer((req, res) => {

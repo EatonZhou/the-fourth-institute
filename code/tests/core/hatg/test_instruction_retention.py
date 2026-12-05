@@ -5,7 +5,7 @@
 """
 from __future__ import annotations
 
-import json
+from datetime import datetime, timedelta
 import uuid
 
 import pytest
@@ -81,10 +81,10 @@ def test_expired_request_is_fenced_without_retaining_identity_or_response(store)
     assert failure.value.to_dict()["details"]["reason"] == "idempotency_window_expired"
     assert failure.value.to_dict()["commit_state"] == "unknown"
     with store.database.read() as c:
-        row = dict(c.execute("SELECT * FROM instruction_retry_guards").fetchone())
-    assert set(row) == {"request_digest", "expired_at"}
-    assert len(row["request_digest"]) == 64
-    assert "alice" not in json.dumps(row, default=str) and "resident_" not in json.dumps(row, default=str)
+        row = c.execute("SELECT * FROM instruction_executions WHERE instruction_id=%s", (ident,)).fetchone()
+    assert row["status"] == "expired" and len(row["request_key"]) == 64
+    assert row["references_json"] is None and row["error_json"] is None
+    assert row["caller"] == "" and row["scope_id"] == ""
     assert begin(store, "one-side-effect", now=AFTER, caller="bob")[1] is False
 
 
@@ -98,7 +98,10 @@ def test_retry_guard_expiry_is_bounded_and_preserves_the_window_boundary(store, 
     assert store.prune(now=AFTER) == 1
     with store.database.transaction() as connection:
         for key in ("old-a", "old-b", "old-c"):
-            connection.execute("INSERT INTO instruction_retry_guards VALUES (%s, %s)", (key, START))
+            connection.execute("INSERT INTO instruction_executions (instruction_id,instruction,scope_kind,"
+                               "scope_id,caller,entry,request_key,fingerprint,status,created_at,updated_at,"
+                               "references_json,error_json) VALUES (%s,'','','','','',%s,'','expired',%s,%s,"
+                               "'null','null')", (key, key, START, START))
     now = "2026-10-15T00:00:00.001Z"
     clock = 10_000.0
     monkeypatch.setattr(store_module.time, "monotonic", lambda: clock)
@@ -106,7 +109,7 @@ def test_retry_guard_expiry_is_bounded_and_preserves_the_window_boundary(store, 
     owner = ExecutionStore(store.database)
     owner.prune(now=now)
     with owner.database.read() as connection:
-        assert connection.execute("SELECT count(*) FROM instruction_retry_guards").fetchone()[0] == 2
+        assert connection.execute("SELECT count(*) FROM instruction_executions WHERE status='expired'").fetchone()[0] == 2
     clock += 61
     owner.prune(now=now)
     with pytest.raises(InstructionError, match="恢复窗口"):
@@ -288,3 +291,10 @@ def test_expiry_serializes_with_a_retry_without_reexecuting(store):
     with store.database.read() as c:
         rows = c.execute("SELECT instruction_id FROM instruction_executions WHERE request_key='race'").fetchall()
     assert all(row[0] == ident for row in rows)
+
+
+def test_key_reusable_at_original_deadline_even_before_second_sweep(store):
+    original = completed(store, "expires-on-time")
+    store.prune(now=AFTER)
+    row, replayed = begin(store, "expires-on-time", now=(datetime.fromisoformat(AFTER) + timedelta(days=8)).isoformat())
+    assert not replayed and row["instruction_id"] != original

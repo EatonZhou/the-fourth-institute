@@ -41,18 +41,18 @@ def synchronize(connection, *, handoff_id=None, relocate=None, clear_missing=Fal
         return []
     lineages = f'"{_database_schema("society")}".lineages'
     # Match the graph/runtime owners' row lock before changing their state.
-    connection.execute(f'SELECT l.lineage_id FROM {lineages} l WHERE l.deleted_at IS NULL '
+    connection.execute(f'SELECT l.lineage_id FROM {lineages} l WHERE TRUE '
         f'AND EXISTS (SELECT 1 FROM {edges} e WHERE e.lineage_id=l.lineage_id '
-        "AND e.edge_type='handoff' AND e.deleted_at IS NULL" +
+        "AND e.edge_type='handoff'" +
         (' AND e.edge_id=%s' if handoff_id else '') + ') ORDER BY l.lineage_id FOR NO KEY UPDATE',
         (handoff_id,) if handoff_id else ()).fetchall()
     changed_lineages = set()
     selected = connection.execute(f'SELECT i.edge_id,i.item_id,i.source_workspace_id,i.target_workspace_id,i.source_path,'
         f'i.target_path,i.transfer_parameters_json,e.lineage_id FROM {items} i JOIN {edges} e ON e.edge_id=i.edge_id '
-        'WHERE e.deleted_at IS NULL' + (' AND i.edge_id=%s' if handoff_id else '') + ' FOR UPDATE OF i',
+        'WHERE TRUE' + (' AND i.edge_id=%s' if handoff_id else '') + ' FOR UPDATE OF i',
         (handoff_id,) if handoff_id else ()).fetchall()
-    progress_rows = connection.execute(f'SELECT lineage_id,edge_id,progress_json FROM {work}' +
-        (' WHERE edge_id=%s' if handoff_id else '') + ' FOR UPDATE',
+    progress_rows = connection.execute(f"SELECT lineage_id,edge_id,progress_json FROM {work} WHERE kind='handoff'" +
+        (' AND edge_id=%s' if handoff_id else '') + ' FOR UPDATE',
         (handoff_id,) if handoff_id else ()).fetchall()
     # The generic location codec traverses history too. Decode raw progress so
     # writing current paths cannot renormalize or relocate attempt snapshots.
@@ -144,11 +144,11 @@ def synchronize(connection, *, handoff_id=None, relocate=None, clear_missing=Fal
     if progress_changes:
         connection.execute(f'UPDATE {work} AS w SET progress_json=p.value '
                            'FROM jsonb_to_recordset(%s) AS p(lineage_id text,edge_id text,value jsonb) '
-                           'WHERE w.lineage_id=p.lineage_id AND w.edge_id=p.edge_id', (json.dumps(progress_changes),))
+                           "WHERE w.kind='handoff' AND w.lineage_id=p.lineage_id AND w.edge_id=p.edge_id", (json.dumps(progress_changes),))
     if changed_lineages:
         connection.execute(f'UPDATE {lineages} SET runtime_revision=runtime_revision+1,'
                            'runtime_updated_at=clock_timestamp(),updated_at=clock_timestamp() '
-                           'WHERE lineage_id=ANY(%s) AND deleted_at IS NULL', (sorted(changed_lineages),))
+                           'WHERE lineage_id=ANY(%s)', (sorted(changed_lineages),))
     return receipts
 
 
@@ -165,14 +165,14 @@ def relocate_references(connection, source, target, *, workspace_ids=()):
     affected = set()
     for row in connection.execute(
         f'SELECT i.edge_id,i.source_workspace_id,i.target_workspace_id,i.source_path,i.target_path,'
-        f'i.transfer_parameters_json FROM {items} i JOIN {edges} e USING(edge_id) WHERE e.deleted_at IS NULL'
+        f'i.transfer_parameters_json FROM {items} i JOIN {edges} e USING(edge_id) WHERE TRUE'
     ):
         parameters = located_record(row['transfer_parameters_json']) if row['transfer_parameters_json'] else {}
         if (ids.intersection((row['source_workspace_id'], row['target_workspace_id']))
                 or any(mapped(row[k]) != row[k] for k in ('source_path', 'target_path'))
                 or transform(parameters, mapped) != parameters):
             affected.add(row['edge_id'])
-    for row in connection.execute(f'SELECT edge_id,progress_json FROM {work}'):
+    for row in connection.execute(f"SELECT edge_id,progress_json FROM {work} WHERE kind='handoff'"):
         for entry in located_record(row['progress_json']).get('items', []):
             current = entry.get('target') or {}
             result = entry.get('result') or {}

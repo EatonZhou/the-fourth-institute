@@ -878,12 +878,6 @@ export default {
       "kind": "module:web.workflows",
       "owner": "web.workflows"
     },
-    "web.workflows.archive-client": {
-      "status": "local_only",
-      "address": "repo_2ef1aca76139/file/code/architecture/modules.yaml",
-      "kind": "module:web.workflows",
-      "owner": "web.workflows"
-    },
     "web.projections.bound-dispatch": {
       "status": "local_only",
       "address": "repo_2ef1aca76139/file/code/architecture/modules.yaml",
@@ -907,12 +901,6 @@ export default {
       "address": "repo_2ef1aca76139/file/code/architecture/modules.yaml",
       "kind": "module:web.projections",
       "owner": "web.projections"
-    },
-    "delivery.backup.lineage-binding": {
-      "status": "local_only",
-      "address": "repo_2ef1aca76139/file/code/architecture/modules.yaml",
-      "kind": "module:delivery.backup",
-      "owner": "delivery.backup"
     },
     "delivery.backup.status-projection": {
       "status": "local_only",
@@ -2129,10 +2117,6 @@ export default {
     "ps.evidence.kimi-launch": {
       "status": "historical_anchor_unverified",
       "address": "repo_711b6ab6d5c8/file/code/management_portal/kimi_code_server.py"
-    },
-    "web.e.archive-client": {
-      "status": "historical_anchor_unverified",
-      "address": "repo_711b6ab6d5c8/file/code/management_portal/knowledge_archive_backend.py"
     },
     "ev.lineage.application-target": {
       "status": "absent_from_release_tree",

@@ -180,7 +180,7 @@ class DatabaseChanges:
 # information_schema. Keep declarations next to the rename orchestration; paths
 # and feature-owned relations continue through their existing owner callbacks.
 _ID_REFERENCES = (
-    ("workspace", "workspaces", "owner_id", "deleted_at IS NULL"),
+    ("workspace", "workspaces", "owner_id", "TRUE"),
     # Wall project IDs identify a board; this separate column is its Portal
     # Project access binding (features.wall.backend.register_project).
     ("portal_wall", "wall_projects", "project_id", "TRUE"),

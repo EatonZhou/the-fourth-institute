@@ -224,7 +224,7 @@ def test_deleting_lineage_cleans_work_but_retains_trigger_paths(monkeypatch, tmp
         before = connection.execute("SELECT count(*) AS n FROM trigger_paths WHERE lineage_id=%s", (LINEAGE_ID,)).fetchone()["n"]
     store.remove_lineage(LINEAGE_ID, deleted_by="sample_admin")
     with store.database.read() as connection:
-        for table in ("resident_delivery_profiles", "event_source_progress", "lineage_shared_state"):
+        for table in ("lineage_program_work", "lineage_shared_state"):
             assert connection.execute(f"SELECT count(*) AS n FROM {table} WHERE lineage_id=%s", (LINEAGE_ID,)).fetchone()["n"] == 0
         assert connection.execute("SELECT count(*) AS n FROM trigger_paths WHERE lineage_id=%s", (LINEAGE_ID,)).fetchone()["n"] == before
         assert connection.execute("SELECT status FROM trigger_paths WHERE trigger_path_id=%s", (path,)).fetchone()[0] == "cancelled"

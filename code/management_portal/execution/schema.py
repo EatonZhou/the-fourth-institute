@@ -8,18 +8,18 @@ from .accounts import registrations as account_registrations
 from .accounts.login import LoginSessionStore
 from .accounts.observation_store import AccountObservationStore
 from .accounts.usage_store import AccountUsageStore
-from .agent_data.data_tables import initialize_agent_data, install_harness_execution_facts
+from .agent_data.data_tables import initialize_agent_data
 from .harness.auto_policy import HarnessAutoPolicyStateStore
-from .harness.effectiveness import HarnessEffectivenessStore
-from .harness.evolution import HarnessEvolutionStore
-from .harness.reference_index import build_indexes, install_reference_functions, reference_session
-from .scheduler.schema import initialize_execution_store, install_harness_call_facts
+from .harness.reference_index import build_indexes, install_reference_functions
+from .scheduler.schema import initialize_execution_store
 from .service_settings import ExecutionSettings
 
 
 def install_execution_schema() -> None:
     account_registrations.database().install()
     model_api_store.database().install()
+    from management_common.state.registry import install_notifications
+    from .state import CATALOG_STATE, AGENT_CACHE
     LoginSessionStore().install()
     AccountObservationStore().install()
     AccountUsageStore().install()
@@ -28,25 +28,15 @@ def install_execution_schema() -> None:
         connection.execute("CREATE INDEX IF NOT EXISTS executions_pending_binding_idx "
                            "ON executions ((request_json->'session'->>'binding_id')) "
                            "WHERE result_json->>'session_binding'='pending'")
-        install_harness_call_facts(connection)
         ExecutionSettings.install_tables(connection)
+        install_notifications(connection, (CATALOG_STATE,))
     agent_database = portal_database(schema="agent")
     with agent_database.install_schema() as connection:
         initialize_agent_data(connection)
-        from .agent_data import current_execution
-        current_execution.install(connection)
         from .resident.tool_prompt_store import DDL as tool_prompt_ddl
         connection.executescript(tool_prompt_ddl)
-        install_harness_execution_facts(connection)
         install_reference_functions(connection)
-    with reference_session(agent_database) as connection:
-        build_indexes(connection)
+        install_notifications(connection, (AGENT_CACHE,))
+    build_indexes(agent_database)
     HarnessAutoPolicyStateStore().install()
-    HarnessEvolutionStore().install()
-    with portal_database(schema="harness_evolution").install_schema() as connection:
-        HarnessEffectivenessStore.install_tables(connection)
-    # Keep both old physical schemas mirrored for rolling old/new binaries;
-    # the owner-local operation records its backup and row-count receipt.
-    from .harness.storage_rollout import apply as apply_harness_storage_rollout
-    apply_harness_storage_rollout(allow_reactivation=False)
     ExecutionStore(portal_database(schema="execution_instructions")).install()

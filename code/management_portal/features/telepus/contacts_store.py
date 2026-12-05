@@ -38,7 +38,10 @@ def database():
 
 def install():
     """Install current owner tables explicitly before serving requests."""
+    from .router_store import RouterStore
+
     database().install()
+    RouterStore(database().database.schema).init_schema()
 
 
 def contacts(connection) -> dict[str, dict[str, str]]:

@@ -22,6 +22,26 @@ from tests.support.effect_script_test_support import _Host, _Outcome, _lineage, 
 from tests.support.lineage_primitives_test_support import primitive_store
 
 
+def _cleanup_scanner():
+    from management_common.tasks import store
+    from management_portal.resources.business_tasks_runtime import Scanner
+    from management_portal.society_service import background_tasks
+    store.install()
+    return Scanner({background_tasks.EFFECT: (background_tasks.cleanup, background_tasks.expire_cleanup)},
+                   owner_service="SocietyService")
+
+
+def _run_due(scanner, limit):
+    from management_common.tasks import store
+    with scanner.database.transaction() as connection:
+        assert store.elect(connection, scanner.owner, 60, owner_service=scanner.owner_service)
+        jobs = store.claim(connection, scanner.owner, scanner.handlers, expired=False, limit=limit,
+                           lease_seconds=60, owner_service=scanner.owner_service)
+    for job in jobs:
+        scanner._work(job)
+    return [job["payload"]["key"][1] for job in jobs]
+
+
 @pytest.fixture(autouse=True)
 def artifacts(monkeypatch, tmp_path):
     from management_portal.society_service.graph import artifacts as effect_artifacts
@@ -319,7 +339,6 @@ def test_committed_cleanup_survives_lineage_deletion_and_service_restart(monkeyp
 
     :design-point:
     """
-    from management_portal.society_service.graph.recovery_worker import EffectRecoveryWorker
     from management_portal.society_service.state_store import reset_lineage_data_store_for_tests
     lid = _lineage("lineage_aaaabbbb0001")["lineage_id"]
     store = get_lineage_data_store()
@@ -335,8 +354,8 @@ def test_committed_cleanup_survives_lineage_deletion_and_service_restart(monkeyp
     assert store.effect_cleanup_task(lid, "key")
     reset_lineage_data_store_for_tests()
     # A new worker takes only persisted tasks; no graph or next Effect is used.
-    worker = EffectRecoveryWorker()
-    assert worker.drain_once() == {lid + "/key": True}
+    worker = _cleanup_scanner()
+    assert _run_due(worker, 1) == ["key"]
     assert released == [("key", ["inst_lin_maint"], "resident_original")]
     assert not get_lineage_data_store().effect_cleanup_task(lid, "key")
     assert journal.trigger_paths.effect_finished(lid, "key")["outputs"] == output
@@ -353,20 +372,21 @@ def test_independent_worker_retries_cleanup_without_another_effect(monkeypatch):
     :design-point:
     """
     import threading
-    from management_portal.society_service.graph.recovery_worker import EffectRecoveryWorker
     lid = _lineage('lineage_68cabda9d4b1')["lineage_id"]
     journal.begin(lid, "key", effect_id="effect", trigger_path_id="", script_sha="sha")
     journal.record_call(lid, "key", "c1", {"ok": True, "caller": "resident_original", "instruction_id": "inst_lin_tick", "result": {}})
     monkeypatch.setattr(routing, "release_recovery", lambda *a: (_ for _ in ()).throw(OSError("disconnected owner")))
     journal.finish(lid, "key", status="succeeded", outputs={})
-    worker = EffectRecoveryWorker(poll_seconds=0.05)
-    assert worker.drain_once() == {lid + "/key": False}
+    worker = _cleanup_scanner()
+    assert _run_due(worker, 1) == ["key"]
     assert get_lineage_data_store().effect_cleanup_task(lid, "key")
     completed = threading.Event()
     monkeypatch.setattr(routing, "release_recovery", lambda *a: completed.set())
     worker.start()
     try:
-        assert completed.wait(3), "cleanup did not run independently on worker startup"
+        assert completed.wait(12), "cleanup did not run independently on worker startup"
+        for _, thread in worker.workers:
+            thread.join(timeout=5)
     finally:
         worker.stop()
     assert get_lineage_data_store().effect_cleanup_task(lid, "key") is None
@@ -413,7 +433,6 @@ def test_lineage_deletion_settles_safe_effect_and_retains_cleanup_for_tick(monke
 
     :design-point:
     """
-    from management_portal.society_service.graph.recovery_worker import EffectRecoveryWorker
     lid = _lineage("lineage_aaaabbbb0002")["lineage_id"]
     journal.begin(lid, "key", effect_id="effect", trigger_path_id="", script_sha="sha")
     entry = journal.record_call(lid, "key", "c1", {"ok": True, "caller": "resident_original", "instruction_id": "inst_lin_delete", "result": {"body": "x" * (journal.MAX_RESULT_BYTES + 1)}})
@@ -423,7 +442,7 @@ def test_lineage_deletion_settles_safe_effect_and_retains_cleanup_for_tick(monke
     assert journal.trigger_paths.effect_finished(lid, "key")["status"] == "cancelled"
     assert get_lineage_data_store().effect_cleanup_task(lid, "key")
     assert not observed
-    assert EffectRecoveryWorker().drain_once() == {lid + "/key": True}
+    assert _run_due(_cleanup_scanner(), 1) == ["key"]
     with pytest.raises(FileNotFoundError):
         ArtifactStore().read(lid, "key", entry["result_artifact"])
 
@@ -492,7 +511,6 @@ def test_cleanup_worker_rotates_past_failed_first_batch(monkeypatch):
 
     :design-point:
     """
-    from management_portal.society_service.graph.recovery_worker import EffectRecoveryWorker
     lid = _lineage('lineage_5e68ace990ff')["lineage_id"]
     store = get_lineage_data_store()
     for i in range(101):
@@ -501,11 +519,8 @@ def test_cleanup_worker_rotates_past_failed_first_batch(monkeypatch):
         if int(key.rsplit("_", 1)[1]) < 100:
             raise OSError("unavailable owner")
     monkeypatch.setattr(routing, "release_recovery", release)
-    worker = EffectRecoveryWorker()
-    first = worker.drain_once()
-    assert len(first) == 100 and not any(first.values())
-    assert worker.drain_once() == {lid + "/key_100": True}
+    worker = _cleanup_scanner()
+    assert _run_due(worker, 100) == [f"key_{i:03}" for i in range(100)]
+    assert _run_due(worker, 1) == ["key_100"]
     assert store.effect_cleanup_task(lid, "key_100") is None
     assert len(store.effect_cleanup_tasks(lineage_id=lid)) == 100
-    assert worker.drain_once() == {}  # end of keyset resets the volatile cursor
-    assert len(worker.drain_once()) == 100

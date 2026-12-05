@@ -10,7 +10,7 @@
 ### 阶段一：运行需要的最小单位（先跑通，立刻产生价值）
 先把最精简的闭环立起来，完全不碰复杂网络和选配外挂：
 - [ ] 在一台 Linux 机器上跑起个人本地 Portal 实例并创建首位管理员；
-- [ ] 在 **Portal 管理 → AI Backend** 注册第 1 个可用的 AI 账号（订阅或 API 均可），完成 **测试并设为默认 AI**；
+- [ ] 在 **Portal 管理 → AI Backend** 注册第 1 个可用的 AI 账号（订阅或 API 均可），点 **测试并完成**，然后为 Resident 选择该账号；
 - [ ] 在 Society 打开 **Ask Me Anything（AMA）** 完成首次对话，确认全链路跑通；
 - [ ] 建出第 1 个真实业务 **Project**，开始把有价值的讨论随手“归档到知识库”，习惯用统一资源 ID 串联资料。
 
@@ -34,7 +34,7 @@
 
 ### Q1：我给 AMA 或 Resident 发了消息，但它一直没回复，怎么办？
 **人类先看 3 个地方**：
-1. 看看右上角 **Portal 管理 → AI Backend**：是不是只保存了账号，**忘了点“测试并完成”并勾选设为默认 AI**？（这是新部署第一高频原因！）
+1. 看看右上角 **Portal 管理 → AI Backend**：确认账号已通过“测试并完成”，并且目标 Resident 有权使用所选账号。
 2. 看看首页的 **AI Activity & Accounts** 面板：当前绑定的执行账号是不是额度见底被 **Close 阈值**暂停了，或者订阅登录过期了？
 3. 看看对话区下方：前面是不是还有别的消息正在排队，或者提示服务正在重启？
 
@@ -42,7 +42,7 @@
 <summary>🤖 人类可跳过｜给 AI Agent 的无回复排查指令清单</summary>
 
 1. 调用 `GetPortalStatus` 检查 Web / SocietyService / ExecutionService / ExecutionWorker 与对应 Provider 服务是否健康。
-2. 调用 `ListBackendRoles` 与 `ListProviderAccounts` 确认 `default` 角色已绑定有效账号，账号 `enabled=true` 且 `login_state=logged_in`（非 `login_expired` / `logged_out`）。
+2. 调用 `GetResidentSettings` 查看目标 Resident 选择的账号，用 `ListProviderAccounts` 核对该账号已启用并对目标可用。订阅账号还需确认登录状态。
 3. 调用 `ListResidentStates(resident_ids=[<目标ID>])` 查看 `work_state`、`queued_count`、`intake_state` 和 `execution_gate.reason`。
 4. 如需排查具体某条输入卡在哪个阶段，调用 `GetInputState` 查看排队位置与阶段诊断。
 

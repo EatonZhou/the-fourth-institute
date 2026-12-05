@@ -50,6 +50,7 @@ function fixture() {
     'refreshExpProjection', 'refreshFigureProjection', 'ensureCcfPaperEnrichment']) {
     deps[name] = async (...args) => hooks[name] ? hooks[name](...args) : calls.push([name]);
   }
+  deps.loadReviewStatus = (...args) => hooks.loadReviewStatus?.(...args);
   const projection = window.PortalPaperProjection.createProjection(deps);
   projection.bindPaperProjectionEvents();
   return { state, document, timers, calls, errors, hooks, api, detail, reviews, realRefresh, projection,
@@ -249,4 +250,19 @@ test('committed task hints refresh the selected paper and collector', async () =
     {kind: 'paper-collection', task_id: 'collection'}]);
   await f.fire(100);
   assert.deepEqual(f.calls, [['loadCollectorJobs'], ['refreshDeepReadProjection']]);
+});
+
+test('a review task event reads the current job without waiting for repair', async () => {
+  const f = fixture();
+  const reads = [];
+  f.api.get = async url => {
+    reads.push(url);
+    return {job: {status: 'running', job_id: 'review-job'}};
+  };
+  f.hooks.loadReviewStatus = f.reviews.loadReviewStatus;
+  f.taskChanges([{kind: 'paper-review', subject: 'A'}]);
+  await f.fire(100);
+  assert.deepEqual(reads, ['/paper/api/reviews/status?paper_id=A']);
+  assert.equal(f.state.reviewJob.status, 'running');
+  assert.deepEqual([...f.timers.values()].map(timer => timer.delay), [120000]);
 });

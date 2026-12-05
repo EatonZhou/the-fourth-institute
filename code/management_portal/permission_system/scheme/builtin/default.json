@@ -123,11 +123,6 @@
           "title": "共享"
         },
         {
-          "id": "@deliverable_drafts",
-          "parent": "@portal",
-          "title": "未发布成果"
-        },
-        {
           "id": "@accounts",
           "parent": "@shared",
           "title": "每个 User 账号",
@@ -195,14 +190,6 @@
           "each": "paper",
           "under": "project",
           "otherwise": "@papers"
-        },
-        {
-          "id": "@project_deliverable",
-          "parent": "@project",
-          "title": "Project 内的成果",
-          "each": "deliverable",
-          "under": "project",
-          "otherwise": "@deliverable_drafts"
         },
         {
           "id": "@project_content",
@@ -353,14 +340,6 @@
       "a": "@admin",
       "r": "@projects",
       "title": "一般用户管理全部 Project"
-    },
-    {
-      "id": "deliverable_creator",
-      "effect": "permit",
-      "relation": "creator",
-      "a": "@admin",
-      "r": "@project_deliverable",
-      "title": "成果作者与原始请求用户"
     },
     {
       "id": "project_creator",
@@ -701,9 +680,6 @@
     "PrepareResidentInput": {
       "a": "@message"
     },
-    "RelayMessage:reply": {
-      "a": "@message"
-    },
     "DeliverUserMessage": {
       "a": "@message"
     },
@@ -1013,6 +989,9 @@
     "CommitPaperAnnotations": {
       "a": "@free"
     },
+    "CancelPaperReaderTranslation": {
+      "a": "@free"
+    },
     "RequestPaperReaderTranslation": {
       "a": "@free"
     },
@@ -1188,9 +1167,6 @@
     "ReplyToFacadeMessage": {
       "a": "@message"
     },
-    "RelayMessage:relay": {
-      "a": "@contributor"
-    },
     "RenameProject": {
       "a": "@admin"
     },
@@ -1331,10 +1307,6 @@
       "a": "@admin",
       "r": "@shared"
     },
-    "SetPermissionSystemEnabled": {
-      "a": "@admin",
-      "r": "@portal"
-    },
     "UpdateFamily": {
       "a": "@contributor"
     },
@@ -1410,10 +1382,6 @@
     "DeleteProviderAccount": {
       "a": "@admin"
     },
-    "UpdateBackendRole": {
-      "a": "@admin",
-      "r": "@shared"
-    },
     "CheckProviderAccount": {
       "a": "@use_backend"
     },
@@ -1448,6 +1416,9 @@
     },
     "UpdateWorkspaceHandoff": {
       "a": "@contributor"
+    },
+    "GetConversationEvents": {
+      "a": "@viewer"
     },
     "WatchConversationEvents": {
       "a": "@viewer"
@@ -1520,13 +1491,6 @@
     "GetDirectoryCleanup": {
       "a": "@free",
       "r": "@portal"
-    },
-    "CorrectResourceLifecycleAssociation:fixed": {
-      "a": "@free",
-      "r": "@portal"
-    },
-    "CorrectResourceLifecycleAssociation:resource_id": {
-      "a": "@viewer"
     },
     "GetProjectDeletion": {
       "a": "@free",
@@ -1754,10 +1718,6 @@
       "a": "@viewer",
       "r": "@shared"
     },
-    "ListBackendRoles": {
-      "a": "@viewer",
-      "r": "@shared"
-    },
     "ListResidentStates": {
       "a": "@viewer"
     },
@@ -1907,8 +1867,14 @@
       "a": "@viewer",
       "r": "@shared"
     },
-    "GetBusinessTask": {"a": "@free", "r": "@portal"},
-    "ListBusinessTasks": {"a": "@free", "r": "@portal"},
+    "GetBusinessTask": {
+      "a": "@free",
+      "r": "@portal"
+    },
+    "ListBusinessTasks": {
+      "a": "@free",
+      "r": "@portal"
+    },
     "SearchResources": {
       "a": "@viewer",
       "r": "@shared"
@@ -2144,23 +2110,11 @@
     "SetTestAdmission": {
       "a": "@free"
     },
-    "ApplyArchiveDrafts": {
-      "a": "@free",
-      "r": "@portal"
-    },
     "ApplyWorkbenchPlan": {
       "a": "@free",
       "r": "@portal"
     },
-    "CreateKnowledgeArchive": {
-      "a": "@free",
-      "r": "@portal"
-    },
     "DeleteCatalogSemanticSearch": {
-      "a": "@free",
-      "r": "@portal"
-    },
-    "DeleteKnowledgeArchive": {
       "a": "@free",
       "r": "@portal"
     },
@@ -2169,10 +2123,6 @@
       "r": "@portal"
     },
     "DeleteWorkbenchDefinition": {
-      "a": "@free",
-      "r": "@portal"
-    },
-    "GenerateArchiveDrafts": {
       "a": "@free",
       "r": "@portal"
     },
@@ -2209,10 +2159,6 @@
       "r": "@portal"
     },
     "GetDisplayAvatar": {
-      "a": "@free",
-      "r": "@portal"
-    },
-    "GetKnowledgeArchive": {
       "a": "@free",
       "r": "@portal"
     },
@@ -2344,10 +2290,6 @@
       "a": "@free",
       "r": "@portal"
     },
-    "ListKnowledgeArchives": {
-      "a": "@free",
-      "r": "@portal"
-    },
     "ListMentionPrincipals": {
       "a": "@free",
       "r": "@portal"
@@ -2428,11 +2370,11 @@
       "a": "@free",
       "r": "@portal"
     },
-    "SaveArchiveDraft": {
+    "SaveKnowledgeDetail": {
       "a": "@free",
       "r": "@portal"
     },
-    "SaveKnowledgeDetail": {
+    "StartReleaseRun": {
       "a": "@free",
       "r": "@portal"
     },
@@ -2441,14 +2383,6 @@
       "r": "@portal"
     },
     "SearchResidentDiscoveries": {
-      "a": "@free",
-      "r": "@portal"
-    },
-    "SearchRoutingEvalResidents": {
-      "a": "@free",
-      "r": "@portal"
-    },
-    "SendKnowledgeArchiveMessage": {
       "a": "@free",
       "r": "@portal"
     },
@@ -2472,15 +2406,7 @@
       "a": "@free",
       "r": "@portal"
     },
-    "SubmitRoutingEvalCorrection": {
-      "a": "@free",
-      "r": "@portal"
-    },
     "SuggestCatalogResources": {
-      "a": "@free",
-      "r": "@portal"
-    },
-    "UpdateArchiveCandidates": {
       "a": "@free",
       "r": "@portal"
     },

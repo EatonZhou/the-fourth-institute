@@ -74,6 +74,9 @@ async function main() {
   });
   w.addEventListener('error', event => record.page_errors.push(event.error?.stack || event.message));
   w.eval(fs.readFileSync(path.join(root, 'portal_instruction_client.js'), 'utf8'));
+  w.EventSource = class {};
+  w.PortalEvents = {isConnected: () => true};
+  w.eval(fs.readFileSync(path.join(root, 'portal_refresh_coordinator.js'), 'utf8'));
   w.eval(fs.readFileSync(path.join(root, 'home_scheduled_triggered.js'), 'utf8'));
   component = w.PortalHomeScheduledTriggered.createScheduledTriggered(w);
   const controller = new w.AbortController();
@@ -82,6 +85,9 @@ async function main() {
     await tick();
     if (caseName === 'cold_loading') {
       assert.match(panel.textContent, /正在读取定时与自动触发/);
+      w.dispatchEvent(new w.CustomEvent('portal:change', {detail: {
+        domains: ['projection'], projection_changes: {home_status: {scheduled: ['status']}},
+      }}));
       await advance();
       assert.ok(record.monitor_reads > 1);
       assert.equal(record.last_monitor_forced, false);

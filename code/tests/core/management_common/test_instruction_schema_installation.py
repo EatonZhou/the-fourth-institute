@@ -185,33 +185,20 @@ def test_owner_partitions_preserve_local_replay_and_expiry_identity(runtime, ser
     stores = {service: ExecutionStore(portal_database(schema=name)) for service, name in SERVICE_SCHEMAS.items()}
     root = portal_database(schema="instruction_receipts")
     try:
-        # Older portable snapshots can contain empty ordinary receipt tables.
-        legacy = stores["society"].database
-        with legacy.install_schema() as connection:
-            connection.execute("CREATE TABLE instruction_retry_guards (request_digest TEXT PRIMARY KEY, "
-                               "expired_at TIMESTAMPTZ NOT NULL)")
-            connection.execute("ALTER TABLE instruction_retry_guards ADD COLUMN service TEXT NOT NULL DEFAULT 'society'")
-            old_oid = connection.execute("SELECT 'instruction_retry_guards'::regclass::oid").fetchone()[0]
         for store in stores.values():
             store.install()
             record, _ = reserve(store)
             assert store.get(record["instruction_id"])["caller"] == "alice"
-            with store.database.transaction() as connection:
-                connection.execute("INSERT INTO instruction_retry_guards VALUES ('same-digest', now())")
         stores["society"].install()
         with root.transaction() as connection:
-            for name in ("instruction_executions", "instruction_retry_guards"):
-                rows = connection.execute(f"SELECT service, count(*) FROM {name} GROUP BY service").fetchall()
-                assert dict(rows) == dict.fromkeys(stores, 1)
-            assert connection.execute("SELECT tableoid FROM instruction_retry_guards "
-                                      "WHERE service='society'").fetchone()[0] == old_oid
+            rows = connection.execute("SELECT service,count(*) FROM instruction_executions GROUP BY service").fetchall()
+            assert dict(rows) == dict.fromkeys(stores, 1)
         with stores["web"].database.transaction() as connection:
             with pytest.raises(psycopg.errors.CheckViolation), connection.raw.transaction():
-                connection.execute("INSERT INTO instruction_retry_guards(service,request_digest,expired_at) "
-                                   "VALUES ('resource', 'other', now())")
-            connection.execute("DELETE FROM instruction_retry_guards WHERE request_digest='same-digest'")
+                connection.execute("UPDATE instruction_executions SET service='resource'")
+            connection.execute("UPDATE instruction_executions SET status='expired'")
         with root.transaction() as connection:
-            assert connection.execute("SELECT count(*) FROM instruction_retry_guards").fetchone()[0] == 3
+            assert connection.execute("SELECT service FROM instruction_executions WHERE status='expired'").fetchone()[0] == "web"
     finally:
         databases = [store.database for store in stores.values()] + [root]
         with psycopg.connect(server_dsn) as connection:

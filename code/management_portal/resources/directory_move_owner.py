@@ -26,7 +26,7 @@ def independent_workspace_at(path, *, connection) -> dict:
     key = location_key(Path(canonical_path(path)))
     table = f'"{_database_schema("workspace")}".workspaces'
     rows = connection.execute(
-        f'SELECT workspace_id,owner_id,updated_at,path FROM {table} WHERE deleted_at IS NULL'
+        f'SELECT workspace_id,owner_id,updated_at,path FROM {table}'
     ).fetchall()
     matches = [row for row in rows
                if location_key(Path(canonical_path(located_path(row['path'])))) == key]
@@ -46,7 +46,7 @@ def workspace_paths(ids, *, connection) -> dict:
 
     table = f'"{_database_schema("workspace")}".workspaces'
     rows = connection.execute(
-        f'SELECT workspace_id,path FROM {table} WHERE workspace_id=ANY(%s) AND deleted_at IS NULL',
+        f'SELECT workspace_id,path FROM {table} WHERE workspace_id=ANY(%s)',
         (list(dict.fromkeys(ids)),),
     ).fetchall()
     return {row['workspace_id']: located_path(row['path']) for row in rows}
@@ -71,7 +71,7 @@ def overlapping_workspaces(path, *, connection) -> list[dict]:
     table = f'"{_database_schema("workspace")}".workspaces'
     rows = connection.execute(
         f'SELECT workspace_id,owner_id,updated_at,path FROM {table} '
-        'WHERE deleted_at IS NULL ORDER BY workspace_id'
+        'ORDER BY workspace_id'
     )
     result = []
     for row in rows:
@@ -99,8 +99,8 @@ def workspace_move_target(project_id, workspace_id, *, connection) -> Path:
     if not isinstance(project_id, str) or not project_registry.PROJECT_ID.fullmatch(project_id):
         raise ValueError('Move target requires a valid Project ID')
     schema = _database_schema('resource_registry')
-    if connection.execute(f'SELECT 1 FROM "{schema}".deleted_identities WHERE resource_id=%s',
-                          (project_id,)).fetchone() is not None:
+    if connection.execute(f'SELECT 1 FROM "{schema}".deleted_identities WHERE kind=%s AND resource_id=%s',
+                          ("project",project_id)).fetchone() is not None:
         raise KeyError('Move target Project not found')
     # Construct only the transaction adapter; get() executes SELECT and does
     # not call the Store initializer or Project load()'s write/cache path.
@@ -139,7 +139,7 @@ def relocate_nested(connection, source, target):
     from management_portal.resources.registry_store import get_registry_store
     workspace = get_workspace_store()
     workspace.cleanup.lock(connection)
-    rows = connection.execute(f'SELECT workspace_id,path FROM {workspace.table} WHERE deleted_at IS NULL FOR UPDATE').fetchall()
+    rows = connection.execute(f'SELECT workspace_id,path FROM {workspace.table} FOR UPDATE').fetchall()
     for row in rows:
         path = relocated(row['path'], source, target)
         if path != row['path']:

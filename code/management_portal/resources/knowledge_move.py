@@ -218,7 +218,7 @@ def _assert_no_nested_owners(plan, connection):
     if nested:
         raise ValueError("Knowledge has an independently registered child: " + nested[0])
     for schema, table, location, extra in (
-        ("workspace", "workspaces", "path", "AND deleted_at IS NULL"),
+        ("workspace", "workspaces", "path", ""),
         ("directory_lifecycle", "artifacts", "location", ""),
     ):
         qualified = f'"{portal_database(schema=schema).schema}".{table}'

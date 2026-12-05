@@ -213,8 +213,9 @@ def test_source_identity_set_uses_authority_when_index_is_incomplete():
             text=query if isinstance(query,str) else query.as_string()
             self.queries.append(text)
             if 'to_regclass' in text:return Result([{'name':params[0]}])
-            if 'user_accounts' in text:return Result([{'identity':'example-account'}])
-            return Result([{'identity':'example-legacy'}])
+            if 'SELECT username FROM' in text and '.user_accounts' in text:
+                return Result([{'username':'example-account'}, {'username':'example-legacy'}])
+            raise AssertionError(text)
     source=object.__new__(DatabaseSnapshot);source.connection=Connection();source.read_index=lambda **_:{}
     assert source.source_identity_names()==['example-account','example-legacy']
     assert all('password' not in q and 'SELECT *' not in q and 'email' not in q for q in source.connection.queries)

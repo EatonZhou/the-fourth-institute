@@ -22,18 +22,6 @@ TIME_TOLERANCE_MS = 3000
 RETENTION_DAYS = 7
 PER_CHAT_LIMIT = 500
 
-DDL = """
-CREATE TABLE IF NOT EXISTS weixin_messages (
- chat_id TEXT NOT NULL, local_id BIGINT NOT NULL, at_ms BIGINT NOT NULL,
- shown TEXT NOT NULL DEFAULT '', carried TEXT NOT NULL DEFAULT '',
- created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
- PRIMARY KEY(chat_id, local_id)
-);
-CREATE INDEX IF NOT EXISTS weixin_messages_time ON weixin_messages(chat_id, at_ms);
-CREATE INDEX IF NOT EXISTS weixin_messages_created ON weixin_messages(created_at);
-"""
-
-
 # message_links.created_at minus the quoted time, in ms: links are written in
 # whole seconds after the send completes (11-28: quote 14:25:43, link 14:25:42).
 LINK_WINDOW_MS = (-5000, 3000)
@@ -147,25 +135,27 @@ class QuoteRecord:
             return
         at = int(at_ms) if at_ms else now_ms()
         with self.router.connect() as c:
-            c.execute("INSERT INTO weixin_messages(chat_id,local_id,at_ms,shown,carried) VALUES(?,?,?,?,?) "
-                      "ON CONFLICT(chat_id,local_id) DO UPDATE SET "
-                      "shown=CASE WHEN excluded.shown<>'' THEN excluded.shown ELSE weixin_messages.shown END, "
-                      "carried=CASE WHEN excluded.carried<>'' THEN excluded.carried ELSE weixin_messages.carried END",
-                      (chat, int(local_id), at, str(shown or ''), str(carried or shown or '')))
+            result = c.execute("UPDATE platform_message_ids SET quote_chat=?,at_ms=coalesce(at_ms,?), "
+                               "quote_created_at=coalesce(quote_created_at,now()), "
+                               "shown=coalesce(nullif(?,''),shown),carried=coalesce(nullif(?,''),carried) "
+                               "WHERE channel='weixin' AND chat_id=? AND id=?",
+                               (chat, at, str(shown or ''), str(carried or shown or ''), chat, int(local_id)))
+            if not result.rowcount:
+                raise KeyError("Unknown Weixin platform message ID")
 
     def find(self, chat, local_id, excerpt=''):
         """Carried text by local ID, else by a unique match of the quote excerpt."""
         with self.router.connect() as c:
             if local_id:
-                row = c.execute("SELECT carried FROM weixin_messages WHERE chat_id=? AND local_id=? "
-                                "AND created_at > CURRENT_TIMESTAMP - INTERVAL '7 days'", (chat, int(local_id))).fetchone()
+                row = c.execute("SELECT carried FROM platform_message_ids WHERE channel='weixin' AND quote_chat=? AND id=? "
+                                "AND quote_created_at > CURRENT_TIMESTAMP - INTERVAL '7 days'", (chat, int(local_id))).fetchone()
                 if row and row['carried']:
                     return row['carried']
             needle = quote_text(excerpt)
             if not needle:
                 return ''
-            rows = c.execute("SELECT shown,carried FROM weixin_messages WHERE chat_id=? AND carried<>'' "
-                             "AND created_at > CURRENT_TIMESTAMP - INTERVAL '7 days' ORDER BY at_ms DESC LIMIT 200",
+            rows = c.execute("SELECT shown,carried FROM platform_message_ids WHERE channel='weixin' AND quote_chat=? AND carried<>'' "
+                             "AND quote_created_at > CURRENT_TIMESTAMP - INTERVAL '7 days' ORDER BY at_ms DESC LIMIT 200",
                              (chat,)).fetchall()
         matches = {row['carried'] for row in rows if needle in quote_text(row['shown'])}
         return matches.pop() if len(matches) == 1 else ''
@@ -187,9 +177,9 @@ class QuoteRecord:
         tol = self.tolerance_ms
         with self.router.connect() as c:
             rows = c.execute(
-                "SELECT w.local_id, w.at_ms, l.resident_id, l.message_id FROM weixin_messages w "
-                "LEFT JOIN message_links l ON l.chat_id=w.chat_id AND l.telegram_message_id=w.local_id "
-                "WHERE w.chat_id=? AND w.at_ms BETWEEN ? AND ? AND w.local_id<>?",
+                "SELECT w.id AS local_id, w.at_ms, l.resident_id, l.message_id FROM platform_message_ids w "
+                "LEFT JOIN message_links l ON l.chat_id=w.quote_chat AND l.telegram_message_id=w.id "
+                "WHERE w.quote_chat=? AND w.quote_created_at > now()-interval '7 days' AND w.at_ms BETWEEN ? AND ? AND w.id<>?",
                 (chat, at - tol - 999, at + tol + 999, exclude)).fetchall()
             found = _nearest([(int(r['local_id']), (r['at_ms'] // 1000 * 1000 if seconds else r['at_ms']) - at,
                                (r['resident_id'], r['message_id']) if r['message_id'] else ('local', r['local_id']))
@@ -209,16 +199,13 @@ class QuoteRecord:
     def prune(self, *, limit=500):
         """Retire rows older than seven days and beyond the per-chat cap, in bounded batches."""
         with self.router.connect() as c:
-            expired = c.execute(
-                "WITH old AS (SELECT chat_id, local_id FROM weixin_messages "
-                "WHERE created_at < CURRENT_TIMESTAMP - INTERVAL '7 days' LIMIT ? FOR UPDATE SKIP LOCKED) "
-                "DELETE FROM weixin_messages w USING old WHERE w.chat_id=old.chat_id AND w.local_id=old.local_id",
-                (limit,)).rowcount
-            capped = c.execute(
-                "WITH ranked AS (SELECT chat_id, local_id, row_number() OVER (PARTITION BY chat_id ORDER BY at_ms DESC) AS n "
-                "FROM weixin_messages), extra AS (SELECT chat_id, local_id FROM ranked WHERE n > ? LIMIT ?) "
-                "DELETE FROM weixin_messages w USING extra WHERE w.chat_id=extra.chat_id AND w.local_id=extra.local_id",
-                (PER_CHAT_LIMIT, limit)).rowcount
+            clear = "UPDATE platform_message_ids SET quote_chat=NULL,at_ms=NULL,quote_created_at=NULL,shown=NULL,carried=NULL "
+            expired = c.execute(clear + "WHERE id IN (SELECT id FROM platform_message_ids WHERE "
+                                "quote_created_at < now() - interval '7 days' ORDER BY quote_created_at "
+                                "LIMIT ? FOR UPDATE SKIP LOCKED)", (limit,)).rowcount
+            capped = c.execute(clear + "WHERE id IN (SELECT id FROM (SELECT id,row_number() OVER "
+                               "(PARTITION BY quote_chat ORDER BY at_ms DESC,id DESC) AS n FROM platform_message_ids "
+                               "WHERE at_ms IS NOT NULL) ranked WHERE n > ? LIMIT ?)", (PER_CHAT_LIMIT, limit)).rowcount
         return expired + capped
 
 

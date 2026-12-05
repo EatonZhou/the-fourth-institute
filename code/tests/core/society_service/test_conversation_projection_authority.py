@@ -311,7 +311,7 @@ def test_event_relay_idle_poll_does_not_read_event_content(conversation_reposito
     execute = PostgresConnection.execute
 
     def record_query(connection, statement, parameters=None):
-        queries.append(statement.lower())
+        queries.append((statement if isinstance(statement, str) else statement.as_string(connection.raw)).lower())
         return execute(connection, statement, parameters)
 
     monkeypatch.setattr(PostgresConnection, "execute", record_query)
@@ -320,9 +320,9 @@ def test_event_relay_idle_poll_does_not_read_event_content(conversation_reposito
         queries.clear()
         assert relay._events_after(relay._sequence) == []
         assert queries
-        assert any("conversation_event_delivery" in query for query in queries)
+        assert any("scope=any" in query and "revision" in query for query in queries)
         assert all("conversation_events" not in query for query in queries)
-        assert all("payload_json" not in query and "join" not in query for query in queries)
+        assert all("payload_json" not in query and "conversation_states" not in query for query in queries)
 
     assert_idle_poll()
     repository.append_message(
@@ -336,9 +336,34 @@ def test_event_relay_idle_poll_does_not_read_event_content(conversation_reposito
     assert_idle_poll()
 
 
+def test_relay_recovers_unread_permanent_events_after_feed_expiry(conversation_repository, tmp_path):
+    from management_common.state import changes
+    from psycopg import sql
+
+    repository = conversation_repository(tmp_path)
+    relay = ResidentConversationEventRelay(repository.state_store, None, batch_size=1)
+    relay._sequence = relay._latest_sequence()
+    for index in range(2):
+        repository.append_message(RESIDENT, _message(f"message_gap{index}", "m", "2026-08-23T00:00:00Z"))
+    with repository.state_store.database.transaction() as connection:
+        head = changes.page(connection, "conversation", repository.state_store.database.schema).head
+        connection.execute(sql.SQL("INSERT INTO {}(stream,scope,key,revision,present) "
+                                   "VALUES('conversation','','',%s,true) ON CONFLICT(stream,scope,key) "
+                                   "DO UPDATE SET revision=excluded.revision").format(changes.qualified("changes")),
+                           (head,))
+    received = []
+    for _ in range(2):
+        batch = relay._events_after(relay._sequence)
+        assert len(batch) == 1
+        seq, event = batch[0]
+        received.append(event["cursor"])
+        relay._remember(seq, event)
+    assert received == [1, 2] and relay._sequence == head
+    assert relay._events_after(head) == []
+
+
 def test_event_relay_bounds_seen_keys_while_draining_batches(conversation_repository, tmp_path, monkeypatch):
     """事件分批排空时限制已见键缓存大小"""
-    monkeypatch.setattr(resident_conversation_event_relay, "DELIVERY_LOOKBACK", 3)
     repository = conversation_repository(tmp_path)
     relay = ResidentConversationEventRelay(repository.state_store, None, batch_size=2)
     relay._sequence = relay._latest_sequence()
@@ -355,8 +380,7 @@ def test_event_relay_bounds_seen_keys_while_draining_batches(conversation_reposi
             received.append(event["payload"]["message"]["message_id"])
             relay._remember(sequence, event)
     assert received == [f"message_{index}" for index in range(8)]
-    assert len(relay._seen) == 3
-    assert all(sequence > relay._sequence - 3 for sequence in relay._seen.values())
+    assert relay._cursors == {RESIDENT: 8}
 
 
 def test_each_instance_relays_live_activity_without_an_event_record(

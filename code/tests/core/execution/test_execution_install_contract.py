@@ -9,7 +9,6 @@ from management_common.portal.database import portal_database
 from management_common.runtime_configuration import configuration, using_configuration
 from management_portal.execution.accounts import registrations as account_registrations; from management_portal.execution import service
 from management_portal.execution.agent_data.data_store import AgentDataStore
-from management_portal.execution.harness.evolution import HarnessEvolutionStore
 from management_portal.execution.scheduler.service import Scheduler
 from management_portal.execution.schema import install_execution_schema
 
@@ -19,7 +18,7 @@ def test_constructor_and_read_leave_missing_tables_absent():
         AgentDataStore()
         Scheduler(accounts=object())
         with pytest.raises(UndefinedTable):
-            HarnessEvolutionStore().cells()
+            account_registrations.registrations()
 
 
 def test_install_and_repeat_preserve_data():
@@ -30,8 +29,6 @@ def test_install_and_repeat_preserve_data():
         install_execution_schema()
         with portal_database(schema="execution_runtime").read() as c:
             assert c.execute("SELECT harness_retention_days FROM service_settings").fetchone()[0] == 37
-        with portal_database(schema="harness_effectiveness").read() as c:
-            assert c.execute("SELECT pg_typeof((SELECT signals_json FROM harness_observations LIMIT 1))::text").fetchone()[0] == 'jsonb'
 
 
 def test_install_failure_precedes_consumers(monkeypatch):
@@ -82,8 +79,6 @@ def test_ordinary_reads_issue_no_ddl(monkeypatch):
 
         monkeypatch.setattr(PostgresConnection, "execute", observe)
         monkeypatch.setattr(PostgresConnection, "executescript", lambda *args: pytest.fail("DDL script"))
-        assert account_registrations.roles() == []
-        assert HarnessEvolutionStore().cells() == []
         assert ExecutionSettings().get()["harness_retention_days"] == 30
         assert AccountUsageStore().read("codex", "missing") == {}
         assert "SELECT" in seen

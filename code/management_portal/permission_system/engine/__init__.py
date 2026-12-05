@@ -53,6 +53,10 @@ class Engine:
     # -- grants ----------------------------------------------------------------------
 
     def _grants(self, principal: str, path: tuple[str, ...], version: int) -> Grants:
+        # A rolled-back revision can later be committed with different entries.
+        # The transaction reads its own grants without publishing them to readers.
+        if self.store.database._current_connection() is not None:
+            return Grants(self.store.entries_for(list(path)), self.a_path)
         with self._lock:
             if version != self._version:
                 # Something a cache could hold changed somewhere: start again.

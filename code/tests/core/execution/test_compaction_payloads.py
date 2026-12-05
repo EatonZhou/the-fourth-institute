@@ -52,7 +52,9 @@ def test_migration_roundtrips_original_bytes_and_only_closes_historical_tools():
         c.execute("DROP VIEW payloads_read")
         c.execute("DROP TABLE compaction_parts,compaction_items")
         c.execute("ALTER TABLE payloads ALTER COLUMN body SET NOT NULL")
-        c.execute("UPDATE agent_store_meta SET value='tfi.agent-data.v19' WHERE key='schema'")
+        # Reconstruct the metadata that existed at the offline migration source version.
+        c.execute("CREATE TABLE agent_store_meta(key text PRIMARY KEY, value text NOT NULL)")
+        c.execute("INSERT INTO agent_store_meta VALUES ('schema','tfi.agent-data.v19')")
         migration.install(c)
         migration.install(c)
         assert c.execute("SELECT value FROM agent_store_meta WHERE key='schema'").fetchone()[0] == 'tfi.agent-data.v20'

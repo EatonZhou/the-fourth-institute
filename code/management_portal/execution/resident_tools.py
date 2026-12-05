@@ -28,6 +28,8 @@ def rpc(method, params, *, caller):
 def materialize(record, capabilities, *, caller, execution_id):
     catalog = instruction_catalog(scope="tool")
     ref, module = record["resource_id"], record["mount"]["name"]
+    from management_common.resource.lifecycle import LifecycleStore
+    scope = LifecycleStore().for_actor(caller)
     attached, observations, dependencies = [], [], {}
     for operation in capabilities:
         item = catalog.get(operation)
@@ -44,7 +46,7 @@ def materialize(record, capabilities, *, caller, execution_id):
             call = {**arguments, "tool": ref, "operation": operation}
             if not call.get("idempotency_key") and current_tool_call_id():
                 call["idempotency_key"] = "tool:" + current_tool_call_id()
-            return json.dumps(rpc("tools.execute", {"call": call, "execution_id": execution_id}, caller=caller), ensure_ascii=False)
+            return json.dumps(rpc("tools.execute", {"call": call, "execution_id": execution_id, "resource_lifecycle_id": scope}, caller=caller), ensure_ascii=False)
 
         schema = {"type": "object", "properties": {
             "arguments": declaration["input_schema"],

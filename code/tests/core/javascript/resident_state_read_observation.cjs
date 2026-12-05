@@ -67,24 +67,32 @@ test('only the dispatching reader emits provenance; joining and cached reads add
   assert.ok(!JSON.stringify(f.receipts).includes('private-resident'));
 });
 
-test('Mailbox Todo provenance records its own visible/timer reads without extra hidden requests', async t => {
+test('Mailbox Todo provenance records its own visible/projection reads without extra hidden requests', async t => {
   const f = fixture(t), w = f.w;
   w.PortalIdentity.userId = async () => 'private-todo-user';
   w.PortalI18n.markup = value => value;
   w.PortalUIPrimitives = {mountIcons() {}, randomUUID: () => 'fixture'};
+  w.EventSource = class {};
+  w.PortalEvents.isConnected = () => true;
+  w.eval(fs.readFileSync(path.join(root, 'management_portal/static/portal_refresh_coordinator.js'), 'utf8'));
   w.eval(fs.readFileSync(path.join(root, 'management_portal/static/portal_mailbox_todos.js'), 'utf8'));
   const container = w.document.createElement('section');
   w.document.body.append(container);
   const todos = w.PortalMailboxTodos.create(container);
   t.after(() => todos.destroy());
-  const timer = f.intervals.find(item => item.delay === 15000);
-  timer.callback(); await tick();
+  const change = () => {
+    w.dispatchEvent(new w.CustomEvent('portal:change', {detail: {
+      domains: ['projection'], projection_changes: {user_todos: {current: ['items']}},
+    }}));
+    f.timers.at(-1).callback();
+  };
+  change(); await tick();
   assert.equal(f.calls.length, 0);
   todos.setView({visible: true, active: false}); await tick();
-  timer.callback(); await tick();
+  change(); await tick();
   assert.equal(f.calls.length, 2);
   assert.deepEqual(f.receipts.map(r => r.instruction), ['SearchResources', 'SearchResources']);
-  assert.deepEqual(f.receipts.map(r => r.reasons), [['panel_visible'], ['refresh_timer']]);
+  assert.deepEqual(f.receipts.map(r => r.reasons), [['panel_visible'], ['projection']]);
   for (let i = 0; i < 2; i++) {
     assert.equal(f.receipts[i].reader_id, 'mailbox-todos-1');
     assert.equal(f.receipts[i].consumer, 'mailbox_todos');
@@ -92,7 +100,7 @@ test('Mailbox Todo provenance records its own visible/timer reads without extra 
     assert.deepEqual(f.calls[i].body.arguments, {user_id: 'private-todo-user', resource_type: 'mailbox_todo', limit: 500});
   }
   todos.setView({visible: false, active: false});
-  timer.callback(); w.dispatchEvent(new w.Event('focus')); await tick();
+  change(); w.dispatchEvent(new w.Event('focus')); await tick();
   assert.equal(f.calls.length, 2, 'hidden Todo stays idle; instrumentation is not a new poller');
   assert.equal(JSON.stringify(f.receipts).includes('private-todo-user'), false);
 });

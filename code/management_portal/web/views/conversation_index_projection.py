@@ -1,11 +1,11 @@
 from __future__ import annotations
 
+from management_common.state.reads import notification_key
 from datetime import datetime, timezone
 from typing import Any
 from urllib.parse import quote, urlencode
 
 from management_common.terminal_status import canonical_status_spelling
-from management_portal.society_service.conversation import read_state as conversation_read_state
 from management_portal.web.views.conversation_completion import completion_signature
 from management_portal.society_service import get_society_service
 from management_portal.society_service.resident.avatar import get_avatar, projection_fields
@@ -274,7 +274,7 @@ def lineage_human_notification_entries(
             completed_at = notification["created_at"]
             summary = notification["message"]
             entry = _entry(
-                key=conversation_read_state.notification_key(lineage_id, notification_id),
+                key=notification_key(lineage_id, notification_id),
                 title=notification.get("title") or "通知",
                 subtitle=summary or "Human notification",
                 surface="lineage" if lineage_id else "portal",

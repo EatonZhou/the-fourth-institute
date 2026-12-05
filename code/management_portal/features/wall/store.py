@@ -3,15 +3,14 @@ from management_common.portal.database import portal_database_url
 from management_common.runtime_configuration import configuration
 from contextlib import contextmanager
 from functools import lru_cache
-from . import job_tasks
+from . import cleanup_tasks, job_tasks
 from psycopg.types.json import Jsonb
 from management_common.domain_database import DomainDatabase
 from management_common.relational_rows import identifier, read_rows, sync_rows
 from management_common.database.time import encode_times, decode_times
 from management_common.location_records import located_record, stored_record
 
-TIME_FIELDS = {'wall_jobs': ('created_at', 'completed_at', 'updated_at'),
-               'wall_resident_cleanup': ('retry_at',)}
+TIME_FIELDS = {'wall_jobs': ('created_at', 'completed_at', 'updated_at')}
 
 JOB_TEXT = ('action','backend_route_id','block','effect_id','event_id','event_source_id','trigger_path_id','lineage_id','message','message_id','project','publication_commit','resident_id','resident_scope','retry_of','retry_requested_by','routing_note','source_id','summary','title','lineage_scope','backend','schema')
 SUBMISSION_TEXT = ('request_id', 'idempotency_key', 'instruction_id', 'instruction')
@@ -22,26 +21,9 @@ TABLES = {
  'wall_projects': {'id':'TEXT PRIMARY KEY','title':'TEXT','root':'TEXT','project_id':'TEXT','automation':'JSONB','schedules':'JSONB','deleting':'BOOLEAN'},
  'wall_jobs': {'id':'TEXT PRIMARY KEY',**{k:'TEXT' for k in JOB_TEXT},**{k:'JSONB' for k in JOB_JSON},**{k:'TEXT[]' for k in JOB_ARRAY},'tau_run_id':'TEXT','created':'BOOLEAN'},
  'wall_discussions': {'binding_key':'TEXT PRIMARY KEY','backend':'TEXT','created':'BOOLEAN','lineage_id':'TEXT','lineage_scope':'TEXT','resident_id':'TEXT','resident_scope':'TEXT','schema':'TEXT','project':'TEXT','block':'TEXT'},
- 'wall_resident_cleanup': {'cleanup_key':'TEXT PRIMARY KEY','project':'TEXT','block':'TEXT','actor':'TEXT','resident_ids':'TEXT[]','removed':'BOOLEAN','attempt':'BIGINT','retry_at':'TIMESTAMPTZ','error':'TEXT'},
 }
 DDL = '\n'.join('CREATE TABLE IF NOT EXISTS '+table+' ('+','.join(identifier(k)+' '+v for k,v in fields.items())+');' for table,fields in TABLES.items()) + """
 CREATE INDEX IF NOT EXISTS wall_projects_parent_idx ON wall_projects(project_id);
-CREATE TABLE IF NOT EXISTS wall_readers (actor TEXT NOT NULL,project TEXT NOT NULL,PRIMARY KEY(actor,project));
-CREATE TABLE IF NOT EXISTS wall_reads (actor TEXT NOT NULL,project TEXT NOT NULL,block TEXT NOT NULL,revision TEXT NOT NULL,PRIMARY KEY(actor,project,block));
-CREATE TABLE IF NOT EXISTS wall_reviews (actor TEXT NOT NULL,project TEXT NOT NULL,block TEXT NOT NULL,revision TEXT NOT NULL,PRIMARY KEY(actor,project,block));
-CREATE TABLE IF NOT EXISTS wall_unregister_audit (
-    audit_id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    wall_id TEXT NOT NULL, project_id TEXT NOT NULL, actor TEXT NOT NULL,
-    authority TEXT NOT NULL, removed_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
-);
-CREATE TABLE IF NOT EXISTS wall_fixture_registrations (
-    scope_id TEXT NOT NULL, wall_id TEXT NOT NULL, project_id TEXT NOT NULL,
-    unregister_audit_id BIGINT REFERENCES wall_unregister_audit(audit_id),
-    PRIMARY KEY (scope_id, wall_id)
-);
-CREATE UNIQUE INDEX IF NOT EXISTS wall_fixture_live_registration ON wall_fixture_registrations(wall_id)
-    WHERE unregister_audit_id IS NULL;
-CREATE TABLE IF NOT EXISTS wall_settings (name TEXT PRIMARY KEY, enabled BOOLEAN NOT NULL);
 """
 # Older instances already have wall_jobs. Add the nullable receipt fields without
 # rewriting historical jobs, and avoid taking an ALTER lock on every process start.
@@ -69,7 +51,12 @@ def database():
 
 def install():
     """Install current owner tables explicitly before serving requests."""
+    from management_common.state.registry import install_notifications
+    from .declaration import STATE
+
     database().install()
+    with database().transaction() as connection:
+        install_notifications(connection, (STATE,))
 
 
 def require_no_registrations(project_id):
@@ -104,7 +91,7 @@ def guard_project_deletion(project_id):
 def write(c,value,previous_jobs=None):
     if previous_jobs is None:
         previous_jobs = _jobs(c)
-    for name in ('projects','jobs','discussions','resident_cleanup'):
+    for name in ('projects','jobs','discussions'):
         table='wall_'+name
         fields=TABLES[table]
         key=next(iter(fields))
@@ -120,9 +107,6 @@ def write(c,value,previous_jobs=None):
                 item = {k: v for k, v in item.items() if k not in job_tasks.FIELDS}
             rows.append(encode_times(stored_record({key:identity,**item}), TIME_FIELDS.get(table, ())))
         sync_rows(c,table,(key,),tuple(k for k in fields if k!=key),rows,json_columns=tuple(k for k,v in fields.items() if v=='JSONB'))
-    sync_rows(c,'wall_readers',('actor','project'),(),[{'actor':a,'project':p} for a,projects in value.get('reads',{}).items() for p in projects])
-    for name in ('reads','reviews'):
-        sync_rows(c,'wall_'+name,('actor','project','block'),('revision',),[{'actor':a,'project':p,'block':b,'revision':v} for a,projects in value.get(name,{}).items() for p,blocks in projects.items() for b,v in blocks.items()])
 
 
 def _jobs(connection, job_id=None, *, lock=False):
@@ -145,37 +129,16 @@ class WallState:
     def transaction(self):
         return database().transaction('wall')
 
-    def set_scheduling_enabled(self, enabled: bool) -> None:
-        with self.transaction() as connection:
-            connection.execute('''INSERT INTO wall_settings(name,enabled) VALUES ('scheduled_jobs',%s)
-                ON CONFLICT (name) DO UPDATE SET enabled=EXCLUDED.enabled''', (enabled,))
-
-    @staticmethod
-    def _scheduling_enabled(connection):
-        setting = connection.execute("SELECT enabled FROM wall_settings WHERE name='scheduled_jobs'").fetchone()
-        return bool(setting['enabled']) if setting else True
-
-    def read_scheduling_enabled(self):
-        with database().read() as c:
-            return self._scheduling_enabled(c)
-
     def read_maintenance(self, *, now):
         """Only actionable maintenance work, never completed jobs or reader history."""
         with database().read() as c:
-            enabled = self._scheduling_enabled(c)
             projects = {row['id']: located_record({k: v for k, v in row.items() if v is not None})
-                        for row in read_rows(c, 'wall_projects')} if enabled else {}
-            cleanup = {(row['project'], row['actor']) for row in c.execute(
-                '''SELECT DISTINCT project,actor FROM wall_resident_cleanup
-                   WHERE retry_at IS NULL OR retry_at<=to_timestamp(%s)''', (now,))}
-            return {'scheduling_enabled': enabled, 'projects': projects,
-                    'cleanup': cleanup}
+                        for row in read_rows(c, 'wall_projects')}
+            return {'projects': projects}
 
     def claim_schedule(self, project, name, *, now):
         """Claim a due plan under the same domain lock as other WALL mutations."""
         with self.transaction() as c:
-            if not self._scheduling_enabled(c):
-                return False
             row = c.execute('SELECT automation,schedules,deleting FROM wall_projects WHERE id=%s', (project,)).fetchone()
             if row is None or row['deleting']:
                 return False
@@ -235,31 +198,16 @@ class WallState:
 
     def read(self,default=None):
         with database().read() as c:
-            value={'scheduling_enabled': self._scheduling_enabled(c)}
+            value={}
             value['jobs'] = _jobs(c)
-            for name in ('projects','discussions','resident_cleanup'):
+            for name in ('projects','discussions'):
                 table='wall_'+name
                 key=next(iter(TABLES[table]))
                 value[name]={r[key]:{k:v for k,v in decode_times(r, TIME_FIELDS.get(table, ()), format='seconds').items()
                                     if v is not None and (key=='id' or k!=key)} for r in read_rows(c,table)}
-            value.update(reads={},reviews={})
-            for r in read_rows(c,'wall_readers'):
-                value['reads'].setdefault(r['actor'],{})[r['project']]={}
-            for name in ('reads','reviews'):
-                for r in read_rows(c,'wall_'+name):
-                    value[name].setdefault(r['actor'],{}).setdefault(r['project'],{})[r['block']]=r['revision']
+            value["resident_cleanup"] = cleanup_tasks.active(c)
             return located_record(value)
 
     def replace(self,value,previous_jobs=None):
         with self.transaction() as c:
             write(c,value,previous_jobs)
-
-
-def initialize_distributed_scheduling(connection, enabled: bool) -> bool:
-    """Initialize the destination settings in the exporter's transaction."""
-    connection.execute(DDL)
-    old = connection.execute("SELECT enabled FROM wall_settings WHERE name='scheduled_jobs'").fetchone()
-    if old:
-        return True
-    connection.execute("INSERT INTO wall_settings(name,enabled) VALUES('scheduled_jobs',%s)", (enabled,))
-    return False

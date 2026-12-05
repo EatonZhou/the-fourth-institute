@@ -27,7 +27,6 @@ class ResidentContextWorker:
             from management_common.instance.manifest import load
             holder = f"{load().name}:{socket.gethostname()}:{os.getpid()}"
         self.holder = holder
-        self._indexed_model = None
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
 
@@ -88,7 +87,6 @@ class ResidentContextWorker:
     def _take_over(self) -> None:
         store = self.context.store
         store.discard_inactive_jobs()
-        self._indexed_model = None
 
     def run_once(self, *, sync_catalog: bool = False, reconcile: bool = False) -> dict[str, Any]:
         """Reconcile discovery inputs and admit changed work."""
@@ -103,10 +101,6 @@ class ResidentContextWorker:
             ran["catalog"] = True
         if reconcile:
             context.reconcile()
-            model = context.store.embedding_model()
-            if model and model != self._indexed_model:
-                context.store.enqueue_embedding_backfill()
-            self._indexed_model = model
             ran["reconcile"] = True
         return ran
 

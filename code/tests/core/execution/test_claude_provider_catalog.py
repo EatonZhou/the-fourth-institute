@@ -75,8 +75,6 @@ class ClaudeProviderCatalogTest(unittest.TestCase):
         })
         # The isolated site seeds its own Claude routes; these cases own theirs.
         with account_registrations.database().transaction("fixture") as connection:
-            connection.execute("DELETE FROM backend_roles WHERE account_id IN "
-                               "(SELECT account_id FROM registrations WHERE provider='claude')")
             connection.execute("DELETE FROM registrations WHERE provider='claude'")
         register_accounts(
             {"account_id": "deepseek_primary", "provider": "claude", "kind": "api_profile",

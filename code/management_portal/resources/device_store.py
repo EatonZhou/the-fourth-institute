@@ -19,13 +19,12 @@ def database():
 
 def initialize(connection, schema):
     schema = '"' + schema.replace('"', '""') + '"'
+    connection.execute(f'CREATE TABLE IF NOT EXISTS {schema}.registry_collections (collection text PRIMARY KEY, revision bigint NOT NULL)')
     connection.execute(f'''CREATE TABLE IF NOT EXISTS {schema}.{TABLE} (
         device_id TEXT PRIMARY KEY, device_kind TEXT, revision BIGINT NOT NULL,
         document_json JSONB NOT NULL CHECK(jsonb_typeof(document_json)='object'),
         CHECK(device_kind IS NOT DISTINCT FROM document_json->>'device_kind'))''')
-    connection.execute(f'''CREATE TABLE IF NOT EXISTS {schema}.device_revision (
-        singleton INTEGER PRIMARY KEY CHECK(singleton=1), revision BIGINT NOT NULL)''')
-    connection.execute(f'INSERT INTO {schema}.device_revision VALUES(1,0) ON CONFLICT DO NOTHING')
+    connection.execute(f"INSERT INTO {schema}.registry_collections(collection,revision) VALUES('device',0) ON CONFLICT DO NOTHING")
 
 
 def install():
@@ -50,9 +49,8 @@ class Writer:
 
     def _next_revision(self):
         if self._revision is None:
-            self._revision = self.connection.execute(f'''INSERT INTO {self.schema}.device_revision(singleton,revision)
-                SELECT 1,COALESCE(MAX(revision),0)+1 FROM {self.schema}.{TABLE}
-                ON CONFLICT(singleton) DO UPDATE SET revision=device_revision.revision+1 RETURNING revision''').fetchone()['revision']
+            self._revision = self.connection.execute(f"""UPDATE {self.schema}.registry_collections
+                SET revision=revision+1 WHERE collection='device' RETURNING revision""").fetchone()['revision']
         return self._revision
 
     def put(self, device_id, document):
@@ -85,13 +83,13 @@ def writer():
 def snapshot():
     db = database()
     with db.readonly_snapshot() as connection:
-        row = connection.execute('SELECT revision FROM device_revision WHERE singleton=1').fetchone()
+        row = connection.execute("SELECT revision FROM registry_collections WHERE collection='device'").fetchone()
         return (int(row['revision']) if row else 0, Writer(connection, db.schema).documents())
 
 
 def revision():
     with database().read_current() as connection:
-        row = connection.execute('SELECT revision FROM device_revision WHERE singleton=1').fetchone()
+        row = connection.execute("SELECT revision FROM registry_collections WHERE collection='device'").fetchone()
     return int(row['revision']) if row else 0
 
 

@@ -18,28 +18,17 @@ from management_common.location_records import located_record
 from management_common.portal.database import portal_database
 
 from .registry_directory_records import COLLECTIONS, GUARD_CONDITION
-from . import content_directories, repo_store, discovery_store, tombstone_store, live_source_store, projection_release_store, registration_control_store, lifecycle_record_store
+from . import content_directories, repo_store, discovery_store, live_source_store, projection_release_store, registration_control_store, lifecycle_record_store
 
 SCHEMA = "resource_registry"
 SCHEMA_VERSION = "tfi.resource-registry.v2"
 
 _DDL = (
-    "CREATE TABLE registry_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
     # Revisions come from one sequence so a rolled-back write never hands its
     # revision to a later commit; caches keyed by revision stay correct.
-    "CREATE SEQUENCE registry_revision_seq",
-    "CREATE TABLE registry_collections (collection TEXT PRIMARY KEY, revision BIGINT NOT NULL)",
-    """
-    CREATE TABLE registry_documents (
-        collection TEXT NOT NULL,
-        document_id TEXT NOT NULL,
-        revision BIGINT NOT NULL,
-        document_json JSONB NOT NULL,
-        PRIMARY KEY (collection, document_id)
-    )
-    """,
-    "CREATE INDEX registry_documents_revision_idx ON registry_documents(collection, revision)",
-    "CREATE TABLE deleted_identities (resource_id TEXT PRIMARY KEY)",
+    "CREATE SEQUENCE IF NOT EXISTS registry_revision_seq",
+    "CREATE TABLE IF NOT EXISTS registry_collections (collection TEXT PRIMARY KEY, revision BIGINT NOT NULL)",
+
 )
 
 
@@ -48,10 +37,10 @@ def _encode(document: Mapping[str, Any]) -> str:
 
 
 _COLLECTION_TABLES = {
+    'aibackend': 'aibackend_records',
     **dict.fromkeys(content_directories.KINDS, content_directories.TABLE),
     'repo': repo_store.TABLE,
     **dict.fromkeys(discovery_store.KINDS, discovery_store.TABLE),
-    **dict.fromkeys(tombstone_store.KINDS, tombstone_store.TABLE),
     **dict.fromkeys(live_source_store.KINDS, live_source_store.TABLE),
     **dict.fromkeys(projection_release_store.KINDS, projection_release_store.TABLE),
     **dict.fromkeys(registration_control_store.KINDS, registration_control_store.TABLE),
@@ -80,35 +69,39 @@ def collection_tables():
 
 
 def collection_table(collection):
-    return collection_tables().get(collection, "registry_documents")
+    return collection_tables()[collection]
 
 
 def collection_groups(collections):
-    """Group query parameters by trusted owner table, including unclaimed kinds."""
+    """Group query parameters by trusted owner table, rejecting unregistered kinds."""
     tables = collection_tables()
     groups = {}
     for collection in dict.fromkeys(collections):
-        groups.setdefault(tables.get(collection, "registry_documents"), []).append(collection)
+        groups.setdefault(tables[collection], []).append(collection)
     return groups.items()
 
 
 def initialize_current_owner_tables(connection, schema):
     """Compose the read projection once; individual owners never replace it."""
+    from .registry_import import create_record_table
+    create_record_table(connection, schema, "aibackend","aibackend_records")
     content_directories.initialize(connection, schema)
     repo_store.initialize(connection, schema)
     discovery_store.initialize(connection, schema)
-    tombstone_store.initialize(connection, schema)
     live_source_store.initialize(connection, schema)
     projection_release_store.initialize(connection, schema)
     registration_control_store.initialize(connection, schema)
     lifecycle_record_store.initialize(connection, schema)
     for _,owner in feature_registry_owners():
         owner['initialize'](connection,schema)
+    replace_current_owner_view(connection, schema)
+
+
+def replace_current_owner_view(connection, schema):
+    """Expose precisely the record owners installed on this site."""
     from psycopg import sql
     tables=collection_tables()
-    base=sql.SQL('SELECT collection,document_id,revision,document_json FROM {}.registry_documents WHERE collection NOT IN ({})').format(
-        sql.Identifier(schema),sql.SQL(',').join(map(sql.Literal,tables)))
-    parts=[base]+[sql.SQL('SELECT collection,document_id,revision,document_json FROM {}.{}').format(
+    parts=[sql.SQL('SELECT collection,document_id,revision,document_json FROM {}.{}').format(
         sql.Identifier(schema),sql.Identifier(table)) for table in dict.fromkeys(tables.values())]
     connection.execute(sql.SQL('CREATE OR REPLACE VIEW {}.current_resource_documents AS ').format(sql.Identifier(schema)) + sql.SQL(' UNION ALL ').join(parts))
 
@@ -116,7 +109,7 @@ def initialize_current_owner_tables(connection, schema):
 def initialize_directory_owner(connection):
     """Create an absent registry in the installer's external transaction."""
     schema = portal_database(schema=SCHEMA).schema
-    if connection.execute('SELECT to_regclass(%s)', ('"' + schema + '".registry_documents',)).fetchone()[0]:
+    if connection.execute('SELECT to_regclass(%s)', ('"' + schema + '".current_resource_documents',)).fetchone()[0]:
         return
     previous = connection.execute('SHOW search_path').fetchone()[0]
     connection.execute(f'CREATE SCHEMA IF NOT EXISTS "{schema}"')
@@ -124,7 +117,8 @@ def initialize_directory_owner(connection):
     try:
         for statement in _DDL:
             connection.execute(statement)
-        connection.execute('INSERT INTO registry_meta(key,value) VALUES (%s,%s)', ('schema', SCHEMA_VERSION))
+        from management_common.state import deletions
+        deletions.initialize(connection)
         initialize_current_owner_tables(connection, schema)
     finally:
         connection.execute("SELECT set_config('search_path',%s,true)", (previous,))
@@ -221,8 +215,6 @@ class RegistryWriter:
             repo_store.validate(document)
         elif collection in discovery_store.KINDS:
             discovery_store.validate(document)
-        elif collection in tombstone_store.KINDS:
-            tombstone_store.validate(document)
         elif collection in lifecycle_record_store.KINDS:
             lifecycle_record_store.validate(document)
         elif collection in registration_control_store.KINDS:
@@ -274,15 +266,16 @@ class RegistryWriter:
         if (document.get('id') != article_id or audit.get('resource_id') != article_id
                 or audit.get('mode') != 'partial_restore' or not audit.get('manuscript_cleanup')):
             raise ValueError('Invalid internal Article restoration record')
-        row = self._connection.execute(f'SELECT resource_id FROM {self._schema}.deleted_identities '
-            'WHERE resource_id=%s FOR UPDATE', (article_id,)).fetchone()
+        from management_common.state import deletions
+        deletions._lock(self._connection, article_id)
+        row = deletions.get(self._connection, 'article', article_id)
         if not row or self.get('article', article_id) is not None:
             raise ValueError('Article identity changed before restoration')
         # These writes and the permission/retention owner writes enlist in one
         # transaction. Ordinary creation never observes a cleared tombstone.
+        deletions.reuse(self._connection, 'article', article_id)
         self.put('article_restorations', article_id, audit)
         self.put('article', article_id, document)
-        self._connection.execute(f'DELETE FROM {self._schema}.deleted_identities WHERE resource_id=%s', (article_id,))
 
     def delete(self, collection: str, document_id: str) -> bool:
         self._check(collection)
@@ -319,6 +312,8 @@ class RegistryStore:
 
     def __init__(self) -> None:
         self.database = portal_database(schema=SCHEMA)
+        from management_common.state.notifications import GenerationCache
+        self._revision_cache = GenerationCache()
         self._ready = False
         self._lock = threading.Lock()
 
@@ -340,8 +335,8 @@ class RegistryStore:
                 return {'status': 'indeterminate', 'reason': 'table_not_found', 'missing': missing}
             live = connection.execute(f'SELECT revision FROM {schema}.{owner} '
                 'WHERE collection=%s AND document_id=%s', (collection, resource_id)).fetchone()
-            deleted = connection.execute(f'SELECT 1 FROM {schema}.deleted_identities WHERE resource_id=%s',
-                                         (resource_id,)).fetchone() is not None
+            deleted = connection.execute(f'SELECT 1 FROM {schema}.deleted_identities WHERE kind=%s AND resource_id=%s',
+                                         (collection, resource_id)).fetchone() is not None
         return {'status': 'conflict' if live else ('tombstoned' if deleted else 'not_found'),
                 'resource_id': resource_id, 'tombstoned': deleted, 'live': live is not None,
                 'live_revision': int(live['revision']) if live else None}
@@ -357,28 +352,10 @@ class RegistryStore:
                 connection.execute(
                     "SELECT pg_advisory_xact_lock(hashtextextended(current_schema() || ':schema-init', 0))"
                 )
-                tables = {
-                    str(row["table_name"])
-                    for row in connection.execute(
-                        "SELECT table_name FROM information_schema.tables "
-                        "WHERE table_schema=current_schema() AND table_type='BASE TABLE'"
-                    ).fetchall()
-                }
-                if not tables:
-                    for statement in _DDL:
-                        connection.execute(statement)
-                    connection.execute(
-                        "INSERT INTO registry_meta(key, value) VALUES ('schema', %s)", (SCHEMA_VERSION,),
-                    )
-                    from management_common.directory.dependencies import guard_new_table
-                    guard_new_table(connection, table='"' + self.database.schema + '".registry_documents',
-                        kind='resource', key="collection || ':' || {row}.document_id",
-                        watched=['collection', 'document_id', 'document_json'],
-                        condition=GUARD_CONDITION)
-                # Existing stores are used as they stand. A format label or an
-                # unrelated table cannot establish whether a particular query
-                # works; required structures are exercised by that query.
-                # Only a newly created store receives the bootstrap label.
+                for statement in _DDL:
+                    connection.execute(statement)
+                from management_common.state import deletions
+                deletions.initialize(connection)
 
             with self.database.install_schema() as connection:
                 initialize(connection)
@@ -394,26 +371,26 @@ class RegistryStore:
                     initialize_current_owner_tables(connection, self.database.schema)
                 else:
                     content_directories.upgrade_shape(connection, self.database.schema)
-                if connection.execute("""
-                    SELECT 1 FROM registry_documents source
-                    WHERE source.collection=ANY(%s) AND NOT EXISTS (
-                        SELECT 1 FROM current_resource_documents target
-                        WHERE (target.collection, target.document_id, target.revision, target.document_json)
-                            = (source.collection, source.document_id, source.revision, source.document_json)
-                    ) LIMIT 1
-                """, (list(collection_tables()),)).fetchone():
-                    raise RuntimeError("Existing registrations require the directory owner transfer")
+                from management_common.state.registry import StateDeclaration, install_notifications
+                from .state_declaration import REGISTRY_REVISION
+                install_notifications(connection, [StateDeclaration("resource-registry", notifications=(REGISTRY_REVISION,))])
             self._ready = True
 
     def revision(self, collection: str) -> int:
-        with self.database.read_current() as connection:
-            row = connection.execute(
-                "SELECT revision FROM registry_collections WHERE collection=%s", (collection,),
-            ).fetchone()
-        return int(row["revision"]) if row else 0
+        return self.revisions((collection,))[collection]
+
+    def _cached_revisions(self, key, names, load):
+        from management_common.state.notifications import generations
+        if self.database._current_connection() is not None:
+            return load()
+        keys = (f"{self.database.schema}:registry:{name}" for name in names)
+        return self._revision_cache.read(key, keys, load, clock=generations(self.database.dsn)).copy()
 
     def revisions(self, collections: Iterable[str]) -> dict[str, int]:
-        names = sorted({str(value) for value in collections})
+        names = tuple(sorted(set(map(str, collections))))
+        return self._cached_revisions(("collections", names), names, lambda: self._read_revisions(list(names)))
+
+    def _read_revisions(self, names):
         with self.database.read_current() as connection:
             rows = connection.execute(
                 "SELECT collection, revision FROM registry_collections WHERE collection = ANY(%s)", (names,),
@@ -446,6 +423,10 @@ class RegistryStore:
         ids = sorted({str(value) for value in document_ids if str(value)})
         if not ids:
             return {}
+        return self._cached_revisions(("documents", collection, tuple(ids)), (collection,),
+                                      lambda: self._document_revisions(collection, ids))
+
+    def _document_revisions(self, collection, ids):
         with self.database.read_current() as connection:
             rows = connection.execute(
                 f"SELECT document_id, revision FROM {collection_table(collection)} "
@@ -570,6 +551,10 @@ class RegistryStore:
             writer = RegistryWriter(connection, names, self.database.schema, registration_paths)
             yield writer
         writer.committed = outermost
+        if writer.revisions and outermost:
+            # Also invalidate synchronously for a caller reading straight after its commit.
+            from management_common.state.notifications import GenerationCache
+            self._revision_cache = GenerationCache(max_entries=256)
 
 
 _STORE: RegistryStore | None = None

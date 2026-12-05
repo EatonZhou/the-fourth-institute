@@ -19,11 +19,6 @@ SWITCH = {"enabled": False}
 
 
 @pytest.fixture
-def open_mode(monkeypatch):
-    monkeypatch.setattr(permission_system, "configured_mode", lambda: permission_system.OPEN)
-
-
-@pytest.fixture
 def accounts(monkeypatch):
     """Account handlers use real category storage and a recorded account writer."""
     from management_portal.permission_system.categories import accounts as store
@@ -53,15 +48,14 @@ def _delete(caller, username):
                                                expected_version_for=lambda _object_id: None))
 
 
-def test_administrators_always_turn_the_switch_and_activate_schemes(permissions, monkeypatch):  # noqa: F811
+def test_administrators_always_activate_schemes(permissions, monkeypatch):  # noqa: F811
     """Portal 管理员永远能开关权限系统、读取方案列表、启用方案，方案收不回；非管理员和 Resident 照常按方案判定
 
-    启用的方案拒绝管理员的一切动作时，SetPermissionSystemEnabled、ListPermissionSchemes
+    启用的方案拒绝管理员的一切动作时，ListPermissionSchemes
     和 ActivatePermissionScheme 仍然通过。读取单个方案及其它执行设置继续按方案判定。
     GetInstructionSchema 的 permission 写出这条放行，/api/me 的 access.allows 对管理员给 true。
     """
     from management_portal.web.http_portal_session import PAGE_INSTRUCTIONS
-    from management_portal.society_service.isa import system_workflows
 
     permissions.users("bob")
     portal_admin("alice")
@@ -69,7 +63,7 @@ def test_administrators_always_turn_the_switch_and_activate_schemes(permissions,
     catalog = instruction_catalog()
     alice, bob = InstructionContext(caller="alice", entry="web"), InstructionContext(caller="bob", entry="web")
     resident = InstructionContext(caller="resident_aaaaaaaaaaaa", entry="web")
-    for name, arguments in (("SetPermissionSystemEnabled", SWITCH), ("ActivatePermissionScheme", {"scheme_id": "default_copy"})):
+    for name, arguments in (("ActivatePermissionScheme", {"scheme_id": "default_copy"}),):
         assert permission_system.authorize_instruction(catalog[name], arguments, alice) is None
         assert permission_system.allows("alice", name, arguments)
         for context in (bob, resident):
@@ -89,15 +83,9 @@ def test_administrators_always_turn_the_switch_and_activate_schemes(permissions,
     assert not permission_system.allows("alice", "GetExecutionSettings")
     # The three settings instructions are judged once, at the entry, by the declaration and the scheme;
     # a non-administrator never reaches a handler, and the handlers ask nothing themselves.
-    for name, arguments in (("GetExecutionSettings", {}), ("UpdateExecutionSettings", {"harness_retention_days": 7}),
-                            ("SetPermissionSystemEnabled", SWITCH)):
+    for name, arguments in (("GetExecutionSettings", {}), ("UpdateExecutionSettings", {"harness_retention_days": 7})):
         with pytest.raises(InstructionError):
             permission_system.authorize_instruction(catalog[name], arguments, bob)
-    with monkeypatch.context() as handlers:
-        handlers.setattr(permission_system, "allows", lambda *args, **kwargs: pytest.fail("a handler asked the permission system"))
-        handlers.setattr(system_workflows, "_switch_permission_system", lambda enabled, actor: ({"enabled": enabled}, None))
-        assert system_workflows.set_permission_system_enabled(SimpleNamespace(
-            caller="bob", arguments=dict(SWITCH), argument=SWITCH.get)) == {"settings": {"enabled": False}}
     # The scheme editor's activate button.
     editor = permission_system.manage("GetPermissionSystem", {}, actor="alice")
     assert editor["allows"]["ActivatePermissionScheme"] is True
@@ -105,30 +93,20 @@ def test_administrators_always_turn_the_switch_and_activate_schemes(permissions,
     checked = permission_system.manage("CheckInstructionPermission", {"principal_id": "alice", "instruction": "ActivatePermissionScheme",
                                                             "arguments": {"scheme_id": "default_copy"}}, actor="portal")
     assert checked["allowed"] is True and checked["portal_admin"] is True
-    assert {"SetPermissionSystemEnabled", "ActivatePermissionScheme"} <= set(PAGE_INSTRUCTIONS)
+    assert "ActivatePermissionScheme" in PAGE_INSTRUCTIONS
     assert "portal_admin" not in permission_system.instruction_requirement("CreateUser")
 
 
-def test_the_guarantee_shows_while_the_system_is_off(open_mode):
-    """权限系统关闭时，GetInstructionSchema 同样写出管理员的三条放行"""
-    for name in ("SetPermissionSystemEnabled", "ListPermissionSchemes", "ActivatePermissionScheme"):
-        assert permission_system.instruction_requirement(name)["portal_admin"]
-
-
-@pytest.mark.parametrize("mode", ["open", "on"])
-def test_only_administrators_change_the_administrator_list(mode, accounts, monkeypatch):
+def test_only_administrators_change_the_administrator_list(accounts, monkeypatch):
     """分类和状态只有管理员能改；管理员名单始终保留启用中的成员
 
     开关开或关都一样：非管理员不能把任何人设为或取消 Portal 管理员，也不能停用或删除管理员；
     管理员可以设、取消其他 User，停用或删除其他管理员，但不能取消、停用自己；Resident 永远不是管理员。
     """
-    if mode == "open":
-        monkeypatch.setattr(permission_system, "configured_mode", lambda: permission_system.OPEN)
-    else:
-        from management_portal.permission_system.facts import user_fact
-        from tests.support.permission_test_support import enable
+    from management_portal.permission_system.facts import user_fact
+    from tests.support.permission_test_support import enable
 
-        enable(monkeypatch).place(user_fact("alice", category="portal_admin"), user_fact("bob"), user_fact("carol"))
+    enable(monkeypatch).place(user_fact("alice", category="portal_admin"), user_fact("bob"), user_fact("carol"))
     for caller, target, category in (("bob", "bob", "portal_admin"), ("bob", "carol", "portal_admin"),
                                      ("bob", "alice", "member"), ("resident_aaaaaaaaaaaa", "carol", "portal_admin")):
         with pytest.raises(InstructionError) as refused:
@@ -151,8 +129,6 @@ def test_only_administrators_change_the_administrator_list(mode, accounts, monke
     _update("alice", "alice", category="portal_admin")
     _update("alice", "alice", display_name="Alice")
     assert accounts[-1][0] == "alice" and accounts[-1][1]["display_name"] == "Alice"
-    if mode == "open":
-        _update("carol", "alice", display_name="Alice")
     assert _update("bob", "alice", category="member")["category_changed"] is True
     assert permission_system.user_categories() == {"bob": "portal_admin"}
     # All category changes require an administrator, including member/intern.
@@ -167,7 +143,7 @@ def test_only_administrators_change_the_administrator_list(mode, accounts, monke
     assert accounts[-1][1] == {"action": "delete", "username": "bob"}
 
 
-def test_concurrent_changes_keep_an_active_administrator(open_mode, accounts, monkeypatch):
+def test_concurrent_changes_keep_an_active_administrator(accounts, monkeypatch):
     """两位管理员同时互相停用时依次判定，名单里永远留一位启用中的管理员
 
     alice 停用 bob 的检查和写入在同一个账号事务里；bob 同时停用 alice，要等 alice 写完再判定，

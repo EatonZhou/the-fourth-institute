@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from datetime import timezone
+from datetime import datetime, timezone
 from hashlib import sha256
-from time import monotonic
+from .. import background_tasks as tasks
 from management_common.json_columns import json_text
 
 from . import maintenance_store as storage
@@ -16,19 +16,21 @@ from ..lineage.human_notifications import create_notification
 
 def context(c, item):
     return c.execute(
-        """SELECT f.lineage_id,f.human_familizer_id,front.resident_id AS facade,
-        steward.resident_id AS steward,router.resident_id AS router,l.created_by AS lineage_creator, p.enabled, coalesce(p.queue_threshold,1) AS queue_threshold
-        FROM families f JOIN lineages l USING(lineage_id) LEFT JOIN family_maintenance_policy p USING(family_id)
+        f"""SELECT f.lineage_id,f.human_familizer_id,front.resident_id AS facade,
+        steward.resident_id AS steward,router.resident_id AS router,l.created_by AS lineage_creator, f.policy_enabled AS enabled, coalesce(f.policy_queue_threshold,1) AS queue_threshold
+        FROM families f JOIN lineages l USING(lineage_id)
         JOIN family_residents front ON front.family_id=f.family_id AND front.role='facade'
         JOIN family_residents router ON router.family_id=f.family_id AND router.role='router'
         JOIN family_residents steward ON steward.family_id=f.family_id AND steward.role='steward'
-        JOIN family_input_duties d ON d.family_id=f.family_id
-        WHERE d.family_id=%s AND d.resident_id=%s AND d.message_id=%s AND d.kind=%s AND d.lease=%s
-          AND f.deleted_at IS NULL AND d.expires_at>now()
-          AND (d.kind<>'recovery' OR NOT EXISTS (
-              SELECT 1 FROM resident_mailbox m WHERE m.resident_id=d.resident_id
-              AND m.message_id=d.message_id AND m.place='info'))""",
-        tuple(item[k] for k in (*storage.KEY_FIELDS, "lease")),
+        JOIN family_residents member ON member.family_id=f.family_id
+        JOIN {tasks.table()} job ON job.kind=%s AND job.task_id=%s AND job.state='running'
+          AND job.lease_owner=%s AND job.attempts=%s AND job.lease_until>now()
+        WHERE f.family_id=%s AND member.resident_id=%s
+ AND (%s<>'recovery' OR NOT EXISTS (
+              SELECT 1 FROM resident_mailbox m WHERE m.resident_id=member.resident_id
+              AND m.message_id=%s AND m.place='info'))""",
+        (tasks.DUTY, item["task_id"], item["lease"], item["generation"],
+         item["family_id"], item["resident_id"], item["kind"], item["message_id"]),
     ).fetchone()
 
 
@@ -54,23 +56,15 @@ def envelope(identifier, text):
 
 def reserve_notice(c, item, family, identifier, attempt, brief):
     key = tuple(item[k] for k in storage.KEY_FIELDS)
-    current = c.execute(
-        f"SELECT 1 FROM family_input_duties WHERE {storage.KEY} AND lease=%s FOR UPDATE",
-        (*key, item["lease"]),
-    ).fetchone()
-    if not current:
+    if not owns(c, item):
         return None
-    return c.execute(
-        """INSERT INTO family_recovery_notices(family_id,resident_id,message_id,notice_id,steward,attempt,expires_at,brief)
-        VALUES(%s,%s,%s,%s,%s,%s,now()+interval '7 days',%s)
-        ON CONFLICT(family_id) DO UPDATE SET notice_id=excluded.notice_id,attempt=excluded.attempt,
-          steward=excluded.steward,expires_at=excluded.expires_at,
-          brief=CASE WHEN family_recovery_notices.notice_id=excluded.notice_id AND family_recovery_notices.brief<>''
-                     THEN family_recovery_notices.brief ELSE excluded.brief END
-        WHERE family_recovery_notices.resident_id=excluded.resident_id
-          AND family_recovery_notices.message_id=excluded.message_id RETURNING notice_id,brief""",
-        (*key[:3], identifier, family["steward"], attempt, brief),
-    ).fetchone()
+    return storage.reserve(c, *key[:3], identifier, family["steward"], attempt, brief)
+
+
+def owns(c, item):
+    return c.execute(f"SELECT 1 FROM {tasks.table()} WHERE kind=%s AND task_id=%s AND state='running' "
+                     "AND lease_owner=%s AND attempts=%s AND lease_until>now() FOR UPDATE",
+                     (tasks.DUTY, item["task_id"], item["lease"], item["generation"])).fetchone()
 
 
 def reviewed_failure(repo, notice, source):
@@ -185,11 +179,8 @@ def recover(database, repo, item, family, states):
         if records and (records[0].get("intake_open") or resident_domain_port.recheck_quota_closed_intake(records[0])):
             return "progressing"
     with database.read() as c:
-        notice = c.execute(
-            """SELECT resident_id,message_id,steward,notice_id,attempt FROM family_recovery_notices
-            WHERE family_id=%s""",
-            (item["family_id"],),
-        ).fetchone()
+        slot = tasks.current(c, tasks.NOTICE, [item["family_id"]])
+        notice = storage.live_notice(c, slot)
     if notice and (notice["resident_id"], notice["message_id"]) != (rid, mid):
         # Only a member asking for the Steward's review needs the Family slot.
         # An unrelated review may stay open for days.
@@ -330,14 +321,14 @@ def process(database, item):
         notice = item["frozen_notice"]
         if not notice:
             proposed = envelope(identifier, task_text(family, "queue", {"resident_id": rid, "queue_length": count}))
-            row = database.write(lambda c: c.execute(
-                f"UPDATE family_input_duties SET frozen_notice=coalesce(frozen_notice,%s::jsonb) "
-                f"WHERE {storage.KEY} AND lease=%s RETURNING frozen_notice",
-                (json_text(proposed), *(item[k] for k in storage.KEY_FIELDS), item["lease"]),
-            ).fetchone())
-            if row is None:
+            def freeze(c):
+                if owns(c, item):
+                    c.execute(f"UPDATE {tasks.table()} SET payload=jsonb_set(payload,'{{frozen_notice}}',%s::jsonb) "
+                              "WHERE kind=%s AND task_id=%s", (json_text(proposed), tasks.DUTY, item["task_id"]))
+                    return proposed
+            notice = database.write(freeze)
+            if not notice:
                 return "waiting"
-            notice = row["frozen_notice"]
         send(family, target, "family-queue", notice)
         return "closed"
     if item["frozen_notice"]:
@@ -362,31 +353,37 @@ def process(database, item):
     identifier = identity({**item, "resident_id": family["steward"], "message_id": deadline}, 0)
     key = (item["family_id"], family["steward"], identifier, "review_notice")
     with database.read() as c:
-        exists = c.execute(f"SELECT 1 FROM family_input_duties WHERE {storage.KEY}", key).fetchone()
+        exists = tasks.current(c, tasks.DUTY, key)
     if not exists:
-
-        notice = envelope(
-            identifier,
-            task_text(family, "review", {"facade": family["facade"], "activity_until": deadline}),
-        )
-        database.write(
-            lambda c: c.execute(
-                """INSERT INTO family_input_duties
-            (family_id,resident_id,message_id,kind,due_at,frozen_notice)
-            SELECT family_id,resident_id,%s,'review_notice',now(),%s FROM family_residents
-            WHERE family_id=%s AND role='steward' AND resident_id=%s ON CONFLICT DO NOTHING""",
-                (identifier, json_text(notice), key[0], key[1]),
-            )
-        )
+        notice = envelope(identifier, task_text(family, "review", {"facade": family["facade"], "activity_until": deadline}))
+        database.write(lambda c: storage.enqueue(c, *key, roles=["steward"], frozen_notice=notice))
     return "reviewed"
 
 
-def drain():
+def run(task_id, payload):
+    job = tasks.store.current_attempt()
+    key = payload["key"]
+    item = {**payload, **dict(zip(storage.KEY_FIELDS, key)), "task_id": task_id,
+            "generation": job["attempts"], "lease": job["lease_owner"]}
+    if item.get("review_until"):
+        item["review_until"] = datetime.fromisoformat(item["review_until"])
     database = get_lineage_data_store().database
-    until = monotonic() + 2
-    while monotonic() < until:
-        item = database.write(storage.claim)
-        if not item:
-            break
-        result = process(database, item)
-        database.write(lambda c: storage.finish(c, item, result))
+    result = process(database, item)
+
+    def settle(c):
+        if not owns(c, item):
+            return
+        if item["kind"] == "recovery":
+            slot = tasks.current(c, tasks.NOTICE, key[:1], writing=True)
+            notice = slot["payload"] if slot else {}
+            if result in {"requested", "progressing"} and (notice.get("resident_id"), notice.get("message_id")) == tuple(key[1:3]):
+                c.execute(f"UPDATE {tasks.table()} SET payload=jsonb_set(payload,'{{attempts}}',to_jsonb(%s::integer)) "
+                          "WHERE kind=%s AND task_id=%s",
+                          (max(item["attempts"], notice["attempt"]), tasks.DUTY, task_id))
+            if result in {"closed", "progressing"}:
+                storage.release_slot(c, key, progressing=result == "progressing")
+        if result in {"closed", "reviewed"}:
+            tasks.store.finish(c, job, result_ref={"status": result})
+        else:
+            tasks.store.finish(c, job, delay=300)
+    database.write(settle)

@@ -53,7 +53,7 @@ def _candidate(family, mid):
 
 
 def _relay(family, mid, **extra):
-    return run('RelayMessage', {'resident_id': family['facade'], 'message_id': mid,
+    return run('RelayRequest', {'resident_id': family['facade'], 'message_id': mid,
         'member_id': family['right'], **extra})
 
 
@@ -157,8 +157,8 @@ def test_reassignment_carries_same_confirmed_background(exchange):
     mid = _request(family, '请这样修改')
     _candidate(family, mid)
     _relay(family, mid, continue_previous=True).raise_for_error()
-    result = run('RelayMessage', {'resident_id': family['facade'], 'message_id': mid,
-        'member_id': family['wrong'], 'reassign': True, 'reason': '改交原方案成员落实'}).raise_for_error()
+    result = run('ReassignRequest', {'resident_id': family['facade'], 'message_id': mid,
+        'member_id': family['wrong'], 'reason': '改交原方案成员落实'}).raise_for_error()
     record = resident_record_domain.find_resident(family['wrong'])
     job = resident_execution_work.read(record)
     selected = next(item for item in [job, *resident_execution_work.normalized_queue(job)]
@@ -179,7 +179,7 @@ def test_nested_relay_retains_one_outer_previous_round(exchange, monkeypatch):
     mid = _request(family, '请这样修改')
     _candidate(family, mid)
     inner_mid = _relay(family, mid, continue_previous=True).raise_for_error()['message_id']
-    result = run('RelayMessage', {'resident_id': inner, 'message_id': inner_mid,
+    result = run('RelayRequest', {'resident_id': inner, 'message_id': inner_mid,
         'member_id': family['wrong']}).raise_for_error()
     record = resident_record_domain.find_resident(family['wrong'])
     job = resident_execution_work.read(record)

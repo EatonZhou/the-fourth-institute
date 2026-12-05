@@ -92,7 +92,7 @@ def execution_record(instruction_id):
     return routing.kernel_for("lineage", required=True).store.get(instruction_id)
 
 
-from management_portal.society_service.family.resource_projection import FamilyResourceProjectionWorker
+from tests.support.collaboration_projection_task_support import reconcile_projection
 from tests.support.hatg_projection_receipts_test_support import synchronous_projection_receipts  # noqa: F401
 
 
@@ -107,10 +107,9 @@ def test_a_commit_covered_by_a_newer_publication_does_not_publish_again(fence_fi
     projected = []
     monkeypatch.setattr(lineage_state, "_sync_lineage_resource_identity",
                         lambda projection: projected.append(projection["revision"]))
-    worker = FamilyResourceProjectionWorker()
-    assert worker.reconcile() == 1
+    assert reconcile_projection() == 1
     assert submit(request).replayed
-    assert worker.reconcile() == 0
+    assert reconcile_projection() == 0
     assert projected == [before["revision"] + 2]
 
 
@@ -176,7 +175,7 @@ def test_canonical_title_update_reaches_resources_and_replay_is_silent(fence_fix
     lineage_id = before["lineage_id"]
     request["changes"] = {"title": "New canonical title"}
     submit(request).raise_for_error()
-    assert FamilyResourceProjectionWorker().reconcile() == 1
+    assert reconcile_projection() == 1
     canonical = lineage_aggregate.read_lineage_state(lineage_id)
     assert canonical["revision"] == before["revision"] + 1
     assert canonical["title"] == "New canonical title"
@@ -202,5 +201,5 @@ def test_lineage_publications_keep_current_metadata(fence_fixture, monkeypatch):
     # commit's publication runs before the change's own publication.
     submit({**request, "idempotency_key": "title", "changes": {"title": "Later published title"}}).raise_for_error()
     submit({**request, "idempotency_key": "later", "changes": {"description": "later"}}).raise_for_error()
-    assert FamilyResourceProjectionWorker().reconcile() == 1
+    assert reconcile_projection() == 1
     assert title() == "Later published title"

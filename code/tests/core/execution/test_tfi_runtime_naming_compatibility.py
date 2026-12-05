@@ -16,7 +16,6 @@ from management_portal.execution.contracts import (
     ExecutionRequest, ExecutionInputControl, ExecutionTurnSettingsControl,
 )
 from management_portal.execution.context.seed import context_seed
-from management_portal.execution.agent_data.data_store import AgentDataStore
 from management_portal.society_service.state_store import LINEAGE_DATA_SCHEMA, LineageDataStore
 from management_portal.society_service.resident import conversation_records as resident_conversation_records
 
@@ -173,25 +172,7 @@ def test_conversation_readers(namespace, reader):
     assert value == before
 
 
-@pytest.mark.parametrize('reader', ['harness', 'auto_policy'])
-def test_experiment_readers_retain_authorization_guards(namespace, reader):
-    from management_portal.execution.harness.core import AgentHarness
-    from management_portal.execution.harness.auto_policy import AdaptiveHarnessController
-    from tests.support.harness_auto_policy_test_support import _invocation
-    invocation = _invocation(policy_overrides={'offload_trigger_bytes': 32768})
-    invocation.request.metadata['experiment_schema'] = tagged('archive.agent-harness-live-experiment.v1', namespace)
-    controller = AdaptiveHarnessController()
-    read = (lambda: AgentHarness()._config(invocation)) if reader == 'harness' else (
-        lambda: controller.resolve(invocation, {}))
-    result = checked(namespace, read, numeric_versions=True)
-    if result is not None:
-        invocation.request.metadata.pop('experiment_run_id')
-        with pytest.raises(ValueError, match='controlled experiment'):
-            read()
-
-
 @pytest.mark.parametrize('factory,table,old', [
-    (AgentDataStore, 'agent_store_meta', 'archive.agent-data.v18'),
     # The deleted prefix on the current Lineage data version.
     (LineageDataStore, 'lineage_meta', 'archive.' + LINEAGE_DATA_SCHEMA.split('.', 1)[1]),
 ])

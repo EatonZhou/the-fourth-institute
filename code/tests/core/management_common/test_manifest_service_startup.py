@@ -262,25 +262,19 @@ def test_functional_listeners_share_one_allocation_and_client_location(instance,
     from management_common.instance.manifest import validate
     from management_common.host_instances import ports
     document = json.loads(json.dumps(instance.document))
-    document['services']['components'] += ['kimi-code', 'knowledge-archive-agent', 'ai-socket-relay']
-    document['services']['programs'] = {'knowledge-archive-agent': {
-        'entrypoint': 'lineages:archive/main.py', 'arguments': [],
-        'working_directory': 'lineages:archive'}}
+    document['services']['components'] += ['kimi-code', 'ai-socket-relay']
     document['network']['listeners'] = {
         'kimi-code': {'bind': '127.0.0.1', 'port': 29561},
-        'knowledge-archive-agent': {'bind': '::1', 'port': 28767},
         'ai-socket-relay': {'bind': '0.0.0.0', 'port': 28484},
     }
     selected = validate(instance.root, document)
     (selected.root / 'instance.json').write_text(json.dumps(document))
     monkeypatch.setenv('PORTAL_INSTANCE_ROOT', str(selected.root))
     from management_portal.execution.providers.kimi_code_client import default_base_url
-    from management_portal.resources.knowledge_archive_backend import KnowledgeArchiveBackendClient
     from management_portal.execution.providers.ai_socket_relay import _build_arg_parser
     assert default_base_url() == 'http://127.0.0.1:29561/api/v1'
-    assert KnowledgeArchiveBackendClient().base_url == 'http://[::1]:28767'
     assert _build_arg_parser().parse_args([]).port == 28484
-    assert {29561, 28767, 28484} <= ports(selected)
+    assert {29561, 28484} <= ports(selected)
     document['network']['listeners']['kimi-code']['port'] = document['network']['postgres_port']
     with pytest.raises(ValueError, match='distinct'):
         validate(instance.root, document)

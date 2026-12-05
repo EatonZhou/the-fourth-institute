@@ -15,8 +15,8 @@ from tests.support.agent_data_projection_test_support import _turn_request, _run
 def links(store, execution_id):
     with store.database.connect() as c:
         return [json_value(r['data_json']) for r in c.execute(
-            "SELECT data_json FROM agent_operations WHERE kind='subscription_native_link' "
-            "AND data_json::jsonb->>'execution_id'=%s", (execution_id,))]
+            "SELECT r.value->'data' AS data_json FROM executions e, LATERAL jsonb_each(e.subscription_native_link) r "
+            "WHERE e.execution_id=%s ORDER BY r.key", (execution_id,))]
 
 
 def setup(monkeypatch, provider='codex', kind='subscription_login', mode='stateless'):
@@ -209,3 +209,54 @@ def test_cancel_cleanup_retries_failed_native_write_with_observed_route(monkeypa
     projector.discard(request.execution_id)
     fact, = links(store, request.execution_id)
     assert fact['backend_route_id'] == 'selected'
+
+
+def test_write_replay_and_reads_preserve_historical_link_keys(monkeypatch):
+    from management_portal.execution.agent_data.record_values import json_document
+    from scripts.provider_usage_provenance import recover_native_sessions
+
+    store, _, request, _ = setup(monkeypatch)
+    eid = request.execution_id
+    canonical = "subscription_native_link:" + eid
+    legacy = ["subscription_native_link:" + char * 64 for char in "abcd"]
+    archived = {}
+    for key, (provider, session, turn) in zip(legacy, [
+        ("codex", "original", ""), ("codex", "original", "first"),
+        ("claude", "another-provider", "other"), ("codex", "", ""),
+    ]):
+        archived[key] = {
+            "agent_id": request.agent_id, "session_ref": "", "created_at": "2026-10-01T00:00:00Z",
+            "data": {"execution_id": eid, "provider": provider, "native_session_id": session,
+                     "native_turn_id": turn, "requested_model": "archived-model"},
+        }
+    with store.database.transaction() as c:
+        c.execute("UPDATE executions SET subscription_native_link=%s WHERE execution_id=%s",
+                  (json_document(archived), eid))
+    def audit():
+        execution = {"execution_id": eid, "provider": "codex"}
+        with store.database.read() as c:
+            recover_native_sessions(c, [execution])
+        return execution
+    assert audit()["native_session_id"] == "original"
+    for key, entry in archived.items():
+        assert store.operation_record(key) == entry["data"]
+    with pytest.raises(KeyError):
+        store.operation_record(canonical)
+    kwargs = dict(execution_id=eid, provider="codex", account_id="subscription", backend_route_id="selected",
+                  native_session_id="second", native_turn_id="new-turn", accepted_turn=True)
+    assert store.record_subscription_native_link(**kwargs) == canonical
+    def stored():
+        with store.database.read() as c:
+            return c.execute("SELECT subscription_native_link,xmin::text FROM executions WHERE execution_id=%s",
+                             (eid,)).fetchone()
+    before = stored()
+    store.record_subscription_native_link(**kwargs)
+    assert stored() == before
+    store.record_subscription_native_link(**{**kwargs, "native_turn_id": "continued"})
+    assert store.operation_record(canonical)["native_turn_ids"] == ["new-turn", "continued"]
+    result = audit()
+    assert result["native_link_conflict"] and "native_session_id" not in result
+    entries = stored()["subscription_native_link"]
+    assert set(entries) == set(archived) | {canonical}
+    assert {key: entries[key] for key in archived} == archived
+    assert entries[canonical]["created_at"] == before["subscription_native_link"][canonical]["created_at"]

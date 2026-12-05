@@ -62,9 +62,6 @@ def test_chat_state_inputs_links_and_documents_round_trip(telepus_schema):
     assert [item["message_id"] for item in store.open_inputs("chat")] == ["msg_1"]
     assert store.telegram_input_ids("chat", ["msg_1", "msg_2"]) == {"msg_1"}
 
-    assert store.claim_delivery("chat", "reply_1") and not store.claim_delivery("chat", "reply_1")
-    store.release_delivery("chat", "reply_1")
-    assert store.claim_delivery("chat", "reply_1")
     store.link_message("chat", 21, "resident_aaaaaaaaaaaa", "reply_1")
     assert store.linked_message("chat", 21) == {"resident_id": "resident_aaaaaaaaaaaa", "message_id": "reply_1"}
 
@@ -87,13 +84,12 @@ def test_chat_state_inputs_links_and_documents_round_trip(telepus_schema):
 
 
 def test_a_nul_character_in_a_payload_is_still_saved(telepus_schema):
-    """Telepus 审计载荷中的 NUL 字符改存为 U+FFFD，记录仍能保存"""
+    """Telepus 回调载荷中的 NUL 字符改存为 U+FFFD，记录仍能保存"""
     store = RouterStore(telepus_schema)
     literal = r"C:\notes\u0000\中文.md"
     original = {"nested": [{"key\x00": ["前\x00后", literal]}], "text": literal}
     expected = {"nested": [{"key�": ["前�后", literal]}], "text": literal}
-    store.append_audit("message", chat_id="chat", payload=original)
-    with store.connect() as connection:
-        payload = connection.execute("SELECT payload_json FROM audit_events").fetchone()[0]
+    token = store.create_callback_token("chat", original)
+    payload = store.get_callback_payload("chat", token)
     assert payload == expected
     assert original["nested"][0]["key\x00"][0] == "前\x00后"

@@ -20,21 +20,20 @@ w.PortalUI = {toast: message => notices.push(message), createDialogController: (
 })};
 w.PortalInstructionClient = {execute: async (name, args) => {
   calls.push({name, args});
-  if (holdInitial && ['ListProviders', 'ListProviderAccounts', 'ListModelApis', 'ListBackendRoles'].includes(name)
+  if (holdInitial && ['ListProviders', 'ListProviderAccounts', 'ListModelApis'].includes(name)
       && !(name === 'ListProviders' && args.include_runtime === false)) {
     return new Promise(resolve => pendingLists.set(name, resolve));
   }
   switch (name) {
     case 'ListProviders': return {providers: [{provider: 'codex', kinds: ['subscription_login']}]};
-    case 'ListProviderAccounts': return {accounts};
+    case 'ListProviderAccounts': return {accounts: accounts.map(account => ({...account, aibackend: {manage: true}}))};
     case 'ListModelApis': return {apis: []};
-    case 'ListBackendRoles': return {roles: []};
     case 'RegisterProviderAccount': accounts = [{...args, registration: {version: 1, enabled: true}}]; return {account: accounts[0]};
     case 'GetProviderAccountSetup': return {setup: {provider: 'codex', runtime_ready: true, enabled: true, login_state: 'logged_out'}};
     default: throw Error(name);
   }
 }};
-const me = {username: 'new-user', access: {permission_system: 'open', allows: {ListProviders: true, RegisterProviderAccount: true}}};
+const me = {username: 'new-user', access: {user_category: 'portal_admin', allows: {CreateModelApi: true, CheckModelApi: true, BrowseProviderAccountDirectories: true, ListProviders: true, RegisterProviderAccount: true}}};
 w.canRegisterAccount = true;
 w.canSetScheduler = false;
 w.currentCanRegisterAccount = () => w.canRegisterAccount;

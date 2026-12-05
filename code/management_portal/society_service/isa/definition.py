@@ -24,10 +24,11 @@ from .common import (
 )
 
 
-STREAM_POLL_SECONDS = 1.0
+from .. import watch_state
+
 STREAM_HEARTBEAT_SECONDS = 15.0
 LINEAGE_CHANGE_FIELDS = frozenset({
-    "title", "description", "project_id", "leader_resident_id", "fragments",
+    "title", "description", "project_id", "leader_resident_id",
 })
 
 
@@ -451,6 +452,7 @@ def watch_lineage(inv: Invocation) -> Iterator[list[dict[str, Any]]]:
     cursor = int(cursor)
     last_yield = time.monotonic()
     while True:
+        snapshot = watch_state.snapshot(("lineage", lineage_id))
         try:
             latest = lineage_revision(lineage_id)
         except InstructionError:
@@ -463,7 +465,7 @@ def watch_lineage(inv: Invocation) -> Iterator[list[dict[str, Any]]]:
         if time.monotonic() - last_yield >= STREAM_HEARTBEAT_SECONDS:
             last_yield = time.monotonic()
             yield []
-        if wait_for_shutdown(STREAM_POLL_SECONDS):
+        if (yield from watch_state.wait(snapshot, last_yield, STREAM_HEARTBEAT_SECONDS, wait_for_shutdown)):
             return
 
 

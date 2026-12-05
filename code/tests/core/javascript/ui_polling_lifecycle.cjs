@@ -64,9 +64,19 @@ async function todos() {
     if (fail) throw Object.assign(new Error('denied'), {status: fail});
     return {items: []};
   }};
+  w.EventSource = class {};
+  w.PortalEvents = {isConnected: () => true};
+  h.load('portal_refresh_coordinator.js');
   h.load('portal_mailbox_todos.js');
   let view = w.PortalMailboxTodos.create(h.root);
-  const pulse = async () => { for (const fn of h.intervals.values()) fn(); await settle(); };
+  const pulse = async () => {
+    w.dispatchEvent(new w.CustomEvent('portal:change', {detail: {
+      domains: ['projection'], projection_changes: {user_todos: {current: ['items']}},
+    }}));
+    const pending = [...h.timers.entries()].at(-1);
+    if (pending) { h.timers.delete(pending[0]); pending[1](); }
+    await settle();
+  };
   try {
     view.setView({visible: true, active: true}); await settle();
     assert.equal(reads, 1);

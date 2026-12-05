@@ -108,7 +108,7 @@ def test_summary_capability_does_not_bypass_other_authorization(maintenance, cha
     elif change == "moved-facade":
         m.record["lineage_id"] = "lineage_999999999999"
     elif change == "relay":
-        overrides["instruction"] = "RelayMessage"
+        overrides["instruction"] = "RelayRequest"
     if change in {'other-trigger', 'facts', 'source-message'}:
         from management_portal.hatg.catalog import declaration
         from management_portal.hatg.contracts import InstructionError

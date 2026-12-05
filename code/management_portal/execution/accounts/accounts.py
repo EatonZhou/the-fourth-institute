@@ -7,11 +7,12 @@ so renaming a public account never resets saved limits or dispatch timestamps.
 from __future__ import annotations
 
 from management_portal.execution.providers.ai_provider_registry import AIProviderRegistry
+from management_common.postgres.database import has_enlisted_connection
+from management_common.state.notifications import GenerationCache
 from management_common.account_concurrency import DEFAULT_ACCOUNT_CONCURRENCY
 
 import logging
 import threading
-import time
 from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any, Iterator, Protocol
@@ -19,6 +20,7 @@ from typing import Any, Iterator, Protocol
 from .types import AccountAdapter, AccountLoginRequired as AccountLoginRequired, DefaultAccountUnavailable, ExecutionAccount
 
 _BATCH = threading.local()
+_DEFAULT_CATALOGS = GenerationCache(max_entries=16)
 LOGGER = logging.getLogger(__name__)
 
 
@@ -48,38 +50,61 @@ class ExecutionAccounts:
 
         self.provider_registry = provider_registry or shared_ai_provider_registry
         self.dynamic = dynamic
-        self._refreshed_at = time.monotonic()
+        self._catalog_token = None
         self._refresh_lock = threading.Lock()
-        self.adapters = {adapter.provider: adapter for adapter in adapters}
+        adapter_map = {adapter.provider: adapter for adapter in adapters}
         entries = tuple(account for adapter in adapters for account in adapter.accounts())
-        self._accounts = {account.account_id: account for account in entries}
-        if len(self._accounts) != len(entries):
+        accounts = {account.account_id: account for account in entries}
+        self._maps = (adapter_map, accounts)
+        if len(accounts) != len(entries):
             raise ValueError("Execution account IDs must be globally unique")
 
+    @staticmethod
+    def _catalog_snapshot(clock):
+        from management_common.portal.database import _database_schema
+        return clock.snapshot(*(_database_schema(schema) + ":account_catalog:*"
+                                for schema in ("execution_accounts", "model_apis")))
+
+    def _catalog_maps(self):
+        if not self.dynamic:
+            return self._maps
+        def load():
+            current = default_execution_accounts(provider_registry=self.provider_registry, tolerate_unavailable=True)
+            return current.adapters, current._accounts
+        if has_enlisted_connection():
+            return load()
+        from management_common.state.notifications import generations
+        clock = generations()
+        with self._refresh_lock:
+            if not clock.current(self._catalog_token):
+                token = self._catalog_snapshot(clock)
+                self._maps = load()
+                self._catalog_token = token
+            return self._maps
+
     def refresh(self):
-        if self.dynamic and time.monotonic() - self._refreshed_at >= 1:
-            # Concurrent expired readers share one rebuild. Recheck after
-            # waiting; a failed rebuild leaves freshness unchanged for retry.
-            with self._refresh_lock:
-                if time.monotonic() - self._refreshed_at >= 1:
-                    current = default_execution_accounts(provider_registry=self.provider_registry, tolerate_unavailable=True)
-                    self.adapters, self._accounts = current.adapters, current._accounts
-                    self._refreshed_at = time.monotonic()
+        self._catalog_maps()
+
+    @property
+    def adapters(self):
+        return self._catalog_maps()[0]
+
+    @property
+    def _accounts(self):
+        return self._catalog_maps()[1]
 
     def accounts(self) -> tuple[ExecutionAccount, ...]:
-        self.refresh()
         return tuple(self._accounts.values())
 
     def get(self, account_id: str) -> ExecutionAccount:
-        self.refresh()
-        account_id = next((a.account_id for a in self._accounts.values() if account_id in a.aliases), account_id)
+        accounts = self._accounts
+        account_id = next((a.account_id for a in accounts.values() if account_id in a.aliases), account_id)
         try:
-            return self._accounts[account_id]
+            return accounts[account_id]
         except KeyError:
             raise ValueError(f"unknown Execution account: {account_id}") from None
 
     def resolve(self, provider: str, route_id: str = "", options: dict[str, Any] | None = None, *, bound: bool = False) -> ExecutionAccount | None:
-        self.refresh()
         adapter = self.adapters.get(provider)
         options = options or {}
         if adapter and not bound and not route_id and not options.get("provider_profile"):
@@ -145,7 +170,6 @@ class ExecutionAccounts:
         return {}
 
     def for_request(self, request: dict[str, Any]) -> ExecutionAccount | None:
-        self.refresh()
         if request.get("service_type") == "chat_completion":
             return self._accounts.get(str(request.get("provider") or ""))
         if request.get("service_type") != "agent_session":
@@ -305,9 +329,23 @@ class ExecutionAccounts:
 
 
 def default_execution_accounts(*, account_registry=None, provider_registry=None, tolerate_unavailable=False) -> ExecutionAccounts:
+    from management_common.portal.database import _database_schema, portal_database_url
+    from management_common.state.notifications import generations
+    if account_registry is not None or provider_registry is not None or has_enlisted_connection():
+        return _build_accounts(account_registry, provider_registry, tolerate_unavailable, dynamic=False)
+    dsn = portal_database_url()
+    keys = tuple(_database_schema(schema) + ":account_catalog:*" for schema in ("execution_accounts", "model_apis"))
+    return _DEFAULT_CATALOGS.read((dsn, tolerate_unavailable), keys,
+                                  lambda: _build_accounts(None, None, tolerate_unavailable, dynamic=True),
+                                  clock=generations())
+
+
+def _build_accounts(account_registry, provider_registry, tolerate_unavailable, *, dynamic):
     from . import adapters as account_adapters
     from ..providers.catalog import AGENT_PROVIDERS
     from management_portal.execution.providers.ai_provider_registry import shared_ai_provider_registry
+    from management_common.state.notifications import generations
+    token = ExecutionAccounts._catalog_snapshot(generations()) if dynamic else None
     adapters = tuple(
         getattr(account_adapters, provider.account_adapter)(account_registry=account_registry, provider_registry=provider_registry)
         if provider.account_adapter else account_adapters.ConfiguredAccounts(provider, tolerate_unavailable=tolerate_unavailable)
@@ -320,8 +358,9 @@ def default_execution_accounts(*, account_registry=None, provider_registry=None,
     entries = {entry["id"]: entry for entry in registry.entries()}
     profiles = tuple(account_adapters.ApiProfileAccounts(entries.get(row["config"]["api_id"], {"id": row["config"]["api_id"]}), row)
                      for row in rows if row["account_id"] not in existing)
-    return ExecutionAccounts((*adapters, *profiles), provider_registry=provider_registry,
-                             dynamic=account_registry is None and provider_registry is None)
+    catalog = ExecutionAccounts((*adapters, *profiles), provider_registry=provider_registry, dynamic=dynamic)
+    catalog._catalog_token = token
+    return catalog
 
 
 @contextmanager

@@ -118,12 +118,7 @@ window.PortalManagementPanel ??= (function () {
             <p data-telepus-status role="status"></p>
           </div>
           <div data-management-wall-scheduling>
-            <label class="settingsPreferenceRow">
-              <span class="settingsPreferenceCopy"><strong>WALL 定时任务</strong>
-                <small>控制所有 WALL 工程的新定时分析、全面回归和全量发布。关闭后不启动新的定时任务；手动操作和已经运行的任务继续。</small>
-              </span>
-              <input type="checkbox" role="switch" data-wall-scheduling-enabled disabled />
-            </label>
+            <strong>WALL 定时任务</strong>
             <p data-wall-scheduling-status role="status"></p>
           </div>
           <div data-management-feature-switch="architecture_audit">

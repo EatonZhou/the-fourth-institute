@@ -170,8 +170,17 @@ DECLARATIONS = (
     ), (
         R("artifact", "object", "产物：artifact_id、media_type、value（Provider 原始响应）"),
     ), target="resident_id"),
+    _d("GetConversationEvents", ON_RESIDENT, "读取指定游标之后的一页对话事件。", (
+        R("resident_id", description="对话所属 Resident"),
+        R("after_cursor", "integer", "上次交付的事件游标", minimum=0),
+        P("limit", "integer", "本页最多事件数", minimum=1, maximum=2000),
+        P("input_message_id", description="只读取指定输入的事件正文"),
+    ), (R("events", "array", "本页的事件"),
+        R("cursor", "integer", "下一页续读位置"),
+        R("high_watermark", "integer", "服务端最新游标"),
+        P("snapshot_required", "boolean", "游标超出范围，需要重新读取快照")), target="resident_id"),
     _d("WatchConversationEvents", ON_RESIDENT, "从指定游标之后订阅一个 Resident 的对话事件，按顺序持续送出新事件；"
-       "首批立即返回，只需读一次时取首批后关闭订阅。", (
+       "首批立即返回；单页读取使用 GetConversationEvents。", (
         R("resident_id", description="要订阅对话事件的 Resident"),
         R("after_cursor", "integer", "从这个游标之后送出：GetConversation 返回的 cursor，或上次收到的最后一个 cursor", minimum=0),
         P("limit", "integer", "每批最多送出的事件数，默认 500", minimum=1, maximum=2000),

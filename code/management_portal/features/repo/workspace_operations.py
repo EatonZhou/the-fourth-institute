@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from management_portal.notifications.content_files import changed_files
+
 import re
 from pathlib import Path
 from typing import Any
@@ -16,6 +18,7 @@ from management_portal.features.repo.workspace_overview import repo_overview
 from management_portal.resources.git.state import _branch_name, _branch_records, _head_commit, _remote_auth_context, _remote_records, _status_payload
 
 
+@changed_files
 def commit_repo_changes(
     repo_id: str,
     message: str,
@@ -69,6 +72,7 @@ def commit_repo_changes(
         }
 
 
+@changed_files
 def update_repo_branch(
     repo_id: str,
     operation: str,
@@ -99,6 +103,7 @@ def update_repo_branch(
         return repo_overview(repo_id)
 
 
+@changed_files
 def sync_repo(
     repo_id: str,
     operation: str,
@@ -247,6 +252,7 @@ def sync_repo(
         }
 
 
+@changed_files
 def discard_repo_changes(
     repo_id: str,
 ) -> dict[str, Any]:

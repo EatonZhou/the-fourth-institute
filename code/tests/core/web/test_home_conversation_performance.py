@@ -101,7 +101,7 @@ def test_off_page_pins_still_load_and_release_only_missing_targets(monkeypatch):
 def test_complete_mailbox_ignores_receipts_without_a_list_row(monkeypatch):
     index = web_inbox.agent_conversation_index_backend
     rows = {f"resident:resident_{i:012x}": {"unread": True, "read_revision": i} for i in range(9)}
-    monkeypatch.setattr(web_inbox.conversation_read_state, "load", lambda actor: {"rows": rows})
+    monkeypatch.setattr(web_inbox.reads, "mailbox_state", lambda actor, keys: {"rows": rows, "pinned_keys": []})
     monkeypatch.setattr(index, "build_entries_page", lambda *args, **kw: {"entries": [], "paged": True, "next_page_token": ""})
     monkeypatch.setattr(web_inbox, "_mailbox_source_entries", lambda actor: [])
     monkeypatch.setattr(index, "unread_resident_entries", lambda *args, **kw: pytest.fail("complete list has no off-page entries"))

@@ -12,6 +12,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
+from tests.support.shared_search_invocation_test_support import activate_search
 from tests.support.rpc_test_support import socket_rpc_authenticator
 
 from management_portal.society_service import server, service_invocation_domain as domain
@@ -52,7 +53,7 @@ def test_failure_before_prepare_persists_exact_failed_fence_without_creating_pla
     assert runtime.owner.cancel_invocation(job=job(), surface="knowledge")["fence_reason"] == "failed"
     assert fail(runtime) == expected
     for selected in (job(generation=2), job(actor="bob"), job(search_id="other")):
-        assert not prepare(runtime, selected)["fenced"]
+        assert not prepare(runtime, activate_search(selected))["fenced"]
     # A late failure for generation one must not select/fence generation two.
     assert fail(runtime) == expected
     assert not runtime.owner.read_plan(job=job(generation=2), surface="knowledge")["fenced"]
@@ -61,41 +62,18 @@ def test_failure_before_prepare_persists_exact_failed_fence_without_creating_pla
     assert not runtime.executions.submitted and not runtime.executions.cancelled
 
 
-@pytest.mark.parametrize("plan_exists", [False, True])
-def test_outdated_fence_schema_fails_at_access_without_runtime_migration(runtime, plan_exists):
-    """既有屏障缺字段不阻止构造，访问时给出真实局部错误，数据不改写
-
-    :module: workflow.knowledge
-    :importance: P3
-    :aspects: functional
-    """
-    if plan_exists:
-        prepare(runtime)
+def test_absent_fence_column_fails_without_runtime_ddl(runtime):
+    from psycopg.errors import UndefinedColumn
+    store = domain._store()
+    with store.database.transaction() as conn:
+        conn.execute("ALTER TABLE service_invocations RENAME fence_reason TO unavailable_reason")
     try:
-        store = domain._store()
-        with store.database.transaction():
-            pass
-        with store.database.transaction() as connection:
-            connection.execute("DROP TABLE service_run_fences")
-            connection.execute("CREATE TABLE service_run_fences (actor TEXT, surface TEXT, search_id TEXT, generation INTEGER, PRIMARY KEY(actor,surface,search_id,generation))")
-            connection.execute('INSERT INTO service_run_fences VALUES(%s,%s,%s,%s)', store.key(job(), "knowledge"))
-        with store.database.read() as connection:
-            before = connection.execute("SELECT * FROM service_run_fences").fetchall()
-        from psycopg.errors import UndefinedColumn
-        reopened = ServiceInvocationStore()
-        with reopened.database.read() as connection:
-            with pytest.raises(UndefinedColumn, match="reason"):
-                reopened._fence(connection, store.key(job(), "knowledge"), {})
-        with store.database.read() as connection:
-            assert connection.execute("SELECT * FROM service_run_fences").fetchall() == before
-        ServiceInvocationStore()
-        assert not runtime.executions.submitted and not runtime.executions.cancelled
+        with store.database.read() as conn:
+            with pytest.raises(UndefinedColumn):
+                store._fence(conn, store.key(job(),"knowledge"), {})
     finally:
-        # Put the current fence table back for the tests that follow (DDL is not truncated).
-        with domain._store().database.transaction() as connection:
-            connection.execute("DROP TABLE IF EXISTS service_run_fences")
-            connection.execute("CREATE TABLE service_run_fences (actor TEXT,surface TEXT,search_id TEXT,"
-                "generation BIGINT,reason TEXT,PRIMARY KEY(actor,surface,search_id,generation))")
+        with store.database.transaction() as conn:
+            conn.execute("ALTER TABLE service_invocations RENAME unavailable_reason TO fence_reason")
 
 
 @pytest.mark.parametrize("prepare_commits_first", [False, True])

@@ -306,7 +306,7 @@ def sync_catalog(request: dict, actor: str) -> dict:
     if cursor is not None:
         if not isinstance(cursor, dict) or cursor.get("principal") != actor:
             raise ValueError("Invalid Paper catalog cursor")
-        for name in ("reviews", "favorites"):
+        for name in ("reviews",):
             if type(cursor.get(name)) is not int or not 0 <= cursor[name] <= 2**63 - 1:
                 raise ValueError("Invalid Paper catalog cursor")
     cursor = cursor or {}
@@ -315,10 +315,11 @@ def sync_catalog(request: dict, actor: str) -> dict:
     )
     reset = index["reset"]
     limit = 128
-    review_cursor, changed_reviews, more_reviews = paper_state_store.catalog_review_changes(
+    review_cursor, changed_reviews, more_reviews, review_reset = paper_state_store.catalog_review_changes(
         None if reset else cursor.get("reviews"), limit)
-    favorite_cursor, favorites, more_favorites = presentation_store.paper_bookmark_changes(
-        actor, None if reset else cursor.get("favorites"), limit)
+    if review_reset and not reset:
+        return sync_catalog({"principal": actor, "cursor": None}, actor)
+    favorites = presentation_store.favorite_ids(actor, "paper")
 
     papers = {}
     for record in index["upserts"]:
@@ -332,12 +333,13 @@ def sync_catalog(request: dict, actor: str) -> dict:
             papers[paper["id"]] = paper
 
     counts = paper_state_store.catalog_review_counts(papers)
-    upserts = [{**_paper_library_list_item(paper),
+    from hashlib import sha256
+    upserts = [{**_paper_library_list_item(paper), "catalog_key": sha256(identifier.encode()).hexdigest(),
                 "review_count": counts.get(identifier, 0)} for identifier, paper in papers.items()]
     return {"cursor": {"principal": actor, "index": index["cursor"],
-                       "reviews": review_cursor, "favorites": favorite_cursor},
-            "more": index["more"] or more_reviews or more_favorites, "reset": reset,
-            "upserts": upserts, "removed": index["removed"], **favorites}
+                       "reviews": review_cursor},
+            "more": index["more"] or more_reviews, "reset": reset,
+            "upserts": upserts, "removed": index["removed"], "favorite_ids": favorites}
 
 
 def api_docs() -> dict:

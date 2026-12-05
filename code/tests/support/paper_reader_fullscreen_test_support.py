@@ -69,6 +69,9 @@ window.readerChat={width:()=>320,mount:()=>()=>{},addSelection:()=>{},answers:()
     workbench_scripts = json.loads((root / 'management_portal/script_groups.json').read_text())['portal-workbench']
     bootstrap = bootstrap.replace('<script src="/static/portal_workbench.js"></script>', ''.join(
         f'<script src="{source}"></script>' for source in workbench_scripts))
+    if '/static/portal_instruction_client.js' not in workbench_scripts:
+        workbench_scripts.append('/static/portal_instruction_client.js')
+        bootstrap += '<script src="/static/portal_instruction_client.js"></script>'
     (bundle / 'paper.pdf').write_bytes((root/'tests/fixtures/paper-synthetic-means.pdf').read_bytes())
     from management_portal.resources.directory.registrations import register_owned
     second = tmp_path / 'second'; second.mkdir()

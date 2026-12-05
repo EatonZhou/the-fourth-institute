@@ -115,7 +115,7 @@ _LEGACY_FEATURES = {
 _LEGACY_CORE_OWNERS = frozenset({
     "project", "project_knowledge", "skill", "knowledge_tags", "collaboration",
     "resource_registry", "device", "workbench", "saved_search", "mailbox_todo",
-    "repo", "tool", "report", "deliverable",
+    "repo", "tool", "report",
 })
 
 

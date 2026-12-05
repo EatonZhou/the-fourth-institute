@@ -84,10 +84,9 @@
         }
         payload.summary.visible_count = payload.summary.paper_count = records.size;
       }
-      if (delta.favorite_ids || delta.favorite_added || delta.favorite_removed) {
-        if (delta.favorite_ids) favorites.clear();
-        for (const id of delta.favorite_ids || delta.favorite_added || []) favorites.add(id);
-        for (const id of delta.favorite_removed || []) favorites.delete(id);
+      if (delta.favorite_ids) {
+        favorites.clear();
+        for (const id of delta.favorite_ids) favorites.add(id);
         payload.favorite_ids = [...favorites];
       }
     }
@@ -132,8 +131,12 @@
       };
     });
     async function advance(delta) {
+      if (delta.removed.length) {
+        const removedKeys = new Set(delta.removed);
+        delta = {...delta, removed: view.payload.papers.filter(row => removedKeys.has(row.catalog_key)).map(row => row.id)};
+      }
       if (!delta.reset && !delta.upserts.length && !delta.removed.length
-          && !delta.favorite_added && !delta.favorite_removed && JSON.stringify(delta.cursor) === JSON.stringify(cursor)) return;
+          && JSON.stringify(delta.favorite_ids) === JSON.stringify(view.payload.favorite_ids) && !delta.favorite_added && !delta.favorite_removed && JSON.stringify(delta.cursor) === JSON.stringify(cursor)) return;
       if (db) await new Promise((resolve, reject) => {
         const tx = db.transaction(["rows", "stars", "cursors"], "readwrite");
         const meta = tx.objectStore("cursors"), current = meta.get(actor);

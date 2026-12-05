@@ -34,7 +34,7 @@ from management_common.postgres.database import atomic_transaction
 from ...resources import business_tasks
 from ...hatg.contracts import InstructionError
 from .store import INBOX_KEY_PREFIX, SCHEMA, ChatroomState
-from ...society_service.conversation.receipt_store import VersionConflict
+from management_common.state.reads import VersionConflict
 from ...web.views.mailbox_sources import MailboxSource
 from . import store as chatroom_store
 
@@ -423,7 +423,8 @@ def _apply_unread(room, viewer, unread, expected_revision):
 
 
 def _mailbox_update_marks(actor, chatroom_id, *, muted, pinned, unread, expected_revision):
-    from management_portal.society_service.conversation import read_state as conversation_read_state, receipt_store as conversation_receipt_store
+    from management_common.state import reads as conversation_receipt_store
+    from management_portal.society_service.conversation import read_state as conversation_read_state
 
     viewer = _actor(actor)
     clean_id = _chatroom_id(chatroom_id)
@@ -797,7 +798,7 @@ def list_messages(actor, chatroom_id, *, before="", after=0, limit=100, change_c
         page = _agent_data().read_chat_message_page(clean_id, before_ordinal=boundary,
             after_ordinal=max(0, int(after or 0)), limit=max(1, min(MAX_PAGE_SIZE, int(limit or 100))))
         messages = [_public_message(m, n) for m, n in zip(page["messages"], page["ordinals"])]
-        changed_ids, cursor = chatroom_store.message_changes(clean_id, change_cursor)
+        changed_ids, cursor, reset = chatroom_store.message_changes(clean_id, change_cursor)
         changed = []
         for message_id in changed_ids:
             message = _agent_data().chat_message(clean_id, message_id)
@@ -807,7 +808,7 @@ def list_messages(actor, chatroom_id, *, before="", after=0, limit=100, change_c
         _project_messages(clean_id, viewer, changed)
     next_before = page.get("next_before_ordinal")
     return {"chatroom_id": clean_id, "messages": messages, "next_before": str(next_before) if next_before else "",
-            "updated_messages": changed, "change_cursor": cursor}
+            "updated_messages": changed, "change_cursor": cursor, "snapshot_required": reset}
 
 
 def input_history(actor, chatroom_id, *, before="", limit=50):
@@ -888,7 +889,6 @@ def _save_message_change(room, viewer, previous, current):
         room["last_message"]["preview"] = _preview(stored)
         room["last_message"]["mentioned_users"] = [u for u in room["last_message"].get("mentioned_users", [])
             if not stored.get("retracted_at") and (_has_user_mention(prose, u) or _has_user_mention(prose, "全员"))]
-    chatroom_store.record_message_change(room_id, message_id)
     return _project_messages(room_id, viewer, [_public_message(stored, ordinal)])[0]
 
 
@@ -933,8 +933,6 @@ def react_message(actor, chatroom_id, message_id, emoji, *, active):
         if message.get("retracted_at") or message.get("role") not in {"user", "agent"}:
             raise ValueError("这条消息不能添加表情回应")
         changed = chatroom_store.set_reaction(clean_id, message_id, emoji, viewer.casefold(), active)
-        if changed:
-            chatroom_store.record_message_change(clean_id, message_id)
         result = _project_messages(clean_id, viewer, [_public_message(message, _agent_data().chat_message_ordinal(clean_id, message_id))])[0]
     if changed:
         _publish(room, fields=["messages"], inbox=False)

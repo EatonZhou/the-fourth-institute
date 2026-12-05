@@ -8,6 +8,7 @@ import copy
 import json
 from concurrent.futures import ThreadPoolExecutor
 
+from tests.support.shared_search_invocation_test_support import activate_search
 import pytest
 
 from management_portal.society_service.resident import handoff as resident_handoff; from management_portal.society_service.runtime import shared_search_invocation as adapter
@@ -137,7 +138,7 @@ def test_formal_owner_links_service_creator_generation_execution_and_agent_data(
 def test_new_generation_refresh_does_not_return_prior_execution(runtime):
     """新代次刷新创建新执行且旧回执保留为历史"""
     first = invoke()
-    second = invoke(job(generation=2), prompt="new authorized candidates")
+    second = invoke(activate_search(job(generation=2)), prompt="new authorized candidates")
     assert second["message_id"] != first["message_id"]
     old = runtime.owner.get_invocation(job=job(), surface="knowledge")
     assert old["receipt"]["status"] == "completed" and old["receipt"]["is_current_generation"] is False
@@ -149,7 +150,7 @@ def test_new_generation_refresh_does_not_return_prior_execution(runtime):
 def test_historical_receipt_is_observable_but_cannot_be_invoked_again(runtime):
     """历史检索回执可观察但禁止再次发起调用"""
     first = invoke()
-    invoke(job(generation=2), prompt="new candidates")
+    invoke(activate_search(job(generation=2)), prompt="new candidates")
     runtime.registry.resolve.side_effect = PermissionError("new invocation grant withdrawn")
     with pytest.raises(ServiceInvocationConflict, match="historical"):
         invoke()
@@ -170,7 +171,7 @@ def test_historical_receipt_is_observable_but_cannot_be_invoked_again(runtime):
 
 def test_completed_receipt_becoming_history_during_wait_is_not_a_current_result(runtime):
     """等待期间变为历史的回执不能作为当前检索结果"""
-    runtime.executions.wait_hook = lambda: prepare_invocation(runtime.owner,job=job(generation=2), surface="knowledge", prompt="next run")
+    runtime.executions.wait_hook = lambda: prepare_invocation(runtime.owner,job=activate_search(job(generation=2)), surface="knowledge", prompt="next run")
     with pytest.raises(adapter.SharedSearchInvocationFailed):
         invoke()
     old = runtime.owner.get_invocation(job=job(), surface="knowledge")
@@ -183,7 +184,7 @@ def test_completed_receipt_becoming_history_during_wait_is_not_a_current_result(
 def test_completed_history_does_not_regress_on_a_late_status_observation(runtime):
     """迟到的运行状态观察不使已完成历史回执倒退"""
     receipt = invoke()["receipt"]
-    prepare_invocation(runtime.owner,job=job(generation=2), surface="knowledge", prompt="next run")
+    prepare_invocation(runtime.owner,job=activate_search(job(generation=2)), surface="knowledge", prompt="next run")
     observed = domain._store().observe(job(), "knowledge", receipt["batch_id"], receipt["plan_fingerprint"], "running")
     assert observed["status"] == "completed" and observed["is_current_generation"] is False
     assert runtime.owner.get_invocation(job=job(), surface="knowledge")["input_state"]["state"] == "completed"
@@ -193,7 +194,7 @@ def test_completed_history_does_not_regress_on_a_late_status_observation(runtime
 def test_history_read_access_does_not_bypass_explicit_cancel_or_delete(runtime, deleted):
     """历史读取不能绕过显式取消或删除封锁"""
     invoke()
-    invoke(job(generation=2), prompt="new candidates")
+    invoke(activate_search(job(generation=2)), prompt="new candidates")
     runtime.owner.cancel_invocation(job=job(), surface="knowledge", deleted=deleted)
     old = runtime.owner.get_invocation(job=job(), surface="knowledge")
     assert old["receipt"]["fenced"] and old["input_state"] == {}
@@ -266,8 +267,11 @@ def test_late_success_is_fenced_after_job_control_change(runtime, action, monkey
     def control():
         nonlocal completed
         if action == "refresh":
-            prepare_invocation(runtime.owner,job=job(generation=2), surface="knowledge", prompt="next run")
+            prepare_invocation(runtime.owner,job=activate_search(job(generation=2)), surface="knowledge", prompt="next run")
         else:
+            if action == "delete":
+                from management_portal.resources.semantic_search_store import KNOWLEDGE_SEARCHES
+                KNOWLEDGE_SEARCHES.remove(job(),"alice")
             runtime.owner.cancel_invocation(job=job(), surface="knowledge", deleted=action == "delete")
             runtime.executions.cancelled.clear()
         completed = True

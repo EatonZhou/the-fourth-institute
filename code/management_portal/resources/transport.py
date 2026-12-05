@@ -95,10 +95,6 @@ class ResourceServiceClient:
             "operation": operation, "arguments": dict(arguments), "actor": actor, "replay": replay,
         })
 
-    def prepare_permissions(self, *, actor: str) -> dict[str, Any]:
-        # Reads every User, Project, Lineage object and indexed resource once; allow it minutes.
-        return self._exchange("permission.prepare", {"actor": actor}, timeout=max(self.timeout, 1800.0))
-
     def new_id(self, resource_type: str, existing_ids: Iterable[str] = ()) -> str:
         return self._identity.new_id(resource_type, existing_ids)
 
@@ -224,6 +220,12 @@ class ResourceServiceClient:
         )
         return dict(result or {})
 
+    def settle_terminal_changes(self, task_id, lease_owner, attempt):
+        return self._exchange("resource.content_changes.settle_terminal", {
+            "actor": "society-service", "task_id": task_id,
+            "lease_owner": lease_owner, "attempt": attempt,
+        })
+
     def content_changes_committed(self, execution_id, resident_id, message_id, change_ids):
         return self._exchange("resource.content_changes.committed", {
             "actor":"society-service", "execution_id":execution_id,
@@ -255,6 +257,11 @@ class ResourceServiceClient:
         return self._exchange("resource.update_knowledge_file_name", {
             "resource_id": resource_id, "filename": filename, "expected_version": expected_version,
             "operation_id": operation_id, "actor": actor,
+        })
+
+    def cleanup_deleted_resources(self, cause, *, kind, attempt, actor):
+        return self._exchange("resource.cleanup_deleted_resources", {
+            "cause":cause, "kind":kind, "attempt":attempt, "actor":actor,
         })
 
     def resume_project_deletion_effects(self, project_id, *, deleted_by, deleted_at, deletion_id=None):

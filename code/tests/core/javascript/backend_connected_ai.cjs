@@ -33,9 +33,8 @@ window.PortalInstructionClient = {execute: async (name, args) => {
       {provider: 'opencode', title: 'OpenCode', kinds: ['api_profile']},
       {provider: 'provider_api', title: 'Model API', kinds: ['api_profile']},
     ]};
-    case 'ListProviderAccounts': return {accounts};
-    case 'ListModelApis': await apiGate; return {apis};
-    case 'ListBackendRoles': return {roles: []};
+    case 'ListProviderAccounts': return {accounts: accounts.map(account => ({...account, aibackend: {manage: true}}))};
+    case 'ListModelApis': await apiGate; return {apis: apis.map(api => ({...api, aibackend: {manage: true}}))};
     case 'DeleteProviderAccount': accounts = accounts.filter(account => account.account_id !== args.account_id); return {};
     case 'GetProviderAccountSetup': return {setup: {provider: 'codex', enabled: true, runtime_ready: true,
       login_state: 'not_applicable', default_model: 'example-model', models: ['example-model']}};
@@ -52,7 +51,7 @@ const click = (root, text) => {const control = [...root.querySelectorAll('button
 (async () => {
   let panel;
   try {
-    panel = await context.mount(window.document.querySelector('main'), {me: {access: {permission_system: 'open'}}, accountId: 'gateway-codex-1'});
+    panel = await context.mount(window.document.querySelector('main'), {me: {access: {user_category: 'portal_admin', allows: {RegisterProviderAccount: true, CreateModelApi: true, CheckModelApi: true, BrowseProviderAccountDirectories: true}}}, accountId: 'gateway-codex-1'});
     await flush();
     assert(group('gateway').querySelector('details').open, 'a requested account opens its connection before focusing');
     assert.equal(window.document.activeElement, row('gateway-codex-1'));

@@ -9,6 +9,7 @@ import time
 import os
 import re
 import subprocess
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -38,35 +39,44 @@ class CodexRoutes:
     """Codex route projection of registered identities; never reads YAML."""
 
     def __init__(self):
+        self._refresh_lock = threading.Lock()
         self._load()
 
     def _load(self):
         from .registrations import registrations
-        from .hosting import account_home, codex_socket_path
+        from management_common.provider.account_paths import registered_home
+        from .hosting import codex_socket_path
+        from management_common.portal.database import _database_schema
+        from management_common.state.notifications import generations
+        token = generations().snapshot(_database_schema("execution_accounts") + ":account_catalog:*")
         rows = registrations("codex")
-        self._accounts = {row["route_id"]: CodexAccountRoute(
-            row["route_id"], account_home("codex", row["account_id"]), codex_socket_path(row["account_id"]),
+        accounts = {row["route_id"]: CodexAccountRoute(
+            row["route_id"], registered_home(row), codex_socket_path(row["account_id"]),
             row["max_concurrency"], row["account_id"],
             row["kind"], row["config"].get("api_id", "")) for row in rows}
-        self._aliases = {row["account_id"]: row["route_id"] for row in rows}
-        self._enabled = {row["route_id"] for row in rows if row["enabled"]}
-        self._loaded_at = time.monotonic()
+        self._route_map = accounts, {row["account_id"]: row["route_id"] for row in rows}
+        self._catalog_token = token
 
     def _refresh(self):
-        if time.monotonic() - self._loaded_at >= 1:
-            self._load()
+        from management_common.state.notifications import generations
+        clock = generations()
+        if not clock.current(self._catalog_token):
+            with self._refresh_lock:
+                if not clock.current(self._catalog_token):
+                    self._load()
+        return self._route_map
 
     def get(self, account_id):
-        self._refresh()
+        accounts, aliases = self._refresh()
         key = str(account_id or "").strip().lower()
         try:
-            return self._accounts[self._aliases.get(key, key)]
+            return accounts[aliases.get(key, key)]
         except KeyError:
             raise ValueError(f"unknown Codex account route: {key}") from None
 
     def routes(self):
-        self._refresh()
-        return tuple(self._accounts.values())
+        accounts, _ = self._refresh()
+        return tuple(accounts.values())
 
     def default_for_new_session(self, options=None):
         from .selection import select

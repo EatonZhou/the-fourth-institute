@@ -123,8 +123,7 @@ def check_installed(instance, manifest, dsn):
         for row in tables:
             if row['table_name'] in empty:
                 assert connection.execute(sql.SQL('SELECT count(*) FROM {}.{}').format(sql.Identifier(row['table_schema']),sql.Identifier(row['table_name']))).fetchone()[0] == 0
-    from management_portal.permission_system import mode, forget_mode
-    forget_mode()
+    from management_portal.permission_system import mode
     assert mode() == 'par'
     from management_portal.resources.resource_index_knowledge import ProjectKnowledgeAdapter
     records, _ = ProjectKnowledgeAdapter().scan()

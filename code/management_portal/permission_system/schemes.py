@@ -15,8 +15,7 @@ instructions read and change both:
   and its instance edited, like any other;
 - activating a scheme brings its saved instance up to date with the
   objects created, moved or deleted since (补齐) and makes the permission
-  system use it; with the permission system off it only records the
-  choice, and turning the permission system on does the rest;
+  system use it;
 - both report, dry or saved, what principals gain and lose on the current
   objects (``auth_diff``, ``authdiff``): saved rules against the instance
   they replace, an activated scheme against the active one;
@@ -27,8 +26,7 @@ instructions read and change both:
 
 Who may call each instruction is the scheme's instruction map, judged at the
 entry; changing or deleting a stored row is judged there on the row's saved
-``r`` (``via: permission_entry.r``).  With the permission system off,
-everyone signed in may (``may`` answers yes).
+``r`` (``via: permission_entry.r``).
 """
 from __future__ import annotations
 
@@ -103,10 +101,9 @@ class Context:
     """What the instructions work with: the scheme repository on the permission store, and the mode's answers."""
 
     schemes: Schemes
-    enabled: bool
     # Every live Portal object, read inside ResourceService; needed to generate or bring up to date an instance.
     collect_facts: Callable[[], list] | None
-    # Whether ``actor`` passes ``instruction`` called with ``arguments``; always yes with the permission system off.
+    # Whether ``actor`` passes ``instruction`` called with ``arguments``.
     may: Callable[[str, str, Mapping[str, Any]], bool]
     # Called after the active scheme or its instance changed, so this process loads it again.
     changed: Callable[[], None] = lambda: None
@@ -153,7 +150,7 @@ def _elements() -> dict[str, tuple[str, Any]]:
 
 
 def system(context: Context, actor: str, arguments: Mapping[str, Any]) -> dict[str, Any]:
-    from . import OPEN, PAR
+    from . import PAR
 
     scheme_id = context.schemes.active()
     found = context.schemes.get(scheme_id)
@@ -162,7 +159,7 @@ def system(context: Context, actor: str, arguments: Mapping[str, Any]) -> dict[s
     # One answer per button: each asks the instruction it calls.
     allows = {name: context.may(actor, name, {"scheme_id": scheme_id}) for name in EDITOR_INSTRUCTIONS}
     allows.update(dict.fromkeys(ENTRY_INSTRUCTIONS, True))
-    return {"enabled": context.enabled, "mode": PAR if context.enabled else OPEN,
+    return {"enabled": True, "mode": PAR,
             "scheme": {**compiled.summary(), "version": found["version"], "builtin": found["builtin"]},
             "instance": saved or {},
             "needs_regenerate": saved is None or saved["rules_digest"] != compiled.rules_digest,
@@ -542,11 +539,8 @@ def activate_scheme(context: Context, actor: str, arguments: Mapping[str, Any], 
     current = context.schemes.active()
     was = authdiff.View.stored(context.schemes.compiled(current), context.store.scoped(current))
     result = {"scheme_id": scheme_id, "title": compiled.title, "unmapped": compiled.unmapped()}
-    if dry_run or not context.enabled:
-        # With the permission system off this is what turning it on will do.
+    if dry_run:
         result.update(prepare(context, scheme_id, facts, dry_run=True, view=True))
-        if not dry_run:
-            context.schemes.activate(scheme_id, actor=actor)
     else:
         with context.store.transaction() as connection:
             result.update(prepare(context, scheme_id, facts, dry_run=False, view=True, connection=connection))

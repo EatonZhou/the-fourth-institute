@@ -56,9 +56,12 @@ def _lifecycle_facts(records):
             for kind in ('resident', 'lineage'):
                 if grouped[kind]:
                     # Table and column identifiers are fixed domain names.
+                    from management_common.state import deletions
                     rows = connection.execute(
-                        f'SELECT {kind}_id AS resource_id,deleted_at FROM {kind}s WHERE {kind}_id=ANY(%s)',
-                        (grouped[kind],),
+                        f'SELECT {kind}_id AS resource_id,NULL::timestamptz AS deleted_at,false AS retired '
+                        f'FROM {kind}s WHERE {kind}_id=ANY(%s) UNION ALL '
+                        f'SELECT resource_id,deleted_at,true AS retired FROM {deletions.table()} WHERE kind=%s AND resource_id=ANY(%s)',
+                        (grouped[kind], kind, grouped[kind]),
                     ).fetchall()
                     facts.update({row['resource_id']: dict(row) for row in rows})
     if grouped['workspace']:
@@ -82,10 +85,11 @@ def project_resources(records):
             deleted_at = current.get('deleted_at') or ''
             if hasattr(deleted_at, 'isoformat'):
                 deleted_at = deleted_at.isoformat().replace('+00:00', 'Z')
+            retired = current.get('status') == 'deleted' or current.get('retired') or bool(deleted_at)
             item['attributes'] = {**item.get('attributes', {}),
-                                  'status': 'deleted' if deleted_at else 'active',
+                                  'status': 'deleted' if retired else 'active',
                                   'deleted_at': deleted_at}
-            if item.get('resource_type') == 'workspace' and deleted_at:
+            if item.get('resource_type') == 'workspace' and retired:
                 item['attributes'].pop('path', None)
     family_ids = [item['resource_id'] for item in items if item.get('resource_type') == 'family']
     if not family_ids:
@@ -137,7 +141,7 @@ def projection_transaction(prepared, registry):
         family_ids = sorted({item['resource_id'] for item in active if item['resource_id'].startswith('family_')})
         families = connection.execute(
             'SELECT resource_id,lineage_id FROM families WHERE resource_id=ANY(%s) '
-            'AND deleted_at IS NULL ORDER BY resource_id FOR SHARE NOWAIT', (family_ids,),
+            ' ORDER BY resource_id FOR SHARE NOWAIT', (family_ids,),
         ).fetchall() if family_ids else []
         if len(families) != len(family_ids):
             raise ResourceProjectionConflict('Stale canonical domain projection: missing Family')
@@ -149,7 +153,7 @@ def projection_transaction(prepared, registry):
         # unrelated Lineages and runtime progress remain independent.
         residents = connection.execute(
             'SELECT resident_id FROM residents WHERE resident_id=ANY(%s) '
-            'AND deleted_at IS NULL ORDER BY resident_id FOR SHARE NOWAIT',
+            ' ORDER BY resident_id FOR SHARE NOWAIT',
             (resident_ids,),
         ).fetchall()
         if len(residents) != len(resident_ids):
@@ -161,7 +165,7 @@ def projection_transaction(prepared, registry):
         lineage_ids.update(row['lineage_id'] for row in homes)
         lineages = connection.execute(
             'SELECT lineage_id FROM lineages WHERE lineage_id=ANY(%s) '
-            'AND deleted_at IS NULL ORDER BY lineage_id FOR SHARE NOWAIT',
+            ' ORDER BY lineage_id FOR SHARE NOWAIT',
             (sorted(lineage_ids),),
         ).fetchall()
         if len(lineages) != len(lineage_ids):

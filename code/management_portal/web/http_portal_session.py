@@ -27,11 +27,11 @@ from management_portal.web.views import resident_workspace_adapter
 # Portal 管理员 (access.user_category).  SetPermissionSystemEnabled, together with
 # ActivatePermissionScheme, is always true for a
 # Portal 管理员 (decision_b820faf42218 §3.1).
-PAGE_INSTRUCTIONS = ("CreateUser", "GetExecutionSettings", "UpdateExecutionSettings", "SetPermissionSystemEnabled", "ActivatePermissionScheme",
+PAGE_INSTRUCTIONS = ("CreateUser", "GetExecutionSettings", "UpdateExecutionSettings", "ActivatePermissionScheme",
                      "CreateTerminal", "ListResourceTypes", "SetResourceTypeEnabled",
                      "ListProviders", "ListProviderAccounts", "RegisterProviderAccount",
-                     "BrowseProviderAccountDirectories", "UpdateBackendRole")
-PAGE_ARGUMENTS = {"SetPermissionSystemEnabled": {"enabled": True}}
+                     "BrowseProviderAccountDirectories", "CreateModelApi", "CheckModelApi")
+PAGE_ARGUMENTS = {}
 
 
 class PortalSessionHttp:

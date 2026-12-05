@@ -25,17 +25,6 @@ def _transaction_lock(connection: Any, scope: str) -> None:
     )
 
 
-def install_harness_call_facts(connection: Any) -> None:
-    """Expose recorded usage and the saved Harness plan, without checkpoint payloads."""
-    if connection.execute(
-        "SELECT to_regclass(current_schema() || '.harness_call_facts') AS relation"
-    ).fetchone()["relation"] is None:
-        connection.execute("""
-            CREATE VIEW harness_call_facts AS
-            SELECT u.execution_id, u.occurred_at, u.usage_json,
-                   e.checkpoint_json -> 'harness_plan' AS harness_plan
-            FROM execution_token_usage_events u JOIN executions e USING (execution_id)
-        """)
 
 
 def initialize_execution_store(connection: Any) -> None:
@@ -163,8 +152,4 @@ def _create_store(connection: Any) -> None:
                         execution_id, status, created_at
                     );
                     """
-    )
-    connection.execute(
-        "\n                    INSERT INTO execution_store_meta (key, value)\n                    VALUES ('schema_version', %s)\n                    ",
-        (EXECUTION_STORE_SCHEMA_VERSION,),
     )

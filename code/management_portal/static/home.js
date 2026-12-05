@@ -5,12 +5,10 @@ const ACTIVE_AGENT_STATUS_RETRY_BASE_MS = 1000;
 const ACTIVE_AGENT_STATUS_RETRY_MAX_MS = 30000;
 let portalUsername = "anonymous";
 // Scheduler settings belong to each AI backend: a row says whether the reader manages it.
-let permissionsOpen = false;
 let canRegisterAccount = false;
 let agentStatusData = null;
 function canSetScheduler(accountId) {
   // Without an account: whether the reader manages any backend shown here.
-  if (permissionsOpen) return true;
   const rows = Array.isArray(agentStatusData?.accounts) ? agentStatusData.accounts : [];
   const manages = row => row?.aibackend?.manage === true;
   if (accountId === undefined) return rows.some(manages);
@@ -245,14 +243,6 @@ function bindActiveResidentStates(active) {
   previousCollection?.destroy();
 }
 
-function agentStatusNeedsFollowup(data = agentStatusData) {
-  const accounts = executionAccounts(data);
-  return !agentStatusSummaryLoaded || !data
-    || data?.refreshing === true
-    || data?.status === "loading"
-    || accounts.some(account => account?.status === "loading");
-}
-
 function ensureAgentStatusRefresh() {
   if (agentStatusRefresh) return agentStatusRefresh;
   const fetchAgentStatus = ({ force = false } = {}) => {
@@ -260,12 +250,7 @@ function ensureAgentStatusRefresh() {
   };
   agentStatusRefresh = window.PortalRefreshCoordinator.create({
     key: () => `home-agent-status:${portalUsername || "anonymous"}`,
-    // Quota percentages come from the local scheduler's 15-second samples;
-    // slow provider balances keep their independent backend refresh policy.
-    interval: () => agentStatusNeedsFollowup() ? 3000 : 30000,
-    hiddenInterval: 300000,
-    pauseWhenHidden: false,
-    initialDelay: 30000,
+    ...window.PortalRefreshCoordinator.contentOptions("home_status", () => "accounts"),
     fetch: fetchAgentStatus,
     apply: data => {
       agentStatusSummaryLoaded = true;
@@ -386,8 +371,7 @@ function connectHomeShell({ context, signal }) {
   context.currentUserReady = window.PortalUI.loadCurrentUser()
     .then(({ username, data }) => {
       portalUsername = username || "anonymous";
-      permissionsOpen = data?.access?.permission_system === "open";
-      canRegisterAccount = data?.access?.permission_system === "open" || data?.access?.allows?.RegisterProviderAccount === true;
+      canRegisterAccount = data?.access?.allows?.RegisterProviderAccount === true;
       if (data && !signal.aborted) capacity.start();
       return { username: portalUsername, data };
     });

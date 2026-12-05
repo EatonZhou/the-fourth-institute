@@ -5,7 +5,7 @@
 import pytest
 
 from management_portal.society_service.conversation import read_state as reads
-from management_portal.society_service.conversation import receipt_store as receipts
+from management_common.state import reads as receipts
 from management_portal.society_service.resident import conversation_stream as stream
 from management_portal.society_service.resident import conversation_records as resident_conversation_records
 from tests.support.execution_layer_test_support import bind_test_execution_owner

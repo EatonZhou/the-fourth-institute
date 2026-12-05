@@ -70,13 +70,6 @@ def reconcile(resident_id, message_id, actor, *, family_id="", info=False, stewa
         outcome = relay_domain.reconcile_relay(resident_id, message_id, pending["member_id"], actor)
         return None if outcome else 30
     if not recovery.handle(record, message_id):
-        from . import chat_storage
-        db = get_lineage_data_store().database
-        with db.read() as c:
-            snapshot = chat_storage.read_snapshot(c, resident_id, message_id)
-        if snapshot is None:
-            # An old request has no frozen selection to authorize a new target.
-            return 30
         outcome = deliver(record, message_id, actor)
         if outcome is None and facade.direct_member(record, message, projection=True):
             return 30

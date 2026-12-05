@@ -26,7 +26,6 @@ RUNTIME_STATE_FIELDS = frozenset({
 OPTIONAL_DEFINITION_COLLECTION_FIELDS = {
     "edges",
     "function_blocks",
-    "fragments",
 }
 
 def _non_negative_integer(value: object) -> int:

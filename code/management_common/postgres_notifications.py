@@ -1,15 +1,13 @@
-"""Dedicated PostgreSQL change subscriptions and bounded notification reads."""
+"""Multiplexed PostgreSQL change subscriptions and bounded notification reads."""
 from contextlib import closing, contextmanager
 
 
 @contextmanager
 def listen(dsn, channel, **options):
     """Yield a selectable connection after LISTEN has committed."""
-    import psycopg
-    from psycopg import sql
+    from .state.notifications import subscribe
 
-    with psycopg.connect(dsn, autocommit=True, **options) as connection:
-        connection.execute(sql.SQL("LISTEN {}").format(sql.Identifier(channel)))
+    with subscribe(dsn, channel, **options) as connection:
         yield connection
 
 

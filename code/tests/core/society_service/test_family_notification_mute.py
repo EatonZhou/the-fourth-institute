@@ -11,7 +11,7 @@ import pytest
 
 from management_common.principal.principal_core import message_origin
 from management_portal.society_service.conversation import read_state as reads
-from management_portal.society_service.conversation import receipt_store as receipts
+from management_common.state import reads as receipts
 from management_portal.society_service.family import facade as family_facade; from management_portal.society_service import outward_messages; from management_portal.society_service.resident import conversation_records as events, conversation_stream as resident_conversation_stream, record_domain as resident_record_domain
 from management_portal.society_service.state_store import get_lineage_data_store
 from tests.support.execution_layer_test_support import bind_test_execution_owner

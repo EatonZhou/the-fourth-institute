@@ -23,7 +23,7 @@ def test_persistent_research_http_reader_and_execution(owners, monkeypatch, tmp_
     from management_portal.web import asgi, web_accounts, http_auth, web_resources; from management_portal.features.paper import store as paper_store, resources as paper_resources; from management_portal.web.views import resident_workspace_adapter
     monkeypatch.setattr(resident_workspace_adapter, 'PORTAL_ROOT', tmp_path)
     from management_portal.web.portal_ui_state import get_portal_ui_state_store
-    monkeypatch.setattr(get_portal_ui_state_store(), 'key_lock_root', tmp_path/'ui-locks')
+
     from management_portal.features.paper import resource_provider as paper_provider
     from management_portal.features.paper.reader_service import production_service
     from management_portal.resources.directory.registrations import register_owned

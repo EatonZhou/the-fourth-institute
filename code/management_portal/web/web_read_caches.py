@@ -30,7 +30,8 @@ class _CoalescingReadCache:
     """Small process-local cache for identical, immutable read projections."""
 
     def __init__(self, ttl_seconds: float, *, max_entries: int = 128,
-                 stale_retention_seconds: float = 300.0) -> None:
+                 stale_retention_seconds: float = 300.0, on_ready=None) -> None:
+        self._on_ready = on_ready
         self.ttl_seconds = max(0.0, float(ttl_seconds))
         self.max_entries = max(1, int(max_entries))
         self.stale_retention_seconds = max(0.0, float(stale_retention_seconds))
@@ -138,12 +139,16 @@ class _CoalescingReadCache:
                 return failed
             refresh.set_exception(exc)
             raise
+        stored = False
         with self._lock:
             if self._inflight.get(key) is refresh:
                 self._inflight.pop(key, None)
                 if generation == self._generation:
                     self._store(key, result)
+                    stored = True
         refresh.set_result(result)
+        if stored and has_stale and self._on_ready:
+            self._on_ready(key)
         return result
 
     def get(
@@ -244,7 +249,13 @@ class _CoalescingReadCache:
             self._schedule()
 
 
-_SCHEDULED_TRIGGERED_READ_CACHE = _CoalescingReadCache(30.0)
+def _scheduled_snapshot_ready(actor):
+    from management_portal.notifications import publish_projection_change
+    if actor:
+        publish_projection_change("home_status", "scheduled", actor=actor, fields=["ready"])
+
+
+_SCHEDULED_TRIGGERED_READ_CACHE = _CoalescingReadCache(30.0, on_ready=_scheduled_snapshot_ready)
 _AGENT_CONVERSATION_READ_CACHE = _CoalescingReadCache(2.0, stale_retention_seconds=0)
 _ACTIVE_AGENTS_CACHE = _CoalescingReadCache(_ACTIVE_AGENTS_CACHE_TTL_SECONDS)
 
@@ -332,6 +343,7 @@ def _portal_change_payload(
     actor: str,
     notifications: list,
     domains: set[str],
+    browser_session: bool = False,
 ) -> dict:
     from management_portal.resources.task_reads import visible_changes
     from management_portal.runtime.portal_changes import PortalChanges, notification_target
@@ -341,7 +353,7 @@ def _portal_change_payload(
     )
     for notification in notifications:
         changes.add(notification, *notification_target(str(notification.subject or "")))
-    changes.authorize(visible_changes)
+    changes.authorize(visible_changes, browser_session=browser_session)
     if changes.inbox_changed:
         _forget_cached_inbox(actor)
     return changes.payload()

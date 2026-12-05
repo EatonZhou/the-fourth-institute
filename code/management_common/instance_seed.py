@@ -139,7 +139,7 @@ def build(repo, destination, *, include_examples=True):
             'files': {'projects': 'data/projects'},
             'features': features, 'unresolved': [], 'include_examples': include_examples,
             'directory_mappings': [{'placeholder': '${code_root}', 'root': 'code_root', 'path': '.'}],
-            'external_requirements': [{'kind': 'backend_role', 'role': 'default', 'status': 'needs_configuration'}],
+            'external_requirements': [],
             'history_freeze': {'event_sources_paused': True},
             'feature_resolution': configuration['feature_resolution'],
             **resolve_targets({'target_platforms': ['linux', 'windows', 'macos']}, features),

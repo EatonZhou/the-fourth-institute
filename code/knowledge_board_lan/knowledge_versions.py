@@ -1,24 +1,15 @@
-"""Version stamping for Knowledge writes.
-
-A write advances the version block in a Knowledge item's front matter; a version
-recovery proves, from the server's retained content changes, which earlier text
-the block continues from. Reading the block (knowledge_version_record) belongs
-to source parsing, since the index projects it.
-"""
+"""Version stamping for the current Knowledge document."""
 from __future__ import annotations
 
-import hashlib
 import json
 import re
 from datetime import datetime, timezone
-from pathlib import Path
 
 from knowledge_board_lan.knowledge_source import (
     _FRONT_MATTER_PATTERN,
     _version_principal,
     _version_timestamp,
     _yaml_front_matter,
-    knowledge_version_record,
 )
 
 def replace_knowledge_body(previous_text: str, body: str) -> str:
@@ -172,72 +163,3 @@ def stamp_knowledge_version(
         f"    agent: {_yaml_scalar(principal['agent'])}",
     ]
     return _replace_frontmatter_block(text, "version", block)
-
-
-def _knowledge_version_recovery_source(
-    resource_id: str, path: Path, current_text: str, change_ids: object,
-) -> str:
-    """Use an exact server-retained change chain, never a supplied version floor."""
-    from management_portal.resources.content_changes import ContentChangeStore
-
-    if (
-        not isinstance(change_ids, list)
-        or not 1 <= len(change_ids) <= 8
-        or any(not isinstance(value, str) or not re.fullmatch(r"[0-9a-f]{32}", value)
-               for value in change_ids)
-        or len(set(change_ids)) != len(change_ids)
-    ):
-        raise ValueError("version_recovery_change_ids requires 1 to 8 distinct change IDs")
-    return ContentChangeStore().protect_validated_recovery(
-        change_ids,
-        lambda changes: _validate_recovery_chain(resource_id, path, current_text, change_ids, changes),
-    )
-
-
-def _validate_recovery_chain(resource_id, path, current_text, change_ids, changes):
-    """Pure Knowledge validation; the caller holds receipt locks until pin commit."""
-    if len(changes) != len(change_ids):
-        raise ValueError("Knowledge version recovery evidence is missing")
-    previous_after = None
-    high_water = 0
-    source = ""
-    previous_ordinal = -1
-    for row in changes:
-        change = row["change"]
-        if (
-            not isinstance(change, dict)
-            or row["ordinal"] <= previous_ordinal
-            or change.get("change_id") != row["change_id"]
-            or change.get("actor") != row["actor"]
-            or change.get("execution_id") != row["execution_id"]
-            or change.get("resource_id") != resource_id
-            or change.get("address") != resource_id
-            or str(change.get("path") or "") != str(path)
-        ):
-            raise ValueError("Knowledge version recovery evidence has a different scope or order")
-        previous_ordinal = row["ordinal"]
-        for side in ("before", "after"):
-            snapshot = change.get(side)
-            if not isinstance(snapshot, dict) or not isinstance(snapshot.get("text"), str):
-                raise ValueError("Knowledge version recovery snapshot is invalid")
-            text = snapshot["text"]
-            if hashlib.sha256(text.encode("utf-8")).hexdigest() != snapshot.get("sha256"):
-                raise ValueError("Knowledge version recovery snapshot hash is invalid")
-            meta = _yaml_front_matter(text)
-            version = knowledge_version_record(text)
-            retained_version = snapshot.get("version") or {}
-            if (version["recorded"] != retained_version.get("recorded")
-                    or version["number"] != retained_version.get("number")):
-                raise ValueError("Knowledge version recovery snapshot version is invalid")
-            if meta and str(meta.get("kb_id") or "") != resource_id:
-                raise ValueError("Knowledge version recovery snapshot identity is invalid")
-            if version["recorded"] and version["number"] > high_water:
-                high_water, source = version["number"], text
-        if previous_after is not None and change["before"]["sha256"] != previous_after:
-            raise ValueError("Knowledge version recovery evidence is not a continuous content chain")
-        previous_after = change["after"]["sha256"]
-    if previous_after != hashlib.sha256(current_text.encode("utf-8")).hexdigest():
-        raise ValueError("Knowledge version recovery evidence no longer matches current content")
-    if high_water <= knowledge_version_record(current_text)["number"]:
-        raise ValueError("Knowledge version recovery requires a proven version regression")
-    return source

@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import copy
-import hashlib
 from typing import Any, Iterable, Mapping
 from management_portal.resources.workspace.store import canonical_path
 from ...identity import resource_ids as identity_contract
@@ -12,7 +11,7 @@ DERIVED_FIELDS = frozenset({"workspace_path", "workspace_root", "default_cwd",
     "workspace_paths", "owned_workspace"})
 WORKSPACE_SCHEMA_SQL = (
     """CREATE TABLE resident_workspace_bindings (
-        resident_id TEXT NOT NULL REFERENCES residents(resident_id),
+        resident_id TEXT NOT NULL REFERENCES residents(resident_id) ON DELETE CASCADE,
         workspace_id TEXT NOT NULL CHECK (workspace_id ~ '^workspace_[0-9a-f]{12}$'),
         purpose TEXT NOT NULL,
         PRIMARY KEY (resident_id, workspace_id)
@@ -22,55 +21,28 @@ WORKSPACE_SCHEMA_SQL = (
 )
 
 
-def create_workspace_deletion_binding(connection):
-    """Society owns the same-transaction response to Workspace logical deletion.
+def cleanup_deleted_workspace_bindings(objects, cause):
+    from management_common.state import deletions
+    from ..state_store import get_lineage_data_store
+    from . import record_domain
 
-    Like its foreign key, this binding applies to every Workspace owner without
-    making ResourceService import Society. Generated files use the existing
-    Resident lifecycle outbox and are retried after the registration commits.
-    """
-    from management_portal.resources.workspace.store import get_workspace_store
-    schema = connection.execute("SELECT current_schema()").fetchone()[0]
-    lineage = '"' + schema.replace('"', '""') + '"'
-    workspace = get_workspace_store().table
-    trigger = 'workspace_deleted_bindings_' + hashlib.sha256(schema.encode()).hexdigest()[:16]
-    connection.execute(f'''CREATE OR REPLACE FUNCTION {lineage}.workspace_deleted_bindings()
-        RETURNS trigger LANGUAGE plpgsql AS $body$
-        DECLARE affected TEXT; step JSONB;
-        BEGIN
-            FOR affected IN
+    store = get_lineage_data_store()
+    with store.database.transaction() as conn:
+        for workspace in objects:
+            wid = workspace["resource_id"]
+            deleted = deletions.get(conn, "workspace", wid)
+            if not deleted or deleted["cause"] != cause:
+                raise ValueError(f"Workspace deletion identity mismatch: {wid}")
+            affected = conn.execute("""
                 WITH removed AS (
-                    DELETE FROM {lineage}.resident_workspace_bindings
-                    WHERE workspace_id=NEW.workspace_id RETURNING resident_id
+                    DELETE FROM resident_workspace_bindings WHERE workspace_id=%s RETURNING resident_id
                 )
-                SELECT r.resident_id FROM {lineage}.residents r
-                WHERE r.deleted_at IS NULL AND
-                    (r.resident_id IN (SELECT resident_id FROM removed) OR r.owned_workspace_id=NEW.workspace_id)
-            LOOP
-                step := jsonb_build_object('kind','workspace_document','resident_id',affected);
-                INSERT INTO {lineage}.resident_lifecycle_operations(operation_id,resident_id,payload_json)
-                VALUES ('workspace-document:' || affected, affected,
-                        jsonb_build_object('steps',jsonb_build_array(step),'next_step',0))
-                ON CONFLICT(resident_id) DO UPDATE SET payload_json=jsonb_set(
-                    resident_lifecycle_operations.payload_json, '{{steps}}',
-                    (resident_lifecycle_operations.payload_json->'steps') || jsonb_build_array(step));
-            END LOOP;
-            RETURN NEW;
-        END $body$''')
-    # Replace only this schema's binding; other stores may share WorkspaceStore.
-    bindings = connection.execute(
-        "SELECT t.tgname FROM pg_trigger t JOIN pg_proc p ON p.oid=t.tgfoid "
-        "JOIN pg_namespace n ON n.oid=p.pronamespace "
-        "WHERE t.tgrelid=%s::regclass AND n.nspname=%s "
-        "AND p.proname='workspace_deleted_bindings' AND NOT t.tgisinternal",
-        (workspace, schema),
-    ).fetchall()
-    for binding in bindings:
-        name = '"' + binding["tgname"].replace('"', '""') + '"'
-        connection.execute(f'DROP TRIGGER {name} ON {workspace}')
-    connection.execute(f'''CREATE TRIGGER {trigger} AFTER UPDATE OF deleted_at ON {workspace}
-        FOR EACH ROW WHEN (OLD.deleted_at IS NULL AND NEW.deleted_at IS NOT NULL)
-        EXECUTE FUNCTION {lineage}.workspace_deleted_bindings()''')
+                SELECT resident_id FROM removed UNION
+                SELECT resident_id FROM residents WHERE owned_workspace_id=%s
+                ORDER BY resident_id""", (wid, wid)).fetchall()
+            for row in affected:
+                rid = row["resident_id"]
+                record_domain.lifecycle_operations().enqueue_cleanup(rid, [{"kind": "workspace_document", "resident_id": rid}])
 
 
 def normalize_binding(binding: Mapping[str, Any]) -> dict[str, Any]:

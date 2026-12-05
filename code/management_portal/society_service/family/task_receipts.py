@@ -31,7 +31,7 @@ def _tasks_sql(requests: str) -> str:
                task.created_at
           FROM ({requests}) request
           JOIN family_residents facade ON facade.role='facade' AND facade.resident_id=request.facade_id
-          JOIN families f ON f.family_id=facade.family_id AND f.deleted_at IS NULL
+          JOIN families f ON f.family_id=facade.family_id
           JOIN family_residents holder ON holder.family_id=f.family_id AND holder.role IN ('router','steward')
           CROSS JOIN LATERAL (SELECT CASE holder.role WHEN 'router' THEN 'family-route/'
                                       ELSE 'family-review/' END || facade.resident_id ||

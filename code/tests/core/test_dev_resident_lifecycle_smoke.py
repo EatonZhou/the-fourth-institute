@@ -73,3 +73,25 @@ def test_execution_proof_uses_canonical_database_schemas(monkeypatch) -> None:
         "storage_state": "acknowledged_compact",
     }]
     assert opened == ["execution_runtime", "agent", "society"]
+
+
+def test_deletion_evidence_needs_both_permanent_history_and_absent_main_rows():
+    import pytest
+    from management_common.portal.database import portal_database
+    from management_common.state import deletions
+
+    rid = "resident_121212121212"
+    lid = "lineage_abababababab"
+    db = portal_database(schema="society")
+    with db.transaction() as conn:
+        deletions.record(conn, "lineage", lid, cause="test-removal", deleted_by="fixture")
+        deletions.record(conn, "resident", rid, cause="test-removal", deleted_by="fixture")
+        conn.execute("INSERT INTO conversation_states(resident_id,cursor) VALUES (%s,7)", (rid,))
+    dev_resident_lifecycle_smoke.assert_lineage_deleted_from_state(lid, (rid,))
+    assert dev_resident_lifecycle_smoke.history_heads([rid]) == {rid: 7}
+    with pytest.raises(AssertionError, match="Missing deletion history"):
+        dev_resident_lifecycle_smoke.assert_lineage_deleted_from_state("lineage_missing", (rid,))
+    with db.transaction() as conn:
+        conn.execute("INSERT INTO conversation_input_states(resident_id,message_id,state,updated_at) VALUES (%s,'input','running',now())", (rid,))
+    with pytest.raises(AssertionError, match="live state"):
+        dev_resident_lifecycle_smoke.assert_lineage_deleted_from_state(lid, (rid,))

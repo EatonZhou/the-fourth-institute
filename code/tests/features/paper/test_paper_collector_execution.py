@@ -225,7 +225,7 @@ def test_job_without_input_locator_is_not_replayed_or_modified(monkeypatch, coll
     native.assert_not_called()
 
 
-@pytest.mark.parametrize("status", ["done", "error", "cancelled", "deleted"])
+@pytest.mark.parametrize("status", ["done", "error", "cancelled"])
 def test_terminal_job_is_not_replayed(monkeypatch, collector, status):
     """已完成、失败、取消或删除的收集任务不会重新执行"""
     job, updates, *_ = collector
@@ -240,12 +240,14 @@ def test_terminal_job_is_not_replayed(monkeypatch, collector, status):
 def test_deleted_while_running_is_not_marked_done(monkeypatch, collector, tmp_path):
     """运行中被删除的论文收集任务不会被标为完成"""
     from datetime import timedelta
-    from management_common.database.time import instant
+    from management_common.state import deletions
+    from management_common.tasks.store import read_task
     from management_common.tasks.attempts import attempt_scope
     from management_portal.features.paper.job_records import claim_now
     from tests.support.retention_consumers_test_support import artifact
 
     job, updates, *_ = collector
+    monkeypatch.setattr(paper_collection_jobs, "_paper_collection_job_by_id", paper_state_store.collection_job)
     path = tmp_path / job["job_id"]
     install_native(monkeypatch, json.dumps(output(job)),
                    lambda _: paper_collection_jobs.delete_paper_collection_job({"job_id": job["job_id"]}, ACTOR))
@@ -257,9 +259,12 @@ def test_deleted_while_running_is_not_marked_done(monkeypatch, collector, tmp_pa
     assert attempt and attempt["cancel_requested_at"]
     with attempt_scope(attempt):
         paper_collection_jobs.cancel_task(job["job_id"], attempt["payload"])
-    stored = paper_state_store.collection_job(job["job_id"])
-    assert stored["deleted"] and stored["status"] == "cancelled"
-    assert artifact(path)["eligible_at"] == instant(stored["updated_at"]) + timedelta(days=7)
+    assert paper_state_store.collection_job(job["job_id"]) is None
+    with paper_state_store.database().read() as connection:
+        assert deletions.get(connection, "paper-collection", job["job_id"])["deleted_by"] == ACTOR
+        task = read_task(connection, "paper-collection", job["job_id"])
+    assert task["state"] == "cancelled"
+    assert artifact(path)["eligible_at"] == task["ended_at"] + timedelta(days=7)
 
 
 def test_resume_observes_confirmed_input_without_new_turn(monkeypatch, collector):

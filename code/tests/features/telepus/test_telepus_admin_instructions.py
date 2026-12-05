@@ -77,14 +77,12 @@ def test_weixin_instructions_are_self_service_and_reject_residents(enabled_runti
     assert observed == ['bob']
 
 
-@pytest.mark.parametrize('mode', ['open', 'par'])
-def test_weixin_public_list_and_owner_or_admin_operations(enabled_runtime, contacts, permissions, monkeypatch, mode):
+def test_weixin_public_list_and_owner_or_admin_operations(enabled_runtime, contacts, permissions, monkeypatch):
     from management_portal import permission_system
     from management_portal.features.telepus.weixin_binding import WeixinBinding
 
     permissions.users('bob', 'carol')
     contacts.users.append(dict(username='carol', configured=True, status='active'))
-    monkeypatch.setattr(permission_system, 'configured_mode', lambda: mode)
     binding = WeixinBinding()
     binding.store.router.init_schema()
     for actor in ('alice', 'bob'):

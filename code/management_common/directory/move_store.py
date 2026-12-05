@@ -275,10 +275,9 @@ class DirectoryMoveStore:
             return
         # Own the actual session, not just a boolean returned by advisory_lock.
         # Session loss fences later effects, but is never proof of writer end.
-        import psycopg
         lock_key = int.from_bytes(hashlib.sha256(operation_id.encode()).digest()[:8], 'big', signed=True)
-        with psycopg.connect(self.database.dsn, autocommit=True, connect_timeout=30) as session:
-            if not session.execute('SELECT pg_try_advisory_lock(%s)', (lock_key,)).fetchone()[0]:
+        with self.database.advisory_lock(lock_key,blocking=False,yield_session=True) as session:
+            if session is None:
                 raise MoveWriterUnavailable('Directory move writer is active')
             writer = _Writer(operation_id, session)
             token = _LOCKED.set({**_LOCKED.get(), key: writer})
@@ -328,23 +327,9 @@ class DirectoryMoveStore:
                         # Losing the end write leaves a conservative live receipt.
                         logging.getLogger(__name__).exception('Could not persist directory move writer end')
             finally:
-                try:
-                    # Closing the client does not synchronously end its backend.
-                    # Release after callbacks/end attestation, before a caller
-                    # can immediately resume the same operation on a new session.
-                    if not session.closed:
-                        try:
-                            writer.check_execution()
-                            session.execute('SELECT pg_advisory_unlock(%s)', (lock_key,))
-                        except (MoveWriterUnavailable, psycopg.Error):
-                            # A lost session still fences effects. Preserve the
-                            # original outcome; close and the end receipt retain
-                            # the existing conservative recovery protocol.
-                            logging.getLogger(__name__).exception('Could not release directory move writer lock')
-                finally:
-                    writer.active = False
-                    writer.context.reset(writer.context_token)
-                    _LOCKED.reset(token)
+                writer.active = False
+                writer.context.reset(writer.context_token)
+                _LOCKED.reset(token)
 
     def _reserve_writer(self, source, operation_id, connection):
         writer = self._writer(operation_id)

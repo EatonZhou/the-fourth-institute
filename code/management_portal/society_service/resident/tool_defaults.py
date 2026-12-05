@@ -46,7 +46,7 @@ def initial_settings(connection, record):
     settings = record["execution_settings"]
     if record.get("source_resident_id"):
         return settings  # Fork initialization has already staged the source settings.
-    project = connection.execute("SELECT 1 FROM project_lineage_entries WHERE lineage_id=%s",
+    project = connection.execute("SELECT 1 FROM lineages WHERE lineage_id=%s AND is_project_entry",
                                  (record["lineage_id"],)).fetchone()
     return append_defaults(settings, installed=installed_defaults(), project_lineage=bool(project),
                            resolve=lambda key: get_tool_by_key(key)["resource_id"])

@@ -28,39 +28,14 @@ def admitting_providers(connection, providers):
 @contextmanager
 def activation_window(provider, *, deadline=None):
     """Try immediately, or join PostgreSQL's wait queue until the monotonic deadline."""
-    import psycopg
-
     database = portal_database(schema="execution_runtime")
-    # Waiting here must not consume the execution pool's connections. Closing
-    # this dedicated session also releases its lock on failure or cancellation.
     try:
-        with psycopg.connect(database.dsn, connect_timeout=30) as connection:
-            key = connection.execute(
-                "SELECT hashtextextended(%s || ':provider-runtime:' || %s, 0)",
-                (database.schema, provider),
-            ).fetchone()[0]
-            if deadline is None:
-                reserved = connection.execute("SELECT pg_try_advisory_lock(%s)", (key,)).fetchone()[0]
-            else:
-                remaining_ms = int((deadline - time.monotonic()) * 1000)
-                if remaining_ms <= 0:
-                    yield False
-                    return
-                connection.execute("SELECT set_config('lock_timeout', %s, true), "
-                                   "set_config('statement_timeout', '0', true)", (str(remaining_ms),))
-                try:
-                    connection.execute("SELECT pg_advisory_lock(%s)", (key,))
-                except psycopg.errors.LockNotAvailable:
-                    connection.rollback()
-                    yield False
-                    return
-                reserved = True
-            connection.commit()
-            try:
-                yield reserved
-            finally:
-                if reserved:
-                    connection.execute("SELECT pg_advisory_unlock(%s)", (key,))
+        with database.read() as connection:
+            key = connection.execute("SELECT hashtextextended(%s, 0)",
+                                     (f"{database.schema}:provider-runtime:{provider}",)).fetchone()[0]
+        timeout = None if deadline is None else deadline - time.monotonic()
+        with database.advisory_lock(key, blocking=deadline is not None, timeout=timeout) as held:
+            yield held
     finally:
         database.close()
 

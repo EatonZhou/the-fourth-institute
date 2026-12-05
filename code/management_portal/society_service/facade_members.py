@@ -2,22 +2,26 @@
 from typing import Any
 
 
-def read_many(connection: Any, resident_ids: list[str]) -> dict[str, list[str]]:
+def read_rosters(connection: Any, resident_ids: list[str]):
     rows = connection.execute("""
-        SELECT facade.resident_id AS facade_id, targets.resident_id AS member_id
+        SELECT f.family_id, facade.resident_id AS facade_id, targets.resident_id AS member_id
         FROM family_residents facade JOIN families f USING (family_id)
         LEFT JOIN family_residents targets ON targets.family_id = f.family_id
             AND targets.role IN ('member', 'steward')
-        WHERE facade.role = 'facade' AND f.deleted_at IS NULL
+        WHERE facade.role = 'facade'
             AND facade.resident_id = ANY(%s)
         ORDER BY facade.resident_id, targets.resident_id
     """, (resident_ids,)).fetchall()
     members = {}
     for row in rows:
-        targets = members.setdefault(row["facade_id"], [])
+        _, targets = members.setdefault(row["facade_id"], (row["family_id"], []))
         if row["member_id"]:
             targets.append(row["member_id"])
     return members
+
+
+def read_many(connection: Any, resident_ids: list[str]) -> dict[str, list[str]]:
+    return {rid: members for rid, (_, members) in read_rosters(connection, resident_ids).items()}
 
 
 def read(connection: Any, resident_id: str) -> list[str]:

@@ -1,7 +1,6 @@
 """One durable waiting notice per user-message interval, shared by both transports."""
 from __future__ import annotations
 
-import hashlib
 import json
 import time
 from contextlib import contextmanager
@@ -19,17 +18,15 @@ class WaitingNotices:
     @contextmanager
     def _state(self, chat):
         self.store.init_schema()
-        key = f"waiting:{chat}"
-        lock = int.from_bytes(hashlib.sha256(key.encode()).digest()[:8], 'big', signed=True)
-        with self.store.connect() as connection:
-            connection.execute('SELECT pg_advisory_xact_lock(?)', (lock,))
-            row = connection.execute('SELECT value FROM meta WHERE key=?', (key,)).fetchone()
-            state = json.loads(row['value']) if row else {}
-            before = dict(state)
+        with self.store.transaction() as connection:
+            connection.execute("INSERT INTO chat_state(chat_id,created_at,updated_at) VALUES(?,now(),now()) "
+                               "ON CONFLICT DO NOTHING", (chat,))
+            row = connection.execute("SELECT waiting_notice FROM chat_state WHERE chat_id=? FOR UPDATE",
+                                     (chat,)).fetchone()
+            state = dict(row['waiting_notice'])
             yield state, connection
-            if state != before:
-                connection.execute('INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',
-                                   (key, json.dumps(state)))
+            if state != row['waiting_notice']:
+                connection.execute("UPDATE chat_state SET waiting_notice=? WHERE chat_id=?", (json.dumps(state), chat))
 
     def received(self, chat, generation):
         with self._state(chat) as (state, _):

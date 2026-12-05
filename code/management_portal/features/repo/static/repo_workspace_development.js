@@ -200,12 +200,12 @@
     };
     const observer = new MutationObserver(visibility);
     observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden"] });
-    const timer = window.setInterval(() => { if (!document.hidden) void refresh(); }, 8000);
+    const stopUpdates = window.PortalRefreshCoordinator.watchContent("repo_files", () => repoId, refresh);
     const onFocus = () => void refresh();
     window.addEventListener("focus", onFocus);
     return {
       root, workbench, openFile, refresh, hasDirty: () => panel("source")?.hasDirty?.() || false,
-      destroy() { disposed = true; removeSidebarCommand(); observer.disconnect(); clearInterval(timer); window.removeEventListener("focus", onFocus); rail.destroy(); workbench.destroy(); },
+      destroy() { disposed = true; removeSidebarCommand(); observer.disconnect(); stopUpdates(); window.removeEventListener("focus", onFocus); rail.destroy(); workbench.destroy(); },
     };
   }
 

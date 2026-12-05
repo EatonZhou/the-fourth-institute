@@ -16,12 +16,10 @@ from .store import digest
 BASE_TYPES = {"user", "project", "lineage", "resident", "family", "workspace", "workbench"}
 TEXT_SCOPE_REASON = "Resident must resolve this natural-language scope"
 # The published workbench tables a frozen projection exports, by app id.
-PROJECTION_TABLES = {'apps', 'versions', 'page_packages', 'application_packages', 'projects', 'bindings',
-                     'binding_targets', 'native_entrypoints'}
+PROJECTION_TABLES = {'apps', 'versions', 'bindings', 'binding_targets'}
 # A row that names an excluded Portal System member in one of these goes with it.
 SYSTEM_MEMBER_FIELDS = ("resident_id", "node_id", "source_node_id", "target_node_id", "element_id", "object_id",
                         "function_block_id", "family_id")
-METADATA_TABLES = {"lineage_meta", "agent_store_meta", "registry_meta"}
 
 
 def explicit_location(identity, locations):
@@ -136,7 +134,7 @@ class _ExportScope:
         self._collect_resource_files()
         self._collect_templates_and_permissions()
         self._collect_application_artifacts()
-        self._keep_schema_metadata()
+        self._keep_installed_tables()
         return self._result()
 
     def _require_resolved_text(self, scopes):
@@ -264,8 +262,9 @@ class _ExportScope:
         self.rows = self.source.definition_rows(self.lineages)
         if 'project_principals' in self.dependencies:
             expected_entries = {item['project_id']: item['lineage_id'] for item in self.dependencies['project_principals']}
+            from .resource_dependencies import project_entries
             current_entries = {item['project_id']: item['lineage_id'] for item in
-                               self.source.rows('society', 'project_lineage_entries', predicates={'project_id': self.projects})}
+                               project_entries(self.source, self.projects)}
             if current_entries != expected_entries:
                 self.unresolved.append({'reason': 'Project principal bindings changed after dependency snapshot; save a new configuration/run'})
 
@@ -507,18 +506,6 @@ class _ExportScope:
         self.ids.update(self.workspaces)
 
     def _collect_registry(self):
-        self.registry = []
-        for row in self.source.rows("resource_registry", "registry_documents", predicates={"document_id": self.ids | {"projects"}}):
-            collection, identity, document = row["collection"], row["document_id"], row["document_json"]
-            if isinstance(document, str):
-                document = json.loads(document)
-            if collection in {"aibackend", "notice_board_classification", "notice_board_image", "resident_tool_prompt_receipts", "resource_projection_releases", "auto_registration_ignore", "repo_registration_recoveries", "project_deletions", "project_instance_history", "retired_resource_creations", "knowledge_moves", "domain_tombstone_quarantines", "article_restorations", "report_origin", "report_explanation"}:
-                continue  # Notice owns its exports; session delivery receipts and AI backends (the site's own accounts) stay on the source site.
-            if collection == "project_registry":
-                self.registry.append(self._project_registry_row(row, document))
-            elif collection not in {"device", "paper", "knowledge", "repo", "resident", "lineage", "family", "domain_tombstone_sources", "domain_tombstone_evidence", "domain_live_sources", "article", "report", "deliverable", "deliverable_revisions"} and identity in self.ids and not identity.startswith("device_"):
-                self.registry.append(row)
-        self.rows[("resource_registry", "registry_documents")] = self.registry
         self.rows['resource_registry', 'project_registration_records'] = [
             self._project_registry_row(row, row['document_json'])
             for row in self.source.rows('resource_registry', 'project_registration_records',
@@ -531,8 +518,6 @@ class _ExportScope:
         history_ids = {identity for identity in self.ids if not identity.startswith('device_')}
         self.rows['resource_registry', 'domain_live_records'] = self.source.rows(
             'resource_registry', 'domain_live_records', predicates={'document_id': history_ids})
-        self.rows['resource_registry', 'domain_tombstone_records'] = self.source.rows(
-            'resource_registry', 'domain_tombstone_records', predicates={'document_id': history_ids})
         self.rows['resource_registry', 'content_directory_records'] = self.source.rows(
             'resource_registry', 'content_directory_records', predicates={'document_id': self.ids})
         for _feature, selected_rows in contributions('distribution.resource_rows'):
@@ -571,8 +556,12 @@ class _ExportScope:
         # selected articles; build reports/logs remain source runtime history.
         article_ids = {identity for identity in self.ids if self.index.get(identity, {}).get('resource_type') == 'article'}
         if ('article', 'build_settings') in self.source.tables:
-            self.rows['article', 'build_settings'] = self.source.rows('article', 'build_settings', predicates={'article_id': article_ids})
-        collections = {row["collection"] for row in self.registry}
+            self.rows['article', 'build_settings'] = [
+                {key: value for key, value in row.items() if key not in {'status', 'log', 'report_json'}}
+                for row in self.source.rows('article', 'build_settings', predicates={'article_id': article_ids})
+                if row.get('compiler') is not None
+            ]
+        collections = set()
         from management_portal.resources.registry_store import feature_registry_owners
         for _,owner in feature_registry_owners():
             for table in owner['tables'].values():
@@ -580,15 +569,12 @@ class _ExportScope:
         collections.update(row["collection"] for row in self.rows.get(("resource_registry","project_registration_records"), []))
         collections.update(row['collection'] for row in self.rows.get(('resource_registry', 'content_directory_records'), []))
         collections.update(row['collection'] for row in self.rows.get(('resource_registry', 'discovery_descriptors'), []))
-        collections.update(row['collection'] for row in self.rows.get(('resource_registry', 'domain_tombstone_records'), []))
         collections.update(row['collection'] for row in self.rows.get(('resource_registry', 'domain_live_records'), []))
         if self.rows.get(('resource_registry','repo_records')):
             collections.add('repo')
         if self.rows.get(("resource_registry", "tool_records")):
             collections.add("tool")
         self.rows[("resource_registry", "registry_collections")] = self.source.rows("resource_registry", "registry_collections", predicates={"collection": collections})
-        self.roles = [row for row in self.source.rows("execution_accounts", "backend_roles") if row["role"] != "default"]
-        self.rows[("execution_accounts", "backend_roles")] = [{**row, "account_id": None} for row in self.roles]
 
     def _collect_resource_files(self):
         # External files and knowledge are copied once; links never add instances.
@@ -641,8 +627,6 @@ class _ExportScope:
     def _collect_templates_and_permissions(self):
         template_ids = {item["id"] for item in self.selection.get("society_templates", {}).get("selected", [])}
         self.rows[("templates", "templates")] = self.source.rows("templates", "templates", predicates={"template_id": template_ids})
-        # Keep the installation ledger so unselected builtin definitions cannot return.
-        self.rows[("templates", "installed_builtins")] = self.source.rows("templates", "installed_builtins")
         # Deleted/retired builtins retain the published restore source too.
         self.rows[("templates", "builtin_template_sources")] = self.source.rows("templates", "builtin_template_sources")
         self.ids.update(template_ids)
@@ -656,7 +640,9 @@ class _ExportScope:
         # Published application packages refer to immutable artifacts outside the
         # repository. Copy those exact bytes; their existing build hashes remain
         # the authority and must not be invalidated by textual transformations.
-        for row in self._projection_rows('application_packages'):
+        for row in self._projection_rows('versions'):
+            if not row.get('application'):
+                continue
             build = json.loads(row['build']) if isinstance(row['build'], str) else row['build']
             if build.get('status') != 'ready':
                 self.unresolved.append({'id': row['app_id'], 'reason': 'Selected workbench has no ready application artifact'})
@@ -667,13 +653,7 @@ class _ExportScope:
             artifact = _artifact_root() / build['artifact_hash']
             self.files.append({'source': str(artifact), 'target': layout.target('features', 'projection_applications/' + build['artifact_hash']), 'immutable_artifact': True})
 
-    def _keep_schema_metadata(self):
-        for key in self.source.tables:
-            if key[1] in METADATA_TABLES:
-                # Import needs the storage schema version, not a source process's
-                # timer lease or its completed runtime-normalization marker. The
-                # new instance initializes and acquires its own runtime state.
-                self.rows[key] = self.source.rows(*key, predicates={"key": {"schema"}})
+    def _keep_installed_tables(self):
         self.rows = {key: values for key, values in self.rows.items() if key in self.source.tables}
 
     def _generate_document_indexes(self):
@@ -690,7 +670,6 @@ class _ExportScope:
         self._generate_document_indexes()
         from .file_scope import external_path_mappings
         self.mappings.extend(external_path_mappings(self.files, self.resolution.get('file_scope_policy')))
-        external = [{"kind": "backend_role", "role": row["role"], "model": row.get("model", ""), "status": "needs_configuration"} for row in self.roles]
         from .privacy import source_users
         source, resolution = self.source, self.resolution
         return {"source_usernames": sorted(set(source_users(self.rows)) | set(source.source_identity_names() if hasattr(source, "source_identity_names") else [])), "selected_ids": sorted(self.ids), "resource_types": sorted(self.types), "dependency_reasons": self.reasons,
@@ -705,4 +684,4 @@ class _ExportScope:
                 "file_scope_policy": {**deepcopy(resolution.get('file_scope_policy', {})),
                                       'reset_roots': self.projection_scope.get('reset_roots', []),
                                       'watchboards': self.watchboard_scopes},
-                "code_extras": resolution.get("code_extras", []), "external_requirements": external}
+                "code_extras": resolution.get("code_extras", []), "external_requirements": []}

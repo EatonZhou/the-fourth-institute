@@ -22,28 +22,44 @@ class _Handler(socketserver.StreamRequestHandler):
 
         write_line = partial(write_response_line, self.wfile)
         request_id = ""
+        method = None
         try:
             request = json.loads(self.rfile.readline() or b"{}")
             request_id = str(request.get("id") or "")
             method = request.get("method")
-            if method not in {METHOD, "tools.list", "tools.execute"}:
+            if method not in {METHOD, "tools.list", "tools.execute", "state.apply_deletion_cleanup"}:
                 raise ValueError(f"unsupported Portal Web socket method: {request.get('method')}")
             params = request.get("params")
             if not isinstance(params, dict):
                 raise ValueError("request params must be an object")
             actor = self.server.rpc_auth.authenticate(method, params, request.get("auth"))
         except Exception as exc:  # noqa: BLE001
+            if method == "state.apply_deletion_cleanup":
+                from management_common.operation.errors import failure_payload
+                write_line({"id": request_id, "ok": False, "error": failure_payload(exc)})
+                return
             code = "instruction.forbidden" if isinstance(exc, PermissionError) else "instruction.invalid_arguments"
             write_line({"id": request_id, "ok": False, "error": {"code": code, "message": str(exc)}})
             return
         try:
+            if method == "state.apply_deletion_cleanup":
+                from management_common.state.cleanup_rpc import receive
+                try:
+                    result = receive("Web", actor, **params)
+                except Exception as exc:
+                    from management_common.operation.errors import failure_payload
+                    write_line({"id": request_id, "ok": False, "error": failure_payload(exc)})
+                else:
+                    write_line({"id": request_id, "ok": True, "result": result})
+                return
             if method != METHOD:
                 from ..resources.tool_gateway import execute, list_tools
                 from ..hatg.contracts import InstructionContext
                 try:
                     result = (list_tools(actor) if method == "tools.list" else
                               execute(params.get("call"), InstructionContext(actor, "harness",
-                                      execution_id=str(params.get("execution_id") or ""))))
+                                      execution_id=str(params.get("execution_id") or ""),
+                                      resource_lifecycle_id=str(params.get("resource_lifecycle_id") or ""))))
                 except Exception as exc:
                     from ..hatg.contracts import normalize_error
                     write_line({"id": request_id, "ok": False, "error": normalize_error(exc).to_dict()})

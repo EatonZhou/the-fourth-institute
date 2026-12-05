@@ -544,12 +544,12 @@ export default (() => {
           }
         } catch (error) { window.PortalUI?.toast?.(error.message, "error"); }
       });
-      const refreshVisibleQuota = () => { if (!document.hidden && isOpen()) { render(); void loadQuota(); } };
-      const freshnessTimer = window.setInterval(refreshVisibleQuota, 15000);
+      const refreshVisibleQuota = () => { if (!document.hidden && isOpen()) { render(); return loadQuota(); } };
+      const stopUpdates = window.PortalRefreshCoordinator.watchContent("account_quota", null, refreshVisibleQuota);
       document.addEventListener('visibilitychange', refreshVisibleQuota);
       function cleanup() {
         if (disposed) return;
-        window.clearInterval(freshnessTimer);
+        stopUpdates();
         document.removeEventListener('visibilitychange', refreshVisibleQuota);
         disposed = true;
         mix.release();

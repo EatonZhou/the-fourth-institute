@@ -397,6 +397,7 @@ class ReaderTranslationService:
     def get(self, context, task): return self.view(context, task)
 
     def cancel(self, context, task):
+        self.cache.require_execution_owner(context, task)
         value = self.cache.get(context, task)
         if value['status'] in ('succeeded', 'failed', 'cancelled'): return self.view(context, task)
         with self.database.transaction() as db:
@@ -418,11 +419,6 @@ def run_task(task_id, payload):
 def cancel_task(task_id, payload):
     if payload.get("actor") and not payload.get("legacy"):
         return run_task(task_id, payload)
-    # Legacy work without a verified requester is never dispatched.
-    from .state_store import database
-    with database().transaction() as db:
-        job_records.lock_attempt(db, current_attempt())
-        db.execute("UPDATE reader_translation_keys SET active_task=NULL WHERE active_task=%s", (task_id,))
 
 
 def expire_task(task_id, payload, reason):
@@ -431,7 +427,6 @@ def expire_task(task_id, payload, reason):
         row = db.execute("SELECT cache_key FROM reader_translation_tasks WHERE task_id=%s", (task_id,)).fetchone()
         if not row:
             return
-        db.execute("SELECT cache_key FROM reader_translation_keys WHERE cache_key=%s FOR UPDATE", (row[0],))
         outcome = {"error": {"code": "deadline", "message": str(reason)}}
         kind = "paper-translation"
         attempt = current_attempt()
@@ -446,8 +441,6 @@ def expire_task(task_id, payload, reason):
         job_records.lock_attempt(db, attempt)
         job_records.change(db, "translation", task_id, {"status": "error", "error": str(reason)})
         db.execute("UPDATE reader_translation_tasks SET outcome=%s WHERE task_id=%s", (Jsonb(outcome), task_id))
-        db.execute("UPDATE reader_translation_keys SET active_task=NULL WHERE active_task=%s AND cache_key=%s",
-                   (task_id, row[0]))
 
 
 _production = None

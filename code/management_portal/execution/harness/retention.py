@@ -28,7 +28,7 @@ def prune_artifacts(agent_data, root: Path, *, retention: float, now: float | No
         if not indexes_valid(connection):
             return 0
         check = partial(check_references, connection)
-        while batch:
+        while batch and removed < limit:
             count = store.prune_checked(batch, before=before, check=check)
             if count is None:
                 break
@@ -39,11 +39,4 @@ def prune_artifacts(agent_data, root: Path, *, retention: float, now: float | No
 
 def maintain(agent_data) -> None:
     from ..config import execution_state_root
-    from .effectiveness import HarnessEffectivenessStore
-    from .evolution import HarnessEvolutionStore
-    retention = retention_seconds()
-    before = time.time() - retention
-    HarnessEffectivenessStore.shared().prune(before=before)
-    # Hourly collection prunes recorded calls only while recording is on.
-    HarnessEvolutionStore().write_turn_calls([], keep_since=before)
-    prune_artifacts(agent_data, execution_state_root() / "harness-artifacts", retention=retention)
+    prune_artifacts(agent_data, execution_state_root() / "harness-artifacts", retention=retention_seconds())

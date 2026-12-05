@@ -2,12 +2,12 @@
 from __future__ import annotations
 
 from copy import deepcopy
-from datetime import datetime, timezone
 from typing import Any
 
 from management_common.database.time import iso_time
 from management_common.location_records import located_record
 from .data_columns import json_column
+from .. import background_tasks as tasks
 
 
 def _effect_cleanup_row(row: Any) -> dict[str, Any]:
@@ -28,48 +28,54 @@ class EffectCleanupQueue:
             if not isinstance(caller, str) or not caller or not isinstance(ids, list) or not all(isinstance(i, str) and i for i in ids):
                 raise ValueError("Effect cleanup instructions must map callers to instruction IDs")
         def enqueue(connection: Any) -> None:
-            connection.execute("INSERT INTO effect_recovery_cleanup(lineage_id,activation_key,instructions_json,instructions_identity,created_at) "
-                               "VALUES (%s,%s,'{}','{}',%s) ON CONFLICT DO NOTHING",
-                               (lineage_id, activation_key, datetime.now(timezone.utc).isoformat()))
-            row = connection.execute("SELECT instructions_json FROM effect_recovery_cleanup "
-                                     "WHERE lineage_id=%s AND activation_key=%s FOR UPDATE", (lineage_id, activation_key)).fetchone()
-            stored = located_record(row["instructions_json"])
+            key = (lineage_id, activation_key)
+            task = tasks.current(connection, tasks.EFFECT, key, writing=True)
+            stored = task["payload"]["instructions"] if task else {}
             merged = deepcopy(stored)
             for caller, ids in instructions.items():
                 merged[caller] = sorted(set(merged.get(caller, [])) | set(ids))
-            if merged != stored:
-                value = json_column(merged)
-                connection.execute("UPDATE effect_recovery_cleanup SET instructions_json=%s, instructions_identity=%s WHERE lineage_id=%s AND activation_key=%s",
-                                   (value, value, lineage_id, activation_key))
+            if not task:
+                tasks.admit(connection, tasks.EFFECT, key, {"instructions": merged})
+            elif merged != stored:
+                connection.execute(f"UPDATE {tasks.table()} SET payload=jsonb_set(payload,'{{instructions}}',%s::jsonb) "
+                                   "WHERE kind=%s AND task_id=%s",
+                                   (json_column(merged), tasks.EFFECT, task["task_id"]))
         self.database.write(enqueue)
 
     def effect_cleanup_task(self, lineage_id: str, activation_key: str) -> dict[str, Any] | None:
         with self.database.read() as connection:
-            row = connection.execute("SELECT * FROM effect_recovery_cleanup WHERE lineage_id=%s AND activation_key=%s",
-                                     (lineage_id, activation_key)).fetchone()
-        return _effect_cleanup_row(row) if row else None
+            row = tasks.current(connection, tasks.EFFECT, (lineage_id, activation_key))
+        return ({"lineage_id": lineage_id, "activation_key": activation_key,
+                 "instructions": row["payload"]["instructions"], "created_at": iso_time(row["created_at"])}
+                if row else None)
 
     def effect_cleanup_tasks(self, *, lineage_id: str | None = None, limit: int = 100,
                              after_key: tuple[str, str, str] | None = None) -> list[dict[str, Any]]:
-        predicates, values = [], []
+        predicates, values = ["kind=%s", f"state IN {tasks.ACTIVE}"], [tasks.EFFECT]
         if lineage_id is not None:
-            predicates.append("lineage_id=%s")
+            predicates.append("subject=%s")
             values.append(lineage_id)
         if after_key is not None:
             if len(after_key) != 3:
                 raise ValueError("Effect cleanup cursor requires created_at, Lineage and activation")
-            predicates.append("(created_at,lineage_id,activation_key)>(%s,%s,%s)")
+            predicates.append("(created_at,subject,(payload->'key'->>1))>(%s,%s,%s)")
             values.extend(after_key)
         with self.database.read() as connection:
-            rows = connection.execute("SELECT * FROM effect_recovery_cleanup " +
+            rows = connection.execute(f"SELECT created_at,subject AS lineage_id,payload->'key'->>1 AS activation_key, "
+                                      f"payload->'instructions' AS instructions_json FROM {tasks.table()} " +
                                       ("WHERE " + " AND ".join(predicates) + " " if predicates else "") +
                                       "ORDER BY created_at,lineage_id,activation_key LIMIT %s",
                                       (*values, max(1, min(int(limit), 1000))),).fetchall()
         return [_effect_cleanup_row(row) for row in rows]
 
     def complete_effect_cleanup(self, lineage_id: str, activation_key: str, *, expected_instructions: dict[str, list[str]]) -> bool:
-        expected = json_column(expected_instructions)
-        return bool(self.database.write(lambda connection: connection.execute(
-            "DELETE FROM effect_recovery_cleanup WHERE lineage_id=%s AND activation_key=%s AND instructions_identity=%s",
-            (lineage_id, activation_key, expected),
-        ).rowcount))
+        def acknowledge(c):
+            task = tasks.current(c, tasks.EFFECT, (lineage_id, activation_key), writing=True)
+            attempt = tasks.store.current_attempt()
+            if attempt and attempt["kind"] == tasks.EFFECT and not tasks.store.owned_attempt(c, attempt):
+                return False
+            if not task or task["payload"]["instructions"] != expected_instructions:
+                return False
+            tasks.close(c, task)
+            return True
+        return self.database.write(acknowledge)

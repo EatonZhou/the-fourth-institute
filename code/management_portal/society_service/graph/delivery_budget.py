@@ -35,10 +35,11 @@ def _locked(lineage_id: str, wire_id: str, *, create=True):
     with database.transaction() as connection:
         if create:
             edge = connection.execute(
-                "SELECT deleted_at FROM lineage_edges WHERE lineage_id=%s AND edge_id=%s FOR SHARE",
+                "SELECT edge_id FROM lineage_edges WHERE lineage_id=%s AND edge_id=%s FOR SHARE",
                 (lineage_id, wire_id),
             ).fetchone()
-            if edge and edge["deleted_at"] is not None:
+            from management_common.state import deletions
+            if not edge and deletions.get(connection, "edge", wire_id):
                 from management_common.operation.errors import OperationError
                 raise OperationError("Lineage route was deleted", code="instruction.conflict",
                                      http_status=409, commit_state="not_committed")
@@ -187,7 +188,7 @@ def reserved(connection, lineage_id=None):
 def reservation_outcome(connection, lineage_id, wire_id, message_id, *, quiescent=False):
     """Only a durable acceptance or terminal rejection is decisive during live sends."""
     edge = connection.execute("SELECT target_node_id FROM lineage_edges "
-                              "WHERE lineage_id=%s AND edge_id=%s AND deleted_at IS NULL",
+                              "WHERE lineage_id=%s AND edge_id=%s",
                               (lineage_id, wire_id)).fetchone()
     if not edge:
         return "held"
@@ -197,7 +198,7 @@ def reservation_outcome(connection, lineage_id, wire_id, message_id, *, quiescen
     if states:
         return "sent" if {s["resident_id"] for s in states} == {recipient} else "held"
     waiting = connection.execute(f"""
-        SELECT 1 FROM pending_event_deliveries WHERE lineage_id=%s AND wire_id=%s
+        SELECT 1 FROM lineage_program_work WHERE lineage_id=%s AND collection='event_wires' AND key=%s
         UNION ALL SELECT 1 FROM resident_prepared_inputs WHERE message_id=%s
         UNION ALL SELECT 1 FROM {tasks.table()} WHERE kind='{tasks.DELIVERY}' AND state IN {tasks.ACTIVE}
           AND subject=%s AND payload->>'message_id'=%s

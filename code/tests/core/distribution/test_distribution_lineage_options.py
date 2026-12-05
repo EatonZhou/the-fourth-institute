@@ -138,7 +138,7 @@ def test_unset_survives_save_and_blocks_only_effective_members(monkeypatch):
     snapshot = selected('decision')
     snapshot['resource_lineage_options'] = {KNOWLEDGE: {'workspace': {'extra_bindings': 'unset'}}}
     store = ReleaseStore()
-    saved = store.save_config(actor='scope-reviewer', name='unconfirmed', snapshot=snapshot)
+    saved = store.save_config(config_id='unconfirmed', actor='scope-reviewer', name='unconfirmed', snapshot=snapshot)
     assert store.get_config(saved['config_id'])['snapshot']['resource_lineage_options'] == snapshot['resource_lineage_options']
     for bindings in (source.definition['society', 'resident_workspace_bindings'], []):
         source.definition['society', 'resident_workspace_bindings'] = bindings
@@ -181,11 +181,11 @@ def test_save_copy_and_config_run_freeze_preferences_without_selecting_them(monk
     store = ReleaseStore()
     snapshot = selected('decision')
     snapshot['resource_lineage_options'] = {KNOWLEDGE: {'history': True}, OTHER: {'history': True}}
-    config = store.save_config(actor='scope-reviewer', name='preferences', snapshot=snapshot)
+    config = store.save_config(config_id='preferences', actor='scope-reviewer', name='preferences', snapshot=snapshot)
     run = store.create_run(actor='scope-reviewer', request_key='preference-run', mode='publish', config_id=config['config_id'])
     assert run['snapshot']['resource_lineage_options'] == snapshot['resource_lineage_options']
     assert [item['id'] for item in run['snapshot']['resource_dependencies']['lineages']] == [KNOWLEDGE]
-    copied = store.save_config(actor='scope-reviewer', name='copy', snapshot=config['snapshot'])
+    copied = store.save_config(config_id='copy', actor='scope-reviewer', name='copy', snapshot=config['snapshot'])
     assert copied['snapshot']['resource_lineage_options'] == snapshot['resource_lineage_options']
     changed = deepcopy(config['snapshot'])
     changed['resource_lineage_options'][KNOWLEDGE]['history'] = False

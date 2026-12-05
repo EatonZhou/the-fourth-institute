@@ -17,7 +17,8 @@ from management_portal.hatg.kernel import Invocation
 from .. import blackboard_storage; from ..lineage import blackboard_events as lineage_blackboard_events
 from .common import lineage_of_resident, store
 
-STREAM_POLL_SECONDS = 1.0
+from .. import watch_state
+
 STREAM_HEARTBEAT_SECONDS = 15.0
 _READ = frozenset({"read", "read_write"})
 _WRITE = frozenset({"write", "read_write"})
@@ -90,6 +91,7 @@ def watch_board(inv: Invocation) -> Iterator[list[dict[str, Any]]]:
     cursor = int(inv.argument("after_cursor") or 0)
     last_yield = time.monotonic()
     while True:
+        snapshot = watch_state.snapshot(("board", board_id), ("lineage", lineage_id))
         try:
             with store().database.read() as connection:
                 blackboard_storage.board_record(connection, board_id, lineage_id)
@@ -114,7 +116,7 @@ def watch_board(inv: Invocation) -> Iterator[list[dict[str, Any]]]:
         elif time.monotonic() - last_yield >= STREAM_HEARTBEAT_SECONDS:
             last_yield = time.monotonic()
             yield []
-        if wait_for_shutdown(STREAM_POLL_SECONDS):
+        if (yield from watch_state.wait(snapshot, last_yield, STREAM_HEARTBEAT_SECONDS, wait_for_shutdown)):
             return
 
 

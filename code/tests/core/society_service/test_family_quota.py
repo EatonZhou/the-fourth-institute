@@ -380,7 +380,7 @@ def test_a_result_report_stays_at_the_facade_without_member_input_or_quota_revie
     assert resident_execution_work.read(_record(f.steward)) == {}
     assert f.message not in family_facade.relay_links(_record(f.facade))
     # A kept notice is not relayed afterwards either.
-    refused = run("RelayMessage", {"resident_id": f.facade, "message_id": f.message, "member_id": f.member}, actor=ACTOR)
+    refused = run("RelayRequest", {"resident_id": f.facade, "message_id": f.message, "member_id": f.member}, actor=ACTOR)
     assert refused.status == "failed" and "排队请求" in refused.error["message"]
     # The steward's facade summary reads it, so members can find it.
     inputs = ok("GetFacadeSummaryInputs", {"resident_id": f.facade}, actor=f.steward)
@@ -395,16 +395,14 @@ def test_a_notice_names_no_member_and_a_relay_still_needs_one(quota_family):
 
     f = quota_family
     for arguments in ({"notice": True, "member_id": f.member}, {"notice": True, "reassign": True}, {}):
-        result = run("RelayMessage", {"resident_id": f.facade, "message_id": f.message, **arguments}, actor=ACTOR)
+        result = run("RelayRequest", {"resident_id": f.facade, "message_id": f.message, **arguments}, actor=ACTOR)
         assert result.error["code"] == "instruction.invalid_arguments", result
     assert resident_conversation_stream.get_repository().input_state(f.facade, f.message)["state"] == "queued"
 
 
 @pytest.mark.parametrize("resident_kind", ["steward", "spare"])
-@pytest.mark.parametrize("inherit_role", [False, True])
-def test_automatic_api_without_balance_resumes_original_input(quota_family, monkeypatch, resident_kind, inherit_role):
+def test_automatic_api_without_balance_resumes_original_input(quota_family, monkeypatch, resident_kind):
     """An API permitted by admission must also pass the pre-continuation check."""
-    from management_portal.execution.accounts import registrations as account_registrations
     from management_portal.society_service.resident import execution_domain as resident_execution_domain
     from tests.support.account_selection_test_support import api_account
 
@@ -412,10 +410,6 @@ def test_automatic_api_without_balance_resumes_original_input(quota_family, monk
     resident_id = getattr(f, resident_kind)
     record = _record(resident_id)
     settings = {**record["execution_settings"], "account_selection": "auto"}
-    if inherit_role:
-        settings.pop("account_selection")
-        settings["backend_role"] = "family"
-        monkeypatch.setattr(account_registrations, "resolve_role", lambda _: {"account_selection": "auto"})
     record["execution_settings"] = settings
     resident_record_domain.save_resident_record(record, commit_configuration=True)
     resident_input_queue_domain.commit_resident_intake_state(record, "open")

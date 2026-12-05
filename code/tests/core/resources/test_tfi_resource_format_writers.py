@@ -175,10 +175,10 @@ def test_writer_build_report_new_output_and_historical_json_no_rewrite():
     assert fresh['schema'] == 'tfi.article-build.v1'
     old = {'schema':'archive.article-build.v1','source_digest':'original digest'}
     with build.database().transaction() as db:
-        db.execute('UPDATE build_reports SET report_json=%s::jsonb', (json.dumps(old),))
+        db.execute('UPDATE build_settings SET report_json=%s::jsonb WHERE report_json IS NOT NULL', (json.dumps(old),))
     def snapshot():
         with build.database().read() as db:
-            row = db.execute('SELECT report_json::text AS payload,xmin::text AS stamp FROM build_reports').fetchone()
+            row = db.execute('SELECT report_json::text AS payload,xmin::text AS stamp FROM build_settings WHERE report_json IS NOT NULL').fetchone()
             return row['payload'],row['stamp']
     before = snapshot()
     assert build.report('article_0123456789ab')['schema'] == old['schema']

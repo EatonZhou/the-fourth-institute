@@ -53,8 +53,7 @@ def test_fixed_switch_does_not_use_site_priority(monkeypatch):
 
 
 def test_legacy_fixed_true_has_no_emergency_order(monkeypatch):
-    from management_portal.society_service.family import role_intake as family_quota; from management_portal.society_service.resident import default_backend as resident_default_backend
-    monkeypatch.setattr(resident_default_backend,'selection_priority',lambda record:['legacy-site-order'])
+    from management_portal.society_service.family import role_intake as family_quota
     for strategy in ({},{'quota_switch_strategy':'legacy'}):
         record={'execution_settings':{'auto_switch_on_quota':True,'account_selection':'fixed',**strategy}}
         assert family_quota.auto_migration_priority(record)==[]

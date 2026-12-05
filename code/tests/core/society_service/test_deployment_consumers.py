@@ -10,7 +10,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from management_portal.features.backup import lineage as backup_lineage; from management_portal.features.pulse import portal_pulse_backend as pulse
+from management_portal.features.backup import backend as backup
+from management_portal.features.pulse import portal_pulse_backend as pulse
 from management_portal.society_service import system_workflow_switches as switches
 from management_portal.society_service.graph import runtime as component_runtime
 from management_portal.features.telepus import watchboard as telepus
@@ -32,18 +33,6 @@ def configure(tmp_path, monkeypatch):
     return write
 
 
-def test_backup_uses_configured_lineage_and_keeps_actor(configure):
-    configure(backup={'lineage_id': LID})
-    calls = []
-    def invoke(name, args, actor):
-        calls.append((name, args, actor))
-        return {'lineage': {'program': {}}}
-    workflow = backup_lineage.BackupLineage(invoke)
-    result = workflow.schedule('viewer')
-    assert result['lineage_id'] == LID
-    workflow.trigger('event_source_444444444444', 'operator')
-    assert calls == [('GetLineage', {'lineage_id': LID}, 'viewer'),
-                     ('TriggerEvent', {'lineage_id': LID, 'event_source_id': 'event_source_444444444444'}, 'operator')]
 
 
 def test_telepus_matches_the_current_watchboard_manifest(configure):
@@ -88,16 +77,8 @@ def test_pulse_configuration_resolves_current_lineage_folder(configure, monkeypa
 
 
 def test_empty_configuration_does_not_contact_a_default_object(configure, tmp_path):
-    from management_portal.features.backup.backend import ResourceBackupBackend
     configure()
-    workflow = backup_lineage.BackupLineage(lambda *args: pytest.fail('unexpected ISA'))
-    with pytest.raises(ValueError, match='not configured'):
-        workflow.schedule('viewer')
-    with pytest.raises(ValueError, match='not configured'):
-        workflow.trigger('event_source_444444444444', 'viewer')
-    overview = ResourceBackupBackend(tmp_path, workflow=workflow).get_overview('viewer')
-    assert overview['permissions'] == {'can_view': True, 'can_run': False, 'can_verify': False, 'can_cancel': False}
-    assert overview['restore_guide']['resource_id'] == overview['restore_guide']['url'] == ''
+    assert backup.restore_guide()['url'] == ''
     assert not telepus.matches(SimpleNamespace(resident_id=RID, dashboard={}))
     assert switches.workflow_switches() == {}
     with pytest.raises(ValueError, match='must be configured'):
@@ -108,9 +89,8 @@ def test_empty_configuration_does_not_contact_a_default_object(configure, tmp_pa
 
 @pytest.mark.parametrize('value', [None, False, [], 'wrong_id'])
 def test_malformed_targets_are_not_silently_disabled(configure, value):
-    configure(backup={'lineage_id': value},
-              pulse={'lineage_id': value}, system_workflow={'request_timing_lineage_id': value})
-    for operation in (backup_lineage.lineage_id, pulse._pulse_root, switches.workflow_switches):
+    configure(pulse={'lineage_id': value}, system_workflow={'request_timing_lineage_id': value})
+    for operation in (pulse._pulse_root, switches.workflow_switches):
         with pytest.raises(ValueError):
             operation()
 
@@ -148,6 +128,6 @@ def test_uninstalled_switch_configuration_preserves_local_settings(configure, mo
 
 def test_backup_guide_follows_current_site_configuration(configure):
     configure(backup={'restore_guide_resource_id': 'information_777777777777'})
-    assert backup_lineage.restore_guide()['url'] == '/resource/knowledge?item=information_777777777777'
+    assert backup.restore_guide()['url'] == '/resource/knowledge?item=information_777777777777'
     configure()
-    assert backup_lineage.restore_guide()['url'] == ''
+    assert backup.restore_guide()['url'] == ''

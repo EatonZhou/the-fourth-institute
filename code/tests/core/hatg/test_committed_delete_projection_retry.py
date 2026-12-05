@@ -7,12 +7,11 @@
 from tests.support.isa_test_support import installed_instruction_store
 from management_portal.hatg import routing
 from management_portal.permission_system.facts import collect_portal_facts
-from management_portal.society_service.resident.resource_projection import ResidentResourcePublisher
 from tests.support.isa_test_support import run
 from tests.support.paper_research_deleted_test_support import ACTOR, owners, prepare
 
 
-def test_deleted_target_allows_only_exact_committed_projection_recovery(owners, monkeypatch):
+def test_deleted_target_has_no_projection_to_recover_after_permission_loss(owners, monkeypatch):
     _, create = prepare(owners, monkeypatch)
     target = create("Disposable deletion")
     resident = target["resident_id"]
@@ -22,21 +21,8 @@ def test_deleted_target_allows_only_exact_committed_projection_recovery(owners, 
     key = "delete-with-pending-projection"
     owners.permissions.instance.sync(collect_portal_facts(owners.resource))
     owners.permissions.grant(ACTOR, resident, "@admin")
-    confirmations = []
-    confirm = ResidentResourcePublisher.confirm_tombstone
-
-    def lose_first_ack(worker, resident_id, *args, **kwargs):
-        result = confirm(worker, resident_id, *args, **kwargs)
-        if resident_id == resident:
-            confirmations.append(resident_id)
-            if len(confirmations) == 1:
-                raise OSError("lost confirmation after tombstone publication")
-        return result
-
-    monkeypatch.setattr(ResidentResourcePublisher, "confirm_tombstone", lose_first_ack)
     initial = run(instruction, arguments, actor=ACTOR, key=key)
-    assert initial.error["code"] == "instruction.projection_pending"
-    assert initial.error["commit_state"] == "committed"
+    assert initial.status == "committed", initial
     store = routing.kernel_for("lineage", required=True).store
     pending = store.get(initial.instruction_id)
     for actor, retry_key, version in ((ACTOR, "new-key", None), ("other_user", key, None), (ACTOR, key, 2)):
@@ -48,12 +34,9 @@ def test_deleted_target_allows_only_exact_committed_projection_recovery(owners, 
     assert run(instruction, changed, actor=ACTOR, key=key).error["code"] == "instruction.forbidden"
     invalid = run(instruction, {**arguments, "unknown_field": True}, actor=ACTOR, key=key)
     assert invalid.error["code"] == "instruction.invalid_arguments"
-    recovered = run(instruction, arguments, actor=ACTOR, key=key)
-    assert recovered.status == "committed" and recovered.replayed, recovered
-    assert recovered.instruction_id == initial.instruction_id
-    assert confirmations == [resident, resident]
-    assert store.get(initial.instruction_id)["error"] is None
-    assert run(instruction, arguments, actor=ACTOR, key=key).error["code"] == "instruction.forbidden"
+    denied = run(instruction, arguments, actor=ACTOR, key=key)
+    assert denied.error["code"] == "instruction.forbidden"
+    assert store.get(initial.instruction_id) == pending
 
 
 def test_revocation_does_not_replay_a_stored_uncommitted_failure():

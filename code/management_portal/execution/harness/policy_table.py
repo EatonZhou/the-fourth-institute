@@ -11,7 +11,6 @@ Backend it is working for.
 """
 from __future__ import annotations
 
-from collections.abc import Mapping
 from dataclasses import dataclass, replace
 
 
@@ -48,115 +47,6 @@ class HarnessPolicyParameters:
 
 DEFAULT_POLICY = HarnessPolicyParameters()
 
-
-@dataclass(frozen=True)
-class Tunable:
-    """A parameter the Harness evolution may change, with its safe range.
-
-    A challenger changes one tunable by one ``step`` from the champion;
-    values outside ``minimum``..``maximum`` are never run.  ``off`` is a value
-    allowed outside the range that switches the behaviour off (0 tokens: no
-    absolute compaction bound); evolution never steps out of it.
-    """
-
-    name: str
-    minimum: float = 0
-    maximum: float = 0
-    step: float = 0
-    kind: str = "int"
-    off: float | None = None
-
-    def valid(self, value: object) -> bool:
-        if self.kind == "bool":
-            return isinstance(value, bool)
-        if isinstance(value, bool) or not isinstance(value, (int, float)):
-            return False
-        if self.kind == "int" and int(value) != value:
-            return False
-        if self.off is not None and value == self.off:
-            return True
-        return self.minimum <= value <= self.maximum
-
-    def neighbours(self, current: object) -> list[object]:
-        """The values one step away from ``current`` that are in range."""
-
-        if self.kind == "bool":
-            return [not bool(current)]
-        values: list[object] = []
-        base = float(current)  # type: ignore[arg-type]
-        if self.off is not None and base == self.off:
-            # A Backend that has the behaviour off keeps it off: switching it
-            # on is a person's decision (``harness_evolution.py start``).
-            return []
-        else:
-            candidates = [base - self.step, base + self.step]
-        for value in candidates:
-            value = int(value) if self.kind == "int" else round(value, 3)
-            if self.valid(value):
-                values.append(value)
-        return values
-
-
-TUNABLES: dict[str, Tunable] = {
-    item.name: item
-    for item in (
-        Tunable("compaction_threshold_percent", 55, 85, 5),
-        Tunable("compaction_max_context_tokens", 100_000, 800_000, 100_000, off=0),
-        Tunable("protect_history_pressure_percent", 40, 70, 6, kind="float"),
-        Tunable("high_tool_load_calls", 16, 64, 8),
-        Tunable("offload_trigger_bytes", 16 * 1024, 128 * 1024, 16 * 1024),
-        Tunable("reasoning_downgrade_pressure_percent", 40, 88, 6, kind="float"),
-    )
-}
-
-
-def validate_overrides(overrides: object) -> dict[str, object]:
-    """Return ``overrides`` if every entry is a tunable within its range."""
-
-    if not isinstance(overrides, Mapping):
-        raise ValueError("Harness policy overrides must be an object")
-    clean: dict[str, object] = {}
-    for name, value in overrides.items():
-        tunable = TUNABLES.get(str(name))
-        if tunable is None:
-            raise ValueError(f"not a tunable Harness parameter: {name}")
-        if not tunable.valid(value):
-            raise ValueError(f"Harness parameter {name} out of range: {value!r}")
-        clean[str(name)] = value
-    return clean
-
-
-def parse_override(text: str) -> tuple[str, object]:
-    """Read one ``name=value`` override as a command line names it."""
-
-    name, separator, raw = str(text).partition("=")
-    name = name.strip()
-    tunable = TUNABLES.get(name)
-    if not separator or tunable is None:
-        raise ValueError(f"expected <tunable>=<value>, one of {sorted(TUNABLES)}: {text}")
-    raw = raw.strip()
-    value: object
-    if tunable.kind == "bool":
-        if raw.casefold() not in {"true", "false"}:
-            raise ValueError(f"{name} takes true or false")
-        value = raw.casefold() == "true"
-    elif tunable.kind == "int":
-        value = int(raw)
-    else:
-        value = float(raw)
-    if not tunable.valid(value):
-        raise ValueError(f"Harness parameter {name} out of range: {value!r}")
-    return name, value
-
-
-def with_overrides(
-    parameters: HarnessPolicyParameters,
-    overrides: Mapping[str, object],
-) -> HarnessPolicyParameters:
-    """The Backend's parameters with validated tunable overrides applied."""
-
-    clean = validate_overrides(overrides)
-    return replace(parameters, **clean) if clean else parameters
 
 # A context of this size is what a 272k-token window compacts at with the
 # default 70% share (Codex: 181k of an effective 258k window).  A Backend whose
@@ -204,36 +94,6 @@ BACKEND_POLICY: dict[str, HarnessPolicyParameters] = {
 }
 
 
-@dataclass(frozen=True)
-class CompactionReplayModel:
-    """How a Backend's own compaction follows the tunables, for offline replay.
-
-    ``sticky_absolute_limit``: the bound is a token count the session keeps;
-    a later turn can only lower it (Claude Code's auto-compact window).
-    Otherwise the limit is the threshold share of the context window, capped
-    by the bound (Codex).  ``native_compact_tokens``: where the Provider
-    compacts when nothing was configured; 0 means it is learnt from the
-    recorded compactions.
-    """
-
-    sticky_absolute_limit: bool = False
-    native_compact_tokens: int = 0
-
-
-# Only these Backends' compactions can be replayed from recorded calls.
-COMPACTION_REPLAY_MODELS: dict[str, CompactionReplayModel] = {
-    "codex": CompactionReplayModel(),
-    # Claude Code without a configured limit compacts near its 1M-token window.
-    "claude": CompactionReplayModel(sticky_absolute_limit=True, native_compact_tokens=800_000),
-}
-
-
-def compaction_replay_model(provider_id: object) -> CompactionReplayModel | None:
-    """The replay model of a Backend's compaction (None: it cannot be replayed)."""
-
-    return COMPACTION_REPLAY_MODELS.get(str(provider_id or "").strip())
-
-
 def policy_parameters(provider_id: object) -> HarnessPolicyParameters:
     """The policy parameters of a Backend (the defaults for an unknown one)."""
 
@@ -253,5 +113,3 @@ def context_budget_tokens(
     share = max(1, min(99, int(parameters.compaction_threshold_percent)))
     budget = (bound * 100) // share
     return min(window, budget) if window else budget
-
-HARNESS_EXPERIMENT_SCHEMA = "tfi.agent-harness-live-experiment.v1"
