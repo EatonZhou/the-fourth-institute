@@ -369,6 +369,47 @@ def test_kimi_backend_hands_send_now_to_the_running_prompt() -> None:
     assert control["control_id"] == "control-1" and delivered is True
 
 
+def test_antigravity_keeps_session_until_inflight_input_receipt(monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from management_portal.execution.providers.antigravity.cli_backend import AntigravityCliBackend
+    from management_portal.execution.providers import session_features
+    from management_portal.execution import turn_input_pump
+
+    monkeypatch.setattr(turn_input_pump, "STOP_WAIT_SECONDS", .01)
+    monkeypatch.setattr(session_features, "session_features_enabled", lambda _: True)
+    started, release = threading.Event(), threading.Event()
+    ctx = _Context(_send_now())
+    ctx.is_cancelled = lambda: False
+    ctx.set_provider_recovery_state = mock.Mock()
+    ctx.set_interrupt_target = mock.Mock()
+    turn = SimpleNamespace(route="r", sid="s", turn_id="t", compact=False, context=ctx,
+                           invocation=None, request=SimpleNamespace(operation="turn"),
+                           portal_only=False, after_tool=False, text_parts=["done"])
+
+    def call(method, params, **options):
+        if method == "session/prompt":
+            turn.input_pump.turn_started("t")
+            assert started.wait(3)
+            return {"stopReason": "end_turn"}
+        assert method == "portal/steer"
+        assert options["timeout"] is None and options["cancelled"] == ctx.is_cancelled
+        started.set()
+        assert release.wait(3)
+        return {"stopReason": "end_turn"}
+
+    backend = SimpleNamespace(_lock=threading.Lock(), _active={})
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        result = pool.submit(AntigravityCliBackend.prompt, backend, SimpleNamespace(call=call), turn, [])
+        try:
+            assert started.wait(3)
+            with pytest.raises(TimeoutError):
+                result.result(timeout=.15)
+        finally:
+            release.set()
+        assert result.result(timeout=3)["stopReason"] == "end_turn"
+    assert ctx.results == [("control-1", True, "")]
+
+
 def test_the_pump_stops_with_the_turn() -> None:
     """输入泵随轮次结束而停止
 

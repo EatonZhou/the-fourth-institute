@@ -60,11 +60,13 @@ class TurnInputPump:
         deliver: Deliver,
         accepts_question_answers: bool = False,
         poll_seconds: float = POLL_SECONDS,
+        settle_inflight: bool = False,
     ) -> None:
         self._context = context
         self._event_processor = event_processor
         self._accepts_question_answers = accepts_question_answers
         self._deliver = deliver
+        self._settle_inflight = settle_inflight
         self._poll_seconds = max(0.01, float(poll_seconds))
         self._lock = threading.Lock()
         self._active_turn = ""
@@ -105,11 +107,13 @@ class TurnInputPump:
             self._thread.start()
         return self
 
-    def __exit__(self, *_exc: object) -> None:
+    def __exit__(self, exc_type, _value, _traceback) -> None:
         self.turn_ended()
         self._stopped.set()
         if self._thread is not None:
-            self._thread.join(STOP_WAIT_SECONDS)
+            # ACP acknowledges an overlapping prompt only when it settles.
+            # Its cancellable call still owns the session until that receipt.
+            self._thread.join(None if self._settle_inflight and exc_type is None else STOP_WAIT_SECONDS)
 
     def _run(self) -> None:
         failing = False

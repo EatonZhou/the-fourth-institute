@@ -341,6 +341,8 @@ async function eventProjectionBudget() {
   assert.equal(w.document.querySelector(selector).textContent,'收尾失败 · write <failed>');
   send(15,'resident.state.changed',{state:{work_state:'idle'}, controls});
   assert.equal(w.document.querySelector(selector),null);
+  send(16,'resident.queue.changed',{queue:{items:[{message_id:'budget0'}]}});
+  assert.equal(panel.detail.messages.find(m=>m.id==='budget0').input_delivery,'queued');
   last.snapshot.messages[0].content_parts[0].text='subscriber changed';
   assert.equal(sub.snapshot().messages[0].content_parts[0].text,'history 0','emissions remain isolated from store');
   sub.destroy();panel.destroy();w.JSON.stringify=stringify;

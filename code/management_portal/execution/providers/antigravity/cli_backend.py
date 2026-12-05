@@ -440,14 +440,17 @@ class AntigravityCliBackend:
                     return False, "turn_input_not_text"
                 if turn.portal_only and re.match(r"^/[a-zA-Z][\w-]*(?:\s|$)", value.lstrip()):
                     return False, "native_commands_disabled"
-                client.call("portal/steer", {"sessionId": turn.sid, "prompt": prompt_content(value, media)})
+                # The host forwards this as a native prompt. Its reply can
+                # arrive at turn completion, well after the RPC setup timeout.
+                client.call("portal/steer", {"sessionId": turn.sid, "prompt": prompt_content(value, media)},
+                            timeout=None, cancelled=turn.context.is_cancelled, session_id=turn.sid)
                 return True, ""
 
             with ExitStack() as stack:
                 from ..session_features import session_features_enabled
                 if not turn.compact and session_features_enabled("antigravity"):
                     turn.input_pump = stack.enter_context(TurnInputPump(context=turn.context,
-                        event_processor=getattr(turn.invocation, "provider_event_processor", None), deliver=steer))
+                        event_processor=getattr(turn.invocation, "provider_event_processor", None), deliver=steer, settle_inflight=True))
                 result = client.call("session/prompt", {"sessionId": turn.sid, "prompt": content},
                                      timeout=None, cancelled=turn.context.is_cancelled, session_id=turn.sid)
             if canonical_status_spelling(str(result.get("stopReason") or "")) == "cancelled" or turn.context.is_cancelled():

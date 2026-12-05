@@ -417,7 +417,7 @@ export default (() => {
         const activated = String(item?.activated_at || "");
         const queuedDelay = Date.parse(activated) - Date.parse(created);
         // Input order is when the Resident receives it, even if it waited in the queue.
-        const delayedInput = role === "human" && Number.isFinite(queuedDelay) && queuedDelay >= 1000;
+        const delayedInput = role === "human" && !["queued", "pending"].includes(item.input_delivery) && Number.isFinite(queuedDelay) && queuedDelay >= 1000;
         const formattedCreated = delayedInput
           ? window.PortalI18n.text`${formatTime(activated)} 接单 · ${formatTime(created)} 发出`
           : formatTime(created);
