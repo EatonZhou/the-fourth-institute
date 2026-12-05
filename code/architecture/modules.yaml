@@ -3152,7 +3152,6 @@ modules:
   code_paths:
   - management_portal/features/pulse/state_inventory.py
   - management_portal/features/chatroom/declaration.py
-  - management_portal/features/project_resources/declaration.py
   - management_portal/features/projects/declaration.py
   - management_portal/features/projects/map_history.py
   - management_portal/features/telepus/conversation_watch.py
@@ -8197,6 +8196,7 @@ protocols:
   title: Portal 状态协议
   modules:
   - postgres
+  - common.runtime
   - notifications
   - web
   - resources
@@ -8208,6 +8208,8 @@ protocols:
   related_designs:
   - decision_86aed2f0e8c7
   - decision_86721bb4e8c8
+  - decision_0f57656a2acd
+  - decision_71aa039e3211
   - decision_abaedeefca6f
   description: 服务与功能声明表、对象、导出策略、通知、变化流、阅读位置、任务和清理函数。变化与业务写入同事务提交。每个进程共享监听连接，以代次判断缓存是否有效。阅读位置按主体与业务键保存。内核持有指令回执，长操作由任务负责，跨事务排他使用公共会话锁。
   example: 删除服务在业务事务内冻结对象身份和清理步骤并登记一次删除任务。清理者按原身份重试，保留永久历史。客户端接到通知后从已提交的游标续读，越过保留边界时重取快照。
