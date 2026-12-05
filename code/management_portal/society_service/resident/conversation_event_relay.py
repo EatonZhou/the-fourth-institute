@@ -143,7 +143,7 @@ class ResidentConversationEventRelay:
 
         run_subscription(
             database.dsn, LIVE_CHANNEL, publish_changes, stopped=self._stop.is_set,
-            retry_errors=Exception, on_error=retry, application_name="tfi:conversation-live-relay",
+            retry_errors=Exception, on_error=retry,
         )
 
     def _events_after(self, sequence: int) -> list[tuple[int, dict[str, Any]]]:

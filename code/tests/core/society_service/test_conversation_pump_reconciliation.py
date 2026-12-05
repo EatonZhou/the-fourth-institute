@@ -20,6 +20,33 @@ def until(predicate, *, timeout=8):
         time.sleep(.01)
 
 
+def test_shared_listener_delivers_live_resident_activity(monkeypatch):
+    dsn = start_disposable_cluster()
+    db = SimpleNamespace(dsn=dsn, schema="society")
+    relay = pump.ResidentConversationEventRelay(SimpleNamespace(database=db), None)
+    received = set()
+
+    def live_events(resident_ids):
+        received.update(resident_ids)
+        relay._stop.set()
+        return []
+
+    monkeypatch.setattr(relay, "_live_events", live_events)
+    thread = threading.Thread(target=relay._run_live, daemon=True)
+    thread.start()
+    try:
+        with psycopg.connect(dsn, autocommit=True) as writer:
+            deadline = time.monotonic() + 5
+            while not relay._stop.is_set() and time.monotonic() < deadline:
+                writer.execute("SELECT pg_notify(%s, %s)", (pump.LIVE_CHANNEL, "society:resident_fixture"))
+                relay._stop.wait(0.1)
+        assert received == {"resident_fixture"}
+    finally:
+        relay._stop.set()
+        thread.join(3)
+    assert not thread.is_alive()
+
+
 def test_rescan_missed_notification_then_drain_through_listener_reconnect(monkeypatch):
     # A private server lets this test disconnect precisely the listener under test.
     dsn = start_disposable_cluster()
