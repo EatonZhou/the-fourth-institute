@@ -15,6 +15,7 @@ import subprocess
 
 import pytest
 
+from management_common.state import deletions
 from management_common.json_columns import json_value
 from management_portal.workbench.integration import resource_index_backend
 from management_portal.workbench.integration import resource_index_registries
@@ -37,7 +38,6 @@ ACTOR = "fixture-lifecycle-owner"
 LINEAGE = "lineage_040404040401"
 NEIGHBOR = "lineage_040404040402"
 RESIDENT = "resident_040404040401"
-DELETED_AT = "2026-09-12T12:30:00Z"
 
 
 from management_portal.society_service.resident import session_backend_domain as resident_session_backend_domain
@@ -105,18 +105,21 @@ def query_ids(target, *, actor=ACTOR):
     return [item["resource_id"] for item in target.resource.query(actor=actor, resource_types=["lineage"])["resources"]]
 
 
-def deletion_step(target, kind):
-    return {"kind": kind, "lineage_id": LINEAGE, "folder": str(target.folder), "definition": target.definition, "actor": ACTOR, "deleted_at": DELETED_AT}
-
-
 def assert_deleted_reference(target):
-    assert target.descriptors.get(LINEAGE)["status"] == "deleted"
-    assert target.descriptors.get(LINEAGE)["deleted_at"] == DELETED_AT
-    assert target.resource.resolve(LINEAGE, actor=ACTOR)["exists"] is False
+    with target.operations.store.database.read() as connection:
+        deletion = deletions.get(connection, "lineage", LINEAGE)
+    assert deletion["deleted_by"] == ACTOR
+    assert deletion["deleted_at"]
+    with pytest.raises(KeyError):
+        target.descriptors.get(LINEAGE)
+    with pytest.raises(KeyError):
+        target.resource.resolve(LINEAGE, actor=ACTOR)
     with pytest.raises(KeyError):
         target.resource.reference(LINEAGE, actor=ACTOR)
     assert target.resource.query(q=LINEAGE, actor=ACTOR)["resources"] == []
-    assert target.resource.resolve(LINEAGE, actor="fixture-stranger")["exists"] is False
+    with pytest.raises(KeyError):
+        target.resource.resolve(LINEAGE, actor="fixture-stranger")
+    return deletion
 
 
 def pending_cursor(target, operation_id):
@@ -142,7 +145,7 @@ def assert_archived_without_neighbor_damage(target):
 @pytest.mark.usefixtures("directory_owners")
 @pytest.mark.parametrize("failure_kind", ["unknown", "confirmed"])
 def test_resource_tombstone_release_failure_recovery_and_archive(integration, monkeypatch, record_property, failure_kind):
-    """资源墓碑先行发布且会话释放失败可恢复并安全归档"""
+    """删除记录先于会话释放生效，释放失败后可重试并安全归档"""
     target = integration
     releases = []
 
@@ -162,11 +165,11 @@ def test_resource_tombstone_release_failure_recovery_and_archive(integration, mo
         return {"status": "completed"}
 
     monkeypatch.setattr(resident_session_backend_domain, "run_backend_session_operation", safe_release)
-    steps = [deletion_step(target, "lineage_tombstone"), resident_lifecycle_domain.resident_release_step(target.record, ACTOR), {"kind": "archive", "source": str(target.folder), "target": str(target.archive)}]
+    steps = [resident_lifecycle_domain.resident_release_step(target.record, ACTOR), {"kind": "archive", "source": str(target.folder), "target": str(target.archive)}]
     operation_id = target.operations.enqueue(RESIDENT, steps)
     assert not target.operations.run(operation_id, resident_lifecycle_steps_domain.apply_resident_lifecycle_step)
     cursor, error = pending_cursor(target, operation_id)
-    assert cursor["next_step"] == 1
+    assert cursor["next_step"] == 0
     assert "synthetic" in error
     assert resident_backend.session_record(target.record)
     assert not target.archive.exists()
@@ -187,11 +190,10 @@ def test_resource_tombstone_release_failure_recovery_and_archive(integration, mo
 
 @pytest.mark.usefixtures("directory_owners")
 def test_tombstone_hides_ordinary_query_before_delayed_index_refresh(integration, record_property):
-    """索引延迟刷新时权威墓碑仍立即隐藏普通查询结果"""
+    """删除记录提交后，索引延迟刷新期间普通查询也会隐藏该资源"""
     target = integration
-    resident_lifecycle_steps_domain.apply_resident_lifecycle_step("fixture-query:0", deletion_step(target, "lineage_tombstone"))
-    assert_deleted_reference(target)
+    deletion = assert_deleted_reference(target)
     result = query_ids(target)
-    record_property("descriptor", json.dumps(target.descriptors.get(LINEAGE)))
+    record_property("deletion", json.dumps(deletion, default=str))
     record_property("ordinary_query_before_refresh", json.dumps(result))
     assert LINEAGE not in result, "authoritative tombstone still appears in ordinary ResourceService.query while index refresh is delayed"

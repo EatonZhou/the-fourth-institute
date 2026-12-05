@@ -1009,8 +1009,8 @@
     },
     {
       "id": "test_74e00c1faf37",
-      "key": "tests/core/resources/test_resource_and_execution_failure_boundaries.py::test_overflow_record_reaches_full_index_and_archive_recovery",
-      "title": "文件监听溢出触发全索引刷新与归档快照恢复",
+      "key": "tests/core/resources/test_resource_and_execution_failure_boundaries.py::test_overflow_record_reaches_full_index_recovery",
+      "title": "文件监听溢出恢复被观察的索引",
       "description": "",
       "importance": "P2",
       "aspects": [
@@ -1025,7 +1025,7 @@
         {
           "id": "impl-0902d2add4d335b7",
           "runner": "pytest",
-          "entrypoint": "tests/core/resources/test_resource_and_execution_failure_boundaries.py::test_overflow_record_reaches_full_index_and_archive_recovery",
+          "entrypoint": "tests/core/resources/test_resource_and_execution_failure_boundaries.py::test_overflow_record_reaches_full_index_recovery",
           "source": "tests/core/resources/test_resource_and_execution_failure_boundaries.py",
           "profiles": [],
           "risk": "unspecified"
@@ -1627,7 +1627,7 @@
     {
       "id": "test_e81bf1b7635c",
       "key": "tests/core/society_service/test_resource_tombstone_lifecycle.py::test_resource_tombstone_release_failure_recovery_and_archive",
-      "title": "资源墓碑先行发布且会话释放失败可恢复并安全归档",
+      "title": "删除记录先于会话释放生效，释放失败后可重试并安全归档",
       "description": "",
       "importance": "P2",
       "aspects": [
@@ -1652,7 +1652,7 @@
     {
       "id": "test_2a427465160c",
       "key": "tests/core/society_service/test_resource_tombstone_lifecycle.py::test_tombstone_hides_ordinary_query_before_delayed_index_refresh",
-      "title": "索引延迟刷新时权威墓碑仍立即隐藏普通查询结果",
+      "title": "删除记录提交后，索引延迟刷新期间普通查询也会隐藏该资源",
       "description": "",
       "importance": "P2",
       "aspects": [
@@ -3051,31 +3051,6 @@
           "id": "impl-554a47ceeb7849af",
           "runner": "pytest",
           "entrypoint": "tests/core/society_service/test_lineage_program_effects_and_owner_ports.py::test_projection_failure_keeps_committed_definition_and_can_rebuild",
-          "source": "tests/core/society_service/test_lineage_program_effects_and_owner_ports.py",
-          "profiles": [],
-          "risk": "unspecified"
-        }
-      ]
-    },
-    {
-      "id": "test_67bc768a38f6",
-      "key": "tests/core/society_service/test_lineage_program_effects_and_owner_ports.py::test_lifecycle_tombstone_precedes_release_and_recovery_cleanup",
-      "title": "删除整个 Lineage 先写墓碑再释放 Resident，释放失败后重试沿用同一 effect 标识",
-      "description": "",
-      "importance": "P2",
-      "aspects": [
-        "functional"
-      ],
-      "is_design_point": false,
-      "design_refs": [],
-      "lifecycle": "active",
-      "module": "workflow.wall",
-      "features": [],
-      "implementations": [
-        {
-          "id": "impl-3eff2a654f84a28c",
-          "runner": "pytest",
-          "entrypoint": "tests/core/society_service/test_lineage_program_effects_and_owner_ports.py::test_lifecycle_tombstone_precedes_release_and_recovery_cleanup",
           "source": "tests/core/society_service/test_lineage_program_effects_and_owner_ports.py",
           "profiles": [],
           "risk": "unspecified"
@@ -4995,34 +4970,6 @@
           "id": "impl-acc350ede77fe735",
           "runner": "pytest",
           "entrypoint": "tests/core/web/test_home_news_pulse_notice_contracts.py::test_pulse_publication_owner_identity_and_idempotency",
-          "source": "tests/core/web/test_home_news_pulse_notice_contracts.py",
-          "profiles": [],
-          "risk": "unspecified"
-        }
-      ]
-    },
-    {
-      "id": "test_ee3a8cee0392",
-      "key": "tests/core/web/test_home_news_pulse_notice_contracts.py::test_notice_classifier_changes_only_category",
-      "title": "自动分类帖子只修改 category，其余字段不变",
-      "description": "",
-      "importance": "P2",
-      "aspects": [
-        "functional"
-      ],
-      "is_design_point": false,
-      "design_refs": [],
-      "lifecycle": "active",
-      "module": "workflow.wall",
-      "features": [
-        "notice_board",
-        "pulse"
-      ],
-      "implementations": [
-        {
-          "id": "impl-12fa573089ecefac",
-          "runner": "pytest",
-          "entrypoint": "tests/core/web/test_home_news_pulse_notice_contracts.py::test_notice_classifier_changes_only_category",
           "source": "tests/core/web/test_home_news_pulse_notice_contracts.py",
           "profiles": [],
           "risk": "unspecified"
