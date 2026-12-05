@@ -81,8 +81,14 @@ module.exports = async (page, assert, homeAction) => {
   await homeAction(page,'返回上一展示'); await page.waitForFunction(value=>document.querySelector('.homeDialoguePreview [data-portal-preview-path]').textContent.includes(value),a);
   assert.equal(await tabs.count(),1,'back follows locators without becoming another tab');
   await homeAction(page,'固定展示'); await open(b); assert.equal(await tabs.count(),2);
-  assert.equal(await page.getByRole('button',{name:'解除当前文件锁定',exact:true}).getAttribute('aria-pressed'),'true','new tab inherits locking');
+  const pin = page.locator('.homeDialoguePreview [aria-pressed][data-portal-icon="pin"]');
+  assert.equal(await pin.getAttribute('aria-pressed'),'false','ordinary open creates an unlocked preview');
+  await open(c);
+  assert.equal(await tabs.count(),2,'C replaces the unlocked B while A stays pinned');
+  assert.equal(await pin.getAttribute('aria-pressed'),'false');
+  await open(b);
   await open(a); assert.equal(await tabs.count(),2,'opening an existing target activates its tab');
+  assert.equal(await pin.getAttribute('aria-pressed'),'true','A retains its own pin');
   await homeAction(page,'取消固定'); await open(c); assert.equal(await tabs.count(),2,'unlock replaces only the selected tab');
   await page.getByRole('button',{name:'编辑当前文件的源码',exact:true}).click(); await page.getByRole('textbox',{name:'文件草稿',exact:true}).fill('keep this draft');
   await page.evaluate(()=>{window.confirmCalls=0;PortalUI.confirm=async()=>{confirmCalls++;return false;};});

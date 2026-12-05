@@ -71,7 +71,7 @@ export default (() => {
         );
         pinButton.title = current?.pinned
           ? window.PortalI18n.t("解除锁定；下次打开文件时可替换此标签")
-          : window.PortalI18n.t("锁定当前文件；之后打开的文件会新增为标签");
+          : window.PortalI18n.t("锁定当前文件");
       }
       options.onRender?.(snapshot());
       return ordered.length;

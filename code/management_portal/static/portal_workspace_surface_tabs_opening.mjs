@@ -104,7 +104,6 @@ export default (() => {
       }
 
       const previous = background ? null : active();
-      const inheritedPin = previous?.pinned === true;
       const newTab = request.mode === "new-tab";
       const replacing = previous && !previous.pinned && !restoring && !newTab;
       let insertIndex = documentTabsState.tabs.length;
@@ -132,7 +131,7 @@ export default (() => {
         title: String(created.title || request.title || request.path || key),
         path: String(created.path || request.path || ""),
         pinned: created.pinned === undefined
-          ? (restoring ? request.pinned === true : Boolean(newTab || request.pinned || inheritedPin))
+          ? (restoring ? request.pinned === true : Boolean(newTab || request.pinned))
           : created.pinned === true,
         session: null,
       };
