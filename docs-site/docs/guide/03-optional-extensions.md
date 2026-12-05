@@ -182,4 +182,4 @@ python3 code/scripts/install_tfi_release start    --instance <实例名>
 ---
 
 **底座和按需外挂都心里有数了！**  
-接下来进入整份 Wiki 最有趣、最值得照抄的部分——看看我们团队每天怎么把 TFI Portal 用出花来 👉 **[4A. 日常玩法（上）：个人幕僚与打破网页边界](04a-personal-and-communication.md)**！
+接下来进入「自由构建与迭代」部分，看看日常协作中可以如何把 TFI Portal 用起来 👉 **[4A. 日常协作实践（上）：个人助手与打破网页边界](04a-personal-and-communication.md)**！

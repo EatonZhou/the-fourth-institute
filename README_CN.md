@@ -4,7 +4,7 @@
 
 **版本 1.0.0** · Release tag：`v1.0.0`
 
-**完整使用文档（Wiki）**：[从零安装、团队部署到日常玩法的实战指南](https://eatonzhou.github.io/the-fourth-institute/) · [给 AI Agent 直接读取的 `llms.txt`](https://eatonzhou.github.io/the-fourth-institute/llms.txt)
+**完整使用文档（Wiki）**：[从零安装、团队部署到日常协作实践的实战指南](https://eatonzhou.github.io/the-fourth-institute/) · [给 AI Agent 直接读取的 `llms.txt`](https://eatonzhou.github.io/the-fourth-institute/llms.txt)
 
 **在同一个工作台中，操作 AI Agent、组织团队、持续推进科研。**
 
@@ -28,18 +28,18 @@
 
 ### 2. 连接 AI， 向 Portal 提供智能来源
 
-可以在 Portal 打开后的首页的「新增 AI 账号」中手动添加订阅账号或模型 API，测试连通后设为默认 AI；也可以使用你原本已有的 Agent，帮助你将 AI 账号或模型 API 注册到 Portal。 完整步骤见 [快速起步指南](https://eatonzhou.github.io/the-fourth-institute/guide/01-quick-start)。
+可以在 Portal 打开后的首页的「新增 AI 账号」中手动添加订阅账号或模型 API，测试连通后在 Resident 设置中选择该账号；也可以使用你原本已有的 Agent，帮助你将 AI 账号或模型 API 注册到 Portal。完整步骤见 [快速起步指南](https://eatonzhou.github.io/the-fourth-institute/guide/01-quick-start)。
 
 ### 3. Hello World to Your Personal Assistant 或者创建一个初始团队
 
 页面边缘有 3 个悬浮的、可以拖动的小浮标。从最下面的章鱼小图标可以滑动出对话框，它是你的个人助手：Ask me anything （简称 AMA）。 任何问题都可以向它寻求帮助，并且与它的对话记录是仅你可见，他人无法访问的。 向其发送消息并获得回复，你就已经基本具备了让整套设施运行起来的能力了ᕕ( ᐛ )ᕗ
 
-也可以在 Society 页面创建一个 Project， 及其内部的 Lineage（可以理解为  Agent 团队）。 这是 TFI 中更常用、专业化的使用方式。 加入资料，直接告诉它要做什么。例如：“阅读这些论文，比较它们的实验方法，写一份带来源链接的总结到知识库”“根据 plan_******** 和 decision_******** 实现我们的构思” 。
+也可以在 Society 页面创建一个 Project， 及其内部的 Lineage（可以理解为  Agent 团队）。 这是 TFI 中更常用、专业化的使用方式。 加入资料，直接告诉它要做什么。例如：“阅读这些论文，比较它们的实验方法，写一份带来源链接的总结到知识库”“根据 `plan_********` 和 `decision_********` 实现我们的构思” 。
 
 跑通之后，可以在 **[进阶指南（Wiki）](https://eatonzhou.github.io/the-fourth-institute/)** 按需查阅更多内容：
 
 - **给整个团队用**：怎么把单机版升级成全员随时可连的服务器版，让多人多 Agent 自由协作共享信息/进度，并按需接入更多工具与算力（[团队部署](https://eatonzhou.github.io/the-fourth-institute/guide/02-team-deployment) · [按需扩展](https://eatonzhou.github.io/the-fourth-institute/guide/03-optional-extensions)）。
-- **更多有趣玩法**：怎样在微信上随时指挥 Portal 团队、让后台 Resident 每天自动收集情报和巡检任务，以及让软件自己修 Bug 并按 任务长出你想要的专属界面（[日常玩法指南](https://eatonzhou.github.io/the-fourth-institute/guide/04a-personal-and-communication)）。
+- **自由构建与迭代**：怎样在微信上随时指挥 Portal 团队、让后台 Resident 每天自动收集情报和巡检任务，以及让软件自己修 Bug 并按任务长出你想要的专属界面（[日常协作实践](https://eatonzhou.github.io/the-fourth-institute/guide/04a-personal-and-communication)）。
 - **理念与排障**：了解系统为什么这样设计，新手最常遇到问题的速查解法， bug 修理和更新（[设计哲学与架构](https://eatonzhou.github.io/the-fourth-institute/guide/05-philosophy-and-architecture) · [上手路线与 FAQ](https://eatonzhou.github.io/the-fourth-institute/guide/06-maturity-roadmap-and-faq)）。
 
 ## 你可以用它做什么

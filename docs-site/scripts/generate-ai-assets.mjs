@@ -51,19 +51,19 @@ const CANONICAL_PAGES = [
   {
     file: '04a-personal-and-communication.md',
     route: '/guide/04a-personal-and-communication',
-    section: '日常玩法实战',
+    section: '自由构建与迭代（日常协作实践）',
     summary: 'AMA 与私人 Family、Which Resident 全站捞人、随身录音归档、Telepus 微信/Telegram 手机助手与“引用即回复”、Chatroom @resident、公告板与 Portal Pulse。'
   },
   {
     file: '04b-automation-and-daily-news.md',
     route: '/guide/04b-automation-and-daily-news',
-    section: '日常玩法实战',
+    section: '自由构建与迭代（日常协作实践）',
     summary: 'Daily News 多栏目日报范式、定时与事件驱动自动化（Resident 与 RunScript 黄金分工）以及 Watchboard 可视化控制台。'
   },
   {
     file: '04c-self-evolution-and-multi-agent.md',
     route: '/guide/04c-self-evolution-and-multi-agent',
-    section: '日常玩法实战',
+    section: '自由构建与迭代（日常协作实践）',
     summary: '内置 Portal 开发团队自演化闭环（WALL / TAU / 双工作树发版）、投影工坊与反向整理、科研探索投影、创建团队协议、Fork/Family/黑板与全链路科研资产。'
   },
   {

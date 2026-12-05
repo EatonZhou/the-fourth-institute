@@ -36,17 +36,17 @@ features:
     title: 打破网页边界：Telepus 与 Chatroom
     details: 个人专属 AMA Family、微信扫码直连手机助手、多人聊天室随时 @resident 拉专家进群。
     link: /guide/04a-personal-and-communication
-    linkText: 探索日常玩法（上）
+    linkText: 探索日常协作实践（上）
   - icon: 📰
     title: 每日情报官与后台自动巡逻
     details: AI 检索 + 确定性脚本校验的多栏目 Daily News、定时与文件事件触发的后台自动化，以及给 Resident 装上可视化仪表盘的 Watchboard。
     link: /guide/04b-automation-and-daily-news
-    linkText: 探索自动化玩法（中）
+    linkText: 探索日常协作实践（中）
   - icon: 🏗️
     title: 边使用边开发与个性化投影
     details: 开源包自带 Portal 开发团队、投影工坊定制交互工作台，沉淀团队资产复利。
     link: /guide/04c-self-evolution-and-multi-agent
-    linkText: 探索自我演化（下）
+    linkText: 探索日常协作实践（下）
 ---
 
 <div class="tfi-home-strip">

@@ -32,10 +32,10 @@
    先划清安装包自带什么、哪些用得到再装：PPT 预览、汇报讲解视频、LaTeX 论文编译、语义搜索与语音转写、多机 GPU 与 Colab 算力托管、邮件重置与定时备份——每项都会告诉你“值不值得装”以及“需要时直接找哪个 Resident 帮你装”。
 
 ### 阶段三：自由构建与迭代
-4. **日常高频使用守则**：
-   - **[日常高频使用守则（上）：个人助手与打破网页边界](04a-personal-and-communication.md)** —— 个人 AMA Family、`Which Resident` 全站捞人、随身录音转知识库、**Telepus 微信/Telegram 手机助手**、**Chatroom 多人聊天室**、公告板与 **Portal Pulse**。
-   - **[日常高频使用守则（中）：每日情报官与后台自动巡逻](04b-automation-and-daily-news.md)** —— **Daily News 多栏目日报**、定时与事件驱动自动化（论文搜集、知识库审计、容量告警、研究地图汇总）、**Watchboard 可视化控制台**。
-   - **[日常高频使用守则（下）：自我迭代、个性化投影与多 Agent 深度协作](04c-self-evolution-and-multi-agent.md)** —— **自带的 `Portal 开发` 软件团队**、投影工坊、团队模板，以及 Paper + 知识库 + Article + 汇报视频全链路。
+4. **日常协作实践**：
+   - **[日常协作实践（上）：个人助手与打破网页边界](04a-personal-and-communication.md)** —— 个人 AMA Family、`Which Resident` 全站捞人、随身录音转知识库、**Telepus 微信/Telegram 手机助手**、**Chatroom 多人聊天室**、公告板与 **Portal Pulse**。
+   - **[日常协作实践（中）：每日情报官与后台自动巡逻](04b-automation-and-daily-news.md)** —— **Daily News 多栏目日报**、定时与事件驱动自动化（论文搜集、知识库审计、容量告警、研究地图汇总）、**Watchboard 可视化控制台**。
+   - **[日常协作实践（下）：自我迭代、个性化投影与多 Agent 深度协作](04c-self-evolution-and-multi-agent.md)** —— **自带的 `Portal 开发` 软件团队**、投影工坊、团队模板，以及 Paper + 知识库 + Article + 汇报视频全链路。
 
 ### 随时可查的深潜与排障资料
 5. **[设计哲学与系统架构：为什么这样设计？](05-philosophy-and-architecture.md)**  

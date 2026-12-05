@@ -24,7 +24,7 @@
 
 ## 第二步：装上本地实例，并创建首位管理员
 
-如果你手边已经有常用的本地 AI 编程助手（例如 Claude Code、Codex、OpenCode 等），最省事的做法是：** 直接把本网址贴给你的 Agent，说一句：“帮我在本机装一个叫 `XXX` 的 TFI Portal 实例，并为我生成首位管理员初始化链接。”**
+如果你手边已经有常用的本地 AI 编程助手（例如 Claude Code、Codex、OpenCode 等），最省事的做法是：**直接把本网址贴给你的 Agent，说一句：“帮我在本机装一个叫 `XXX` 的 TFI Portal 实例，并为我生成首位管理员初始化链接。”**
 
 当然，你也可以自己按折叠块里的几条命令亲自运行。
 
@@ -155,4 +155,4 @@ python3 code/scripts/install_tfi_release retire --instance my_portal
 
 **🎉 恭喜通关个人本地版！**  
 想让整个团队 24 小时一起用上它？继续读下一篇 👉 **[2. 升级到团队版：服务器、网络与多人协作](02-team-deployment.md)**。  
-如果你只想一个人偷着乐，也可以直接跳到 👉 **[4A. 日常玩法（上）：个人幕僚与打破网页边界](04a-personal-and-communication.md)**。
+如果你只想一个人偷着乐，也可以直接跳到 👉 **[4A. 日常协作实践（上）：个人助手与打破网页边界](04a-personal-and-communication.md)**。

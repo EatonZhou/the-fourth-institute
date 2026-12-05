@@ -14,7 +14,7 @@ export default defineConfig({
   lang: 'zh-CN',
   title: 'TFI Portal 实战指南',
   description:
-    'TFI Portal 团队落地、部署与日常玩法 Wiki —— 正文给人类看大白话，🤖 折叠块直接喂给 AI Agent 干活。',
+    'TFI Portal 团队落地、部署与日常协作实践 Wiki —— 正文给人类看大白话，🤖 折叠块直接喂给 AI Agent 干活。',
   base,
   cleanUrls: true,
   // Prevent VitePress from compiling docs/public/raw/**/*.md into duplicate HTML/search entries.
@@ -60,11 +60,11 @@ export default defineConfig({
       { text: 'Quick Start', link: '/guide/01-quick-start' },
       { text: '团队部署', link: '/guide/02-team-deployment' },
       {
-        text: '日常玩法',
+        text: '日常协作实践',
         items: [
-          { text: '4A. 个人幕僚与打破网页边界', link: '/guide/04a-personal-and-communication' },
+          { text: '4A. 个人助手与打破网页边界', link: '/guide/04a-personal-and-communication' },
           { text: '4B. 每日情报与后台自动化', link: '/guide/04b-automation-and-daily-news' },
-          { text: '4C. 自我开发、投影与多 Agent 协作', link: '/guide/04c-self-evolution-and-multi-agent' }
+          { text: '4C. 自我迭代、投影与多 Agent 协作', link: '/guide/04c-self-evolution-and-multi-agent' }
         ]
       },
       { text: '架构与 FAQ', link: '/guide/05-philosophy-and-architecture' }
@@ -84,11 +84,11 @@ export default defineConfig({
         ]
       },
       {
-        text: '像我们一样玩转 Portal',
+        text: '自由构建与迭代',
         items: [
-          { text: '💬 4A. 个人幕僚与打破网页边界', link: '/guide/04a-personal-and-communication' },
+          { text: '💬 4A. 个人助手与打破网页边界', link: '/guide/04a-personal-and-communication' },
           { text: '📰 4B. 每日情报与后台自动化', link: '/guide/04b-automation-and-daily-news' },
-          { text: '🏗️ 4C. 自我开发、投影与多 Agent 协作', link: '/guide/04c-self-evolution-and-multi-agent' }
+          { text: '🏗️ 4C. 自我迭代、投影与多 Agent 协作', link: '/guide/04c-self-evolution-and-multi-agent' }
         ]
       },
       {
