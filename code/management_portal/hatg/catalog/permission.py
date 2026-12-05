@@ -50,6 +50,9 @@ def _d(name, decides, description, parameters=(), result=(), *, mutates=False, t
 
 
 DECLARATIONS = (
+    _d("SetPermissionSystemEnabled", FIXED, "Portal 管理员开启或关闭全站权限方案检查。", (
+        R("enabled", "boolean", "是否启用权限系统"),
+    ), (R("enabled", "boolean", "生效的权限系统开关"),), mutates=True),
     _d("RequestPermission", FIXED,
        "Resident 在执行当前输入的过程中，向平台申请该输入直接认证发送方（User 或 Resident）此刻持有的权限。"
        "需要该 Resident 已开启自动申请发送方权限开关；平台核验当前运行中的输入及直接认证发送方"

@@ -1095,6 +1095,9 @@ def permission_instruction(inv: Invocation) -> dict[str, Any]:
     up to date a scheme's instance from the objects this service knows.
     """
     from management_portal import permission_system
+    if inv.declaration.name == "SetPermissionSystemEnabled":
+        return permission_system.set_enforcement(inv.caller, inv.argument("enabled"))
+
     from management_portal.hatg.declarations import target_value
 
     # The envelope's expected_version for the object the call targets (a scheme or an entry), compared by its handler.
@@ -1119,7 +1122,7 @@ def permission_instruction(inv: Invocation) -> dict[str, Any]:
 
 PERMISSION_INSTRUCTIONS = (
     "GetPermissionSystem", "ListPermissionSchemes", "GetPermissionScheme", "CreatePermissionScheme",
-    "UpdatePermissionScheme", "DeletePermissionScheme", "ActivatePermissionScheme", "GetPermissionNode",
+    "SetPermissionSystemEnabled", "UpdatePermissionScheme", "DeletePermissionScheme", "ActivatePermissionScheme", "GetPermissionNode",
     "GetPermissionSchemeCreatePreview", "GetPermissionSchemeUpdatePreview", "GetPermissionSchemeActivationPreview",
     "SearchPermissionNodes", "ListPermissionEntries", "CreatePermissionEntry", "UpdatePermissionEntry",
     "DeletePermissionEntry", "GetEffectivePermissions", "CheckPermission", "CheckInstructionPermission",

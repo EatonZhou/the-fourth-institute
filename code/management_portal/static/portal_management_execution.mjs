@@ -74,6 +74,37 @@ export default (function () {
     };
 
     function startExecutionInputs() {
+      const row = executionSection.querySelector("[data-permission-switch-row]");
+      if (row && me.access?.user_category === "portal_admin" && typeof me.access.permission_system_enabled === "boolean") {
+        const toggle = row.querySelector("input");
+        let saved = me.access.permission_system_enabled;
+        row.hidden = false;
+        toggle.checked = saved;
+        toggle.disabled = false;
+        toggle.addEventListener("change", async () => {
+          const enabled = toggle.checked;
+          toggle.disabled = true;
+          panelState.pending++;
+          try {
+            if (!enabled && !await window.PortalUI.confirm({
+              title: window.PortalI18n.t("关闭权限系统？"),
+              message: window.PortalI18n.t("关闭后，所有已登录用户和 Resident 均可访问方案保护的资源。"),
+              confirmLabel: window.PortalI18n.t("关闭"), tone: "danger",
+            })) return;
+            if (panelState.destroyed) return;
+            const result = await window.PortalInstructionClient.execute("SetPermissionSystemEnabled", {enabled},
+              {idempotencyKey: globalThis.PortalUIPrimitives.randomUUID()});
+            saved = result.enabled;
+            me.access.permission_system_enabled = saved;
+          } catch (error) {
+            executionStatus.textContent = error.message;
+          } finally {
+            panelState.pending--;
+            toggle.checked = saved;
+            toggle.disabled = false;
+          }
+        });
+      }
       for (const input of executionInputs) {
         input.addEventListener("change", async () => {
           const field = input.dataset.executionSetting;

@@ -25,6 +25,7 @@ from typing import Any
 ADMINISTRATOR = "portal_admin"
 
 REQUIREMENTS = {
+    "SetPermissionSystemEnabled": "仅 Portal 管理员可切换权限系统",
     "ListPermissionSchemes": "Portal 管理员永远可以读取方案列表，不问方案",
     "ActivatePermissionScheme": "Portal 管理员永远通过，不问方案",
     "GetPermissionSchemeActivationPreview": "Portal 管理员永远可以预览方案启用，不问方案",

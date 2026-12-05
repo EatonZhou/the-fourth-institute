@@ -119,6 +119,7 @@ CREATE TABLE IF NOT EXISTS {s}.state (
     selected_by TEXT,
     selected_at TIMESTAMPTZ
 );
+ALTER TABLE {s}.state ADD COLUMN IF NOT EXISTS enforcement_enabled BOOLEAN NOT NULL DEFAULT TRUE;
 ALTER TABLE {s}.state ADD COLUMN IF NOT EXISTS path_version BIGINT NOT NULL DEFAULT 0;
 CREATE OR REPLACE FUNCTION {s}.notify_permission_state() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN

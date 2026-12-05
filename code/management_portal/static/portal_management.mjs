@@ -76,6 +76,12 @@ export default (function () {
         <h2>执行设置</h2>
         <div class="managementExecutionGroup">
           <h3>权限</h3>
+          <label class="settingsPreferenceRow" data-permission-switch-row hidden>
+            <span class="settingsPreferenceCopy"><strong>权限系统</strong>
+              <small>开启后按当前权限方案检查访问。关闭后，所有已登录用户和 Resident 均可访问方案保护的资源。</small>
+            </span>
+            <input type="checkbox" role="switch" data-permission-switch disabled />
+          </label>
           <label class="settingsPreferenceRow">
             <span class="settingsPreferenceCopy"><strong>权限方案</strong>
               <small>权限系统按启用的方案判定。每个方案保存自己的实例（权限树和表项）；换用其他方案时先把它的实例补齐到 Portal 现有对象，再切换，各方案实例中的修改都原样保留。方案内容在“权限方案”分栏查看和编辑。</small>

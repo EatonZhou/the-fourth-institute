@@ -1248,6 +1248,10 @@
     "SearchChatroomMessages": {
       "a": "@viewer"
     },
+    "SetPermissionSystemEnabled": {
+      "a": "@admin",
+      "r": "@portal"
+    },
     "ActivatePermissionScheme": {
       "a": "@admin",
       "r": "@shared"

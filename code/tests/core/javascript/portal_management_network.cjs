@@ -61,7 +61,7 @@ async function harness(t, { category = 'portal_admin', view = 'users', pendingAc
   let panel;
   t.after(() => { panel?.destroy(); w.close(); });
   const mounting = w.PortalManagementPanel.mount(root, {
-    me: { username: 'admin', access: { user_category: category, allows: { GetExecutionSettings: true, CreateUser: pendingAccess, ...allows } } },
+    me: { username: 'admin', access: { user_category: category, permission_system_enabled: true, allows: { GetExecutionSettings: true, CreateUser: pendingAccess, ...allows } } },
     ...(view ? { view } : {}),
   }).then(value => { panel = value; return value; });
   if (pendingAccess) { await settle(); return { w, root, mounting, finishAccess }; }
@@ -169,7 +169,33 @@ test('management offers only current execution settings and retains scheme selec
   assert.deepEqual(Array.from(root.querySelectorAll('[data-execution-setting]'), input => input.dataset.executionSetting).sort(),
     ['harness_retention_days', 'model_request_timing_enabled']);
   assert.ok(root.querySelector('[data-permission-scheme]'));
-  assert.equal(root.querySelector('[data-permission-system-state]'), null);
+  assert.equal(root.querySelector('[data-permission-switch-row]').hidden, false);
+  assert.equal(root.querySelector('[data-permission-switch]').checked, true);
+});
+
+test('only admins see the global switch and cancelling keeps enforcement on', async t => {
+  const member = await harness(t, {category: 'member'});
+  assert.equal(member.root.querySelector('[data-permission-switch-row]').hidden, true);
+  const {w, root} = await harness(t);
+  const toggle = root.querySelector('[data-permission-switch]');
+  const writes = [];
+  w.PortalInstructionClient.execute = async (name, args) => {
+    writes.push([name, args.enabled]);
+    return {enabled: args.enabled};
+  };
+  w.PortalUIPrimitives.randomUUID = () => w.crypto.randomUUID();
+  w.PortalUI.confirm = async () => false;
+  toggle.click();
+  await settle();
+  assert.equal(toggle.checked, true);
+  assert.equal(writes.length, 0);
+  w.PortalUI.confirm = async () => true;
+  toggle.click();
+  await settle();
+  toggle.click();
+  await settle();
+  assert.deepEqual(writes, [['SetPermissionSystemEnabled', false], ['SetPermissionSystemEnabled', true]]);
+  assert.equal(toggle.checked, true);
 });
 
 test('execution settings are hidden and direct navigation refused when neither read nor update is allowed', async t => {

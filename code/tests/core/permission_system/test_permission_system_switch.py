@@ -7,7 +7,7 @@ from tests.support.permission_test_support import enable
 LINEAGE = "lineage_222222222222"
 
 
-def test_permission_policy_has_no_switch(monkeypatch):
+def test_admin_can_toggle_enforcement_for_signed_in_callers(monkeypatch):
     from management_portal.hatg.catalog import instruction_catalog
     from management_portal.hatg.contracts import InstructionContext, InstructionError
     import pytest
@@ -16,11 +16,24 @@ def test_permission_policy_has_no_switch(monkeypatch):
     policy.users("restricted", category="intern")
     policy.deny("restricted", "@portal", "@actions")
     catalog = instruction_catalog()
-    assert "SetPermissionSystemEnabled" not in catalog
+    assert "SetPermissionSystemEnabled" in catalog
     assert not permission_system.allows("restricted", "UpdateExecutionSettings")
     with pytest.raises(InstructionError):
         permission_system.authorize_instruction(catalog["UpdateExecutionSettings"], {},
                                                InstructionContext(caller="restricted", entry="web"))
+
+    policy.users("admin")
+    policy.administrator("admin")
+    assert permission_system.enforcement_enabled()
+    with pytest.raises(PermissionError):
+        permission_system.set_enforcement("restricted", False)
+    assert permission_system.set_enforcement("admin", False) == {"enabled": False}
+    assert permission_system.allows("restricted", "UpdateExecutionSettings")
+    assert not permission_system.allows("restricted", "SetPermissionSystemEnabled")
+    with pytest.raises(PermissionError):
+        permission_system.set_enforcement("restricted", True)
+    assert permission_system.set_enforcement("admin", True) == {"enabled": True}
+    assert not permission_system.allows("restricted", "UpdateExecutionSettings")
 
 
 def test_the_system_tells_which_editor_instructions_the_caller_passes(monkeypatch):

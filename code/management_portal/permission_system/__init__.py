@@ -55,11 +55,41 @@ def install_published_builtins(documents):
     return result
 
 
+def enforcement_enabled() -> bool:
+    from .engine.store import Store
+
+    store = Store()
+    with store.read() as connection:
+        row = store.execute(connection, "SELECT enforcement_enabled FROM {s}.state WHERE singleton").fetchone()
+    return row is None or row["enforcement_enabled"]
+
+
+def set_enforcement(actor: str, enabled: bool) -> dict[str, bool]:
+    from .engine.store import Store
+
+    if not administrators.is_administrator(actor):
+        raise PermissionError("仅 Portal 管理员可切换权限系统")
+    if type(enabled) is not bool:
+        raise ValueError("enabled 必须是布尔值")
+    store = Store()
+    with store.transaction() as connection:
+        store.lock_version(connection)
+        changed = store.execute(connection, "UPDATE {s}.state SET enforcement_enabled = %s WHERE singleton "
+                                "AND enforcement_enabled <> %s RETURNING singleton", (enabled, enabled)).fetchone()
+        if changed:
+            store.bump(connection)
+    return {"enabled": enabled}
+
+
+def _open_for(actor: str) -> bool:
+    return _signed_in(actor) and not enforcement_enabled()
+
+
 def paper_catalog_access(actor: str, cursor: dict[str, Any] | None = None) -> dict[str, Any]:
     """Return the next permission cursor and Paper IDs to recheck with the normal read policy."""
     from .paper_catalog import page
 
-    return page(actor, cursor, active() if _signed_in(actor) else None)
+    return page(actor, cursor, active() if _signed_in(actor) and enforcement_enabled() else None)
 
 
 def forget_implementation() -> None:
@@ -107,6 +137,12 @@ def authorize_instruction(declaration: Any, arguments: Mapping[str, Any], contex
     """Raise InstructionError when the caller may not run this HATG call."""
     if _upload_read(declaration, arguments, context):
         return None
+    if declaration.name == "SetPermissionSystemEnabled":
+        if not administrators.is_administrator(context.caller):
+            raise PermissionError("仅 Portal 管理员可切换权限系统")
+        return None
+    if _open_for(context.caller):
+        return None
     if administrators.passes(context.caller, declaration.name, arguments):
         return None
     return active(read_only=declaration.name in PREVIEW_INSTRUCTIONS).authorize_instruction(declaration, arguments, context, instruction_id=instruction_id)
@@ -128,15 +164,20 @@ def authorize_reads(declaration: Any, arguments: list[Mapping[str, Any]], contex
                 positions.append(index)
                 remaining.append(item)
         if remaining:
-            decisions = active().authorize_reads(declaration, remaining, context)
+            decisions = ([None] * len(remaining) if _open_for(context.caller) else
+                         active().authorize_reads(declaration, remaining, context))
             for index, decision in zip(positions, decisions):
                 results[index] = decision
         return results
+    if _open_for(context.caller):
+        return [None] * len(arguments)
     return active(read_only=declaration.name in PREVIEW_INSTRUCTIONS).authorize_reads(declaration, arguments, context)
 
 
 def readable_ids(instruction: str, parameter: str, identifiers: Iterable[str], *, actor: str, entry: str = "web") -> set[str]:
     """The identifiers whose exact read ``instruction`` would allow ``actor``."""
+    if _open_for(actor):
+        return set(identifiers)
     return active().readable_ids(instruction, parameter, identifiers, actor=actor, entry=entry)
 
 
@@ -159,6 +200,10 @@ def allows(actor: str, instruction: str, arguments: Mapping[str, Any] | None = N
     For a button or a setting guarded by one instruction, such as whether to
     show the account management page (``CreateUser``).
     """
+    if instruction == "SetPermissionSystemEnabled":
+        return administrators.is_administrator(actor)
+    if _open_for(actor):
+        return True
     if administrators.passes(actor, instruction, arguments):
         return True
     return active(read_only=instruction in PREVIEW_INSTRUCTIONS).allows(actor, instruction, dict(arguments or {}))
@@ -174,7 +219,7 @@ def allows_roles(actor: str, requirements: Iterable[tuple[str, str]]) -> bool:
     items = list(requirements)
     if not items or any(not action.startswith("@") or not resource for action, resource in items):
         return False
-    return active().allows_roles(actor, items)
+    return _open_for(actor) or active().allows_roles(actor, items)
 
 
 def allows_elements(actor: str, requirements: Iterable[tuple[str, str]]) -> bool:
@@ -182,7 +227,7 @@ def allows_elements(actor: str, requirements: Iterable[tuple[str, str]]) -> bool
     items = list(requirements)
     if not items or any(not action or action.startswith("@") or not resource for action, resource in items):
         return False
-    return active().allows_elements(actor, items)
+    return _open_for(actor) or active().allows_elements(actor, items)
 
 
 def allows_each(actor: str, instructions: Iterable[str], arguments: Mapping[str, Any] | None = None) -> dict[str, bool]:
@@ -201,6 +246,10 @@ def permitted(
     request, and requirements on other parameters pass.  Callers that need
     only the first answer stop iterating early.
     """
+    if _open_for(actor):
+        for resource_id in resource_ids:
+            yield resource_id, True
+        return
     yield from active().permitted(actor, instruction, parameter, list(resource_ids), batch=batch)
 
 
