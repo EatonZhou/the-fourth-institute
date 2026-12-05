@@ -261,9 +261,8 @@ class ConversationProjection:
                 existing.update(
                     str(row["resident_id"])
                     for row in connection.execute(
-                        "SELECT resident_id FROM residents "
-                        f"WHERE resident_id IN ({placeholders})",
-                        batch,
+                        "SELECT resident_id FROM residents WHERE resident_id = ANY(%s)",
+                        (batch,),
                     ).fetchall()
                 )
         queues = self.queues([resident_id for resident_id in selected if resident_id in existing])

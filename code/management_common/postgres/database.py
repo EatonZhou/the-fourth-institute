@@ -357,7 +357,10 @@ class PostgresDatabase:
         configured_max = int(
             configuration().postgres_pool_size
         )
-        selected_min = 1 if min_size is None else min_size
+        # Each process opens one pool per schema. Idle pools release their
+        # connections after max_idle so the site stays under max_connections;
+        # busy pools keep reusing theirs within that window.
+        selected_min = 0 if min_size is None else min_size
         selected_max = configured_max if max_size is None else max_size
         # Projection processes execute one read at a time. Apply their limit
         # after the domain factory's explicit size, which otherwise bypasses it.

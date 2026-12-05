@@ -51,12 +51,12 @@ def test_repeated_domain_resolution_has_one_identity(
 def test_domain_pool_is_demand_driven_and_attributable(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """领域连接池按需建连，最小 1、最大 8，连接以实例名作 application_name"""
+    """领域连接池按需建连，空闲时不保留连接、最大 8，连接以实例名作 application_name"""
     configure_runtime(web_deployment='release')
     configure_runtime(postgres_domain_pool_size=8)
     configure_runtime(postgres_pool_max_idle_seconds=None)
     database = portal_database(schema="agent")
-    assert database._min_size == 1
+    assert database._min_size == 0
     assert database._max_size == 8
     assert database._max_idle == 60
     assert database._application_name.startswith("tfi:release:")
@@ -94,9 +94,9 @@ def test_read_worker_limits_apply_after_explicit_domain_sizes(monkeypatch):
     configure_runtime(postgres_domain_pool_size=int('8'))
     configure_runtime(postgres_pool_size=int('16'))
     configure_runtime(postgres_pool_max_idle_seconds=float('30'))
-    for database in (portal_database(schema="agent"),
-                     portal_database(schema="workspace", min_size=4, max_size=8)):
-        assert database._min_size == 1
+    for database, expected_min in ((portal_database(schema="agent"), 0),
+                                   (portal_database(schema="workspace", min_size=4, max_size=8), 1)):
+        assert database._min_size == expected_min
         assert database._max_size == 2
         assert database._max_idle == 30
 
