@@ -236,7 +236,7 @@ def main():
         instruction, arguments = "GetInstructionSchema", {"instruction": args.instruction}
     else:
         instruction, arguments = args.instruction, json.loads(args.arguments)
-    payload = {"schema": "tfi.hatg-instruction.v2", "instruction": instruction, "arguments": arguments}
+    payload = {"schema": "tfi.hatg-instruction", "instruction": instruction, "arguments": arguments}
     if getattr(args, "idempotency_key", ""):
         payload["idempotency_key"] = args.idempotency_key
     if getattr(args, "expected_version", ""):

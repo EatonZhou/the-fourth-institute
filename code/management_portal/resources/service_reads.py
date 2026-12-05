@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import quote
 
+from .knowledge_move_locks import content_read_lock
 from .address import ResourceAddress
 from .content_payload import resolved_media_type
 from .contracts import normalize_resolution
@@ -119,22 +120,23 @@ def read_content(
     if upload_files.file_reference(address) is not None:
         return upload_files.read_content(address, actor=actor, max_bytes=max_bytes)
     parsed = service.parse_address(address)
-    service._ensure_resolvers(parsed.resource_type)
-    resolver = service._resolvers.resolver_for(parsed.resource_type)
-    resolved = service.resolve(
-        address,
-        actor=actor,
-    )
-    if resolved.get("file_reference"):
-        return folder_files.read_content(resolved, _file_root(resolved), max_bytes=max_bytes)
-    if resolver.read_content is None:
-        raise ValueError(f"{parsed.resource_type} resources expose no byte content")
-    return resolver.read_content(
-        resolved,
-        address=parsed.value,
-        actor=str(actor or ""),
-        max_bytes=max_bytes,
-    )
+    with content_read_lock(parsed):
+        service._ensure_resolvers(parsed.resource_type)
+        resolver = service._resolvers.resolver_for(parsed.resource_type)
+        resolved = service.resolve(
+            address,
+            actor=actor,
+        )
+        if resolved.get("file_reference"):
+            return folder_files.read_content(resolved, _file_root(resolved), max_bytes=max_bytes)
+        if resolver.read_content is None:
+            raise ValueError(f"{parsed.resource_type} resources expose no byte content")
+        return resolver.read_content(
+            resolved,
+            address=parsed.value,
+            actor=str(actor or ""),
+            max_bytes=max_bytes,
+        )
 
 
 def open_content(
@@ -147,31 +149,32 @@ def open_content(
     if upload_files.file_reference(address) is not None:
         return upload_files.resolve(address, actor=actor)
     parsed = service.parse_address(address)
-    service._ensure_resolvers(parsed.resource_type)
-    resolver = service._resolvers.resolver_for(parsed.resource_type)
-    resolved = service.resolve(address, actor=actor)
-    if resolved.get("file_reference"):
-        if resolved["target_kind"] == "file":
+    with content_read_lock(parsed):
+        service._ensure_resolvers(parsed.resource_type)
+        resolver = service._resolvers.resolver_for(parsed.resource_type)
+        resolved = service.resolve(address, actor=actor)
+        if resolved.get("file_reference"):
+            if resolved["target_kind"] == "file":
+                return resolved
+            return folder_files.read_content(resolved, _file_root(resolved), max_bytes=max_bytes)
+        resolved_path = Path(str(resolved.get("resolved_path") or ""))
+        if resolved_path.is_file() or (
+            resolved.get("target_kind") == "file"
+            and type(resolved.get("content_size")) is int
+            and type(resolved.get("content_mtime_ns")) is int
+            and resolver.read_content_range is not None
+        ):
             return resolved
-        return folder_files.read_content(resolved, _file_root(resolved), max_bytes=max_bytes)
-    resolved_path = Path(str(resolved.get("resolved_path") or ""))
-    if resolved_path.is_file() or (
-        resolved.get("target_kind") == "file"
-        and type(resolved.get("content_size")) is int
-        and type(resolved.get("content_mtime_ns")) is int
-        and resolver.read_content_range is not None
-    ):
-        return resolved
-    if resolver.read_content is None:
-        raise ValueError(f"{parsed.resource_type} resources expose no byte content")
-    data, content_type, content_resolution = resolver.read_content(
-        resolved,
-        address=parsed.value,
-        actor=str(actor or ""),
-        max_bytes=max_bytes,
-    )
-    metadata = content_resolution if isinstance(content_resolution, Mapping) else {}
-    return data, content_type, {**resolved, **metadata}
+        if resolver.read_content is None:
+            raise ValueError(f"{parsed.resource_type} resources expose no byte content")
+        data, content_type, content_resolution = resolver.read_content(
+            resolved,
+            address=parsed.value,
+            actor=str(actor or ""),
+            max_bytes=max_bytes,
+        )
+        metadata = content_resolution if isinstance(content_resolution, Mapping) else {}
+        return data, content_type, {**resolved, **metadata}
 
 
 def read_content_range(
@@ -187,23 +190,24 @@ def read_content_range(
     if upload_files.file_reference(address) is not None:
         return upload_files.read_content_range(address, actor=actor, start=start, end=end)
     parsed = service.parse_address(address)
-    service._ensure_resolvers(parsed.resource_type)
-    resolver = service._resolvers.resolver_for(parsed.resource_type)
-    resolved = service.resolve(
-        address,
-        actor=actor,
-    )
-    if resolved.get("file_reference"):
-        return folder_files.read_content_range(resolved, _file_root(resolved), start=start, end=end)
-    if resolver.read_content_range is None:
-        raise ValueError(f"{parsed.resource_type} resources expose no ranged byte content")
-    return resolver.read_content_range(
-        resolved,
-        address=parsed.value,
-        actor=str(actor or ""),
-        start=start,
-        end=end,
-    )
+    with content_read_lock(parsed):
+        service._ensure_resolvers(parsed.resource_type)
+        resolver = service._resolvers.resolver_for(parsed.resource_type)
+        resolved = service.resolve(
+            address,
+            actor=actor,
+        )
+        if resolved.get("file_reference"):
+            return folder_files.read_content_range(resolved, _file_root(resolved), start=start, end=end)
+        if resolver.read_content_range is None:
+            raise ValueError(f"{parsed.resource_type} resources expose no ranged byte content")
+        return resolver.read_content_range(
+            resolved,
+            address=parsed.value,
+            actor=str(actor or ""),
+            start=start,
+            end=end,
+        )
 
 
 def reference(

@@ -50,7 +50,7 @@ async function scenario(browser, patched) {
       window.nativeReads=[];window.projectionUpdates=[];
       window.addEventListener('portal:resident-read', e => nativeReads.push(e.detail));
     });
-    for (const name of ['portal_state.js','portal_text.js','portal_ui_primitives.js','portal_api.js','portal_instruction_client.js','portal_resident_service.js','resident_projection.js','resident_protocol.js','portal_refresh_coordinator.js','portal_conversation_store.js']) {
+    for (const name of ['portal_state.js','portal_text.js','portal_ui_primitives.js','portal_api.js','portal_instruction_client.js','portal_resident_service.mjs','resident_projection.js','resident_protocol.js','portal_refresh_coordinator.js','portal_conversation_store.js']) {
       const candidate = fixtureStaticPath(name);
       await page.addScriptTag({path:patched && fs.existsSync(candidate) ? candidate : fixtureStaticPath(name)});
     }
@@ -132,7 +132,7 @@ async function deletedPin(browser, source) {
       window.PortalEvents={isConnected:()=>true,connect(){},watchResident:()=>()=>{}};
     });
     for (const name of ['portal_state.js','portal_text.js','portal_ui_primitives.js','portal_api.js',
-      'portal_instruction_client.js','portal_resident_service.js','resident_projection.js','resident_protocol.js',
+      'portal_instruction_client.js','portal_resident_service.mjs','resident_projection.js','resident_protocol.js',
       'portal_refresh_coordinator.js','portal_conversation_store.js']) {
       await page.addScriptTag({path:fixtureStaticPath(name)});
     }

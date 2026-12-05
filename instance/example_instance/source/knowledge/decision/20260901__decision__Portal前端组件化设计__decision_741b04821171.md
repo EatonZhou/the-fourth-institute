@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-01'
 version:
-  number: 41
+  number: 42
   created_at: "2026-09-01"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-12-05T13:47:52Z"
+  updated_at: "2026-12-05T19:21:32Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -25,10 +25,10 @@ links:
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_ui.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_command_registry.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_workbench_context.js
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_workbench.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_workbench.mjs
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_navigation.js
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/lineage_workbench_state.js
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/lineage_workbench_controller.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/lineage_workbench_state.mjs
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/lineage_workbench_controller.mjs
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/hatg_panel_state.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/hatg_panel_features.js
   related:
@@ -261,7 +261,7 @@ Portal 自带页面、导航、工作台页签、聊天、表单和浮层统一�
 
 工作台目录通过原生 ES 模块接入导航、对话和 Studio。Lineage 页面加载投影宿主入口，Chat Workspace 导入消息呈现、输入、草稿与运行控制。投影宿主管理面板的挂载和销毁。已安装功能声明其工作台路径与模块入口。Web 按入口依赖生成静态资源的内容版本地址，延迟打开的功能按当前语言补取词包。
 
-原生模块的导入关系是入口依赖的唯一声明。同步调用方通过同一份源码生成的 classic 桥使用公开接口；脚本组属于该依赖关系的生成投影，不维护第二份手写工作台清单。投影注册与面板宿主在同步和原生入口之间共享实例。加载器先满足入口声明的依赖和当前语言词包，再执行入口；对已由文档声明且尚未就绪的脚本等待其完成。命令面板登记动作前，命令注册能力必须就绪。
+原生模块的导入关系是入口依赖的唯一声明。页面加载所属模块入口，测试沙盒从入口生成可嵌入的资源。加载器先满足入口声明的依赖和当前语言词包，再执行入口；对已由文档声明且尚未就绪的脚本等待其完成。命令面板登记动作前，命令注册能力必须就绪。
 
 匿名登录页按偏好加载公开页面所需的词包，切换语言时补取缺少的词包并更新界面文字。站点名称始终作为文本写入页面。登录 HTML 使用 `no-store`，普通词包通过 ETag 重验证，Release 中与响应内容摘要匹配的 `portal_v` 资源地址允许长期缓存。
 

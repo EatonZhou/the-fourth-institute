@@ -1,3 +1,4 @@
+const {fixtureScript} = require('../../support/native_fixture_modules.cjs');
 const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
@@ -35,8 +36,8 @@ function fixture() {
   context.window = context;
   dom.window.close();
   vm.createContext(context);
-  for (const file of ['portal_resident_service.js', 'portal_society_service.js', 'resident_projection.js']) {
-    vm.runInContext(fs.readFileSync(fixtureStaticPath(file), 'utf8'), context);
+  for (const file of ['portal_resident_service.mjs', 'portal_society_service.js', 'resident_projection.js']) {
+    vm.runInContext(fixtureScript(fixtureStaticPath(file)), context);
   }
   f.context = context;
   f.service = context.PortalResidentService;

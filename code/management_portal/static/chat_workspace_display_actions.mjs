@@ -1,4 +1,3 @@
-// @classic PortalChatDisplayActions
 export default (() => {
   "use strict";
   // Message meaning is shared by every Resident chat host. Only Home decides

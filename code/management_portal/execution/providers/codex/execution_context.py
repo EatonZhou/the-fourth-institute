@@ -59,6 +59,6 @@ def remember_thread_context(request, *, backend_route_id: str, backend_session_i
             if existing != target:
                 raise ValueError('Codex thread execution context locator changed')
             return
-        atomic_replace_json(path, {'schema':'tfi.codex-thread-context.v1',
+        atomic_replace_json(path, {'schema':'tfi.codex-thread-context',
                                   'route':backend_route_id, 'thread':backend_session_id,
                                   'filename':target.name})

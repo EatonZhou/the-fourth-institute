@@ -444,8 +444,8 @@ def test_question_answer_accepts_non_owner_and_preserves_author(resident_record,
     assert repository.question_set_state(resident_id, source["message_id"]) == "answered"
 
 
-def test_compact_race_preserves_one_canonical_answer_in_real_resident_queue(resident_record):
-    """压缩中无法并入当前轮的问题回答进入队列，重复投递只排队一次"""
+def test_running_resident_queues_one_canonical_answer_on_replay(resident_record):
+    """运行中的 Resident 收到问题回答后排队，重复投递只排队一次"""
     from tests.support.resident_delivery_test_support import published_delivery
     source = persist_question(resident_record)
     resident_id = resident_record["resident_id"]
@@ -458,9 +458,6 @@ def test_compact_race_preserves_one_canonical_answer_in_real_resident_queue(resi
         mock.patch.object(slash_commands, "handle_slash_command", return_value={"handled": False}),
         mock.patch.object(resident_intake_domain, "resolve_context_refs", return_value={}),
         mock.patch.object(resident_prompt_domain, "build_resident_prompt", return_value="prompt"),
-        mock.patch.object(resident_input_queue_domain, "_submit_active_turn_input", side_effect=RuntimeError(
-            "ActiveTurnNotSteerable { turn_kind: Compact }",
-        )),
     ):
         first = published_delivery(resident_protocol.deliver_resident_input({"resident_id": resident_id, "message": answer}, "CASE-A"))
         replay = published_delivery(resident_protocol.deliver_resident_input({"resident_id": resident_id, "message": answer}, "CASE-A"))

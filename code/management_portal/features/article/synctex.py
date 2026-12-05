@@ -130,7 +130,7 @@ def article_source_to_pdf(
         details = re.sub(r"\s+", " ", str(completed.stdout or "")).strip()
         raise LookupError(details or "No PDF position corresponds to this source line")
     return {
-        "schema": "tfi.article-synctex.v1",
+        "schema": "tfi.article-synctex",
         "id": article_id,
         "direction": "source-to-pdf",
         "source": {
@@ -204,7 +204,7 @@ def article_pdf_to_source(
         details = re.sub(r"\s+", " ", str(completed.stdout or "")).strip()
         raise LookupError(details or "No source position corresponds to this PDF point")
     return {
-        "schema": "tfi.article-synctex.v1",
+        "schema": "tfi.article-synctex",
         "id": article_id,
         "direction": "pdf-to-source",
         "pdf": {"page": page_number, "x": x_point, "y": y_point},

@@ -1148,7 +1148,7 @@ def test_lineage_fork_creation_returns_lightweight_result_without_family_rewrite
         fork_title="最终节点名称",
     )
 
-    assert result["schema"] == "tfi.resident-creation-result.v1"
+    assert result["schema"] == "tfi.resident-creation-result"
     assert result["title"] == "最终节点名称"
     assert "family_residents" not in result
     assert "messages" not in result
@@ -1168,7 +1168,7 @@ def test_lineage_fork_creation_returns_lightweight_result_without_family_rewrite
         result["resident_id"],
         "sample_admin",
     )
-    assert detail["schema"] == "tfi.lineage-node-metadata.v1"
+    assert detail["schema"] == "tfi.lineage-node-metadata"
     assert detail["resident_id"] == result["resident_id"]
     assert "view" not in detail
     assert "fork_id" not in detail
@@ -1518,7 +1518,7 @@ def test_workspace_handoff_binding_records_the_same_workspace_in_target_markdown
     exercise_workspace_handoff_binding(future_creation_store)
 
 
-def test_delete_exact_resident_tombstones_only_its_owned_workspace(
+def test_deleting_a_resident_retires_only_its_owned_workspace(
     future_creation_store: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

@@ -1,5 +1,6 @@
 """One leased scanner per database, with retryable and fenced task attempts."""
 from __future__ import annotations
+from management_common.tasks.schema import schema_name
 
 import hashlib
 import logging
@@ -14,9 +15,9 @@ from uuid import uuid4
 from management_common.state.notifications import CHANNEL
 from management_common.tasks.schema import SCANNER_WAKE
 from management_common.tasks import store
-from management_common.tasks.kinds import SERVICES, declaration
+from management_common.tasks.kinds import cleanup_kind, declaration
 from management_common.tasks.attempts import TaskFailure, TaskRetry, attempt_scope
-from management_common.portal.database import _database_schema, portal_database_url
+from management_common.portal.database import portal_database_url
 from management_common.postgres_notifications import listen, notifications
 
 _LOG = logging.getLogger(__name__)
@@ -27,7 +28,7 @@ LEASE_SECONDS = 30
 POLL_SECONDS = 2
 RUN_SLOTS = 8
 EXPIRY_SLOTS = 2
-DEADLINE_REASON = "Business task deadline exceeded"
+
 
 
 def register(kind, run, on_expired, *, on_cancel=None):
@@ -82,7 +83,7 @@ class Scanner:
         self.thread.join(timeout=POLL_SECONDS + 1)
 
     def _listen(self):
-        prefix = f"{_database_schema('business_tasks')}:{SCANNER_WAKE.domain}:"
+        prefix = f"{schema_name()}:{SCANNER_WAKE.domain}:"
         wanted = {prefix + self.owner_service, prefix + "*"}
         while not self.stopping.is_set():
             try:
@@ -208,7 +209,7 @@ class Scanner:
             return
         # A lease can expire while an external action is still returning. Serialize
         # run, expiry and cancellation across all live attempts of this generation.
-        identity = "\0".join((_database_schema("business_tasks"), job["kind"], job["task_id"]))
+        identity = "\0".join((schema_name(), job["kind"], job["task_id"]))
         key = int.from_bytes(hashlib.sha256(identity.encode()).digest()[:8], "big", signed=True)
         with self.database.advisory_lock(key, blocking=False) as held:
             if not held:
@@ -230,12 +231,13 @@ class Scanner:
                 if cancel is not None:
                     with attempt_scope(job):
                         delay = cancel(job["task_id"], job["payload"])
+            elif job["state"] == "expiring":
+                error = store.expiry_reason(job["last_error"]) if handlers else "没有处理方"
+                if handlers:
+                    with attempt_scope(job):
+                        handlers[1](job["task_id"], job["payload"], error)
             elif handlers is None:
                 error = "没有处理方"
-            elif job["state"] == "expiring":
-                with attempt_scope(job):
-                    handlers[1](job["task_id"], job["payload"], DEADLINE_REASON)
-                error = DEADLINE_REASON
             else:
                 with attempt_scope(job):
                     delay = handlers[0](job["task_id"], job["payload"])
@@ -285,7 +287,7 @@ def local_scanner(owner_service):
 
 def service_lifespan(owner_service, contributors=None, *, leadership_changed=None):
     from management_common.feature_contributions import contributions
-    hook = "business_tasks.handlers" if owner_service == "Web" else f"business_tasks.handlers.{owner_service}"
+    hook = f"business_tasks.handlers.{owner_service}"
     if contributors is None:
         contributors = contributions(hook)
     with _REGISTRY_LOCK:
@@ -294,7 +296,7 @@ def service_lifespan(owner_service, contributors=None, *, leadership_changed=Non
     registration = _LOADING.set(handlers)
     try:
         from management_common.directory.cleanup_store import run_cleanup, expire_cleanup
-        register("directory-cleanup." + SERVICES[owner_service], run_cleanup, expire_cleanup)
+        register(cleanup_kind(owner_service, directory=True), run_cleanup, expire_cleanup)
         from management_common.state.deletions import register_handlers as register_deletions
         register_deletions(owner_service, register)
         for _, register_handlers in contributors:
@@ -315,7 +317,3 @@ def service_lifespan(owner_service, contributors=None, *, leadership_changed=Non
             del _SCANNERS[owner_service]
         scanner.stop()
     return stop
-
-
-def web_lifespan(contributors):
-    return service_lifespan("Web", contributors)

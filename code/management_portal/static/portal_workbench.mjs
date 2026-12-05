@@ -16,7 +16,6 @@ import PortalWorkbenchPanelActions from "./portal_workbench_panel_actions.mjs";
 import PortalWorkbenchEditorOpening from "./portal_workbench_editor_opening.mjs";
 import PortalWorkbenchActivityRailItems from "./portal_workbench_activity_rail_items.mjs";
 import PortalWorkbenchActivityRailViews from "./portal_workbench_activity_rail_views.mjs";
-// @classic
 export default (function (global) {
   "use strict";
 

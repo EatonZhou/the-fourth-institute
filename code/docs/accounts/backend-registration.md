@@ -7,7 +7,7 @@ Resident 的每一轮工作通过一个 AI Backend 执行：某个 Provider（Co
 ## 基本概念
 
 - **Provider**：代码中声明的一种后端：它的能力、账号适配器、运行时更新器和会话 Adapter。安装状态（运行时已安装的版本、可用版本、待切换）由运行时更新器给出。
-- **执行账号（execution account）**：一个 Provider 上可以承接模型调用的身份，`account_id` 全局唯一（decision_d40f59f5508f）。按取得方式分三种：`subscription_login`，需要交互登录的订阅账号（Codex、Claude Code、Kimi Code 原生订阅）；`api_profile`，引用一个模型 API 条目的账号（DSH 与 OpenCode 的路线、Claude-on-DeepSeek、独立 API 账号）；`service`，Provider 已有服务身份（例如既有 Kimi Code 服务）；Kimi 也支持独立绑定 API 的 api_profile 账号。
+- **执行账号（execution account）**：一个 Provider 上可以承接模型调用的身份，`account_id` 全局唯一（[ExecutionService 执行账号：目录、额度观察、接单阈值与调度设置](execution-accounts.md)）。按取得方式分三种：`subscription_login`，需要交互登录的订阅账号（Codex、Claude Code、Kimi Code 原生订阅）；`api_profile`，引用一个模型 API 条目的账号（DSH 与 OpenCode 的路线、Claude-on-DeepSeek、独立 API 账号）；`service`，Provider 已有服务身份（例如既有 Kimi Code 服务）；Kimi 也支持独立绑定 API 的 api_profile 账号。
 - **模型 API 条目**：可直接调用的 HTTP 模型接口的登记，表 `model_apis.apis`，详见 [模型 API Registry](model-api-registry.md)。
 - **账号登记（registration）**：数据库中描述一个执行账号的记录；账号适配器从登记派生 `ExecutionAccount`。
 - **登录会话（login session）**：Portal 为一个订阅账号运行的一次登录流程，有设备码或授权链接和状态。
@@ -35,10 +35,10 @@ Resident 的每一轮工作通过一个 AI Backend 执行：某个 Provider（Co
 - **界面参照。** [Windows 官方文件夹选择器](https://learn.microsoft.com/en-us/windows/apps/develop/files/using-file-folder-pickers)与[GNOME Files 实际界面](https://apps.gnome.org/Nautilus/)；以沿用熟悉的浏览行为、提高目录列表占比为依据，替换原先居中大按钮与多排路径表单。
 
 - **订阅账号在页面内登录。** 管理员点“登录”后，Portal 在该账号目录下启动 Provider 原生登录命令。Codex 展示设备码和授权链接；Claude 使用 `claude auth login --claudeai`，展示授权链接，并在 `session.requires_code_input` 为 true 时提供一次性返回码输入。页面通过 `UpdateProviderAccountLogin.authorization_code` 把返回码交给已有的 `awaiting_user` Claude 会话；Codex 不接受该输入。授权完成后，Portal 分别用 `codex login status` 或 `claude auth status --json` 确认成功，账号状态变为 `logged_in`。Kimi 使用该账号本地原生服务的设备授权接口，复用尚有效的授权流程并按 Provider 返回的到期时间显示设备码；取消与认证观察也交给同一服务。凭据及托管模型配置由 Kimi 写入并保存，Portal 只记录公开授权提示与认证状态；订阅目录只暴露已认证的 `managed:kimi-code` 模型，不回退为 Moonshot API 计费。Portal 工具配置仅合并自身 hook 和 MCP 接入，不将脱敏配置写回凭据。
-- **Kimi 登录先选择账号所属区域。** `GetProviderAccountLogin` 返回公开 `login_options`（`regions` 的 id、label 及当前 `region`）；弹窗提供“中国区 / 国际区”，通过 `OpenProviderAccountLogin.region` 提交 `mainland-cn` 或 `global`。新流程默认建议中国区，已有授权流程显示其实际区域；用户点击获取授权后才开始流程。同区域的有效设备码复用，切换区域后由原生服务替换旧授权，并同步更新 Portal 会话有效期。页面在切换时隐藏旧链接和设备码，迟到的旧轮询不能覆盖新流程；失败可重试。区域只影响该账号本次登录，不重写授权 URL、不退出其他账号。其他 Provider 的登录行为保持不变。
+- **Kimi 登录先选择账号所属区域。** `GetProviderAccountLogin` 返回公开 `login_options`（`regions` 的 id、label 及当前 `region`）；弹窗提供“中国区 / 国际区”，通过 `CreateProviderAccountLogin.options.region` 提交 `mainland-cn` 或 `global`。新流程默认建议中国区，已有授权流程显示其实际区域；用户点击获取授权后才开始流程。同区域的有效设备码复用，切换区域后由原生服务替换旧授权，并同步更新 Portal 会话有效期。页面在切换时隐藏旧链接和设备码，迟到的旧轮询不能覆盖新流程；失败可重试。区域只影响该账号本次登录，不重写授权 URL、不退出其他账号。其他 Provider 的登录行为保持不变。
 - **Codex 登录同步到运行中的后台。** 原生 CLI 确认设备授权成功后，Portal 启动或复用该账号的 App Server，再调用 `account/read` 并指定 `refreshToken:true`，让后台重新读取最新授权。仅启动已运行的服务不会刷新它持有的登录状态；同步使用原生协议，不由 Portal 读取或转发凭据，也不重启后台或替换 Resident 会话。原生读取成功后记录新的登录观察，读取前开始的迟到观察不能覆盖它。后台暂不可用时保留已完成的设备登录，后续接入测试继续报告实际后台错误。
 - **每个账号同一时间只有一个登录会话。** 会话状态为 `pending`、`awaiting_user`、`succeeded`、`failed`、`expired`；15 分钟内未完成即过期，可以重新开始。跨进程互斥由账号文件锁保证；取消终止登录进程组。`GetProviderAccountLogin` 同时返回 `session` 与 `login_state`，尚未开始过登录时 `session` 为 null。页面只接收解析后的验证码、链接、状态与固定错误提示，不接收原始 CLI 输出或凭据文件。Claude 返回码经权限 600 的私有 Unix socket 送入活跃进程 stdin，不写入数据库、文件或回执，也不回显。
-- **登录状态持续观察，并与登记配置分开保存。** `execution_accounts.login_sessions` 保存一次登录流程；`login_states` 以 `account_id` 为主键保存 `state` 和 `observed_at`，观察值为 `logged_in`、`login_expired`、`logged_out`。认证观察不修改登记配置版本，较旧观察不能覆盖较新的登录结果。AccountMonitor（decision_d40f59f5508f）在 Provider 报告认证失败时标为 `login_expired`；有效 Provider 观察或成功登录恢复 `logged_in`。登记公开对象与账号列表共用该观察，Home 和管理分栏显示状态并提供“重新登录”；非订阅账号显示 `not_applicable`。
+- **登录状态持续观察，并与登记配置分开保存。** `execution_accounts.login_states` 以 `account_id` 为主键，同时保存当前登录流程和认证观察的 `state` 和 `observed_at`，观察值为 `logged_in`、`login_expired`、`logged_out`。认证观察不修改登记配置版本，较旧观察不能覆盖较新的登录结果。AccountMonitor（[ExecutionService 执行账号：目录、额度观察、接单阈值与调度设置](execution-accounts.md)）在 Provider 报告认证失败时标为 `login_expired`；有效 Provider 观察或成功登录恢复 `logged_in`。登记公开对象与账号列表共用该观察，Home 和管理分栏显示状态并提供“重新登录”；非订阅账号显示 `not_applicable`。
 
 登录状态的持久观察保持时间栅栏：只有来源时间不早于当前记录的观察才可更新，不能因状态看起来相同而放宽旧结果保护。相同账号的 `state` 与 `observed_at` 都完全相同时，重复观察不更新当前 `login_states` 行；同时间但状态变化仍可更新，新时间但状态相同仍推进时间栅栏，较旧观察仍拒绝覆盖，记录删除后相同来源观察仍可重新插入。
 
@@ -64,7 +64,7 @@ Resident 的每一轮工作通过一个 AI Backend 执行：某个 Provider（Co
 
 ### 与发行的关系
 
-发行内容附带 Provider 接入代码，使用者通过现有管理页面或指令登记自己的 AI Backend，所需运行时按 decision_e587fe1c472e 安装。
+发行内容附带 Provider 接入代码，使用者通过现有管理页面或指令登记自己的 AI Backend，所需运行时按 [Provider 运行时的安装、依赖更新与 Codex App Server 部署](../providers/runtime-installation.md) 安装。
 
 发行数据库去除源站点执行账号绑定和认证数据。导入后由目标实例配置可用账号（decision_15aab18c0ab3）。
 
@@ -84,7 +84,7 @@ CheckProviderAccount 使用普通 ExecutionService 提交最小消息，禁止�
 | `RegisterProviderAccount` | 新建执行账号登记：`account_id`、`provider`、`kind`、可选 `route_id`、`config`、初始并发和启停状态；`api_profile` 用 `config.api_id` 引用已有接口，可附带一次性 `secret` 更新凭据 |
 | `UpdateProviderAccountRegistration` | 业务参数为 `account_id`、`changes`，修改配置、`enabled` 与初始并发；版本前提通过调用信封 `expected_version` 传入 |
 | `DeleteProviderAccount` | 删除空闲账号的登记与服务实例，保留账号目录 |
-| `OpenProviderAccountLogin`、`UpdateProviderAccountLogin`、`GetProviderAccountLogin`、`CancelProviderAccountLogin` | Open 打开订阅登录会话；Update 向现有 Claude 会话提交 `authorization_code`；会话带 `requires_code_input`；Get 同时返回 `login_state`，无会话时 `session:null`；Cancel 取消登录 |
+| `CreateProviderAccountLogin`、`UpdateProviderAccountLogin`、`GetProviderAccountLogin`、`CancelProviderAccountLogin` | Create 打开订阅登录会话；Update 向现有 Claude 会话提交 `authorization_code`；会话带 `requires_code_input`；Get 同时返回 `login_state`，无会话时 `session:null`；Cancel 取消登录 |
 | `ListProviderAccounts`、`UpdateProviderAccount` | 现有指令：账号目录与额度读数、调度设置；列表附带 `registration`、`registration_version`、`kind`、`enabled`、`login_state`，登记对象提供配置、初始并发及 admin 可见的主机路径 |
 | `ListModelApis`、`CreateModelApi`、`UpdateModelApi`、`DeleteModelApi` | 现有指令；创建与更新增加可选的一次性 `secret` |
 
@@ -114,7 +114,7 @@ Provider 版本检查只观察可用版本，不安装或激活运行时，也�
 
 ## API 与 Agent 运行器的兼容入口
 
-模型 API 编辑器按 Provider 声明提供执行器选择。上游原生协议与本机转换后的 Harness 能力分开呈现，协议名称、转换边界和路线兼容性的唯一规范由 decision_6c2f91a7d84e 拥有：Claude Code 与 Codex 可经声明的本机转换使用三种文本协议，其他运行器保持自身原生要求；Jev 只提供直连。协议探测不把本机转换当成上游原生能力，不能要求用户为选择运行器虚报上游协议。HTTP 协议兼容不证明模型具备 Agent 工具语义；接入仍须用户主动发起真实测试，登记和展示不消耗模型调用。
+模型 API 编辑器按 Provider 声明提供执行器选择。上游原生协议与本机转换后的 Harness 能力分开呈现，协议名称、转换边界和路线兼容性的唯一规范由 [LLM API Registry 与直连 Model API Backend](model-api-registry.md) 拥有：Claude Code 与 Codex 可经声明的本机转换使用三种文本协议，其他运行器保持自身原生要求；Jev 只提供直连。协议探测不把本机转换当成上游原生能力，不能要求用户为选择运行器虚报上游协议。HTTP 协议兼容不证明模型具备 Agent 工具语义；接入仍须用户主动发起真实测试，登记和展示不消耗模型调用。
 
 Kimi API 账号的模型目录来自所绑定的 API，并拥有独立本地服务与会话目录；不修改既有 Kimi 服务账号。DSH 允许多个显式绑定的 Messages API 账号，并依据各自声明传递认证和请求头。账号注册、测试、停用和删除复用公共登记及引用保护，不为新增执行器绕开繁忙状态或会话引用检查。模型与执行器选择不依据模型名称猜测接口协议。
 
@@ -124,7 +124,7 @@ Kimi API 账号的模型目录来自所绑定的 API，并拥有独立本地服�
 
 ## 保存模型 API 后的兼容路线
 
-CreateModelApi 与 UpdateModelApi 成功保存已启用接口后，Execution 按 decision_6c2f91a7d84e 的兼容性合同补齐直连及 Harness 登记并返回 accounts；已有身份与状态复用。前端选择的运行器只决定后续接入测试，不限制 Resident 可选的兼容路线。登记过程不安装运行器、不初始化模型回合。
+CreateModelApi 与 UpdateModelApi 成功保存已启用接口后，Execution 按 [LLM API Registry 与直连 Model API Backend](model-api-registry.md) 的兼容性合同补齐直连及 Harness 登记并返回 accounts；已有身份与状态复用。前端选择的运行器只决定后续接入测试，不限制 Resident 可选的兼容路线。登记过程不安装运行器、不初始化模型回合。
 
 已有同 API、同 Provider 的路线直接复用（含停用路线），不改变 ID、并发与停用设置。直连优先复用与 API 同 ID 的已有原生路线；新建直连以 API ID 为账号 ID，新 Harness 默认以 <api_id>-<provider> 命名，超长或冲突使用稳定摘要。API ID 必须满足执行账号 ID 格式，不能占用无关账号。新路线使用统一登记默认值，初始并发为 10。UpdateModelApi 的空 changes 可用于补齐既有 API；删除 API 或移除协议仍受执行账号引用保护。
 
@@ -134,7 +134,7 @@ CreateModelApi 与 UpdateModelApi 成功保存已启用接口后，Execution 按
 
 账号选择是 Execution 的独立策略，输入为后端、模型/推理强度、账号种类及计费范围和账号观察；不负责修改 Session。Resident 执行设置的 account_selection 只有 auto 和 fixed。auto 不代表某个优先账号，fixed 才是明确固定账号。已有明确路线且无自动选择意图的 Resident 保持固定，已有 Session 不在升级时重建。
 
-普通启动的账号候选、登录与额度观察、模型目录新鲜度及真实用量失败的恢复策略统一由执行账号协议 decision_d40f59f5508f 拥有，本协议不复制另一套启动准入规则。账号登记和显式后端顺序提供可选账号与计费范围；监控样本或模型目录缺失、过期不额外阻止普通启动，已确认登出或停用的账号仍不可自动选择。实际认证与模型错误由真实调用报告，不把未知观察标成成功。显式付费 credits 与会话替换的受理边界分别沿执行账号协议和 decision_c47a13e8b962。
+普通启动的账号候选、登录与额度观察、模型目录新鲜度及真实用量失败的恢复策略统一由执行账号协议 [ExecutionService 执行账号：目录、额度观察、接单阈值与调度设置](execution-accounts.md) 拥有，本协议不复制另一套启动准入规则。账号登记、模型能力和显式计费范围限定可选账号；监控样本或模型目录缺失、过期不额外阻止普通启动，已确认登出或停用的账号仍不可自动选择。实际认证与模型错误由真实调用报告，不把未知观察标成成功。显式付费 credits 与会话替换的受理边界分别沿执行账号协议和 [Resident Session 重启、账号切换与上下文清空](../routing/session-account-switch.md)。
 
 现有会话有效时保持实际绑定，不能因其他账号余额更大而迁移。真实用量错误且开启故障切换时沿现有 RestartSession 幂等、等待在途工作、事务回滚流程保留有效上下文；自动路径使用 preserve，不能静默 compact、fresh 或重新投递结果不确定的业务。仅原有失败输入恢复规则可恢复已确认失败的输入。没有完整保留能力时保持原会话并报告等待原因。
 
@@ -142,6 +142,6 @@ Resident 通过所选账号确定 Provider 和路线。自动选择在符合所�
 
 ### Resident 的额度自动切换
 
-Resident Settings 提供“在当前帐号额度用完时是否自动切换”开关，以独立的 execution_settings.auto_switch_on_quota 布尔值保存。设置保存不改变已有绑定；只有真实用量失败才按执行者的显式切换策略寻找目标。额度与迁移的唯一决策及状态所有权见 decision_d40f59f5508f。
+Resident Settings 提供“在当前帐号额度用完时是否自动切换”开关，以独立的 execution_settings.auto_switch_on_quota 布尔值保存。设置保存不改变已有绑定；只有真实用量失败才按执行者的显式切换策略寻找目标。额度与迁移的唯一决策及状态所有权见 [ExecutionService 执行账号：目录、额度观察、接单阈值与调度设置](execution-accounts.md)。
 
 发送受理不触发额度弹卡。真实失败的人工恢复可打开原账号选择卡，按管理权限列出后端；取消保留原输入和会话。自动恢复与历史操作沿原幂等意图，不重复派单。

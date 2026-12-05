@@ -1,4 +1,5 @@
 """Bounded, actor-scoped resolution of heterogeneous resource addresses."""
+import logging
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
 from contextlib import ExitStack
@@ -22,7 +23,8 @@ def resolve(service, addresses, actor):
             return {"status": "denied"}
         except (KeyError, FileNotFoundError, ValueError):
             return {"status": "missing"}
-        except Exception:
+        except Exception as error:
+            logging.getLogger(__name__).warning("read failed (%s)", type(error).__name__)
             # A failed domain provider cannot suppress unrelated references.
             return {"status": "unavailable"}
 
@@ -38,7 +40,8 @@ def resolve(service, addresses, actor):
         if roots:
             try:
                 scope.enter_context(service._access.reference_batch(roots, actor=actor))
-            except Exception:
+            except Exception as error:
+                logging.getLogger(__name__).warning("resolve failed (%s)", type(error).__name__)
                 # Keep ordinary per-item permission checks if bulk evaluation is unavailable.
                 pass
         reads = {a: _workers.submit(copy_context().run, read, a) for a in unique}

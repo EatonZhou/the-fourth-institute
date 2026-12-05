@@ -489,7 +489,7 @@ def test_active_codex_turn_accepts_durable_appended_input(
             timeout_seconds=1.0,
         )["turn_controls"][0]
 
-        assert control["schema"] == "tfi.execution-input-control.v1"
+        assert control["schema"] == "tfi.execution-input-control"
         assert control["expected_turn_id"] == "turn-active"
         assert control["input"] == [
             {"type": "text", "text": "focus on the UI first"}

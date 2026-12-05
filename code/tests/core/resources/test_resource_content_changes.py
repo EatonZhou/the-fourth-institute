@@ -203,7 +203,6 @@ def test_signed_resource_update_propagates_execution_and_returns_own_receipts(re
     service = ResourceService(index_provider=index)
     monkeypatch.setattr(service, "_existing_identity", lambda resource_id, *a, **k: service.validate_id(resource_id))
     monkeypatch.setattr(service, "_require_mutation_actor", Mock())
-    monkeypatch.setattr(service, "_notify_mutation", Mock(return_value={}))
     def update(resource_id, payload, **context):
         record_text_change(resource_id, "item.md", "before", payload["text"])
         return {"resource_id": resource_id, "text": payload["text"]}

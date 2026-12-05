@@ -19,7 +19,7 @@ FEATURE = {
     'contributions': {
         'state.declarations': 'management_portal.features.telepus.declaration:STATE',
         'state.cleanup.Web.telepus:resident': 'management_portal.features.telepus.derived_rows:cleanup_objects',
-        'business_tasks.handlers': 'management_portal.features.telepus.telegram_outbox:register_handlers',
+        'business_tasks.handlers.Web': 'management_portal.features.telepus.telegram_outbox:register_handlers',
         'tools.handlers': 'management_portal.features.telepus.tools',
         'tools.declarations': 'management_portal.features.telepus.tool_declarations',
         'web.page_tools': 'management_portal.features.telepus.page_access:PAGE_TOOLS',

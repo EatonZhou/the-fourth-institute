@@ -36,8 +36,8 @@ Hooks:
 ``state.declarations`` ``StateDeclaration``
     Declare owned tables, notifications, objects, streams, reads, tasks and cleanup.
 
-``business_tasks.handlers`` ``() -> None``
-    Register Web-owned task callbacks. Other owners load business_tasks.handlers.<owner_service>.
+``business_tasks.handlers.<owner_service>`` ``() -> None``
+    Register the named owner service's task callbacks.
 ``watchboard.application``
     A Watchboard application module (``watchboards/service.py``).
 ``isa.instructions``
@@ -120,17 +120,6 @@ Hooks:
     Registered targets governed by a feature's workflow declarations. Each
     record carries resident_id, lineage_id, name and application; each feature
     returns only its own application targets.
-``workflow.script_migration`` ``(source: str, *, script_path: str | None = None) -> str``
-    Pure, idempotent migration of a complete feature-owned Effect script.
-    Return the original source unchanged when it is not owned. Each provider
-    receives the same original source; more than one replacement is an error.
-    Providers perform no I/O or mutations and own all workflow/result semantics.
-    Missing features contribute nothing; invalid results and errors propagate.
-    Society owns current-definition validation, in-flight guards and persistence;
-    journals, review drafts and published history never enter this hook.
-    Exporters may supply an absolute target script_path. Owners declaring this
-    keyword receive it unchanged; existing source-only owners retain their
-    contract. Owner exceptions propagate without retrying with other arguments.
 ``test.fixtures`` ``(root, manifest, actor, *, timeout) -> (report, errors)``
     Release what a test run created under ``root``; the report joins the
     cleanup receipt, errors keep the run's files for another attempt.
@@ -200,7 +189,6 @@ Hooks:
 from __future__ import annotations
 import importlib
 import importlib.util
-import inspect
 import logging
 from functools import cache
 from pathlib import Path
@@ -230,8 +218,7 @@ CORE_AREAS = (
                        'state.cleanup.Web.workbench:node': 'management_portal.workbench.derived_rows:cleanup_objects',
                        'project.deletion_transaction': 'management_portal.workbench.project_deletion:prepare',
          'instance.update': 'management_portal.workbench.instance_update:update',
-         'business_tasks.handlers': 'management_portal.workbench.durable_tasks:register',
-         'workflow.script_migration': 'management_portal.workbench.studio_credentials:migrate_studio_script',
+         'business_tasks.handlers.Web': 'management_portal.workbench.durable_tasks:register',
          'isa.instructions': 'management_portal.workbench.page_instructions',
          'web.instructions': 'management_portal.workbench.native_page_isa',
          'web.workbench_http': 'management_portal.workbench.http:handle',
@@ -241,6 +228,8 @@ CORE_AREAS = (
 _CORE_CONTRIBUTORS = (*CORE_AREAS,
     PortalFeature(key='release-events', title='Release events', order=15,
                   contributions={'state.declarations': 'management_common.portal.state_inventory:STATE'}),
+    PortalFeature(key='page-snapshots', title='Page snapshot changes', order=15,
+                  contributions={'state.declarations': 'management_portal.notifications.view_changes:STATE'}),
     PortalFeature(key='identity-state', title='identity-state', order=15,
                   contributions={'state.cleanup.Web.identity:resident': 'management_portal.identity.agent_token_auth:cleanup_resident_tokens',
                        'state.declarations': 'management_portal.permission_system.state_declaration:IDENTITY'}),
@@ -376,29 +365,6 @@ def contribution(hook: str) -> Any | None:
     """The part of the one installed feature contributing to ``hook``."""
     found = contributions(hook)
     return found[0][1] if found else None
-
-
-def migrate_workflow_script(source: str, *, script_path: str | None = None) -> str:
-    """Ask installed domain owners to migrate a script without chaining owners."""
-    result = source
-    for _feature, provider in contributions('workflow.script_migration'):
-        kwargs = {}
-        if script_path is not None:
-            parameters = inspect.signature(provider).parameters
-            parameter = parameters.get('script_path')
-            if (parameter is not None and parameter.kind in (
-                    inspect.Parameter.POSITIONAL_OR_KEYWORD, inspect.Parameter.KEYWORD_ONLY)
-                    or any(p.kind == inspect.Parameter.VAR_KEYWORD for p in parameters.values())):
-                kwargs['script_path'] = script_path
-        candidate = provider(source, **kwargs)
-        if not isinstance(candidate, str):
-            raise TypeError('feature script migration must return a string')
-        if candidate == source:
-            continue
-        if result != source:
-            raise ValueError('multiple features own the script migration')
-        result = candidate
-    return result
 
 
 def resident_input_variants(snapshot: dict, prompt: str) -> dict | None:

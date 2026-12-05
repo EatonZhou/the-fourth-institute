@@ -119,15 +119,7 @@ worktree 快进到该提交，从 Release 推送远端，然后通过独立控�
 返回 activation.queued 时读取 activation.receipt，只有回执 ok=true 才能报告激活成功；
 排队回执不是健康验收，Web 自身重启不会终止该控制任务。
 
-一个浏览器页面由 HTML 和多份脚本组成时，这些文件只有来自同一提交才能一起工作。
-`code/scripts/portal_release_units.py` 登记这样的兼容单元：Lineage 工作台一组；
-Chat 工作区的入口脚本 `portal_chat_workspace.js`、全部 `chat_workspace_*.js` 模块
-和按载入顺序列出它们的脚本组清单 `management_portal/script_groups.json` 一组。
-`--path` 选中单元内任一文件时，工具发布整个单元，结果的 `release_unit_paths` 列出
-随行的文件；单元内未修改的文件不增加提交内容。页面只写
-`<script data-portal-script-group="chat-workspace"></script>`，服务端发出页面前把它
-展开为组内脚本；新增 Chat 模块时只在 `script_groups.json` 中登记它，再发布模块或
-清单中的任一个即可。
+浏览器页面从原生模块入口加载依赖。发布工具根据页面和功能声明识别入口，沿模块导入关系收集同一提交需要提供的文件。选中单元成员时，发布路径扩展到该单元，结果的 `release_unit_paths` 列出随行文件。
 
 发布自己改过的文件时，同一个文件里可能还留着别人写到一半的改动。完全不用在意别人
 是否有其他修改，直接发布你所修改的文件；别人没写完的部分一并带上也无所谓，已有暂存内容

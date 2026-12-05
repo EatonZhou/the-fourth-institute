@@ -191,8 +191,6 @@ def install_execution_support(owners, monkeypatch, tmp_path=None, *,
     monkeypatch.setattr(owners.server, "accounts", accounts)
     monkeypatch.setattr(owners.server.preparation, "accounts", accounts)
     monkeypatch.setattr(owners.server.quota_monitor, "accounts", accounts)
-    from management_portal.execution.providers import codex_app_server_threads
-    monkeypatch.setattr(codex_app_server_threads, "THREAD_LOCK_ROOT", root / "thread-locks")
     transport = RecordedCodexTransport(response_text)
     backend = CodexBackend(client_factory=lambda _socket: transport)
     runtime = ExecutionRuntime(agent_providers={"codex": backend}, state_root=root,

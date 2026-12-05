@@ -7,7 +7,7 @@ const vm = require('node:vm');
 const {readHatgModule, createHatgModule} = require('./hatg_modules.cjs');
 
 const staticRoot = path.resolve(__dirname, '../../../management_portal/static');
-const source = fs.readFileSync(path.join(staticRoot, 'lineage_element_fields.js'), 'utf8');
+const source = fs.readFileSync(path.join(staticRoot, 'lineage_element_fields.mjs'), 'utf8');
 const tag = (parts, ...values) => parts.reduce((text, part, index) => text + part + (values[index] ?? ''), '');
 const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, char => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
@@ -30,7 +30,7 @@ function functions(file, names, dependencies) {
   vm.runInContext(code, scope);
   return scope;
 }
-const {recipientResults} = functions('lineage_element_fields.js', ['recipientResults'], {});
+const {recipientResults} = functions('lineage_element_fields.mjs', ['recipientResults'], {});
 // The Function Block Menu's recipient presentation, through its module interface.
 vm.runInContext(readHatgModule('hatg_function_block_menu.js'), context);
 const menu = window.PortalHatgFunctionBlockMenu;
@@ -87,7 +87,7 @@ test('bulk partial coverage preserves untouched missing fields; explicit close w
   const added = recipientResults(effects, new Map([['bob', 'all']]));
   assert.ok(added.every(item => item.changed && item.recipients[0] === 'bob'));
 
-  const preview = functions('lineage_element_fields.js', ['resultText', 'previewHtml'], {
+  const preview = functions('lineage_element_fields.mjs', ['resultText', 'previewHtml'], {
     t: i18n.t, i18n: () => i18n, esc: escapeHtml, recipientNames: names => names.join('、'),
     total: effects.length, results: () => removed,
     sameList: (left, right) => JSON.stringify(left) === JSON.stringify(right),

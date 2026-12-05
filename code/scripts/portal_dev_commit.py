@@ -45,19 +45,13 @@ def commit_staged(root: Path, message: str) -> str:
     return git(root, 'rev-parse', 'HEAD').decode().strip()
 
 
-def prepare_revision(root, artifacts, *, baseline, message, code_directory='code'):
+def prepare_revision(root, artifacts, *, message, code_directory='code'):
     """Build one reviewed tree. A message commits the index; None reviews HEAD."""
     from scripts.portal_frontend_assets import prepared_snapshot
-    from scripts.portal_seed_build import has_source, prepared_seed
-    from scripts.portal_seed_inventory import refresh_staged_inventory, verify_publication_inventory
+    from scripts.portal_seed_build import prepared_seed
 
     staging = message is not None
     tree = (git(root, 'write-tree') if staging else git(root, 'rev-parse', 'HEAD^{tree}')).decode().strip()
-    if not has_source(root, tree):
-        # Old repositories track the generated inventory itself.
-        if staging and refresh_staged_inventory(root, baseline):
-            tree = git(root, 'write-tree').decode().strip()
-        verify_publication_inventory(root, tree, baseline)
     snapshot = artifacts.enter_context(prepared_snapshot(root, tree, code_directory))
     seed = artifacts.enter_context(prepared_seed(root, tree))
     source = commit_staged(root, message) if staging else git(root, 'rev-parse', 'HEAD').decode().strip()
@@ -66,9 +60,9 @@ def prepare_revision(root, artifacts, *, baseline, message, code_directory='code
     return source, snapshot, seed
 
 
-def commit(root: Path, requested: tuple[str, ...], message: str, *, all_files=False, baseline='HEAD') -> str:
+def commit(root: Path, requested: tuple[str, ...], message: str, *, all_files=False) -> str:
     """Stage the requested paths and commit the reviewed index, without publishing."""
     stage_paths(root, requested, all_files=all_files)
     with ExitStack() as artifacts:
-        source, _, _ = prepare_revision(root, artifacts, baseline=baseline, message=message)
+        source, _, _ = prepare_revision(root, artifacts, message=message)
         return source

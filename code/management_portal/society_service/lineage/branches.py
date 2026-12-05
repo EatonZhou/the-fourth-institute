@@ -30,7 +30,7 @@ def absorb_lineage_node_context(lineage_id: str, payload: dict[str, Any], actor:
         lineage_branch_transitions.absorption_request(payload)
     )
     with lineage_aggregate.lineage_scope(lineage_id):
-        baseline = lineage_aggregate.read_lineage(lineage_id, actor=actor)
+        baseline = lineage_aggregate.read_lineage(lineage_id, actor=actor, include_runtime=True)
         lineage_aggregate.ensure_manager(baseline, actor_id)
         source_snapshot, target_snapshot = (
             lineage_branch_transitions.absorption_nodes(
@@ -51,7 +51,7 @@ def absorb_lineage_node_context(lineage_id: str, payload: dict[str, Any], actor:
     now = lineage_state._now_iso()
 
     with lineage_aggregate.lineage_scope(lineage_id):
-        current = lineage_aggregate.read_lineage(lineage_id, actor=actor)
+        current = lineage_aggregate.read_lineage(lineage_id, actor=actor, include_runtime=True)
         lineage_aggregate.ensure_manager(current, actor_id)
         current_nodes = {str(node.get("id") or ""): node for node in current.get("nodes") or [] if isinstance(node, dict)}
         if source_resident_id not in current_nodes or target_resident_id not in current_nodes:
@@ -88,7 +88,7 @@ def absorb_lineage_node_context(lineage_id: str, payload: dict[str, Any], actor:
 
     delivered_at = lineage_state._now_iso()
     with lineage_aggregate.lineage_scope(lineage_id):
-        current = lineage_aggregate.read_lineage(lineage_id, actor=actor)
+        current = lineage_aggregate.read_lineage(lineage_id, actor=actor, include_runtime=True)
         finalized_lineage = lineage_branch_transitions.finish_absorption(
             current, absorption_edge_id,
             status=delivery_status,
@@ -182,7 +182,7 @@ def create_lineage_branch(
     ) as owned, lineage_aggregate.lineage_scope(lineage_id):
         if not owned:
             raise LineageConflictError("Fork edge is already being attached")
-        previous = lineage_aggregate.read_lineage(lineage_id, actor=actor)
+        previous = lineage_aggregate.read_lineage(lineage_id, actor=actor, include_runtime=True)
         lineage_aggregate.ensure_manager(previous, actor_id)
 
         # The graph and Resident membership must be checked in one short
@@ -288,7 +288,7 @@ def _discard_unattached_branch(lineage_id: str, resident_id: str, actor: str, *,
         record = record_domain.find_resident(resident_id)
         if not record:
             return
-        graph = lineage_aggregate.read_lineage(lineage_id, actor=actor)
+        graph = lineage_aggregate.read_lineage(lineage_id, actor=actor, include_runtime=True)
         if any(edge.get("id") == edge_id and edge.get("source") == source and edge.get("target") == resident_id
                for edge in graph.get("edges", [])):
             return
@@ -509,7 +509,7 @@ def promote_seed_node(
     if not seed_id:
         raise ValueError("采纳 Seed 需要 seed_id")
     with lineage_aggregate.lineage_scope(lineage_id):
-        previous = lineage_aggregate.read_lineage(lineage_id, actor=actor)
+        previous = lineage_aggregate.read_lineage(lineage_id, actor=actor, include_runtime=True)
         lineage_aggregate.ensure_manager(previous, actor_id)
         seed = _program_seed_component(previous, seed_id)
         if not seed:

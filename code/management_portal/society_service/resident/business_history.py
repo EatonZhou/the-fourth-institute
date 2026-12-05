@@ -93,11 +93,13 @@ def page(resident_id, actor, *, cursor='', limit=50, input_message_id=''):
         subject = authorized[cache_key]
         if not subject:
             continue
-        state = repository.input_states_by_id([(resident_id, message['message_id'])]).get((resident_id, message['message_id']), {})
         rows.append({'input_message_id': message['message_id'], 'business_context': context,
-                     'label': subject['label'], 'created_at': message.get('created_at', ''),
-                     'state': state.get('state', 'unknown'), 'error': state.get('error', ''),
-                     'reply_message_ids': state.get('reply_message_ids', [])})
+                     'label': subject['label'], 'created_at': message.get('created_at', '')})
         if len(rows) == limit:
             break
+    states = repository.input_states_by_id([(resident_id, row['input_message_id']) for row in rows]) if rows else {}
+    for row in rows:
+        state = states.get((resident_id, row['input_message_id']), {})
+        row.update(state=state.get('state', 'unknown'), error=state.get('error', ''),
+                   reply_message_ids=state.get('reply_message_ids', []))
     return {'attempts': rows, 'next_page_token': next_cursor, 'default_view': default_view(target, repository)}

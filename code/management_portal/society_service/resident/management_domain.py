@@ -2,8 +2,8 @@
 
 Rename, retitle, move identities, change state, reset context."""
 from __future__ import annotations
+from management_common.clock import utc_now
 from contextlib import ExitStack
-from datetime import datetime, timezone
 from typing import Any, Callable, Mapping
 import copy
 from management_common.actor_identity import canonical_actor_id
@@ -65,7 +65,7 @@ def _change_resident_intake_state(
         result = _commit_manual_resident_intake_state(
             record, next_state, allow_quota_override=human_actor and allow_quota_override,
         )
-    result["quota_override_pending"] = not resident_input_queue_domain.sync_resident_quota_overrides([record])
+    result["quota_override_pending"] = False
     if next_state == resident_state.INTAKE_OPEN:
         from ..lifecycle import notify_execution_binding
         notify_execution_binding(resident_id)
@@ -181,7 +181,7 @@ def _commit_context_clear(record: dict, actor: str, job: dict, *, deferred: dict
     next_record = copy.deepcopy(record)
     next_record.update({"session_state": "ready", "last_error": "", "updated_at": now})
     # The boundary excludes the old Session and every pending memory handoff.
-    next_record["context_reset_at"] = datetime.now(timezone.utc).isoformat(
+    next_record["context_reset_at"] = utc_now().isoformat(
         timespec="milliseconds").replace("+00:00", "Z")
     for key in (
         "last_token_usage", "last_token_usage_at",
@@ -342,7 +342,7 @@ def rename_resident_identity(resident_id: str, actor: str, title: str) -> dict:
 
 def move_resident_identities(
     source_id: str, target_id: str, resident_ids: list[str], actor: str,
-    commit_graphs: Callable[[dict[str, dict[str, Any]]], None],
+    commit_graphs: Callable[[dict[str, dict[str, Any]], list[dict[str, Any]]], None],
 ) -> list[dict[str, Any]]:
     """Publish a batch membership transition and workspace intents in one transaction.
 
@@ -402,7 +402,7 @@ def move_resident_identities(
                 projections[resident_id] = _resident_lineage_node_projection(record)
                 operation_id = resident_workspace_domain.enqueue_resident_lineage_move(record, transfer, source_id, previous_path)
                 operations.append({"resident_id": resident_id, "operation_id": operation_id})
-            commit_graphs(projections)
+            commit_graphs(projections, operations)
             return operations
 
         try:

@@ -1,5 +1,4 @@
 import PortalChatWorkspaceMessageContent from "./chat_workspace_message_content.mjs";
-// @classic PortalChatWorkspaceMessageActions
 export default (() => {
   // What a reader can do to one Workspace's messages: the menu a right-click
   // opens (the gap after a message belongs to it), copying a message or its run

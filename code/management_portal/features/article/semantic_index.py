@@ -408,7 +408,7 @@ class _ArticleSemanticIndex:
 
     def payload(self, article_id: str, primary: str, *, truncated: bool) -> dict[str, Any]:
         return {
-            "schema": "tfi.article-semantic-index.v1",
+            "schema": "tfi.article-semantic-index",
             "id": article_id,
             "primary_file": primary,
             "generated_at": utc_now_iso(),

@@ -554,7 +554,7 @@ def build_report(manifest, since, until, timezone_name='Asia/Hong_Kong', cache=N
                                               manifest.get('ignored_provider_events') or ()),
                               declared_plans(manifest.get('plan_periods'), a['account_id']))
                for a in accounts]
-    return {'schema': 'tfi.provider-weekly-usage.v1', 'since': iso(start), 'until': iso(end),
+    return {'schema': 'tfi.provider-weekly-usage', 'since': iso(start), 'until': iso(end),
             'generated_at': iso(datetime.now(timezone.utc)), 'provider_usage_refresh_requested': False,
             'portal_provenance': manifest.get('portal_provenance', {'status': 'not_supplied'}),
             'provider_events_imported': bool(manifest.get('provider_events')),
@@ -616,7 +616,7 @@ def collect_portal(call, since, until, max_pages, timezone_name='Asia/Hong_Kong'
             item['current_quota_windows'] = [{k: w.get(k) for k in ('id', 'quota_group', 'resets_at', 'observed_at', 'stale')}
                                              for w in account.get('rate_limits') or []]
             result.append(item)
-    return {'schema': 'tfi.provider-weekly-usage.v1', 'since': since, 'until': until, 'accounts': result}
+    return {'schema': 'tfi.provider-weekly-usage', 'since': since, 'until': until, 'accounts': result}
 
 
 def main(argv=None, *, portal_call=None):
@@ -707,7 +707,7 @@ def main(argv=None, *, portal_call=None):
             parser.error('Portal export window must not exceed 60 days')
         from scripts.resident_hatg_instruction import execute
         def resident_call(name, **arguments):
-            return execute(args.resident_id, {'schema': 'tfi.hatg-instruction.v2', 'instruction': name,
+            return execute(args.resident_id, {'schema': 'tfi.hatg-instruction', 'instruction': name,
                            'arguments': arguments, 'idempotency_key': 'usage-report:' + uuid.uuid4().hex},
                            request_timeout=30, max_attempts=1)['result']
         if portal_call is not None:

@@ -336,18 +336,17 @@ def test_scoped_tool_commits_its_reservation_allocation_and_owner_together(servi
     with lifecycle_scope(scope, actor='alice'):
         with monkeypatch.context() as patch:
             def reject(*args, **kwargs):
-                raise ValueError('tool audit rejected')
-            patch.setattr(tool_store, '_audit', reject)
-            with pytest.raises(ValueError, match='tool audit rejected'):
+                raise ValueError('name validation failed')
+            patch.setattr(tool_store, '_check_name', reject)
+            with pytest.raises(ValueError, match='name validation failed'):
                 service.register('tool', FIELDS, actor='alice', operation_id='test-tool')
         rid = ledger.existing('tool', FIELDS, actor='alice', operation_id='test-tool')
         with ledger._database.read() as conn:
-            assert tuple(conn.execute('SELECT completed,failed FROM resource_registration_operations '
-                                      'WHERE resource_id=%s', (rid,)).fetchone()) == (False, True)
+            row = ledger._find(conn, ledger._key('alice', 'test-tool'))
+            assert row['state'] == 'queued' and row['last_error']
         assert not lifecycle.owns(scope, rid)
         created = service.register('tool', FIELDS, actor='alice', operation_id='test-tool')
         assert created['resource_id'] == rid and lifecycle.owns(scope, rid)
         service.unregister(rid, actor='alice')
-        with ledger._database.read() as conn:
-            assert tuple(conn.execute('SELECT completed,failed,deleted FROM resource_registration_operations '
-                                      'WHERE resource_id=%s', (rid,)).fetchone()) == (True, False, True)
+        evidence = ledger.verify_deleted('tool', FIELDS, actor='alice', operation_id='test-tool', resource_id=rid)
+        assert evidence['completed'] and evidence['deleted']

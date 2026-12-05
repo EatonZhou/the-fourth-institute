@@ -158,7 +158,7 @@ class ResidentCatalog:
 
     def get_admission(self, resident_id: str) -> dict[str, Any]:
         """Admission reads identity/configuration, never the execution filesystem."""
-        records = self.get_identity_records([resident_id])
+        records = self.state_store.residents.admission_records([resident_id])
         if not records:
             raise KeyError(resident_id)
         return records[0]
@@ -210,8 +210,6 @@ class ResidentCatalog:
         records = [dict(item) for item in deletion_records]
         if any(not str(record.get("deleted_at") or "") for record in records):
             raise ValueError("Resident deletion requires deleted_at")
-        for record in records:
-            ensure_resident_agent(record, actor=str(record.get("deleted_by") or ""))
 
         def commit() -> list[str]:
             # Its Mailbox closes with the Resident; a repeated deletion finds it closed.
@@ -269,7 +267,7 @@ def get_catalog() -> ResidentCatalog:
 
 
 def ensure_resident_agent(record: Mapping[str, Any], *, actor: str = "") -> dict[str, Any]:
-    """Establish the independent main Agent before registration or execution succeeds."""
+    """Establish the independent main Agent before accepting execution work."""
     from ..execution_client import agent_data
 
     resident_id = str(record.get("resident_id") or "").strip()

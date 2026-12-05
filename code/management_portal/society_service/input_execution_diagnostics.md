@@ -17,7 +17,7 @@ It resolves and authorizes the association again, then checks the admitted input
 references and Resident identity. There is no public execution-ID selector and
 no substitution of the original execution actor. Rejections remain rejections.
 
-The versioned `tfi.execution-input-diagnostics.v1` result contains only explicit
+The versioned `tfi.execution-input-diagnostics` result contains only explicit
 lifecycle, worker lease, cancellation, attempt, and recovery-marker fields.
 Request bodies, prompts, Provider output, credentials, and complete checkpoints
 are excluded. Missing observations are `unknown`; an unassociated input or

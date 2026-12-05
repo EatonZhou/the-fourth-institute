@@ -14,7 +14,7 @@ const {readWallChatPanel} = require(path.resolve(__dirname, "../../../management
 const routeScript = execFileSync(process.env.TFI_TEST_PYTHON || 'python3', ['-c', 'from management_portal.resources.portal import portal_route_script; print(portal_route_script().decode())'], {cwd: codeRoot, encoding:'utf8'});
 const scripts = ['portal_state.js','portal_page_state.js','portal_text.js','portal_ui_primitives.js','portal_ui.js',
   'portal_overlay.js','portal_resource_chips.js','portal_image_editor.js','portal_editor_open_service.js','portal_command_registry.js',
-  'portal_workbench_context.js',...portalWorkbenchScripts(path.join(codeRoot,'management_portal/static')),'portal_resident_service.js','resident_protocol.js',...chatWorkspaceScripts(path.join(codeRoot,'management_portal/static'))];
+  'portal_workbench_context.js',...portalWorkbenchScripts(path.join(codeRoot,'management_portal/static')),'portal_resident_service.mjs','resident_protocol.js',...chatWorkspaceScripts(path.join(codeRoot,'management_portal/static'))];
 
 (async () => {
   const requests = [], errors = [];

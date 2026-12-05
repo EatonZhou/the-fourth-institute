@@ -1,4 +1,3 @@
-// @classic PortalChatWorkspaceFamilyStatus
 export default (() => {
   // The Family status view, opened from the Chat and from a node's menu: each
   // member's work state, execution account and weekly quota, a session move

@@ -151,7 +151,7 @@ function edit(item=null) {
   $('#editor').showModal();
 }
 async function commit(item, previous=doc) {
-  const value={schema:'tfi.exploration-frontier.v1',items:[...(previous?.items||[])]};
+  const value={schema:'tfi.exploration-frontier',items:[...(previous?.items||[])]};
   const index=value.items.findIndex(r=>r.id===item.id);
   if(index<0)value.items.push(item);else value.items[index]=item;
   doc=await saveDocument(call,lineage,previous,value);

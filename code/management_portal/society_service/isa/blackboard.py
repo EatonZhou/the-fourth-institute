@@ -11,7 +11,7 @@ import time
 from typing import Any, Iterator
 
 from management_common.service.shutdown import wait_for_shutdown
-from management_portal.hatg.contracts import invalid, not_found
+from management_portal.hatg.contracts import InstructionError, invalid, not_found
 from management_portal.hatg.kernel import Invocation
 
 from .. import blackboard_storage; from ..lineage import blackboard_events as lineage_blackboard_events
@@ -141,7 +141,9 @@ def delete_board_entry(inv: Invocation) -> dict[str, Any]:
     if _is_resident(inv.caller):
         try:
             member = lineage_of_resident(inv.caller) == lineage_id
-        except Exception:  # a Resident that no longer exists is no member
+        except InstructionError as exc:
+            if exc.code != "instruction.not_found":
+                raise
             member = False
 
     def write(connection: Any) -> dict[str, Any]:

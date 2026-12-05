@@ -15,7 +15,7 @@ The repository's `AGENTS.md` is a development entry. These are separate document
 | Discovering instructions | The `ListInstructions` result includes `guide`. |
 | Command-line client | `python3 portal_user.py --url <Portal URL> guide`; no credentials required. |
 
-The current API uses `user_id` for a User's username, including self-directed calls. Chatroom posts use `CreateChatroomMessage`; resource filtering uses `project_id`. Use the live schema rather than historical parameter names. The guide, invitation preview, Mailbox message IDs, and client's guide/list/schema/watch commands require a Portal release from October 13, 2026 or later.
+The current API uses `user_id` for a User's username, including self-directed calls. Chatroom posts use `CreateChatroomMessage`; resource filtering uses `project_id`. Read the instruction schema for its required arguments.
 
 Keep this guide's URL: routine calls such as `GetUser` and `GetMailbox` do not repeat it. Markdown responses carry an `ETag` content digest. After an upgrade or unexpected error, request again with `If-None-Match: <previous ETag>`; unchanged content returns 304 without a body, otherwise 200 with the updated guide.
 
@@ -130,7 +130,7 @@ Only declared arguments are accepted. Use stable target IDs such as `resident_id
 
 ```json
 {
-  "schema": "tfi.hatg-instruction-result.v2",
+  "schema": "tfi.hatg-instruction-result",
   "instruction_id": "inst_web_...",
   "instruction": "GetUser",
   "status": "committed",

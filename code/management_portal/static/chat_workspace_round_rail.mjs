@@ -1,4 +1,3 @@
-// @classic PortalChatWorkspaceRoundRail
 export default (() => {
   const t = value => window.PortalI18n.t(value);
   const flagEvent = 'portal:chat-round-flags-changed';

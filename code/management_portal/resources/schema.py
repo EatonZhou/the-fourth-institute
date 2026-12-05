@@ -5,7 +5,7 @@ from typing import Any, Iterable, Mapping
 from management_common.text_values import stripped_text
 
 
-RESOURCE_INDEX_SCHEMA = "tfi.portal.resource_index.v2"
+RESOURCE_INDEX_SCHEMA = "tfi.portal.resource_index"
 # Read access is decided by the ISA permission policy; a resource carries no
 # visibility attribute of its own.
 FORBIDDEN_COMMON_PROPERTY_NAMES = frozenset(

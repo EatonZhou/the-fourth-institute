@@ -239,7 +239,7 @@ def test_queued_input_commit_failure_retries_durable_job_without_duplicate(input
     assert repository.events_after(resident_id, 0) == events
 
 
-def test_unrecoverable_history_rejects_input_before_queue_commit(input_team, monkeypatch):
+def test_oversized_history_accepts_input_for_worker_compaction(input_team, monkeypatch):
     from management_portal.execution.agent_data.data_store import get_agent_data_store
     from management_portal.execution.providers.codex.backend import CodexBackend, ContextWindowObservation
 
@@ -251,10 +251,9 @@ def test_unrecoverable_history_rejects_input_before_queue_commit(input_team, mon
     store.append_agent_segments(resident_id, [original], actor_ref=ACTOR)
     monkeypatch.setattr(CodexBackend, "context_window_for_session",
                         lambda *_: ContextWindowObservation(100, "fixture"))
-    with pytest.raises(ValueError, match="exceeds the import budget"):
-        resident_protocol.deliver_resident_input(payload, ACTOR)
-    assert not resident_conversation_stream.get_repository().message(resident_id, message_id)
-    assert not resident_execution_work.read(input_team.target).get("user_message_id")
+    resident_protocol.deliver_resident_input(payload, ACTOR)
+    assert resident_conversation_stream.get_repository().message(resident_id, message_id)
+    assert resident_execution_work.read(input_team.target)["user_message_id"] == message_id
 
 
 @pytest.mark.parametrize("closed", [True, False])

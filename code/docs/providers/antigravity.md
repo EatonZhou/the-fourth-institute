@@ -62,7 +62,7 @@ Portal 为每次执行创建仅监听 loopback 的临时 HTTP MCP 服务，使�
 - **Worker 持有资格与恢复协议**：中断目标必须同时匹配账号路由、session ID 和 turn ID，旧轮的停止请求不能影响新轮。执行回调中的资格丢失或控制服务故障必须从 ACP 读取线程原样传给 Worker，不能改写成 Provider 错误或触发模型重试。首个失败保持原始原因。当前适配器不声明 handover_keeps_turn；原生会话可恢复不等于运行中轮次可无损接管，交付不确定时明确失败。
 - **身份、HATG 与资源授权协议**：工具来自本次 BackendInvocation，权限由当前 Resident 的既有分派器判定；MCP 的临时传输凭据不授予任何额外资源权限。账号安装与登录仍走对应 HATG 指令，用户的自然语言同意不能替代有效 Portal 凭证。
 - **模型 API 与 VM 代理协议**：本 Provider 使用 Google 原生 ACP 账号运行时，不注册为直连 Model API，也不提供 VM 代理能力。网络环境沿统一账号出口配置，不能用模型请求转发或隐式账号切换替代原生协议。
-- **服务代次与发布完成协议**：代码发布使用共享 Dev→Release 控制面并核对激活回执；Provider 运行时安装走独立的 PrepareProviderRuntime。代码健康、运行时安装、登录、真实模型调用分别验证，不能相互替代。
+- **服务代次与发布完成协议**：代码发布使用共享 Dev→Release 控制面并核对激活回执；Provider 运行时安装由运维 Lineage 的管理员通过 `GetPortalOperationBinding` 取得 `install_provider_runtime` 的绑定，再以 `RunScript` 传入 `arguments.provider` 安装指定运行时。代码健康、运行时安装、登录、真实模型调用分别验证，不能相互替代。
 
 ## 图片与普通附件
 

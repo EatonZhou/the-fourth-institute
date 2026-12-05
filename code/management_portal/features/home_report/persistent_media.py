@@ -1,14 +1,16 @@
 """Version-owned report media. Successful bundles are write-once and persistent."""
+from management_common.tasks import store as task_store
+from management_common.tasks import runtime as task_runtime
+from management_common.clock import utc_now
 import hashlib
 import json
 import logging
 import shutil
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 import uuid
 from management_common.directory.retention import RetentionStore
 from management_common.portal.paths import path as portal_path
 
-from management_common.tasks import business_tasks
 from management_portal.features.home_report.report import digest, reauthorize
 from management_portal.features.home_report.media import FILES, MediaStore, render, _SLOTS, bundle_files
 from management_portal.features.home_report.quality import quality as normalize_quality
@@ -156,10 +158,10 @@ class PersistentMedia:
                 record = writer.get(COLLECTION, identifier)
                 record.setdefault('media_jobs', {})[key] = {**state, 'actor': actor, 'task_id': task_id}
                 writer.put(COLLECTION, identifier, record)
-                business_tasks.enqueue(writer.connection, kind=KIND, task_id=task_id,
+                task_store.enqueue(writer.connection, kind=KIND, task_id=task_id,
                     subject=identifier, actor=actor,
                     payload={'report_id': identifier, 'revision': number, 'quality': quality},
-                    deadline_at=datetime.now(timezone.utc) + timedelta(hours=2))
+                    deadline_at=utc_now() + timedelta(hours=2))
         return {**state, 'report_id': identifier, 'revision': number}
 
     def finish(self, task_id, payload, status, **details):
@@ -297,5 +299,5 @@ def expire_media(task_id, payload, reason):
 
 def register_tasks():
     from . import home_explanation_media
-    business_tasks.register(KIND, run_media, expire_media)
+    task_runtime.register(KIND, run_media, expire_media)
     home_explanation_media.register_tasks()

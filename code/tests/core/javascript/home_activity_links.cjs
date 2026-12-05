@@ -1,3 +1,4 @@
+const {fixtureScript} = require('../../support/native_fixture_modules.cjs');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -14,7 +15,7 @@ const context = vm.createContext({
   esc: x=>String(x ?? '').replaceAll('&','&amp;').replaceAll('"','&quot;').replaceAll('<','&lt;'),
   URL, URLSearchParams, agentStatusData:{}, currentAgentStatusData:()=>context.agentStatusData, executionAccounts:()=>[],
 });
-vm.runInContext(fs.readFileSync(path.join(root,'portal_resident_avatar.js'),'utf8'),context);
+vm.runInContext(fixtureScript(path.join(root,'portal_resident_avatar.mjs')),context);
 const names=new Set(['residentNavigationUrl','agentStatusRunHref','agentStatusCreature','agentStatusCreatureGroup','agentStatusAccountDivider','agentStatusRunboard']);
 for(const {node,source} of homeStatements()) if(node.type==='FunctionDeclaration'&&names.has(node.id.name)) vm.runInContext(source,context);
 

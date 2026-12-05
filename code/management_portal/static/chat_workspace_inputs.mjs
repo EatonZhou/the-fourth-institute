@@ -1,4 +1,3 @@
-// @classic PortalChatWorkspaceInputs
 export default (() => {
   // Inputs kept beside the conversation: the queue of sent inputs waiting for the
   // Resident, the Arrow-key history of what this person typed, and the drafts

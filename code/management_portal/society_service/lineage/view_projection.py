@@ -129,7 +129,7 @@ def verified_lineage_view(
     return view
 
 
-RESOURCE_PROJECTION_SCHEMA = "tfi.lineage-resource-projection.v1"
+RESOURCE_PROJECTION_SCHEMA = "tfi.lineage-resource-projection"
 RESOURCE_MEMBER_LIMIT = 256
 
 

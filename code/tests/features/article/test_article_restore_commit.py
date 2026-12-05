@@ -78,7 +78,7 @@ def test_restoration_announces_supported_creation_once(world, monkeypatch):
 
 
 @pytest.mark.parametrize('fault', ['cache_only', 'pending', 'missing_cleanup_task', 'source', 'shared', 'deny', 'decision', 'forged', 'proposal', 'occupied'])
-def test_conflicts_do_not_clear_tombstone_or_publish(world, fault):
+def test_conflicts_do_not_clear_deletion_record_or_publish(world, fault):
     if fault in {'cache_only', 'pending'}:
         with world.queue.database.transaction() as conn:
             from management_common.directory.dependencies import prepare_write
@@ -132,7 +132,7 @@ def test_owner_commit_failure_reclaims_only_staged_files(world, monkeypatch):
     assert world.registry.inspect_article_identity('article', ARTICLE)['status'] == 'deleted'
 
 
-def test_ordinary_creation_still_rejects_tombstone(world):
+def test_ordinary_creation_still_rejects_deletion_record(world):
     from management_portal.resources.creation import Creation
     with pytest.raises(KeyError):
         with Creation(ARTICLE, actor=ACTOR, payload={}, operation_id='ordinary').prepare([(world.destination, 'directory')]):

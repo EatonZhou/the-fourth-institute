@@ -8,7 +8,7 @@ from urllib.parse import urlparse
 import pytest
 
 from management_portal.web import project_resource_discussions as discussions
-from management_portal.web.portal_ui_state import PortalUIStateStore
+from management_portal.identity.presentation_store import PortalUIStateStore
 from tests.support.permission_test_support import Fact, permissions
 
 

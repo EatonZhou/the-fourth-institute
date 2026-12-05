@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 31
+  number: 32
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-12-05T13:47:57Z"
+  updated_at: "2026-12-05T19:21:47Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -195,7 +195,7 @@ WALL 使用墙面后端的同类接口。WALL 的搜索链接带回 `/wall` 的 
 | 状态 | 保存者 |
 | --- | --- |
 | 搜索记录与生命周期 | `semantic_search.jobs` 以全局 `search_id` 为主键；`surface` 直接保存 paper、knowledge、skill、repo、article、experiment 或 wall。查询、创建者、状态、运行代次、进度、秒级 Unix 时间和消息 ID 使用明确列；结果、刷新排除项及输入失败诊断使用限定用途的 JSONB。`result_count` 从结果列表计算；不保存顺序、整条 job JSON 或调用记录副本。普通更新按 ID 修改单行；运行恢复通过 SocietyService 的 `read_plan` 读取权威调用计划 |
-| 冻结的运行输入 | `semantic_search.run_inputs` 按搜索 ID 保存当前运行身份与输入；删除搜索时清理对应输入 |
+| 冻结的运行输入 | 搜索任务按搜索 ID 保存当前运行身份与输入；删除搜索时清理对应输入 |
 | 搜索 ID | 搜索身份后端（`search_identity_backend.py`） |
 | 批次计划与投递回执 | SocietyService 的服务调用记录 |
 | 输入范围 | SocietyService 的输入范围表 |

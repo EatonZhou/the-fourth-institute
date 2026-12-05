@@ -33,6 +33,8 @@ CREATE TABLE agent_artifacts (
 );
 CREATE INDEX agent_artifacts_agent_time_idx ON agent_artifacts(agent_id,created_at DESC,operation_id DESC)
     WHERE kind='artifact';
+CREATE INDEX agent_artifacts_notice_message_idx ON agent_artifacts ((metadata#>>'{{message,message_id}}'))
+    WHERE kind='notice';
 CREATE VIEW agent_artifact_records AS
 SELECT a.operation_id,a.kind,a.agent_id,a.session_ref,a.created_at,
        restored.metadata, a.content, a.execution_id,

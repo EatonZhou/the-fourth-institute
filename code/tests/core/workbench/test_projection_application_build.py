@@ -550,7 +550,7 @@ def test_real_development_template_store_publish_and_read_asset(project, monkeyp
     app_id = "workbench_0123456789ab"
     created = store.create(app_id, {
         "title": "实际应用包模板构建测试", "application": application,
-        "manifest": {"schema": "tfi.projection.v2", "sidebar": [
+        "manifest": {"schema": "tfi.projection", "sidebar": [
             {"id": "example", "title": "D3 与 Worker", "source": "package:example"},
             {"id": "architecture", "title": "独立区域 Worker", "source": "package:architecture"}]}, "panels": {},
     }, ACTOR)

@@ -14,7 +14,7 @@ def test_adapter_checks_preserve_index_marker_but_content_changes_advance_it(mon
     :profiles: local.fixture
     """
     clock = ['2026-11-04T00:00:00Z']
-    monkeypatch.setattr(resource_index_store, '_now_iso', lambda: clock[0])
+    monkeypatch.setattr(resource_index_store, 'utc_now_iso', lambda: clock[0])
     store = resource_index_store.IndexStore()
     item = resource_record(resource_id='skill_aaaaaaaaaaaa', resource_type='skill',
                            title='before', adapter='skill')

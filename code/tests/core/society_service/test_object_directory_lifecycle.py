@@ -136,7 +136,7 @@ def test_deletion_cancels_execution_before_identity_commit(future_creation_store
     assert events == ['cancel', 'wait']
 
 
-def test_project_queue_failure_rolls_back_children_without_publishing_tombstones(future_creation_store, monkeypatch):
+def test_project_queue_failure_rolls_back_children_without_publishing_deletion_records(future_creation_store, monkeypatch):
     from management_portal.society_service import project_domain, project_folders; from management_portal.society_service.resident import catalog as resident_catalog
     from tests.support.registry_support import write_projects
     from management_portal.hatg.contracts import InstructionError

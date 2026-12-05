@@ -1,15 +1,13 @@
 """Schema-bound, pooled PostgreSQL connections for Telepus bridge stores."""
 from __future__ import annotations
 
-import os
 import re
 from contextlib import contextmanager
-from functools import lru_cache, partial
 from typing import Any, Iterable, Sequence
 
 import psycopg
-from psycopg_pool import ConnectionPool
 
+from management_common.postgres.database import pooled_connection
 from management_common.runtime_configuration import configuration
 
 from .runtime import setting
@@ -54,23 +52,6 @@ def _postgres_sql(sql: str) -> str:
     return sql.replace("%", "%%").replace("?", "%s")
 
 
-def _configure_schema(schema, connection):
-    connection.execute(psycopg.sql.SQL("SET search_path TO {}").format(psycopg.sql.Identifier(schema)))
-    connection.commit()
-
-
-@lru_cache(maxsize=8)
-def _pool(pid, dsn, schema):
-    pool = ConnectionPool(
-        conninfo=dsn, min_size=1, max_size=configuration().postgres_domain_pool_size,
-        max_idle=configuration().postgres_pool_idle,
-        kwargs={"row_factory": _row_factory}, configure=partial(_configure_schema, schema),
-        open=False,
-    )
-    pool.open(wait=True)
-    return pool
-
-
 class Connection:
     def __init__(self, raw):
         self.raw = raw
@@ -85,5 +66,6 @@ class Connection:
 
 @contextmanager
 def connect(dsn: str, schema: str):
-    with _pool(os.getpid(), dsn, schema_name(schema)).connection() as raw:
+    with pooled_connection(dsn, schema=schema_name(schema), row_factory=_row_factory,
+                           max_size=configuration().postgres_domain_pool_size) as raw:
         yield Connection(raw)

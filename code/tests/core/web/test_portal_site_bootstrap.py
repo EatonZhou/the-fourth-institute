@@ -3,14 +3,6 @@
 :module: platform.core
 """
 import html
-import pytest
-
-
-@pytest.fixture(autouse=True)
-def isolated_public_roots(tmp_path, monkeypatch):
-    from management_common.portal import paths as portal_paths
-    monkeypatch.setattr(portal_paths, "path_values", lambda: {key: str(tmp_path / key) for key in portal_paths.KEYS})
-
 import re
 import sys
 from types import ModuleType

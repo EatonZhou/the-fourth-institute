@@ -12,22 +12,18 @@ test('dependency closure handles transitive, shared, cyclic requirements without
  assert.deepEqual(featureClosure(['b'],graph).included,['b','c']);
  assert.deepEqual(featureClosure([],graph).included,[]);
 });
-test('TAU and native view require framework while retaining manual intent across restore/removal',()=>{
- const value=normalizeChecklist({...draft,categories:{tests:['TAU 功能']}});
- assert.ok(value.effective_features.included.includes('test_framework'));
- assert.deepEqual(value.categories.tests,['TAU 功能']);
- assert.deepEqual(normalizeChecklist(value),value);
- assert.ok(!releaseFeatures({...value,categories:{tests:[]}}).included.includes('test_framework'));
- assert.ok(releaseFeatures({...value,categories:{tests:['测试框架']}}).included.includes('test_framework'));
- assert.ok(releaseFeatures({...draft,test_view:true}).included.includes('test_framework'));
+test('TAU and Test view independently require test framework',()=>{
+ for(const id of ['tau','test_view']){
+  const value=normalizeChecklist({...draft,feature_states:{[id]:{included:true}}});
+  assert.ok(value.effective_features.included.includes('test_framework'));
+  assert.deepEqual(normalizeChecklist(value),value);
+  assert.ok(!releaseFeatures({...value,feature_states:{}}).included.includes('test_framework'));
+ }
 });
-test('mandatory notices cannot be excluded and do not remain a UI choice',()=>{
- assert.ok(!CATEGORIES.flat(2).includes('许可证与第三方声明'));
- const value=normalizeChecklist({...draft,categories:{docs:['许可证与第三方声明','README']}});
- assert.deepEqual(value.categories.docs,['README']);
- assert.ok(value.legacy_mandatory_content.includes('许可证与第三方声明'));
- assert.match(requestFor('wb',value).text,/LICENSE.*NOTICE/);
- assert.deepEqual(normalizeChecklist(value),value);
+test('license notices are mandatory',()=>{
+ const value=normalizeChecklist(draft);
+ assert.match(requestFor('workbench_test',value).text,/LICENSE、NOTICE/);
+ assert.ok(!Object.hasOwn(value,'legacy_mandatory_content'));
 });
 test('device instances and raw scope become excluded evidence, never project dependencies',async()=>{
  const value=normalizeChecklist({...draft,selection_version:3,resource_types:[{type:'device',instances:['device_111111111111'],description:'  全部机器\n ',ownership:{device_111111111111:{project_ids:['Machines'],verified:true}}}]});

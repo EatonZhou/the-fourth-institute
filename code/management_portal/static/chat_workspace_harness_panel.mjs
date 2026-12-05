@@ -1,5 +1,4 @@
 import "./portal_ui_primitives.js";
-// @classic PortalChatWorkspaceHarnessPanel
 export default (() => {
   // A Resident's Agent Harness panel and menu: the harness mode and feature
   // switches with their tooltips, and the prompt injection presets and preview.

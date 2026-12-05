@@ -1,24 +1,26 @@
 """Workspace identity dependencies of unpublished Society operations."""
+from management_common.database.identifiers import quote_identifier
 from pathlib import Path
 
 from management_portal.resources import get_resource_service
 from management_portal.resources.errors import RESELECT_WORKSPACE, WorkspaceRetired
 from management_portal.resources.workspace.dependencies import matches_creation, require_active_workspaces
 from management_common.portal.database import _database_schema
-from management_common.resource.lifecycle import current_lifecycle
 from management_portal.resources.workspace.store import get_workspace_store
 
 from ..identity.resource_ids import validate_id
 
 
 _RESOURCE_UNKNOWN_REASONS = frozenset({
-    "schema_unavailable", "terminal_state_unavailable", "legacy_schema_missing_declaration",
+    "schema_unavailable",
     "missing_declaration", "invalid_declaration",
 })
 
 
 _BINDING_FENCE = "workspace_binding_active"
 _BINDING_TABLES = ("residents", "resident_workspace_bindings")
+
+
 def _binding_fence_installed(connection, schema):
     return connection.execute(
         "SELECT count(*)=2 AS installed FROM pg_catalog.pg_trigger t "
@@ -53,7 +55,7 @@ def install_workspace_binding_fence(connection):
     schema = connection.execute("SELECT current_schema() AS schema_name").fetchone()["schema_name"]
     if _binding_fence_installed(connection, schema):
         return
-    lineage = '"' + schema.replace('"', '""') + '"'
+    lineage = quote_identifier(schema)
     workspace = f'"{_database_schema("workspace")}".workspaces'
     cleanup = f'"{_database_schema("directory_lifecycle")}".cleanup:paths'
     registry = f'"{_database_schema("resource_registry")}".deleted_identities'
@@ -99,13 +101,13 @@ def install_workspace_binding_fence(connection):
 # A scope is enlisted by the directory journal and survives every filesystem
 # and dependency phase. Locations change during commit; Workspace IDs do not.
 _MOVE_FENCE = "workspace_binding_move"
-_MOVE_EPOCH = "workspace_binding_move_epoch"
 
 
 def _move_trigger_body(lineage):
     cleanup = f'"{_database_schema("directory_lifecycle")}".cleanup:paths'
+    workspace = f'"{_database_schema("workspace")}".workspaces'
     return f"""
-    DECLARE before_id text; after_id text;
+    DECLARE before_id text; after_id text; affected_id text;
     BEGIN
         IF TG_TABLE_NAME = 'residents' THEN
             IF TG_OP = 'UPDATE' AND OLD.resident_id = NEW.resident_id
@@ -123,11 +125,15 @@ def _move_trigger_body(lineage):
         IF NOT pg_try_advisory_xact_lock(hashtextextended('{cleanup}', 0)) THEN
             RAISE EXCEPTION 'Concurrent Workspace move decision' USING ERRCODE='40001';
         END IF;
-        -- Fixed-snapshot writers must see a scope published after their snapshot
-        -- or abort. Locking a changed epoch row raises a serialization failure.
+        -- The transaction lock orders writers but cannot advance a fixed snapshot.
         IF current_setting('transaction_isolation') IN ('repeatable read', 'serializable') THEN
-            PERFORM 1 FROM {lineage}.lineage_meta WHERE key='{_MOVE_EPOCH}' FOR SHARE;
-            IF NOT FOUND THEN RAISE EXCEPTION 'Missing Workspace move epoch' USING ERRCODE='40001'; END IF;
+            FOR affected_id IN SELECT DISTINCT id FROM unnest(ARRAY[before_id, after_id]) AS changes(id)
+                               WHERE id IS NOT NULL ORDER BY id LOOP
+                PERFORM 1 FROM {workspace} WHERE workspace_id=affected_id FOR SHARE;
+                IF NOT FOUND THEN
+                    RAISE EXCEPTION 'Workspace move witness is absent in this snapshot' USING ERRCODE='40001';
+                END IF;
+            END LOOP;
         END IF;
         IF EXISTS (SELECT 1 FROM {lineage}.workspace_move_scopes
                    WHERE workspace_ids && ARRAY[before_id, after_id]) THEN
@@ -153,23 +159,14 @@ def _move_triggers_installed(connection, schema, body):
 
 def install_workspace_move_fence(connection):
     schema = connection.execute("SELECT current_schema() AS schema_name").fetchone()["schema_name"]
-    lineage = '"' + schema.replace('"', '""') + '"'
+    lineage = quote_identifier(schema)
     body = _move_trigger_body(lineage)
-    has_meta = connection.execute("SELECT to_regclass(%s) AS rel", (f"{lineage}.lineage_meta",)).fetchone()["rel"] is not None
     if (connection.execute("SELECT to_regclass(%s) AS relation", (f"{lineage}.workspace_move_scopes",)).fetchone()["relation"]
-            and _move_triggers_installed(connection, schema, body)
-            and (not has_meta or connection.execute(
-                f"SELECT 1 FROM {lineage}.lineage_meta WHERE key=%s", (_MOVE_EPOCH,)).fetchone())):
+            and _move_triggers_installed(connection, schema, body)):
         return
     connection.execute(f"""CREATE TABLE IF NOT EXISTS {lineage}.workspace_move_scopes(
         operation_id text PRIMARY KEY, workspace_ids text[] NOT NULL CHECK(cardinality(workspace_ids)>0),
         relations jsonb NOT NULL)""")
-    # Do not recreate missing metadata for unrelated readers. Preparing a move
-    # and fixed-snapshot binding writes still require the real epoch below;
-    # existing read-committed writers remain fenced by persisted move scopes.
-    if has_meta:
-        connection.execute(f"INSERT INTO {lineage}.lineage_meta(key,value) VALUES (%s,'0') ON CONFLICT DO NOTHING",
-                           (_MOVE_EPOCH,))
     connection.execute(f"CREATE OR REPLACE FUNCTION {lineage}.{_MOVE_FENCE}() "
                        f"RETURNS trigger LANGUAGE plpgsql AS $body${body}$body$")
     for table in _BINDING_TABLES:
@@ -197,9 +194,6 @@ def _lock_move_scope(connection):
                               "AND relkind='r' AND relpersistence='p'",
                               (f"{lineage}.workspace_move_scopes",)).fetchone():
         raise ValueError("Durable Workspace move scope storage is unavailable")
-    if not connection.execute(f"SELECT 1 FROM {lineage}.lineage_meta WHERE key=%s FOR SHARE",
-                              (_MOVE_EPOCH,)).fetchone():
-        raise ValueError("Workspace binding move epoch is unavailable")
     return lineage
 
 
@@ -230,11 +224,10 @@ def prepare_workspace_move_scope(operation_id, workspace_ids, *, connection):
         return verify_workspace_move_scope(operation_id, connection=connection, workspace_ids=ids)
     if connection.execute(f"SELECT 1 FROM {table} WHERE workspace_ids && %s::text[]", (ids,)).fetchone():
         raise ValueError("Workspace binding reserved for another directory move")
+    get_workspace_store().fence_binding_snapshots(ids, connection=connection)
     relations = _move_relations(connection, lineage, ids)
     connection.execute(f"INSERT INTO {table}(operation_id,workspace_ids,relations) VALUES (%s,%s,%s::jsonb)",
                        (operation_id, ids, json.dumps(relations)))
-    # A new tuple version is sufficient for old fixed snapshots, even with unchanged value.
-    connection.execute(f"UPDATE {lineage}.lineage_meta SET value=value WHERE key=%s", (_MOVE_EPOCH,))
     return tuple(ids)
 
 
@@ -401,45 +394,20 @@ def _pending_handoff_dependency(workspace_id, *, connection, unknown_reasons):
     return "unknown" if unknown_reasons else "independent"
 
 
-def recoverable_workspace_dependencies(resource_id, *, actor, operation_id, payload, workspace_ids):
-    """Read the matching journal before Creation takes the actual registration lease."""
-    result = get_resource_service().creation_workspace_dependencies(
-        resource_id, creator=actor, operation_id=operation_id, payload=payload,
-        workspace_ids=list(workspace_ids), scope_id=current_lifecycle(),
-    )
-    return None if result is None else tuple(result)
-
-
 def resident_creation(resource_id, *, actor, intent, bindings):
     from management_portal.resources.creation import Creation
 
     ids = binding_workspace_ids(bindings)
-    creation = Creation(resource_id, actor=actor, operation_id=intent.key, payload=intent.request,
-                        workspace_dependencies=ids)
-    # Construction enlists the Resource schema upgrade before reading old rows.
-    # The Resource writer still compares the original declaration under its lease.
-    if recoverable_workspace_dependencies(
-        resource_id, actor=actor, operation_id=intent.key, payload=intent.request, workspace_ids=ids,
-    ) is None:
-        creation.workspace_dependencies = None
-    return creation
+    get_resource_service().active_workspace_dependencies(sorted(ids))
+    return Creation(resource_id, actor=actor, operation_id=intent.key, payload=intent.request,
+                    workspace_dependencies=ids)
 
 
 def binding_workspace_ids(bindings):
     return {binding["workspace_id"] for binding in bindings}
 
 
-def validate_creation_bindings(creation, bindings, *, connection, legacy=False):
+def validate_creation_bindings(creation, bindings, *, connection):
     actual = binding_workspace_ids(bindings)
-    if legacy:
-        from management_portal.resources.creation import CreationDependencyUnknown, creation_dependency_record
-
-        get_workspace_store().cleanup.lock(connection)
-        row = creation_dependency_record(creation.key, connection=connection)
-        if (not matches_creation(row, key=creation.key, resource_id=creation.resource_id,
-                                  actor=creation.actor, scope_id=current_lifecycle(), payload=creation.payload)
-                or row["completed"] or row["aborted"] or row["workspace_dependencies"] is not None):
-            raise CreationDependencyUnknown("Legacy Workspace dependency proof changed before commit")
-    else:
-        creation.assert_workspace_dependencies(actual, connection=connection)
+    creation.assert_workspace_dependencies(actual, connection=connection)
     require_active_workspaces(actual, connection=connection)

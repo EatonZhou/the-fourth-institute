@@ -70,7 +70,8 @@ def event_context(event: lineage_primitives.LineageEvent, actor: str) -> Instruc
     # Preserve a human delegation and service-forwarded provenance. A Resident
     # continuation without a User instead acts as the actual Resident.
     caller = identity.initiated_by
-    if caller.kind != "user" and identity.principal.kind == "resident":
+    fixed_summary = event.type == "manual.triggered" and event.payload.get("source") == "paper.summary"
+    if identity.principal.kind == "resident" and (caller.kind != "user" or fixed_summary):
         caller = identity.principal
     if caller.kind == "service":
         # Explicit application Events keep the authenticated Portal service

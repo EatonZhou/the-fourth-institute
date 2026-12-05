@@ -119,9 +119,9 @@ def test_failed_confirmation_backfill_uses_committed_chat_and_verified_owner(mon
 def test_registered_in_cold_business_task_discovery(monkeypatch):
     from management_portal.features.registry import contributions
     registered = []
-    monkeypatch.setattr(outbox.business_tasks, "register", lambda *args, **kwargs: registered.append(args))
+    monkeypatch.setattr(outbox.task_runtime, "register", lambda *args, **kwargs: registered.append(args))
     dict(contributions("business_tasks.handlers.SocietyService"))["society"]()
-    assert (outbox.KIND, outbox.run, pub.tasks.expired) in registered
+    assert (outbox.KIND, outbox.run, outbox.settle_terminal) in registered
     assert {pub.tasks.PROJECTION, pub.tasks.DELIVERY, pub.tasks.RELEASE, "society.followup"} <= {
         kind for kind, *_ in registered
     }

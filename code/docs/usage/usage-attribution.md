@@ -49,7 +49,7 @@ Usage Attribution 是 Home 页 Agent Status 区域中的一个子面板（Home �
 
 统计使用两份数据：
 
-1. **执行账本**：Portal 执行层（ExecutionService，decision_8ac0b5a6c0e5）记录的每一次模型调用的用量，按小时、Provider、执行账号和 Resident 汇总保存。Resident ID 在写入时确定；无法确定 Resident 的调用记作没有 Resident 归属。Claude Code 在 Portal 的轮次之外自己开始的轮次（后台任务完成通知、跨会话消息、空闲通知）由执行层从会话记录补进账本，归到所在的 Resident（decision_f1331d57be89）。较早的记录没有保存执行账号，这些记录在账号筛选中显示为“未记录账号”。账本持续保留历史记录。
+1. **执行账本**：Portal 执行层（ExecutionService，decision_8ac0b5a6c0e5）记录的每一次模型调用的用量，按小时、Provider、执行账号和 Resident 汇总保存。Resident ID 在写入时确定；无法确定 Resident 的调用记作没有 Resident 归属。Claude Code 在 Portal 的轮次之外自己开始的轮次（后台任务完成通知、跨会话消息、空闲通知）由执行层从会话记录补进账本，归到所在的 Resident（[Execution usage 的增量记账与归因边界](token-usage.md)）。较早的记录没有保存执行账号，这些记录在账号筛选中显示为“未记录账号”。账本持续保留历史记录。
 2. **Codex 账号日总量**：执行层定期通过 Codex 的 `account/usage/read` 接口读取每个 Codex 账号每天用掉的 token 总数，并保存在本地。它只有日期和总数，没有 Resident 信息；总数包含命中缓存的输入，但无法拆出这一部分。
 
 ### token 的计数方式
@@ -57,7 +57,7 @@ Usage Attribution 是 Home 页 Agent Status 区域中的一个子面板（Home �
 每条记录包含 `input_tokens`（输入）、`cached_input_tokens`（输入中命中缓存、由模型复用的部分）、`output_tokens`（输出）、`reasoning_output_tokens`（输出中的推理部分）和 `total_tokens`（总量）。
 
 - 总量优先使用 Provider 报告的 `total_tokens`；没有报告时用输入加输出。推理部分已经包含在输出中，不再另加。
-- Provider 原始字段的归一化、增量记账和结束补差以 decision_f1331d57be89 为唯一权威；Home 消费已经规范化的账本字段，不在展示层重新解释各 Provider 的原始 token 字段。
+- Provider 原始字段的归一化、增量记账和结束补差以 [Execution usage 的增量记账与归因边界](token-usage.md) 为唯一权威；Home 消费已经规范化的账本字段，不在展示层重新解释各 Provider 的原始 token 字段。
 - **Include cache 不勾选时**，每条记录的总量减去命中缓存的输入（最小为零）；勾选时使用原总量。两者之差正好等于这段时间命中缓存的输入。
 
 ### Codex 账号补差
@@ -135,9 +135,9 @@ Today 的 `bucket_groups` 提供小时与完整归属的账本用量，不经过
 | 组件 | 位置 | 职责 |
 | --- | --- | --- |
 | 执行账本 | ExecutionService 的 `execution_account_usage_hourly` 表（缺少账号归属的历史行保留为空） | 保存每小时、每个 Provider、账号和 Resident 的用量 |
-| 账号用量监视器 | ExecutionService（`execution/account_monitor.py`） | 读取并保存 Codex 账号日总量；成功后 30 分钟内不重复读取，失败 60 秒后重试；手动强制刷新或新 Codex 公开重置信号可绕过复用期，外部信号本身不作为用量事实；超过 31 分钟没有更新的数据标记为过期 |
-| Resident 用量投影 | SocietyService（`society_service/resident_usage_projection.py`） | 读取账本，向 ResourceService 查询当前用户能读取的 Resident、Lineage 和 Project，按权限规则生成两种缓存口径、各个统计范围的时间序列和排名 |
-| Agent Status 后端 | Portal Web（`agent_status_backend.py`） | 加入 Codex 补差，生成图表色段和排名，保存和返回快照 |
+| 账号用量监视器 | ExecutionService（`management_portal/execution/accounts/monitor.py`） | 读取并保存 Codex 账号日总量；成功后 30 分钟内不重复读取，失败 60 秒后重试；手动强制刷新或新 Codex 公开重置信号可绕过复用期，外部信号本身不作为用量事实；超过 31 分钟没有更新的数据标记为过期 |
+| Resident 用量投影 | SocietyService（`management_portal/society_service/resident/usage_projection.py`） | 读取账本，向 ResourceService 查询当前用户能读取的 Resident、Lineage 和 Project，按权限规则生成两种缓存口径、各个统计范围的时间序列和排名 |
+| Agent Status 后端 | Portal Web（`management_portal/web/views/agent_status_backend.py`） | 加入 Codex 补差，生成图表色段和排名，保存和返回快照 |
 | Home 前端 | `static/home_usage.js`（由 `static/home.js` 创建） | 按控件选择从快照中取出对应数据，绘制总量、图表、图例和明细 |
 
 ### 一次统计怎样形成

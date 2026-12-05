@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 27
+  number: 28
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T04:31:41Z"
+  updated_at: "2026-12-05T19:21:38Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_6199a7a36480"
 importance: 8
 metaness: 2
 ai_generated: false
@@ -24,7 +24,7 @@ links:
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/templates/index.html
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/home.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_home_components.js
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_workbench.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_workbench.mjs
   - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_agent_status_active_agents.py
   related:
   - decision_4527448ad07f
@@ -73,7 +73,7 @@ GPU / Disk Resources 子面板
 
 **Disk 摘要**汇总当前所有文件系统。它依次表达 loading、unavailable、critical 数量、warn 数量、partial、not checked 或 ok。critical 和 warn 后面的数字是文件系统数量，不是服务器数量。
 
-**磁盘监控目标卡片**对应 Agent Status 后端配置的一台主机或一个存储位置。本实例目标包括本机 dirty-base，以及通过 SSH 读取的 Thor 和 nuc。每个目标有内部监控键、显示名称、连接方式和一组关注路径；监控键只在本模块内用来选择目标，与 TFI Portal 的 `resource_*` 统一资源 ID 是两套编号。
+**磁盘监控目标卡片**对应 Agent Status 后端配置的一台主机或一个存储位置。每个目标有内部监控键、显示名称、连接方式和一组关注路径；监控键只在本模块内用来选择目标，与 TFI Portal 的 `resource_*` 统一资源 ID 是两套编号。
 
 **磁盘容量始终显示，诊断信息按告警展示。** 每个监控目标始终保留名称、状态、更新时间、旧快照／采集中提示，以及各文件系统的已用百分比、进度条和剩余空间。正常时隐藏外接目标检测、诊断和迁移建议，避免无异常检查与“0 条结果”占满面板。当目标状态或其中任一文件系统为 `warn`／`critical` 时，自动显示该目标的诊断详情；告警恢复后只收起诊断，容量信息继续显示。仅有其他目标告警不会展开正常目标的诊断。采集失败和刷新失败仍显示简要错误；旧快照包含告警时保留详情，不因采集中或组级 partial 丢失告警。
 
@@ -115,15 +115,12 @@ Home 运行器根据当前区域及父区域的 Workbench 可见性，决定何�
 
 **Device Identity** 是 Portal 的设备身份目录。GPU 路径从这里读取服务器父设备和 GPU 子设备的稳定 `device_*` ID、位置、连接方式、预期卡数、卡号和 UUID。采集器依据这些登记信息选择受控脚本及执行位置。`RegisterResource(resource_type="device")` 以 `device_kind="gpu_server"`、非空 `gpus` 清单登记服务器；每张卡提供 `gpu_index`、`gpu_uuid` 和 `model`。服务器与全部单卡在一次事务中校验和保存，重复 UUID、重复卡号或不完整拓扑均拒绝，不留下半份登记；单卡不能独立登记。预期卡数由清单计算。设备名称与连接元数据通过 `UpdateResource` 更新：允许非空 `name` 和／或 `access_methods`，保持设备 ID、父子关系、GPU UUID 和历史观测不变，缓存观测展示时采用当前登记名称。
 
-GPU 服务器的 `monitor.transport` 显式指定 `ssh`（默认）或 `local`。SSH 模式从该设备的 `access_methods.ssh` 读取目标与本机 SSH 配置路径，连接测试和采集共用登记信息；本地模式在 Portal 主机上运行同一受控 NVIDIA 采集脚本，不要求 SSH，不通过设备名称或 IP 猜测执行位置。本实例 RTX PRO 5000 对应 dirty-base 的 RTX PRO 5000 72GB Blackwell，使用本地模式；其磁盘仍归 dirty-base，不重复创建容量卡片。nuc 只纳入磁盘目标，Intel 集成显卡不冒充 NVIDIA 计算卡。
+GPU 服务器的 `monitor.transport` 显式指定 `ssh`（默认）或 `local`。SSH 模式从该设备的 `access_methods.ssh` 读取目标与本机 SSH 配置路径，连接测试和采集共用登记信息；本地模式在 Portal 主机上运行同一受控 NVIDIA 采集脚本，不要求 SSH，不通过设备名称或 IP 猜测执行位置。nuc 只纳入磁盘目标，Intel 集成显卡不冒充 NVIDIA 计算卡。
 
 **磁盘监控池**由实例根目录 `site.json` 的 `deployment.disk_resources` 完整定义。每项包含唯一内部 `resource_id`、`display_name`、`host_label`、`kind`（local/ssh）和非空绝对路径 `paths`；SSH 目标还要求 `ssh_host` 及绝对路径 `ssh_config`。每次查询读取配置；空列表明确表示无目标，未配置时使用已有本机和 Thor 默认目标。格式或重复 ID 错误明确拒绝，SSH 配置文件缺失在该目标上报错，不能退到其他设备的连接配置。增加同类目标只改变部署配置，Home 自动展示，无需另写页面分支。本实例当前包含：
 
 | 内部监控键 | 页面名称 | 连接方式 | 关注路径 |
 |---|---|---|---|
-| `nas_storage` | dirty-base | Portal 主机本地读取 | projects、skills、papers、lineages 区域与实例 runtime 目录所在的磁盘；本机存在 `/data2` 时也纳入容量关注路径 |
-| `thor_storage` | Thor | 通过登记的 SSH 配置远程读取 | `/home`、`/srv`、`/tmp` |
-| `nuc_storage` | nuc | 通过本机 SSH 配置中的 nuc 别名远程读取 | `/`、`/home`；落在同一文件系统时合并 |
 
 两套来源分工明确：GPU 设备身份和每台服务器最近一次观测保存在 Device Identity；磁盘监控目标、关注路径和容量缓存保存在 Agent Status 后端。页面直接使用各自来源给出的身份，磁盘监控键只用于本模块，设备身份只来自 Device Identity 登记。
 

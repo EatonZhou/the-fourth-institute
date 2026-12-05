@@ -4,29 +4,29 @@ type: decision
 project: AI员工
 created_at: '2026-09-04'
 version:
-  number: 43
+  number: 44
   created_at: "2026-09-04"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T04:31:42Z"
+  updated_at: "2026-12-05T19:21:49Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_6199a7a36480"
 importance: 9
 metaness: 2
 ai_generated: false
 links:
   source:
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_society_service.js
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_resident_service.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_resident_service.mjs
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_lineage_catalogs.js
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/lineage_workbench.js
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/lineage_workbench_location.js
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/lineage_workbench_chat_targets.js
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/lineage_workbench_layout.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/lineage_workbench.mjs
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/lineage_workbench_location.mjs
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/lineage_workbench_chat_targets.mjs
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/lineage_workbench_layout.mjs
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/hatg_panel.js
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_chat_workspace.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_chat_workspace.mjs
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/http_lineage.py
   related:
   - decision_0820081083f5
@@ -36,7 +36,7 @@ links:
   - decision_4637ca4a69e2
   - decision_68215b3a825b
   - decision_d19b9909a674
-  - decision_5bf5bfbd52cb
+  - docs/providers/resident-fork.md
   - decision_6591e7793116
   - decision_b1ab45c4b3ec
   supersedes: []
@@ -85,8 +85,8 @@ HTTP 路由将同一个已认证 actor 传给 Society、Resident、Workspace、�
 Resident 的创建、上下文派生与成员迁移使用具名指令。画布通过 `PortalSocietyService` 的图修改入口提交，Resident 目录已有 Lineage 的添加入口使用 `PortalResidentService.attach`；页面表单只保存当前输入，结果以指令回执和重新读取的记录为准。
 
 - **普通创建建立一个新的 Resident。** `PortalResidentService.attach` 在指定的已有 Lineage 中调用 `CreateResident` 并重读新身份。新建 Lineage 的图入口由 `PortalSocietyService.createLineage` 调用 `CreateLineage`；创建的服务端合同见 decision_d19b9909a674。普通创建只使用新身份的初始设置与工作区参数。
-- **Fork 明确指定来源 Resident 和上下文方式。** 画布通过共享图修改入口提交 `ForkResident`。上下文派生和跨 Lineage 归属的精确合同见 decision_5bf5bfbd52cb 与 decision_6591e7793116；页面按各步骤的指令结果处理，失败时保留已经完成的步骤。
-- **迁移保留 Resident 身份。** `update` 的归属修改调用 `MoveLineageObjects`，页面按返回的当前归属刷新导航。创建、Fork 和移动的服务规则见 decision_d19b9909a674、decision_5bf5bfbd52cb 与 decision_6591e7793116。
+- **Fork 明确指定来源 Resident 和上下文方式。** 画布通过共享图修改入口提交 `ForkResident`。上下文派生和跨 Lineage 归属的精确合同见 docs/providers/resident-fork.md 与 decision_6591e7793116；页面按各步骤的指令结果处理，失败时保留已经完成的步骤。
+- **迁移保留 Resident 身份。** `update` 的归属修改调用 `MoveLineageObjects`，页面按返回的当前归属刷新导航。创建、Fork 和移动的服务规则见 decision_d19b9909a674、docs/providers/resident-fork.md 与 decision_6591e7793116。
 - **Resident 的当前归属由 `lineage_id` 表达。** 列表、菜单、导航和刷新签名使用当前 ID 与可用操作，不要求 Resident 提供恒定的 `lineage_membership` 字段。Lineage 自身的 `formal/personal` 分类仍用于团队目录，用户保存的显示偏好由页面状态管理。
 - **创建成功表示新 Resident 已有同 ID 的 Agent 和主 trace。** 主 trace 是 AgentData 保存消息与执行历史的有序记录，可以为空；由服务端创建流程保证就绪，浏览器依据成功结果刷新目录，不在读取时补建历史。此时尚不要求模型会话已经启动，规则见 decision_b1ab45c4b3ec。
 
@@ -121,7 +121,7 @@ HATG 面板显示的 Lineage 是服务端数据在页面中的一份副本。副
 
 ## HATG 面板的模块结构
 
-HATG 面板的运行时 `hatg_panel.js` 创建下面的模块并把它们接在一起；打开和切换 Lineage、挂载面板与模板、绑定按钮和对话框，以及画布的模型、绘制和各项操作都放在这些模块脚本中。`portal_hatg_loader.js` 在运行时之前加载这些脚本。每个脚本在 `window` 上登记一个对象，例如 `PortalHatgLineageState`，对象中有一个工厂函数和它的依赖清单 `dependencies`。运行时启动时依次调用这些工厂，把每个依赖按名字交给它，再把工厂返回的函数解构为同名常量，其余代码照常调用这些名字。
+HATG 面板的运行时 `hatg_panel.js` 创建下面的模块并把它们接在一起；打开和切换 Lineage、挂载面板与模板、绑定按钮和对话框，以及画布的模型、绘制和各项操作都放在这些模块脚本中。`portal_hatg_loader.mjs` 在运行时之前加载这些脚本。每个脚本在 `window` 上登记一个对象，例如 `PortalHatgLineageState`，对象中有一个工厂函数和它的依赖清单 `dependencies`。运行时启动时依次调用这些工厂，把每个依赖按名字交给它，再把工厂返回的函数解构为同名常量，其余代码照常调用这些名字。
 
 下表按运行时创建模块的顺序排列：
 
@@ -157,71 +157,71 @@ HATG 面板的运行时 `hatg_panel.js` 创建下面的模块并把它们接在�
 - **不依赖运行时的函数放在模块顶层。** 这类函数随登记对象一起导出，运行时和测试直接调用。例如 `PortalHatgToolbar.observeNavigationHeight(viewport, toolbar)` 测量工具栏高度，在下一帧写入视口的 `--hatg-navigation-height`，使画布从工具栏下方开始；它返回停止测量的函数，运行时在挂载时调用它，在销毁或加载失败时停止。
 - **模块状态由模块持有。** 只属于一个模块的状态放在模块内部，例如 Fork 弹窗的请求序号和子图迁移的进行状态。运行时通过模块提供的函数读写这些状态，例如 `subgraphMoveBusy()` 和 `resetBranchModalState()`。
 - **测试加载真实模块。** 测试经 `tests/core/javascript/hatg_modules.cjs` 加载模块脚本。测一个模块时，`createHatgModule` 创建它，只替换清单中的依赖，未替换的依赖一旦被使用就报错。测跨模块的流程时，`startHatgRuntime` 启动真实运行时：执行全部模块脚本和运行时，记录每个模块收到的依赖与返回的函数，测试用 `get(name)` 按名字取用任一模块或运行时中的函数。需要替换某个函数时（通常是绘制、提示或网络边界），`overrideHatgFunctions` 改写该函数所在文件中的声明，所有调用方因此都会用到替换后的函数。测浏览器布局时，Playwright 用例加载真实模板、样式和模块脚本，再调用模块函数；`hatg_mount_layout.cjs` 在 JSDOM 中用真实模板挂载整个运行时，由测试驱动 ResizeObserver 回调和动画帧，检查挂载与销毁的流程。测试不按字符串截取运行时源码来执行。
-- **新增模块的登记。** 新模块需要同时登记在加载器的脚本列表、服务端的公开静态资源清单（`http_public_pages.py` 的 `PublicPagesHttp.routes`）和发布单元 `LINEAGE_WORKBENCH_RELEASE_UNIT`（`scripts/portal_release_units.py`）中。
+- **新增模块。** 调用方导入所依赖的模块。页面、测试沙盒和发布工具从入口解析这些依赖。
 
 ## Society 工作台的模块结构
 
-Lineage 页面的入口脚本 `lineage_workbench.js` 负责首次读取与刷新（`loadAll`）和页面级事件绑定，并创建下面的模块。页面地址、对话目标的选择与切换、选择状态、对话详情、面板布局、编辑器和对话框控件分别在 `lineage_workbench_location.js`、`lineage_workbench_chat_targets.js`、`lineage_workbench_selection.js`、`lineage_workbench_chat_detail.js`、`lineage_workbench_layout.js`、`lineage_workbench_editors.js`、`lineage_workbench_dialog_controls.js`。`lineage.html` 在入口脚本之前加载这些模块脚本。每个脚本在 `window` 上登记一个对象，例如 `PortalLineageWorkbenchSidebar`，对象中有一个工厂函数和它的依赖清单 `dependencies`。入口脚本用 `workbenchModule(name)` 取得对象并调用工厂，把每个依赖按名字交给它，再把工厂返回的函数解构为同名常量。Watchboard 的 `lineage_workbench_watchboard.js` 沿用更早的 `PortalLineageWorkbenchModules.createWatchboard` 接口，在 Which Resident 之后创建。
+Lineage 页面的入口脚本 `lineage_workbench.mjs` 负责首次读取与刷新（`loadAll`）和页面级事件绑定，并创建下面的模块。页面地址、对话目标的选择与切换、选择状态、对话详情、面板布局、编辑器和对话框控件分别在 `lineage_workbench_location.mjs`、`lineage_workbench_chat_targets.mjs`、`lineage_workbench_selection.mjs`、`lineage_workbench_chat_detail.mjs`、`lineage_workbench_layout.mjs`、`lineage_workbench_editors.mjs`、`lineage_workbench_dialog_controls.mjs`。页面加载原生工作台入口，入口通过导入取得各部件，创建时传入当前页面的依赖。
 
 下表按入口脚本创建模块的顺序排列：
 
 | 模块 | 职责 |
 |---|---|
-| `lineage_workbench_chatrooms.js` | 聊天室侧栏：列表、置顶、未读、卡片菜单、打开的聊天室，以及新建聊天室和添加成员 |
-| `lineage_workbench_which_resident.js` | Which Resident 推荐：请求与进度、推荐卡片与对话、分支建议、路由纠正，以及刷新后恢复的请求状态 |
-| `lineage_workbench_preview.js` | Preview 面板：Resident 文件与目录、在其中打开的资源与对话链接、文档与标签页、文本编辑、文件变化后的刷新、打开文档位置的保存；它按依赖清单创建自己的部件 `lineage_workbench_preview_documents.js`、`lineage_workbench_preview_refresh.js`、`lineage_workbench_preview_rendering.js`、`lineage_workbench_preview_editing.js`、`lineage_workbench_preview_files.js`、`lineage_workbench_preview_links.js` 与 `lineage_workbench_preview_chat_links.js` |
-| `lineage_workbench_resident_dialogs.js` | Resident 的新建、挂入、编辑、分支与跨 Lineage 分支对话框，以及它们共用的 Backend、账号路由、模型、推理强度与权限设置 |
-| `lineage_workbench_card_menus.js` | 侧栏卡片的菜单：按服务端权限给出的操作、卡片控件、可打开的编辑器、收藏，以及删除 Resident 或 Lineage |
-| `lineage_workbench_sidebar.js` | Agent 与收藏侧栏：可访问的 Project、Lineage 与 Resident 的筛选与分组、列表快照与定时刷新、个人助手入口、收藏、在列表中定位目标；它按依赖清单创建自己的部件 `lineage_workbench_sidebar_targets.js`、`lineage_workbench_sidebar_filters.js`、`lineage_workbench_sidebar_snapshot.js`、`lineage_workbench_sidebar_agent_list.js`、`lineage_workbench_sidebar_favorites.js` 与 `lineage_workbench_sidebar_reveal.js` |
-| `lineage_workbench_recent.js` | 快捷栏：侧栏视图切换，以及最近发出命令的 Resident 的打开、移除与清空 |
+| `lineage_workbench_chatrooms.mjs` | 聊天室侧栏：列表、置顶、未读、卡片菜单、打开的聊天室，以及新建聊天室和添加成员 |
+| `lineage_workbench_which_resident.mjs` | Which Resident 推荐：请求与进度、推荐卡片与对话、分支建议、路由纠正，以及刷新后恢复的请求状态 |
+| `lineage_workbench_preview.mjs` | Preview 面板：Resident 文件与目录、在其中打开的资源与对话链接、文档与标签页、文本编辑、文件变化后的刷新、打开文档位置的保存；它按依赖清单创建自己的部件 `lineage_workbench_preview_documents.mjs`、`lineage_workbench_preview_refresh.mjs`、`lineage_workbench_preview_rendering.mjs`、`lineage_workbench_preview_editing.mjs`、`lineage_workbench_preview_files.mjs`、`lineage_workbench_preview_links.mjs` 与 `lineage_workbench_preview_chat_links.mjs` |
+| `lineage_workbench_resident_dialogs.mjs` | Resident 的新建、挂入、编辑、分支与跨 Lineage 分支对话框，以及它们共用的 Backend、账号路由、模型、推理强度与权限设置 |
+| `lineage_workbench_card_menus.mjs` | 侧栏卡片的菜单：按服务端权限给出的操作、卡片控件、可打开的编辑器、收藏，以及删除 Resident 或 Lineage |
+| `lineage_workbench_sidebar.mjs` | Agent 与收藏侧栏：可访问的 Project、Lineage 与 Resident 的筛选与分组、列表快照与定时刷新、个人助手入口、收藏、在列表中定位目标；它按依赖清单创建自己的部件 `lineage_workbench_sidebar_targets.mjs`、`lineage_workbench_sidebar_filters.mjs`、`lineage_workbench_sidebar_snapshot.mjs`、`lineage_workbench_sidebar_agent_list.mjs`、`lineage_workbench_sidebar_favorites.mjs` 与 `lineage_workbench_sidebar_reveal.mjs` |
+| `lineage_workbench_recent.mjs` | 快捷栏：侧栏视图切换，以及最近发出命令的 Resident 的打开、移除与清空 |
 
 依赖交付、创建顺序与延迟调用的规则与 HATG 面板相同：会被入口脚本重新赋值的变量以 `current…` 读取函数交付；先创建的模块要调用后创建模块的函数时收到包装函数，包装放在工厂参数末尾，并用注释 `… is created after this part.` 标出被等待的模块。此外：
 
 - **模块持有的变量由读取函数导出。** 模块内部赋值、入口脚本也要读取的变量，例如 Preview 的标签页控制器和快捷栏实例，由模块导出 `currentPreviewTabsController()`、`currentLineageActivityRail()` 这样的读取函数，入口脚本经它们读取。
-- **测试加载真实页面。** 测试经 `tests/core/javascript/lineage_workbench_modules.cjs` 加载模块。`startWorkbenchPage` 在 JSDOM 中按服务端展开脚本组后的 `lineage.html` 的顺序执行它列出的全部脚本，对接一个假的 Portal 服务：`answers` 按请求路径给出响应，`instructions` 按 ISA 指令给出结果，处理函数抛出的错误按失败的指令返回。它记录每次请求和每个脚本、页面或控制台错误，并在 `parts[global]` 中记下入口脚本交给每个模块的依赖和模块返回的函数，测试由此调用真实部件并检查真实 DOM。只测一个模块时，`createWorkbenchModule` 创建它，只替换清单中的依赖。仍留在入口脚本中的函数由 `findWorkbenchFunction` 按名字在入口脚本和全部模块脚本中查找。`lineage_workbench_start.cjs` 检查页面启动时加载全部脚本、创建每个模块且没有页面错误。
-- **新增模块的登记。** 新模块需要同时登记在 `lineage.html` 的脚本列表、服务端的公开静态资源清单（`http_public_pages.py` 的 `PublicPagesHttp.routes`）和发布单元 `LINEAGE_WORKBENCH_RELEASE_UNIT`（`scripts/portal_release_units.py`）中。
+- **测试加载真实页面。** 测试经 `tests/core/javascript/lineage_workbench_modules.cjs` 加载模块。`startWorkbenchPage` 在 JSDOM 中从页面声明读取入口，在 JSDOM 中加载真实模块及其依赖，对接一个假的 Portal 服务：`answers` 按请求路径给出响应，`instructions` 按 ISA 指令给出结果，处理函数抛出的错误按失败的指令返回。它记录每次请求和每个脚本、页面或控制台错误，并在 `parts[global]` 中记下入口脚本交给每个模块的依赖和模块返回的函数，测试由此调用真实部件并检查真实 DOM。只测一个模块时，`createWorkbenchModule` 创建它，只替换清单中的依赖。仍留在入口脚本中的函数由 `findWorkbenchFunction` 按名字在入口脚本和全部模块脚本中查找。`lineage_workbench_start.cjs` 检查页面启动时加载全部脚本、创建每个模块且没有页面错误。
+- **新增模块。** 调用方导入所依赖的模块。页面、测试沙盒和发布工具从入口解析这些依赖。
 
 ## Chat 工作区的模块结构
 
-Chat 工作区的入口脚本 `portal_chat_workspace.js` 保留两个组装部分：`createWorkspace` 创建一个对话工作区，负责消息列表、输入框、历史加载、滚动位置和运行状态的局部更新；`ResidentChatPanel` 把一个 Resident 的对话、提问卡片、子 agent、Family 门面和会话操作接到工作区上。其余部分放在下面的模块脚本中。加载 Chat 的页面只写一个脚本组占位元素 `<script data-portal-script-group="chat-workspace"></script>`，服务端发出页面前把它展开为 `management_portal/script_groups.json` 中这一组的脚本，模块脚本排在入口脚本之前；原生视图的资源清单以 `{"script-group": "chat-workspace"}` 指代同一组。每个脚本在 `window` 上登记一个对象，例如 `PortalChatWorkspaceSubagents`，对象中有一个工厂函数和它的依赖清单 `dependencies`。入口脚本用 `chatWorkspaceModule(name)` 取得对象并调用工厂，把每个依赖按名字交给它，再把工厂返回的函数解构为同名常量。入口脚本文件开头的注释按页面加载顺序列出全部模块和各自的职责。
+Chat 工作区的入口脚本 `portal_chat_workspace.mjs` 保留两个组装部分：`createWorkspace` 创建一个对话工作区，负责消息列表、输入框、历史加载、滚动位置和运行状态的局部更新；`ResidentChatPanel` 把一个 Resident 的对话、提问卡片、子 agent、Family 门面和会话操作接到工作区上。其余部分放在下面的模块脚本中。页面加载 Chat 原生模块入口。入口导入消息列表、输入框、运行控制等部件，在创建工作区时把该工作区的依赖交给部件工厂。
 
 下表按入口脚本创建模块的顺序排列：
 
 | 模块 | 职责 |
 |---|---|
-| `chat_workspace_message_content.js` | 交接卡片、转发引用、运行状态、回复来源、附件引用、Markdown 与预览，图片查看器按需加载 |
-| `chat_workspace_subagents.js` | 子 agent 的结果卡片、实时卡片与计时、结束提示、标签页标题计数和详情对话框 |
-| `chat_workspace_composer.js` | 输入框：附件标记、光标、粘贴与拖放、附件托盘、斜杠命令与 @ 提及菜单的 HTML、发送的内容。这些函数操作的输入框都是 contenteditable 元素，Chat、公告板、知识板和 TAU 看板都这样传入；写入文字或草稿后光标停在末尾 |
-| `chat_workspace_composer_menus.js` | 一个工作区的斜杠命令菜单与 @ 提及菜单：按输入内容打开、方向键与回车、选中后写回输入框、提及候选的搜索与取消 |
-| `chat_workspace_conversation.js` | 协议消息转为 Chat 消息，随请求送达的 info 折进请求，Family 请求进度，由快照生成 Chat 契约，加载对话 |
-| `chat_workspace_question_cards.js` | 异步提问组与按对话保存的作答、原生审批与 MCP 卡片、一轮的计划与修改卡片 |
-| `chat_workspace_refs.js` | Refs 弹层：随消息发送的 Skills、Agents 和资源，计数与摘要 |
-| `chat_workspace_inputs.js` | 排队输入、上下箭头输入历史、按会话保存的草稿 |
-| `chat_workspace_messages.js` | 单条消息：角色与身份、作者与头像、引用与附件、操作菜单、引用和复制文本、折叠、列表键 |
-| `chat_workspace_message_list.js` | 分组、列表 HTML、继承卡片、运行流、选区引用、增量对齐 |
-| `chat_workspace_message_viewport.js` | 一个工作区的消息视口：哪些滚动来自读者（滚轮、滚动键、拖动滚动条、触摸），跟随底部，工作台面板布局前后保住阅读位置 |
-| `chat_workspace_message_actions.js` | 一个工作区的消息操作：右键打开的消息菜单（一次只开一个，消息下方到下一条消息之间的空隙归这条消息），复制单条消息或整组回复，打开链接，宿主动作，交接卡片的“替我问一下”，回复组与 Family 工作的折叠 |
-| `chat_workspace_message_folds.js` | 一个工作区的长正文折叠：绘制后、列表宽度变化或正文里的图片加载后测量正文长短，决定哪些消息默认展开，读者的折叠按钮（展开时正文不动，收起时按钮留在指针下）。整表绘制和追加一条消息都用 `updateMessageFoldDefaults` 决定默认展开，读者正在读的回复不会被折走 |
-| `chat_workspace_composer_attachments.js` | 一个工作区的输入框附件：加入文件或对话选段时在光标处放入附件标记、在托盘里放入附件并上传，托盘上重试或移除，删掉输入框里的标记也会移除附件；编辑后的图片上传完成后替换原附件；上传完成时附件已被移除或已切换到别的对话，就删除这次上传。由文件生成的预览地址归工作区所有，附件离开或工作区销毁时回收。默认上传（`CreateUpload`）与浏览器文件删除（`DELETE /api/uploads/<upload_id>`）也在这里 |
-| `chat_workspace_composer_drafts.js` | 一个工作区的草稿：按对话保存正在写的消息。改动在停顿后保存，页面隐藏或离开、切换对话、工作区销毁时立即写入；只是载入、显示或清空的内容不算改动，不写入；只移动光标时，只有显示的就是已保存的那份草稿才更新它。发送失败时恢复的输入作为这次发送的草稿保存，这条消息到达后与恢复的输入一起移除；切换对话后才失败的发送保存到它自己的对话，除非那里已经有新草稿 |
-| `chat_workspace_composer_undo.js` | 一个工作区输入框的撤销：Ctrl/⌘+Z 撤回 Chat 自己做的粘贴和附件插入，从最新的开始，保留最近二十次。每次改动前记下当时的输入，改完后再记下改动后的输入；之后输入又变了（打字、选择引用、手动删掉），按键交给浏览器自己的撤销。撤回附件插入时只移除附件标记和插入时跟在它后面的空格，释放文件预览，删除已上传的文件；撤回粘贴时恢复粘贴前的输入和光标，仍在输入框里的附件保持当前状态，例如粘贴后才上传完成的附件仍是已上传。发送失败时用发送前的快照恢复输入和附件 |
-| `chat_workspace_message_history.js` | 一个工作区往回看对话的方式：“加载更早消息”按钮向宿主请求前一页，加载期间不可用；Fork 卡片第一次展开时读取 Fork 开头的那次压缩，读到的摘要保留，每个对话一张卡片；跳到一条消息时加载更早的页直到它出现，展开它所在的折叠，把它放到视野中间并转为读历史；正在写的消息按对话保存一条引用，显示在输入区的引用条里，消息里的引用块跳到被引用的消息。点击失败交给宿主的 `onError`，没有时提示 |
-| `chat_workspace_composer_height.js` | 一个工作区的输入框高度：读者拖动输入框上方的分隔条，或用方向键、Home 与 End 移动它，移动结束时按这个 Chat 保存高度并随草稿写入。高度上限为工作区高度的 46%，同时受宿主给出的最小与最大高度约束；窗口变化时把高度收回上限内，跟随底部的读者留在底部。高度从保存的值开始，工作区还没排版时上限按窗口高度计算，第一次画出输入框时的草稿恢复再按工作区高度收紧；切换对话时使用那份草稿的高度 |
-| `chat_workspace_runtime_controls.js` | 一个工作区的运行控制，作用于这个 Chat 的 Resident（合同 target 指向的 Resident）：输入框的运行设置按钮显示它的设置并打开运行设置对话框；合同提供 Session 重启时，顶部按钮打开重启对话框，否则刷新对话；进行中的重启显示在顶部。设置、能力目录和对话框由 `PortalResidentRuntimeController` 持有，模块为合同的 Resident 绑定一份，合同换成另一个 Resident 时立即放开旧的，所以迟到的结果不会落到新 Resident 的按钮上。控制器报告设置已保存或重启已结束时，对话刷新一次。读者无权修改设置时，按钮按 Backend 声明的字段显示设置并保持不可用。宿主更换 Resident 期间（`releaseResidentRuntime()`）按钮不可用，顶部按钮只刷新 |
-| `chat_workspace_message_drawing.js` | 一个工作区消息列表的绘制：`setMessages` 画整段对话，`appendMessage` 在末尾追加一条，`setRuntime` 原地更新消息之后的运行行，`redrawMessages` 按当前内容强制重画。`setMessages` 保留不会变化的行，只重画变化波及的范围；追加的消息连同它加入的回复组或同一人的连续消息一起画，序号按整个对话计算。列表没有消息、显示的是另一个对话、消息已经显示，或对话进行中追加的是人的消息时，`appendMessage` 返回 false，由宿主整体绘制。每次画完给新画的节点绑定附件、来源、资源标签、头像和链接预览，测量折叠，再通知宿主；消息里的图片在图片编辑器中打开，保存的副本作为附件加入输入框，编辑器打不开时交给宿主的 `onError` |
-| `chat_workspace_runtime_settings.js` | Runtime Settings 对话框、保存后的提示、Session 重启对话框与进度组件；对话框由 `PortalResidentRuntimeController` 打开 |
-| `chat_workspace_harness_panel.js` | Agent Harness 面板与菜单、提示注入预设与预览 |
-| `chat_workspace_resident_messages.js` | Resident 消息的正文、页脚（发送状态、info、Mailbox、Family 回复、收件人、用量）、请求进度、门面停止范围与改派菜单 |
-| `chat_workspace_read_observer.js` | 读者看得到对话时发送已读回执，失败后重试 |
-| `chat_workspace_family_status.js` | Family 状态面板：成员工作状态、执行账号与周额度、会话迁移、成员运行设置 |
-| `chat_workspace_forward_dialog.js` | 转发对话框：选择 Lineage 或项目中的 Resident、按 resident_id 指定或选择聊天室，附加说明后交给调用方发送 |
-| `chat_workspace_search.js` | 会话内搜索的查询与结果；消息和跳转仍由工作区与历史加载负责 |
-| `chat_workspace_resident_workspace.js` | 单个 Resident 的 Chat 工作区：页头与元素 ID、会话操作、选择要转发的消息 |
+| `chat_workspace_message_content.mjs` | 交接卡片、转发引用、运行状态、回复来源、附件引用、Markdown 与预览，图片查看器按需加载 |
+| `chat_workspace_subagents.mjs` | 子 agent 的结果卡片、实时卡片与计时、结束提示、标签页标题计数和详情对话框 |
+| `chat_workspace_composer.mjs` | 输入框：附件标记、光标、粘贴与拖放、附件托盘、斜杠命令与 @ 提及菜单的 HTML、发送的内容。这些函数操作的输入框都是 contenteditable 元素，Chat、公告板、知识板和 TAU 看板都这样传入；写入文字或草稿后光标停在末尾 |
+| `chat_workspace_composer_menus.mjs` | 一个工作区的斜杠命令菜单与 @ 提及菜单：按输入内容打开、方向键与回车、选中后写回输入框、提及候选的搜索与取消 |
+| `chat_workspace_conversation.mjs` | 协议消息转为 Chat 消息，随请求送达的 info 折进请求，Family 请求进度，由快照生成 Chat 契约，加载对话 |
+| `chat_workspace_question_cards.mjs` | 异步提问组与按对话保存的作答、原生审批与 MCP 卡片、一轮的计划与修改卡片 |
+| `chat_workspace_refs.mjs` | Refs 弹层：随消息发送的 Skills、Agents 和资源，计数与摘要 |
+| `chat_workspace_inputs.mjs` | 排队输入、上下箭头输入历史、按会话保存的草稿 |
+| `chat_workspace_messages.mjs` | 单条消息：角色与身份、作者与头像、引用与附件、操作菜单、引用和复制文本、折叠、列表键 |
+| `chat_workspace_message_list.mjs` | 分组、列表 HTML、继承卡片、运行流、选区引用、增量对齐 |
+| `chat_workspace_message_viewport.mjs` | 一个工作区的消息视口：哪些滚动来自读者（滚轮、滚动键、拖动滚动条、触摸），跟随底部，工作台面板布局前后保住阅读位置 |
+| `chat_workspace_message_actions.mjs` | 一个工作区的消息操作：右键打开的消息菜单（一次只开一个，消息下方到下一条消息之间的空隙归这条消息），复制单条消息或整组回复，打开链接，宿主动作，交接卡片的“替我问一下”，回复组与 Family 工作的折叠 |
+| `chat_workspace_message_folds.mjs` | 一个工作区的长正文折叠：绘制后、列表宽度变化或正文里的图片加载后测量正文长短，决定哪些消息默认展开，读者的折叠按钮（展开时正文不动，收起时按钮留在指针下）。整表绘制和追加一条消息都用 `updateMessageFoldDefaults` 决定默认展开，读者正在读的回复不会被折走 |
+| `chat_workspace_composer_attachments.mjs` | 一个工作区的输入框附件：加入文件或对话选段时在光标处放入附件标记、在托盘里放入附件并上传，托盘上重试或移除，删掉输入框里的标记也会移除附件；编辑后的图片上传完成后替换原附件；上传完成时附件已被移除或已切换到别的对话，就删除这次上传。由文件生成的预览地址归工作区所有，附件离开或工作区销毁时回收。默认上传（`CreateUpload`）与浏览器文件删除（`DELETE /api/uploads/<upload_id>`）也在这里 |
+| `chat_workspace_composer_drafts.mjs` | 一个工作区的草稿：按对话保存正在写的消息。改动在停顿后保存，页面隐藏或离开、切换对话、工作区销毁时立即写入；只是载入、显示或清空的内容不算改动，不写入；只移动光标时，只有显示的就是已保存的那份草稿才更新它。发送失败时恢复的输入作为这次发送的草稿保存，这条消息到达后与恢复的输入一起移除；切换对话后才失败的发送保存到它自己的对话，除非那里已经有新草稿 |
+| `chat_workspace_composer_undo.mjs` | 一个工作区输入框的撤销：Ctrl/⌘+Z 撤回 Chat 自己做的粘贴和附件插入，从最新的开始，保留最近二十次。每次改动前记下当时的输入，改完后再记下改动后的输入；之后输入又变了（打字、选择引用、手动删掉），按键交给浏览器自己的撤销。撤回附件插入时只移除附件标记和插入时跟在它后面的空格，释放文件预览，删除已上传的文件；撤回粘贴时恢复粘贴前的输入和光标，仍在输入框里的附件保持当前状态，例如粘贴后才上传完成的附件仍是已上传。发送失败时用发送前的快照恢复输入和附件 |
+| `chat_workspace_message_history.mjs` | 一个工作区往回看对话的方式：“加载更早消息”按钮向宿主请求前一页，加载期间不可用；Fork 卡片第一次展开时读取 Fork 开头的那次压缩，读到的摘要保留，每个对话一张卡片；跳到一条消息时加载更早的页直到它出现，展开它所在的折叠，把它放到视野中间并转为读历史；正在写的消息按对话保存一条引用，显示在输入区的引用条里，消息里的引用块跳到被引用的消息。点击失败交给宿主的 `onError`，没有时提示 |
+| `chat_workspace_composer_height.mjs` | 一个工作区的输入框高度：读者拖动输入框上方的分隔条，或用方向键、Home 与 End 移动它，移动结束时按这个 Chat 保存高度并随草稿写入。高度上限为工作区高度的 46%，同时受宿主给出的最小与最大高度约束；窗口变化时把高度收回上限内，跟随底部的读者留在底部。高度从保存的值开始，工作区还没排版时上限按窗口高度计算，第一次画出输入框时的草稿恢复再按工作区高度收紧；切换对话时使用那份草稿的高度 |
+| `chat_workspace_runtime_controls.mjs` | 一个工作区的运行控制，作用于这个 Chat 的 Resident（合同 target 指向的 Resident）：输入框的运行设置按钮显示它的设置并打开运行设置对话框；合同提供 Session 重启时，顶部按钮打开重启对话框，否则刷新对话；进行中的重启显示在顶部。设置、能力目录和对话框由 `PortalResidentRuntimeController` 持有，模块为合同的 Resident 绑定一份，合同换成另一个 Resident 时立即放开旧的，所以迟到的结果不会落到新 Resident 的按钮上。控制器报告设置已保存或重启已结束时，对话刷新一次。读者无权修改设置时，按钮按 Backend 声明的字段显示设置并保持不可用。宿主更换 Resident 期间（`releaseResidentRuntime()`）按钮不可用，顶部按钮只刷新 |
+| `chat_workspace_message_drawing.mjs` | 一个工作区消息列表的绘制：`setMessages` 画整段对话，`appendMessage` 在末尾追加一条，`setRuntime` 原地更新消息之后的运行行，`redrawMessages` 按当前内容强制重画。`setMessages` 保留不会变化的行，只重画变化波及的范围；追加的消息连同它加入的回复组或同一人的连续消息一起画，序号按整个对话计算。列表没有消息、显示的是另一个对话、消息已经显示，或对话进行中追加的是人的消息时，`appendMessage` 返回 false，由宿主整体绘制。每次画完给新画的节点绑定附件、来源、资源标签、头像和链接预览，测量折叠，再通知宿主；消息里的图片在图片编辑器中打开，保存的副本作为附件加入输入框，编辑器打不开时交给宿主的 `onError` |
+| `chat_workspace_runtime_settings.mjs` | Runtime Settings 对话框、保存后的提示、Session 重启对话框与进度组件；对话框由 `PortalResidentRuntimeController` 打开 |
+| `chat_workspace_harness_panel.mjs` | Agent Harness 面板与菜单、提示注入预设与预览 |
+| `chat_workspace_resident_messages.mjs` | Resident 消息的正文、页脚（发送状态、info、Mailbox、Family 回复、收件人、用量）、请求进度、门面停止范围与改派菜单 |
+| `chat_workspace_read_observer.mjs` | 读者看得到对话时发送已读回执，失败后重试 |
+| `chat_workspace_family_status.mjs` | Family 状态面板：成员工作状态、执行账号与周额度、会话迁移、成员运行设置 |
+| `chat_workspace_forward_dialog.mjs` | 转发对话框：选择 Lineage 或项目中的 Resident、按 resident_id 指定或选择聊天室，附加说明后交给调用方发送 |
+| `chat_workspace_search.mjs` | 会话内搜索的查询与结果；消息和跳转仍由工作区与历史加载负责 |
+| `chat_workspace_resident_workspace.mjs` | 单个 Resident 的 Chat 工作区：页头与元素 ID、会话操作、选择要转发的消息 |
 
 依赖交付的规则与 HATG 面板相同：工厂只使用清单中的依赖，缺少任何一个，入口脚本启动时就报错并指出名字；不依赖入口脚本的函数放在模块顶层，随登记对象一起导出。此外：
 
-- **按依赖安排创建顺序。** 模块在入口脚本启动时依次创建，交给工厂的依赖必须已经有值。入口脚本中的函数声明在启动时已经可用，因此 `normalizeResidentTarget`、`residentSessionScope`、`footerTime`、`outwardToResidents` 这类被先创建的模块用到的小函数留在入口脚本中，按名字交给模块。一个模块需要另一个模块的函数时，排在那个模块之后创建，例如 `chat_workspace_resident_messages.js` 用到单条消息模块的 `messageRole`，排在它之后。
+- **按依赖安排创建顺序。** 模块在入口脚本启动时依次创建，交给工厂的依赖必须已经有值。入口脚本中的函数声明在启动时已经可用，因此 `normalizeResidentTarget`、`residentSessionScope`、`footerTime`、`outwardToResidents` 这类被先创建的模块用到的小函数留在入口脚本中，按名字交给模块。一个模块需要另一个模块的函数时，排在那个模块之后创建，例如 `chat_workspace_resident_messages.mjs` 用到单条消息模块的 `messageRole`，排在它之后。
 - **组装部分留在入口脚本。** `ResidentChatPanel` 使用四十多个模块函数，负责把模块接在一起，不再整体移入模块。`createWorkspace` 持有一个工作区的全部状态，其中的各项功能移入“每个工作区一份”的模块：这类模块的工厂在 `createWorkspace` 里调用，每创建一个工作区就得到自己的一份。工作区共用的数据（例如菜单的候选和当前行）留在工作区的 `state` 中，模块读写它；只属于这项功能的计时器、请求序号和取消句柄留在模块内部。模块需要的监听器在创建时由模块自己注册，例如消息视口监听消息列表的滚动和工作区根节点的工作台布局通知。工作区销毁时调用模块导出的清理函数：`destroyMentionMenu()` 关闭提及菜单并取消尚未绘制的一帧，`destroyMessageViewport()` 解除监听、取消排好的恢复并交还滚动锚定，`destroyMessageActions()` 解除消息列表的点击和右键监听并关闭打开的消息菜单，`destroyMessageFolds()` 停止观察列表宽度和正文图片加载，`destroyComposerAttachments()` 回收工作区仍持有的附件预览地址，`destroyComposerDrafts()` 写入最后的改动并停止监听页面隐藏与离开。撤销模块不持有计时器和监听，没有销毁函数；清空输入框时 `forgetComposerUndo()` 丢掉撤销记录。`destroyMessageHistory()` 解除消息列表和输入区上的点击监听，并让进行中的查找停止；监听挂在工作区自己的元素上，不挂在宿主传入的 root 上，旧工作区不会因宿主的元素继续留在内存里。`destroyComposerHeight()` 解除分隔条和窗口大小监听，销毁前已经开始的拖动也不再改变或保存高度。`destroyRuntimeControls()` 放开 Resident 的运行控制器，停止跟随它的重启，移除顶部的重启进度，并解除顶部按钮的点击监听。绘制模块不持有监听和计时器，没有销毁函数。工作区自己往输入框写附件标记时（加入附件、恢复草稿、撤销、宿主设置草稿），用 `withoutAttachmentReconcile(write)` 暂停按输入框标记对账，写完恢复原来的状态。工作区中定义在工厂调用之后的函数以包装函数 `(...args) => fn(...args)` 交给工厂，工作区的 `controller` 通过 `currentController()` 读取，因为工厂调用时它们还没有值。
-- **消息列表的绘制。** 消息列表由 `chat_workspace_message_drawing.js` 的 `setMessages`、`appendMessage` 和 `setRuntime` 三个入口绘制，工作区的 controller 直接导出这三个函数。每条消息的签名与 `state.messages` 同时写入，下一次绘制据此比较。`setMessages` 先比较每条消息的签名和渲染上下文 `messageRenderContext`，其中包括渲染选项、所属 Resident、宿主的渲染状态、读者折叠或展开的组，以及按引用比较的渲染函数。两者都没变时不重画；如果只有实时运行状态变了，交给 `setRuntime` 原地替换运行行。已显示的行可以保留时，往前加载历史用 `prependedMessageRange` 算重画范围，其他变化用 `changedMessageRange`。范围要覆盖改动波及的所有行，例如不再是最新的回复、末尾变了的回复组、标题移到更早一页的 Family 工作。画完之后统一经过 `afterMessagesDrawn(roots, { incremental })`：给新画的节点绑定附件、来源、资源标签、头像和链接预览，测量折叠，再调用宿主的 `onMessagesRendered(列表, controller, incremental, roots)`。`appendMessage` 报告 `incremental: true` 和变化的行，宿主只处理这些行；`setMessages` 报告整表绘制，宿主据此重画它为整段对话维护的内容，例如 Resident Chat 的问题卡片。对应的行为测试有三份：`chat_message_render_paths.cjs` 检查每条绘制路径给画出的按钮绑定点击、按画了多少通知宿主、保持阅读位置；`chat_message_partial_renders.cjs` 检查局部重画波及的行，例如不再是最新的回复和移动的组按钮；`chat_message_drawing.cjs` 用宿主 `renderMessageBody` 的调用记录核对每次绘制渲染了哪些消息及其序号，并要求变化后的列表与新工作区画出的同一组消息一致，同时检查追加的拒绝条件、运行行，以及资源、链接、头像和图片编辑器交给宿主的处理。
-- **测试加载真实脚本。** 测试经 `tests/core/javascript/chat_workspace_modules.cjs` 加载 Chat：`chatWorkspaceScripts()` 按脚本组清单的顺序列出全部 Chat 脚本，用例在 JSDOM 中执行这些脚本，再调用 `PortalChatWorkspace` 导出的函数或某个模块的工厂并检查真实 DOM。需要找到某个声明的源码时，`findChatWorkspaceFunction` 按名字在入口脚本和全部模块脚本中查找，代码在文件之间移动不影响用例。用例结束时先断开 MutationObserver 再关闭窗口；不等待任何异步操作的用例先等文档载入，让页面的增强器在断开之前登记。`test_chat_workspace_hosts.py` 检查脚本组列出全部模块各一次、入口脚本排在最后，页面不再逐个列出 Chat 脚本，每个页面展开后按组内顺序、以占位元素的加载方式加载全部 Chat 脚本，服务端公开了组内每个脚本。
-- **新增模块的登记。** 新模块按载入顺序登记在 `script_groups.json` 的 `chat-workspace` 组中，并在入口脚本开头的模块注释中写明职责。页面、原生视图的资源清单、测试框架的沙盒帧和服务端的公开静态资源清单都从这一组取得脚本，不再各自列出。入口脚本、全部 `chat_workspace_*.js` 模块和 `script_groups.json` 是一个发布单元（`scripts/portal_release_units.py`），发布其中任一个文件时，新模块、入口脚本和新清单一起到达 Release。
+- **消息列表的绘制。** 消息列表由 `chat_workspace_message_drawing.mjs` 的 `setMessages`、`appendMessage` 和 `setRuntime` 三个入口绘制，工作区的 controller 直接导出这三个函数。每条消息的签名与 `state.messages` 同时写入，下一次绘制据此比较。`setMessages` 先比较每条消息的签名和渲染上下文 `messageRenderContext`，其中包括渲染选项、所属 Resident、宿主的渲染状态、读者折叠或展开的组，以及按引用比较的渲染函数。两者都没变时不重画；如果只有实时运行状态变了，交给 `setRuntime` 原地替换运行行。已显示的行可以保留时，往前加载历史用 `prependedMessageRange` 算重画范围，其他变化用 `changedMessageRange`。范围要覆盖改动波及的所有行，例如不再是最新的回复、末尾变了的回复组、标题移到更早一页的 Family 工作。画完之后统一经过 `afterMessagesDrawn(roots, { incremental })`：给新画的节点绑定附件、来源、资源标签、头像和链接预览，测量折叠，再调用宿主的 `onMessagesRendered(列表, controller, incremental, roots)`。`appendMessage` 报告 `incremental: true` 和变化的行，宿主只处理这些行；`setMessages` 报告整表绘制，宿主据此重画它为整段对话维护的内容，例如 Resident Chat 的问题卡片。对应的行为测试有三份：`chat_message_render_paths.cjs` 检查每条绘制路径给画出的按钮绑定点击、按画了多少通知宿主、保持阅读位置；`chat_message_partial_renders.cjs` 检查局部重画波及的行，例如不再是最新的回复和移动的组按钮；`chat_message_drawing.cjs` 用宿主 `renderMessageBody` 的调用记录核对每次绘制渲染了哪些消息及其序号，并要求变化后的列表与新工作区画出的同一组消息一致，同时检查追加的拒绝条件、运行行，以及资源、链接、头像和图片编辑器交给宿主的处理。
+- **测试加载真实脚本。** 测试经 `tests/core/javascript/chat_workspace_modules.cjs` 加载 Chat：`chatWorkspaceScripts()` 按入口依赖顺序列出 Chat 模块，用例在 JSDOM 中执行这些脚本，再调用 `PortalChatWorkspace` 导出的函数或某个模块的工厂并检查真实 DOM。需要找到某个声明的源码时，`findChatWorkspaceFunction` 按名字在入口脚本和全部模块脚本中查找，代码在文件之间移动不影响用例。用例结束时先断开 MutationObserver 再关闭窗口；不等待任何异步操作的用例先等文档载入，让页面的增强器在断开之前登记。宿主测试检查页面声明的原生入口及其依赖。
+- **新增模块。** 调用方导入所依赖的模块。页面、测试沙盒和发布工具从入口解析这些依赖。

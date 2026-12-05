@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-01'
 version:
-  number: 43
+  number: 44
   created_at: "2026-09-01"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T19:45:15Z"
+  updated_at: "2026-12-05T19:21:31Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -79,7 +79,7 @@ links:
 ## Paper 的核心概念
 
 - **Paper** 是 Portal 中一篇逻辑论文，正式身份为 `paper_*`。标题、PDF 文件名或存储路径变化不会产生新身份。
-- **Manifest** 是 Paper 的当前业务清单文件，新建写出的格式为 `tfi.paper.v1`，读取只接受该精确格式，不接受其他名称或版本，也不因读取重写历史清单，文件名是 `manifest.json`。它保存身份相关元数据和当前状态。
+- **Manifest** 是 Paper 的当前业务清单文件，新建写出的格式为 `tfi.paper`，读取只接受该精确格式，不接受其他名称或版本，也不因读取重写历史清单，文件名是 `manifest.json`。它保存身份相关元数据和当前状态。
 - **Bundle** 是 Paper 专属的文件目录。它把 PDF、派生文本和长期研究产物限定在同一个资源边界内。
 - **Library** 是全部已登记 Paper 的查询视图。它由 manifest 和可重建索引构成，不拥有论文文件事实。
 - **索引** 是从 manifest 汇总出的快速查询副本。索引损坏或过期时可以从 bundle 重建。
@@ -125,13 +125,13 @@ Research Chat 的目标由当前用户范围关联持有。新建持续研究槽
 
 ### 旧关联的受控转换
 
-转换关联与 MoveResident 是独立操作。前者不移动 Resident、改 cwd、解绑 Workspace、复制历史或调用模型；后者须由相应持权方通过正式 Society 迁移流程执行，完成后核对原身份、owned Workspace 和会话。
+转换关联与 MoveLineageObjects 是独立操作。前者不移动 Resident、改 cwd、解绑 Workspace、复制历史或调用模型；后者须由相应持权方通过正式 Society 迁移流程执行，完成后核对原身份、owned Workspace 和会话。
 
 1. 原会话所有者以本人 User 身份 POST `/api/workbenches/personal-conversations/export`，提交 `{scope, expected_resident_id}`。服务核对 scope 用户、Resident created_by、当前读取权限及唯一 owned Workspace；缺来源或冲突拒绝。成功保存 exported 用户关联，保留原标识并移除旧 Invocation 同 scope 缓存。重复请求核对相同身份后返回同一关联，不新建身份。
 2. Workbench 编辑者以自己的身份 POST `/api/workbenches/personal-conversations/detach`，提交 `{workbench_id, scope, expected_resident_id}`。服务核对当前 Workbench 写权及所有者导出回执，只删除完全匹配的旧声明；空的非 main 个人 alias 一并移除。其他共享角色仍完整校验，失效则拒绝发布，不需要读取他人 AMA。
 3. 保存成功而发布失败时保留 exported 关联；重入只发布精确的 detach 差异，有其他草稿则拒绝。发布成功后状态为 detached，回执丢失可幂等重入。剩余旧声明为有限迁移库存，不能增加或改写；全部 detached 后该工作台的旧来源读取自然结束。
 
-仅代码发布不执行上述数据转换。没有用户授权时，保留共享旧声明与原会话；须由 lukai 等各所有者完成第一步，再由持权编辑者完成第二步。其他 Resident 的管理和私人 AMA 授权仍按各自正式操作核验。
+仅代码发布不执行上述数据转换。没有用户授权时，保留共享旧声明与原会话；须由 各所有者完成第一步，再由持权编辑者完成第二步。其他 Resident 的管理和私人 AMA 授权仍按各自正式操作核验。
 
 ### 绑定与删除
 
@@ -239,7 +239,7 @@ Viewer 绑定当前 Paper，不允许通过本地打开或拖放替换文档。P
 
 “只看收藏”与文本、年份、venue、tag、project、Today、Collector 和语义搜索结果共同过滤；它与当前可见论文取交集，保留原有相关性分数和顺序，不为收藏额外提升排名。Library 返回当前用户的 `favorite_ids` 供各入口显示；失效收藏 ID 可以保留，但不会使不可见论文的元数据进入结果。并发收藏写入由持久状态事务串行化，避免覆盖其他论文或其他用户的更新。
 
-近期阅读和收藏列表按有限批次读取当前用户可见的论文索引。索引中的 JSON 记录可存于历史 TEXT 列或 JSONB 列；查询在 SQL 表达式中统一转换为 JSONB 后执行筛选与排序，不要求页面读取先迁移已有列。一次索引查询内的多批读取使用数据库统一的只读快照边界；事务隔离级别在任何查询执行前设置，兼容独立连接池与按 schema 共享的连接池。分页和个人记录不会绕过论文的当前访问检查。
+近期阅读和收藏列表按有限批次读取当前用户可见的论文索引。查询按索引记录的 JSONB 字段筛选和排序。一次索引查询内的多批读取使用数据库统一的只读快照边界；事务隔离级别在任何查询执行前设置，兼容独立连接池与按 schema 共享的连接池。分页和个人记录不会绕过论文的当前访问检查。
 
 ## 设计点
 

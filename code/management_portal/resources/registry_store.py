@@ -21,7 +21,7 @@ from .registry_directory_records import COLLECTIONS, GUARD_CONDITION
 from . import content_directories, repo_store, discovery_store, live_source_store, projection_release_store, registration_control_store, lifecycle_record_store
 
 SCHEMA = "resource_registry"
-SCHEMA_VERSION = "tfi.resource-registry.v2"
+SCHEMA_VERSION = "tfi.resource-registry"
 
 _DDL = (
     # Revisions come from one sequence so a rolled-back write never hands its
@@ -267,14 +267,13 @@ class RegistryWriter:
                 or audit.get('mode') != 'partial_restore' or not audit.get('manuscript_cleanup')):
             raise ValueError('Invalid internal Article restoration record')
         from management_common.state import deletions
-        deletions._lock(self._connection, article_id)
+        deletions.lock_identity(self._connection, article_id)
         row = deletions.get(self._connection, 'article', article_id)
         if not row or self.get('article', article_id) is not None:
             raise ValueError('Article identity changed before restoration')
         # These writes and the permission/retention owner writes enlist in one
         # transaction. Ordinary creation never observes a released deletion record.
-        from management_portal.resources.deleted_identity_boundary import reuse
-        reuse(self._connection, 'article', article_id)
+        deletions.release_for_reuse(self._connection, 'article', article_id)
         self.put('article_restorations', article_id, audit)
         self.put('article', article_id, document)
 
@@ -370,8 +369,6 @@ class RegistryStore:
                 """).fetchone()[0]
                 if not projected:
                     initialize_current_owner_tables(connection, self.database.schema)
-                else:
-                    content_directories.upgrade_shape(connection, self.database.schema)
                 from management_common.state.registry import StateDeclaration, install_notifications
                 from .state_declaration import REGISTRY_REVISION
                 install_notifications(connection, [StateDeclaration("resource-registry", notifications=(REGISTRY_REVISION,))])

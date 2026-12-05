@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 35
+  number: 36
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-12-05T13:47:48Z"
+  updated_at: "2026-12-05T19:21:47Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -62,7 +62,7 @@ Portal 的每个请求都要回答两个问题：发出请求的是谁，以及�
 
 | 主体 | ID 形式 | 例子 |
 | --- | --- | --- |
-| User：人类用户 | 用户名，1–80 个 ASCII 字母、数字或 `_ . @ + -` | `weihao` |
+| User：人类用户 | 用户名，1–80 个 ASCII 字母、数字或 `_ . @ + -` | `example_user` |
 | Resident：持续工作的 Agent 身份 | `resident_` 加 12 位小写十六进制 | `resident_1a2b3c4d5e6f` |
 | 服务：Portal 自身的基础设施 | 固定登记的名称 | `portal`、`ai-socket-relay` |
 

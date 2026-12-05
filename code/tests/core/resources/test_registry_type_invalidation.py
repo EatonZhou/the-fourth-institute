@@ -2,13 +2,12 @@
 
 :module: resource.service
 """
-from types import SimpleNamespace
 
 import pytest
 
 from management_portal.resources import tool_store
 from management_portal.resources.collaboration_registry import CollaborationDescriptorStore
-from management_portal.resources.resource_index_adapters import LEGACY_CORE_FINGERPRINT
+from management_portal.resources.resource_index_adapters import CORE_FINGERPRINT_SALT
 from management_portal.resources.workspace.store import get_workspace_store
 from management_portal.society_service.shared.resource_index_refresh import AdapterLayer
 from management_portal.society_service.shared.resource_index_store import IndexStore
@@ -18,30 +17,6 @@ from tests.support.registry_support import put_registry_document
 
 def changed(before, after):
     return {kind for kind in before.keys() | after.keys() if before.get(kind) != after.get(kind)}
-
-
-@pytest.mark.parametrize('plugins,expected', [
-    (False, '728b4a78bf4827a9741c7196af4bd6dbbc4d8c37e77239982d81309d9eb6e2d7'),
-    (True, 'bbf7cf44a071549de9732c298629681a0c771af86c7ae7b3e88fef7e84f74713'),
-])
-def test_published_legacy_checkpoints(plugins, expected, monkeypatch):
-    registry = registries.get_registry_store()
-    monkeypatch.setattr(registry, 'revisions', lambda keys: {key: len(key) + 20 for key in keys})
-    contributions = [entry for entry in registries.contributions('resource.registry_projection')
-                     if plugins and entry[1].resource_type in {'article', 'report'}]
-    if plugins and len(contributions) != 2:
-        pytest.skip('Article and Report providers are required')
-    monkeypatch.setattr(registries, 'contributions', lambda hook: contributions)
-    adapter = registries.ResourceRegistryAdapter()
-    assert adapter.legacy_fingerprint() == expected
-    # aibackend came after these snapshots: it changes no published fingerprint and is in none of them.
-    published = set(adapter.resource_types) - {'aibackend'}
-    assert adapter.legacy_compatible_types() == published
-    monkeypatch.setattr(adapter.projections['repo'], 'projection_version', '2')
-    assert adapter.legacy_fingerprint() == expected
-    assert adapter.legacy_compatible_types() == published - {'repo'}
-    collaboration = registries.CollaborationRegistryAdapter()
-    assert collaboration.legacy_fingerprint() == 'dcc65c87a9a6c4f6b144fa7baabed09f31e64e04aaa7d6834dce1ed0179f0552'
 
 
 def test_registry_scans_and_fingerprints_are_local(monkeypatch):
@@ -116,23 +91,21 @@ def test_collaboration_scans_and_fingerprints_are_local(tmp_path, monkeypatch):
         with monkeypatch.context() as m:
             m.setitem(adapter.projection_versions, kind, 'next')
             assert changed(before, adapter.type_fingerprints()) == {kind}
-            assert adapter.legacy_compatible_types() == adapter.resource_types - {kind}
     reads.clear()
     assert adapter.scan_types(set()) == ([], {'counts': {}, 'resource_errors': []})
     assert not reads
 
 
-@pytest.mark.parametrize('bump_before_adoption', [False, True])
 @pytest.mark.parametrize('factory,target', [
     (registries.ResourceRegistryAdapter, 'tool'),
     (registries.CollaborationRegistryAdapter, 'resident'),
 ])
-def test_adopt_legacy_snapshot_then_rebuild_only_changed_type(factory, target, bump_before_adoption, monkeypatch):
+def test_rebuild_untyped_snapshot_then_refresh_only_changed_type(factory, target, monkeypatch):
     adapter = factory()
     store = IndexStore()
     rows, state = adapter.scan()
-    store.publish_snapshot(adapter.name, rows, {**state, 'fingerprint': adapter.legacy_fingerprint(),
-                                                'projection_code_fingerprint': LEGACY_CORE_FINGERPRINT})
+    store.publish_snapshot(adapter.name, rows, {**state, 'fingerprint': 'untyped-source-stamp',
+                                                'projection_code_fingerprint': CORE_FINGERPRINT_SALT})
     layer = AdapterLayer(store, [adapter], start_worker=False)
     calls = []
     scan = adapter.scan_types
@@ -140,21 +113,19 @@ def test_adopt_legacy_snapshot_then_rebuild_only_changed_type(factory, target, b
         calls.append(set(kinds))
         return scan(kinds)
     monkeypatch.setattr(adapter, 'scan_types', track)
-    # A type added after the published snapshots is in none of them: adoption scans it, and only it.
-    added = set(adapter.resource_types) - adapter.legacy_compatible_types()
+    from management_portal.resources.registry_store import registry_change_key
     try:
-        if not bump_before_adoption:
-            assert not layer.refresh_now(adapter.name)['changed']
-            assert calls == ([added] if added else [])
-            calls.clear()
-            added = set()
-            assert store.adapter_source_state(adapter.name)['type_fingerprints'] == adapter.type_fingerprints()
+        path = registry_change_key(target, f"{target}_0123456789ab")
+        assert layer.refresh_now(adapter.name, paths=[path])['scanned']
+        assert calls == [set(adapter.resource_types)]
+        calls.clear()
+        assert store.adapter_source_state(adapter.name)['type_fingerprints'] == adapter.type_fingerprints()
         if target == 'resident':
-            monkeypatch.setitem(adapter.projection_versions, target, '2')
+            monkeypatch.setitem(adapter.projection_versions, target, 'next')
         else:
             monkeypatch.setattr(adapter.projections[target], 'projection_version', '2')
         assert layer.refresh_now(adapter.name)['scanned']
-        assert calls == [{target} | added]
+        assert calls == [{target}]
         new_state = store.adapter_source_state(adapter.name)
         assert new_state['type_fingerprints'] == adapter.type_fingerprints()
         for key in state.keys() - {'resource_errors'}:
@@ -218,20 +189,7 @@ def test_saved_search_keeps_the_published_source_stamp_format(monkeypatch):
     adapter = registries.SavedSearchAdapter()
     for revision in ('v1', 'v2'):
         monkeypatch.setattr(registries.semantic_search_store, 'fingerprint', lambda: revision)
-        assert adapter.fingerprint() == LEGACY_CORE_FINGERPRINT + ':' + revision
-
-
-def test_registry_migration_recognizes_only_its_published_members(monkeypatch):
-    # Workbench had its own adapter in v1. Its name alone cannot identify a
-    # v1 contribution to the resource registry.
-    extra = SimpleNamespace(resource_type='workbench', collection='workbench')
-    monkeypatch.setattr(registries, 'contributions', lambda hook: [('example', extra)])
-    adapter = registries.ResourceRegistryAdapter()
-    assert adapter.legacy_compatible_types() == {'repo', 'tool'}
-    for field, value in [('collection', 'replacement_repos'), ('name', 'new_owner'), ('resource_types', {'extra'})]:
-        with monkeypatch.context() as changes:
-            changes.setattr(adapter.projections['repo'], field, value, raising=False)
-            assert adapter.legacy_compatible_types() == {'tool'}
+        assert adapter.fingerprint() == CORE_FINGERPRINT_SALT + ':' + revision
 
 
 @pytest.mark.parametrize('factory,broken,target', [
@@ -260,7 +218,7 @@ def test_partial_refresh_preserves_unscanned_type_errors(factory, broken, target
     if target == 'repo':
         monkeypatch.setattr(adapter.projections[target], 'projection_version', '2')
     else:
-        monkeypatch.setitem(adapter.projection_versions, target, '2')
+        monkeypatch.setitem(adapter.projection_versions, target, 'next')
     layer = AdapterLayer(store, [adapter], start_worker=False)
     try:
         assert layer.refresh_now(adapter.name)['scanned']

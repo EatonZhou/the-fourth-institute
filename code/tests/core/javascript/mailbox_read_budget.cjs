@@ -1,4 +1,5 @@
 'use strict';
+const {fixtureScript} = require('../../support/native_fixture_modules.cjs');
 const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
 
 const assert = require('node:assert/strict');
@@ -77,8 +78,8 @@ async function transportSignal() {
   w.PortalInstructionClient={execute:async (name,args,options)=>{
     assert.equal(name,'GetMessage');received=options.signal;return {message:{message_id:args.message_id}};
   }};
-  for(const file of ['portal_resident_service.js','resident_protocol.js'])
-    w.eval(fs.readFileSync(fixtureStaticPath(file),'utf8'));
+  for(const file of ['portal_resident_service.mjs','resident_protocol.js'])
+    w.eval(fixtureScript(fixtureStaticPath(file)));
   const controller=new w.AbortController();
   const result=await w.PortalResidentProtocol.loadMessage('resident_test','m',{signal:controller.signal});
   assert.equal(result.message_id,'m');assert.equal(received,controller.signal);

@@ -9,7 +9,7 @@ const {findChatWorkspaceFunction} = require('./chat_workspace_modules.cjs');
 const {PORTAL_COMPONENTS_STYLES} = require('./portal_components_styles.cjs');
 const root = path.resolve(__dirname, '../../../management_portal/static');
 const restoreSource = findChatWorkspaceFunction('applyLineageUiState', {
-  'lineage_workbench.js': fs.readFileSync(path.join(root, 'lineage_workbench.js'), 'utf8'),
+  'lineage_workbench.mjs': fs.readFileSync(path.join(root, 'lineage_workbench.mjs'), 'utf8'),
 }).source;
 (async () => {
   const browser = await chromium.launch({headless: true, ...(process.env.PORTAL_TEST_CHROMIUM ? {executablePath: process.env.PORTAL_TEST_CHROMIUM} : {})});
@@ -20,7 +20,7 @@ const restoreSource = findChatWorkspaceFunction('applyLineageUiState', {
     async function loadFixture() {
     await page.goto('http://watchboard.fixture.invalid');
     for (const file of [...PORTAL_COMPONENTS_STYLES.map(name => `${name}.css`), 'lineage_workbench.css', 'portal_design_system.css', 'portal_themes.css', 'watchboard_applications/wireguard.css']) await page.addStyleTag({content: fs.readFileSync(fixtureStaticPath(file), 'utf8')});
-    for (const file of ['portal_text.js', 'portal_state.js', 'portal_translations.js', 'portal_i18n.js', 'portal_ui_primitives.js', 'portal_overlay.js', 'portal_ui.js', 'portal_refresh_coordinator.js', 'watchboard_applications/registry.js', 'watchboard_applications/wireguard.js', 'watchboard_applications/telepus.js', 'lineage_workbench_state.js', 'lineage_workbench_watchboard.js']) await page.addScriptTag({content: fs.readFileSync(fixtureStaticPath(file), 'utf8')});
+    for (const file of ['portal_text.js', 'portal_state.js', 'portal_translations.js', 'portal_i18n.js', 'portal_ui_primitives.js', 'portal_overlay.js', 'portal_ui.js', 'portal_refresh_coordinator.js', 'watchboard_applications/registry.js', 'watchboard_applications/wireguard.js', 'watchboard_applications/telepus.js', 'lineage_workbench_state.mjs', 'lineage_workbench_watchboard.js']) await page.addScriptTag({content: fs.readFileSync(fixtureStaticPath(file), 'utf8')});
     await page.evaluate(({shell, titleSource, restoreSource}) => {
       const escapeHtml = PortalUIPrimitives.escapeHtml, iconSvg = PortalUIPrimitives.iconHtml;
       const workspaceTitleText = eval('(' + titleSource + ')');

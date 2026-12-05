@@ -10,7 +10,7 @@ from .values import _text
 from .primitives import now_iso as _now_iso
 
 
-NOTIFICATION_SCHEMA = "tfi.hatg-human-notifications.v1"
+NOTIFICATION_SCHEMA = "tfi.hatg-human-notifications"
 MAX_NOTIFICATIONS = 200
 
 

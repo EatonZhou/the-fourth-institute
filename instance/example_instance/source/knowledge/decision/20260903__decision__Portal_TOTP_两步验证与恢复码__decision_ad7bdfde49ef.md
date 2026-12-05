@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 11
+  number: 12
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-12-05T13:47:55Z"
+  updated_at: "2026-12-05T19:21:43Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -20,7 +20,7 @@ links:
   source:
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/identity/portal_two_factor.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/serve_management_portal.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/settings.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/settings.mjs
   - /opt/tfi/the-fourth-institute-dev/code/tests/core/web/test_portal_two_factor.py
   related:
   - decision_6c3d74a9bc9d

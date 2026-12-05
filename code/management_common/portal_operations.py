@@ -6,7 +6,12 @@ from management_common.instance.manifest import load
 from management_common.site.config import read_site_config
 
 
-OPERATIONS = frozenset({"publish_release", "install_provider_runtime", "colab_session", "article_restore"})
+OPERATIONS = {
+    "publish_release": "@admin",
+    "install_provider_runtime": "@admin",
+    "article_restore": "@admin",
+    "colab_session": "@contributor",
+}
 
 
 LINEAGE_ID = re.compile(r"lineage_[0-9a-f]{12}")
@@ -36,3 +41,42 @@ def run_arguments(operation: str, arguments: dict[str, Any]) -> dict[str, Any]:
         "lineage_id": lineage_id(), "path": script_path(operation), "runtime": "python",
         "arguments": arguments,
     }
+
+
+def configured_device():
+    return read_site_config().get("deployment", {}).get("google_cloud_devices", {}).get("compute_device_id")
+
+
+def bound_operation(arguments):
+    """Match the installed file itself and its authoritative execution Lineage."""
+    path = arguments.get("path")
+    if not isinstance(path, str) or not path.endswith(".py"):
+        return None
+    operation = Path(path).stem
+    if operation not in OPERATIONS:
+        return None
+    try:
+        if arguments.get("lineage_id") == lineage_id() and path == script_path(operation):
+            return operation
+    except ValueError:
+        pass
+    return None
+
+
+def operation_requirement(operation, arguments):
+    if operation != "colab_session":
+        return OPERATIONS[operation], arguments["lineage_id"]
+    inputs = arguments.get("arguments")
+    if not isinstance(inputs, dict):
+        return None
+    device = inputs.get("resource_id")
+    if not isinstance(device, str) or not re.fullmatch("device_[0-9a-f]{12}", device) or device != configured_device():
+        return None
+    return OPERATIONS["colab_session"], device
+
+
+def standard_invocation(arguments):
+    path = arguments["path"]
+    return (arguments.get("runtime", "python") == "python" and not arguments.get("argv")
+            and arguments.get("cwd", str(Path(path).parent)) == str(Path(path).parent)
+            and not arguments.get("exclusive_key"))

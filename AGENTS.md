@@ -41,6 +41,7 @@ create a second database or duplicate queue consumers to implement a version swi
 Activation restarts affected application components and hands off Workers. Preserve
 PostgreSQL, NATS and provider account services during ordinary code publication.
 
-Only source and `instance/example_instance/seed/` belong in Git. Never commit live
+Commit seed inputs under [instance/example_instance/source](instance/example_instance/source/).
+Publication builds the ignored `instance/example_instance/seed/` from the selected Git snapshot. Never commit live
 instance data, credentials, provider accounts, private conversations or runtime files.
 Archived repositories and historical conversation paths are not development sources.

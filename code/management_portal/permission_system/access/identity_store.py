@@ -131,23 +131,23 @@ def decode(kind, tables):
         return result
     if kind == 'access':
         users = mapping('user_accounts','username')
-        return {'schema':'tfi.portal-access.v1','users':users,'updated_at':max((v['updated_at'] for v in users.values()), default='')}
+        return {'schema':'tfi.portal-access','users':users,'updated_at':max((v['updated_at'] for v in users.values()), default='')}
     if kind == 'credentials':
         return {r['username']:r['digest'] for r in tables['passwords']}
     if kind == 'user_enrollment':
         return {'invitations':mapping('user_invitations','invitation_id'), 'tokens':mapping('user_access_tokens','credential_id',nullable=('expires_at',))}
     if kind == 'password_resets':
-        return {'schema':'tfi.portal-password-resets.v1','tokens':mapping('password_reset_tokens','digest',remove=True)}
+        return {'schema':'tfi.portal-password-resets','tokens':mapping('password_reset_tokens','digest',remove=True)}
     if kind == 'authentication_attempts':
         return mapping('login_attempts','attempt_key',remove=True)
     if kind == 'passkeys':
         users = {r['username']:{'user_handle':r['user_handle'],'credentials':[]} for r in tables['passkey_users']}
         for row in sorted(tables['passkey_credentials'], key=lambda r:(r['created_at'],r['credential_id'])):
             users[row['username']]['credentials'].append({k:v for k,v in row.items() if k!='username'})
-        return {'schema':'tfi.portal-passkeys.v1','users':users}
+        return {'schema':'tfi.portal-passkeys','users':users}
     if kind == 'two_factor':
         users = {r['username']:{'secret':{'nonce':r['nonce'],'ciphertext':r['ciphertext']},'enabled_at':r['enabled_at'],'last_counter':r['last_counter'],'recovery_code_digests':list(r['recovery_code_digests'])} for r in tables['two_factor_users']}
-        return {'schema':'tfi.portal-two-factor.v1','users':users}
+        return {'schema':'tfi.portal-two-factor','users':users}
     raise ValueError('Unknown identity collection')
 
 

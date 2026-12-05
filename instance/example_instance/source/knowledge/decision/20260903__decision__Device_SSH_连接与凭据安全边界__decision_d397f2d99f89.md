@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 29
+  number: 30
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T09:16:44Z"
+  updated_at: "2026-12-05T19:21:36Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -48,7 +48,7 @@ Resource 在现有注册表 schema 内以专属的设备记录表和修订表保
 
 **设备使用与配置管理分别判定。** `RunDeviceCommand` 对目标设备要求“使用设备”（`@use_device`，decision_600ae27b0538）；默认方案让全员对“共享”下的设备拥有它，检查对使用者是静默的，管理员写 deny 表项收回某个主体或某台设备。`CheckDeviceSsh` 要求设备 `@viewer`；`UpdateDeviceSshCredential` 与 `DeleteDeviceSshCredential` 要求设备 `@admin`。
 
-**Resident 的 ssh 静默鉴权。** Resident 照常在 shell 里执行 `ssh <别名>`（以及经 ssh 的 scp、rsync、git）：Portal 启动 Provider 进程时把自带的 ssh 包装放在 PATH 最前，它用 `ssh -G` 解析目标，静默调用 `AuthorizeSshHost` 按设备的 SSH 别名或该别名解析出的主机名找到设备并判定“使用设备”，判定结果在同一次执行内缓存 5 分钟；拒绝时打印一行原因、退出码 255，未登记的目标、没有 Resident 身份的 shell（人在主机终端里）和 Portal 无应答时直接交给真实 ssh（lukai 2026-11-29）。
+**Resident 的 ssh 静默鉴权。** Resident 照常在 shell 里执行 `ssh <别名>`（以及经 ssh 的 scp、rsync、git）：Portal 启动 Provider 进程时把自带的 ssh 包装放在 PATH 最前，它用 `ssh -G` 解析目标，静默调用 `AuthorizeSshHost` 按设备的 SSH 别名或该别名解析出的主机名找到设备并判定“使用设备”，判定结果在同一次执行内缓存 5 分钟；拒绝时打印一行原因、退出码 255，未登记的目标、没有 Resident 身份的 shell（人在主机终端里）和 Portal 无应答时直接交给真实 ssh。
 
 设备命令在指令入口经过一次方案判定，服务内不再复核。目标仍须是存在且可用的 Device，父链、连接参数、秘密文件、主机密钥和命令执行约束（8192 字符、30 秒、不回显凭据）照常检查。浏览器对有托管 SSH 配置的设备打开终端时，持有“使用设备”即可，否则按 CreateTerminal 判定。设备登记注销及其他资源操作按各自指令判定。
 
@@ -112,7 +112,7 @@ Resource 在现有注册表 schema 内以专属的设备记录表和修订表保
 
 ## 设备记录结构
 
-Device backend 是保存和校验设备身份记录的服务端组件。新写入使用 `tfi.device.v1`；读取仅接受精确的当前格式，不接受其它名称或版本，并拒绝格式中没有定义的字段。读取不自动改写原记录。
+Device backend 是保存和校验设备身份记录的服务端组件。新写入使用 `tfi.device`；读取仅接受精确的当前格式，不接受其它名称或版本，并拒绝格式中没有定义的字段。读取不自动改写原记录。
 
 设备记录可以包含：
 

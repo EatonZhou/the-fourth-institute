@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 71
+  number: 72
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-12-05T09:26:16Z"
+  updated_at: "2026-12-05T19:21:39Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -54,7 +54,7 @@ Paper 是 Portal 中一篇有稳定身份的逻辑论文。Paper 页面提供一
 
 ## 持久存储边界
 
-`paper.reviews` 和 `paper.notes` 保存长期内容；`review_jobs`、`deep_read_jobs`、`exp_jobs`、`collector_jobs` 保存各自业务任务。六张表使用具名业务字段，身份与关系不放入通用 JSON 容器；有明确语义的结构化结果、用量、输入回执和进程身份可以使用 JSONB。
+`paper.reviews` 和 `paper.notes` 保存长期内容；评审、深读、实验和采集的进度与结果由统一任务保存。这些记录使用具名业务字段，身份与关系不放入通用 JSON 容器；有明确语义的结构化结果、用量、输入回执和进程身份可以使用 JSONB。
 
 Review job 以 `review_id` 关联 `reviews`，读取时组装 `result`，任务记录不重复保存评审正文。列表按创建时间和稳定 ID 排序，不保存列表 position。Paper 和搜索记录均不按 1000 条或其他数量裁剪；读取分页只限制当次返回量，不删除历史。SQL 的绝对时间采用 TIMESTAMPTZ，接口继续返回各字段规定的秒值或 UTC 字符串；未发生的时刻使用 NULL。
 
@@ -116,7 +116,7 @@ Resident 最终回复交付完整正文或结构化结果，由业务 owner 校�
 
 Codex 额度不足时，目标是在同 Provider、同模型和 effort 内选择当前执行身份有权使用、enabled、登录有效、支持模型、额度样本新鲜且未冷却的订阅账号。按有效窗口最小剩余比例评分，最高优先，同分保持当前账号再按稳定顺序；样本过期先刷新，无可用账号则排队并说明原因。额度足够不频繁切换，不跨 Provider、不转付费 API。Kimi 不自动转 Codex/API。
 
-Dev 已实现显式 `quota_switch_strategy=legacy|same_provider_model`；缺省 legacy 保留旧行为，只有显式 opt-in 才使用新策略，未知值拒绝。该实现未发布、加载或改正式配置。现行执行合同使用站点管理员治理的共享登记账号池，候选受 enabled、登录状态、后端选择策略及调度准入限制；逐账号 use ACL 不是本任务前置条件。有效开关已开启时，内部可信 quota_switch 复用既有恢复授权，公开 RestartSession 不接受该可信原因，人工重启仍检查目标 Resident 管理权限。Admission 的 disabled、quota_reserve、dispatch_interval 等检查负责运行准入；实际权限拒绝、确定性迁移失败或无候选时保留原工作，不以无限换号掩盖拒绝。逐账号隔离属于另行提出时由账号及权限 owner 定义的公共能力，不列为本批强制要求。
+账号切换按 Resident 的执行设置选择有使用权的候选接入。无候选或准入失败时保留原工作。人工重启检查目标 Resident 的管理权限。
 
 切换由正式执行 owner 记录前后账号及原因；请求结果未知时先核对原执行，不盲目重复提交。摘要拆分已完成；其余角色正式配置授权仍待完成，本方案尚未整体应用；现行共享池和可信 quota 恢复链路可复用，不以新增逐账号 use ACL 为应用前提。历史来源继续从原输入用量读取，不以此目标表改写。
 
@@ -201,7 +201,7 @@ Paper 的功能按钮绑定流程入口，流程再绑定职责稳定的 Residen
 
 共享语义搜索和九个固定功能角色继续使用各自的正式绑定及工作流。持续 Research Chat 按当前用户的个人研究槽或原 legacy scope 恢复，首次创建由用户显式请求，目标仅为其已存在的个人 AMA。Paper 共享 Workbench 不承担个人会话权限或关联；不得为新研究槽回退创建公共成员。
 
-旧会话的 scope、Resident、owned Workspace 和会话保持不变。关联从共享声明转换至用户范围的 `paper.conversations`，经所有者 export 和工作台编辑者 detach 两步完成；缺源、重复、冲突、撤权及发布中断均有明确失败和重入语义，完整协议见 decision_528bf9985705。GET 只观察，关联转换不执行 MoveResident、Workspace 解绑或模型调用；代码发布不等于实际数据转换完成。
+旧会话的 scope、Resident、owned Workspace 和会话保持不变。关联从共享声明转换至用户范围的 `paper.conversations`，经所有者 export 和工作台编辑者 detach 两步完成；缺源、重复、冲突、撤权及发布中断均有明确失败和重入语义，完整协议见 decision_528bf9985705。GET 只观察，关联转换不执行 MoveLineageObjects、Workspace 解绑或模型调用；代码发布不等于实际数据转换完成。
 
 身份解析后的首条和后续消息继续走公共 Chat Workspace / Resident 消息入口，材料按当前 actor 和不可变附件版本核验，响应或重试不另建会话、不重复发送。切论文只更新所选研究的材料索引；单篇正式深读仍使用 Deep Read，个人 Chat 不代替正式产物登记。
 
@@ -279,7 +279,7 @@ Review 解析器优先读取模型输出中的 JSON 代码块，再用 JSON 解�
 摘要 Job 的输入身份由唯一的 `paper_projection` 合同解释，Job owner 仅持久保存该合同的回执：
 
 - 新任务经摘要 owner 的 create-only 入口创建。重复 job_id 不重置旧记录；同步补齐与登记后台任务使用同一创建入口。新记录保存 `summary_input.phase=new` 作为开始投递前的持久状态。恢复依据原始状态、投递回执和输入身份。缺少可信状态或必要回执的历史任务保持待确认。内部入口不增加授权通路，调用业务仍须完成真实当前请求者的 Paper 修改授权与 operation identity 绑定。
-- 发送前持久化 `phase=dispatching`、job_id/business_ref 及来源材料 SHA；on_assigned/on_submitted 和最终完成回调持久化共享 `tfi.paper-resident-input.v1` 回执。规范接收 Resident 取自实际回执，不能使用补齐脚本调用者代替。planned/requested ID 不当作已受理 input_message_id，确认过的 Resident/Lineage/input 身份禁止变更。
+- 发送前持久化 `phase=dispatching`、job_id/business_ref 及来源材料 SHA；on_assigned/on_submitted 和最终完成回调持久化共享 `tfi.paper-resident-input` 回执。规范接收 Resident 取自实际回执，不能使用补齐脚本调用者代替。planned/requested ID 不当作已受理 input_message_id，确认过的 Resident/Lineage/input 身份禁止变更。
 - 有既存提交意图时，仅以真实原调用者经 `confirm_input` 确认原 Event/Path/ISA 提交，再 `resume` 观察同一规范输入；不重新 turn、不传新 prompt。提交定位丢失、未知或无权读取时保留待确认，不推断未受理。既存记录的 actor 不可被借用；新请求者与保存的 caller 不一致时拒绝恢复。
 - 新协议 Job 可在原进程退出后由获授权业务重新进入同一个 job_id 的 owner 执行入口观察。此能力不是定时扫描器或 Status GET 自动恢复。当前单实例共享文件系统下，创建、观察与保存持有同一按 paper_id/job_id 派生的文件锁；不宣称支持跨部署分布式写入围栏。已有深读、Experiment、Review 的租约机制保持原样。
 - 未决观察保持 running/confirming submission；确定的 Resident 输入失败保留 error 与原回执，不因再次观察而发送新模型请求。已生成的摘要、usage 与最终回执先持久缓存为 generated，再写产物；文件保存失败保持 running/saving result，后续仅重用缓存保存。其他任务已有的摘要文件不能替代本 Job 已受理输入的终态核对。
@@ -392,7 +392,7 @@ Contributor 可用 `POST /paper/api/deep-read/provenance` 提交 `{paper_id, job
 - 任务投递给 Paper Lineage 的共享 `paper:collector` Resident。该成员可使用受控 Collector 程序收集候选和登记 Paper，但程序不是另一个 Paper 业务团队或独立 Agent 身份入口。状态从 `queued|running` 进入 `done|error`。
 - 成功结果保存逐项登记、`registered_count` 和摘要；失败保留错误文本。
 - Jobs list 返回未删除的任务；任务不保存所有者列表。当前没有单 job GET，页面通过列表观察状态。
-- Delete 把 job 标记为 `deleted`，普通列表随后隐藏它。
+- Delete 提交删除记录，移除任务的业务投影。列表从当前投影读取它。
 - Web 重启后，原请求者经当前认证访问 Jobs list 时，已持久化规范输入回执和原论文库快照的活动任务恢复等待同一 input_message_id，并按原协议校验、保存结果，不再次投递收集请求。其他用户的查看不会借用原请求者身份。仍有存活处理进程、输入未确认、缺少快照或旧协议的任务不会自动恢复；同一进程的重复轮询只保留一个观察任务，跨进程通过持久任务存储锁认领观察责任。删除或已结束任务保持原终态。
 
 ### PDF 登记草稿与用户确认
@@ -464,13 +464,13 @@ Contributor 可用 `POST /paper/api/deep-read/provenance` 提交 `{paper_id, job
 - **列表：** `GET /paper/api/semantic-searches` 列出 Paper 页面的搜索。
 - **读取：** `GET /paper/api/semantic-search?id=` 返回指定记录。
 - **刷新：** `POST /paper/api/semantic-search/refresh` 对活动搜索只读状态，对终态搜索复用同一 ID 重排并合并结果。
-- **删除：** `POST /paper/api/semantic-search/delete` 把记录置为 `deleted`。
+- **删除：** `POST /paper/api/semantic-search/delete` 提交删除记录并移除当前搜索。
 
 ### Collector
 
 - **开始：** `POST /paper/api/collector/start` 接受方向、查询和 1 至 50 的限制数量，创建以 Actor 为 `created_by` 的 job 并向绑定的 Collector Resident 投递规范输入。
 - **列表：** `GET /paper/api/collector/jobs` 返回未删除的 jobs；没有单 job GET。
-- **删除：** `POST /paper/api/collector/delete` 把 job 标记为 `deleted`，普通列表随后隐藏。
+- **删除：** `POST /paper/api/collector/delete` 提交删除记录，移除任务的业务投影。列表从当前投影读取。
 
 图题在图上方时，提图区域保留图形及相邻说明文字；距离判断以图内标签字号为基准，后续章节大标题不能扩大自身的收录距离。裁剪留白若落在未收录正文的一行中间，应收缩到该行之前，避免留下半行文字。已保存的生成图及原始成功/失败回执保持其历史事实；验证刷新恢复时分别记录源文件缺损和页面额外裁切，新生成/提取产物仍须验证文字完整性。
 

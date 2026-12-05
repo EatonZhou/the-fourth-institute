@@ -18,7 +18,7 @@ from .instance.manifest import instance_runtime_root
 from .file.permissions import create_private_file, ensure_private_directory, read_private_bytes
 
 # Readers authenticate the received tag; new requests use the current namespace.
-RPC_AUTH_SCHEMA = "tfi.resource-rpc-auth.v1"
+RPC_AUTH_SCHEMA = "tfi.resource-rpc-auth"
 RPC_AUTH_MAX_AGE_SECONDS = 30
 
 def rpc_signing_key_file(

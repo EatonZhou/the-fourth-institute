@@ -105,7 +105,7 @@ function fixture(mutation) {
   for (const file of [
     'portal_state.js', 'hatg_panel_features.js', 'hatg_panel_state.js',
     'projection_libraries/portal-graph/1.0.0/geometry.js', ...require('./hatg_module_fixture.cjs').moduleClosure('/static/lineage_graph.js').filter(url => url.startsWith('/static/lineage_graph')).map(url => url.slice(8)),
-    'portal_json.js', 'lineage_program.js', 'portal_society_service.js',
+    'portal_json.mjs', 'lineage_program.mjs', 'portal_society_service.js',
   ]) {
     const source = vmScript(file);
     const program = file === 'portal_state.js' ? babelParse(source, file).program.body[0] : null;

@@ -68,7 +68,6 @@ def test_index_times_are_utc_iso(tmp_path):
     os.utime(source, (0, 86400))
     assert resource_index_records._path_modified_at(source) == "1970-01-02T00:00:00Z"
     assert resource_index_records._timestamp_iso(86400) == "1970-01-02T00:00:00Z"
-    assert resource_index_records._now_iso().endswith("Z")
 
 
 def test_workbench_scan_reads_the_database_without_watching_files():
@@ -428,7 +427,7 @@ def test_store_get_supports_plain_project_ids_contracts(tmp_path, subtests, isol
         tmp_path = case_path
         registry_root = tmp_path / 'resources'
         store = CollaborationDescriptorStore()
-        descriptor = store.put({'schema': 'tfi.collaboration-descriptor.v2', 'resource_id': 'resident_fedcba987654', 'title': 'Derived resident', 'summary': '', 'project_ids': [], 'relations': [{'kind': 'root', 'target_id': 'resident_0123456789ab'}], 'attributes': {}, 'created_at': '', 'updated_at': ''})
+        descriptor = store.put({'schema': 'tfi.collaboration-descriptor', 'resource_id': 'resident_fedcba987654', 'title': 'Derived resident', 'summary': '', 'project_ids': [], 'relations': [{'kind': 'root', 'target_id': 'resident_0123456789ab'}], 'attributes': {}, 'created_at': '', 'updated_at': ''})
         adapter = resource_index_registries.CollaborationRegistryAdapter()
         adapter.registry_root = registry_root
         record = adapter._index_record(descriptor, store)
@@ -776,7 +775,7 @@ def test_collaboration_query_cold_loads_only_requested_descriptors(tmp_path, mon
     identifiers = [f"resident_{index:012x}" for index in range(5)]
     for resource_id in identifiers:
         writer.put({
-            "schema": "tfi.collaboration-descriptor.v2",
+            "schema": "tfi.collaboration-descriptor",
             "resource_id": resource_id,
             "title": resource_id,
             "summary": "",
@@ -841,7 +840,7 @@ def test_collaboration_adapter_lets_authenticated_actors_read(
     for items in records.values():
         for item in items:
             descriptors.put({
-                "schema": "tfi.collaboration-descriptor.v2",
+                "schema": "tfi.collaboration-descriptor",
                 **item,
                 "summary": "",
                 "project_ids": [],
@@ -1021,7 +1020,7 @@ def test_watch_tree_stops_at_the_declared_depth_contracts(tmp_path, subtests, is
         assert not adapter.owns_path(case_path / 'repos' / 'repo_0123456789ab.yaml')
     with subtests.test(contract='test_collaboration_adapter_scans_changed_descriptors_incrementally'), isolated_portal_case() as case_path:
         resource_id = 'resident_0123456789ab'
-        payload = {'schema': 'tfi.collaboration-descriptor.v2', 'resource_id': resource_id, 'title': 'Before', 'summary': '', 'project_ids': [], 'relations': [], 'attributes': {}, 'created_at': '', 'updated_at': '2026-08-04T00:00:00Z'}
+        payload = {'schema': 'tfi.collaboration-descriptor', 'resource_id': resource_id, 'title': 'Before', 'summary': '', 'project_ids': [], 'relations': [], 'attributes': {}, 'created_at': '', 'updated_at': '2026-08-04T00:00:00Z'}
         descriptors = CollaborationDescriptorStore()
         descriptors.put(payload)
         adapter = resource_index_registries.CollaborationRegistryAdapter()

@@ -1,7 +1,6 @@
 import PortalDetailSurface from "./portal_detail_surface.mjs";
 import PortalResidentAvatar from "./portal_resident_avatar.mjs";
 import PortalUserAvatar from "./portal_user_avatar.mjs";
-// @classic PortalPrincipalBackpack
 export default (() => {
   "use strict";
 

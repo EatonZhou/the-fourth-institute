@@ -52,7 +52,7 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 status = 200 if mode == "success" or instruction == "FixtureProtocol" else 422
                 if instruction or mode == "nested" or parsed.path == "/api/upload":
-                    payload = {"schema": "tfi.hatg-instruction-result.v2", "status": "failed", "instruction_id": "fixture-id", "error": FIELDS, "parameters": {"p0": "Access denied"}}
+                    payload = {"schema": "tfi.hatg-instruction-result", "status": "failed", "instruction_id": "fixture-id", "error": FIELDS, "parameters": {"p0": "Access denied"}}
                 else:
                     payload = normalize_json_error(status, {"error": "指令名无效：{p1}</script>" if mode == "cjk" else "Access denied", "details": FIELDS["details"], "parameters": {"p0": "Access denied"}})
                     if mode == "unknown": payload["code"] = "unknown.code"

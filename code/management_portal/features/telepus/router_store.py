@@ -1,4 +1,5 @@
 from __future__ import annotations
+from management_common.clock import utc_now
 
 import os
 import re
@@ -7,7 +8,7 @@ import secrets
 from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
 from functools import lru_cache
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 from typing import Any
 
 from management_common.clock import utc_now_iso as now_iso
@@ -483,7 +484,7 @@ class RouterStore:
 
     def create_callback_token(self, chat_id: str, payload: dict[str, Any], ttl_seconds: int = 86400) -> str:
         self.init_schema()
-        now = datetime.now(timezone.utc)
+        now = utc_now()
         token = secrets.token_urlsafe(6)
         with self.connect() as conn:
             conn.execute(
@@ -501,7 +502,7 @@ class RouterStore:
                 "SELECT attachment_json AS payload_json, expires_at FROM attachment_deliveries WHERE is_callback AND token = ? AND chat_id = ?",
                 (str(token), str(chat_id)),
             ).fetchone()
-        if not row or (row["expires_at"] and row["expires_at"] < datetime.now(timezone.utc)):
+        if not row or (row["expires_at"] and row["expires_at"] < utc_now()):
             return None
         payload = row["payload_json"]
         return payload if isinstance(payload, dict) else None
@@ -518,7 +519,7 @@ class RouterStore:
     def create_attachment_delivery(self, *, chat_id: str, telegram_user_id: str, portal_actor: str,
                                    source_message_id: str, attachment: dict[str, Any], ttl_seconds: int = 86400) -> str:
         self.init_schema()
-        now = datetime.now(timezone.utc)
+        now = utc_now()
         token = secrets.token_urlsafe(9)
         with self.connect() as conn:
             conn.execute(
@@ -540,7 +541,7 @@ class RouterStore:
         if not row:
             return None
         status = str(row["status"] or "pending")
-        if row["expires_at"] < datetime.now(timezone.utc) and status != "sent":
+        if row["expires_at"] < utc_now() and status != "sent":
             status = "expired"
         attachment = row["attachment_json"]
         return {"token": str(row["token"]), "source_message_id": str(row["source_message_id"]),
@@ -557,7 +558,7 @@ class RouterStore:
 
     def mark_attachment_sending(self, token: str) -> bool:
         self.init_schema()
-        stale_before = datetime.now(timezone.utc) - timedelta(minutes=30)
+        stale_before = utc_now() - timedelta(minutes=30)
         with self.connect() as conn:
             cursor = conn.execute(
                 "UPDATE attachment_deliveries SET status = 'sending', last_error = '', updated_at = ? "

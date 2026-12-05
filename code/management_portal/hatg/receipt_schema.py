@@ -11,6 +11,7 @@ SERVICE_SCHEMAS = {
     "society": "society",
     "resource": "resource_instructions",
     "execution": "execution_instructions",
+    "installation": "distribution_installation",
     "web": "web_instructions",
 }
 RECEIPTS = StateDeclaration(
@@ -28,12 +29,12 @@ RELATIONS = {
 }
 
 
-def create_schema(connection):
+def create_schema(connection, *, schema_name=_database_schema):
     """Install the receipt relations at owner startup. DML uses only the owner's leaf."""
     schema = connection.execute("SELECT current_schema()").fetchone()[0]
-    service = next((key for key, name in SERVICE_SCHEMAS.items() if _database_schema(name) == schema), None)
+    service = next((key for key, name in SERVICE_SCHEMAS.items() if schema_name(name) == schema), None)
     if service:
-        parent_schema = _database_schema("instruction_receipts")
+        parent_schema = schema_name("instruction_receipts")
         connection.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
                            ("portal:schema:" + parent_schema,))
         connection.execute(sql.SQL("CREATE SCHEMA IF NOT EXISTS {}").format(sql.Identifier(parent_schema)))
@@ -47,6 +48,9 @@ def create_schema(connection):
         f"CREATE UNIQUE INDEX IF NOT EXISTS {TABLE}_request_idx "
         f"ON {TABLE}(caller, instruction, request_key) WHERE request_key <> ''"
     )
+    if service == "society":
+        connection.execute(f"CREATE INDEX IF NOT EXISTS instruction_route_receipts_idx ON {TABLE}(recovery_key,request_key) "
+                           "WHERE instruction='DeliverMessage' AND recovery_key<>''")
     if service != "execution":
         connection.execute(
             f"CREATE INDEX IF NOT EXISTS {TABLE}_scope_idx "

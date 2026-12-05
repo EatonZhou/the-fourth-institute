@@ -15,8 +15,8 @@ from typing import Any, Mapping
 from management_common.operation.errors import OperationError, failure_payload
 
 
-INSTRUCTION_SCHEMA = "tfi.hatg-instruction.v2"
-RESULT_SCHEMA = "tfi.hatg-instruction-result.v2"
+INSTRUCTION_SCHEMA = "tfi.hatg-instruction"
+RESULT_SCHEMA = "tfi.hatg-instruction-result"
 INSTRUCTION_NAME_RE = re.compile(r"^[A-Z][A-Za-z0-9]{1,79}$")
 MAX_IDEMPOTENCY_KEY = 240
 ENTRY_KINDS = frozenset({"web", "cli", "harness", "lineage", "system"})
@@ -271,6 +271,7 @@ class InstructionContext:
     recovery_key: str = ""
     # Trusted transport provenance; never populated from instruction arguments.
     channel: str = ""
+    paper_summary_request: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         caller = str(self.caller or "").strip()
@@ -290,12 +291,16 @@ class InstructionContext:
         if recovery_key and (entry != "lineage" or len(recovery_key) > 240):
             raise invalid("恢复依赖仅由 Lineage 运行入口登记")
         object.__setattr__(self, "recovery_key", recovery_key)
+        if self.paper_summary_request and (entry != "web" or not self.is_resident
+                or len(self.paper_summary_request) != 3
+                or not all(isinstance(value, str) and value for value in self.paper_summary_request)):
+            raise invalid("Invalid internal Paper summary request")
         if self.channel:
             from management_common.principal.principal_core import actor_principal
             if self.channel not in ("weixin", "telegram") or entry != "web" or actor_principal(caller).kind != "user":
                 raise invalid("消息渠道仅由 Telepus 用户入口登记")
 
-    def to_payload(self) -> dict[str, str]:
+    def to_payload(self) -> dict[str, Any]:
         payload = {"caller": self.caller, "entry": self.entry}
         if self.trigger_path_id:
             payload["trigger_path_id"] = self.trigger_path_id
@@ -305,6 +310,8 @@ class InstructionContext:
             payload["resource_lifecycle_id"] = self.resource_lifecycle_id
         if self.recovery_key:
             payload["recovery_key"] = self.recovery_key
+        if self.paper_summary_request:
+            payload["paper_summary_request"] = list(self.paper_summary_request)
         if self.channel:
             payload["channel"] = self.channel
         return payload
@@ -323,6 +330,7 @@ class InstructionContext:
             resource_lifecycle_id=str(payload.get("resource_lifecycle_id") or ""),
             recovery_key=str(payload.get("recovery_key") or ""),
             channel=str(payload.get("channel") or ""),
+            paper_summary_request=tuple(payload.get("paper_summary_request") or ()),
         )
 
     @property

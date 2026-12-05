@@ -135,3 +135,34 @@ test('changing subscription while the status read is in flight ignores its late 
   assert.equal(new URL(f.streams.at(-1).url, 'http://polling.test/').searchParams.get('resident_ids'), 'resident_new');
   f.service.close();
 });
+
+test('open repo and resident interests share the stream and release independently', async () => {
+  const f = fixture();
+  const releaseResident = f.service.watchResident('resident_one');
+  const releaseRepo = f.service.watchRepo('repo_two');
+  await f.timeout();
+  const query = () => new URL(f.streams.at(-1).url, 'http://local').searchParams;
+  assert.equal(query().get('resident_ids'), 'resident_one');
+  assert.equal(query().get('repo_ids'), 'repo_two');
+  f.streams.at(-1).ready();
+  releaseRepo(); await f.timeout();
+  assert.equal(query().get('resident_ids'), 'resident_one');
+  assert.equal(query().has('repo_ids'), false);
+  releaseResident(); f.service.close();
+});
+test('two open views share a repository subscription until the last one closes', () => {
+  const f = fixture();
+  const first = f.service.watchRepo('repo_example');
+  const second = f.service.watchRepo('repo_example');
+  f.timeout();
+  const current = () => new URL(f.streams.at(-1).url, 'https://fixture.invalid').searchParams.get('repo_ids');
+  assert.equal(current(), 'repo_example');
+  f.streams.at(-1).ready();
+  first();
+  f.timeout();
+  assert.equal(current(), 'repo_example');
+  second();
+  f.timeout();
+  assert.equal(current(), null);
+  f.service.close();
+});

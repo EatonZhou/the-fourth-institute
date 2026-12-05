@@ -5,11 +5,23 @@ const { babelParse, traverse } = require("./babel_parse.cjs");
 
 const staticRoot = path.resolve(__dirname, '../../../management_portal/static');
 const scripts = new Map();
+const {fixtureScript} = require('../../support/native_fixture_modules.cjs');
+const fixtureBindings = {
+  'portal_json.mjs': 'PortalJSON',
+  'lineage_program.mjs': 'PortalLineageProgram',
+};
 
 // Existing VM unit fixtures inject dependencies through their isolated window.
 // Real browser tests exercise native linking and import identity.
 function vmScript(file) {
   if (scripts.has(file)) return scripts.get(file);
+  if (file.endsWith('.mjs')) {
+    const bundle = fixtureScript(fixtureStaticPath(file));
+    const binding = fixtureBindings[file];
+    const script = binding ? bundle + '\nwindow.' + binding + ' = fixtureModule.default;' : bundle;
+    scripts.set(file, script);
+    return script;
+  }
   const source = fs.readFileSync(fixtureStaticPath(file), 'utf8');
   const ast = babelParse(source, file);
   const exported = ast.program.body.find(node => node.type === 'ExportNamedDeclaration'
@@ -51,7 +63,7 @@ function vmScript(file) {
     text = text.slice(0, from - start) + replacement + text.slice(to - start);
   }
   const jsonDependency = ast.program.body.some(node => node.type === 'ImportDeclaration' && node.source.value.endsWith('/portal_json.mjs'));
-  const prelude = jsonDependency ? fs.readFileSync(fixtureStaticPath('portal_json.js'), 'utf8') : '';
+  const prelude = jsonDependency ? vmScript('portal_json.mjs') : '';
   const script = `${prelude}\n(() => {"use strict";${text}})();`;
   scripts.set(file, script);
   return script;

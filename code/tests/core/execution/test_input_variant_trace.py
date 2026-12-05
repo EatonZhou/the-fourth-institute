@@ -1,7 +1,6 @@
 """
 :module: platform.core
 """
-import json
 from types import SimpleNamespace
 from management_portal.execution.input.variant_trace import trace, trace_invocation
 from management_portal.execution.input.variants import input_variant_result
@@ -14,7 +13,8 @@ def test_trace_never_contains_body_or_material_path(capsys):
               spec={'materials':[{'path':path}]},decision={'selected':'path','policy':{'reason':'allowed'}})
     captured=capsys.readouterr().out
     assert secret not in captured and path not in captured
-    assert json.loads(captured)['contains_snapshot_path'] is True
+    assert captured == ''
+    assert row['contains_snapshot_path'] is True
     assert row['prompt_chars']==len(secret+' '+path)
 
 def test_absent_variant_is_visible_in_receipt():

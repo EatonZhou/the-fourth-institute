@@ -1,4 +1,3 @@
-// @classic PortalWorkspaceSurfacePanelController
 export default (() => {
   "use strict";
 

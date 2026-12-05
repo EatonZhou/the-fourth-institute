@@ -3,10 +3,11 @@
 The graph orchestrator owns when to observe; this module owns condition policy.
 """
 from __future__ import annotations
+from management_common.clock import utc_now
 
 import hashlib
 import math
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import Any
 
 from . import program_observations as lineage_program_observations
@@ -15,7 +16,7 @@ from .recurring_schedule import parse_utc
 
 def _scheduled_time_reached(value: object, *, now: datetime | None = None) -> bool:
     parsed = parse_utc(value)
-    return parsed is not None and parsed <= (now or datetime.now(timezone.utc))
+    return parsed is not None and parsed <= (now or utc_now(clock=datetime))
 
 
 def _elapsed_whole_seconds(

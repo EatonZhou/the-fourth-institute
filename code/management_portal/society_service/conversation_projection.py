@@ -229,7 +229,7 @@ def read_context(
         }
 
     return {
-        "schema": "tfi.context_lookup.v1",
+        "schema": "tfi.context_lookup",
         "access_mode": "agent_pull",
         "source": summary(source),
         "relative_to": summary(relative),

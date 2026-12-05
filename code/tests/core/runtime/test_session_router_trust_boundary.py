@@ -187,6 +187,6 @@ def test_router_rebuilds_forwarded_metadata_at_the_trust_boundary_contracts(subt
                 PortalDeployment.from_payload({**base, 'origin': origin})
     with subtests.test(contract='test_public_router_diagnostics_are_allowlisted'), isolated_portal_case() as case_path:
         assert router_module._public_health_payload() == {'ok': True}
-        status = router_module._public_runtime_status({'schema': 'tfi.portal-runtime-status.v1', 'ok': False, 'ready': False, 'state': 'blocked', 'code': 'runtime_status_unavailable', 'terminal': True, 'retryable': False, 'title': 'Unavailable', 'message': 'Try later', 'detail': '/private/path', 'instance': 'release'})
+        status = router_module._public_runtime_status({'schema': 'tfi.portal-runtime-status', 'ok': False, 'ready': False, 'state': 'blocked', 'code': 'runtime_status_unavailable', 'terminal': True, 'retryable': False, 'title': 'Unavailable', 'message': 'Try later', 'detail': '/private/path', 'instance': 'release'})
         assert set(status) == {'schema', 'ok', 'ready', 'state', 'code', 'terminal', 'retryable', 'title', 'message'}
         assert router_module._public_backend_error() == {'error': 'Portal backend unavailable', 'code': 'backend_unavailable'}

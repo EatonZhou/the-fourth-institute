@@ -162,7 +162,7 @@ def test_avatar_principal_titles_and_resident_settings(monkeypatch):
     from management_portal.resources.collaboration_registry import CollaborationDescriptorStore
     from management_portal.society_service.personal_assistant import NAMESPACE
     from management_portal.web import serve_management_portal
-    from management_portal.web.portal_ui_state import get_portal_ui_state_store
+    from management_portal.identity.presentation_store import get_portal_ui_state_store
 
     entry = 'resident_250000000001'
     member = 'resident_250000000002'

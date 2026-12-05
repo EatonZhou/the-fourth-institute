@@ -60,7 +60,7 @@ def run(manifest, since, until, output_root):
 def _write(manifest, since, until, root):
     ensure_private_directory(root)
     fd, temporary = tempfile.mkstemp(prefix='.attribution-', dir=root)
-    summary = {'schema': 'tfi.entitlement-attribution.v1', 'generated_at': datetime.now(timezone.utc).isoformat(),
+    summary = {'schema': 'tfi.entitlement-attribution', 'generated_at': datetime.now(timezone.utc).isoformat(),
                'since': since.isoformat(), 'until': until.isoformat(), 'usage_queried': False,
                'model_called': False, 'coverage': manifest.get('coverage', 'supplied_sources_only'), 'accounts': []}
     try:

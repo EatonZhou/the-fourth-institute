@@ -82,7 +82,7 @@ def test_point_binding_round_trips_wall_generated_identity_and_keeps_document_re
         claimed = {**case_record(1, POINTS[0]["id"]), "implementations": [implementation("test_first")], "live": direct_live()}
         write_design_live(case_path, [claimed])
         (case_path / "tests/cases/case_ids.json").write_text(json.dumps({
-            "schema": "tfi.test-case-ids.v1", "ids": {claimed["implementations"][0]["entrypoint"]: case_record(2)["id"]}}))
+            "schema": "tfi.test-case-ids", "ids": {claimed["implementations"][0]["entrypoint"]: case_record(2)["id"]}}))
         _cases, errors = CatalogRepository(root=case_path).projection()
         assert any("稳定 ID" in error["error"] for error in errors)
 

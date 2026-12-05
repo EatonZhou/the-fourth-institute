@@ -74,7 +74,8 @@ def access(actor: str, keys: Iterable[str], *, registered: bool = True) -> dict[
     from management_portal import permission_system
 
     records = {record["key"]: record for record in aibackend_store.backends()}
-    found = {}
+    requests = []
+    selected = {}
     for key in dict.fromkeys(keys):
         record = records.get(key)
         if record is None:
@@ -84,9 +85,12 @@ def access(actor: str, keys: Iterable[str], *, registered: bool = True) -> dict[
             record = aibackend_store.ensure(key, grantees=(aibackend_store.EVERYONE,))
         use, manage = API_ELEMENTS if key.startswith("api:") else ACCOUNT_ELEMENTS
         backend = record["resource_id"]
-        allowed = {"aibackend_id": backend,
-                   "use": permission_system.allows_elements(actor, [(use, backend)]),
-                   "manage": permission_system.allows_elements(actor, [(manage, backend)])}
+        selected[key] = record
+        requests.extend(((use, backend), (manage, backend)))
+    decisions = iter(permission_system.element_decisions(actor, requests))
+    found = {}
+    for key, record in selected.items():
+        allowed = {"aibackend_id": record["resource_id"], "use": next(decisions), "manage": next(decisions)}
         if allowed["manage"]:
             allowed["use_scope"] = list(record.get("grantees") or [])
         found[key] = allowed

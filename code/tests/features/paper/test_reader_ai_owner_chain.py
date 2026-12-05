@@ -22,7 +22,6 @@ from tests.support.cross_owner_storage_test_support import owners, ACTOR
 
 
 def test_reader_discussion_real_binding(owners, monkeypatch):
-    from management_portal.web.portal_ui_state import get_portal_ui_state_store
 
     from management_portal.web.views import resident_workspace_adapter as adapter
     native = bind_paper(owners, monkeypatch)
@@ -37,7 +36,6 @@ def test_reader_discussion_real_binding(owners, monkeypatch):
 def test_reader_legacy_prepare_http_scope_isolation(owners, monkeypatch, tmp_path):
     import json, tempfile
     monkeypatch.setattr(tempfile, 'tempdir', str(tmp_path))
-    from management_portal.web.portal_ui_state import get_portal_ui_state_store
 
     monkeypatch.setenv('TMPDIR', str(tmp_path))
     from starlette.applications import Starlette
@@ -94,14 +92,14 @@ def test_reader_legacy_prepare_http_scope_isolation(owners, monkeypatch, tmp_pat
         assert first.status_code==200,first.text
         resident=first.json()['resident_id']
         assert resident and first.json()['lineage_id']==owners.lineage_id
-        assert len(roles())==2
+        assert len(roles())==1
         followup=http.post('/chat-workspace/api/prepare',json=request,headers=headers)
         assert followup.status_code==200 and followup.json()['resident_id']==resident
-        assert len(roles())==2
+        assert len(roles())==1
         independent_request={**request,'workspace_key':request['workspace_key'][:-1]+'2'}
         independent=http.post('/chat-workspace/api/prepare',json=independent_request,headers=headers)
         assert independent.status_code==400 and '新建个人研究' in independent.json()['message'],independent.text
-        assert len(roles())==2
+        assert len(roles())==1
         stale=http.post('/chat-workspace/api/prepare',json={**request,'context':{**request['context'],'expected_principal':'someone-else'}},headers=headers)
         assert stale.status_code==403,stale.text
         mismatch=http.post('/chat-workspace/api/prepare',json={**request,'workspace_key':request['workspace_key'].replace(paper_id,'paper_222222222222')},headers=headers)

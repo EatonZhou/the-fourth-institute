@@ -1,8 +1,8 @@
 # 知识目录配置与资源类型
 
-Portal 当前仍保留 `GetKnowledgeTags` / `UpdateKnowledgeTags`。这是共享知识目录配置：`id`、`folder`、`description`、可选 `param`；新 Project 依此建立 knowledge_base 子目录，知识读取器也使用该映射。它不是完整的资源类型声明服务。
+共享知识目录配置保存各目录的 `id`、`folder`、`description` 和可选的 `param`。新项目据此创建知识目录，知识读取器用它解析目录映射。
 
-只有任务需要改变知识目录映射时才使用这组接口：读取完整列表及 version，保留无关条目，提交完整修改后列表，并在调用信封的 expected_version 中携带刚读到的版本。版本冲突时重读、重新合并；修改全部经由上述接口完成。
+用 `SearchResources` 查询 `resource_type=knowledge_tags`，再用返回的资源 ID 调用 `ReadResource`。修改需要 `@shared` 的 `@admin`。保留无关条目，用 `UpdateResource` 对该资源提交 `changes.content`（序列化为字符串的完整 JSON 数组），在 `changes.expected_version` 填入刚读到的版本。版本冲突时重新读取并合并。
 
 新增知识类型需同时满足类型声明、提供者能力和知识目录配置。只修改目录配置不会给新类型补齐提供者或类型声明。已有项目的目录不会因改列表而自动迁移，先盘点实际路径与引用，按用户明确的迁移范围处理。
 

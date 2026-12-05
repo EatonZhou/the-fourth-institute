@@ -171,7 +171,7 @@ def auto_commit_repo(
         )
     if not status["dirty"]:
         return {
-            "schema": "tfi.repo-auto-commit.v1",
+            "schema": "tfi.repo-auto-commit",
             "id": repo_id,
             "outcome": "clean",
             "committed": False,
@@ -264,7 +264,7 @@ def auto_commit_repo(
             outcome = "committed_push_failed"
         latest_record = resource_identity_backend.get_repo_record(repo_id)
         return {
-            "schema": "tfi.repo-auto-commit.v1",
+            "schema": "tfi.repo-auto-commit",
             "id": repo_id,
             "outcome": outcome,
             "committed": True,

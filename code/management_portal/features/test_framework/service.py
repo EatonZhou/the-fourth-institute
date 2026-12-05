@@ -38,7 +38,7 @@ class TestFrameworkService:
         all_cases, catalog_errors = self.catalog.projection()
         module_counts = {module.id: sum(case.module == module.id for case in all_cases) for group in MODULE_GROUPS for module in group.modules}
         return {
-            "schema": "tfi.test-framework.v2",
+            "schema": "tfi.test-framework",
             "summary": self.catalog.summary(cases),
             "catalog_errors": catalog_errors,
             "filters": {"importance": list(IMPORTANCE), "modules": public_taxonomy(), "features": public_features(),
@@ -64,7 +64,7 @@ class TestFrameworkService:
             for module in group.modules
         }
         return {
-            "schema": "tfi.test-workspace-catalog.v1",
+            "schema": "tfi.test-workspace-catalog",
             "summary": self.catalog.summary(cases),
             "catalog_errors": catalog_errors,
             "filters": {
@@ -120,7 +120,7 @@ class TestFrameworkService:
             run["title"] = known[selected[0]].title if len(selected) == 1 and selected[0] in known else ""
             run["module_ids"] = sorted({known[case_id].module for case_id in selected if case_id in known})
         return {
-            "schema": "tfi.test-overview.v1",
+            "schema": "tfi.test-overview",
             "summary": self.catalog.summary(cases),
             "catalog_errors": catalog_errors,
             "filters": {
@@ -151,7 +151,7 @@ class TestFrameworkService:
             order.get(case.module, len(order)), IMPORTANCE.index(case.importance) if case.importance in IMPORTANCE else len(IMPORTANCE), case.key))
         offset, limit = max(0, int(offset)), max(1, min(int(limit), 500))
         return {
-            "schema": "tfi.test-catalog-page.v1",
+            "schema": "tfi.test-catalog-page",
             "count": len(cases),
             "offset": offset,
             "limit": limit,
@@ -162,7 +162,7 @@ class TestFrameworkService:
         """Project canonical Catalog query results without duplicating case data."""
         cases = self.catalog.query(request if isinstance(request, dict) else {})
         return {
-            "schema": "tfi.test-catalog-query.v1",
+            "schema": "tfi.test-catalog-query",
             "case_ids": [case.id for case in cases],
             "count": len(cases),
         }

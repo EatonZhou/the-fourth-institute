@@ -2,6 +2,7 @@
 :module: operations.runtime
 """
 from __future__ import annotations
+from tests.support import lineage_graph_changes as graph_changes
 from tests.support import society_publication_test_support as pub
 
 from tests.support.lineage_program_runtime_integration_test_support import ACTOR, PRODUCER_A, WORK_A, WORK_B, _component, _packet_reply, _wire, _worker, runtime_store
@@ -17,7 +18,7 @@ import pytest
 from management_portal.hatg.contracts import InstructionError
 
 from management_portal.society_service.lineage import program_backlog as lineage_program_backlog
-from management_portal.society_service.lineage import domain as lineage_domain, program_edits as lineage_program_edits, program_identity as lineage_program_identity, reads as lineage_reads, state as lineage_state
+from management_portal.society_service.lineage import domain as lineage_domain, program_identity as lineage_program_identity, reads as lineage_reads, state as lineage_state
 from management_portal.society_service.resident import message_contract as resident_message_contract
 from management_portal.society_service.lineage import program_occurrences as lineage_program_occurrences, program_resident_inputs as lineage_program_resident_inputs, program_runtime as lineage_program_runtime, program_schedules as lineage_program_schedules
 from management_portal.society_service.lineage import recurring_schedule as lineage_recurring_schedule
@@ -236,43 +237,33 @@ def test_output_route_message_limit_and_reset(runtime_store: Path, monkeypatch, 
     assert view()["sent_count"] == int(maximum != 0)
 
 
-def test_route_budget_reservations_are_atomic_and_survive_reset(runtime_store: Path) -> None:
-    """Route 并发占位与重置后去重
-
-    并发投递不超限，明确未提交可释放占位，确认只计一次；重置保留旧消息去重和未确认占位。
-
-    :module: lineage.hatg
-    :importance: P1
-    :design: decision_4adcc1ff2f2c
-    :design-point:
-    """
+def test_atomic_route_admission_and_rollback(runtime_store):
     from concurrent.futures import ThreadPoolExecutor
+    from management_common.operation.errors import OperationError
     from management_portal.society_service.graph import delivery_budget as budget
 
     lineage = lineage_test_support.create_lineage_with_resident_members({
         "title": "Concurrent admission", "nodes": [_worker(PRODUCER_A), _worker(WORK_A)],
-        "program": {"components": [], "wires": [_wire("wire_admission", "route", PRODUCER_A, WORK_A, config={"max_messages": 1})]},
+        "program": {"components": [], "wires": [_wire("wire_admission", "route", PRODUCER_A, WORK_A)]},
     }, ACTOR)
-    lineage_id, wire_id = lineage["lineage_id"], "wire_admission"
+    lid, wire = lineage["lineage_id"], "wire_admission"
+    db = budget._database()
+    with pytest.raises(ValueError):
+        with db.transaction() as c:
+            budget.admit(c, lid, wire, 1)
+            raise ValueError("rollback")
+    def attempt(_):
+        try:
+            with db.transaction() as c:
+                budget.admit(c, lid, wire, 1)
+        except OperationError as exc:
+            assert exc.details["reason"] == "message_limit_reached"
+            return False
+        return True
     with ThreadPoolExecutor(max_workers=4) as pool:
-        receipts = list(pool.map(lambda index: budget.reserve(lineage_id, wire_id, f"message_{index}", 1), range(4)))
-    assert [r["status"] for r in receipts].count("reserved") == 1
-    admitted = f"message_{next(i for i, r in enumerate(receipts) if r['status'] == 'reserved')}"
-    assert budget.reserve(lineage_id, wire_id, admitted, 1)["status"] == "reserved"
-    budget.release(lineage_id, wire_id, admitted)
-    assert budget.reserve(lineage_id, wire_id, "message_retry", 1)["status"] == "reserved"
-    budget.accept(lineage_id, wire_id, "message_retry", "accepted_retry")
-    budget.accept(lineage_id, wire_id, "message_retry", "accepted_retry")
-    assert budget.views(lineage_id, {wire_id: {"max_messages": 1}})[wire_id]["sent_count"] == 1
-    ok("ResetComponentRuntime", {"lineage_id": lineage_id, "wire_id": wire_id})
-    assert budget.reserve(lineage_id, wire_id, "message_retry", 1)["status"] == "sent"
-    assert budget.views(lineage_id, {wire_id: {"max_messages": 1}})[wire_id]["sent_count"] == 0
-    assert budget.reserve(lineage_id, wire_id, "message_next", 1)["status"] == "reserved"
-    # Reset counts accepted messages only; it cannot erase an uncertain send.
-    ok("ResetComponentRuntime", {"lineage_id": lineage_id, "wire_id": wire_id})
-    assert budget.reserve(lineage_id, wire_id, "message_other", 1)["status"] == "limited"
-    budget.accept(lineage_id, wire_id, "message_next", "accepted_next")
-    assert budget.views(lineage_id, {wire_id: {"max_messages": 1}})[wire_id]["sent_count"] == 1
+        assert sum(pool.map(attempt, range(4))) == 1
+    assert budget.views(lid, {wire: {}})[wire]["sent_count"] == 1
+    assert budget.reset_generation(lid, wire, {})["sent_count"] == 0
 
 
 def test_queued_route_deliveries_share_the_message_budget(runtime_store: Path, monkeypatch) -> None:
@@ -313,7 +304,7 @@ def test_queued_route_deliveries_share_the_message_budget(runtime_store: Path, m
     busy["value"] = False
     lineage_program_backlog.drain_event_backlog(lineage_id, ACTOR, authority=lineage_domain._program_control_authority())
     failed = lineage_reads.get_lineage(lineage_id, ACTOR)["program_invoke_wire_runtime"]["wire_queued_limit"]
-    assert (failed["pending_count"], failed["sent_count"], failed["reserved_count"]) == (2, 0, 0)
+    assert (failed["pending_count"], failed["sent_count"]) == (2, 0)
     busy["value"] = False
     for _ in range(2):
         lineage_program_backlog.drain_event_backlog(lineage_id, ACTOR, authority=lineage_domain._program_control_authority())
@@ -810,7 +801,14 @@ def test_resident_delivery_terminal_failure_settles_path(runtime_store, monkeypa
         lineage_program_backlog.drain_event_backlog(
             lineage_id, ACTOR, authority=lineage_domain._program_control_authority())
     assert len(attempts) == 1
-    assert lineage_program_runtime.read_runtime(lineage_id)["event_wires"] == {}
+    wires = lineage_program_runtime.read_runtime(lineage_id)["event_wires"]
+    if retryable:
+        pending, = wires["wire_direct_work_done_target"]["pending_events"]
+        hold = pending["recovery_blocked"]
+        assert hold["requires_resolution"] and hold["instruction"] == "DeliverMessage"
+        assert hold["instruction_id"].startswith("inst_lin_")
+        return
+    assert wires == {}
     path = trigger_paths.get(lineage_id, result["trigger_path_id"])
     assert path["status"] == "failed"
     delivery = next(step for step in path["steps"] if step["kind"] == "operator")
@@ -1702,12 +1700,11 @@ def test_connecting_completion_wire_baselines_before_reconciler_can_replay(
     def connect() -> None:
         try:
             writer_result.update(
-                lineage_program_edits.save_lineage_program_wire(
-                    created["lineage_id"],
-                    {'expected_revision': created['revision'], 'id': 'wire_atomic_work_target', 'kind': 'route', 'source': 'event_source_atomic_work_done', 'source_port': 'output', 'target': WORK_B, 'target_port': 'invoke'},
-                    ACTOR,
-                    operation="create",
-                )
+                graph_changes.change(
+            created['lineage_id'], ACTOR,
+            {"op": "create", "kind": "wire", "value": {"id": 'wire_atomic_work_target', "kind": 'route', "source": 'event_source_atomic_work_done', "source_port": 'output', "target": WORK_B, "target_port": 'invoke'}, "ref": "new"},
+            revision=created['revision'],
+        )
             )
         except BaseException as exc:  # surfaced after both threads join
             errors.append(exc)
@@ -2069,15 +2066,10 @@ def test_work_finished_dispatch_rejects_contract_changed_after_match(
             created["lineage_id"],
             ACTOR,
         )
-        lineage_program_edits.save_lineage_program_wire(
-            created["lineage_id"],
-            {
-                "expected_revision": current["revision"],
-                "wire_id": "wire_watch_work_done",
-                "wire": {"target": WORK_B},
-            },
-            ACTOR,
-            operation="update",
+        graph_changes.change(
+            created['lineage_id'], ACTOR,
+            {"op": "update", "kind": 'wire', "id": 'wire_watch_work_done', "changes": {'target': WORK_B}},
+            revision=current['revision'],
         )
         return real_dispatch(*args, **kwargs)
 
@@ -2665,21 +2657,11 @@ def test_created_recurring_jitter_survives_store_restart_and_revision_change(
         lineage_id, source_id, config=before_source
     ) == pending
 
-    updated = lineage_program_edits.save_lineage_program_component(
-        lineage_id,
-        {
-            "expected_revision": current["revision"],
-            "component_id": source_id,
-            "component": {
-                "config": {
-                    **stored_config,
-                    "jitter_seconds": 5,
-                }
-            },
-            "watch_subject": {},
-        },
-        ACTOR,
-    )["lineage"]
+    updated = graph_changes.change(
+            lineage_id, ACTOR,
+            {"op": "update", "kind": 'component', "id": source_id, "changes": {'config': {**stored_config, 'jitter_seconds': 5}}},
+            revision=current['revision'],
+        )["lineage"]
     assert updated["revision"] == current["revision"] + 1
     after_source = lineage_program_compilation.compile_program(
         updated["program"], updated["nodes"]
@@ -3137,25 +3119,10 @@ def test_recurring_config_change_fences_old_generation_wire_backlog(
     ) == 1
 
     current = lineage_reads.get_lineage(lineage_id, ACTOR)
-    lineage_program_edits.save_lineage_program_component(
-        lineage_id,
-        {
-            "expected_revision": current["revision"],
-            "component_id": "event_source_recurring",
-            "component": {
-                "config": {
-                    "event_type": "time.reached",
-                    "schedule_mode": "recurring",
-                    "recurrence_kind": "interval",
-                    "interval_seconds": 60,
-                    "misfire_policy": "coalesce_latest",
-                    "overlap_policy": "queue_one",
-                    **config_change,
-                }
-            },
-            "watch_subject": {},
-        },
-        ACTOR,
+    graph_changes.change(
+        lineage_id, ACTOR,
+        {"op": "update", "kind": 'component', "id": 'event_source_recurring', "changes": {'config': {'event_type': 'time.reached', 'schedule_mode': 'recurring', 'recurrence_kind': 'interval', 'interval_seconds': 60, 'misfire_policy': 'coalesce_latest', 'overlap_policy': 'queue_one', **config_change}}},
+        revision=current['revision'],
     )
     assert "wire_recurring" not in lineage_program_runtime.read_runtime(lineage_id)[
         "event_wires"

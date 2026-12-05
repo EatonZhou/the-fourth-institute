@@ -20,6 +20,7 @@ class Admission:
     message_id: str
     guard: Callable[[], ContextManager]
     accept: Callable[[str], None]
+    on_insert: Callable | None = None
     accepted: bool = False
 
     def committed(self):
@@ -39,8 +40,8 @@ class Admission:
 
 @contextmanager
 def bind(resident_id: str, message_id: str, guard: Callable[[], ContextManager],
-         accept: Callable[[str], None]) -> Iterator[Admission]:
-    admission = Admission(resident_id, message_id, guard, accept)
+         accept: Callable[[str], None], *, on_insert=None) -> Iterator[Admission]:
+    admission = Admission(resident_id, message_id, guard, accept, on_insert)
     token = _GUARDS.set((*_GUARDS.get(), admission))
     try:
         yield admission
@@ -63,3 +64,16 @@ def committed(resident_id: str, message_id: str) -> None:
     for admission in _GUARDS.get():
         if admission.resident_id == resident_id and admission.message_id == message_id:
             admission.committed()
+
+
+def before_insert(connection, resident_id, message_id):
+    """Run route accounting once, before the first durable target admission."""
+    for binding in _GUARDS.get():
+        if binding.resident_id != resident_id or binding.message_id != message_id or not binding.on_insert:
+            continue
+        existing = connection.execute("""
+            SELECT 1 FROM conversation_input_states WHERE resident_id=%s AND message_id=%s
+            UNION ALL SELECT 1 FROM resident_mailbox WHERE resident_id=%s AND message_id=%s LIMIT 1
+        """, (resident_id, message_id, resident_id, message_id)).fetchone()
+        if not existing:
+            binding.on_insert(connection)

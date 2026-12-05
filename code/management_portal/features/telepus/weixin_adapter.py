@@ -1,5 +1,6 @@
 """Weixin transport, per-user sequencing and durable budget-aware delivery."""
 from __future__ import annotations
+from management_common.tasks.schema import wake_scanner
 
 import logging
 
@@ -335,7 +336,8 @@ class WeixinAdapter:
             account = self.store.account(actor)
             if account and account['status'] == 'active':
                 self.store.continue_next(chat_key(account['ilink_bot_id']))
-        outbound.wake_web(self.router.store)
+        with self.router.store.connect() as connection:
+            wake_scanner(connection.raw, "Web")
 
     def _schedule(self, task_id):
         business_tasks_runtime.advance(outbound.WEIXIN, task_id)

@@ -6,6 +6,7 @@ The vendored byte sources must already be present. No network is used.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -13,7 +14,6 @@ import sys
 import tempfile
 
 from build_portal_translations import OUTPUT, build
-from build_portal_classic_scripts import generated_files
 from build_portal_module_graph import output as module_graph_output
 from portal_translation_bundles import outputs as translation_outputs, prune
 
@@ -40,6 +40,14 @@ def emit(path: Path, data: bytes, *, check: bool) -> None:
 
 def run(*, check: bool, with_paper: bool) -> list[str]:
     outputs = {}
+    live = CODE / "management_portal/features/test_framework/live_demo_bundle.js"
+    if live.parent.is_dir():
+        with live.open("rb") as source:
+            inputs = json.loads(source.readline().removeprefix(b"// Live inputs "))
+        for name, expected in inputs.items():
+            if hashlib.sha256((CODE / name).read_bytes()).hexdigest() != expected:
+                raise ValueError(f"Live demo input changed ({name}). Run npm run build:live-demo before packaging.")
+
     for item in json.loads(COPY_MAP.read_text(encoding="utf-8")):
         output = CODE / item["output"]
         if not with_paper and "/zotero_prototype/" in item["output"]:
@@ -51,7 +59,6 @@ def run(*, check: bool, with_paper: bool) -> list[str]:
         outputs[output] = data
     outputs[OUTPUT] = build().encode("utf-8")
     outputs.update(translation_outputs(CODE))
-    outputs.update({path: content.encode("utf-8") for path, content in generated_files().items()})
     graph, data = module_graph_output(CODE / 'management_portal', outputs)
     outputs[graph] = data
     for path, data in outputs.items():

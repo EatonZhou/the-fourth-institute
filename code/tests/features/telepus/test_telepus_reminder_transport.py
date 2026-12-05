@@ -2,7 +2,6 @@
 
 :module: platform.core
 """
-import time
 from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Thread
@@ -11,7 +10,7 @@ import pytest
 
 from management_portal.hatg.contracts import InstructionError
 from management_portal.features.telepus.weixin_http import WeixinHTTP
-from tests.support.telepus_notifications_test_support import reminder, mention, enable  # noqa: F401
+from tests.support.telepus_notifications_test_support import reminder, mention, enable, scan_or_retry  # noqa: F401
 from tests.support.telepus_weixin_test_support import bridge  # noqa: F401
 from tests.support.telepus_bridge_support import ACTOR, telepus_schema  # noqa: F401
 
@@ -81,14 +80,15 @@ def test_restart_owner_unavailable_is_quiet_but_persistent_and_permission_errors
         raise InstructionError(code[0], 'PRIVATE upstream text', details={'owner': 'web'}, retryable=True)
     monkeypatch.setattr(r.portal, 'first_batch', watch)
     for index in range(4):
-        delay = r.notices.scan(ACTOR)
+        delay = scan_or_retry(r)
         assert delay == 2 ** (index + 1)
         output = capsys.readouterr().err
         assert bool(output) == (index == 3)
         assert 'PRIVATE' not in output
         r.now[0] += delay
     with r.notices.router.connect() as c:
-        c.execute("DELETE FROM meta WHERE key=?", ('notification-watch:' + ACTOR,))
+        from management_portal.features.telepus import notification_retry
+        notification_retry.reset(c.raw, ACTOR)
     code[0] = 'instruction.forbidden'
     r.notices.scan(ACTOR)
     assert 'instruction.forbidden' in capsys.readouterr().err
@@ -112,13 +112,14 @@ def test_mailbox_read_cut_by_restart_is_quiet_and_named_when_persistent(reminder
     r.portal.call = call
     r.now[0] += 31  # the periodic complete read is due
     for index in range(4):
-        delay = r.notices.scan(ACTOR)
+        delay = scan_or_retry(r)
         output = capsys.readouterr().err
         assert bool(output) == (index == 3)
         assert 'PRIVATE' not in output
         r.now[0] += delay
     with r.notices.router.connect() as c:
-        c.execute("DELETE FROM meta WHERE key=?", ('notification-watch:' + ACTOR,))
+        from management_portal.features.telepus import notification_retry
+        notification_retry.reset(c.raw, ACTOR)
     r.now[0] += 31
     r.notices.scan(ACTOR)
     capsys.readouterr()
@@ -192,35 +193,25 @@ def test_http_keepalive_reuses_connection_without_reusing_auth_or_replaying_post
         worker.join(2)
 
 
-def test_web_watch_waiter_returns_immediately_on_local_notification(monkeypatch):
-    from threading import Event
+def test_web_watch_resumes_after_committed_mailbox_change(monkeypatch):
     from types import SimpleNamespace
-    from management_portal import notifications; from management_portal.web import web_isa
-    from management_portal.notifications.bus import NotificationHub
+    from management_common.state import reads, changes
+    from management_portal.web import web_isa
     from management_portal.hatg.socket_rpc import _decode
-    hub = NotificationHub()
-    monkeypatch.setattr(notifications, 'get_notification_hub', lambda: hub)
-    monkeypatch.setattr(web_isa, '_named_user', lambda inv: 'isolated-user')
-    monkeypatch.setattr(web_isa, 'web', lambda module: SimpleNamespace(_portal_change_payload=lambda *args:
-        {'projection_changes': {'agent-conversation-index': ['isolated-user']}}))
+    actor = 'isolated-user'
+    monkeypatch.setattr(web_isa, '_named_user', lambda inv: actor)
+    with reads.database().transaction() as c:
+        baseline = changes.page(c, "mailbox", actor).cursor
+        reads.merge_data(c, actor, "telepus:watch:" + actor, {"cursor": "mailbox-watch:1"})
+    with reads.database().read() as c:
+        assert changes.page(c, "mailbox", actor, after=baseline).cursor == baseline
     invocation = SimpleNamespace(argument=lambda key: {'timeout_seconds': 2}.get(key))
     stream = web_isa.watch_inbox(invocation)
     assert next(stream)[0]['snapshot_required']
-    received, ready = Event(), Event()
-    duration = []
-    def waiting():
-        ready.set()
-        assert next(stream)[0]['snapshot_required']
-        duration.append(time.monotonic())
-        received.set()
-    thread = Thread(target=waiting, daemon=True)
-    thread.start()
-    assert ready.wait(1)
-    started = time.monotonic()
-    hub.publish('projection.changed', {})
-    assert received.wait(1)
-    assert duration[0] - started < .5
-    thread.join(1)
+    with reads.database().transaction() as c:
+        reads.alert(c, [actor], "notification:site:fixture", "fixture")
+    update, = next(stream)
+    assert update["keys"] == ["notification:site:fixture"]
     stream.close()
     # A Web restart closes the existing streaming socket: the real decoder
     # turns EOF into exactly the transient code the watcher handles quietly.

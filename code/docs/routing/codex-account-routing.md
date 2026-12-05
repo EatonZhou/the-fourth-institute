@@ -6,7 +6,7 @@ Portal 可登记多个 Codex 登录账号，每个账号有独立的账号目录
 
 ## 基本概念
 
-- **执行账号**：ExecutionService 中一个可以承担执行的账号，用全局唯一的 `account_id` 标识（decision_d40f59f5508f）。Codex 账号沿用登记中的账号 ID，例如 `codex_alpha`。
+- **执行账号**：ExecutionService 中一个可以承担执行的账号，用全局唯一的 `account_id` 标识（[ExecutionService 执行账号：目录、额度观察、接单阈值与调度设置](../accounts/execution-accounts.md)）。Codex 账号沿用登记中的账号 ID，例如 `codex_alpha`。
 - **路由 ID（`backend_route_id`）**：Codex 内部区分账号的名字，对应账号登记的 `route_id`，例如 `alpha`。它保存在会话记录里，Codex 客户端据此连接对应账号的 App Server。
 - **Codex 账号路由**：一个 Codex 登录账号在 Portal 中的配置，包括它的账号目录（`CODEX_HOME`）、App Server 的 Unix socket和初始并发上限。
 - **容量分区**：调度器为每个账号单独计算并发和派发间隔的单位。Codex 账号的容量分区键是 `codex:<路由 ID>`，例如 `codex:alpha`。
@@ -17,13 +17,13 @@ Portal 可登记多个 Codex 登录账号，每个账号有独立的账号目录
 - **对外账号 ID 与路由 ID 由登记关联。** 例如 `codex_alpha` 对应路由 `alpha`，传入任一种名字都找到同一个账号；容量分区沿用 `codex:<路由 ID>`，已保存的并发和派发间隔跟着账号走。
 - **每个请求在进入队列前确定账号。** Codex 请求按会话记录中的路由 ID，或按下文的新会话规则得到路由，再换算成执行账号；这个账号决定容量分区和用量归属。
 - **已有会话只能用它自己的账号。** 会话已经绑定 thread 时，请求必须带着会话记录中的路由 ID。换账号要通过 `RestartSession` 迁移会话（decision_d19b9909a674）。
-- **用量按实际执行的账号记录。** 统计口径取执行时真正使用的路由，而不是 Resident 当前设置中的账号，因此会话迁移后历史用量仍记在原账号上。统计规则见 decision_f1331d57be89。
+- **用量按实际执行的账号记录。** 统计口径取执行时真正使用的路由，而不是 Resident 当前设置中的账号，因此会话迁移后历史用量仍记在原账号上。统计规则见 [Execution usage 的增量记账与归因边界](../usage/token-usage.md)。
 
 ## Codex 账号路由
 
 ### 账号登记与路由投影
 
-Codex 账号由 PostgreSQL 的 `execution_accounts.registrations` 保存，账号登记和管理入口见 decision_7956d7cb4bde。`CodexRoutes` 从登记派生路由；账号数量和初始容量都以当前登记为准，不再由仓库 YAML 定义。
+Codex 账号由 PostgreSQL 的 `execution_accounts.registrations` 保存，账号登记和管理入口见 [AI 执行账号登记与管理页：Provider、执行账号与模型 API](../accounts/backend-registration.md)。`CodexRoutes` 从登记派生路由；账号数量和初始容量都以当前登记为准，不再由仓库 YAML 定义。
 
 | 字段 | 含义 |
 | --- | --- |
@@ -34,14 +34,14 @@ Codex 账号由 PostgreSQL 的 `execution_accounts.registrations` 保存，账�
 
 账号目录记在账号登记的 `config.account_dir` 中，是规范绝对路径；放在哪里由主机用户决定（《Portal 实例协议》「执行账号目录」）。socket 由 `account_id` 推导，放在实例 `runtime/` 下的 `s/codex-<account_id>.sock`。
 
-登记入口校验字段类型、标识格式及 Provider 内路由唯一性；未知账号或路由报错，不从主机目录补找。新会话使用统一账号选择规则（decision_7956d7cb4bde）。旧 config.is_default 与 config.fallback_account_ids 在升级时移除，新登记不再接受；路由投影按短缓存重新读取登记，已有会话仍以保存的路由归属为准。
+登记入口校验字段类型、标识格式及 Provider 内路由唯一性；未知账号或路由报错，不从主机目录补找。新会话使用统一账号选择规则（[AI 执行账号登记与管理页：Provider、执行账号与模型 API](../accounts/backend-registration.md)）。路由投影按短缓存重新读取登记，已有会话仍以保存的路由归属为准。
 
-运行中的并发和派发间隔以 ExecutionService 的调度设置为准，可通过 Home 或 `UpdateProviderAccount` 修改（decision_d40f59f5508f）。已有账号的 ID、容量分区键与会话归属在登记存储变更后保持连续。
+运行中的并发和派发间隔以 ExecutionService 的调度设置为准，可通过 Home 或 `UpdateProviderAccount` 修改（[ExecutionService 执行账号：目录、额度观察、接单阈值与调度设置](../accounts/execution-accounts.md)）。已有账号的 ID、容量分区键与会话归属在登记存储变更后保持连续。
 
 ### 设计点
 
 - **先确定账号再准入。** 显式固定路线使用该账号；自动模式在同后端、同计费范围内依据兼容性、绑定与负载选择路线。后续组件只使用确定下来的路由。
-- **Fork 默认使用来源 Resident 当前的账号。** 调用 `ForkResident` 时没有指定 `account`，新 Resident 与来源使用同一个账号，并继承来源的全部运行设置；指定了 `account` 时才换账号：来源已经有会话时，新 Resident 不在新账号上续接来源的 thread，而是在新账号上新建会话，并以 Portal 种子方式把来源上下文复制过去（decision_5bf5bfbd52cb）；运行设置按新账号的模型目录重新校准。Fork 界面只为 Codex 提供账号选择（账号适配层的 `resident_selection`），其他 Provider 的 Fork 默认沿用来源账号。
+- **Fork 默认使用来源 Resident 当前的账号。** 调用 `ForkResident` 时没有指定 `account`，新 Resident 与来源使用同一个账号，并继承来源的全部运行设置；指定了 `account` 时才换账号：来源已经有会话时，新 Resident 不在新账号上续接来源的 thread，而是在新账号上新建会话，并以 Portal 种子方式把来源上下文复制过去（[Resident Fork 的上下文继承与 Provider 选择](../providers/resident-fork.md)）；运行设置按新账号的模型目录重新校准。Fork 界面只为 Codex 提供账号选择（账号适配层的 `resident_selection`），其他 Provider 的 Fork 默认沿用来源账号。
 - **原生连接失败不另行选账号。** Backend 不再维护备用列表，不因 CodexAppServerUnavailable 或其他错误改写当前执行的容量归属。真实用量错误且开启故障切换时仅统一账号策略可提出候选，并由 RestartSession 保留上下文迁移。旧 allow_backend_route_fallback 参数不再触发独立回退。
 - **已经开始的会话不再换账号。** 会话已经绑定 thread，或者本轮输入已经被 App Server 接受后，任何错误都不会让它换到另一个账号重发，避免产生重复的 thread、重复的输入和分叉的历史。
 
@@ -53,11 +53,11 @@ Codex 账号由 PostgreSQL 的 `execution_accounts.registrations` 保存，账�
 
 ### 已有会话的归属
 
-会话记录（由 SessionManager 保存，decision_91eb3626d323）是会话归属的唯一依据。普通的下一轮和不换账号的 Fork 都使用记录中的路由；App Server 客户端的缓存、当前工作目录或账号目录扫描都不能改变它。
+会话记录（由 SessionManager 保存，[SessionManager 与 Provider Binding](../providers/session-binding.md)）是会话归属的唯一依据。普通的下一轮和不换账号的 Fork 都使用记录中的路由；App Server 客户端的缓存、当前工作目录或账号目录扫描都不能改变它。
 
 读取原生 rollout 时，调用方必须提供会话已绑定的账号和合法 UUID 格式的 thread ID。查找只在该账号的 `sessions` 与 `archived_sessions` 内进行，不跨账号推断归属。
 
-原生 Codex 索引的 `threads.rollout_path` 以账号目录为基准保存相对路径。账号目录取自账号登记，服务以该目录作为启动 cwd；Resident 工作目录不参与索引定位。原生写入的绝对路径由统一 SQLite 写入规则转为相对路径，账号目录移动后只需更新登记。已有绝对索引的核验、备份、迁移与服务启动约束见 decision_e587fe1c472e。
+原生 Codex 索引的 `threads.rollout_path` 以账号目录为基准保存相对路径。账号目录取自账号登记，服务以该目录作为启动 cwd；Resident 工作目录不参与索引定位。原生写入的绝对路径由统一 SQLite 写入规则转为相对路径，账号目录移动后只需更新登记。已有绝对索引的核验、备份、迁移与服务启动约束见 [Provider 运行时的安装、依赖更新与 Codex App Server 部署](../providers/runtime-installation.md)。
 
 ### 运行设置的完整组合
 
@@ -71,7 +71,7 @@ Codex 的运行设置以“账号、模型、推理强度（Effort）、速度�
 
 管理员在 AI Backend 管理页创建 `provider=codex`、`kind=subscription_login` 的账号，或调用 `RegisterProviderAccount`，设置账号标识、路由、初始容量。登记时给出账号目录，目录不存在时由登记入口创建；已启用账号通过服务控制面准备对应的模板实例。
 
-订阅登录在页面中完成。实例以该账号目录中的 `auth.json` 为启动条件，登录完成后启动对应的 App Server；登录状态与服务状态分别观察。完整的登记、登录、停用和删除规则见 decision_7956d7cb4bde，实例部署见 decision_e587fe1c472e。Home 使用登记的完整执行账号 ID，展示规则见 decision_e30897dd3dc3。
+订阅登录在页面中完成。实例以该账号目录中的 `auth.json` 为启动条件，登录完成后启动对应的 App Server；登录状态与服务状态分别观察。完整的登记、登录、停用和删除规则见 [AI 执行账号登记与管理页：Provider、执行账号与模型 API](../accounts/backend-registration.md)，实例部署见 [Provider 运行时的安装、依赖更新与 Codex App Server 部署](../providers/runtime-installation.md)。Home 使用登记的完整执行账号 ID，展示规则见 decision_e30897dd3dc3。
 
 新增账号不改变已有账号的 `account_id`、路由 ID 和会话记录。
 
@@ -83,6 +83,4 @@ Codex 的运行设置以“账号、模型、推理强度（Effort）、速度�
 
 现有会话有效时保持实际绑定，不能因其他账号余额更大而迁移。真实用量错误且开启故障切换时沿现有 RestartSession 幂等、等待在途工作、事务回滚流程保留有效上下文；自动路径使用 preserve，不能静默 compact、fresh 或重新投递结果不确定的业务。仅原有失败输入恢复规则可恢复已确认失败的输入。没有完整保留能力时保持原会话并报告等待原因。
 
-执行账号策略按有效的 backend_priority 读取有序账号种类，并结合 account_selection 和模型偏好选择路线。auto 新会话按有效顺序寻找首个符合启动与模型规则的种类，同类按当前绑定、负载和稳定账号 ID 选择；实际用量失败且开启故障切换时，先选同类型、支持当前模型的账号，再按生效的后端顺序回退。跨种类采用目标账号目录的默认模型并清除来源推理强度，保留上下文。未列入的种类不参与跨种类选择；API/服务账号需用户明确加入，API 种类包含计费身份，不隐式动用订阅附加付费 credits。省略 backend_priority 更新时保留原值；空数组保持参考账号同类范围，兼容已有配置。fixed 忽略排序且不自动迁移。账号观察与模型目录由执行服务提供，UI 不猜测模型兼容性或挑选实际路线。
-
-管理页说明账号种类的优先顺序和同类选择规则，旁置“账号选择设置”按钮。卡片统一编辑自动/固定、种类上下排序、API/服务种类加入与移除及模型偏好；推荐顺序只包含订阅种类。保存前只改本地草稿，取消不写入，固定模式禁用排序，窄屏说明及按钮自然换行。手动切换账号建立固定意图；修改策略不改写已有 native session 的身份。
+新会话按 Resident 选择的 Provider、模型、账号模式和计费范围解析账号。已有会话沿用绑定。自动切换先在同类别内按设定的账号顺序寻找支持当前模型且满足额度条件的账号。允许跨模型时，再依次检查显式配置的“账号类别 · 模型”组合。保存设置不会重绑当前会话。

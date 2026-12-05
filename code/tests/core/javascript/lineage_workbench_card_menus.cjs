@@ -24,7 +24,7 @@ function sidebar(deleted) {
 
 test('Lineage card menus follow the server permissions and delete a Lineage after confirmation', async t => {
   const deleted = new Set();
-  const page = startWorkbenchPage({
+  const page = await startWorkbenchPage({
     answers: { '/api/me': { username: 'fixture' } },
     instructions: {
       GetResidentSidebar: () => sidebar(deleted),

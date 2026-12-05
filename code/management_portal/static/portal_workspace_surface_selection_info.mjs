@@ -1,4 +1,3 @@
-// @classic PortalWorkspaceSurfaceSelectionInfo
 export default (() => {
   "use strict";
 

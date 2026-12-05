@@ -1,6 +1,5 @@
 import PortalResidentAvatar from "./portal_resident_avatar.mjs";
-// @classic PortalUserAvatar
-export default (() => {
+export default window.PortalUserAvatar ??= (() => {
   "use strict";
   // A read avatar stays current this long before a newly bound node asks again.
   const FRESH_MS = 300000;

@@ -79,7 +79,7 @@ def figure_result(tag):
 def test_figure_result_alias_keeps_content_usage_and_files(figure_reader):
     """规范标签的图表解读结果按原内容与用量读出，不改动输入和文件"""
     read, usage = figure_reader
-    assert read(figure_result("tfi.paper.figure-explanation.result.v1")) == (
+    assert read(figure_result("tfi.paper.figure-explanation.result")) == (
         "## Original explanation", usage)
 
 
@@ -87,7 +87,7 @@ def test_figure_reader_uses_fields_and_keeps_identity_and_status_checks(figure_r
     read, usage = figure_reader
     for tag in ("different-format-label", None):
         assert read(figure_result(tag)) == ("## Original explanation", usage)
-    valid = figure_result("tfi.paper.figure-explanation.result.v1")
+    valid = figure_result("tfi.paper.figure-explanation.result")
     for patch in ({"paper_id": "paper_ffffffffffff"}, {"figure_id": "fig-002"}):
         with pytest.raises(ValueError, match="identity mismatch"):
             read({**valid, **patch})
@@ -107,7 +107,7 @@ def collector_case(tag):
 
 def test_collector_result_alias_keeps_raw_payload_and_verified_results():
     """规范标签的论文收集结果保留原始载荷，只返回已核实的论文，不改动输入"""
-    job, papers, payload = collector_case("tfi.paper.collector.result.v1")
+    job, papers, payload = collector_case("tfi.paper.collector.result")
     original = copy.deepcopy((job, papers, payload))
     parsed, results, registered = paper_collector._validate_result(json.dumps(payload), job, {PAPER_ID}, papers)
     assert parsed == payload
@@ -117,7 +117,7 @@ def test_collector_result_alias_keeps_raw_payload_and_verified_results():
 
 
 def test_collector_result_keeps_job_identity_and_proof():
-    job, papers, payload = collector_case("tfi.paper.collector.result.v1")
+    job, papers, payload = collector_case("tfi.paper.collector.result")
     with pytest.raises(ValueError, match="job identity mismatch"):
         paper_collector._validate_result(json.dumps({**payload, "job_id": "different"}), job, {PAPER_ID}, papers)
     with pytest.raises(PermissionError, match="currently authorized"):
@@ -134,7 +134,7 @@ def test_collector_result_keeps_job_identity_and_proof():
 
 def test_collector_contract_alias_still_requires_real_request_identity(monkeypatch):
     """规范收集合同的任务仍须带原始认证身份才能运行，被拒时不改动任务"""
-    job = {"collector_contract": "tfi.paper.collector.v2", "created_by": "fixture-user"}
+    job = {"collector_contract": "tfi.paper.collector", "created_by": "fixture-user"}
     before = copy.deepcopy(job)
     backend = SimpleNamespace(_paper_collection_job_by_id=lambda job_id: job)
     monkeypatch.setattr(paper_collector, "current_operation_identity", lambda: None)
@@ -150,7 +150,7 @@ def test_collection_start_contract_keeps_real_identity_guard(monkeypatch):
     monkeypatch.setattr(business_tasks, "start", forbid_write)
     monkeypatch.setattr(paper_collection_jobs, "_set_paper_collection_job", forbid_write)
     monkeypatch.setattr(paper_collector, "current_operation_identity", lambda: None)
-    job = {"collector_contract": "tfi.paper.collector.v2", "created_by": "fixture-user"}
+    job = {"collector_contract": "tfi.paper.collector", "created_by": "fixture-user"}
     before = copy.deepcopy(job)
     with pytest.raises(PermissionError, match="original authenticated"):
         paper_collection_jobs.start_paper_collection(job, job["created_by"])
@@ -159,11 +159,11 @@ def test_collection_start_contract_keeps_real_identity_guard(monkeypatch):
 
 def test_input_receipt_alias_keeps_input_identity_and_original_dictionary():
     """规范标签的 Paper 输入回执投影出完整输入身份，缺少输入消息时标为未确认，不改动原字典"""
-    raw = {"schema": "tfi.paper-resident-input.v1", "resident_id": "resident_0123456789ab",
+    raw = {"schema": "tfi.paper-resident-input", "resident_id": "resident_0123456789ab",
            "lineage_id": "lineage_0123456789ab", "requested_message_id": "msg_original",
            "input_message_id": "msg_confirmed", "reply_message_ids": ["msg_reply", ""]}
     original = copy.deepcopy(raw)
-    expected = {"schema": "tfi.paper-resident-input.v1", "resident_id": "resident_0123456789ab",
+    expected = {"schema": "tfi.paper-resident-input", "resident_id": "resident_0123456789ab",
                 "lineage_id": "lineage_0123456789ab", "requested_message_id": "msg_original",
                 "input_message_id": "msg_confirmed", "reply_message_ids": ["msg_reply"],
                 "event_id": "", "event_source_id": "", "effect_id": "", "trigger_path_id": "",
@@ -207,7 +207,7 @@ def no_credential_writes(monkeypatch):
 
 def test_encrypted_record_alias_keeps_authenticated_plaintext_and_token(tmp_path, no_credential_writes):
     """规范标签的加密 Git 凭据按认证后的明文读出，不重写密文文件"""
-    path, cipher, record, plaintext = encrypted_fixture(tmp_path, "tfi.repo-git-credential.v1")
+    path, cipher, record, plaintext = encrypted_fixture(tmp_path, "tfi.repo-git-credential")
     before = file_state(path)
     assert credentials._read_record(path, cipher) == record
     assert file_state(path) == before
@@ -223,7 +223,7 @@ def test_encrypted_record_format_labels_do_not_replace_structure_validation(tmp_
         assert cipher.decrypt(path.read_bytes()) == plaintext
     for field, value in (("protocol", None), ("secret", []), ("auth_type", "unknown"),
                          ("status", "unknown"), ("credential_id", "gitcred-other")):
-        path, cipher, record, _ = encrypted_fixture(tmp_path, "tfi.repo-git-credential.v1")
+        path, cipher, record, _ = encrypted_fixture(tmp_path, "tfi.repo-git-credential")
         record[field] = value
         token = cipher.encrypt(json.dumps(record).encode())
         path.write_bytes(token)
@@ -238,7 +238,7 @@ def test_encrypted_record_format_labels_do_not_replace_structure_validation(tmp_
 @pytest.mark.parametrize("defect", ["tampered", "wrong-key", "permissions"])
 def test_schema_alias_never_bypasses_crypto_or_private_file_checks(tmp_path, no_credential_writes, defect):
     """规范标签不能绕过加密认证与私有文件检查：篡改、密钥错误或权限过宽都拒绝读取"""
-    path, cipher, _, _ = encrypted_fixture(tmp_path, "tfi.repo-git-credential.v1")
+    path, cipher, _, _ = encrypted_fixture(tmp_path, "tfi.repo-git-credential")
     error = "cannot be decrypted"
     if defect == "tampered":
         token = bytearray(base64.urlsafe_b64decode(path.read_bytes()))

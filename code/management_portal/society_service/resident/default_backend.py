@@ -1,13 +1,6 @@
 """Resolve intent before first admission; a live session keeps its binding."""
-from management_portal.execution.accounts.accounts import DefaultAccountUnavailable
+from management_portal.execution.accounts.types import AccountChoiceRequired, DefaultAccountUnavailable
 from management_portal.execution.providers.catalog import AGENT_PROVIDERS
-
-
-class AccountChoiceRequired(DefaultAccountUnavailable):
-    """No account was configured for this input."""
-
-    error_code = "execution_account_required"
-    error_details = {"retryable": False}
 
 
 class BackendUseDenied(AccountChoiceRequired):

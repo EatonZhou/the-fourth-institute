@@ -7,6 +7,7 @@ import hashlib
 import json
 from pathlib import Path
 
+from ...harness.history import approximate_value_tokens
 from .rollout_history import _is_rollback_event
 
 
@@ -162,14 +163,14 @@ def matches_carry(compaction, proof):
     return pending is None
 
 
-def _compaction_windows(items, *, target_bytes=768 * 1024):
+def _compaction_windows(items, *, target_tokens=192 * 1024):
     """Feed the native compactor incrementally, splitting only before a user message."""
     window = []
     size = 0
     pending = set()
     for item in items:
         kind = item.get("type")
-        if size >= target_bytes and not pending and kind == "message" and item.get("role") == "user":
+        if size >= target_tokens and not pending and kind == "message" and item.get("role") == "user":
             yield window
             window = []
             size = 0
@@ -178,14 +179,14 @@ def _compaction_windows(items, *, target_bytes=768 * 1024):
         elif kind in {"function_call_output", "custom_tool_call_output"}:
             pending.discard(item.get("call_id"))
         window.append(item)
-        size += len(json.dumps(item, ensure_ascii=False).encode())
+        size += approximate_value_tokens(item)
     if window:
         yield window
 
 
-def _compact_windows(client, backend, route, scratch, source, cancel, *, target_bytes=768 * 1024):
+def _compact_windows(client, backend, route, scratch, source, cancel, *, target_tokens=192 * 1024):
     options = backend._compaction_wait_options()
-    for window in _compaction_windows(source, target_bytes=target_bytes):
+    for window in _compaction_windows(source, target_tokens=target_tokens):
         for offset in range(0, len(window), 16):
             client.request("thread/inject_items", {"threadId": scratch, "items": window[offset:offset + 16]},
                            cancellation_requested=cancel)
@@ -201,7 +202,6 @@ def compact_import(session, backend, items, budget):
     """Compact older turns on a scratch thread before the first live append."""
     boundaries = [i for i, item in enumerate(items) if item.get("type") == "message"
                   and item.get("role") == "user" and i]
-    from ...harness.history import approximate_value_tokens
     split = next((i for i in boundaries[-2:] if approximate_value_tokens(items[i:]) < budget // 2), len(items))
     source = items[:split]
     client, cancel = session.client, session.provider_cancelled
@@ -214,7 +214,7 @@ def compact_import(session, backend, items, budget):
         raise RuntimeError("Provider did not create an independent compaction thread")
     try:
         carry = _compact_windows(client, backend, session.route, scratch, source, cancel,
-                                 target_bytes=max(1, min(768 * 1024, budget)))
+                                 target_tokens=max(1, min(192 * 1024, budget)))
         result = carry + items[split:]
         if approximate_value_tokens(result) > budget:
             # Native compaction also echoes older user messages. The checkpoint

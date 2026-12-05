@@ -1,4 +1,3 @@
-// @classic PortalWorkspaceSurfacePanelNavigation
 export default (() => {
   "use strict";
 

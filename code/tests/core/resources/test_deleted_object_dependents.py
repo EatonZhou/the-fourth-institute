@@ -9,7 +9,7 @@ def test_paper_and_wall_cleanup_use_their_owner_transactions(configured):
     from management_common.portal.database import portal_database
     from management_common.tasks import store
     from management_portal.features.paper.declaration import cleanup_deep_reads
-    from management_portal.features.wall.declaration import cleanup_discussions
+    from management_portal.features.wall.declaration import cleanup_references
 
     store.install()
     objects = [{"kind": "resident", "resource_id": "retired"}]
@@ -30,9 +30,12 @@ def test_paper_and_wall_cleanup_use_their_owner_transactions(configured):
 
     wall = portal_database(schema="portal_wall")
     with wall.install_schema() as conn:
+        conn.execute("CREATE TABLE wall_jobs(id text,resident_id text,lineage_id text)")
+        conn.execute("INSERT INTO wall_jobs VALUES ('job','retired','live-lineage')")
         conn.execute("CREATE TABLE wall_discussions(resident_id text,lineage_id text,project text)")
         conn.execute("INSERT INTO wall_discussions VALUES ('retired','',''),('live','','')")
-    cleanup_discussions(objects, "cause")
-    cleanup_discussions(objects, "cause")
+    cleanup_references(objects, "cause")
+    cleanup_references(objects, "cause")
     with wall.read() as conn:
+        assert conn.execute("SELECT resident_id,lineage_id FROM wall_jobs").fetchone()["resident_id"] is None
         assert [row["resident_id"] for row in conn.execute("SELECT resident_id FROM wall_discussions")] == ["live"]

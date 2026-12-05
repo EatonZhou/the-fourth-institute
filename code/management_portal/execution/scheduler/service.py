@@ -98,12 +98,6 @@ class Scheduler:
     def binding_quota_states(self, bindings: Mapping[str, str]) -> dict[str, Any]:
         return self.settings.binding_quota_states(bindings)
 
-    def configure_binding_quota_overrides(self, policies: list[dict[str, Any]]) -> dict[str, Any]:
-        return self.settings.configure_binding_quota_overrides(policies)
-
-    def forget_binding_quota_overrides(self, binding_ids: list[str]) -> dict[str, Any]:
-        return self.settings.forget_binding_quota_overrides(binding_ids)
-
     def update_account_quota(self, account_id: str, sample: dict[str, Any]) -> None:
         self.settings.update_account_quota(account_id, sample)
 
@@ -140,7 +134,7 @@ class Scheduler:
             usage=usage, occurred_at=occurred_at,
         )
 
-    def usage_watermarks(self, keys: list[str]) -> dict[str, str]:
+    def usage_watermarks(self, keys: list[tuple[str, str, str]]) -> dict[tuple[str, str, str], str]:
         return self.usage.usage_watermarks(keys)
 
     def latest_runtime_root(self, binding_ids: list[str]) -> str:
@@ -151,7 +145,7 @@ class Scheduler:
 
     def record_unattributed_token_usage(
         self,
-        key: str,
+        key: tuple[str, str, str],
         *,
         expected: str,
         watermark: str,
@@ -431,9 +425,10 @@ class Scheduler:
         worker_id: str,
         claim_token: str,
         timeout_seconds: float = 30.0,
+        held_control_ids: tuple[str, ...] = (),
     ) -> dict[str, Any]:
         return self.controls.wait_for_worker_control(
-            execution_id, worker_id=worker_id, claim_token=claim_token,
+            execution_id, held_control_ids=held_control_ids, worker_id=worker_id, claim_token=claim_token,
             timeout_seconds=timeout_seconds,
         )
 
@@ -632,10 +627,12 @@ class SchedulerClient:
         claim_token: str,
         *,
         timeout_seconds: float = 30.0,
+        held_control_ids: tuple[str, ...] = (),
     ) -> dict[str, Any]:
         result = self.service.request(
             "scheduler.control.wait",
             {
+                "held_control_ids": list(held_control_ids),
                 "execution_id": execution_id,
                 "worker_id": self.worker_id,
                 "claim_token": claim_token,

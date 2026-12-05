@@ -1,5 +1,4 @@
-// @classic PortalResidentAvatar
-export default (() => {
+export default window.PortalResidentAvatar ??= (() => {
   "use strict";
   // An uploaded avatar: {kind: "upload", url} as saved, or the avatar_url that
   // run and conversation entries carry beside their own kind and url.

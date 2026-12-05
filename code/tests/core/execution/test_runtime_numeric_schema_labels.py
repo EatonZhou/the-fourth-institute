@@ -16,9 +16,9 @@ from tests.support.provider_context_seed_test_support import _invocation
 @pytest.mark.parametrize("version", [0, 1, 999])
 def test_request_numeric_labels_do_not_override_field_validation(version):
     request = replace(_invocation("codex").request,
-        schema=f"tfi.execution-request.v{version}",schema_version=version)
+        schema=f"tfi.execution-request.v{version}")
     restored = ExecutionRequest.from_payload(request.to_payload())
-    assert restored.schema == request.schema and restored.schema_version == version
+    assert restored.schema == request.schema
     assert restored.identity == request.identity
     payload = request.to_payload()
     payload["identity"] = {**payload["identity"], "actor":"different-actor"}

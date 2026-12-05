@@ -163,7 +163,7 @@ def validate_api_settings(route: str, current: Mapping[str, Any], updates: Mappi
 
 def api_capabilities() -> dict[str, Any]:
     from ..harness.capabilities import available_feature_ids
-    return {"schema": "tfi.runtime-capabilities.v1", "settings": list(API_RUNTIME_SETTINGS),
+    return {"schema": "tfi.runtime-capabilities", "settings": list(API_RUNTIME_SETTINGS),
             "operations": [], "permission_presets": [], "permission_labels": {},
             "default_permission_label": "", "harness_capabilities": [],
             "harness_features": available_feature_ids(frozenset())}

@@ -266,7 +266,7 @@ def test_pytest_process_removes_its_database_temp_root_contracts(tmp_path, subte
         tmp_path = case_path
         service = FrameworkService(state_root=tmp_path)
         result = service.query_case_ids({'modules': ['workflow.knowledge'], 'importance': ['P1'], 'aspects': ['functional']})
-        assert result['schema'] == 'tfi.test-catalog-query.v1'
+        assert result['schema'] == 'tfi.test-catalog-query'
         assert result['count'] == len(result['case_ids'])
         assert result['case_ids']
         canonical = service.catalog.query({'modules': ['workflow.knowledge'], 'importance': ['P1'], 'aspects': ['functional']})
@@ -706,7 +706,7 @@ def test_run_coordinator_executes_a_fixed_plan_and_records_result(
     assert service.query({}, actor="sample_admin")["recent_runs"][0]["run_id"] == shared_run["run_id"]
     assert service.query({}, actor="")["recent_runs"] == []
     workspace = service.query_workspace({}, actor="sample_admin")
-    assert workspace["schema"] == "tfi.test-workspace-catalog.v1"
+    assert workspace["schema"] == "tfi.test-workspace-catalog"
     assert workspace["recent_runs"][0] == {
         "run_id": shared_run["run_id"],
         "status": "queued",
@@ -750,7 +750,7 @@ def test_test_page_reads_an_overview_and_catalog_pages_without_deleted_cases(tmp
     pair = service.records.create({"executable": True, "campaign": "tau", "selected": [{"case_id": first.id}, {"case_id": second.id}]}, "bob")
 
     overview = service.query_overview(actor="alice")
-    assert overview["schema"] == "tfi.test-overview.v1" and "cases" not in overview
+    assert overview["schema"] == "tfi.test-overview" and "cases" not in overview
     assert overview["summary"]["total"] == len(cases)
     stats = {item["id"]: item for item in overview["modules"]}
     assert set(stats) == set(MODULES)
@@ -765,7 +765,7 @@ def test_test_page_reads_an_overview_and_catalog_pages_without_deleted_cases(tmp
     assert service.query_overview(actor="")["recent_runs"] == []
 
     page = service.query_page({}, offset=0, limit=50)
-    assert page["schema"] == "tfi.test-catalog-page.v1"
+    assert page["schema"] == "tfi.test-catalog-page"
     assert page["count"] == len(cases) and len(page["cases"]) == 50
     assert deleted.id not in {item["id"] for item in service.query_page({}, limit=500)["cases"]}
     assert service.query_page({"lifecycle": ["deleted"]})["count"] == 1
@@ -1039,7 +1039,7 @@ def test_tau_campaign_runs_modules_concurrently_and_cases_in_module_order(tmp_pa
                 "runner": {"id": "tau"}, "source_sha256": digest,
             })
     plan = {
-        "schema": "tfi.test-run-plan.v2", "executable": True,
+        "schema": "tfi.test-run-plan", "executable": True,
         "campaign": "tau", "selected": selected,
         "execution": {"mode": "parallel-modules", "groups": [
             {"group_id": f"module:{module}", "module_id": module, "runner": "tau", "item_indexes": [index for index, item in enumerate(selected) if item["module"] == module], "continue_on_failure": True}
@@ -1076,7 +1076,7 @@ def test_tau_campaign_runs_modules_concurrently_and_cases_in_module_order(tmp_pa
     assert all(values == [f"{module}-1", f"{module}-2"] for module, values in observed.items())
     assert {group["status"] for group in record["groups"]} == {"unsupported", "reported"}
     assert all("failure_class" not in item for item in record["results"])
-    assert record["report"]["schema"] == "tfi.portal-tau-report.v2"
+    assert record["report"]["schema"] == "tfi.portal-tau-report"
     assert record["report"]["summary"] == {
         "module_count": 2, "case_count": 4, "reported": 4,
         "process": {"blocked": 1, "completed": 2, "not_started": 1},
@@ -1106,7 +1106,7 @@ def test_tau_campaign_bounds_parallel_modules(tmp_path: Path, monkeypatch) -> No
         for module in modules
     ]
     plan = {
-        "schema": "tfi.test-run-plan.v2",
+        "schema": "tfi.test-run-plan",
         "executable": True,
         "campaign": "tau",
         "selected": selected,
@@ -1397,7 +1397,7 @@ def test_run_records_recover_runs_interrupted_by_framework_restart_contracts(tmp
             run_dir.mkdir(parents=True)
             (run_dir / 'evidence.txt').write_text('evidence', encoding='utf-8')
         result = coordinator.delete_reports([first['run_id'], second['run_id']], 'alice')
-        assert result == {'schema': 'tfi.test-run-deletion.v1', 'deleted_run_ids': [first['run_id'], second['run_id']], 'deleted_count': 2, 'artifact_warnings': []}
+        assert result == {'schema': 'tfi.test-run-deletion', 'deleted_run_ids': [first['run_id'], second['run_id']], 'deleted_count': 2, 'artifact_warnings': []}
         assert records.recent() == []
         assert not (tmp_path / 'artifacts' / first['run_id']).exists()
         assert not (tmp_path / 'artifacts' / second['run_id']).exists()
@@ -1670,7 +1670,7 @@ def test_tau_campaign_resumes_the_same_resident_invocation_after_restart(tmp_pat
         "runner": {"id": "tau"}, "source_sha256": digest,
     }
     plan = {
-        "schema": "tfi.test-run-plan.v2", "executable": True,
+        "schema": "tfi.test-run-plan", "executable": True,
         "campaign": "tau", "selected": [case],
         "execution": {"mode": "parallel-modules", "groups": [{
             "group_id": "module:operations.test-workbench",
@@ -1739,7 +1739,7 @@ def test_tau_campaign_resumes_the_same_resident_invocation_after_restart(tmp_pat
         assert not record['finished_at']
     else:
         assert record["groups"][0]["active_invocation"] == {}
-    assert record["report"]["schema"] == "tfi.portal-tau-report.v2"
+    assert record["report"]["schema"] == "tfi.portal-tau-report"
 
 
 def test_agent_use_profile_requires_a_private_storage_state_contracts(tmp_path, subtests, isolated_portal_case, monkeypatch):

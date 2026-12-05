@@ -43,9 +43,10 @@ const seed = '/static/hatg_seeds.js';
           body: '<!doctype html><html><head>' + lazyModuleMarkup([entry]) + '</head><body></body></html>' });
       });
       await page.goto('http://hatg-load.fixture.invalid');
-      for (const name of ['portal_text', 'portal_state', 'portal_translations', 'portal_i18n', 'portal_ui_primitives', 'portal_hatg_loader']) {
+      for (const name of ['portal_text', 'portal_state', 'portal_translations', 'portal_i18n', 'portal_ui_primitives']) {
         await page.addScriptTag({ url: `/static/${name}.js` });
       }
+      await page.evaluate(async () => { window.PortalHatgLoader = (await import('/static/portal_hatg_loader.mjs')).default; });
       assert.equal(requests.some(request => request.name === entry), false, 'entry is lazy');
       const first = await page.evaluate(async () => {
         const a = PortalHatgLoader.load(), b = PortalHatgLoader.load();

@@ -81,7 +81,7 @@ export function createSelectionEditor(root,{sdk,signal,value,onChange,featureSta
     // Resolve the identity before applying this one selection to both models.
     await featureStates?.ready();
     const identity=featureStates?.projectionFeature(item||{});
-    if(identity){featureStates.setIncluded(identity,selected);if(identity==='test_view'){state.test_view=selected;state.pending_test_view=false;}}
+    if(identity){featureStates.setIncluded(identity,selected);if(identity==='test_view'){state.pending_test_view=false;}}
     if(selected){state.projections=state.projections.filter(v=>v.id!==id).concat(item);catalogue.set(id,item);}
     else state.projections=state.projections.filter(v=>v.id!==id);
     commit();
@@ -226,7 +226,7 @@ export function createSelectionEditor(root,{sdk,signal,value,onChange,featureSta
   typesBox.append(element('legend','资源类型与实例'),element('p','选择类型以包含其声明、提供者和服务；展开后单独选择实例。Workspace 基础支持固定包含，文件范围在 Lineage 下设置；Society 结构与投影在下方选择。','packagingHint'),typesBody);
   societyBox.append(element('legend','Society：Project 与 Lineage'),element('p','先选 Project，再选 Lineage。Residents、Family 等必要结构随 Lineage；选择项目不会自动带出全部数据。资源关联所需的 Project 与 Lineage 会自动列出，可直接配置经历和文件范围；依赖期间不能取消带出。','packagingHint'),projectSearch,button('搜索 Project',()=>loadProjects()),moreProjects,projectsBody,description('Society 自然语言范围','society_description'));
   projectionBox.append(element('legend','关联投影'),element('p','可直接选择 Workbench，或在 Lineage 下选择同一投影。自动加入全部必要 Project 和 Lineage，不自动保留经历。关联列表来自当前已加载的真实投影；可搜索或加载更多。','packagingHint'),projectionSearch,button('搜索投影',()=>loadProjections()),moreProjections,projectionId,button('添加 Workbench ID',()=>toggleProjection(projectionId.value.trim(),true)),projectionsBody,description('投影自然语言范围','projection_description'));
-  const pages=element('fieldset');pages.append(element('legend','页面入口'),check('Projects 页面',state.projects_page,selected=>{state.projects_page=selected;commit(false);}),element('p','仅控制 Projects 页面和导航；Project 后端、服务和所选数据继续保留。','packagingHint'));
+  const pages=element('fieldset');pages.append(element('legend','页面入口'),check('Projects 页面',featureStates?.included('projects')??false,()=>{}),element('p','仅控制 Projects 页面和导航；Project 后端、服务和所选数据继续保留。','packagingHint'));
   if(featureStates)featureStates.bind('projects',pages.querySelector('input'),'Projects 页面');
   projectionBox.append(testViewBody);
   root.append(typesBox,societyBox,projectionBox,pages,errors);draw();

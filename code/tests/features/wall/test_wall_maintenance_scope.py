@@ -1,84 +1,48 @@
-"""WALL 周期维护只读取调度配置与到期清理，调度认领只更新当前工程。
-
-:module: workflow.wall
-:design: decision_06defc47e960
-:risk: no-external-side-effects
-"""
-from copy import deepcopy
-
+"""WALL admits each due occurrence and its successor in one transaction."""
 import pytest
-
-from management_portal.features.wall import backend as wall, store as wall_store
-
-
-@pytest.fixture
-def history():
-    state = {'scheduling_enabled': True, 'projects': {
-        'sample': {'id': 'sample', 'automation': {}, 'schedules': {
-            'verify': {'enabled': True, 'actor': 'fixture', 'interval_minutes': 30}}}},
-        'jobs': {f'done-{i}': {'id': f'done-{i}', 'project': 'sample', 'status': 'completed',
-                              'message': 'historical-body' * 20} for i in range(240)},
-        'resident_cleanup': {
-            'due': {'project': 'sample', 'actor': 'fixture', 'retry_at': 10},
-            'later': {'project': 'later', 'actor': 'fixture', 'retry_at': 900},
-            'unset': {'project': 'unset', 'actor': 'fixture'}},
-        'discussions': {'unused': {'resident_id': 'resident_111111111111'}}}
-    for status in wall.ACTIVE:
-        state['jobs'][status] = {'id': status, 'project': 'sample', 'status': status}
-    wall_store.WallState().replace(state)
-    return state
+from management_common.tasks import store as tasks
+from management_portal.features.wall import backend as wall, schedules
+from tests.support.wall_test_support import wall_project
 
 
-def test_tick_does_not_materialize_terminal_jobs_or_reading_history(history, monkeypatch, tmp_path):
-    """有大量历史时维护不走整状态读取；到期清理和调度仍执行。"""
-    monkeypatch.setattr(wall, 'WALL_LOCK_ROOT', tmp_path)
-    monkeypatch.setattr(wall.time, 'time', lambda: 6000)
-    actions = []
-    monkeypatch.setattr(wall, 'action', lambda payload, actor: actions.append((payload, actor)))
-    monkeypatch.setattr(wall, '_read_state', lambda: pytest.fail('maintenance loaded all history'))
-    wall._tick()
-    assert actions == [({'project': 'sample', 'action': 'verify', 'backend_route_id': ''}, 'fixture')]
-    wall._tick()
-    assert len(actions) == 1
+def pending():
+    with tasks.database().read() as conn:
+        return tasks.list_tasks(conn, kind=schedules.KIND, unfinished=True)
 
 
-def test_maintenance_projection_filters_in_sql_and_keeps_job_bodies_unread(history, monkeypatch):
-    """WALL 自有维护不读取任务表、讨论或用户读状态。"""
-    from contextlib import contextmanager
-    db = wall_store.database()
-    original = db.read
-    statements = []
-
-    class Connection:
-        def __init__(self, connection):
-            self.connection = connection
-
-        def execute(self, sql, params=None):
-            statements.append(sql)
-            return self.connection.execute(sql, params)
-
-    @contextmanager
-    def read():
-        with original() as c:
-            yield Connection(c)
-
-    monkeypatch.setattr(db, 'read', read)
-    snapshot = wall_store.WallState().read_maintenance(now=100)
-    assert not any(any(table in sql for table in ('wall_jobs', 'wall_reads', 'wall_readers', 'wall_reviews', 'wall_discussions')) for sql in statements)
-    assert set(snapshot) == {"projects"}
+def test_schedule_claim_respects_latest_switch_deletion_and_due_time(wall_project):
+    config = {"enabled": True, "interval_minutes": 10}
+    wall.automation(config, "owner")
+    first, = pending()
+    wall.automation(config, "owner")
+    assert [task["task_id"] for task in pending()] == [first["task_id"]]
+    wall.automation({"enabled": False}, "owner")
+    wall._run_schedule(first["task_id"], first["payload"])
+    assert not pending() and not wall._read_state()["jobs"]
+    wall.automation(config, "owner")
+    expired, = pending()
+    wall._expire_schedule(expired["task_id"], expired["payload"], "expired")
+    replacement, = pending()
+    assert replacement["task_id"] != expired["task_id"] and not wall._read_state()["jobs"]
+    wall._run_schedule(replacement["task_id"], replacement["payload"])
+    successor, = pending()
+    assert successor["next_attempt_at"] > replacement["next_attempt_at"]
+    assert wall._run_schedule(successor["task_id"], successor["payload"]) > 0
+    assert len(wall._read_state()["jobs"]) == 1
 
 
-def test_schedule_claim_respects_latest_switch_deletion_and_due_time(history):
-    """认领在原WALL事务锁内复核当前设置，重复或已撤销计划不产生第二次调度。"""
-    store = wall_store.WallState()
-    before = deepcopy(store.read())
-    assert store.claim_schedule('sample', 'verify', now=6000)
-    assert not store.claim_schedule('sample', 'verify', now=6001)
-    after = store.read()
-    assert after['jobs'] == before['jobs']
-    assert after['discussions'] == before['discussions']
-    assert after['projects']['sample']['schedules']['verify']['last_run'] == 6000
-    with wall_store.database().transaction() as c:
-        c.execute("UPDATE wall_projects SET deleting=TRUE WHERE id='sample'")
-    assert not store.claim_schedule('sample', 'verify', now=12000)
-    assert not store.claim_schedule('missing', 'verify', now=12000)
+def test_project_contention_returns_busy_and_releases_lock(wall_project, monkeypatch):
+    from management_portal.features.wall.store import ProjectBusy, project_lock
+    with project_lock("portal"):
+        with pytest.raises(ProjectBusy, match="正在处理"):
+            wall.action({"action": "verify"}, "owner")
+        with project_lock("another-project"):
+            pass
+    job = wall.action({"action": "verify"}, "owner")["job"]
+    wall._patch_job(job["id"], status="running", resident_id="resident_0123456789ab", message_id="input")
+    monkeypatch.setattr(wall, "_observe_result", lambda **_: {"message": 'WALL_RESULT: {"status":"completed"}'})
+    with project_lock("portal"):
+        assert wall._run_job(job["id"]) == 5
+        assert wall._state_store().read_job(job["id"])["message_id"] == "input"
+    assert wall._run_job(job["id"]) is None
+    assert wall._state_store().read_job(job["id"])["status"] == "completed"

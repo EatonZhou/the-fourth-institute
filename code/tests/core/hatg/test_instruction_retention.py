@@ -133,22 +133,21 @@ def test_equivalent_timestamp_notation_cannot_shorten_seven_day_window(store):
     assert store.prune(now=AFTER) == 1
 
 
-def test_unknown_results_expire_but_unsettled_executions_and_projections_remain(store):
-    """结果未知的执行记录到期清理，执行中和投影待完成的记录保留
+def test_unknown_results_wait_for_disposition_like_unsettled_executions(store):
+    """结果未知、执行中和投影待完成的回执保留到核对完成
 
     :module: platform.core"""
     active, _ = begin(store, "active")
     pending = completed(store, "projection", error={"code": "instruction.projection_pending", "commit_state": "committed"})
     unknown = completed(store, "interrupted", error={"code": "instruction.failed", "commit_state": "unknown"})
-    assert store.prune(now=AFTER) == 1
-    assert store.get(unknown) is None
-    assert all(store.get(i) is not None for i in (active["instruction_id"], pending))
-    with pytest.raises(InstructionError, match="恢复窗口"):
-        begin(store, "interrupted", now=AFTER)
+    assert store.prune(now=AFTER) == 0
+    assert all(store.get(i) for i in (unknown, active["instruction_id"], pending))
+    record, replayed = begin(store, "interrupted", now=AFTER)
+    assert replayed and record["error"]["commit_state"] == "unknown"
 
 
-def test_orphaned_executions_settle_without_retry_and_keep_seven_days(store):
-    """无人认领的执行结算为提交状态未知的失败，不重试并保留 7 天
+def test_orphaned_executions_wait_for_review(store):
+    """无人认领的执行结算为提交状态未知的失败，保留到复查
 
     :module: platform.core"""
     orphan, _ = begin(store, "orphan")
@@ -158,9 +157,9 @@ def test_orphaned_executions_settle_without_retry_and_keep_seven_days(store):
     assert settled["error"]["commit_state"] == "unknown"
     assert settled["error"]["details"]["reason"] == "interrupted"
     assert store.prune(now=AFTER) == 0
-    assert store.prune(now="2026-10-08T00:00:02Z") == 1
-    with pytest.raises(InstructionError, match="恢复窗口"):
-        begin(store, "orphan", now="2026-10-08T00:32:00Z")
+    assert store.prune(now="2026-10-08T00:00:02Z") == 0
+    record, replayed = begin(store, "orphan", now="2026-10-08T00:32:00Z")
+    assert replayed and record["error"]["details"]["requires_resolution"]
 
 
 def test_live_execution_lock_protects_long_call_across_owner_instances(store):
@@ -197,7 +196,7 @@ def test_unknown_effect_result_stays_pinned_until_ack(store):
                       error={"code": "instruction.failed", "commit_state": "unknown"})
     assert store.prune(now=AFTER) == 0
     assert store.release_recovery(caller="alice", recovery_key="effect:unknown", instruction_ids=[ident]) == 1
-    assert store.prune(now=AFTER) == 1
+    assert store.prune(now=AFTER) == 0
 
 
 def test_effect_dependencies_require_exact_owner_acknowledgement(store):

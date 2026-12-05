@@ -224,7 +224,13 @@ class ResidentExecutions:
                 if payload.get('execution_id'):
                     self._release_execution(connection, resident_id, payload)
                 connection.execute('DELETE FROM resident_execution_work WHERE resident_id=%s',(resident_id,))
-            lineage_data_mailbox.sync_mailbox_queue(connection,resident_id,queue)
+            admitted = {payload.get("user_message_id"), *(item.get("user_message_id")
+                         for item in [*(payload.get("mailbox_members") or []), *(payload.get("send_now_inputs") or [])])}
+            lineage_data_mailbox.sync_mailbox_queue(connection, resident_id, queue, admitted=admitted)
+            if payload.get("execution_id") and not same_execution and resident_execution_storage.pending(payload):
+                from .. import background_tasks as tasks
+                tasks.store.enqueue(connection, kind=tasks.RESUME, task_id=payload["execution_id"], subject=resident_id,
+                                    payload={"resident_id": resident_id})
             if delivery_message_id:
                 resident_delivery_storage.enqueue(connection, resident_id, delivery_message_id, revision, str(payload.get("actor") or ""))
             return revision,{**deepcopy(payload),'queue':deepcopy(queue)}

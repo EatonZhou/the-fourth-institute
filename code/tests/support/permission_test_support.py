@@ -106,6 +106,8 @@ def install_domain_test_backend(monkeypatch):
     stub.readable_ids.side_effect = lambda instruction, parameter, ids, **kw: set(ids)
     stub.instruction_requirement.return_value = {"required": False, "requirements": []}
     stub.allows.side_effect = lambda actor, *args: permission_system._signed_in(actor)
+    stub.allows_calls.side_effect = lambda actor, name, arguments: [stub.allows(actor, name, item) for item in arguments]
+    stub.element_decisions.side_effect = lambda actor, pairs: [stub.allows_elements(actor, [pair]) for pair in pairs]
     stub.allows_roles.side_effect = stub.allows.side_effect
     stub.allows_elements.side_effect = stub.allows.side_effect
     stub.permitted.side_effect = lambda actor, instruction, parameter, ids, **kw: [

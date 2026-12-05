@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const STATIC = path.resolve(__dirname, '../../../management_portal/static');
-const loader = fs.readFileSync(path.join(STATIC, 'portal_hatg_loader.js'), 'utf8');
+const loader = fs.readFileSync(path.join(STATIC, 'portal_hatg_loader.mjs'), 'utf8');
 
 const LINEAGE_TEMPLATES_SCRIPTS = Object.freeze(
   [...loader.matchAll(/"\/static\/(lineage_templates(?:_[a-z_]+)?)\.js"/g)].map(match => match[1]),

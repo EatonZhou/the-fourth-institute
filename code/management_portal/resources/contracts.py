@@ -140,7 +140,7 @@ def normalize_resolution(
         raise TypeError("resource resolver metadata must be an object")
     normalized = {
         **source,
-        "schema": "tfi.resource_resolution.v2",
+        "schema": "tfi.resource_resolution",
         "address": parsed.value,
         "root_id": parsed.root_id,
         "resource_id": parsed.root_id,

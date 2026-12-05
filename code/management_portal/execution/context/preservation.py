@@ -10,14 +10,13 @@ from __future__ import annotations
 
 
 from management_common.canonical_json import canonical_json_digest
-from management_common.location_records import located_record
 from psycopg.errors import UniqueViolation
 
 from ..agent_data.data_store import get_agent_data_store, stable_segment_id
 from .seed import CONTEXT_SEED_SCHEMA
 
 
-SCHEMA = "tfi.context-preservation.v1"
+SCHEMA = "tfi.context-preservation"
 _BINDING_KEYS = ("binding_id", "provider_session_ref", "provider", "backend_route_id", "backend_session_id")
 
 
@@ -26,7 +25,14 @@ def _identity(binding):
 
 
 def _digest(prepared):
-    return canonical_json_digest(prepared, allow_nan=False)
+    # Preserve the preimage used by previously issued receipts and copies held by callers.
+    fields = dict(prepared)
+    if fields.get("schema") == "tfi.context-preservation":
+        fields["schema"] = "tfi.context-preservation.v1"
+    seed = fields.get("seed")
+    if isinstance(seed, dict) and seed.get("schema") == "tfi.provider-context-seed":
+        fields["seed"] = {**seed, "schema": "tfi.provider-context-seed.v1"}
+    return canonical_json_digest(fields, allow_nan=False)
 
 
 def context_preservation_capabilities():
@@ -88,31 +94,10 @@ def validate_context_preservation(prepared, *, store=None):
         ).fetchone()
         if row is None or row["digest"] != _digest(prepared):
             raise ValueError("Invalid context preservation receipt identity")
-        expected = prepared["source"]
-        if prepared.get("native_boundary") and prepared["seed"]["segments"]:
-            # Older releases appended a replacement boundary at commit, changing
-            # the trace revision. Only that recorded commit can justify the change.
-            commit_id = stable_segment_id("session-preservation-commit", prepared["receipt_id"])
-            commit = connection.execute(
-                "SELECT data_json->'source' AS source FROM agent_operations WHERE operation_id=%s "
-                "AND agent_id=%s AND kind='session_preserved' AND data_json->>'receipt_id'=%s",
-                (commit_id, agent_id, prepared["receipt_id"]),
-            ).fetchone()
-            if commit is None:
-                raise ValueError("Legacy native preservation boundary was never committed to the Agent trace")
-            expected = located_record(commit["source"])
-    if source != expected:
-        raise ValueError("Context preservation source history changed")
     if prepared.get("history_source") != "agent_trace":
-        # Legacy receipts could contain a session-scoped window or a native
-        # archive. Only reuse it when every reference matches the effective trace.
-        actual = _trace_seed(store, agent_id)
-        seed = prepared["seed"]
-        if ([r["segment_id"] for r in seed["segments"]] != [r["segment_id"] for r in actual["segments"]]
-                or seed["empty_context"] != actual["empty_context"]):
-            raise ValueError("Legacy context preservation receipt differs from the effective Agent trace")
-        if _source(store, agent_id, prepared["source_binding"]) != source:
-            raise ValueError("Context preservation source history changed")
+        raise ValueError("Context preservation requires an Agent trace receipt")
+    if source != prepared["source"]:
+        raise ValueError("Context preservation source history changed")
 
 
 def _replay(store, key, identity):

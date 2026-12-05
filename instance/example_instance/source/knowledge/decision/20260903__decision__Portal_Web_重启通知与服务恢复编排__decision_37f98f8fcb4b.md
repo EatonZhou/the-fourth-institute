@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 22
+  number: 23
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T04:31:30Z"
+  updated_at: "2026-12-05T19:21:44Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_6199a7a36480"
 importance: 8
 metaness: 2
 ai_generated: true
@@ -99,7 +99,7 @@ Dev Web 和 Release Web 都由 Portal 的入口 `python -m management_portal.web
 2. Uvicorn 停止接受新连接，等待其余进行中的请求结束；到 15 秒仍未结束的任务被取消，日志记录“Cancel N running task(s)”。
 3. Web 的 lifespan 收尾，停止后台功能，关闭线程池和 NATS 连接（见 decision_ecf0f2b2de28）。
 
-实时连接不会自己结束，第 1 步让 Web 不必为它们等满 15 秒。本站 2026-10-27 实测，有页面连着时 Release Web 停止用时 0.8 秒，Dev Web 1.5 秒。
+实时连接不会自己结束，第 1 步让 Web 不必为它们等满 15 秒。
 
 浏览器的实时连接断开后自动重连。每条新连接的第一个事件 `portal-ready` 带着该 Web 进程的 `server_started_at`；`portal_theme.js` 记下页面第一次连上时的值，之后某次连接带来的值更大时，页面重新加载当前地址（登录页除外），换用新进程的页面资源。Web 重启期间，用户入口路由器连不上后端时最多等待 90 秒再转发，仍不可用时返回一个每 5 秒自动刷新的提示页。
 

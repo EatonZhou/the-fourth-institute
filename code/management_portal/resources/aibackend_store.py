@@ -14,7 +14,7 @@ entries; the manager needs no grantee of its own.
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from management_common.clock import utc_now_offset_auto
 from typing import Any, Iterable, Mapping
 
 from management_common.resource.identity import get_resource_type_registry
@@ -56,10 +56,6 @@ def by_key(key: str) -> dict[str, Any] | None:
     return next((record for record in get_registry_store().documents(COLLECTION).values() if record.get("key") == key), None)
 
 
-def _now() -> str:
-    return datetime.now(timezone.utc).isoformat()
-
-
 def _sync(record: Mapping[str, Any], connection: Any) -> None:
     from management_portal import permission_system
 
@@ -85,7 +81,7 @@ def ensure(key: str, *, title: str = "", actor: str = "", grantees: Iterable[str
             return current
         from management_portal import permission_system
 
-        now = _now()
+        now = utc_now_offset_auto()
         created = {"resource_id": get_resource_type_registry().new_id(RESOURCE_TYPE, records),
                    "resource_type": RESOURCE_TYPE, "key": key, "title": title or key.split(":", 1)[1],
                    **(permission_system.creation_fields(actor) if actor else {}),
@@ -127,7 +123,7 @@ def set_grantees(resource_id: str, grantees: Iterable[Any]) -> dict[str, Any]:
             raise KeyError(resource_id)
         if current.get("grantees", []) == wanted:
             return current
-        record = {**current, "grantees": wanted, "version": current["version"] + 1, "updated_at": _now()}
+        record = {**current, "grantees": wanted, "version": current["version"] + 1, "updated_at": utc_now_offset_auto()}
         writer.put(COLLECTION, resource_id, record)
         _sync(record, writer.connection)
     announce_registry_changes(COLLECTION, {resource_id: "updated"}, resource_type=RESOURCE_TYPE)

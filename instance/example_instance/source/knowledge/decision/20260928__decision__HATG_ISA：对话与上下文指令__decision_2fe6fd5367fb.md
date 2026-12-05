@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-28'
 version:
-  number: 70
+  number: 71
   created_at: "2026-09-28T10:45:00Z"
   created_by:
     user: "weihao"
     agent: "resident_2a1fc6cd272d"
-  updated_at: "2026-12-05T09:25:51Z"
+  updated_at: "2026-12-05T19:21:54Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -30,8 +30,8 @@ links:
   - decision_898b8911a2ff
   - decision_c524c775e0be
   - decision_edc470e09f5a
-  - decision_c47a13e8b962
-  - decision_5bf5bfbd52cb
+  - docs/routing/session-account-switch.md
+  - docs/providers/resident-fork.md
   - decision_c616d197abbb
   - decision_18abbdef3da3
   - decision_b1ab45c4b3ec
@@ -51,7 +51,7 @@ links:
 - **消息（Message）**：有稳定 ID、内容不可变的一条消息，角色为 `user`、`agent` 或 `system`。用户消息被接收后先等待执行，开始执行时才加入可见对话。消息、内容分段（content part）、输入状态和对话事件的字段定义见 decision_c524c775e0be。
 - **产物（Artifact）**：Agent 消息引用的结构化或大体量内容，例如 Provider 的完整响应。
 - **对话事件**：对话变化的持久记录，每条带递增的游标（cursor）。调用者从已读到的游标继续读取，就能不遗漏地跟上变化。
-- **模型上下文**：模型在 Resident 当前会话中已经积累的内容。它可以被清空，也可以吸收其他 Resident 的上下文。切换 Provider、账号并重启模型会话属于 Resident 指令（decision_d19b9909a674）。上下文清空的过程见 decision_c47a13e8b962。
+- **模型上下文**：模型在 Resident 当前会话中已经积累的内容。它可以被清空，也可以吸收其他 Resident 的上下文。切换 Provider、账号并重启模型会话属于 Resident 指令（decision_d19b9909a674）。上下文清空的过程见 docs/routing/session-account-switch.md。
 - **待回答请求**：Resident 在工作中向人发出的提问或批准请求，以一条带待处理工具调用的 Agent 消息出现。回答送回原来那一轮工作后，Resident 继续执行。
 
 ## 指令一览
@@ -94,7 +94,7 @@ links:
 - 参数：`resident_id`、`message`、`activation_policy`、`context_policy`、`execution_constraints`、`business_ref`。消息由 `message_id`、`role`、`content_parts`、可选 `metadata` 和 `quote` 组成。
 - `execution_constraints` 非空时只接受受限文本任务：`text_only` 必须严格为 `true`，`context` 必须为 `fresh`，额外字段拒绝；可选 `version` 仅为描述标签，省略或改变不影响准入。准备、工作流、图运行和执行装配共用这些实际约束；执行时关闭工具与子任务。准备意图仍绑定完整原文，标签不替代身份、授权或图绑定校验。
 - 授权需随接收方任务生效时，按下一节准备、签发和投递。普通消息直接投递。按时长临时凭证沿权限指令原规则独立签发（decision_22227d0ad075）。
-- 消息中的资源引用不做权限检查：发送方可以引用任何地址，收件方读取时按自己的权限判定（weihao 2026-10-18）。需要让收件方读到它原本读不到的资源时，用 `CreateTemporaryCredential` 授权。
+- 消息中的资源引用不做权限检查：发送方可以引用任何地址，收件方读取时按自己的权限判定。需要让收件方读到它原本读不到的资源时，用 `CreateTemporaryCredential` 授权。
 - Family 的成员或 steward 发给 Family 外的 Resident 时，以包含它、但不包含收件方的最外层门面投递，门面对话另记一条写明收件人的记录；Family 内部互发和外部直接找成员开始的对话保留本人身份（decision_44cf587c1721）。
 - `business_ref` 是调用方业务记录的统一 ID 或地址（例如一次论文评审任务），随输入保存。调用方据此把回复、产物和输入状态对应到自己的业务记录。
 - `message.message_id` 可省略：调用带幂等键时，Runtime 根据幂等键生成；不带时生成新 ID。`role` 可省略，显式提供时必须是 `user`；`content_parts` 至少要产生非空文本。
@@ -157,19 +157,19 @@ links:
 - 结果：Resident 摘要、最近的消息、输入状态、Resident 状态与可用操作、当前活动、等待队列、运行设置、事件游标 `cursor`，以及还有更早消息时的 `next_cursor`（交给 `ListMessages` 续读）。
 - 调用者从返回的游标调用 `WatchConversationEvents`，即可接着收到快照之后的所有变化。
 
-**Fork 出的 Resident 的快照另带 `inheritance`，说明它的上下文从哪里继承。** Chat 用它在历史开头显示继承卡片（decision_5bf5bfbd52cb）。内容包括：直接来源与上下文来源的 Resident ID，调用者能看到来源时另给标题和所在 Lineage；`fork_mode`、`forked_from_at` 和消息 Fork 的 `source_message_id`；创建时继承的片段数、其中的对话消息数和最后一条继承消息的 ID；之后是否清除过上下文；继承的窗口以来源的一次压缩开头时，`opening_compaction` 给出这次压缩的时间。继承范围由 AgentData 在创建 Fork 时写下的回执确定；没有回执的早期 Fork 只给出来源与方式，`recorded` 为 false。用 `input_message_id` 限定的读取不带这一项。
+**Fork 出的 Resident 的快照另带 `inheritance`，说明它的上下文从哪里继承。** Chat 用它在历史开头显示继承卡片（docs/providers/resident-fork.md）。内容包括：直接来源与上下文来源的 Resident ID，调用者能看到来源时另给标题和所在 Lineage；`fork_mode`、`forked_from_at` 和消息 Fork 的 `source_message_id`；创建时继承的片段数、其中的对话消息数和最后一条继承消息的 ID；之后是否清除过上下文；继承的窗口以来源的一次压缩开头时，`opening_compaction` 给出这次压缩的时间。继承范围由 AgentData 在创建 Fork 时写下的回执确定；没有回执的早期 Fork 只给出来源与方式，`recorded` 为 false。用 `input_message_id` 限定的读取不带这一项。
 
 显式设置 `include_inherited_context=true` 时，`opening_compaction` 另带 `items` 和 `encrypted`。`items` 是压缩 replacement history 中可读的用户与 Agent 消息（文字及图片数量），来源会话的指令（developer、system 消息）不返回；Provider 加密保存的摘要不能显示，只记为 `encrypted=true`。读取资格与读取实际发送的 Prompt 相同：调用者能看到这个 Resident，并且是用户或 Resident。
 
-显式设置 `include_context_evidence=true` 时，额外返回 `context_evidence`（`tfi.resident-context-evidence.v1`）。SocietyService 按当前调用者检查 Resident 可见性与实际模型输入读取资格，再由 AgentDataStore 在同一个 PostgreSQL 只读快照中读取完整轨迹计数、有效窗口及 Fork 导入事实。普通聊天加载不执行这项诊断读取；`input_message_id` 限定聊天消息，额外证据仍描述 Resident 当前有效上下文。
+显式设置 `include_context_evidence=true` 时，额外返回 `context_evidence`（`tfi.resident-context-evidence`）。SocietyService 按当前调用者检查 Resident 可见性与实际模型输入读取资格，再由 AgentDataStore 在同一个 PostgreSQL 只读快照中读取完整轨迹计数、有效窗口及 Fork 导入事实。普通聊天加载不执行这项诊断读取；`input_message_id` 限定聊天消息，额外证据仍描述 Resident 当前有效上下文。
 
 诊断结果同时提供有效窗口和每次 Fork 导入的有序 `references`（Segment ID、类型、内容 SHA-256、Provider turn ID），每组最多 1,000 项，超出时显式标记 `references_truncated`。压缩项带内容 SHA-256 和持久化 `compressed_from` 来源 ID；来源关系最多返回 2,000 条，超出时标记 `compressed_from_truncated`。这些标识与哈希来自同一数据库快照，不返回消息正文、图片字节或 Provider 的加密摘要。
 
 - `trace` 给出完整轨迹的 Segment 数量和类型分布；`effective_context` 给出应用压缩及重置边界后的数量、首尾 Segment ID、类型分布及压缩 replacement history 摘要。排队而尚未投递的输入不计入有效窗口。
-- `trace.positions`（`tfi.trace-position-evidence.v1`）给出同一只读 `repeatable read` 快照中的 `trace_id`、`trace_updated_at`、`sampled_at`、`consistency=repeatable_read_read_only` 及按 ordinal 排列的 `entries`。每项只包含 `ordinal`、`segment_id`、`segment_type`、`content_sha256`、`message_id`、`execution_id`、`segment_started_at`、`segment_finished_at`、`provider_session_ref`、`provider_turn_id`、`provider`、`backend_route_id`、`backend_session_id`。最多返回当前 trace 最前 2,000 项，超过时 `truncated=true`；完整数量仍由 `trace.segment_count` 给出。原生会话与 turn 只从该 Segment 的实际 Execution 关联读取，不能用当前 Resident 配置填补。缺失时间为 null；时间含义遵循 decision_25eb93d803a4，不将 Segment 完成、首 token 或 Execution 总跨度解释为一次原生模型请求的起止。
+- `trace.positions`（`tfi.trace-position-evidence`）给出同一只读 `repeatable read` 快照中的 `trace_id`、`trace_updated_at`、`sampled_at`、`consistency=repeatable_read_read_only` 及按 ordinal 排列的 `entries`。每项只包含 `ordinal`、`segment_id`、`segment_type`、`content_sha256`、`message_id`、`execution_id`、`segment_started_at`、`segment_finished_at`、`provider_session_ref`、`provider_turn_id`、`provider`、`backend_route_id`、`backend_session_id`。最多返回当前 trace 最前 2,000 项，超过时 `truncated=true`；完整数量仍由 `trace.segment_count` 给出。原生会话与 turn 只从该 Segment 的实际 Execution 关联读取，不能用当前 Resident 配置填补。缺失时间为 null；时间含义遵循 decision_25eb93d803a4，不将 Segment 完成、首 token 或 Execution 总跨度解释为一次原生模型请求的起止。
 - `trace.positions.entries` 可选的 `provider_item_id` 是首次捕获 Provider 消息或工具事件时实际收到的 item ID；它与该条目的 Execution、原生会话及 turn 一起用于核对身份。无原生 ID、合成的最终回复和以前未记录该事实的片段均省略此字段，不以文本、内容摘要、内部 Segment ID 或重放来补造；合法同文但不同原生 ID 的消息分别保留。
 - `effective_context.tool_observations` 至多返回 200 条工具身份、状态与起止时间，超出时标记 `truncated`。有实际捕获时返回 `provider_item_id`；原生 commandExecution 的 `command_sha256` 是完整命令 UTF-8 字节的 SHA-256，`observed_exit_code` 只取原生事件携带的整数退出码，完成状态不能代替缺失退出码；原生等待仍可返回已观测的 `observed_duration_ms`。诊断不返回命令正文、参数或输出，不猜测缺失或格式错误的事实。相同原生事件重放不改写已存在片段及其原有证据缺口。
-- `transformations` 返回该 Resident 最新至多 2,000 条持久转换事实。每项包含 `schema=tfi.trace-transformation.v1`、`receipt_id`、`trace_id`、`operation_id`、`operation_type`、`recorded_at`、`execution_id`、`sources[{ordinal, segment_id, message_id, content_sha256}]`、`target_segment_id`、`target_ordinal`。这些来源与位置由 AgentData 在转换事务中保存，不由诊断读取重建；新输入即刻准备后仍可按实际输入 ID、Execution ID 核对原位置与版本链。当前 trace 快照只能说明当前状态，不能代替旧转换事实。超过上限时 `transformations_truncated=true`，调用方不得据截断结果宣称完整。
+- `transformations` 返回该 Resident 最新至多 2,000 条持久转换事实。每项包含 `schema=tfi.trace-transformation`、`receipt_id`、`trace_id`、`operation_id`、`operation_type`、`recorded_at`、`execution_id`、`sources[{ordinal, segment_id, message_id, content_sha256}]`、`target_segment_id`、`target_ordinal`。这些来源与位置由 AgentData 在转换事务中保存，不由诊断读取重建；新输入即刻准备后仍可按实际输入 ID、Execution ID 核对原位置与版本链。当前 trace 快照只能说明当前状态，不能代替旧转换事实。超过上限时 `transformations_truncated=true`，调用方不得据截断结果宣称完整。
 - `transformations_available` 表示后端是否支持读取这类事实，不代表历史完整。滚动加载期间旧 Execution 后端没有相关字段时，`trace.positions=null`、`transformations_available=false`；后端支持但没有记录时返回空列表，仍不能证明历史没有发生转换。外层事务隔离条件不满足时诊断读取失败，不降级为混合时点。该读取不执行模型、不触发转换、不补写历史，沿用现有 Resident 可见性和实际模型输入读取资格，不授予全局运行设置权限。
 - Codex 历史摘要使用实际导入器相同的序列化规则，提供 SHA-256、序列化字节数、原生 item/内容分段类型计数、消息文字 UTF-8 字节数和图片 URL UTF-8 字节数。图片 URL 大小包含 data URL 编码开销，单独统计，不当作普通文字大小或解码图片大小。工具映射按 call_id 统计调用及返回，最多列出 200 个 ID，超出时标记截断，并保留全量未配对计数。无法按 Codex 结构转换的有效窗口明确标记 unavailable。
 - `fork_deliveries` 返回最新至多 20 条请求/确认事实及是否还有更早记录：目标原生 Session、请求或 acknowledged 状态、记录的历史摘要、从其冻结 Segment 引用重新计算的摘要及是否一致。requested 状态不会被推断为已确认。请求和确认中的同一冻结历史只计算一次。
@@ -203,7 +203,7 @@ Family 门面的 input_state.work 已沿正式 relay holder 投影实际承接�
 
 ### `ListResidentInputHistory`
 
-**读取调用者本人在指定 Resident 会话中发过的输入。** 输入框按上箭头翻输入历史时，由服务端直接给出这份列表，浏览器不再从已加载的消息里推导（weihao 2026-10-16）。
+**读取调用者本人在指定 Resident 会话中发过的输入。** 输入框按上箭头翻输入历史时，由服务端直接给出这份列表，浏览器不再从已加载的消息里推导。
 
 - 参数：`resident_id`；`cursor`（可选，上一页返回的 `next_cursor`，不填时从最新的输入读起）；`limit`（可选，默认 50，最多 200）。
 - 结果：`messages`，一页从新到旧；`next_cursor`，还有更早的输入时返回。
@@ -226,7 +226,7 @@ Family 门面的 input_state.work 已沿正式 relay holder 投影实际承接�
 - 参数：`resident_id`；`sender_id`（可选，只列出这位用户或 Resident 发来的请求，以及发给它的消息）；`before_message_id`（可选，只列出这条消息之前的轮次）；`limit`（可选，1–10，默认 3）。
 - 结果：`rounds`，从旧到新。每轮包含请求的 `message_id`、发送者 `sender`、时间 `created_at`、请求开头 `request`、答复者 `answered_by`（Resident ID 与名称）、结果 `state` 和最后一条回复的开头 `reply`。门面上的答复者是请求被转交给的成员，结果与回复取自该成员；尚未转交的请求没有答复者。每轮的 `kind` 为 `request`。
 - 给出 `sender_id` 时，Resident 或它的 Family 主动发给这位发送者的消息（`recipients` 中有它，decision_c524c775e0be）也算一轮：`kind` 为 `sent`，`sender` 是这段对话的 Resident（门面），`request` 为空，`answered_by` 是写这条消息的成员（门面上取来源的 `initiated_by`，其他 Resident 是它自己），`state` 为 `sent`，`reply` 是这条消息的开头。发送者回应这条消息时，Family Router 因此交回写它的成员。
-- Family 门面上给出 `sender_id` 时，结果另有 `direct`：这位发送者在门面之外直接和成员的最近对话，从新到旧，最多 3 个成员。每项包含成员 `resident_id` 与 `title`、时间 `created_at`、`kind`（`request` 是发送者最后发给这个成员的消息；成员后来又直接发给发送者时为 `sent`，取成员那条）、`message_id` 和开头 `text`。门面转交给成员的副本不算。用户常在成员自己的 Chat 里继续讨论，再到门面说“按我们的讨论”，Router 由此知道指的是哪个成员（ET 10-12）。其他 Resident 或不给 `sender_id` 时没有这一项。
+- Family 门面上给出 `sender_id` 时，结果另有 `direct`：这位发送者在门面之外直接和成员的最近对话，从新到旧，最多 3 个成员。每项包含成员 `resident_id` 与 `title`、时间 `created_at`、`kind`（`request` 是发送者最后发给这个成员的消息；成员后来又直接发给发送者时为 `sent`，取成员那条）、`message_id` 和开头 `text`。门面转交给成员的副本不算。用户常在成员自己的 Chat 里继续讨论，再到门面说“按我们的讨论”，Router 由此知道指的是哪个成员。其他 Resident 或不给 `sender_id` 时没有这一项。
 - 请求和回复各取前 400 个字符，超出时以“…”结尾；只在最近 200 条消息中查找。调用者需要能读取这段对话。
 
 ### `SearchResidentMessages`

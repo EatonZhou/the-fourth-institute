@@ -1,10 +1,11 @@
 """Current unified task schema. Initial installation and offline upgrade share these constraints."""
+from psycopg import sql
 
 from management_common.portal.database import _database_schema
 
 from management_common.state.registry import Notification, StateDeclaration, Table
 
-from .kinds import SERVICES
+from .kinds import SERVICES, policies
 
 TASK_RELATION = "business_tasks.tasks"
 TASK_CHANGES = Notification(
@@ -21,13 +22,25 @@ STATE = StateDeclaration("business_tasks", tables=(
     Table("business_tasks.scanner", "runtime", "clear"),
 ), notifications=(TASK_CHANGES, SCANNER_WAKE))
 
-ACTIVE = "('queued','running','expiring')"
+OPEN_STATES = ("queued", "running", "expiring")
+ACTIVE = str(OPEN_STATES)
 TERMINAL = "('succeeded','failed','cancelled')"
 MERGEABLE = "state='queued' AND attempts=0 AND cancel_requested_at IS NULL AND merge_key IS NOT NULL"
 
 
+def schema_name():
+    return _database_schema(STATE.owner)
+
+
 def schema():
-    return '"' + _database_schema(STATE.owner) + '"'
+    return '"' + schema_name() + '"'
+
+
+def wake_scanner(connection, owner_service):
+    if owner_service not in SERVICES:
+        raise ValueError(f"Unknown scanner owner {owner_service}")
+    connection.execute(f"SELECT {schema()}.state_notify(%s,%s,%s)",
+                       (schema_name(), SCANNER_WAKE.domain, owner_service))
 
 
 def task_table():
@@ -59,8 +72,12 @@ def install_schema(c):
                   ON CONFLICT DO NOTHING""",
         (list(SERVICES),),
     )
-    c.execute(f"""CREATE UNIQUE INDEX IF NOT EXISTS tasks_active_paper_translation
-                  ON {task_table()}(kind,merge_key) WHERE kind='paper-translation' AND ended_at IS NULL""")
+    for kind, policy in policies().items():
+        if policy.active_merge_index:
+            c.execute(sql.SQL("CREATE UNIQUE INDEX IF NOT EXISTS {} ON {}(kind,merge_key) "
+                              "WHERE kind={} AND ended_at IS NULL").format(
+                sql.Identifier(policy.active_merge_index), sql.SQL(task_table()), sql.Literal(kind)
+            ).as_string())
     for name, target in (
         (
             "tasks_owner_due",

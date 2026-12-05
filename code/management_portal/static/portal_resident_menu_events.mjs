@@ -1,4 +1,3 @@
-// @classic PortalResidentMenuEvents
 export default (() => {
   "use strict";
 

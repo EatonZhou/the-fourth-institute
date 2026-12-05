@@ -1,4 +1,3 @@
-// @classic PortalPermissionSchemesCompile
 export default (() => {
   "use strict";
 

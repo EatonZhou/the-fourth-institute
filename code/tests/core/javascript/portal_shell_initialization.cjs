@@ -3,7 +3,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const {JSDOM, VirtualConsole} = require('jsdom');
 const root = path.resolve(__dirname, '../../../management_portal');
-const groups = JSON.parse(fs.readFileSync(path.join(root, 'script_groups.json'), 'utf8'));
+const {moduleFiles} = require('../../support/native_fixture_modules.cjs');
+const files = entry => moduleFiles(path.join(root, 'static'), entry).filter(file => file.endsWith('.js')).map(file => '/static/' + file);
 const errors = [];
 const console = new VirtualConsole();
 console.on('jsdomError', error => errors.push(error.message));
@@ -14,8 +15,8 @@ const dom = new JSDOM('<header><div data-portal-site-header></div><div data-reso
     await new Promise(resolve => dom.window.addEventListener('load', resolve, {once:true}));
     assert.equal(dom.window.document.readyState, 'complete');
     dom.window.matchMedia = media => Object.assign(new dom.window.EventTarget(), {matches:false, media});
-    const overlay = groups['portal-shell'].indexOf('/static/portal_overlay.js');
-    for (const src of [...groups['portal-foundation'], ...groups['portal-shell'].slice(0, overlay+1)]) {
+    const overlay = files('portal_shell.mjs').indexOf('/static/portal_overlay.js');
+    for (const src of [...files('portal_foundation.mjs'), ...files('portal_shell.mjs').slice(0, overlay+1)]) {
       dom.window.eval(fs.readFileSync(path.join(root, src.slice(1)), 'utf8'));
     }
     assert.deepEqual(errors, []);

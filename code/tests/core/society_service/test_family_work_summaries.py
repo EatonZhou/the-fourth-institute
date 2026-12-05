@@ -24,7 +24,7 @@ def test_coverage_is_per_input_and_no_change_does_not_advance_content(setup_work
     """摘要按输入记录覆盖且内容未变时版本不递增"""
     context, roles, *_ = setup_work
     context.source.converse(A, _turn(1, "旧工作", "已维护旧模块"), 1)
-    context.reconcile()
+    context.check_resident(A)
     _summarize(context, A, "维护旧模块")
     initial = work.maintenance_view(A, A)
     assert initial["revision"] == 1 and initial["summary"]["current_focus"] == "维护旧模块"
@@ -182,7 +182,7 @@ def test_global_summary_jobs_delete_on_familize_but_internal_work_stays_readable
     """加入 Family 后全局摘要任务删除且内部摘要可读"""
     context.source.converse(A, _turn(1, "登录", "修正登录"), 1)
     context.sync_catalog()
-    context.reconcile()
+    context.check_resident(A)
     prepare_due(context)
     claim = next(j for j in context.claim_summary_jobs("writer")["jobs"] if j["resident_id"] == A)
     context.source.records[0]["discovery_visible"] = False

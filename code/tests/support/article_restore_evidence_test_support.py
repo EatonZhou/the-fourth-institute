@@ -27,10 +27,10 @@ SELECTOR = {'resident_id': RESIDENT, 'ordinal': 224, 'tool_item_id': 'tool_origi
 
 
 def history_page():
-    receipt = {'schema': 'tfi.hatg-instruction-result.v2', 'instruction': 'RegisterResource',
+    receipt = {'schema': 'tfi.hatg-instruction-result', 'instruction': 'RegisterResource',
                'instruction_id': 'inst_res_original', 'status': 'committed', 'result': {
                    'resource_id': ARTICLE, 'resource': {'resource_id': ARTICLE, 'type': 'article',
-                       'schema': 'tfi.article.v1', 'title': 'Original', 'project_ids': ['Project'],
+                       'schema': 'tfi.article', 'title': 'Original', 'project_ids': ['Project'],
                        'canonical_root': FIELDS['path'], 'primary_file': 'main.tex',
                        'created_at': '2026-11-09T19:50:30Z'}}}
     return {'resident_id': RESIDENT, 'identity': {'resident_id': RESIDENT, 'deleted_at': '2026-11-18T02:20:29Z'},

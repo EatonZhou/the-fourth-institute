@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-11-03'
 version:
-  number: 6
+  number: 7
   created_at: "2026-11-03"
   created_by:
     user: ""
     agent: "resident_2546a3558662"
-  updated_at: "2026-11-05T07:22:17Z"
+  updated_at: "2026-12-05T19:22:03Z"
   updated_by:
     user: ""
-    agent: "resident_d4ae291dbb98"
+    agent: "resident_6199a7a36480"
 importance: 5
 ai_generated: true
 links:
@@ -38,7 +38,7 @@ links:
 
 ## 数据与职责
 
-Lineage 的共享状态单元 `exploration.frontier.v1` 是探索种子的唯一维护入口，schema 为 `tfi.exploration-frontier.v1`，items 为入口数组。每个入口有单元内稳定 id、title、line、progress、reason、next、sources、attention、owner、parent、relation、closed、updated_at。id 是局部身份，不登记为新资源。sources 是原资源地址，入口不复制来源正文。用户填写的判断向 Lineage 共享，不能保存超出该范围的私密正文。页面用当前 actor 的 ResolveResource 逐项核对来源，失败时隐藏该入口的内容及相关关系；权限错误不转为最近成功的缓存。用户打开来源时再由资源服务鉴权。
+Lineage 的共享状态单元 `exploration.frontier.v1` 是探索种子的唯一维护入口，schema 为 `tfi.exploration-frontier`，items 为入口数组。每个入口有单元内稳定 id、title、line、progress、reason、next、sources、attention、owner、parent、relation、closed、updated_at。id 是局部身份，不登记为新资源。sources 是原资源地址，入口不复制来源正文。用户填写的判断向 Lineage 共享，不能保存超出该范围的私密正文。页面用当前 actor 的 ResolveResource 逐项核对来源，失败时隐藏该入口的内容及相关关系；权限错误不转为最近成功的缓存。用户打开来源时再由资源服务鉴权。
 
 attention 分为 decision（需要决定）、optional（可以介入）、explore（留待探索）。它不创建审批、不暂停或更改已有业务执行。工作状态从 GetInputState 读取，已收到回复标为“已有回复”，不能推断为目标完成。已收束、取消及已有回复的入口进入结果与历史，保留原来源与对话入口。没有关联执行的来源暂不自动推断完成，由作者更新 closed。
 

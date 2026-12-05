@@ -92,7 +92,6 @@ def _follow_facade_quota_release(record: dict[str, Any], facade: dict[str, Any])
                 "revision": int(policy.get("revision") or 0) + 1,
             }
             resident_record_domain.save_resident_record(current, commit_configuration=True)
-    resident_input_queue_domain.sync_resident_quota_overrides([current])
     return resident_record_domain.find_resident(record["resident_id"]) or current
 
 
@@ -158,7 +157,8 @@ def quota_switch_state(record: dict[str, Any], *, execution_gate: Mapping[str, A
             result.update(state="unavailable", reason=gate.get("reason") or "quota_unknown")
         # A provider rejection after dispatch can start recovery with an open gate.
         # Only a persisted failure or switch can supply a status in that case.
-        pending = any(entry.get("pending_restart") for entry in (record.get("work_recovery") or {}).values())
+        from ..resident.recovery_tasks import entries
+        pending = any(entry.get("pending_restart") for entry in entries(record).values()) if enabled else False
         if not enabled or not (record.get("last_error") or pending):
             return result
     if not enabled:

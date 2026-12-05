@@ -74,3 +74,22 @@ def due(r, *, flush=True):
     if flush:
         with r.adapter.store.lock(ACTOR):
             r.adapter.flush(ACTOR)
+
+
+def scan_or_retry(r):
+    from management_portal.features.telepus import notification_retry
+    from management_common.tasks import store as tasks
+    from tests.support.telepus_bridge_support import claim_and_run
+    with r.notices.router.transaction() as c:
+        job = notification_retry.active(c.raw, ACTOR)
+        if job:
+            tasks.record(c.raw, notification_retry.KIND, job["task_id"], values={"next_attempt_at": tasks.NOW})
+    if not job:
+        return r.notices.scan(ACTOR)
+    delays = []
+    def run(attempt):
+        delay = r.notices.scan(ACTOR, retry_id=attempt["task_id"])
+        delays.append(delay)
+        return delay
+    claim_and_run(notification_retry.KIND, job["task_id"], run)
+    return delays[0]

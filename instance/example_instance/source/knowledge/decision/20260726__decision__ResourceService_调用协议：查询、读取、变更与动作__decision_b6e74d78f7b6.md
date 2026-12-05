@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-07-26'
 version:
-  number: 48
+  number: 49
   created_at: "2026-07-26"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-12-05T09:26:12Z"
+  updated_at: "2026-12-05T19:21:26Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -114,7 +114,7 @@ Portal 页面、Resident 和 Portal 的其他服务都通过 ResourceService 查
 
 **读取 ResourceService 的健康状态，不要求业务访问者；部署服务的 RPC 仍须认证。**
 
-结果包含服务协议版本 `tfi.resource-service.v3`、当前构建 ID、实例名、预热状态（`ready`、`warming`、`warm_error`）、资源索引的健康摘要（记录数、运行中与等待中的适配器、每个适配器的最近检查、最近成功和错误）和通知总线的健康信息。客户端可以设置等待时间；socket 不存在、连接失败或超时时抛出 `ResourceServiceUnavailable`。
+结果包含服务协议标记 `tfi.resource-service`、当前构建 ID、实例名、预热状态（`ready`、`warming`、`warm_error`）、资源索引的健康摘要（记录数、运行中与等待中的适配器、每个适配器的最近检查、最近成功和错误）和通知总线的健康信息。客户端可以设置等待时间；socket 不存在、连接失败或超时时抛出 `ResourceServiceUnavailable`。
 
 ### `capabilities(resource_type)` / `resource.capabilities`
 
@@ -135,7 +135,7 @@ Portal 页面、Resident 和 Portal 的其他服务都通过 ResourceService 查
 | `resource_types` | 类型集合 | 可选 |
 | `facets` | 记录必须同时具有的全部分类 | 可选 |
 | `projects` | 与这些 Project 有交集 | 可选 |
-| `statuses` | 精确状态 | 未提供时不返回 `deleted` 的记录 |
+| `statuses` | 按当前资源状态筛选 | 删除后从查询结果中移除 |
 | `attribute_filters` | 属性值与给定集合有交集 | 可选 |
 | `include_attributes` | 是否返回完整的 `attributes` | 默认 `false` |
 | `limit`、`offset` | 分页 | `limit` 默认 50，范围 1–5000；`offset` 不小于 0 |
@@ -161,7 +161,7 @@ Portal 页面、Resident 和 Portal 的其他服务都通过 ResourceService 查
 
 ### `resolve(address, actor)` / `resource.resolve`
 
-**把根地址或内部地址解析成领域对象，并检查读取权限。** ResourceService 按根类型选择解析器，统一结果格式后检查读取权限，成功时返回解析结果（格式 `tfi.resource_resolution.v2`，字段见 `decision_4a9ba5dfada6`）。没有解析器、对象不存在、根身份不一致或结果格式错误时明确失败。
+**把根地址或内部地址解析成领域对象，并检查读取权限。** ResourceService 按根类型选择解析器，统一结果格式后检查读取权限，成功时返回解析结果（格式 `tfi.resource_resolution`，字段见 `decision_4a9ba5dfada6`）。没有解析器、对象不存在、根身份不一致或结果格式错误时明确失败。
 
 ### `reference(address, actor)` / `resource.reference`
 
@@ -267,7 +267,7 @@ Resident 在一次执行中修改资源正文时，ResourceService 为每次实�
 
 - **执行 ID 随请求传入。** Harness 工具入口直接带上当前执行的 ID；命令行客户端读取 `PORTAL_EXECUTION_ID`，只读取规范环境名，并通过既有请求头 `X-Portal-Execution-ID` 发送。执行 ID 只用来归属修改记录，不增加任何权限。
 - **写入前核对执行。** ResourceService 向 ExecutionService 查询这个执行：执行属于当前访问者并且仍在运行时，才记录这次修改。
-- **记录内容。** 每条记录的格式为 `tfi.resource-content-change.v1`，包含 `change_id`、`resource_id`、`address`、`path`、`actor`、`execution_id`、`created_at`，以及修改前后的快照；快照保存原文、内容的 sha256 和领域版本。记录在领域修改锁内、写入成功后立即保存，按实际写入顺序排列。
+- **记录内容。** 每条记录的格式为 `tfi.resource-content-change`，包含 `change_id`、`resource_id`、`address`、`path`、`actor`、`execution_id`、`created_at`，以及修改前后的快照；快照保存原文、内容的 sha256 和领域版本。记录在领域修改锁内、写入成功后立即保存，按实际写入顺序排列。
 - **已接入的写入。** 知识条目正文与附件、Skill 文本、Experiment 文档。正文没有变化的写入不生成记录。登记、撤销登记、没有执行 ID 的写入和元数据动作不生成记录。
 - **记录失败不影响写入结果。** 执行不属于当前访问者、执行已经结束，或正文已写入而记录保存失败时，写入照常成功，结果带 `change_recording: {status: unconfirmed, reason}`，`reason` 分别为 `execution_actor_mismatch`、`execution_not_running`、`receipt_failed`。文件写入和记录保存不在同一个事务中，崩溃造成的缺失不会事后补造。
 - **读取记录。** `execution_content_changes(execution_id, actor)` / `resource.execution_content_changes` 返回这位访问者在该执行中产生的记录；知道别人的执行 ID 也读不到别人的记录。SocietyService 在执行结束后用它生成对话中的资源修改片段。

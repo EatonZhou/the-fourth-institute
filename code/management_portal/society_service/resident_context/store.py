@@ -1,12 +1,13 @@
 """Resident discovery records and their SocietyService task projections."""
 from __future__ import annotations
+from management_common.clock import utc_now as current_instant
 
 from contextlib import contextmanager
 from contextvars import ContextVar
 
 import re
 import secrets
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 from typing import Any, Iterable
 
 from management_common.json_columns import json_text
@@ -39,7 +40,7 @@ RESIDENT_ID = re.compile(r"resident_[0-9a-f]{12}")
 DOCUMENT_COLUMNS = """
     r.resident_id, r.lineage_id, r.lineage_title, r.project_id, r.title,
     r.lineage_description, r.status, r.metadata_fingerprint,
-    r.active, r.discovery_visible, r.global_summary_managed, r.discovered_at, r.updated_at, r.last_checked_at,
+    r.active, r.discovery_visible, r.global_summary_managed, r.discovered_at, r.updated_at,
     w.layers, w.maintenance, w.revision AS summary_revision, w.writer_id, r.source_cursor, r.source_fingerprint,
     r.message_fingerprint, r.message_ids_json, r.generation, r.incremental_generations,
     r.model_version, r.account_id, r.prompt_version,
@@ -73,13 +74,11 @@ SCHEMA_SQL = (
         discovery_visible BOOLEAN NOT NULL DEFAULT TRUE,
         discovered_at TIMESTAMPTZ NOT NULL,
         updated_at TIMESTAMPTZ NOT NULL,
-        last_checked_at TIMESTAMPTZ,
         global_summary_managed BOOLEAN NOT NULL DEFAULT TRUE,
         source_cursor BIGINT, source_fingerprint TEXT, message_fingerprint TEXT, message_ids_json JSONB,
         generation BIGINT, incremental_generations BIGINT, model_version TEXT, account_id TEXT,
         prompt_version TEXT, stale BOOLEAN, last_error TEXT, rebuilt_at TIMESTAMPTZ, snapshot_updated_at TIMESTAMPTZ
     )""",
-    "CREATE INDEX IF NOT EXISTS residents_checked ON residents(active, last_checked_at)",
 )
 
 
@@ -87,7 +86,7 @@ SCHEMA_RELATIONS = frozenset(re.findall(r"CREATE (?:TABLE|INDEX) IF NOT EXISTS (
 
 
 def after(seconds: float) -> str:
-    value = datetime.now(timezone.utc) + timedelta(seconds=max(0.0, float(seconds)))
+    value = current_instant() + timedelta(seconds=max(0.0, float(seconds)))
     return value.replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
@@ -97,7 +96,7 @@ def _document(value: Any) -> str:
 
 
 def _decode(row: Any) -> dict[str, Any]:
-    item = decode_times(row, ('created_at', 'updated_at', 'discovered_at', 'last_checked_at', 'rebuilt_at', 'available_at', 'lease_until', 'summary_updated_at'))
+    item = decode_times(row, ('created_at', 'updated_at', 'discovered_at', 'rebuilt_at', 'available_at', 'lease_until', 'summary_updated_at'))
     for key, default in (("message_ids_json", []),):
         if key in item:
             raw = item.pop(key)
@@ -144,9 +143,6 @@ class ResidentContextStore:
 
     def install(self) -> None:
         with self.database.install_schema() as connection:
-            if connection.execute("SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema() "
-                                  "AND table_name='work_summaries' AND column_name='summary_json'").fetchone():
-                raise ValueError("Legacy summary storage requires explicit owner maintenance")
             present = {row["relname"] for row in connection.execute(
                 "SELECT relname FROM pg_class WHERE relnamespace=current_schema()::regnamespace AND relname=ANY(%s)",
                 (sorted(SCHEMA_RELATIONS),),
@@ -294,25 +290,10 @@ class ResidentContextStore:
                 connection.execute("DELETE FROM residents WHERE resident_id = ANY(%s)", (gone,))
         return len(gone)
 
-    def residents_due_for_check(self, limit: int) -> list[str]:
+    def summary_candidates(self):
         with self.read() as connection:
-            rows = connection.execute("""
-                SELECT resident_id FROM residents WHERE active AND discovery_visible
-                ORDER BY last_checked_at NULLS FIRST, resident_id
-                LIMIT %s
-            """, (max(1, int(limit)),)).fetchall()
-        return [str(row["resident_id"]) for row in rows]
-
-    def mark_checked(self, resident_ids: list[str]) -> None:
-        if not resident_ids:
-            return
-        with self.transaction() as connection:
-            checked_at = utc_now()
-            connection.execute(
-                "UPDATE residents SET last_checked_at=%s WHERE resident_id = ANY(%s) "
-                "AND (last_checked_at IS NULL OR last_checked_at < %s)",
-                (checked_at, resident_ids, checked_at),
-            )
+            return [row["resident_id"] for row in connection.execute(
+                "SELECT resident_id FROM residents WHERE active AND discovery_visible AND global_summary_managed")]
 
     # -- documents --------------------------------------------------------------
 
@@ -465,13 +446,6 @@ class ResidentContextStore:
     def discard_summary_job(self, resident_id: str) -> None:
         with self.transaction() as connection:
             work.cancel(connection, work.SUMMARY, [resident_id], "summary superseded")
-
-    def set_message_fingerprint_baseline(self, resident_id: str, value: str) -> None:
-        with self.transaction() as connection:
-            connection.execute(
-                "UPDATE residents SET message_fingerprint=%s WHERE resident_id=%s AND generation>0",
-                (str(value or ""), resident_id),
-            )
 
     # -- summary jobs -----------------------------------------------------------
 

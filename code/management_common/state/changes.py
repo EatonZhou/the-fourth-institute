@@ -14,9 +14,10 @@ STATE = StateDeclaration(
     owner="portal_changes",
     tables=(Table("portal_changes.changes", "runtime", "clear"),),
     streams=(
+        Stream("resident-catalog", "instance", "resident_id"),
+        Stream("lineage-catalog", "instance", "lineage_id"),
         Stream("conversation", "Society schema", "resident_id"),
         Stream("mailbox", "reader", "conversation_key"),
-        Stream("chatroom", "chatroom_id", "message_id"),
     ),
     stream_sources=CORE_SOURCES,
 )
@@ -152,6 +153,14 @@ def page(connection, stream, scope="", *, after=None, limit=200, include_broadca
     items = [(key, present, revision) for _, _, key, present, revision in values if key is not None]
     return Page(floor, head, items[-1][2] if items else head,
                 after is None or not floor <= after <= head, items)
+
+
+def record(connection, stream, key, *, scope="", present=True):
+    """Advance an application-produced stream in the caller's transaction."""
+    if not stream.producer:
+        raise ValueError(f"{stream.name} requires its declared table source")
+    connection.execute(sql.SQL("SELECT {}(%s,%s,%s,%s)").format(qualified("record")),
+                       (stream.name, scope, key, present))
 
 
 def prune(connection, *, limit=1000):

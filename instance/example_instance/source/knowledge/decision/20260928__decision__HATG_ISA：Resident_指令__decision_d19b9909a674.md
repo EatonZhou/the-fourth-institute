@@ -15,7 +15,7 @@ links:
   - decision_898b8911a2ff
   - decision_0f57656a2acd
   - decision_ccb99a00eebd
-  - decision_5bf5bfbd52cb
+  - docs/providers/resident-fork.md
   - decision_8838269736d3
   - decision_4637ca4a69e2
   - decision_2fe6fd5367fb
@@ -26,12 +26,12 @@ links:
   - decision_898b8911a2ff
   - thinking_ca8f397a47de
 version:
-  number: 102
+  number: 103
   created_at: "2026-09-28T10:45:00Z"
   created_by:
     user: "weihao"
     agent: "resident_2a1fc6cd272d"
-  updated_at: "2026-12-05T09:26:14Z"
+  updated_at: "2026-12-05T19:21:53Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -48,7 +48,7 @@ Resident 是可以跨多次模型会话持续存在的 Agent 身份。系统中�
 - **Resident 身份**：稳定的 `resident_*` ID、名称、所属 Lineage、固定拥有的自有工作区，以及系统分配的头像。每个 Resident 只属于一个 Lineage，由 `lineage_id` 表达当前归属，并在该 Lineage 中显示为一个节点。Resident 不保存恒定的 membership 分类；Lineage 自身的 `formal/personal` 分类保留。身份与成员归属见 decision_0f57656a2acd，Resident Folder 与自有工作区见 decision_ccb99a00eebd。
 - **Agent 与主 trace**：AgentData 中与 Resident 同 ID 的独立 Agent，以及记录它的消息和执行历史的主轨迹。主 trace 可以为空，模型会话尚未建立时也存在；存储与读取规则见 decision_b1ab45c4b3ec。
 - **运行设置**：Resident 使用的 Provider、账号路线、模型、推理强度、服务等级、权限预设、是否注入初始指令、是否允许子 Agent、Agent Harness 设置、能力配置（工具、MCP 与 Skill 的选用）和协作模式。设置带版本号 `settings_revision`，并发保存按版本拒绝过期提交。
-- **模型会话**：Resident 当前使用的 Provider 会话。Resident 身份长期不变，模型会话可以重启或迁移到另一个 Provider 或账号。会话迁移的策略与恢复见 decision_c47a13e8b962。
+- **模型会话**：Resident 当前使用的 Provider 会话。Resident 身份长期不变，模型会话可以重启或迁移到另一个 Provider 或账号。会话迁移的策略与恢复见 docs/routing/session-account-switch.md。
 - **工作区绑定**：Resident 与工作目录之间的关联。自有工作区是默认启动目录，不能解除；其他目录通过绑定加入。规则见 decision_8838269736d3。
 - **Seed**：Lineage 中尚未成为 Resident 的候选组件，记录一个想法或方案；它从哪个 Resident 的工作出发由候选 Fork 关系表达（decision_4637ca4a69e2）。Seed 的创建、修改和放弃使用 Lineage 定义指令（decision_4637ca4a69e2），提升为 Resident 使用本类的 `PromoteSeed`。
 
@@ -126,7 +126,7 @@ CreateResident 优先采用调用者显式选择的 Provider、账号和设置�
 
 参数：`lineage_id`、`source_resident_id`；可选 `fork_mode`（`full`、`compacted`、`recent`、`message`，默认 `full`）、`recent_rounds`（整数，`fork_mode=recent` 时必填，最少 1）、`context_source_resident_id`（上下文来源，默认与来源 Resident 相同）、`message`（`fork_mode=message` 时的历史截止点 `{message_id}`）、`title`、`provider`、`account_id`、`settings`（覆盖继承值的初始运行设置）、`reporting`（省略时复制来源的有效汇报策略）、`family_id`、`near_resident_id`、`placement`、`x`、`y`。非法值拒绝；`recent_rounds` 只在 `fork_mode=recent` 时接受。
 
-新 Resident 的上下文取自来源的有效窗口：从来源最近一次压缩起，或按 `fork_mode` 选定的轮次、`message` 给出的历史截止点；上下文由 AgentData 提供，任何能用该上下文打开新会话的 Provider 都支持 Fork，不依赖厂商原生 fork，跨账号或 Provider 同样适用。模型、effort 与账号切换复用校验；Model API 要求登记账号，不使用原生 effort 字段。见 decision_5bf5bfbd52cb。
+新 Resident 的上下文取自来源的有效窗口：从来源最近一次压缩起，或按 `fork_mode` 选定的轮次、`message` 给出的历史截止点；上下文由 AgentData 提供，任何能用该上下文打开新会话的 Provider 都支持 Fork，不依赖厂商原生 fork，跨账号或 Provider 同样适用。模型、effort 与账号切换复用校验；Model API 要求登记账号，不使用原生 effort 字段。见 docs/providers/resident-fork.md。
 
 返回新 Resident 和继承关系 ID。新身份的设置与汇报策略在创建时校验并随身份提交；模板与 Family 的构建也使用这一次提交，不在创建成功后另行补写配置。模板角色和使用者选择的 reporting 初值中，使用者选择优先；同一层 reporting 与 settings.reporting 值冲突时拒绝。省略 Provider 仍保留模板运行设置，由注册默认选择确定后端。显式 settings 覆盖目标 Provider 校准后的继承值，reporting 必须同时包含 initiative 和 quality。Workspace 绑定沿既定过滤规则处理，运行权限由新 Resident 自身预设决定；Family 门面不能作为来源，需要具体成员。
 
@@ -280,7 +280,7 @@ active_threads 承载未决承诺、阻塞与重要约束。归纳遗漏的旧�
 - 修改设置不会中断当前工作。`collaboration_mode` 只适用于 Codex，取值 `default` 或 `plan`，从下一轮开始生效。重复保存相同的值不产生变化。
 - 设置按版本条件保存：`expected_revision` 与当前 `settings_revision` 不一致时拒绝，调用者重新读取并合并后再提交；省略只为兼容旧调用，页面保存总是携带已读版本。版本覆盖完整运行配置，规则见 decision_8b2fa224616b。
 - 这条指令不改变 Lineage 定义。原生后端切换 Provider 或账号需要迁移模型会话，使用 `RestartSession`。Model API 无原生会话，允许通过 `changes.backend_route_id` 选择登记的 API 账号，并与模型、上下文及协议参数在同一事务中保存；失败时全部回滚，从下一轮生效。账号只存放在 Resident 配置中，不复制到运行设置。
-- Model API 的 `prompt_context` 可配置系统提示、预设消息及 `history: {enabled, max_tokens}`；`backend_options` 保存协议参数、超时和重试。新建文本类 Resident 默认携带历史，新建 Jev 默认关闭；已有记录缺少历史设置时保持关闭。Settings 的能力展示、历史选择与 Jev 题型规则见 decision_6c2f91a7d84e。
+- Model API 的 `prompt_context` 可配置系统提示、预设消息及 `history: {enabled, max_tokens}`；`backend_options` 保存协议参数、超时和重试。新建文本类 Resident 默认携带历史，新建 Jev 默认关闭；已有记录缺少历史设置时保持关闭。Settings 的能力展示、历史选择与 Jev 题型规则见 docs/accounts/model-api-registry.md。
 - 目标是 Family 门面时拒绝运行设置修改，返回 `instruction.invalid_arguments`，并通过 `details.runtime_settings_resident_id` 指出实际 Router（不存在时为空）。这不授予 Router 权限，不写入门面或 Router，也不自动重定向。调用者应明确选用该 Router，再按 Router 的 contributor 权限提交运行设置。
 
 ### `UpdateResidentReporting`
@@ -324,7 +324,7 @@ active_threads 承载未决承诺、阻塞与重要约束。归纳遗漏的旧�
 
 - 参数：`resident_id`（必填）。要求目标 Resident 的 @contributor；修改权限拒绝返回 `instruction.forbidden`。内置默认权限方案分别将这两条指令分类为 @viewer 与 @contributor；实际调用仍按当前启用方案鉴权。
 - 恢复既有 Resident 的初始化，不重发原业务。返回最小可持久受理回执：`resident_id`、`initialization_id`、`status`、`phase`、`candidate_agent_id`、`candidate_binding_id`；同幂等键重放该回执，当前状态用 `GetResidentInitialization` 读取。进行中的 attempt 被复用，显式失败／取消后的重试才可建立新候选。
-- 当前生命周期或业务工作活动、原执行仍活动、绑定已变化、冻结 Fork 凭据不匹配等冲突阻止重叠恢复。原压缩完成事实可核实则直接收敛；原生结果不明时使用隔离候选 Session，验证规范压缩与绑定后原子提升。失败保留旧绑定和原输入，完整恢复合同见 decision_5bf5bfbd52cb。
+- 当前生命周期或业务工作活动、原执行仍活动、绑定已变化、冻结 Fork 凭据不匹配等冲突阻止重叠恢复。原压缩完成事实可核实则直接收敛；原生结果不明时使用隔离候选 Session，验证规范压缩与绑定后原子提升。失败保留旧绑定和原输入，完整恢复合同见 docs/providers/resident-fork.md。
 - 接收开关保持原值；关闭接收也可显式恢复初始化，完成后业务仍等待开放。受理不等于初始化或排队任务已完成。
 
 ### `RestartSession`

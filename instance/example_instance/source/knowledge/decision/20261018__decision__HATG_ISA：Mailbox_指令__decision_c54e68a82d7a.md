@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-10-18'
 version:
-  number: 24
+  number: 25
   created_at: "2026-10-18"
   created_by:
     user: ""
     agent: "resident_7765faecc45a"
-  updated_at: "2026-12-04T10:18:30Z"
+  updated_at: "2026-12-05T19:21:59Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -92,7 +92,7 @@ Mailbox 指令读取和整理两种收件：User 的 Mailbox 列出这位用户�
 
 ### `ClearMailbox`
 
-**清空一个 Mailbox，整次清理是一个原子操作**（weihao 10-18）。`resident_id` 与 `user_id` 必须且只能给一个：
+**清空一个 Mailbox，整次清理是一个原子操作**。`resident_id` 与 `user_id` 必须且只能给一个：
 
 - **带 `resident_id`：取消这个 Resident 全部可以撤回的等待消息。** 由 SocietyService 在一个事务里执行，需要对该 Resident 有 contributor。不接受 `mode` 和 `section`。结果中 `cancelled` 为被取消数量，并返回 `resident_id`、`cursor`、完整 Resident `state`、`controls` 和当前 `queue`。已经开始执行或正在确认投递的消息不受影响，接单开关也保持不变。
 - **带 `user_id`：清理这个 User 的 Mailbox。** 由 Portal Web 执行，需要对该 User 账号有 admin。`mode` 必填：`unread` 把未读条目标为已读，`all` 从 Mailbox 移除未置顶的条目；`section`（`conversation` 或 `notification`）限定清理的栏，省略时作用于两栏，不影响 Todo。结果是清理结果 `status`、实际处理的条目数 `cleared` 和 `items`。清理针对条目当前的活动；之后出现新活动的条目会重新出现在 Mailbox 中。

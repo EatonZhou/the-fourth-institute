@@ -14,7 +14,7 @@ from management_portal.resources.collaboration_registry import CollaborationDesc
 from management_portal.society_service import personal_assistant
 from management_portal.society_service.resident import avatar as resident_avatar
 from management_portal.web import native_view_isa, personal_ama
-from management_portal.web.portal_ui_state import get_portal_ui_state_store
+from management_portal.identity.presentation_store import get_portal_ui_state_store
 from tests.core.web.test_user_avatar import image_payload
 from tests.support.permission_test_support import permissions
 

@@ -157,7 +157,7 @@ def _ccf_catalog(force: bool = False, *, allow_network: bool = True) -> list[dic
     venues = _parse_ccf_catalog_html(html)
     CCF_CATALOG_CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
     _write_cache(CCF_CATALOG_CACHE_PATH, {
-        "schema": "tfi.paper.ccf_catalog.v1",
+        "schema": "tfi.paper.ccf_catalog",
         "source_url": CCF_CATALOG_URL,
         "source_version": "CCF recommended list v7 / 2026",
         "fetched_at": _now(),
@@ -484,7 +484,7 @@ def refresh_ccf_cache(
     if max_venues is not None:
         venues = venues[:max_venues]
     report = {
-        "schema": "tfi.paper.ccf_refresh.v1",
+        "schema": "tfi.paper.ccf_refresh",
         "started_at": started_at,
         "finished_at": None,
         "latest_years": latest_years,

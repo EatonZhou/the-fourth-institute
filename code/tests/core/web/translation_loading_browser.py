@@ -9,7 +9,7 @@ from urllib.parse import parse_qs, urlparse
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT))
-from management_portal.web import http_static_files, script_groups
+from management_portal.web import http_static_files
 from management_portal.resources.portal import portal_route_script
 from playwright.sync_api import sync_playwright
 
@@ -34,9 +34,9 @@ def run(output):
                     '/static/portal_resource_chips.js', '/static/portal_image_editor.js',
                     '/static/portal_editor_open_service.js', '/static/portal_command_registry.js',
                     '/static/portal_workbench_context.js', '/static/resident_protocol.js',
-                    *script_groups.scripts('portal-workbench'), *script_groups.scripts('chat-workspace')]
+                    '/static/portal_workbench.mjs', '/static/portal_chat_workspace.mjs']
                 data = ('<!doctype html><html><head><meta charset="utf-8"><script>'+portal_route_script().decode()+'</script>'+''.join(
-                    f'<script src="{s}"></script>' for s in dict.fromkeys(scripts))+
+                    f'<script type="module" src="{s}"></script>' for s in dict.fromkeys(scripts))+
                     '</head><body><main id="chat"></main></body></html>').encode()
                 data = http_static_files._version_static_asset_urls(data)
                 mime = 'text/html; charset=utf-8'

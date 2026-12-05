@@ -4,9 +4,7 @@ The domain chooses initial contents and commits its registration. This module
 owns operation identity, path reservations and proof of filesystem ownership.
 Only a staged inode recorded before publication can be resumed at a target.
 """
-from contextlib import contextmanager, nullcontext, ExitStack
-from dataclasses import dataclass
-from typing import Callable, ContextManager
+from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
 import hashlib
 import json
@@ -54,20 +52,6 @@ def assert_creation_authority():
         check()
 
 
-@dataclass(frozen=True)
-class SynchronousCreationCompletion:
-    """Internal domain attestation, issued under original execution exclusion.
-
-    Only the missing legacy receipt case may use this. It never represents a
-    historical writer receipt and cannot override any existing writer metadata.
-    """
-    operation_id: str
-    instruction_id: str
-
-
-SynchronousCompletionVerifier = Callable[[dict, object], ContextManager[SynchronousCreationCompletion]]
-
-
 class _CreationWriter:
     """Creation's existing journal owns the writer as well as its inodes.
 
@@ -82,12 +66,9 @@ class _CreationWriter:
         self.receipt = dict(token=uuid4().hex, process=process_identity(), ended=False)
         self.claimed = False
 
-    def claim(self, artifacts, connection, *, new=False, completion=None):
+    def claim(self, artifacts, connection, *, new=False):
         previous = artifacts[0].get('writer', {}) if artifacts else {}
-        proven = (isinstance(completion, SynchronousCreationCompletion)
-                  and completion.operation_id == self.key and completion.instruction_id
-                  and artifacts and all('writer' not in a for a in artifacts))
-        if not new and not proven and previous.get('ended') is not True and process_is_alive(previous.get('process', {})):
+        if not new and previous.get('ended') is not True and process_is_alive(previous.get('process', {})):
             raise RuntimeError('Creation writer ownership is active or unknown')
         if not artifacts:
             raise ValueError('Creation requires at least one artifact')
@@ -233,10 +214,6 @@ def creation_dependency_record(operation_id, *, connection):
     table = '"' + _database_schema('directory_lifecycle') + '".resource_creations'
     if connection.execute('SELECT to_regclass(%s)', (table,)).fetchone()[0] is None:
         raise CreationDependencyUnknown('Creation dependency storage is unavailable')
-    columns = {row[0] for row in connection.execute(
-        'SELECT attname FROM pg_attribute WHERE attrelid=%s::regclass AND NOT attisdropped', (table,))}
-    if 'workspace_dependencies' not in columns:
-        raise CreationDependencyUnknown('Creation dependency schema is unavailable')
     rows = connection.execute(f'SELECT operation_id,resource_id,actor,payload,scope_id,artifacts,'
         f'completed,aborted,cleanup_complete,workspace_dependencies FROM {table} '
         'WHERE operation_id=%s OR artifacts @> %s',
@@ -286,19 +263,6 @@ def pending_creation_workspace_dependency(workspace_id, *, connection, diagnosti
     if connection.execute('SELECT to_regclass(%s)', (table,)).fetchone()[0] is None:
         note('schema_unavailable')
         return 'unknown'
-    columns = {row[0] for row in connection.execute(
-        'SELECT attname FROM pg_attribute WHERE attrelid=%s::regclass AND NOT attisdropped', (table,))}
-    if not {'completed', 'aborted'} <= columns:
-        note('terminal_state_unavailable')
-        return 'unknown'
-    if 'workspace_dependencies' not in columns:
-        # The installed old terminal-state schema can prove there are no
-        # unpublished operations. Any old live row is still unknown; no DDL or
-        # invented empty declarations are needed on this read path.
-        pending = connection.execute(f'SELECT 1 FROM {table} WHERE NOT completed AND NOT aborted LIMIT 1').fetchone()
-        if pending:
-            note('legacy_schema_missing_declaration')
-        return 'unknown' if pending else 'independent'
     unknown = False
     for row in connection.execute(f'SELECT workspace_dependencies FROM {table} WHERE NOT completed AND NOT aborted'):
         declaration = row['workspace_dependencies']
@@ -337,10 +301,10 @@ def initialize_creation_schema(connection, schema):
         artifacts JSONB NOT NULL, completed BOOLEAN NOT NULL DEFAULT FALSE,
         aborted BOOLEAN NOT NULL DEFAULT FALSE,
         cleanup_complete BOOLEAN NOT NULL DEFAULT FALSE,
-        workspace_dependencies JSONB
+        workspace_dependencies JSONB,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+        expiry_review TEXT, society_checkpoint JSONB
     )''')
-    connection.execute(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT now(), "
-                       "ADD COLUMN IF NOT EXISTS expiry_review TEXT, ADD COLUMN IF NOT EXISTS society_checkpoint JSONB")
 
 
 def _identity(path):
@@ -470,13 +434,11 @@ class Creation:
         self.registrations = ResourceRegistrationStore()
         self.lifecycle = LifecycleStore() if current_lifecycle() else None
         self._active = False
-        self._legacy_workspace_replay = False
 
     @contextmanager
-    def prepare(self, artifacts, *, legacy_workspace_replay=False):
+    def prepare(self, artifacts):
         """Persist intent before any filesystem effect; artifacts are (path, kind)."""
         from .directory.registrations import assert_empty_location
-        self._legacy_workspace_replay = legacy_workspace_replay
         self.scope_id = current_lifecycle()
         self.lifecycle = LifecycleStore() if self.scope_id else None
         lease = self.lifecycle.owner_lease(self.scope_id) if self.lifecycle else nullcontext()
@@ -486,13 +448,6 @@ class Creation:
                 self.queue.lock(conn)
                 self._prepare_identity(conn)
                 row = conn.execute(f'SELECT * FROM {self.table} WHERE operation_id=%s', (self.key,)).fetchone()
-                if legacy_workspace_replay:
-                    # Revalidate the replay selection under the same lease and lock as the claim.
-                    expected_artifacts = [(cleanup_location(path), kind) for path, kind in artifacts]
-                    if (not row or row['scope_id'] != self.scope_id or
-                            [(a['path'], a['kind']) for a in row['artifacts']] != expected_artifacts):
-                        raise CreationDependencyUnknown('Legacy Workspace replay requires its original operation and target')
-                    self.assert_workspace_dependencies((), connection=conn)
                 if row:
                     if row['aborted']:
                         raise ValueError('Creation operation was aborted')
@@ -500,7 +455,12 @@ class Creation:
                         raise ValueError('Creation operation ID was already used with different arguments')
                     if not row['completed'] and row['scope_id'] != current_lifecycle():
                         raise ValueError('Unfinished creation belongs to another resource lifecycle')
-                    if not row['completed'] and not legacy_workspace_replay and not _same_workspace_dependencies(row['workspace_dependencies'], self.workspace_dependencies):
+                    if not row['completed'] and (
+                        [(a['path'], a['kind']) for a in row['artifacts']]
+                        != [(cleanup_location(path), kind) for path, kind in artifacts]
+                    ):
+                        raise ValueError('Unfinished creation requires its original artifact locations and kinds')
+                    if not row['completed'] and not _same_workspace_dependencies(row['workspace_dependencies'], self.workspace_dependencies):
                         raise CreationDependencyUnknown('Creation Workspace dependency declaration changed')
                     self.artifacts = row['artifacts']
                     self.completed = row['completed']
@@ -534,7 +494,7 @@ class Creation:
                         enqueue_deadline(conn, CREATION, self.key, subject=self.resource_id, actor=self.actor)
                     self.completed = False
                 if not self.completed:
-                    if self.workspace_dependencies is not None and not legacy_workspace_replay:
+                    if self.workspace_dependencies is not None:
                         self.assert_workspace_dependencies((), connection=conn)
                     for artifact in self.artifacts:
                         self.queue.reserve(cleanup_path(artifact['path']), operation_id=self.key, purpose='resource_creation', connection=conn)
@@ -575,17 +535,6 @@ class Creation:
         self.queue.lock(connection)
         record = creation_dependency_record(self.key, connection=connection)
         declaration = record['workspace_dependencies'] if record else None
-        if self._legacy_workspace_replay:
-            sources = (self.workspace_dependencies or {}).get('workspace_ids', [])
-            if (not sources or not record or record['aborted'] or declaration is not None or
-                    (record['operation_id'], record['resource_id'], record['actor'],
-                     record['scope_id'], record['payload']) !=
-                    (self.key, self.resource_id, self.actor, self.scope_id, self.payload)):
-                raise CreationDependencyUnknown('Legacy Workspace replay requires its original NULL declaration')
-            from .workspace.store import get_workspace_store
-            if set(get_workspace_store().rows(sources, connection=connection)) != set(sources):
-                raise ValueError('Creation Workspace dependency is no longer active')
-            return
         if declaration is None or not _same_workspace_dependencies(declaration, self.workspace_dependencies):
             raise CreationDependencyUnknown('Creation Workspace dependency declaration is missing or changed')
         actual = _workspace_dependency_document(ids)['workspace_ids']
@@ -732,9 +681,8 @@ class Creation:
         yield
         self.assert_owned(connection)
         self._complete_registration(connection)
-        if self.scope_id:
-            connection.execute(f'INSERT INTO "{self.lifecycle.db.schema}".allocations(resource_id,scope_id) '
-                               'VALUES (%s,%s) ON CONFLICT DO NOTHING', (self.resource_id, self.scope_id))
+        from management_common.resource.lifecycle import record_allocation
+        record_allocation(self.resource_id, scope_id=self.scope_id, connection=connection)
         connection.execute(f'UPDATE {self.table} SET completed=TRUE WHERE operation_id=%s', (self.key,))
 
 
@@ -805,8 +753,7 @@ def finish_deleted_creations():
 
 
 def _finish_creations(*, scope_id=None, deleted_only=False, operation_keys=None, unregister=None, validate=None,
-                     skip_completed=False, raise_cleanup_errors=False,
-                     synchronous_completion: SynchronousCompletionVerifier | None = None):
+                     skip_completed=False, raise_cleanup_errors=False):
     db = portal_database(schema='directory_lifecycle')
     table = f'"{db.schema}".resource_creations'
     queue = get_directory_cleanup_store()
@@ -832,7 +779,7 @@ def _finish_creations(*, scope_id=None, deleted_only=False, operation_keys=None,
     errors = []
     for key in keys:
         try:
-            with _creation_writer(db, key, cleanup=True) as writer, ExitStack() as completion_scope:
+            with _creation_writer(db, key, cleanup=True) as writer:
                 # Commit the deletion record before cleaning up creation artifacts.
                 with db.transaction() as conn:
                     stored = conn.execute(f'SELECT * FROM {table} WHERE operation_id=%s FOR UPDATE', (key,)).fetchone()
@@ -857,11 +804,7 @@ def _finish_creations(*, scope_id=None, deleted_only=False, operation_keys=None,
                         # or end a writer, touch files, or unregister identities.
                         conn.execute(f'UPDATE {table} SET cleanup_complete=TRUE WHERE operation_id=%s', (key,))
                         continue
-                    completion = None
-                    if (synchronous_completion is not None and row['artifacts']
-                            and all('writer' not in a for a in row['artifacts'])):
-                        completion = completion_scope.enter_context(synchronous_completion(row, conn))
-                    writer.claim(row['artifacts'], conn, completion=completion)
+                    writer.claim(row['artifacts'], conn)
                     writer.check(conn)
                     if unregister is not None and not row['aborted']:
                         queue.lock(conn)
@@ -978,17 +921,8 @@ def get_resource_creation(resource_id):
     return dict(row)
 
 
-def cancel_resource_creation(resource_id, *, validate, record_cancellation,
-                             synchronous_completion: SynchronousCompletionVerifier | None = None):
-    """A domain delegates cancellation; all writer/inode effects stay here.
-
-    validate runs again under the ordinary creation writer lock. The internal
-    domain verifier may attest missing legacy metadata only, under that row lock.
-    Existing writer evidence, completed registration and native admission remain
-    mandatory. This callback is never exposed as caller-authored proof or a flag.
-    Domain cancellation and the aborted flag commit before acquiring cleanup
-    authority. Missing writer proof keeps cleanup pending, never authorization.
-    """
+def cancel_resource_creation(resource_id, *, validate, record_cancellation):
+    """Commit cancellation first, then recheck writer and inode ownership before cleanup."""
     row = get_resource_creation(resource_id)
     def unfinished(current, connection):
         if current['completed']:
@@ -1004,8 +938,7 @@ def cancel_resource_creation(resource_id, *, validate, record_cancellation,
             conn.execute('UPDATE resource_creations SET aborted=TRUE WHERE operation_id=%s',
                          (row['operation_id'],))
     errors = _finish_creations(operation_keys={row['operation_id']},
-        validate=unfinished,
-        synchronous_completion=synchronous_completion)
+        validate=unfinished)
     current = get_resource_creation(resource_id)
     return dict(resource_id=resource_id, cancelled=current['aborted'],
                 cleanup_complete=current['cleanup_complete'], errors=errors)

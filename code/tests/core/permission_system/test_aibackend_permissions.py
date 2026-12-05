@@ -251,3 +251,37 @@ def test_browser_and_isa_pick_routes_for_the_target_principal(placed, monkeypatc
     entry = browser["backends"][0]
     assert [route["account_id"] for route in entry["routes"]] == (["public"] if resident_id else ["private", "public"])
     assert entry["recommended_route"] == (None if resident_id else "private")
+
+
+def test_batched_account_elements_and_sidebar_reads_match_scalar_decisions(placed, monkeypatch):
+    from time import perf_counter
+    from management_portal import permission_system
+
+    owner = permission_system.active()
+    original = owner._decide_built
+    batches = []
+    def observe(*args, **kwargs):
+        batches.append(1)
+        return original(*args, **kwargs)
+    monkeypatch.setattr(owner, "_decide_built", observe)
+    actor = "member"
+    pairs = [(action, backend) for backend in (PUBLIC, PRIVATE)
+             for action in ("CheckProviderAccount", "UpdateProviderAccount")]
+    calls = [{"lineage_id": LINEAGE}, {"lineage_id": "lineage_ffffffffffff"}]
+    for label, scalar, batched, requests in (
+        ("account_elements", lambda pair: permission_system.allows_elements(actor, [pair]),
+         lambda: permission_system.element_decisions(actor, pairs), pairs),
+        ("sidebar_authorization", lambda args: permission_system.allows(actor, "GetLineage", args),
+         lambda: permission_system.allows_calls(actor, "GetLineage", calls), calls),
+    ):
+        batches.clear()
+        start = perf_counter()
+        expected = [scalar(item) for item in requests]
+        elapsed = perf_counter() - start
+        count = len(batches)
+        batches.clear()
+        start = perf_counter()
+        assert batched() == expected
+        print(f"{label} scalar={count}/{elapsed*1000:.1f}ms batch={len(batches)}/{(perf_counter()-start)*1000:.1f}ms")
+        assert count == len(requests)
+        assert len(batches) == 1

@@ -71,7 +71,7 @@ try{
  await page.evaluate(async()=>{
   const root=document.createElement('section');root.id='dependencies';document.body.append(root);
   window.dependencySnapshot={resource_types:[{type:'concept'}],lineages:[]};
-  window.dependencyResponse={schema:'tfi.release-resource-dependencies.v4',types:['concept'],type_reasons:{concept:['resource_types.concept']},pages:[{id:'resource:concept',provider:'knowledge'}],projections:[{id:'workbench_fixture',revision:7,required_by:['resource:concept'],bindings:[{alias:'main',lineage_id:'lineage_fixture'}]}],lineages:[{id:'lineage_fixture',required_by:['resource:concept']}],projects:[{id:'project_fixture',required_by:['lineage_fixture']}],edges:[],gaps:[],valid:true};
+  window.dependencyResponse={schema:'tfi.release-resource-dependencies',types:['concept'],type_reasons:{concept:['resource_types.concept']},pages:[{id:'resource:concept',provider:'knowledge'}],projections:[{id:'workbench_fixture',revision:7,required_by:['resource:concept'],bindings:[{alias:'main',lineage_id:'lineage_fixture'}]}],lineages:[{id:'lineage_fixture',required_by:['resource:concept']}],projects:[{id:'project_fixture',required_by:['lineage_fixture']}],edges:[],gaps:[],valid:true};
   window.dependencyEditor=FeatureUI.featureStateEditor(root,{sdk:{release:async()=>{const result=await resolveFeatures(dependencySnapshot);result.resolution.resource_dependencies=dependencyResponse;return result;}},signal:controller.signal,value:dependencySnapshot,getSnapshot:()=>dependencySnapshot,onChange:()=>{}});
   await dependencyEditor.ready();
  });

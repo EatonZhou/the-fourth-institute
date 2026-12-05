@@ -410,7 +410,7 @@ def exercise(root, include_examples, engineering, *, browser_only=False):
                         # A new instance has no activated business team or Workbench.
                         assert body.get('workbench') is None, (path, body)
                         view = body['installation_view']
-                        assert view['schema'] == 'tfi.installation-view.v1'
+                        assert view['schema'] == 'tfi.installation-view'
                         assert view['view'] == ('packaging' if 'panel=packaging' in path else 'development')
                         assert not ({'workbench_id', 'published_revision', 'application',
                                      'application_build', 'bindings'} & set(view)), view
@@ -455,7 +455,7 @@ def exercise(root, include_examples, engineering, *, browser_only=False):
                 assert len(listed) == 1 and listed[0] == saved
                 assert release('configs.get', {'config_id': saved['config_id']})['config'] == saved
                 targets = release('targets', {'snapshot': saved['snapshot']})
-                assert targets['schema'] == 'tfi.distribution-targets.v1'
+                assert targets['schema'] == 'tfi.distribution-targets'
                 assert {item['id'] for item in targets['targets']} == {'linux', 'windows', 'macos'}
                 assert targets['resolution']['selected_targets'] == ['linux']
                 assert targets['resolution']['support_matrix']

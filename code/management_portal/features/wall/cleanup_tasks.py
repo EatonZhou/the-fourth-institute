@@ -1,4 +1,5 @@
 """Durable release of identities bound to a removed WALL card."""
+from management_common.tasks.schema import ACTIVE
 from management_common.tasks import store as task_store
 
 from uuid import uuid4
@@ -12,7 +13,7 @@ KIND = "wall.resident_cleanup"
 def active(conn, project=None):
     predicate = " AND subject=%s" if project else ""
     rows = conn.execute(f"""SELECT task_id, payload, progress FROM {table()}
-        WHERE kind=%s AND state IN ('queued','running','expiring')
+        WHERE kind=%s AND state IN {ACTIVE}
           AND NOT progress @> '{{"released":true}}'::jsonb {predicate}""",
         (KIND, project) if project else (KIND,))
     return {row["task_id"]: {**row["payload"], **row["progress"]} for row in rows}

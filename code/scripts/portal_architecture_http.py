@@ -23,7 +23,6 @@ EQUIVALENTS = {
     'POST /api/admin/paths': 'SubmitPortalDataAreaMove',
     'GET /api/admin/paths/operation': 'GetPortalInstanceOperation',
     'GET /api/admin/wall-scheduling': 'GetPortalWallScheduling',
-    'POST /api/admin/wall-scheduling': 'SetPortalWallScheduling',
     'GET /api/admin/feature-switch': 'GetPortalFeatureSwitch',
     'POST /api/admin/feature-switch': 'SetPortalFeatureSwitch',
     'POST /api/agent-status/refresh': 'RefreshAgentStatusSummary',

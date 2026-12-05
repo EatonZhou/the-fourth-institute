@@ -214,13 +214,10 @@ def drain_event_backlog(
 
     actor_id = _safe_actor(actor)
     from ..graph.retirement import retire_deleted_backlog
-    from ..graph import delivery_budget
     with _lineage_scope(lineage_id):
         current = _read_lineage(lineage_id, actor=actor)
         _ensure_manager(current, actor_id)
         retire_deleted_backlog(lineage_id, _compiled_program(current))
-        delivery_budget.reconcile(lineage_id)
-    lineage_program_wire_queue.refresh_owner_recovery_holds(lineage_id)
     expired_events = dispatch_expired_deliveries(
         lineage_id,
         actor_id,
@@ -414,8 +411,23 @@ def emit_manual_event(
         instruction = current_instruction_id()
         event_payload["cause"] = ({"kind": "instruction", "id": instruction} if instruction
                                   else {"kind": "input", "id": occurrence})
+        identity = None
+        if payload.get("_paper_summary_request"):
+            from ..workflow.paper_summary import Summary
+            paper_id, job_id, original_actor, key = payload["_paper_summary_request"]
+            summary = Summary(paper_id, job_id, original_actor)
+            state = summary.state()
+            binding, leader = summary.workflow(lineage)
+            receipt = state.get("receipt") or {}
+            if (actor_id != leader or state["phase"] != "dispatching" or receipt.get("input_message_id")
+                    or key != receipt.get("idempotency_key") or not key or wire_id
+                    or event_source_id != binding["event_source_id"]
+                    or any(receipt.get(k) != v for k, v in binding.items())):
+                raise PermissionError("Summary trigger differs from its admitted request")
+            identity = OperationIdentity.for_actor(leader, initiated_by=original_actor).to_dict()
+            event_payload["source"] = "paper.summary"
         event = lineage_primitives.make_event(
-            "manual.triggered",
+            "manual.triggered", identity=identity,
             subject_resident_id=_text(payload.get("subject_resident_id"), 80).lower(),
             payload=event_payload,
             correlation=f"{event_source_id}:{occurrence}",

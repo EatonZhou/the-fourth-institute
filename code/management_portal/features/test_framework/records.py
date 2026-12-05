@@ -1,4 +1,5 @@
 from __future__ import annotations
+from management_common.clock import utc_now
 
 import json
 import logging
@@ -7,7 +8,7 @@ import re
 import threading
 import time
 from contextlib import contextmanager
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Callable
 
@@ -197,7 +198,7 @@ class RunRecords:
 
     def _write_index(self, index: list[dict[str, Any]]) -> None:
         self._write_json(self.path, {
-            "schema": "tfi.test-run-index.v1",
+            "schema": "tfi.test-run-index",
             "runs": index,
         })
 
@@ -408,7 +409,7 @@ class RunRecords:
         deletion keeps its queue reservation, independently of the Run index.
         """
         from management_common.directory.cleanup_store import get_directory_cleanup_store
-        now = now or datetime.now(timezone.utc)
+        now = now or utc_now()
         cutoff = now - timedelta(days=7)
         queue = get_directory_cleanup_store()
         removed = []
@@ -762,7 +763,7 @@ class RunCoordinator:
         artifact_warnings = [f"运行产物清理失败：{row['owner_id']}（{row['last_error']}）"
                              for row in outcomes if row['status'] != 'completed' and row['owner_id'] in run_ids]
         return {
-            "schema": "tfi.test-run-deletion.v1",
+            "schema": "tfi.test-run-deletion",
             "deleted_run_ids": [str(item["run_id"]) for item in deleted],
             "deleted_count": len(deleted),
             "artifact_warnings": artifact_warnings,

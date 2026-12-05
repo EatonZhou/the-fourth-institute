@@ -1,15 +1,15 @@
 from __future__ import annotations
+from management_common.clock import utc_now
 
 from concurrent.futures import Future, ThreadPoolExecutor
 import contextvars
-from datetime import datetime, timezone
 import logging
 import threading
 import time
 from typing import Any
 
 from management_portal.society_service import get_society_service
-from management_portal.web.portal_ui_state import get_portal_ui_state_store
+from management_portal.identity.presentation_store import get_portal_ui_state_store
 from management_portal.web.views.resident_recommendation_backend import recommendation_chat_binding
 from management_portal.web.views.resident_discovery_client import ResidentDiscoveryUnavailable
 
@@ -145,7 +145,7 @@ def snapshot(actor: str) -> dict[str, Any]:
         "ready": True,
         "refreshing": False,
         "error": "",
-        "updated_at": datetime.now(timezone.utc).isoformat(
+        "updated_at": utc_now().isoformat(
             timespec="seconds"
         ).replace("+00:00", "Z"),
     })
@@ -227,5 +227,3 @@ def cached_snapshot(actor: str) -> dict[str, Any]:
                 )
     refresh.set_result(result)
     return result
-
-

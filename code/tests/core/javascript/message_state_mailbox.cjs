@@ -89,7 +89,7 @@ function mailbox({ connected = false, targetRead, cachedSnapshot, clearResult, e
     for (const name of ['portal_state.js', 'portal_text.js', 'portal_translations.js', 'portal_i18n.js',
       'portal_ui_primitives.js', 'portal_instruction_client.js',
       'portal_overlay.js', 'portal_refresh_coordinator.js', 'resident_protocol.js', 'portal_conversation_store.js',
-      'portal_mailbox_todos.js', 'portal_agent_inbox.js']) {
+      'portal_mailbox_todos.mjs', 'portal_agent_inbox.mjs']) {
       window.eval(transform(name, fs.readFileSync(fixtureStaticPath(name), 'utf8')) + `\n//# sourceURL=${name}`);
     }
     const style = window.document.createElement('style');

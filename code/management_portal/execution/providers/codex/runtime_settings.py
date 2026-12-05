@@ -5,9 +5,9 @@ the Codex app-server and to answer /status, /goal, /plan, /model, /fast,
 /permissions and /compact in a Codex session.
 """
 from __future__ import annotations
+from management_common.clock import utc_now_iso
 from management_common.runtime_configuration import configuration
 
-import time
 from copy import deepcopy
 from typing import Any
 from management_common.text_values import stripped_text
@@ -481,7 +481,7 @@ def handle_codex_native_command(
     current = normalize_settings(settings)
     session_id = _clean_session_id(session_id)
     cwd = str(cwd or "").strip()
-    updated_at = updated_at or _now_utc()
+    updated_at = updated_at or utc_now_iso()
 
     if command == "status":
         return _result(
@@ -645,7 +645,3 @@ def _permission_label(settings: dict[str, Any]) -> str:
     if profile:
         return f"Custom ({profile})"
     return "Full Access (default)"
-
-
-def _now_utc() -> str:
-    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())

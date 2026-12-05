@@ -85,9 +85,8 @@ def test_ordinary_reads_issue_no_ddl(monkeypatch):
         assert set(seen) <= {"SELECT", "SET"}
 
 
-def test_jsonb_rejects_invalid_checkpoint_and_preserves_text_metadata():
+def test_jsonb_rejects_invalid_checkpoint():
     from psycopg.errors import InvalidTextRepresentation
-    from management_portal.execution.scheduler.rows import metadata_object
 
     with using_configuration(replace(configuration(), database_namespace="types" + uuid4().hex[:8])):
         install_execution_schema()
@@ -95,9 +94,3 @@ def test_jsonb_rejects_invalid_checkpoint_and_preserves_text_metadata():
         with pytest.raises(InvalidTextRepresentation):
             with db.transaction() as c:
                 c.execute("INSERT INTO executions(checkpoint_json) VALUES (%s)", ("",))
-        with db.transaction() as c:
-            row = c.execute(
-                "INSERT INTO execution_store_meta(key,value) VALUES (%s,%s) RETURNING value",
-                ("test", '{"sequence": 123}'),
-            ).fetchone()
-            assert metadata_object(row["value"]) == {"sequence": 123}

@@ -272,7 +272,7 @@ class ResidentWatchboardTest(unittest.TestCase):
             self.assertEqual(completed.returncode, 0, completed.stderr)
             receipt = json.loads(completed.stdout)
             self.assertEqual(receipt["status"], outcome)
-            self.assertEqual(receipt["summary"]["schema"], "tfi.resident_watchboard_status.v1")
+            self.assertEqual(receipt["summary"]["schema"], "tfi.resident_watchboard_status")
             self.assertTrue(receipt["summary"]["saved"])
         status = json.loads((script_root / "state" / "status.json").read_text(encoding="utf-8"))
         self.assertEqual(status["state"], "idle")
@@ -288,7 +288,7 @@ class ResidentWatchboardTest(unittest.TestCase):
         manifest_path = script_root / "agent.yaml"
 
         manifest_path.write_text(
-            "schema: tfi.resident_watchboard_script.v1\n"
+            "schema: tfi.resident_watchboard_script\n"
             "main: src/main.py\n"
             "commands:\n"
             "  - id: status\n"

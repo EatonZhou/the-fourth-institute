@@ -1,4 +1,3 @@
-// @classic PortalWorkspaceSurfaceSelectionToolbar
 export default (() => {
   "use strict";
 

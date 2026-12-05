@@ -69,14 +69,14 @@ def test_repo_preflight_preserves_report_fields_without_article_project_query(tm
     from management_portal.features.repo import workspace_latex as repo_workspace_latex
     from management_common.latex import profile as latex_profile
     monkeypatch.setattr(latex_profile, "inspect_build_profile", lambda *args, **kwargs: {
-        "schema": "tfi.article-build-preflight.v1", "status": "ready", "primary_file": "main.tex",
+        "schema": "tfi.article-build-preflight", "status": "ready", "primary_file": "main.tex",
     })
     build = repo_workspace_latex._RepoBuild.__new__(repo_workspace_latex._RepoBuild)
     build.source_root = tmp_path
     build.primary_file = "main.tex"
     build.compiler = "pdflatex"
     assert build.inspect_preflight() == {
-        "schema": "tfi.article-build-preflight.v1", "status": "ready", "primary_file": "main.tex", "project_ids": [],
+        "schema": "tfi.article-build-preflight", "status": "ready", "primary_file": "main.tex", "project_ids": [],
     }
 
 

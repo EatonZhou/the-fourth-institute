@@ -24,12 +24,7 @@ def validate_handoff(record: Mapping) -> None:
     operation = pending.get("operation_id")
     if not operation or operation != state.get("restart_id"):
         raise ValueError("Pending session handoff operation has changed")
-    # Read-only compatibility for an already committed pre-v2 handoff.
-    # New requests cannot select these strategies; never regenerate its material.
-    legacy = (state.get("configuration_only") is True and state.get("status") == "completed"
-              and pending.get("strategy") in {"compact", "visible"}
-              and state.get("context_strategy") == pending.get("strategy"))
-    if pending.get("strategy") not in {"native", "local"} and not legacy:
+    if pending.get("strategy") not in {"native", "local"}:
         raise ValueError("Pending session handoff strategy is unsupported")
     if "context_reset_at" not in pending:
         raise ValueError("Pending session handoff context was reset")

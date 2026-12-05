@@ -197,7 +197,7 @@ def inspect_build_profile(
     environment = toolchain.latex_environment()
     blockers = sum(1 for item in issues if item["severity"] == "error")
     return {
-        "schema": "tfi.article-build-preflight.v1",
+        "schema": "tfi.article-build-preflight",
         "path": str(root),
         "status": "blocked" if blockers else ("warning" if issues else "ready"),
         "requires_selection": not bool(primary_file) and len(standalone) > 1,

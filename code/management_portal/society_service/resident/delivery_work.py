@@ -23,7 +23,7 @@ def run(task_id, payload):
         repo.publish_archived_input_state(*key)
         state = repo.input_statuses_by_id([key]).get(key, {})
         error = state.get("error") or {}
-        if state.get("state") == "failed" and error.get("retryable", (error.get("details") or {}).get("retryable")) is False:
+        if state.get("state") == "failed" and error.get("retryable") is False:
             failure = TaskFailure(f"{error.get('code') or 'input.failed'}: {error.get('message') or message_id}")
         if state.get("state") in {"running", "queued"}:
             with get_lineage_data_store().database.read() as c:
@@ -56,23 +56,3 @@ def run(task_id, payload):
         if not settled:
             return observation_delay()
     return observation_delay() if outstanding else failure
-
-
-def recover():
-    from ..state_store import get_lineage_data_store
-    from .conversation_stream import get_repository
-    store = get_lineage_data_store()
-    with store.database.read() as connection:
-        active = connection.execute(
-            "SELECT i.resident_id,i.message_id FROM conversation_input_states i "
-            "WHERE i.state IN ('running','queued') AND i.group_id IS NULL "
-            "AND NOT EXISTS (SELECT FROM resident_mailbox m WHERE (m.resident_id,m.message_id)="
-            "(i.resident_id,i.message_id) AND (m.place<>'pending' OR NOT i.error_json ? 'execution_id')) "
-            "AND NOT EXISTS (SELECT FROM resident_execution_work w "
-            "WHERE w.resident_id=i.resident_id AND w.input_message_id=i.message_id)"
-        ).fetchall()
-    for resident_id, message_id in store.terminal_input_receipts([(r["resident_id"], r["message_id"]) for r in active]):
-        try:
-            get_repository().publish_archived_input_state(resident_id, message_id)
-        except Exception:
-            LOGGER.exception("Could not reconcile archived input %s of %s", message_id, resident_id)

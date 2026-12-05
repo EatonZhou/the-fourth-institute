@@ -5,7 +5,7 @@
 def definition():
     return {
         "title": "Application", "html": "", "panels": {},
-        "manifest": {"schema": "tfi.projection.v2", "sidebar": [
+        "manifest": {"schema": "tfi.projection", "sidebar": [
             {"id": "example", "title": "Example", "source": "package:example"},
         ]},
         "application": {"repo_id": "repo_111111111111", "directory": "app", "commit": "a" * 40,

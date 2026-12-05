@@ -46,7 +46,7 @@ class ResourceResolverPortalTests(unittest.TestCase):
     def test_device_resources_use_the_registered_domain_resolver(self) -> None:
         """设备资源由登记的设备解析器解析，不查索引"""
         resolution = {
-            "schema": "tfi.resource_resolution.v2",
+            "schema": "tfi.resource_resolution",
             "address": "device_0123456789ab",
             "root_id": "device_0123456789ab",
             "resource_type": "device",

@@ -185,7 +185,7 @@ def test_figure_detail_get_does_not_recover(monkeypatch):
     assert result["figures"][0]["explanation_status"] == "running"
 
 
-def test_validated_save_failure_stays_save_only_and_legacy_never_resubmits(isolated_portal_case, monkeypatch):
+def test_validated_save_failure_stays_save_only(isolated_portal_case, monkeypatch):
     from management_portal.features.paper import projection as paper_projection
     with isolated_portal_case() as root:
         seed("exp_jobs", root)
@@ -196,12 +196,7 @@ def test_validated_save_failure_stays_save_only_and_legacy_never_resubmits(isola
             assert not owner.public_state(patch)["can_retry"]
             owner.worker_write(identity, patch)
         owner.run("job", work, adapter=owner.TableAdapter("exp_jobs"))
-        store.append("exp_jobs", {"job_id": "legacy", "paper_id": "paper", "status": "queued", "created_at": 1, "usage":{"_job_execution":{"legacy_unconfirmed":True}}})
-        monkeypatch.setattr(paper_projection, "turn", lambda **kw: pytest.fail("Legacy input was redelivered"))
-        def recover(identity):
-            with pytest.raises(paper_projection.InputConfirmationPending):
-                owner.stage_turn("paper:exp", actor="test")
-        owner.run("legacy", recover, adapter=owner.TableAdapter("exp_jobs"))
+
 
 
 @pytest.mark.parametrize("expire", [False, True])

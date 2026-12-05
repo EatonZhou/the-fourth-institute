@@ -701,7 +701,7 @@ class ContainerPytest:
                     _remove_container(self.plan, uncertain_create=receipt.get('uncertain_create', True))
                     from management_portal.runtime.shared_state import atomic_replace_json
                     atomic_replace_json(Path(self.plan['artifacts']) / 'container-cleanup.json', {
-                        'schema': 'tfi.pytest-container-cleanup.v1', 'complete': True,
+                        'schema': 'tfi.pytest-container-cleanup', 'complete': True,
                         'name': self.plan['name'], 'recovered_by_executor': True,
                     }, mode=0o600)
             self.closed = True
@@ -781,7 +781,7 @@ def _container_worker(plan_file: Path) -> int:
         finally:
             from management_portal.runtime.shared_state import atomic_replace_json
             receipt = {
-                'schema': 'tfi.pytest-container-cleanup.v1', 'complete': complete,
+                'schema': 'tfi.pytest-container-cleanup', 'complete': complete,
                 'uncertain_create': create_attempted and not create_confirmed,
                 'name': plan['name'], 'recovery_plan': '' if complete else str(plan_file),
             }

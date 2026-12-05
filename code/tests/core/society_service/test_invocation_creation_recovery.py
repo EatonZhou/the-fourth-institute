@@ -12,7 +12,7 @@ from types import SimpleNamespace
 import pytest
 
 from management_portal.society_service.resident import handoff as invocation
-from management_portal.web.portal_ui_state import PortalUIStateStore
+from management_portal.identity.presentation_store import PortalUIStateStore
 
 
 LINEAGE = "lineage_111111111111"

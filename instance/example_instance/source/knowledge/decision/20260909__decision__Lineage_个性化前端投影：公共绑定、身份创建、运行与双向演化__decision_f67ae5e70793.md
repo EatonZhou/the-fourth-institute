@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-09'
 version:
-  number: 59
+  number: 60
   created_at: "2026-09-09"
   created_by:
     user: ""
     agent: "resident_72f9ac2db8f0"
-  updated_at: "2026-12-05T13:47:57Z"
+  updated_at: "2026-12-05T19:21:50Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -24,10 +24,10 @@ links:
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/workbench/studio.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/workbench/sdk.md
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/workbench/resource_provider.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/projection_host.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/projection_host.mjs
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/projection_sdk.js
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_projections.js
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/workbench_studio.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_projections.mjs
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/workbench_studio.mjs
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_nav.js
   related:
   - decision_b820faf42218
@@ -167,7 +167,7 @@ links:
 
 ## 内置应用包工作台
 
-Portal 开发投影是 Portal 的共享内置工作台，入口为 `/development`，逻辑入口名为 `development`。入口登记指向一个已发布的 `workbench_*` 身份；页面、SDK、Chat 和功能区继续复用通用投影宿主，不另建运行器。它出现在全站固定导航和工作台目录的内置组，不占个人顶部扩展名额，也不依赖 weihao 或其他账号的个人目录配置。不同用户访问同一已启用身份，数据和操作仍按当前用户授权，本地页面状态及草稿仍按用户隔离。
+Portal 开发投影是 Portal 的共享内置工作台，入口为 `/development`，逻辑入口名为 `development`。入口登记指向一个已发布的 `workbench_*` 身份；页面、SDK、Chat 和功能区继续复用通用投影宿主，不另建运行器。它出现在全站固定导航和工作台目录的内置组，不占个人顶部扩展名额，由站点的扩展配置统一启用。不同用户访问同一已启用身份，数据和操作仍按当前用户授权，本地页面状态及草稿仍按用户隔离。
 
 Portal 开发投影和投影工坊是核心内置工作台。Paper、WALL、Test 等业务内置工作台由所属功能登记（`workbench.builtin`，decision_15aab18c0ab3），Portal 不带该功能时没有这个内置入口；页面从 Web 写入的前端清单读取当前安装的内置工作台及其地址，打开功能工作台的地址时初始化它的权威登记。
 
@@ -180,7 +180,7 @@ Portal 开发投影和投影工坊是核心内置工作台。Paper、WALL、Test
 ## 页面外壳、导航与宿主
 
 - **工作台使用 Portal 公共的页面外壳。** 包括使用当前站点配置名称的公共顶栏、账号菜单、主题和基础控件；页面源码只提供业务部分，不另做顶栏、品牌栏或 Workbench 框架。业务分区、图表、选择和草稿可以自定义。
-- **顶部导航中的入口名为 Workbenches。** `/workbenches` 是独立目录，版式与 Project 列表一致（decision_46c37026e8ea）。页头左侧是标题“工作台”和一行数字：当前显示的工作台数（有筛选时写作“显示数 / 总数”）、这些工作台绑定的团队数，以及这些团队中正在工作的 Resident 数（团队信息读到之前显示“…”）。页头右侧依次是搜索框、Project 下拉（全部 Project、各 Project、未归属 Project、Portal 内置）、发布状态下拉（全部状态／已发布／草稿；只有能修改至少一个非内置工作台的人看得到草稿，所以只对他们出现）、刷新和“创建工作台”。Project 筛选写在地址 `?project=<ID>` 中，可以直接分享；Project 页“资源”中的工作台入口打开的就是按该 Project 筛选的目录。搜索词、发布状态和折叠的分组按用户保存，刷新和再次打开时恢复。下方按分组列出卡片。分组依次为“收藏”、各 Project（按组内最近更新时间排列）、“未归属 Project”和“Portal 内置”；内置组放在最后，因为顶部导航已经提供这些入口。一个工作台属于多个 Project 时归入第一个 Project 的分组，按某个 Project 筛选时归入该 Project 的分组。收藏组按收藏先后排列，其余组内按更新时间倒序。分组标题与 Project 列表相同，由折叠箭头、名称和数量组成，Project 分组的标题旁有“项目主页”链接。大多数 Project 只有一两个工作台，所以分组并排排列，每组与其卡片同宽；卡片多到一行放不下的分组独占整行。卡片的写法与 Project 卡片相同：左上是工作台名称首字的彩色方块，旁边是完整名称（长名称换行而不截断，前缀相同的工作台仍能区分）；卡片左边缘在团队正在工作时颜色最深，否则随页面最近一次修改由深变浅，约一个月后褪尽。名称下方的发布状态（已发布 vN／草稿 vN，内置项不显示）、“有未发布修改”和更新时间，以及右上角的“页面与绑定设置”按钮，只对能修改该工作台的人显示。右上角的星标（与 Resident 收藏相同的图标和文案）加入或取消收藏，收藏的工作台只出现在收藏组；写入失败时卡片回到原处并提示，星标保持键盘焦点。说明最多显示两行，其下的小标签列出分组之外的其他所属 Project（链接到 Project 页）和“顶部导航”。草稿卡片的边框为虚线。卡片底部是主绑定 Lineage 的团队行：Leader 头像、Lineage 名称（链接到 Society 页）、成员数和当前工作／排队数，有成员工作时带跳动的绿点，没有时显示“空闲”。一个工作台可以绑定多个 Lineage：团队行以 `main` 绑定（没有时取第一个绑定）为主，其余绑定的团队显示为“+N 个团队”，悬停时列出团队名称。工作数和排队数优先取 Leader 的 Family 活动汇总，没有时取 Lineage 的运行状态计数。卡片先显示，团队信息随后用一次 Lineage 列表读取加上 Leader 状态和头像补齐；读取失败只在团队行显示“团队信息暂不可读取”，目录照常可用。团队信息到达或星标移动卡片而重画时，键盘焦点留在原卡片的同一个控件上。搜索覆盖名称、说明、Project，以及全部绑定团队的名称和 Lineage ID；数量和空态由完整加载后的当前可见数据计算，没有匹配时提供“清除筛选”。目录只读取一次工作台列表就显示卡片：内置入口按服务端标记的 `native` 列出，打开目录时不逐个检查内置入口的团队绑定，这项检查留在各内置页面自己的入口。目录列表读取失败时，目录整体进入明确的不可用状态，提供重新加载入口和可展开的错误详情，不把部分结果计作完整目录；重试成功后恢复目录与搜索焦点。已发布项打开运行页，草稿继续编辑，点击卡片空白处等同主操作。目录不挂载创建表单或预览宿主。投影工坊（`studio`）是“创建工作台”背后的设计模块，打开它就是 `?panel=studio`，目录不再单列它的卡片；能修改它的人在 `?panel=studio` 页标题栏看到“投影工坊设置”入口。`?panel=studio` 聚焦团队与需求，`?panel=settings&id=…` 聚焦名称、导航、保存与发布，高级源码／授权绑定及反投影按需展开，均可返回目录。这两个编辑页与 Society 页使用同样的面板工作区：满宽满高，顶部一条紧凑标题栏（“← 所有工作台”、工作台名称和一句用途说明），下方左侧是设置面板，右侧是撑满剩余高度的预览面板。两个面板沿用 Portal 面板的边框、圆角和灰底面板标题栏；设置面板内的各节以分隔线堆叠，折叠项是带箭头的标题行，内容超出时只在设置面板内滚动。预览面板标题栏在页面已发布时提供“打开工作台”。窄屏时两个面板上下排列，整页滚动。`/workbenches/view` 保留原有运行宿主与 Chat。目录展示和本地筛选由 `portal_workbench_catalog.js/.css` 唯一负责，数据加载、编辑与运行路由由 `workbench_studio.js` 负责，模板统一声明脚本依赖。桌面和窄屏均须支持键盘导航、长标题与搜索空态。每个页面的导航位置为 `menu`（菜单中）、`top`（顶部）或 `hidden`（隐藏），修改后立即保存并刷新导航，不受发布版本影响；顶部最多显示 4 个已发布的自定义页面，其余在菜单中；隐藏只是不在导航菜单中显示，`/workbenches` 目录仍列出该页面以便进入设置，不撤销访问权。
+- **顶部导航中的入口名为 Workbenches。** `/workbenches` 是独立目录，版式与 Project 列表一致（decision_46c37026e8ea）。页头左侧是标题“工作台”和一行数字：当前显示的工作台数（有筛选时写作“显示数 / 总数”）、这些工作台绑定的团队数，以及这些团队中正在工作的 Resident 数（团队信息读到之前显示“…”）。页头右侧依次是搜索框、Project 下拉（全部 Project、各 Project、未归属 Project、Portal 内置）、发布状态下拉（全部状态／已发布／草稿；只有能修改至少一个非内置工作台的人看得到草稿，所以只对他们出现）、刷新和“创建工作台”。Project 筛选写在地址 `?project=<ID>` 中，可以直接分享；Project 页“资源”中的工作台入口打开的就是按该 Project 筛选的目录。搜索词、发布状态和折叠的分组按用户保存，刷新和再次打开时恢复。下方按分组列出卡片。分组依次为“收藏”、各 Project（按组内最近更新时间排列）、“未归属 Project”和“Portal 内置”；内置组放在最后，因为顶部导航已经提供这些入口。一个工作台属于多个 Project 时归入第一个 Project 的分组，按某个 Project 筛选时归入该 Project 的分组。收藏组按收藏先后排列，其余组内按更新时间倒序。分组标题与 Project 列表相同，由折叠箭头、名称和数量组成，Project 分组的标题旁有“项目主页”链接。大多数 Project 只有一两个工作台，所以分组并排排列，每组与其卡片同宽；卡片多到一行放不下的分组独占整行。卡片的写法与 Project 卡片相同：左上是工作台名称首字的彩色方块，旁边是完整名称（长名称换行而不截断，前缀相同的工作台仍能区分）；卡片左边缘在团队正在工作时颜色最深，否则随页面最近一次修改由深变浅，约一个月后褪尽。名称下方的发布状态（已发布 vN／草稿 vN，内置项不显示）、“有未发布修改”和更新时间，以及右上角的“页面与绑定设置”按钮，只对能修改该工作台的人显示。右上角的星标（与 Resident 收藏相同的图标和文案）加入或取消收藏，收藏的工作台只出现在收藏组；写入失败时卡片回到原处并提示，星标保持键盘焦点。说明最多显示两行，其下的小标签列出分组之外的其他所属 Project（链接到 Project 页）和“顶部导航”。草稿卡片的边框为虚线。卡片底部是主绑定 Lineage 的团队行：Leader 头像、Lineage 名称（链接到 Society 页）、成员数和当前工作／排队数，有成员工作时带跳动的绿点，没有时显示“空闲”。一个工作台可以绑定多个 Lineage：团队行以 `main` 绑定（没有时取第一个绑定）为主，其余绑定的团队显示为“+N 个团队”，悬停时列出团队名称。工作数和排队数优先取 Leader 的 Family 活动汇总，没有时取 Lineage 的运行状态计数。卡片先显示，团队信息随后用一次 Lineage 列表读取加上 Leader 状态和头像补齐；读取失败只在团队行显示“团队信息暂不可读取”，目录照常可用。团队信息到达或星标移动卡片而重画时，键盘焦点留在原卡片的同一个控件上。搜索覆盖名称、说明、Project，以及全部绑定团队的名称和 Lineage ID；数量和空态由完整加载后的当前可见数据计算，没有匹配时提供“清除筛选”。目录只读取一次工作台列表就显示卡片：内置入口按服务端标记的 `native` 列出，打开目录时不逐个检查内置入口的团队绑定，这项检查留在各内置页面自己的入口。目录列表读取失败时，目录整体进入明确的不可用状态，提供重新加载入口和可展开的错误详情，不把部分结果计作完整目录；重试成功后恢复目录与搜索焦点。已发布项打开运行页，草稿继续编辑，点击卡片空白处等同主操作。目录不挂载创建表单或预览宿主。投影工坊（`studio`）是“创建工作台”背后的设计模块，打开它就是 `?panel=studio`，目录不再单列它的卡片；能修改它的人在 `?panel=studio` 页标题栏看到“投影工坊设置”入口。`?panel=studio` 聚焦团队与需求，`?panel=settings&id=…` 聚焦名称、导航、保存与发布，高级源码／授权绑定及反投影按需展开，均可返回目录。这两个编辑页与 Society 页使用同样的面板工作区：满宽满高，顶部一条紧凑标题栏（“← 所有工作台”、工作台名称和一句用途说明），下方左侧是设置面板，右侧是撑满剩余高度的预览面板。两个面板沿用 Portal 面板的边框、圆角和灰底面板标题栏；设置面板内的各节以分隔线堆叠，折叠项是带箭头的标题行，内容超出时只在设置面板内滚动。预览面板标题栏在页面已发布时提供“打开工作台”。窄屏时两个面板上下排列，整页滚动。`/workbenches/view` 保留原有运行宿主与 Chat。目录展示和本地筛选由 `portal_workbench_catalog.mjs/.css` 唯一负责，数据加载、编辑与运行路由由 `workbench_studio.mjs` 负责，模板统一声明脚本依赖。桌面和窄屏均须支持键盘导航、长标题与搜索空态。每个页面的导航位置为 `menu`（菜单中）、`top`（顶部）或 `hidden`（隐藏），修改后立即保存并刷新导航，不受发布版本影响；顶部最多显示 4 个已发布的自定义页面，其余在菜单中；隐藏只是不在导航菜单中显示，`/workbenches` 目录仍列出该页面以便进入设置，不撤销访问权。
 - **Society 页面可以把工作台作为一种编辑器打开。** Society 页面按当前团队找到相关的工作台，把它们与 Chat、HATG、Preview 并列加入公共组件选择器（Workbench 的 `setEditorTypes`）；关闭组件只关闭视图。绑定配置和团队链接集中在“页面与绑定设置”中。投影身份 `projectionId` 与公共容器上下文 `workbenchId` 是两个不同的值。
 - **自定义页面运行在隔离的 iframe 中。** iframe 设置 `sandbox="allow-scripts allow-forms"`，没有同源权限；内容安全策略禁止网络连接、外部脚本、表单提交目标、子 frame 和 `base` 地址，页面不能 `fetch`、读取 cookie 或本地存储。宿主在页面脚本之前注入 SDK，并校验消息来自这个 iframe 和独立的通信通道。宿主负责身份、绑定和确认，页面负责业务布局和本地交互。
 - **Projection SDK 提供**：`context()`（页面与绑定的上下文）、`hatg(...)`（调用 HATG 指令，见上文）、`eventInputIds(receipt)`（从事件回执中提取已执行 Effect 投递的输入消息 ID，并去重）、`inputResult(...)`（读取一条输入的回复）、`resource("query" | "read" | "resolve" | "read_many" | "resolve_many", …)`（查询资源、读取资源内容，或解析一个或一组资源地址；只支持这五种只读操作。`resolve` 只返回当前用户能否读取该地址、地址指向的资源类型、标题和页面链接，不返回正文，供页面核对对象引用和证据地址）、`state(value)`（读写当前用户在这个页面上的状态）和 `openLineage(binding)`（打开绑定的 Lineage）。

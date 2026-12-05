@@ -1,4 +1,3 @@
-// @classic PortalResidentMenuTransfer
 export default (() => {
   "use strict";
 

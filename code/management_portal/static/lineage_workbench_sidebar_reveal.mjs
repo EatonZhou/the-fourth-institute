@@ -1,4 +1,3 @@
-// @classic PortalLineageWorkbenchSidebarReveal
 export default (() => {
   "use strict";
 

@@ -4,6 +4,7 @@
 """
 from __future__ import annotations
 
+from tests.support import lineage_graph_changes as graph_changes
 from tests.support.lineage_primitives_test_support import ACTOR, DELIVER, WORK_A, WORK_B, WORK_C, _worker, exercise_effect_failure_event_source, primitive_store
 from tests.support import society_service_test_support as lineage_test_support
 
@@ -16,7 +17,7 @@ import pytest
 
 from management_common.principal.principal_core import OperationIdentity
 
-from management_portal.society_service.lineage import domain as lineage_domain, graph_edits as lineage_graph_edits, lifecycle as lineage_lifecycle, program_edits as lineage_program_edits, program_effect_execution as lineage_program_effect_execution, reads as lineage_reads, state as lineage_state
+from management_portal.society_service.lineage import domain as lineage_domain, graph_edits as lineage_graph_edits, lifecycle as lineage_lifecycle, program_effect_execution as lineage_program_effect_execution, reads as lineage_reads, state as lineage_state
 from management_portal.society_service.lineage import event_conditions as lineage_event_conditions, program_execution as lineage_program_execution
 from management_portal.society_service.graph import runtime as component_runtime; from management_portal.society_service.lineage import graph_state as lineage_graph_state
 from management_portal.society_service import invariant_locks, state_store
@@ -78,7 +79,7 @@ def test_all_primitive_creation_paths_allocate_without_overlaps(primitive_store:
     clock["now"] = "2026-01-01T00:00:01Z"
     if entry == "create":
         for index in range(5):
-            lineage = lineage_program_edits.create_lineage_program_component(lineage_id, {
+            lineage = graph_changes.create_component(lineage_id, {
                 "kind": "event_source", "title": f"自动事件 {index}",
                 "expected_revision": lineage["revision"], "x": None, "y": None,
                 "created_by_principal_id": WORK_A,
@@ -121,9 +122,11 @@ def test_all_primitive_creation_paths_allocate_without_overlaps(primitive_store:
     lineage_lifecycle.update_lineage_layout(lineage_id, {
         "positions": [{"id": moved["id"], "x": 300, "y": -250}],
     }, ACTOR)
-    result = lineage_program_edits.save_lineage_program_component(lineage_id, {
-        "expected_revision": current["revision"], "component_id": moved["id"], "component": {"title": "保留手动位置"},
-    }, ACTOR)
+    result = graph_changes.change(
+            lineage_id, ACTOR,
+            {"op": "update", "kind": 'component', "id": moved['id'], "changes": {'title': '保留手动位置'}},
+            revision=current['revision'],
+        )
     assert result["component"]["x"] == 300 and result["component"]["y"] == -250
 
 
@@ -448,18 +451,11 @@ def test_connecting_event_wires_preserves_authored_event_configuration(
         ACTOR,
     )
 
-    watched = lineage_program_edits.save_lineage_program_wire(
-        created["lineage_id"],
-        {
-            "expected_revision": created["revision"],
-            "kind": "watch",
-            "source": "event_source_preserved_config",
-            "source_port": "watch",
-            "target": WORK_A,
-        },
-        ACTOR,
-        operation="create",
-    )
+    watched = graph_changes.change(
+            created['lineage_id'], ACTOR,
+            {"op": "create", "kind": "wire", "value": {"kind": 'watch', "source": 'event_source_preserved_config', "source_port": 'watch', "target": WORK_A}, "ref": "new"},
+            revision=created['revision'],
+        )
     component = next(
         item
         for item in watched["lineage"]["program"]["components"]
@@ -467,12 +463,11 @@ def test_connecting_event_wires_preserves_authored_event_configuration(
     )
     assert component["config"] == expected_config
 
-    connected = lineage_program_edits.save_lineage_program_wire(
-        created["lineage_id"],
-        {'expected_revision': watched['lineage']['revision'], 'kind': 'route', 'source': 'event_source_preserved_config', 'source_port': 'output', 'target': WORK_B, 'target_port': 'invoke'},
-        ACTOR,
-        operation="create",
-    )
+    connected = graph_changes.change(
+            created['lineage_id'], ACTOR,
+            {"op": "create", "kind": "wire", "value": {"kind": 'route', "source": 'event_source_preserved_config', "source_port": 'output', "target": WORK_B, "target_port": 'invoke'}, "ref": "new"},
+            revision=watched['lineage']['revision'],
+        )
     component = next(
         item
         for item in connected["lineage"]["program"]["components"]
@@ -2123,16 +2118,13 @@ def test_deleting_an_observed_source_cascades_its_runtime_watchers(
         ACTOR,
     )
 
-    deleted = lineage_program_edits.delete_lineage_program_component(
-        created["lineage_id"],
-        {
-            "component_id": "event_source_delete_origin",
-            "expected_revision": created["revision"],
-        },
-        ACTOR,
-    )
+    deleted = graph_changes.change(
+            created['lineage_id'], ACTOR,
+            {"op": "delete", "kind": "component", "id": 'event_source_delete_origin'},
+            revision=created['revision'],
+        )
 
-    assert deleted["deleted_component_ids"] == [
+    assert [item for item in deleted["deleted_ids"] if item.startswith("event_source_")] == [
         "event_source_delete_budget",
         "event_source_delete_failure",
         "event_source_delete_origin",
@@ -2635,12 +2627,11 @@ def test_completion_without_an_output_wire_is_not_replayed_after_connecting(
         WORK_A, latest_completion["message_id"], ACTOR,
         at=latest_completion["completed_at"],
     )
-    connected = lineage_program_edits.save_lineage_program_wire(
-        created["lineage_id"],
-        {'expected_revision': created['revision'], 'kind': 'route', 'source': 'event_source_unrouted_completion', 'source_port': 'output', 'target': WORK_B, 'target_port': 'invoke'},
-        ACTOR,
-        operation="create",
-    )
+    connected = graph_changes.change(
+            created['lineage_id'], ACTOR,
+            {"op": "create", "kind": "wire", "value": {"kind": 'route', "source": 'event_source_unrouted_completion', "source_port": 'output', "target": WORK_B, "target_port": 'invoke'}, "ref": "new"},
+            revision=created['revision'],
+        )
     assert connected["wire"]["kind"] == "route"
     historical = lineage_test_support.emit_resident_completion(
         created["lineage_id"],
@@ -2791,20 +2782,14 @@ def test_effect_endpoint_references_edit_the_same_named_target_wires(
         ACTOR,
     )
 
-    bound = lineage_program_edits.save_lineage_program_component(
-        created["lineage_id"],
-        {
-            "expected_revision": created["revision"],
-            "component_id": "effect_direct_endpoint",
-            "component": {
-                "config": deepcopy(DELIVER),
-            },
-            "endpoint_reference_ids": {"target": WORK_A},
-        },
-        ACTOR,
-    )
-    assert len(bound["created_wire_ids"]) == 1
-    endpoint_wire_id = bound["created_wire_ids"][0]
+    bound = graph_changes.change(
+                created['lineage_id'], ACTOR,
+                {"op": "update", "kind": 'component', "id": 'effect_direct_endpoint', "changes": {'config': deepcopy(DELIVER)}},
+                {"op": "create", "kind": "wire", "value": {"kind": "target", "source": 'effect_direct_endpoint', "source_port": 'target', "target": WORK_A}, "ref": 'target'},
+                revision=created['revision'],
+            )
+    assert len(bound["created_ids"]) == 1
+    endpoint_wire_id = bound["created_ids"][0]
     assert bound["lineage"]["program"]["wires"] == [
         {
             "id": endpoint_wire_id,
@@ -2815,38 +2800,23 @@ def test_effect_endpoint_references_edit_the_same_named_target_wires(
         }
     ]
 
-    retargeted = lineage_program_edits.save_lineage_program_component(
-        created["lineage_id"],
-        {
-            "expected_revision": bound["lineage"]["revision"],
-            "component_id": "effect_direct_endpoint",
-            "component": {
-                "config": deepcopy(DELIVER),
-            },
-            "endpoint_reference_ids": {"target": WORK_B},
-        },
-        ACTOR,
-    )
-    assert retargeted["created_wire_ids"] == []
-    assert retargeted["updated_wire_ids"] == [endpoint_wire_id]
+    retargeted = graph_changes.change(
+            created['lineage_id'], ACTOR,
+            {"op": "update", "kind": 'component', "id": 'effect_direct_endpoint', "changes": {'config': deepcopy(DELIVER)}},
+            {"op": "update", "kind": "wire", "id": endpoint_wire_id, "changes": {"target": WORK_B}},
+            revision=bound['lineage']['revision'],
+        )
+    assert retargeted["created_ids"] == []
+    assert endpoint_wire_id in retargeted["updated_ids"]
     assert retargeted["lineage"]["program"]["wires"][0]["target"] == WORK_B
 
-    handed_off = lineage_program_edits.save_lineage_program_component(
-        created["lineage_id"],
-        {
-            "expected_revision": retargeted["lineage"]["revision"],
-            "component_id": "effect_direct_endpoint",
-            "component": {
-                "config": deepcopy(HANDOFF),
-            },
-            "endpoint_reference_ids": {
-                "source": WORK_A,
-                "target": WORK_B,
-            },
-        },
-        ACTOR,
-    )
-    assert len(handed_off["created_wire_ids"]) == 1
+    handed_off = graph_changes.change(
+            created['lineage_id'], ACTOR,
+            {"op": "update", "kind": 'component', "id": 'effect_direct_endpoint', "changes": {'config': deepcopy(HANDOFF)}},
+            {"op": "create", "kind": "wire", "value": {"kind": "target", "source": 'effect_direct_endpoint', "source_port": 'source', "target": WORK_A}, "ref": 'source'},
+            revision=retargeted['lineage']['revision'],
+        )
+    assert len(handed_off["created_ids"]) == 1
     assert {
         wire["source_port"]: wire["target"]
         for wire in handed_off["lineage"]["program"]["wires"]
@@ -2860,43 +2830,25 @@ def test_effect_endpoint_references_edit_the_same_named_target_wires(
         for wire in handed_off["lineage"]["program"]["wires"]
         if wire["source_port"] == "source"
     )
-    cleared = lineage_program_edits.save_lineage_program_component(
-        created["lineage_id"],
-        {
-            "expected_revision": handed_off["lineage"]["revision"],
-            "component_id": "effect_direct_endpoint",
-            "component": {
-                "config": deepcopy(HANDOFF),
-            },
-            "endpoint_reference_ids": {
-                "source": "",
-                "target": WORK_B,
-            },
-        },
-        ACTOR,
-    )
-    assert cleared["removed_wire_ids"] == [source_wire_id]
+    cleared = graph_changes.change(
+            created['lineage_id'], ACTOR,
+            {"op": "update", "kind": 'component', "id": 'effect_direct_endpoint', "changes": {'config': deepcopy(HANDOFF)}},
+            {"op": "delete", "kind": "wire", "id": source_wire_id},
+            revision=handed_off['lineage']['revision'],
+        )
+    assert cleared["deleted_ids"] == [source_wire_id]
     assert {
         wire["source_port"]: wire["target"]
         for wire in cleared["lineage"]["program"]["wires"]
     } == {"target": WORK_B}
 
     lineage_lifecycle.create_lineage({"title": "External source", "nodes": [_worker(WORK_C)]}, ACTOR)
-    external_source = lineage_program_edits.save_lineage_program_component(
-        created["lineage_id"],
-        {
-            "expected_revision": cleared["lineage"]["revision"],
-            "component_id": "effect_direct_endpoint",
-            "component": {
-                "config": deepcopy(HANDOFF),
-            },
-            "endpoint_reference_ids": {
-                "source": WORK_C,
-                "target": WORK_B,
-            },
-        },
-        ACTOR,
-    )
+    external_source = graph_changes.change(
+            created['lineage_id'], ACTOR,
+            {"op": "update", "kind": 'component', "id": 'effect_direct_endpoint', "changes": {'config': deepcopy(HANDOFF)}},
+            {"op": "create", "kind": "wire", "value": {"kind": "target", "source": 'effect_direct_endpoint', "source_port": 'source', "target": WORK_C}, "ref": 'source'},
+            revision=cleared['lineage']['revision'],
+        )
     assert {
         wire["source_port"]: wire["target"]
         for wire in external_source["lineage"]["program"]["wires"]
@@ -2932,27 +2884,19 @@ def test_packet_retargets_the_same_typed_wire(
         ACTOR,
     )
 
-    proposed = lineage_program_edits.save_lineage_program_wire(
-        created["lineage_id"],
-        {
-            "expected_revision": created["revision"],
-            "wire_id": "wire_packet_endpoint_edit",
-            "wire": {'kind': 'route', 'source': WORK_D, 'source_port': 'output', 'target': 'effect_endpoint_edit', 'target_port': 'invoke'},
-        },
-        ACTOR,
-    )
+    proposed = graph_changes.change(
+            created['lineage_id'], ACTOR,
+            {"op": "update", "kind": 'wire', "id": 'wire_packet_endpoint_edit', "changes": {'source': WORK_D, 'source_port': 'output', 'target': 'effect_endpoint_edit', 'target_port': 'invoke'}},
+            revision=created['revision'],
+        )
     assert proposed["wire"]["id"] == "wire_packet_endpoint_edit"
     assert proposed["wire"]["target"] == "effect_endpoint_edit"
 
-    direct = lineage_program_edits.save_lineage_program_wire(
-        created["lineage_id"],
-        {
-            "expected_revision": proposed["lineage"]["revision"],
-            "wire_id": "wire_packet_endpoint_edit",
-            "wire": {'kind': 'route', 'source': WORK_D, 'source_port': 'output', 'target': WORK_A, 'target_port': 'invoke'},
-        },
-        ACTOR,
-    )
+    direct = graph_changes.change(
+            created['lineage_id'], ACTOR,
+            {"op": "update", "kind": 'wire', "id": 'wire_packet_endpoint_edit', "changes": {'source': WORK_D, 'source_port': 'output', 'target': WORK_A, 'target_port': 'invoke'}},
+            revision=proposed['lineage']['revision'],
+        )
     assert direct["wire"]["target"] == WORK_A
     assert direct["wire"]["target_port"] == "invoke"
 

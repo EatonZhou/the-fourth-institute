@@ -151,7 +151,7 @@ def filter_visible_resident_ids(
     """Project visible identities for a trusted internal directory consumer."""
 
     records = visible_resident_records(resident_ids, actor, service_actor)
-    return {"schema": "tfi.resident-read-access-projection.v1",
+    return {"schema": "tfi.resident-read-access-projection",
             "resident_ids": [record["resident_id"] for record in records]}
 
 

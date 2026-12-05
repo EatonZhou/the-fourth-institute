@@ -1,7 +1,6 @@
 """Personal Paper bookmarks; read access remains owned by ResourceService."""
 from __future__ import annotations
 
-import json
 import re
 from uuid import uuid4
 
@@ -12,11 +11,8 @@ from management_portal.identity import presentation_store
 def set_resident_collaboration(actor, enabled):
     """Site policy for named archives. Only the site administration instruction calls this."""
     with presentation_store.database().transaction("paper-archive-policy") as db:
-        db.execute("""INSERT INTO associations(actor,namespace,association_key,value_json,updated_at)
-            VALUES ('@portal','paper-policy','resident-archive-collaboration',%s::jsonb,now())
-            ON CONFLICT(actor,namespace,association_key) DO UPDATE
-            SET value_json=excluded.value_json,updated_at=excluded.updated_at""",
-            (json.dumps({"enabled": enabled, "updated_by": actor}),))
+        presentation_store.write_association(db, "@portal", "paper-policy", "resident-archive-collaboration",
+                                             {"enabled": enabled, "updated_by": actor})
     return {"enabled": enabled}
 
 
@@ -30,9 +26,8 @@ def _archive_owner(actor, owner, *, named):
         raise PermissionError("Only named archives support Resident collaboration")
     owner = validate_user_id(owner)
     with presentation_store.database().read() as db:
-        row = db.execute("""SELECT value_json FROM associations WHERE actor='@portal'
-            AND namespace='paper-policy' AND association_key='resident-archive-collaboration'""").fetchone()
-    if not row or row[0].get("enabled") is not True:
+        policy = presentation_store.association_value(db, "@portal", "paper-policy", "resident-archive-collaboration")
+    if not policy or policy.get("enabled") is not True:
         raise PermissionError("Resident archive collaboration is disabled")
     return owner
 
@@ -42,10 +37,7 @@ def archives(actor: str, paper_id: str = "", *, owner=None) -> list[dict]:
     if paper_id and target != actor:
         get_resource_service().get(paper_id, actor=actor)
     with presentation_store.database().read() as connection:
-        names = [row[0] for row in connection.execute(
-            "SELECT association_key FROM associations WHERE actor=%s AND namespace='paper-archives' ORDER BY association_key",
-            (target,),
-        )]
+        names = presentation_store.association_keys(connection, target, "paper-archives")
         saved = {row[0] for row in connection.execute(
             "SELECT surface FROM favorites WHERE actor=%s AND target_id=%s", (target, paper_id),
         )} if paper_id else set()
@@ -60,8 +52,7 @@ def create_archive(actor: str, name: str, *, owner=None):
     if not actor:
         raise PermissionError("authenticated actor required")
     with presentation_store.database().transaction("paper-archives:" + target) as connection:
-        connection.execute("""INSERT INTO associations(actor,namespace,association_key,value_json,updated_at)
-            VALUES (%s,'paper-archives',%s,'{}',now()) ON CONFLICT DO NOTHING""", (target, name))
+        presentation_store.write_association(connection, target, "paper-archives", name, {}, mode="create")
     return {"name": name}
 
 
@@ -98,13 +89,9 @@ def set_favorite(actor: str, paper_id: str, favorite: bool, archive: str = '', *
 def _tree(connection, actor, archive):
     if not isinstance(archive, str) or not archive:
         raise ValueError("Select a named archive")
-    row = connection.execute(
-        "SELECT value_json FROM associations WHERE actor=%s AND namespace='paper-archives' AND association_key=%s",
-        (actor, archive),
-    ).fetchone()
-    if not row:
+    value = presentation_store.association_value(connection, actor, "paper-archives", archive)
+    if value is None:
         raise ValueError("Unknown archive")
-    value = row[0]
     return {"folders": value.get("folders", []), "placements": value.get("placements", {})}
 
 
@@ -120,11 +107,7 @@ def archive_tree(actor, archive, *, owner=None):
 
 
 def _save_tree(connection, actor, archive, tree):
-    connection.execute(
-        "UPDATE associations SET value_json=%s::jsonb, updated_at=now() "
-        "WHERE actor=%s AND namespace='paper-archives' AND association_key=%s",
-        (json.dumps(tree), actor, archive),
-    )
+    presentation_store.write_association(connection, actor, "paper-archives", archive, tree, mode="update")
 
 
 def _require_folder(tree, folder_id):

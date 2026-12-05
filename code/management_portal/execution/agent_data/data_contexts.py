@@ -13,7 +13,7 @@ from .data_executions import ExecutionRecords
 from .data_segments import SegmentRecords, read_segment_members, read_segments
 from .sequence_storage import member_positions_sql
 from .record_values import in_batches, stable_segment_id, utc_now
-from .data_traces import PROVIDER_TURN_SQL, agent_trace, locked_trace, place_operation, trace_id, trace_rows
+from .data_traces import PROVIDER_TURN_SQL, agent_trace, insert_trace_member, locked_trace, place_operation, trace_id, trace_rows
 from .operations import put_operation
 from ..context.turns import context_turn_starts, is_context_turn_input
 
@@ -85,28 +85,34 @@ def _session_window(connection: Any, session_ref: str, agent_id: str) -> tuple[s
         sequence_id = trace_id(connection, owner)
         if not sequence_id:
             continue
-        own = connection.execute(
-            "WITH session_executions AS MATERIALIZED ("
-            "SELECT execution_id FROM executions WHERE provider_session_ref=%s) "
-            "SELECT MIN(member.ordinal) AS first, MAX(member.ordinal) AS last "
-            "FROM session_executions execution JOIN segments segment "
-            "ON segment.execution_id=execution.execution_id AND segment.execution_id<>'' "
-            f"CROSS JOIN LATERAL {member_positions_sql('segment.segment_key')} member "
-            "WHERE member.sequence_id=%s", (session_ref, sequence_id),
+        window = connection.execute(
+            """WITH owner AS MATERIALIZED (
+                   SELECT sequence_key,tail_key FROM sequences WHERE sequence_id=%s
+               ), blocks AS MATERIALIZED (
+                   SELECT tail_key AS block_key,1::bigint AS lo,NULL::bigint AS hi,0::bigint AS delta FROM owner
+                   UNION ALL
+                   SELECT block_key,block_first,block_first+member_count,first_ordinal-block_first
+                   FROM sequence_prefixes JOIN owner USING(sequence_key)
+               ), deliveries AS MATERIALIZED (
+                   SELECT p.ordinal,s.segment_key FROM owner JOIN operation_positions p USING(sequence_key)
+                   JOIN agent_operations o USING(operation_id)
+                   LEFT JOIN segments s ON s.segment_id=o.data_json->>'last_segment_id'
+                   WHERE o.session_ref=%s AND o.kind='context_received'
+               ), candidates AS (
+                   SELECT s.segment_key,true AS own FROM executions e JOIN segments s USING(execution_id)
+                   WHERE e.provider_session_ref=%s AND s.execution_id<>''
+                   UNION ALL SELECT segment_key,false FROM deliveries WHERE segment_key IS NOT NULL
+               ), positions AS (
+                   SELECT m.ordinal+b.delta AS ordinal,c.own FROM candidates c
+                   JOIN sequence_members m USING(segment_key) JOIN blocks b ON b.block_key=m.block_key
+                   AND m.ordinal>=b.lo AND (b.hi IS NULL OR m.ordinal<b.hi)
+               )
+               SELECT least(min(ordinal) FILTER (WHERE own),(SELECT min(ordinal) FROM deliveries)) AS first,
+                      max(ordinal) AS last FROM positions""",
+            (sequence_id, session_ref, session_ref),
         ).fetchone()
-        delivery = connection.execute(
-            "SELECT MIN(position.ordinal) AS first, MAX(last_member.ordinal) AS last "
-            "FROM positioned_operations position JOIN agent_operations operation USING(operation_id) "
-            "LEFT JOIN segments last_segment ON last_segment.segment_id=operation.data_json->>'last_segment_id' "
-            f"LEFT JOIN LATERAL {member_positions_sql('last_segment.segment_key')} last_member "
-            "ON last_member.sequence_id=position.sequence_id "
-            "WHERE position.sequence_id=%s AND operation.session_ref=%s AND operation.kind='context_received'",
-            (sequence_id, session_ref),
-        ).fetchone()
-        starts = [int(row["first"]) for row in (own, delivery) if row["first"] is not None]
-        ends = [int(row["last"]) for row in (own, delivery) if row["last"] is not None]
-        if starts and ends:
-            return sequence_id, min(starts), max(ends)
+        if window["first"] is not None and window["last"] is not None:
+            return sequence_id, int(window["first"]), int(window["last"])
     return None
 
 
@@ -116,7 +122,8 @@ def session_transcript_ids(connection: Any, session_ref: str, *, agent_id: str =
         return []
     sequence_id, first, last = window
     return [str(row["segment_id"]) for row in connection.execute(
-        "SELECT segment_id FROM sequence_segments WHERE sequence_id=%s AND ordinal BETWEEN %s AND %s ORDER BY ordinal",
+        "SELECT s.segment_id FROM sequence_member_keys m JOIN segments s USING(segment_key) "
+        "WHERE m.sequence_key=(SELECT sequence_key_of(%s)) AND m.ordinal BETWEEN %s AND %s ORDER BY m.ordinal",
         (sequence_id, first, last),
     ).fetchall()]
 
@@ -404,6 +411,51 @@ class AgentContexts:
                 connection, agent_id, before_message_id=message_id, respect_latest_reset=True, binding_id=binding_id,
             )
 
+    def insert_import_checkpoint(self, agent_id, *, source_ids, segment_id, items, serialize,
+                                 actor, execution_id):
+        """Place the frozen replacement immediately after its last source.
+
+        Keep context outside the imported suffix, including a concurrently
+        queued input after the source boundary. The caller records the import
+        intent in the same transaction.
+        """
+        with self.database.transaction() as connection:
+            trace = locked_trace(connection, agent_id, actor)
+            last = connection.execute(
+                "SELECT ordinal FROM sequence_segments WHERE sequence_id=%s AND segment_id=%s",
+                (trace, source_ids[-1]),
+            ).fetchone()
+            if not last:
+                raise ValueError("Import source is outside the Agent trace")
+            previous = connection.execute(
+                "SELECT 1 FROM sequence_segments WHERE sequence_id=%s AND segment_id=%s",
+                (trace, segment_id),
+            ).fetchone()
+            if previous:
+                history = self.segments.segment(segment_id)["content"]["replacement_history"]
+                if history[-len(items):] != items:
+                    raise ValueError("Import checkpoint identity refers to a different wire history")
+                return len(history) - len(items)
+            position = last["ordinal"] + 1
+            rows = _context_rows(connection, trace, 1, position)
+            source_set = set(source_ids)
+            ordered = [row["segment_id"] for row in rows if row["segment_id"] in source_set]
+            if ordered != source_ids:
+                raise ValueError("Import source order or context boundary changed")
+            start = next(i for i, row in enumerate(rows) if row["segment_id"] == source_ids[0])
+            omitted = [row for row in rows[start:] if row["segment_id"] not in source_set]
+            if omitted and serialize(_snapshot(connection, omitted)["segments"]):
+                raise ValueError("Cannot replace an interleaved Agent history")
+            prefix = serialize(_snapshot(connection, rows[:start])["segments"]) if start else []
+            self.segments.put_segment(
+                segment_id=segment_id, segment_type="compaction", content_type="application/json",
+                content={"replacement_history": prefix + items}, created_by_agent_id=agent_id,
+                created_by_actor_ref=actor, performed_by_actor_ref="codex", execution_id=execution_id,
+                compressed_source_ids=[row["segment_id"] for row in rows],
+            )
+            insert_trace_member(connection, trace, position, segment_id)
+            return len(prefix)
+
     def context_evidence_snapshot(self, agent_id: str) -> dict[str, Any]:
         """Read audit counts, effective context and bounded import facts atomically.
 
@@ -419,7 +471,7 @@ class AgentContexts:
             if observation["isolation"] != "repeatable read" or observation["read_only"] != "on":
                 raise RuntimeError("Context evidence requires a read-only repeatable-read snapshot")
             trace = agent_trace(connection, agent_id)
-            positions = {"schema": "tfi.trace-position-evidence.v1",
+            positions = {"schema": "tfi.trace-position-evidence",
                          "sampled_at": iso_time(observation["sampled_at"]),
                          "consistency": "repeatable_read_read_only",
                          "trace_id": trace["sequence_id"] if trace else "",
@@ -491,8 +543,13 @@ class AgentContexts:
             identities = list(dict.fromkeys(
                 str(ref["segment_id"]) for item in imports for ref in item["content"]["segments"]
             ))
+            identities.extend({item["content"]["checkpoint_segment_id"] for item in imports
+                               if item["content"].get("checkpoint_segment_id")})
             segments = {item["segment_id"]: item for item in read_segments(connection, identities)}
             for item in imports:
+                checkpoint = item["content"].get("checkpoint_segment_id")
+                if checkpoint:
+                    item["checkpoint"] = segments[checkpoint]["content"]["replacement_history"]
                 item["segments"] = [
                     {**segments[ref["segment_id"]], "provider_turn_id": str(ref.get("provider_turn_id") or "")}
                     for ref in item["content"]["segments"]
@@ -502,7 +559,7 @@ class AgentContexts:
                     "compressed_from": compressed_from[:2000],
                     "compressed_from_truncated": len(compressed_from) > 2000,
                     "trace_positions": positions,
-                    "transformations": [{"schema": "tfi.trace-transformation.v1", "receipt_id": row["receipt_id"],
+                    "transformations": [{"schema": "tfi.trace-transformation", "receipt_id": row["receipt_id"],
                                          "operation_id": row["operation_id"], "operation_type": row["operation_type"],
                                          "target_segment_id": row["target_segment_id"], "sources": row["sources"],
                                          **row["position"]}

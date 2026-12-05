@@ -32,7 +32,7 @@ class HealthRows:
             "dispatch_interval_min_seconds": 3, "dispatch_interval_max_seconds": 5,
         }}
         self.metadata = {
-            "quota:account:0": {"remaining_percent": 0, "observed_at": 1000, "status": "reserved", "automatic_paused": True},
+            "quota:account:0": {"remaining_percent": 0, "observed_at": 1000, "status": "reserved"},
             "quota_threshold:account:0": {"unit": "%", "value": 7},
         }
         self.active = [{"status": "queued", "request_json": {"account": f"account:{n}"}}

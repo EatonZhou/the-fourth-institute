@@ -153,11 +153,16 @@ export const lessons = {
     {principal_id:'明确指定被检查的主体。', instruction:'要检查的具名指令。', arguments:'拟调用的真实参数，用来解析受影响对象。'}, [
       request('CheckInstructionPermission', {principal_id:'resident_demo',instruction:'ReadResource',arguments:{address:'article_demo'}}, 'check', '检查读取权限', ['主体与资源均存在', '示例权限方案允许读取'], ['返回检查判断', '不读取 article_demo 正文'], {principal_id:'resident_demo',scheme_id:'demo',allowed:true,requests:[]}, '示例省略具体命中表项；允许结果不能替代 ReadResource 实际调用时的鉴权。对一个 A 节点与资源的直接判断使用 CheckPermission。'),
     ], 'management_portal/hatg/catalog/permission.py'),
-  GetGpuStatus: lesson('没有设备数据，能否解释为 GPU 空闲？', 'Portal Web 返回所选设备的状态。设备集合为空和设备利用率为零，是两个不同事实。', 'receipt',
-    {device_id:'可指定一台设备；省略时读取设备组。', refresh:'是否强制刷新状态采集。'}, [
-      variant('group', '读取设备组', ['未指定 device_id'], ['devices：设备状态集合'], {devices:[{example:'设备状态对象；本例不包含真实指标'}]}, '这是回执形状的示意，没有生成随机实时负载，也没有实际采集设备。'),
-      variant('unknown', '未知设备', ['device_id：未知示例 ID'], ['devices：空集合'], {devices:[]}, '空集合表示没有对应设备结果，不能画成利用率 0% 的健康设备。'),
-    ], 'management_portal/web/web_isa.py#L833'),
+  GetDeviceStatus: lesson('未知的 GPU 会返回什么？', '选择 GPU 并指定设备 ID，可以区分没有匹配设备和利用率为零。', 'receipt',
+    {kind:'gpu 读取 GPU 状态。', device_id:'指定一台设备。'}, [
+      request('GetDeviceStatus', {kind:'gpu',device_id:'unknown_demo'}, 'unknown', '未知设备', ['按设备 ID 查找'], ['没有匹配的 GPU'], {devices:[]}, '空集合表示没有匹配设备。'),
+    ], 'management_portal/hatg/catalog/environment.py'),
+  ListBoardEntries: lesson('读取黑板会推进已读位置吗？', '读取从已读位置之后开始，推进位置需要单独调用 SetBoardReadPosition。', 'receipt',
+    {lineage_id:'黑板所在 Lineage。', board_id:'目标黑板。'}, [
+      request('ListBoardEntries', {lineage_id:'lineage_demo',board_id:'board_demo'}, 'caught_up', '读到末尾',
+        ['调用者有读连线', '已读位置和最新序号都是 8'], ['本页为空', '已读位置仍是 8'],
+        {entries:[],latest_seq:8,earliest_seq:1,read_seq:8}, '后续出现新条目时可从这个位置继续读取。'),
+    ], 'management_portal/hatg/catalog/blackboard.py'),
   GetInstructionExecution: lesson('执行记录为什么要找原来的拥有服务？', '入口从 instruction_id 的服务标记识别记录归属。记录只在保留期内存在，业务对象需要另行读取。', 'routing',
     {instruction_id:'含服务标记的执行 ID，例如 inst_res_… 指向 ResourceService。', instruction:'没有执行 ID 时，与原 idempotency_key 配对查询；按参数分流的指令不接受这种查法。', idempotency_key:'原修改调用的非空幂等键，与 instruction 配对，不能和 instruction_id 混用。', lineage_id:'实际授权目标取自保存记录的真实归属，请求参数不能覆盖。'}, [
       variant('record', '有持久记录的修改', ['inst_res_demo'], ['入口读取 res 标记', '路由 ResourceService', '返回状态与业务对象引用'], {status:'committed',references:{example:'业务对象引用；另行读取其内容'}}, '这不是原始完整响应回放。查询状态后，用业务对象的读取指令查看当前内容。'),
@@ -177,6 +182,7 @@ export const categoryNotes = {
   family:'把成员、接待、路由与团队维护组织在一起。',
   family_internal:'门面成员、原消息转交、关联回复与汇总；策略由工作流和共享状态表达。',
   template:'按登记类型复用结构与生成规则。',
+  blackboard:'读取和发布团队黑板条目，维护调用者的已读位置。',
   discussion:'聊天室、消息与成员互动。',
   organization:'组织归属与迁移保持对象身份连续。',
   permission:'权限方案、权限表项、临时凭证和有效权限由权限领域负责。', environment:'查询运行环境，或请求改变服务和模型配置。',

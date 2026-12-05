@@ -56,6 +56,17 @@ def ask_resolution(lineage_id: str, wire_id: str, hold: dict) -> None:
     """
     from ..graph.failure_notifications import recipients as effect_recipients
 
+    if hold.get("instruction") == "DeliverMessage" and not hold.get("activation_key"):
+        recipients = admins(lineage_id)
+        if recipients:
+            instruction_id = hold["instruction_id"]
+            lineage_human_notifications.create_notification(
+                lineage_id, notification_id=f"delivery-resolution:{instruction_id}",
+                title="连线投递结果待复查", severity="warning", created_by="portal", recipients=recipients,
+                message=f"连线 {wire_id} 向 {hold.get('target_id')} 投递后结果未知。"
+                        f"请用 GetInstructionExecution 核对 {instruction_id} 和目标输入，"
+                        "由维护人员登记核对结果。")
+        return
     effect_id, key = hold["effect_id"], hold["activation_key"]
     recipients = effect_recipients(lineage_id, effect_id) or admins(lineage_id)
     if not recipients:

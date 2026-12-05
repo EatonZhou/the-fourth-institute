@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-11-29'
 version:
-  number: 28
+  number: 29
   created_at: "2026-11-29"
   created_by:
     user: ""
     agent: "resident_9edb49ed68fb"
-  updated_at: "2026-11-30T07:41:03Z"
+  updated_at: "2026-12-05T19:22:05Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -68,7 +68,7 @@ links:
 
 功能包分别提供工具能力声明和拥有服务的处理函数。运行时装配按已安装功能配对能力与执行路由；ResourceService 普通读取和启动不把磁盘声明同步到库。内置 Tool 内容由显式发布或新实例安装调用资源属主：发布从 Release 当前完整提交的不可变源码快照加载声明，新实例从通过完整清单校验的 engineering 包源码加载。显式安装依工具键幂等登记，内容与版本审计同事务提交；重复安装不增加版本，失败不提交部分内容并可重试。未提交的 Dev/Release 编辑不参与安装。移除声明仍保留旧工具身份、历史绑定与审计；用户登记工具的编辑和删除不被复原。拥有服务内核仍按真实调用者授权并执行。发布回执记录源码提交或安装包摘要及声明摘要，内容安装失败时保留真实发布阶段、尚不排队激活。
 
-Tool 的当前记录与版本审计由 ResourceService 的 tool_storage 负责，分别保存在既有 resource_registry schema 的 tool_records、tool_revisions；身份、版本和唯一工具键/名称有表级约束，完整记录仍按原 JSONB/路径编码保存。Tool 不再使用泛型 registry_documents；registry_collections 的两个计数仍承担投影失效通知合同。显式安装遇到旧 Tool 集合必须拒绝，存量转换由外置维护器在退出旧 writer 的切换步骤内完成：共用写锁后复核预检、逐条复制与回读、删除旧集合、加数据库写入围栏，同事务提交；失败整体回滚。恢复保留切换后已提交的记录与审计，不以旧快照覆盖并发新值。普通读与写均无旧新双读或自动迁移。
+Tool 的当前记录与版本审计由 ResourceService 的 tool_storage 负责，分别保存在既有 resource_registry schema 的 tool_records、tool_revisions；身份、版本和唯一工具键/名称有表级约束，完整记录仍按原 JSONB/路径编码保存。registry_collections 的两个计数仍承担投影失效通知合同。显式安装遇到旧 Tool 集合必须拒绝，存量转换由外置维护器在退出旧 writer 的切换步骤内完成：共用写锁后复核预检、逐条复制与回读、删除旧集合、加数据库写入围栏，同事务提交；失败整体回滚。恢复保留切换后已提交的记录与审计，不以旧快照覆盖并发新值。普通读与写均无旧新双读或自动迁移。
 
 ### 工具与 Skill
 

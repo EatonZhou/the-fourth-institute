@@ -1,4 +1,3 @@
-// @classic PortalWorkspaceSurfacePanelChrome
 export default (() => {
   "use strict";
 

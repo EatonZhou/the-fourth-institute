@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import pytest
 
 from management_portal.features.paper import conversations as conversations, chat_research as research
-from management_portal.web.portal_ui_state import get_portal_ui_state_store
+from management_portal.identity.presentation_store import get_portal_ui_state_store
 from management_portal.hatg.contracts import InstructionError
 from management_portal.workbench import service, native, http
 from management_portal.workbench.store import Store, ProjectionError
@@ -53,16 +53,6 @@ def setup(monkeypatch, tmp_path):
     return runtime, state
 
 
-def export():
-    return http.post('/api/workbenches/personal-conversations/export',
-                     {'scope': SCOPE, 'expected_resident_id': ALICE}, 'alice')
-
-
-def detach():
-    return http.post('/api/workbenches/personal-conversations/detach',
-                     {'workbench_id': APP, 'scope': SCOPE, 'expected_resident_id': ALICE}, 'editor')
-
-
 def test_editor_updates_and_publishes_shared_roles_without_private_read(setup):
     runtime, state = setup
     app = runtime.store.get(APP, 'editor')
@@ -79,59 +69,18 @@ def test_editor_updates_and_publishes_shared_roles_without_private_read(setup):
 
 def test_two_users_restore_original_identity_and_revocation_is_immediate(setup):
     _, state = setup
+    for actor, scope, rid in [('alice', SCOPE, ALICE), ('bob', BOBSCOPE, BOB)]:
+        get_portal_ui_state_store().put(actor, conversations.NAMESPACE, scope, {'resident_id': rid})
     assert conversations.lookup(actor='alice', scope=SCOPE)['resident_id'] == ALICE
     assert conversations.lookup(actor='bob', scope=BOBSCOPE)['resident_id'] == BOB
     with pytest.raises(PermissionError):
         conversations.lookup(actor='bob', scope=SCOPE)
-    assert research.catalog({}, actor='alice')['legacy'][0]['resident_id'] == ALICE
-    first = export()
-    assert first['workspace_key'] == 'paper:paper_111111111111'
-    assert export() == first
-    assert detach()['state'] == 'detached'
-    assert detach()['state'] == 'detached'
-    assert conversations.lookup(actor='alice', scope=SCOPE)['resident_id'] == ALICE
-    assert 'personal-alice' not in setup[0].store.get(APP, 'editor')['bindings']
+    assert research.catalog({}, actor='alice')['slots'][0]['resident_id'] == ALICE
     state['revoked'] = True
     with pytest.raises(InstructionError):
         conversations.lookup(actor='alice', scope=SCOPE)
-    assert research.catalog({}, actor='alice')['legacy'] == []
+    assert research.catalog({}, actor='alice')['slots'] == []
     assert get_portal_ui_state_store().get('alice', conversations.NAMESPACE, SCOPE)
-
-
-def test_migration_refuses_missing_source_wrong_owner_conflicts_and_duplicates(setup):
-    runtime, _ = setup
-    with pytest.raises(ProjectionError, match='导出'):
-        detach()
-    with pytest.raises(PermissionError):
-        conversations.export({'scope': SCOPE, 'expected_resident_id': ALICE}, 'bob')
-    with pytest.raises(ProjectionError) as error:
-        conversations.export({'scope': SCOPE + '-missing', 'expected_resident_id': ALICE}, 'alice')
-    assert error.value.code == 'paper.association_source_missing'
-    with pytest.raises(ProjectionError):
-        conversations.export({'scope': SCOPE, 'expected_resident_id': BOB}, 'alice')
-    export()
-    app = runtime.store.get(APP, 'editor')
-    changed = deepcopy(app['bindings'])
-    changed['main']['residents'][SCOPE] = ALICE
-    # Fixture injects corrupt old data below the public mutation boundary.
-    runtime.store.update(APP, {'bindings': changed}, 'editor', app['revision'])
-    runtime.store.publish(APP, 'editor', app['revision'] + 1)
-    with pytest.raises(ProjectionError) as error:
-        conversations.lookup(actor='alice', scope=SCOPE)
-    assert error.value.code == 'projection.role_ambiguous'
-
-
-def test_detach_reenters_after_save_before_publish_failure(setup, monkeypatch):
-    runtime, state = setup
-    export()
-    original = runtime.store.publish
-    monkeypatch.setattr(runtime.store, 'publish', lambda *args: (_ for _ in ()).throw(TimeoutError('publish unavailable')))
-    with pytest.raises(TimeoutError):
-        detach()
-    assert conversations.lookup(actor='alice', scope=SCOPE)['resident_id'] == ALICE
-    monkeypatch.setattr(runtime.store, 'publish', original)
-    assert detach()['state'] == 'detached'
-    assert all(lineage == MAIN for actor, lineage in state['reads'])
 
 
 def test_personal_roles_cannot_be_added_rebound_removed_or_created_as_shared(setup):
@@ -147,7 +96,7 @@ def test_personal_roles_cannot_be_added_rebound_removed_or_created_as_shared(set
             runtime.check_binding_changes(current, changed, 'editor')
     with pytest.raises(ProjectionError, match='新建个人研究'):
         native.ensure('paper', actor='alice', resident_scope=SCOPE + '-new', create_role=True)
-    from management_portal.web.portal_ui_state import require_mutable_namespace
+    from management_portal.identity.presentation_store import require_mutable_namespace
     with pytest.raises(PermissionError):
         require_mutable_namespace(conversations.NAMESPACE)
 

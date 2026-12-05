@@ -26,26 +26,37 @@ MODULE_NAMES = {"__file__", "__name__", "__doc__", "__spec__", "__loader__", "__
 KNOWN = set(dir(builtins)) | MODULE_NAMES
 
 
-def _python_files() -> list[Path]:
+def python_files(root: Path = ROOT) -> list[Path]:
     return sorted(
-        path for source in SOURCES for path in (ROOT / source).rglob("*.py")
+        path for source in SOURCES for path in (root / source).rglob("*.py")
         if not {"node_modules", "__pycache__", "vendor"} & set(path.parts)
     )
 
 
 def _undefined_names(path: Path) -> list[str]:
-    source = path.read_text(encoding="utf-8")
+    return undefined_names(path.read_text(encoding="utf-8"), str(path))
+
+
+def undefined_names(source: str, path: str) -> list[str]:
     if "import *" in source:
         return []
     module = symtable.symtable(source, str(path), "exec")
     defined = {symbol.get_name() for symbol in module.get_symbols()
                if symbol.is_assigned() or symbol.is_imported() or symbol.is_namespace()} | KNOWN
+    def global_bindings(table):
+        for child in table.get_children():
+            for symbol in child.get_symbols():
+                if symbol.is_declared_global() and (symbol.is_assigned() or symbol.is_imported()):
+                    yield symbol.get_name()
+            yield from global_bindings(child)
+
+    defined.update(global_bindings(module))
     found = [f"<module> reads {symbol.get_name()}" for symbol in module.get_symbols()
              if symbol.is_referenced() and symbol.get_name() not in defined]
 
     def visit(table: symtable.SymbolTable) -> None:
         for symbol in table.get_symbols():
-            if (symbol.is_global() and not symbol.is_declared_global() and symbol.is_referenced()
+            if (symbol.is_global() and symbol.is_referenced()
                     and symbol.get_name() not in defined):
                 found.append(f"{table.get_name()} reads {symbol.get_name()}")
         for child in table.get_children():
@@ -59,7 +70,7 @@ def _undefined_names(path: Path) -> list[str]:
 def main() -> int:
     undefined = [
         f"{path.relative_to(ROOT)}: {problem}"
-        for path in _python_files() for problem in _undefined_names(path)
+        for path in python_files() for problem in _undefined_names(path)
     ]
     for problem in undefined:
         print(problem)

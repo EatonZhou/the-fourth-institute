@@ -1,6 +1,6 @@
 ---
 name: write-research-map
-description: 维护 Project 的研究地图（项目页“研究地图”，指令 GetResearchMap、ApplyResearchMapChanges、GetResearchMapDigest）。整理或起草研究方向、提出候选方向、记录方向的进展与产出、接手人交来的研究方向、处理“研究地图每日整理”，或把旧的 plan 形式 Research Map 迁到地图时使用。
+description: 维护 Project 的研究地图（项目页“研究地图”，功能工具 GetResearchMap、ListResearchMapChanges、ApplyResearchMapChanges）。整理或起草研究方向、提出候选方向、记录方向的进展与产出、接手人交来的研究方向、处理“研究地图每日整理”，或把旧的 plan 形式 Research Map 迁到地图时使用。
 metadata:
   id: skill_5c7f37840b1b
 ---
@@ -17,7 +17,7 @@ metadata:
 
 ## 工作规则
 
-- 只通过指令读写地图：`GetResearchMap` 读当前地图与时间线；`ApplyResearchMapChanges` 一次提交一组改动，`expected_revision` 取刚读到的 `revision`，返回版本冲突时重读再提交；`ListResearchMapChanges` 读修订历史；`GetResearchMapDigest` 汇总一段时间的新动静。参数以 `GetInstructionSchema` 为准。
+- 先在 Resident 工具页选择 `builtin:research_map`。通过该功能提供的工具读写地图：`GetResearchMap` 读当前地图与时间线；`ApplyResearchMapChanges` 一次提交一组改动，`expected_revision` 取刚读到的 `revision`，返回版本冲突时重读再提交；`ListResearchMapChanges` 读修订历史。参数以所选工具的声明为准。
 - 姿态和结论属于人。Resident 新增方向时不写 `stance`，方向即为候选，并在 `proposal_reason` 写明依据和引用的资源 ID；不把方向改成主攻、探索、观望、已收束或放弃，也不写 `conclusion`，除非人在当前对话里明确要求。需要人决定时，在方向上记一条批注并在回复里列出。
 - 进展用 `add_note`（`kind` 为 `progress`）记在方向上：一条写一件事，引用的资源放进 `refs`。地图只记录进展。
 - 产出不在地图上登记：知识条目在 YAML 头部 `links.related` 写上方向 ID，地图自动列出它。

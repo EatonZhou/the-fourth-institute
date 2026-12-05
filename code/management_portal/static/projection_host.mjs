@@ -4,7 +4,6 @@ import "./portal_command_registry.js";
 import "./portal_workbench_context.js";
 import PortalWorkbench from "./portal_workbench.mjs";
 import PortalProjections from "./portal_projections.mjs";
-// @classic
 export default (() => {
   "use strict";
   if (window.PortalProjectionHost) return window.PortalProjectionHost;
@@ -370,7 +369,7 @@ export default (() => {
   function stateBootstrap(documentSource, state) {
     const configuration = documentSource.createElement("script");
     // Generated documents never inherit historical identifiers or formats.
-    configuration.textContent = 'window.__PORTAL_SITE__ = Object.freeze({compatibility: Object.freeze({browser_identifiers: Object.freeze({}), format_namespaces: Object.freeze([])})});';
+    configuration.textContent = 'window.__PORTAL_SITE__ = Object.freeze({});';
     const sharedState = documentSource.createElement("script");
     sharedState.textContent = state;
     return [configuration, sharedState];

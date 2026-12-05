@@ -1,11 +1,11 @@
 """Post-commit Society operations, dispatched using only the durable task identity."""
+from management_common.tasks import runtime as task_runtime
 from contextvars import ContextVar
 from . import publication_tasks as tasks
 import hashlib
 import json
 import logging
 
-from management_common.tasks import business_tasks
 from . import invariant_locks
 from .state_store import get_lineage_data_store
 
@@ -143,4 +143,4 @@ def run(task_id, payload):
 
 
 def register():
-    business_tasks.register(KIND, run, tasks.expired)
+    task_runtime.register(KIND, run, tasks.expired)

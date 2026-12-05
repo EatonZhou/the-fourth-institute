@@ -10,7 +10,7 @@ from management_common.domain_database import DomainDatabase
 from management_common.database.time import instant, iso_time
 
 
-SETTINGS_SCHEMA = 'tfi.article-build-settings.v3'
+SETTINGS_SCHEMA = 'tfi.article-build-settings'
 SETTING_FIELDS = ('compiler', 'primary_file', 'use_project_latexmkrc', 'shell_escape',
                   'auto_compile', 'compile_mode', 'syntax_check', 'error_handling', 'updated_at')
 DDL = """
@@ -57,7 +57,7 @@ def save_settings(article_id, value):
 def report(article_id):
     with database().read() as connection:
         row = connection.execute('SELECT status,log,report_json FROM build_settings WHERE article_id=%s AND report_json IS NOT NULL', (article_id,)).fetchone()
-        return {'id': article_id, 'schema': 'tfi.article-build.v1', **row[2], 'status': row[0], 'log': row[1]} if row else None
+        return {'id': article_id, 'schema': 'tfi.article-build', **row[2], 'status': row[0], 'log': row[1]} if row else None
 
 
 def save_report(article_id, value):

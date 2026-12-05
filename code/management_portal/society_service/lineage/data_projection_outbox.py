@@ -62,6 +62,7 @@ class ResidentProjectionOutbox:
                 "revision": revision,
                 "stream": "projection:" + resident_id,
                 "record": snapshot(value),
+                **({"agent_data_fork": value["agent_data_fork"]} if value.get("agent_data_fork") else {}),
             },
             resident_id,
             str(value.get("updated_by") or value.get("created_by") or ""),

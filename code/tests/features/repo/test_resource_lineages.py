@@ -56,7 +56,7 @@ def test_resource_discussion_routes_by_registered_type_without_changing_identity
 
     # Administrative migration diagnostics expose identities from all actors,
     # without changing ownership or returning prompt/credential metadata.
-    from management_portal.web.portal_ui_state import PortalUIStateStore
+    from management_portal.identity.presentation_store import PortalUIStateStore
     store = PortalUIStateStore()
     for owner, rid in (("alice", "resident_111111111111"), ("bob", "resident_222222222222")):
         store.put(owner, invocation.INVOCATION_ASSOCIATION_NAMESPACE, f"resource-chat:{owner}:repo_111111111111", {

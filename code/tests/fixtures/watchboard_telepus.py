@@ -5,9 +5,9 @@ import json
 def write_board(root):
     root.mkdir(parents=True)
     definitions = {
-        'agent.yaml': {'schema': 'tfi.resident_watchboard_script.v1', 'title': 'Telepus',
+        'agent.yaml': {'schema': 'tfi.resident_watchboard_script', 'title': 'Telepus',
                        'commands': {}, 'configs': []},
-        'watchboard.yaml': {'schema': 'tfi.resident_watchboard.v1', 'title': 'Telepus',
+        'watchboard.yaml': {'schema': 'tfi.resident_watchboard', 'title': 'Telepus',
                             'layout': 'telepus-channels'},
     }
     for name, value in definitions.items():

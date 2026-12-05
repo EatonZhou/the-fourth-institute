@@ -5,6 +5,7 @@ supply their registration mutation and dependency reconciliation. Recovery befor
 commit restores the source/removes the partial copy; after commit it only retries
 dependencies, then enqueues old-directory cleanup.
 """
+from management_common.tasks.schema import ACTIVE
 from contextlib import contextmanager
 from contextvars import ContextVar
 import hashlib
@@ -134,7 +135,7 @@ def relocate_pending_cleanup(connection, relocate):
     prepare_write(connection)
     queue.lock(connection)
     rows = connection.execute(f"""SELECT * FROM {queue.rows}
-        WHERE state IN ('queued','running','expiring') FOR UPDATE""").fetchall()
+        WHERE state IN {ACTIVE} FOR UPDATE""").fetchall()
     for row in rows:
         location = relocate(row['location'])
         cuts = [relocate(value) for value in row['preserved_locations']]

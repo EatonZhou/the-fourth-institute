@@ -24,8 +24,10 @@ def portal_database_url() -> str:
     return dsn
 
 
-def _database_schema(schema: str) -> str:
-    namespace = configuration().database_namespace.strip().lower()
+def _database_schema(schema: str, *, namespace: str | None = None) -> str:
+    if namespace is None:
+        namespace = configuration().database_namespace
+    namespace = namespace.strip().lower()
     clean_schema = _IDENTIFIER_PART.sub("_", schema.lower()).strip("_")
     clean_namespace = _IDENTIFIER_PART.sub("_", namespace).strip("_")
     if not clean_schema or namespace and not clean_namespace:

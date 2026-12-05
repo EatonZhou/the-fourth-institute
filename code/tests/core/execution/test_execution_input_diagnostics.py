@@ -94,7 +94,7 @@ def test_retained_execution_has_unknown_scheduler_and_no_private_fields(diagnost
     server, _ = diagnostic_server
     result = execution_input_diagnostics(server, params())
     assert result == {
-        "schema": "tfi.execution-input-diagnostics.v1", "available": True, "execution_id": "execution-target",
+        "schema": "tfi.execution-input-diagnostics", "available": True, "execution_id": "execution-target",
         "resident_id": "resident_target", "message_id": "input", "source": "agent_data",
         "status": "completed", "owner_worker_id": "unknown", "lease_expires_at": "unknown",
         "updated_at": "unknown", "cancel_requested": "unknown", "attempts": "unknown",
@@ -135,7 +135,7 @@ def test_unassociated_input_returns_unavailable_without_reading_scheduler(diagno
     server, authorize = diagnostic_server
     authorize.return_value = {"available": False, "reason": "execution_not_associated"}
     assert execution_input_diagnostics(server, params()) == {
-        "schema": "tfi.execution-input-diagnostics.v1", **authorize.return_value,
+        "schema": "tfi.execution-input-diagnostics", **authorize.return_value,
     }
     server.agent_data.input_diagnostics.assert_not_called()
     server.scheduler.input_diagnostics.assert_not_called()

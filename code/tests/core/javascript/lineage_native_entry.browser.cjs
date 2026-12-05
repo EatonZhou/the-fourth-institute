@@ -10,10 +10,9 @@ const python = source => execFileSync(process.env.TFI_TEST_PYTHON || 'python3', 
   {cwd: path.dirname(portal), encoding: 'utf8'});
 const html = python([
   'from management_portal.web import frontend_assets',
-  'from management_portal.web.script_groups import expand_document',
   'from management_portal.web import frontend_manifest, http_static_files, page_bootstrap',
   'import sys',
-  'document = expand_document(frontend_assets.catalog().template("lineage.html").read_text()).encode()',
+  'document = frontend_assets.catalog().template("lineage.html").read_bytes()',
   'document = frontend_manifest.expand_feature_pages(document)',
   'document = frontend_manifest.declare_workbench_entry(document, "/lineage")',
   'sys.stdout.buffer.write(page_bootstrap.inject_page_bootstrap(frontend_manifest.inject(http_static_files._version_static_asset_urls(document))))',
@@ -471,7 +470,7 @@ async function checkWorkbenchPointer(browser, origin) {
     });
     await page.goto(`http://127.0.0.1:${server.address().port}/lineage?view=frontier&lineage=${team.lineage_id}`);
     await page.waitForFunction(() => window.PortalWorkbench?.get('lineage')?.getPanel('chat'));
-    assert.equal(await page.locator('script[src*="lineage_workbench_chatrooms.js"]').count(), 0);
+    assert.equal(await page.locator('script[src*="lineage_workbench_chatrooms.mjs"]').count(), 0);
     assert.ok(modules.some(item => item.name.endsWith('/lineage_workbench_chatrooms.mjs')));
     assert.ok(modules.every(item => item.version?.startsWith('sha256-')));
     const frontier = page.locator('#hatgFrontier');

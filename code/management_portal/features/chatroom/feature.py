@@ -11,7 +11,7 @@ FEATURE = {
         'permission.records': 'management_portal.features.chatroom.backend:resource_records',
         'resident.inputs': 'management_portal.features.chatroom.backend',
         'conversation.forwarding': 'management_portal.features.chatroom.backend',
-        'business_tasks.handlers': 'management_portal.features.chatroom.backend:register_handlers',
+        'business_tasks.handlers.Web': 'management_portal.features.chatroom.backend:register_handlers',
         'resource.storage': 'management_portal.features.chatroom.store:install',
     },
 }

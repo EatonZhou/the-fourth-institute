@@ -1,7 +1,6 @@
 import PortalChatWorkspaceMessages from "./chat_workspace_messages.mjs";
 import PortalChatWorkspaceRefs from "./chat_workspace_refs.mjs";
 import "./portal_ui_primitives.js";
-// @classic PortalChatWorkspaceResidentWorkspace
 export default (() => {
   // The Chat of one Resident as a Workspace: its header chrome and ids, the
   // session actions it offers, and selecting messages to forward.

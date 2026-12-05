@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-04'
 version:
-  number: 10
+  number: 11
   created_at: "2026-09-04"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T04:31:40Z"
+  updated_at: "2026-12-05T19:21:50Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_6199a7a36480"
 importance: 9
 metaness: 2
 ai_generated: false
@@ -89,7 +89,7 @@ Portal 的每个页面都要通过 HTTP 向同一个 Portal 服务读取和提�
 
 ### 执行指令
 
-- **页面用 `PortalInstructionClient.execute` 执行非流式指令，成功时得到指令结果对象。** 它按 `tfi.hatg-instruction.v2` 格式提交指令名、参数、可选的幂等键和可选的 `expected_version`；服务端只接受该精确格式；服务返回 `status: "committed"` 时返回其中的 `result`。
+- **页面用 `PortalInstructionClient.execute` 执行非流式指令，成功时得到指令结果对象。** 它按 `tfi.hatg-instruction` 格式提交指令名、参数、可选的幂等键和可选的 `expected_version`；服务端只接受该精确格式；服务返回 `status: "committed"` 时返回其中的 `result`。
 - **失败时抛出带指令错误码的错误。** 错误带 `code`（例如 `instruction.forbidden`）、`details`、HTTP `status`、`instructionId`（本次执行的编号）和完整响应 `body`；消息取服务端的错误说明，没有时为“指令执行失败（HTTP <状态码>）”。
 - **带幂等键的调用遇到同步未完成、同一请求仍在执行或责任服务暂不可用时，客户端用同一个幂等键自动重试。** 对应错误码为 `instruction.projection_pending`、`instruction.in_progress` 和 `instruction.owner_unavailable`。重试最多 7 次，间隔依次为 0.5、1、2、3、5、8、10 秒；页面取消请求时立即结束正在等待的重试间隔，并停止后续重试。没有幂等键的调用不能安全重复，直接把错误交给调用方。
 - **页面卸载时仍要完成的小请求可以设置 `keepalive`。** 浏览器在页面关闭后继续把它发送完。

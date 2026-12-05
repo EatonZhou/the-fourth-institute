@@ -17,13 +17,16 @@ from tests.support.lineage_lifecycle_test_support import lineage as lineage, fut
 ROOT = Path(__file__).resolve().parents[3]
 
 
-def test_store_chromium(lineage):
+def test_store_chromium(lineage, monkeypatch):
+    from management_portal.society_service.templates import marketplace
+    # Exercise the publisher and reader paths with ordinary template owners.
+    monkeypatch.setattr(marketplace, "is_admin", lambda actor: False)
     page = (ROOT / 'management_portal/web/templates/template_workshop.html').read_text()
     page = re.sub(r'<script\b[^>]*>.*?</script>', '', page, flags=re.S)
-    groups = json.loads((ROOT / 'management_portal/script_groups.json').read_text())
-    scripts = list(dict.fromkeys(groups['portal-foundation'] + groups['portal-shell'] + [
-        '/static/portal_api.js', '/static/portal_hatg_loader.js']))
-    page = page.replace('</head>', ''.join(f'<script src="{src}"></script>' for src in scripts) + '</head>')
+    from management_portal.web.page_bootstrap import inject_site_name
+    page = inject_site_name(page.encode()).decode()
+    scripts = ["portal_signed_in_shell.mjs", "portal_hatg_loader.mjs"]
+    page = page.replace("</head>", "".join(f'<script type="module" src="/static/{src}"></script>' for src in scripts) + "</head>")
     hatg = (ROOT / 'management_portal/web/templates/hatg-panel.html').read_text()
     workshop = (ROOT / 'management_portal/static/template_workshop_panel.html').read_text()
     page = page.replace('<main id="workshopPage" class="workshopStandaloneHost"></main>',

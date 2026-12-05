@@ -299,7 +299,7 @@ class ExecutionAccounts:
                              "runtime_settings": capabilities["settings"], "operations": [],
                              "runtime_capabilities": capabilities, "account_selection": {"enabled": False},
                              "routes": [{**self._api_runtime_catalog(entry, include_routes=False), "label": entry["id"]} for entry in api_entries]})
-            return {"schema": "tfi.agent-backends.v1", "backends": rows}
+            return {"schema": "tfi.agent-backends", "backends": rows}
         if backend == "provider_api":
             return self._api_runtime_catalog(self.provider_registry.get(account_id))
         definition = AGENT_PROVIDERS.get(backend)
@@ -311,7 +311,7 @@ class ExecutionAccounts:
         definition = AGENT_PROVIDERS[account.provider]
         result = self.adapters[account.provider].catalog(account)
         capabilities = definition.runtime_capabilities()
-        return {**result, "schema": "tfi.agent-runtime-catalog.v1", "backend": definition.provider,
+        return {**result, "schema": "tfi.agent-runtime-catalog", "backend": definition.provider,
                 "provider": definition.provider, "account_id": account.account_id, "backend_route_id": account.route_id,
                 "runtime_settings": capabilities["settings"], "operations": capabilities["operations"],
                 "runtime_capabilities": capabilities, "account_selection": {"enabled": True, "modes": ["auto", "fixed"]}}
@@ -332,7 +332,7 @@ class ExecutionAccounts:
         routes = {"api_routes": [self._api_runtime_catalog(item, include_routes=False)
                   for item in self.provider_registry.entries() if AIProviderRegistry.supports_model_api(item)
                   and item["id"] in self._accounts]} if include_routes else {}
-        return {**result, **routes, "schema": "tfi.agent-runtime-catalog.v1", "backend": "provider_api",
+        return {**result, **routes, "schema": "tfi.agent-runtime-catalog", "backend": "provider_api",
                 "provider": "provider_api", "account_id": account.account_id, "backend_route_id": entry["id"],
                 "api_protocol": entry["kind"], "api_settings": protocol_settings(entry),
                 "runtime_settings": capabilities["settings"], "operations": [], "runtime_capabilities": capabilities}

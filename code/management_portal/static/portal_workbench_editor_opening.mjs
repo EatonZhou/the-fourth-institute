@@ -1,4 +1,3 @@
-// @classic PortalWorkbenchEditorOpening
 export default (function (global) {
   "use strict";
 

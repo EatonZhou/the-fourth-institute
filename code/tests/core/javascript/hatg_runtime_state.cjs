@@ -214,7 +214,7 @@ function controller(kind, source, server, environment = null) {
   } else context.window = context;
   const sources = typeof source === 'string' ? { ...SOURCES, 'hatg_panel.js': source } : source;
   for (const file of ['hatg_panel_features.js', 'hatg_panel_state.js', 'portal_instruction_client.js', 'portal_society_service.js',
-    'portal_json.js', 'lineage_program.js', 'lineage_element_fields.js', 'lineage_primitive_inspector.js']) {
+    'portal_json.mjs', 'lineage_program.mjs', 'lineage_element_fields.mjs', 'lineage_primitive_inspector.mjs']) {
     vm.runInContext(vmScript(file), context, { filename: file });
   }
   // Keep the entire original runtime, its parts and their lexical dependencies.

@@ -1,4 +1,3 @@
-// @classic PortalWorkspaceSurfaceSelectionChat
 export default (() => {
   "use strict";
 

@@ -11,6 +11,7 @@ import json
 import time
 
 from management_common.postgres_notifications import listen, notifications, run_subscription
+from management_common.postgres.database import pooled_connection
 from management_common.portal.database import portal_database
 
 
@@ -41,7 +42,6 @@ def activation_window(provider, *, deadline=None):
 
 
 RECONCILE_SECONDS = 5 * 60
-ACTIVATION_READY_CHANNEL = "tfi_provider_activation_ready"
 
 
 def _pending_channel(database):
@@ -50,12 +50,10 @@ def _pending_channel(database):
 
 
 def notify_pending_updates(providers):
-    import psycopg
-
     database = portal_database(schema="execution_runtime")
     try:
         # Commit independently of any transaction surrounding the file writer.
-        with psycopg.connect(database.dsn, autocommit=True, connect_timeout=30) as connection:
+        with pooled_connection(database.dsn, autocommit=True, timeout=30) as connection:
             connection.execute("SELECT pg_notify(%s, %s)", (_pending_channel(database), json.dumps(sorted(providers))))
     finally:
         database.close()
@@ -67,17 +65,6 @@ def pending_update_listener():
     try:
         with listen(database.dsn, _pending_channel(database), connect_timeout=30) as connection:
             yield connection
-    finally:
-        database.close()
-
-
-def publish_activation_ready(provider, candidate):
-    """The switching owner emits this edge after validation and the idle check, under its lock."""
-    database = portal_database(schema="execution_runtime")
-    try:
-        with database.transaction() as connection:
-            payload = json.dumps({"schema": database.schema, "provider": provider, "candidate": candidate})
-            connection.execute("SELECT pg_notify(%s, %s)", (ACTIVATION_READY_CHANNEL, payload))
     finally:
         database.close()
 

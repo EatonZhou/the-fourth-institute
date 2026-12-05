@@ -69,7 +69,7 @@ def snapshot(ref, actor):
     from management_portal.features.home_report.store import now
     ref = target(ref)
     manifest = load(ref, actor)
-    result = {'schema': 'tfi.home-report.v1', 'content_kind': 'explanation',
+    result = {'schema': 'tfi.home-report', 'content_kind': 'explanation',
               'explanation_target': ref, 'explanation_manifest': manifest,
               'target': {'kind': 'explanation', **ref},
               'title': manifest.get('title') or '解释', 'goal': manifest.get('summary', ''),

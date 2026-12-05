@@ -40,7 +40,11 @@ async function exercise(anonymousOnly = false) {
     PortalCompatibility: {identifier: x => x},
     PortalI18n: {t: String, html: tag, text: tag},
     PortalState: {storage: {readText: (key, fallback) => stored.get(key) ?? fallback, writeText: (key, value) => stored.set(key, value)}},
-    PortalRefreshCoordinator: {create: options => ({start() {}, destroy() {}, refresh: async () => options.apply(await options.fetch())})},
+    PortalRefreshCoordinator: {contentOptions(topic, target) {
+      assert.equal(topic, 'home_status');
+      assert.equal(target(), 'usage');
+      return {};
+    }, create: options => ({start() {}, destroy() {}, refresh: async () => options.apply(await options.fetch())})},
   });
   w.eval(fs.readFileSync(path.resolve(__dirname, '../../../management_portal/static/home_usage.js'), 'utf8'));
   const owner = w.PortalHomeUsage.createUsage({currentPortalUsername: () => 'fixture', formatDateTime: String,

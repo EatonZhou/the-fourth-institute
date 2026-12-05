@@ -1,4 +1,5 @@
 from __future__ import annotations
+from management_common.clock import utc_now
 from management_common.runtime_configuration import configuration
 
 import logging
@@ -400,7 +401,7 @@ class _ClaimedExecution:
         }
 
     def _heartbeat_loop(self) -> None:
-        heartbeat_interval = max(5.0, min(30.0, float(self.lease_seconds) / 3))
+        heartbeat_interval = float(self.lease_seconds) / 3
         while not self.heartbeat_stop.is_set():
             try:
                 if self._heartbeat_once(heartbeat_interval):
@@ -425,14 +426,17 @@ class _ClaimedExecution:
         worker = self._worker
         if not self.cancelled.is_set() and worker.shutdown_requested() and self._prepare_handover():
             return True
-        if self.cancelled.is_set():
-            if self.heartbeat_stop.wait(heartbeat_interval):
+        renew_at = self.lease_deadline - float(self.lease_seconds) + heartbeat_interval
+        remaining = max(0.0, renew_at - time.monotonic())
+        if self.cancelled.is_set() or not remaining:
+            if self.heartbeat_stop.wait(remaining):
                 return True
             status = {}
         else:
             status = worker.scheduler.wait_for_control(
                 self.execution_id, self.claim_token,
-                timeout_seconds=min(heartbeat_interval, 0.25) if worker.shutdown_requested() else heartbeat_interval,
+                held_control_ids=tuple(self._seen_turn_controls),
+                timeout_seconds=min(remaining, 0.25) if worker.shutdown_requested() else remaining,
             )
         if self.heartbeat_stop.is_set() or self.ownership_lost.is_set():
             return True
@@ -449,12 +453,15 @@ class _ClaimedExecution:
         if time.monotonic() >= self.lease_deadline:
             self.fence()
             return True
+        if time.monotonic() < renew_at:
+            return False
+        renewal_started = time.monotonic()
         status = worker.scheduler.heartbeat(
             self.execution_id,
             self.claim_token,
             self.lease_seconds,
         )
-        self.lease_deadline = time.monotonic() + float(self.lease_seconds)
+        self.lease_deadline = renewal_started + float(self.lease_seconds)
         if status.get("cancel_requested"):
             self.cancelled.set()
             if not interrupt_attempted:
@@ -677,7 +684,7 @@ class ExecutionWorkerDaemon:
                 ]
             payload = {
                 "ok": not self._stopping.is_set(),
-                "schema": "tfi.execution-worker-health.v1",
+                "schema": "tfi.execution-worker-health",
                 "instance": self.instance,
                 "build_id": self.build_id,
                 "worker_id": self.worker_id,
@@ -902,7 +909,7 @@ def _elapsed_since_iso_ms(value: str) -> float:
             created = created.replace(tzinfo=timezone.utc)
         return max(
             0.0,
-            (datetime.now(timezone.utc) - created.astimezone(timezone.utc)).total_seconds()
+            (utc_now() - created.astimezone(timezone.utc)).total_seconds()
             * 1000,
         )
     except (TypeError, ValueError):

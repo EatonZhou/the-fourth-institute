@@ -41,13 +41,38 @@ def identity(item, attempt):
 
 
 def send(family, target, ref, envelope, policy="enqueue_and_trigger"):
+    message_id = envelope["message_id"]
+    key = message_id
+    attempt = 1
+    with get_lineage_data_store().database.read() as c:
+        # A recreated duty can start at attempt one again. Follow the durable
+        # DeliverMessage attempts for this notice, using indexed key lookups.
+        received = c.execute("""
+            SELECT 1 FROM conversation_input_states WHERE resident_id=%s AND message_id=%s
+            UNION ALL SELECT 1 FROM resident_mailbox WHERE resident_id=%s AND message_id=%s LIMIT 1
+        """, (target, message_id, target, message_id)).fetchone()
+        while True:
+            prior = c.execute("""
+                SELECT status,error_json->>'commit_state' AS outcome FROM instruction_executions
+                WHERE instruction='DeliverMessage' AND caller=%s AND request_key=%s
+            """, (family["facade"], key)).fetchone()
+            if not prior:
+                break
+            if received and (prior["status"] == "committed" or prior["outcome"] == "committed"):
+                # Let the ISA check the original request fingerprint on replay.
+                break
+            if prior["status"] == "executing" or prior["outcome"] == "unknown":
+                # The owner reconciles this exact request, including its target evidence.
+                break
+            attempt += 1
+            key = f"{message_id}:{attempt}"
     deliver_resident_message(
         actor=family["facade"],
         identity={"resident_id": target},
         business_ref="duty/" + ref,
         message=envelope,
         activation_policy=policy,
-        idempotency_key=envelope["message_id"],
+        idempotency_key=key,
     )
 
 
@@ -307,6 +332,8 @@ def process(database, item):
     states = {k: v.get("state", {}) for k, v in repo.state_snapshots(ids).items()}
     if len(states) != len(ids):
         return "waiting"
+    if states[family["steward"]].get("intake_state") == "closed":
+        return "waiting"
     if item["kind"] == "recovery":
         return recover(database, repo, item, family, states)
     if states[family["facade"]].get("intake_state") == "closed":
@@ -372,36 +399,41 @@ def run(task_id, payload):
     from management_common.operation.errors import OperationError
     try:
         result = process(database, item)
-    except (OperationError, ValueError, AttributeError) as exc:
-        # Keep the domain reason on the fenced attempt, also for inline callers.
-        reason = f"{getattr(exc, 'code', type(exc).__name__)}: {exc}"
-        if not isinstance(exc, OperationError) or not exc.failure_payload()["retryable"]:
-            from .owners import recovery_contact
+    except Exception as exc:
+        from management_common.tasks.attempts import TaskFailure, TaskRetry
+        from .owners import recovery_contact
 
-            def fail(c):
-                family = context(c, item)
-                if not owns(c, item):
-                    return
-                if family:
-                    owner = recovery_contact(family, {"created_by": family["lineage_creator"]})
-                    if owner:
-                        create_notification(
-                            family["lineage_id"], title="Family 值守任务失败",
-                            message=f"{item['family_id']} 的 {item['kind']} 任务 {task_id} 失败。{reason}",
-                            recipients=[owner], severity="error", created_by=family["facade"],
-                            notification_id=identity(item, "terminal-failure"),
-                        )
-                if item["kind"] == "recovery":
-                    storage.release_slot(c, key, progressing=False)
-                tasks.store.finish(c, job, state="failed", error=reason)
-            database.write(fail)
-            logging.getLogger(__name__).exception("Family duty %s failed: %s", task_id, reason)
-            return
-        delay = min(300, 2 ** min(job["attempts"], 9))
-        database.write(lambda c: tasks.store.finish(c, job, delay=delay, error=reason))
-        raise
+        if isinstance(exc, OperationError):
+            reason = f"{exc.code}: {exc}"
+            if exc.failure_payload()["retryable"]:
+                return TaskRetry(min(300, 2 ** min(job["attempts"], 9)), reason)
+        else:
+            reason = f"{type(exc).__name__}: {exc}"
+        logging.getLogger(__name__).exception("Family duty %s failed", task_id)
+
+        def report_failure(c):
+            if not owns(c, item):
+                return
+            family = context(c, item)
+            if family:
+                owner = recovery_contact(family, {"created_by": family["lineage_creator"]})
+                if owner:
+                    create_notification(
+                        family["lineage_id"], title="Family 值守任务失败",
+                        message=f"{item['family_id']} 的 {item['kind']} 任务 {task_id} 失败。{reason}",
+                        recipients=[owner], severity="error", created_by=family["facade"],
+                        notification_id=identity(item, "terminal-failure"),
+                    )
+            if item["kind"] == "recovery":
+                storage.release_slot(c, key, progressing=False)
+
+        database.write(report_failure)
+        return TaskFailure(reason)
 
     def settle(c):
+        gate = c.execute("SELECT intake_open FROM residents WHERE resident_id=(SELECT resident_id "
+                         "FROM family_residents WHERE role='steward' AND family_id=%s) FOR SHARE",
+                         (key[0],)).fetchone()
         if not owns(c, item):
             return
         if item["kind"] == "recovery":
@@ -415,5 +447,13 @@ def run(task_id, payload):
         if result in {"closed", "reviewed"}:
             tasks.store.finish(c, job, result_ref={"status": result})
         else:
-            tasks.store.finish(c, job, delay=300)
+            if result == "waiting" and gate and not gate["intake_open"]:
+                tasks.store.finish(c, job, delay=300)
+                tasks.store.record(c, tasks.DUTY, task_id, values={"next_attempt_at": job["deadline_at"]},
+                                   merge={"progress": {"waiting_for_steward": True}},
+                                   match=tasks.store.Match(states=("queued",)))
+            else:
+                tasks.store.finish(c, job, delay=300)
     database.write(settle)
+    if result not in {"closed", "reviewed"}:
+        return 300

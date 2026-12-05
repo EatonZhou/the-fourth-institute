@@ -31,7 +31,7 @@ class _Discovery:
         self.calls.append(("contexts", {"actor": actor, "resident_ids": resident_ids}))
         if self.error:
             raise self.error
-        return {"schema": "tfi.resident-context.snapshots.v1", "residents": self.residents}
+        return {"schema": "tfi.resident-context.snapshots", "residents": self.residents}
 
     def request_rebuild(self, *, actor, resident_id, reason):
         self.calls.append(("request_rebuild", {"actor": actor, "resident_id": resident_id, "reason": reason}))

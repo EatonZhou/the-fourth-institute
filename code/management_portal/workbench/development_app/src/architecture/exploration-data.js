@@ -101,7 +101,12 @@ export function createExplorationLoader({ resources, signal }) {
   async function source(bundle, evidenceId) {
     const evidence = bundle.model.evidence.find(value => value.id === evidenceId);
     if (!evidence) fail('未找到这条来源');
-    const ref = evidence.address, text = await reader().text(ref), status = evidenceStatus(bundle, evidence);
+    const status = evidenceStatus(bundle, evidence);
+    if (status === 'removed') {
+      await revalidate(bundle);
+      return freeze({ claim: evidence.claim, reviewStatus: status });
+    }
+    const ref = evidence.address, text = await reader().text(ref);
     return freeze({ ...clone(evidence), text, excerpt: status === 'current' ? '' : evidence.excerpt || '',
       ref, reviewStatus: status, sha256: null });
   }
@@ -150,7 +155,7 @@ export function createExplorationLoader({ resources, signal }) {
     const result = freeze({
       status: 'available', batchKey: bundle.batchKey, requiredRefs: read.refs(), sources,
       pinned: { manifest: declaration.manifest, catalog: entry.catalog, attachment: catalogAttachment },
-      content: { schema: 'tfi.hatg-instruction-workbench.v1',
+      content: { schema: 'tfi.hatg-instruction-workbench',
         catalog: { instructions: snapshot.instructions, schemas: snapshot.schemas },
         lesson_sources: lessons, lessonWarning, owner_routes: ownerRoutes,
         provenance: { ...snapshot.provenance, catalog_ref: entry.catalog.address,

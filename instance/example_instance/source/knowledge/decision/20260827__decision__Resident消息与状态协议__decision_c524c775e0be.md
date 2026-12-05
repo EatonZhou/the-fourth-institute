@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-08-27'
 version:
-  number: 111
+  number: 112
   created_at: "2026-08-27"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-12-03T17:24:31Z"
+  updated_at: "2026-12-05T19:21:29Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -22,7 +22,7 @@ links:
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/input_scope.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/isa/conversation.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/hatg/catalog/conversation.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_resident_service.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_resident_service.mjs
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/protocol.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/domain.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/execution_work.py
@@ -31,7 +31,7 @@ links:
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/conversation_event_relay.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/resident_protocol.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/home.js
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/lineage_workbench.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/lineage_workbench.mjs
   - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_resident_execution_requests.py
   - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_resident_execution_transcript.py
   - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_resident_execution_forks.py
@@ -57,7 +57,7 @@ links:
   - decision_edc470e09f5a
   - decision_0f57656a2acd
   - decision_898b8911a2ff
-  - decision_3e8c2a7f91d4
+  - docs/providers/codex-app-server.md
   - decision_6ad0384e020d
   - decision_b1ab45c4b3ec
   - decision_15f7df737ed5
@@ -189,7 +189,7 @@ Resident 通过对话工作：别人给它发消息，它逐条处理并回复�
 
 ### Event 与实时通知
 
-持久事件包含 `schema`（固定为 `tfi.resident-messages-state.v1`）、`event_type`、`resident_id`、递增的 `cursor`、`occurred_at` 和 `payload`。缺少 `schema`、格式不受支持或结构版本不同的事件直接拒绝，不补默认值；同版本的历史前缀也不接受。
+持久事件包含 `schema`（固定为 `tfi.resident-messages-state`）、`event_type`、`resident_id`、递增的 `cursor`、`occurred_at` 和 `payload`。缺少 `schema`、格式不受支持或结构版本不同的事件直接拒绝，不补默认值；同版本的历史前缀也不接受。
 
 | `event_type` | `payload` |
 | --- | --- |
@@ -260,7 +260,7 @@ limit、分页标记、游标、消息 ID、产物 ID 或参数类型不合法�
 
 - **对话与上下文类**（decision_2fe6fd5367fb）：`DeliverMessage`、`DeliverUserMessage`、`ForwardMessagesToResident`、`ForwardMessagesToChatroom`、`GetConversation`、`ListMessages`、`GetMessage`、`ListRecentRounds`、`SearchResidentMessages`、`GetMessageArtifact`、`WatchConversationEvents`、`GetSentPrompt`、`ClearContext`、`AbsorbContext`、`ListResidentRequests`、`GetResidentRequest`、`AnswerResidentRequest`、`GetSubagentRun`、`ListResidentInputHistory`。
 - **Resident 执行类**（decision_2a3ff353165c）：`ListResidentStates`、`GetInputState`、`SetIntakeOpen`（`open` 为 true 开启、false 关闭接单）、`CancelInput`、`CancelSubagent`。`CancelInput` 停止正在运行的一轮，或把等待中的请求、群体和 info 从 Mailbox 撤回；已结束的消息保留原结果，结果带 `already_terminal: true`。
-- **Mailbox 类**（decision_c54e68a82d7a，Mailbox 模型见 decision_15f7df737ed5）：`GetMailbox`、`WatchMailbox`、`UpdateMailboxItem`、`ClearMailbox`、`MoveMailboxItems`、`MergeMailboxItems`、`SplitMailboxItem`、`RequeueMessage`、`InjectMailboxItem`和 `CreateNotification`。`GetMailbox` 的 `resident_id` 与 `user_id` 恰好传一个，分别读该 Resident 或该 User 的 Mailbox；`ClearMailbox` 带 `resident_id` 时取消该 Resident 全部等待消息，带 `user_id` 时清理该 User 的 Mailbox。用户打开某个 Resident 的对话时，页面用 `SetMailboxItemRead` 把它当前已完成的回复标为已读。
+- **Mailbox 类**（decision_c54e68a82d7a，Mailbox 模型见 decision_15f7df737ed5）：`GetMailbox`、`WatchMailbox`、`UpdateMailboxItem`、`ClearMailbox`、`MoveMailboxItems`、`MergeMailboxItems`、`SplitMailboxItem`、`RequeueMessage`、`InjectMailboxItem`和 `CreateNotification`。`GetMailbox` 的 `resident_id` 与 `user_id` 恰好传一个，分别读该 Resident 或该 User 的 Mailbox；`ClearMailbox` 带 `resident_id` 时取消该 Resident 全部等待消息，带 `user_id` 时清理该 User 的 Mailbox。用户打开某个 Resident 的对话时，页面用 `UpdateMailboxItem` 把它当前已完成的回复标为已读。
 - **Resident 类**（decision_d19b9909a674）：运行设置 `GetResidentSettings`、`UpdateResidentSettings`，模型会话重启与 Provider、账号切换 `RestartSession`。
 
 Portal 的指令执行地址返回完整的指令结果，调用方从其中的 `result` 读取各指令的结果对象。网络断开、超时或回执丢失都不能说明操作没有被接收；调用方用原消息 ID 或原幂等键确认已有结果。
@@ -302,7 +302,7 @@ Portal 的指令执行地址返回完整的指令结果，调用方从其中的 
 - 消息生成、锁、跨存储恢复和通知中继：decision_edc470e09f5a。
 - 浏览器事件补读、身份失效和回执合并：decision_18abbdef3da3。
 - 聊天界面：decision_f560803947c6；Home 活动展示：decision_e30897dd3dc3。
-- 会话重启、Fork 和工作区交接：decision_c47a13e8b962、decision_5bf5bfbd52cb、decision_7ef392b5f60d。
+- 会话重启、Fork 和工作区交接：docs/routing/session-account-switch.md、docs/providers/resident-fork.md、decision_7ef392b5f60d。
 
 ## 内容版本与显示策略
 

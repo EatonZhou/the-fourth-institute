@@ -1,4 +1,5 @@
 'use strict';
+const {fixtureScript} = require('../../support/native_fixture_modules.cjs');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -15,7 +16,7 @@ for (const region of [false, true]) {
     w.PortalInstructionClient = { execute(name) { assert.equal(name,'GetWorkbenchFacade'); reads++; return response.promise; } };
     w.PortalI18n = {t:String}; w.matchMedia=()=>({addEventListener(){}});
     w.PortalWorkbench = {registerPanelPackage(){}, model:{stack:()=>({}),split:()=>({})}, create(){ registrations++; throw Error('obsolete registration'); }};
-    w.eval(fs.readFileSync(path.join(root,'projection_host.js'),'utf8'));
+    w.eval(fixtureScript(path.join(root,'projection_host.mjs')));
     const app={workbench_id:'workbench_111111111111',title:'nested', bindings:{main:{lineage_id:'lineage_fixture',residents:{facade:'resident_fixture'}}},
       manifest:{...(region?{}:{chat:{binding:'main'}}),sidebar:[{id:'a',title:'A',source:'a.html',...(region?{chat:{binding:'main'}}:{})}]},panels:{'a.html':'<p>fixture</p>'}};
     try {
@@ -43,7 +44,7 @@ function directory() {
   w.PortalUI={toast:(text)=>notices.push(text)};
   w.PortalWorkbench={registerPanelPackage(value){packages.push(value);}};
   w.PortalInstructionClient={execute(name,args){const r=deferred();requests.push({...r,name,args});return r.promise;}};
-  w.eval(fs.readFileSync(path.join(root,'portal_projections.js'),'utf8'));
+  w.eval(fixtureScript(path.join(root,'portal_projections.mjs')));
   const wb={root:{dataset:{portalWorkbenchId:'fixture'}},setEditorTypes:items=>histories.push(JSON.parse(JSON.stringify(items)))};
   const reply=(i,title)=>requests[i].resolve({workbenches:title?[{workbench_id:'workbench_111111111111',title,published_revision:1}]:[]});
   return {w,wb,requests,histories,notices,packages,reply,
@@ -60,7 +61,7 @@ for (const waiting of [false, true]) {
     w.PortalWorkbench={registerPanelPackage(){},model:{stack:()=>({})},create(){created++;return {
       getPanel:()=>({isVisible:()=>waiting,ready:ready.promise}),setVisible:v=>visibility.push(v),destroy:()=>destroyed++
     };}};
-    w.eval(fs.readFileSync(path.join(root,'projection_host.js'),'utf8'));
+    w.eval(fixtureScript(path.join(root,'projection_host.mjs')));
     try {
       const panel=w.PortalProjectionHost.createPanel({root:w.document.querySelector('main'),app:{workbench_id:'workbench_111111111111',title:'nested',bindings:{},manifest:{sidebar:[{id:'a',title:'A',source:'a.html'}]},panels:{'a.html':'fixture'}}});
       const result=panel.ready.catch(e=>e);panel.hide();await tick();

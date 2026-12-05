@@ -11,7 +11,6 @@ from typing import Any
 class FeatureContributions:
     read: Callable[[str], tuple[tuple[str, Any], ...]]
     related_types: Callable[[], frozenset[str]]
-    migrate_workflow_script: Callable[..., str]
     resident_input_variants: Callable[[dict, str], dict | None]
 
 
@@ -43,10 +42,6 @@ def contribution(hook: str) -> Any | None:
 
 def related_types() -> frozenset[str]:
     return _provider().related_types()
-
-
-def migrate_workflow_script(source: str, *, script_path: str | None = None) -> str:
-    return _provider().migrate_workflow_script(source, script_path=script_path)
 
 
 def resident_input_variants(snapshot: dict, prompt: str) -> dict | None:

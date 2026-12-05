@@ -21,15 +21,9 @@ def test_deleted_reference_does_not_break_catalog(owners,monkeypatch,kind):
     if kind=='legacy':
         from management_portal.web.views import resident_workspace_adapter as adapter
         identity=adapter._workspace_identity(ACTOR,'paper','paper:paper_0123456789ab')
-        # Frozen legacy reference to an already existing private Resident.
-        # New public personal roles are no longer a supported creation API.
-        from management_portal.workbench.service import get_service
-        store = get_service().store
-        app = store.get('workbench_030303030177', ACTOR)
-        app['bindings']['personal-history'] = {'lineage_id': dead['lineage_id'],
-            'residents': {identity['resident_scope']: dead['resident_id']}}
-        saved = store.update(app['workbench_id'], {'bindings': app['bindings']}, ACTOR, app['revision'])
-        store.publish(app['workbench_id'], ACTOR, saved['revision'])
+        from management_portal.features.paper import conversations
+        conversations.get_portal_ui_state_store().put(ACTOR, conversations.NAMESPACE,
+            identity['resident_scope'], {'resident_id': dead['resident_id']})
         target=dead
         research.select_chat({'workspace_key':'paper:paper_0123456789ab','expected_principal':ACTOR},ACTOR)
     else:target=dead
@@ -56,9 +50,9 @@ def test_deleted_reference_does_not_break_catalog(owners,monkeypatch,kind):
     for _ in range(2):
         catalog=research.catalog({},actor=ACTOR)
         assert any(item['slot_id']==live['slot_id'] and item['state']=='bound' for item in catalog['slots'])
-        assert not any(item['resident_id']==target['resident_id'] for item in catalog['legacy'])
+        assert not any(item['resident_id']==target['resident_id'] for item in catalog['slots'] if item.get('workspace_key'))
         if kind in ('current-slot','legacy'):
-            assert catalog['selected'] is None and catalog['selected_legacy'] is None
+            assert catalog['selected'] is None
         else:assert catalog['selected']['slot_id']==live['slot_id']
     with research.presentation_store.database().read() as connection:
         # Stale references/history aren't deleted, and no repair creates a replacement.

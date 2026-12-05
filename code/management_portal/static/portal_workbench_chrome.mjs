@@ -1,4 +1,3 @@
-// @classic PortalWorkbenchChrome
 export default (function (global) {
   "use strict";
 

@@ -1,12 +1,13 @@
 """
 :module: workflow.wall
 """
+from tests.support import lineage_graph_changes as graph_changes
 from tests.support.lineage_component_placement_test_support import ACTOR, LINEAGE, component, isolated_owner
 from copy import deepcopy
 
 import pytest
 
-from management_portal.society_service.lineage import graph_edits as lineage_graph_edits, lifecycle as lineage_lifecycle, placement as lineage_placement, program as lineage_program, program_compilation as lineage_program_compilation, program_edits as lineage_program_edits, resident_nodes as lineage_resident_nodes, state as lineage_state
+from management_portal.society_service.lineage import graph_edits as lineage_graph_edits, lifecycle as lineage_lifecycle, placement as lineage_placement, program as lineage_program, program_compilation as lineage_program_compilation, resident_nodes as lineage_resident_nodes, state as lineage_state
 from tests.support.effect_script_support import lower_effect_call
 
 
@@ -101,17 +102,17 @@ def test_single_create_real_owner_assigns_and_preserves_free_coordinates(isolate
     previous = isolated_owner(LINEAGE)
     payload = {**component(kind), "expected_revision": previous["revision"], "x": 70, "y": 65}
     if kind in RETIRED_KINDS:
-        with pytest.raises(ValueError, match="未知的 HATG 程序组件类型"):
-            lineage_program_edits.create_lineage_program_component(LINEAGE, payload, ACTOR)
+        with pytest.raises(ValueError, match="类型|kind|component|组件|value.id"):
+            graph_changes.create_component(LINEAGE, payload, ACTOR)
         assert isolated_owner(LINEAGE) == previous
         return
-    created = lineage_program_edits.create_lineage_program_component(LINEAGE, payload, ACTOR)
+    created = graph_changes.create_component(LINEAGE, payload, ACTOR)
     committed = isolated_owner(LINEAGE)
     assert committed["revision"] > previous["revision"]
     actual = committed["program"]["components"][-1]
     assert actual["kind"] == kind
     assert (actual["x"], actual["y"]) == (70, 65)
-    assert created["lineage"]["program"] == committed["program"]
+    assert created["component"]["id"] == actual["id"]
     assert committed["nodes"] == []
 
 
@@ -144,7 +145,7 @@ def test_program_commit_paths_assign_missing_or_occupied_positions(isolated_owne
 
 def test_layout_persists_without_program_compile_or_semantic_conflict(isolated_owner, monkeypatch):
     """布局更新只提升 layout_revision，不编译程序也不与程序 revision 冲突"""
-    created = lineage_program_edits.create_lineage_program_component(LINEAGE, {**component("event_source"), "expected_revision": isolated_owner(LINEAGE)["revision"]}, ACTOR)
+    created = graph_changes.create_component(LINEAGE, {**component("event_source"), "expected_revision": isolated_owner(LINEAGE)["revision"]}, ACTOR)
     previous = isolated_owner(LINEAGE)
     identity = created["component"]["id"]
     compile_calls = []
@@ -162,7 +163,7 @@ def test_layout_persists_without_program_compile_or_semantic_conflict(isolated_o
     assert reloaded["layout_revision"] > previous["layout_revision"]
     assert result["layout_revision"] == reloaded["layout_revision"]
     assert (reloaded["program"]["components"][0]["x"], reloaded["program"]["components"][0]["y"]) == (-50, 125)
-    lineage_program_edits.create_lineage_program_component(LINEAGE, {**component("seed"), "expected_revision": previous["revision"]}, ACTOR)
+    graph_changes.create_component(LINEAGE, {**component("seed"), "expected_revision": previous["revision"]}, ACTOR)
     assert isolated_owner(LINEAGE)["revision"] > previous["revision"]
 
 

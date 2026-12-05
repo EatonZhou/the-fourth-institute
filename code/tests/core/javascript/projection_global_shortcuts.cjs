@@ -11,7 +11,7 @@ const { portalWorkbenchScripts } = require('./portal_workbench_scripts.cjs');
 const root = path.resolve(__dirname, '../../../management_portal/static');
 const modules = ['portal_text.js', 'portal_state.js', 'portal_i18n.js', 'portal_api.js', 'portal_instruction_client.js', 'portal_ui.js', 'portal_ui_primitives.js',
   'portal_command_registry.js', 'portal_editor_open_service.js', 'portal_workbench_context.js', ...portalWorkbenchScripts(root),
-  'portal_projections.js', 'projection_host.js'];
+  'portal_projections.mjs', 'projection_host.mjs'];
 const html = '<input id="draft" value="preserved"><button id="local">Local</button>' +
   '<script>window.localKeys=[];addEventListener("keydown",e=>localKeys.push(e.key));' +
   'addEventListener("message",e=>{if(e.data?.type==="portal-projection-keybindings")window.lastBindings=e.data.bindings});</script>';

@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-10-19'
 version:
-  number: 4
+  number: 5
   created_at: "2026-10-19"
   created_by:
     user: ""
     agent: "resident_4b1da6140cf2"
-  updated_at: "2026-11-14T15:47:19Z"
+  updated_at: "2026-12-05T19:22:01Z"
   updated_by:
     user: ""
-    agent: "resident_84b50e9a69e6"
+    agent: "resident_6199a7a36480"
 importance: 7
 ai_generated: true
 links:
@@ -69,7 +69,7 @@ Family 默认折叠，显示门面卡片与鸽子图标。门面卡片采用叠�
 | Unfamilize · 保留成员 | 明确保留业务成员、子 Family、普通工作流及其 Session/Workspace；停止并解除内部结构 |
 | 删除整个 Family | 明确删除全部角色、成员、子 Family 和内部工作流，调用 DeleteFamily |
 | 门面展开按钮旁的 Unfamilize 快捷入口 | 悬停或键盘聚焦显示，与菜单共用确认；与 Stop 分开 |
-| 画布删除门面 | 进入整组删除确认，不调用普通 DeleteResident 单删门面 |
+| 画布删除门面 | 进入整组删除确认，门面随整个 Family 删除 |
 
 取消确认不执行；失败保留选择和视图，图编辑入口统一显示一次错误；成功随图更新清理失效选择，不自动切换 Chat。
 

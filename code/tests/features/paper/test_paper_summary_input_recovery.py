@@ -26,6 +26,13 @@ RESULT = {'message': '这篇论文讨论机器人安全隔离及其适用边界�
 
 @pytest.fixture
 def env(tmp_path, monkeypatch):
+    def authorize(paper_id, *, actor):
+        if (paper_id, actor) != (PAPER, ACTOR):
+            raise PermissionError("unreadable Paper")
+    monkeypatch.setattr(summaries.paper_summary_input.permission_system, "permitted_ids",
+                        lambda actor, instruction, field, ids: {PAPER}
+                        if (actor, instruction, field, ids) == (ACTOR, "ReadResource", "address", [PAPER]) else set())
+    monkeypatch.setattr(summaries.paper_summary_input, 'get_resource_service', lambda: Mock(get=authorize))
     bundle = tmp_path / 'bundle'
     bundle.mkdir()
     monkeypatch.setattr(paper_store.PAPER_STORE, 'manifest_for_paper_id', lambda _: (bundle / 'manifest.json', {}))
@@ -42,6 +49,12 @@ def env(tmp_path, monkeypatch):
 
 
 def send_result(options):
+    from management_portal.society_service.workflow.paper_summary import current
+    summary = current()
+    assert (summary.actor, summary.paper_id, summary.job_id) == (ACTOR, PAPER, JOB)
+    assert options['actor'] == summary.actor
+    if 'resident_scope' in options:
+        assert options['resident_scope'] == 'paper:summary'
     if options.get('on_assigned'):
         options['on_assigned'](deepcopy(ASSIGNED))
     if options.get('on_submitted'):
@@ -293,3 +306,73 @@ def test_explicit_summary_rejection_retains_locator_and_reason(env):
     assert job["summary_input"]["receipt"]["instruction_id"] == "inst-example"
     run()
     assert sent.call_count == 1
+
+
+@pytest.mark.parametrize("phase", ["new", "dispatching", "generated"])
+def test_revoked_paper_access_stops_submission_and_recovery(env, monkeypatch, phase):
+    from management_portal.features.paper import summary_input
+    sent, _ = env
+    permission = Mock(return_value=set())
+    monkeypatch.setattr(summary_input.permission_system, "permitted_ids", permission)
+    paper_store._update_paper_run_record(PAPER, {"job_id": JOB, "summary_input": {
+        "phase": phase, "receipt": RECEIPT}})
+    with pytest.raises(PermissionError, match="Paper read permission"):
+        run()
+    permission.assert_called_once_with(ACTOR, "ReadResource", "address", [PAPER])
+    sent.assert_not_called()
+    projection.resume.assert_not_called()
+
+
+@pytest.mark.parametrize("actor", ["reader", "resident_000000001234"])
+def test_fixed_summary_rpc_and_recovery_keep_the_original_reader(actor, monkeypatch):
+    from management_portal.hatg import isa_client
+    from management_portal.hatg.contracts import InstructionContext
+    from management_portal.society_service.resident import handoff
+    from management_portal.society_service.workflow.paper_summary import Summary
+
+    binding = dict(resident_id="resident_000000000011", lineage_id="lineage_000000000010",
+                   event_source_id="event-source", effect_id="effect-summary")
+    leader = "resident_000000000012"
+    input_id = "msg_" + "1" * 32
+    reply_id = "msg_" + "2" * 32
+    def authorize(resource, *, actor):
+        assert resource == PAPER and actor == reader
+
+    reader = actor
+    monkeypatch.setattr(summaries.paper_summary_input.permission_system, "permitted_ids",
+                        lambda principal, instruction, field, ids: {PAPER}
+                        if (principal, instruction, field, ids) == (reader, "ReadResource", "address", [PAPER]) else set())
+    monkeypatch.setattr(summaries.paper_summary_input, "get_resource_service", lambda: Mock(get=authorize))
+    monkeypatch.setattr(Summary, "target", lambda self: {k: binding[k] for k in ("resident_id", "lineage_id")})
+    monkeypatch.setattr(Summary, "workflow", lambda self: (binding, leader))
+    monkeypatch.setattr(handoff, "ensure_notification_listener", lambda: None)
+    triggers = []
+    def trigger(payload, context):
+        received = InstructionContext.from_payload(context.to_payload())
+        assert received.caller == leader
+        assert received.paper_summary_request == (PAPER, JOB, reader)
+        assert payload["instruction"] == "TriggerEvent"
+        assert payload["arguments"]["event_source_id"] == binding["event_source_id"]
+        triggers.append(payload["idempotency_key"])
+        return {"event_id": "event-summary", "delivery": {"results": [
+            {"target_id": binding["effect_id"], "status": "executed",
+             "typed_outputs": {"resident_id": binding["resident_id"], "message_id": input_id}}]}}
+    monkeypatch.setattr(isa_client.routing, "execute_or_raise", trigger)
+    observed = []
+    def observe(**handle):
+        assert handle == {"actor": leader, "lineage_id": binding["lineage_id"],
+                          "resident_id": binding["resident_id"], "message_id": input_id}
+        observed.append(handle)
+        if len(observed) == 1:
+            raise TimeoutError("worker interrupted")
+        return {"result": {**binding, "message_id": input_id, "status": "completed",
+                "message": "summary text", "usage": {}, "messages": [
+                    {"role": "agent", "message_id": reply_id, "reply_to_message_id": input_id}]}}
+    monkeypatch.setattr(handoff, "observe_invocation", observe)
+    summaries._start_summary_task(PAPER, actor=actor, job_id=JOB)
+    arguments = dict(paper_id=PAPER, job_id=JOB, actor=actor, prompt="paper text", metadata={"paper_id": PAPER})
+    with pytest.raises(TimeoutError, match="interrupted"):
+        summaries.paper_summary_input.reply(**arguments)
+    content, usage = summaries.paper_summary_input.reply(**arguments)
+    assert content == "summary text" and usage["invocation"]["input_message_id"] == input_id
+    assert read_job()["actor"] == actor and len(triggers) == 1 and len(observed) == 2

@@ -1,9 +1,10 @@
 """Deferred writes owned by Execution and account login."""
+from management_common.tasks import store as task_store
+from management_common.tasks import runtime as task_runtime
 from datetime import timedelta
 
 from management_common.clock import utc_now
 from management_common.file.lock import try_lock_descriptor
-from management_common.tasks import business_tasks
 
 LOGIN = "execution.after_login"
 BIND = "execution.failed_session_binding"
@@ -12,7 +13,7 @@ BIND = "execution.failed_session_binding"
 def enqueue_login(connection, session, provider):
     account_id = session["account_id"]
     started_at = session["started_at"]
-    business_tasks.enqueue(
+    task_store.enqueue(
         connection, kind=LOGIN, task_id=f"{account_id}:{started_at}",
         subject=account_id,
         payload={"account_id": account_id, "started_at": started_at, "provider": provider},
@@ -72,7 +73,7 @@ def enqueue_binding(connection, execution_id, request, checkpoint):
     reset = _replacement(ExecutionRequest.from_payload(request))
     if reset:
         payload["previous"] = {"backend_session_id": reset["session_id"], "backend_route_id": reset["route"]}
-    business_tasks.enqueue(connection, kind=BIND, task_id=execution_id, payload=payload,
+    task_store.enqueue(connection, kind=BIND, task_id=execution_id, payload=payload,
                            subject=execution_id, actor=request["actor"],
                            deadline_at=utc_now() + timedelta(hours=1))
     connection.execute("UPDATE executions SET result_json=result_json || jsonb_build_object("
@@ -126,5 +127,5 @@ def expire_binding(task_id, payload, reason):
 
 
 def register_handlers():
-    business_tasks.register(LOGIN, run_login, expire_login)
-    business_tasks.register(BIND, run_binding, expire_binding)
+    task_runtime.register(LOGIN, run_login, expire_login)
+    task_runtime.register(BIND, run_binding, expire_binding)

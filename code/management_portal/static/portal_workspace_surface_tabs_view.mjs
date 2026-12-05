@@ -1,4 +1,3 @@
-// @classic PortalWorkspaceSurfaceTabsView
 export default (() => {
   "use strict";
 

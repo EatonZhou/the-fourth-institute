@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-08-23'
 version:
-  number: 115
+  number: 116
   created_at: "2026-08-23"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-12-05T09:26:12Z"
+  updated_at: "2026-12-05T19:21:28Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -37,20 +37,20 @@ links:
   - /opt/tfi/the-fourth-institute-dev/code/tests/core/execution/test_execution_session_bindings.py
   - /opt/tfi/the-fourth-institute-dev/code/tests/core/execution/test_execution_runtime_checkpoints.py
   related:
-  - decision_6b9e42f1c8a7
-  - decision_3948ce9b9443
-  - decision_3e8c2a7f91d4
+  - docs/providers/kimi-code.md
+  - docs/providers/claude-code.md
+  - docs/providers/codex-app-server.md
   - decision_ef1d6c925955
-  - decision_91eb3626d323
+  - docs/providers/session-binding.md
   - decision_8ac0b5a6c0e5
-  - decision_5bf5bfbd52cb
+  - docs/providers/resident-fork.md
   - decision_71aa039e3211
   - decision_5c62deb8253a
-  - decision_c47a13e8b962
+  - docs/routing/session-account-switch.md
   - concept_b32a4548a68b
   - decision_6ad0384e020d
   - decision_25eb93d803a4
-  - decision_425e428410e0
+  - docs/providers/adapter-contract.md
   - decision_2fe6fd5367fb
   supersedes: []
   derived_from: []
@@ -99,7 +99,7 @@ Chat 展示策略由 Portal 的 conversation/message projection service 拥有�
 
 已完成输入取轨迹中最后一条回应它的模型消息，过程与收尾消息均按轨迹位置参与选择。只有运行通知的已完成输入沿用通知作为回复。失败或停止输入仍可由结束该输入的通知回应。
 
-新接纳的用户消息采用同一个有序节点序列化规则生成首次正文和执行输入。消息事实记录 `parts_encoding=inline-v1`、有序分段（文字只记长度，不复制文字）以及附件校验后得到的 `file_references` 对应关系。首次正文保留文件句柄，执行正文在同一位置使用已解析路径；投影只按已记录的顺序、文字长度和精确文件引用读取当前正文，不根据 basename 或展示文件名反推身份。执行后的 file 节点携带实际 source，原 upload_id 和名称仍保留。正文已被转换而无法按记录还原时，只显示当前文本，不追加旧 file 节点；旧格式的读取兼容集中于同一个投影 owner，不改写历史 Payload 或移动旧文件。
+新接纳的用户消息采用同一个有序节点序列化规则生成首次正文和执行输入。消息事实记录 `parts_encoding=inline-v1`、有序分段（文字只记长度，不复制文字）以及附件校验后得到的 `file_references` 对应关系。首次正文保留文件句柄，执行正文在同一位置使用已解析路径；投影只按已记录的顺序、文字长度和精确文件引用读取当前正文，不根据 basename 或展示文件名反推身份。执行后的 file 节点携带实际 source，原 upload_id 和名称仍保留。正文已被转换而无法按记录还原时，只显示当前文本，不追加旧 file 节点；投影按已记录的有序分段定位原始 Payload 与文件。
 
 聊天始终解包当前 Segment。包装完整时返回其中的当前正文；包装不存在、被破坏或无法确定地解包时，返回当前完整内容。解包失败不报错，不恢复转换前的正文。合并后的 trace 只有一个结果，聊天也只显示这个结果。消息的旧正文不保存在 metadata 中供显示层回退。
 
@@ -160,7 +160,7 @@ Kimi 快照只用于运行状态、审批与控制，不再提供模型或工具
 当前仍有明确缺口：Provider 未公开的内部上下文、Kimi 默认不可观察的 context 事件及已被协议剔除的附件信息、未返回的加密思考原文、连接中断期间丢失的文字增量，以及父执行采集已结束后才产生的后台子 agent 内容（Claude 的轮次会等自己启动的后台子 agent 结束，见“子 agent 卡片”；其他 Provider 仍有这一缺口）。工具结果只保留 Provider 返回的内容，不能恢复其上游已截断部分。这些缺口没有文件补录任务。统计用量与压缩状态沿用独立协议，部分信息仍在轮末读取。
 - **事件身份与正文存储分离。** Provider 提供稳定事件 ID 时，同一已完成事件重复投递沿用相同 Segment ID，正文、类型和元数据冲突一律拒绝，内存缓存也不能绕过校验。对于没有原生条目 ID 的模型消息，公共事件入口在分发前根据轮次及消息正文生成稳定身份。同一轮两条完全相同的无 ID 消息因此合并。思考等其他类型的无 ID 事件沿用按次分配的身份。不同消息和思考事件可共享正文 Payload，但不能共享事件身份。不建立第二套记录再按正文或 native_id 匹配。
 - **子 agent 独立路由。** 运行事件明确携带父调用与子 agent 身份时，投影层使用同一写入规则，按 trace_key 路由到 subagent_trace；相同条目 ID 在不同子轨迹中不会冲突，子步骤不进入父轨迹、context 或父回复。Claude SDK 的 parent_tool_use_id、Codex 的父子 thread 关系和 Kimi 的 agentId 与 subagent.spawned 决定实时路由；各通道没有提供的步骤暂缺，不读文件补齐。多成员调用使用不同 trace_key。适配器按请求计数的临时条目在恢复请求时继续使用请求范围，工具自带 ID 保持不变。
-- **子 agent 卡片。** Resident 的模型等待子 agent 时，Chat 在这一轮的活动上方为每次运行显示一张实时卡片：类型、任务、前台或后台、正在做的一步、最近几步的成败、步数和计时；多个子 agent 并行时合为一组，更新只替换卡片里变化的部分。卡片上的类型按作用显示各 Provider 的内置类型：Claude Code 的 general-purpose 与 Codex 的 default 为“通用”，Explore、explore、explorer 为“探索”，Plan、plan 为“规划”，Kimi Code 的 coder 为“编码”，Codex 的 worker 为“执行”，鼠标悬停显示原名；Provider 或用户自定义的类型照原名显示；Provider 没有给出类型时只写“子 agent”，不补任何 Provider 的类型名。适配器在运行开始和每次步骤变化时用 `subagent/progress` 事件给出运行中的卡片（最后 6 步）。它只是 Execution 活动：每次运行一条 kind 为 subagent 的活动，新进度把它移到末尾，仍在运行的卡片不会被较新的活动挤出显示窗口；它不写入 AgentData，也不成为消息。模型拿到子 agent 的结果时，Chat 显示这次运行的结果卡片：子 agent 类型、任务、前台或后台、状态、用时和步数，下面默认折叠为一行，只显示结果开头的纯文字和用过的工具；展开后才显示完整结果和最后 40 步的简要步骤，展开状态在消息重绘后保留。同一条活动随之以完成结束。Claude 的 Agent 调用没有写 `run_in_background` 时，以 CLI 返回的后台启动结果判断前台或后台。结果卡片是运行记录中的 artifact，不进入 context。适配器用 `SubagentRuns` 从实时事件跟踪主 agent 启动的每次运行：Claude 守护进程在 Agent 调用返回结果时给出前台运行的卡片；后台运行的卡片随 CLI 的 task_notification 系统消息给出，结果取子 agent 最后一条消息，用量取通知。CLI 只在通知到达一个仍在进行的轮次时才把它作为 user 消息回放到流里，为取通知自己开始一轮时不回放；回放与系统消息都到达时，同一次结束只出一张卡片。守护进程重启前开始的运行没有卡片。Claude 的后台运行让 Portal 轮次保持打开：CLI 报告本轮结果后，只要本轮启动的后台运行还没结束，或已结束运行的通知还没被模型取走（CLI 为每条通知各开一轮，或回放进正在进行的一轮），守护进程就继续读取；没有运行在进行时最多再等 15 秒，CLI 仍未开始新一轮就以最后一次回答结束；CLI 为取 task-notification 自己开始的那一轮仍属这个 Portal 轮次，卡片、续写的回答、文件改动和用量都记在本轮，先前的回答作为过程文字保留。等待期间仍可插话；停止本轮时守护进程对仍在运行的后台运行调用 stop_task，卡片以已停止结束。CLI 只报告任务 killed 且等待窗口内没有开始新一轮时，本轮以最后一次回答结束；Kimi 在发起它的主 agent 收到 subagent.completed、subagent.failed 或 subagent.cancelled 时给出卡片；Codex 后端按 thread 跟踪：父 thread 的 subAgentActivity 开始时出运行中卡片，子 thread 每一步更新，subAgentActivity 结束（completed 或 interrupted）时给出卡片，类型取子 thread 的 Codex 角色或昵称，任务取任务名，结果取子 agent 最后一条回复；Codex 的子 agent 不阻塞模型的调用，卡片都标为后台；DSH 在父会话的 subagent 调用开始时出运行中卡片，子会话（由桥接插件按任务描述对应到这次调用）每一步更新，调用返回结果时给出卡片，类型为“通用”，结果取工具调用的返回内容，DSH 的子 agent 只在前台运行。Claude 以外的 Provider，Portal 停止跟随这一轮之后才结束的后台运行没有卡片。子 agent 再启动的子 agent 只有自己的轨迹，不出卡片。Portal 按能力协议处理子 agent，不看 Provider 名称：声明 `subagents` 的 Provider（Claude、Kimi、Codex、DSH）在 Chat 中有“允许开启 sub agent”开关，声明 `subagent_events` 的适配器给出上面三种事件；DSH 两项都从 2026-10-11 起声明，此前没有开关也没有卡片。两项能力的定义、字段口径和适配器测试的登记见 `decision_5c62deb8253a` 的“能力一览”。
+- **子 agent 卡片。** Resident 的模型等待子 agent 时，Chat 在这一轮的活动上方为每次运行显示一张实时卡片：类型、任务、前台或后台、正在做的一步、最近几步的成败、步数和计时；多个子 agent 并行时合为一组，更新只替换卡片里变化的部分。卡片上的类型按作用显示各 Provider 的内置类型：Claude Code 的 general-purpose 与 Codex 的 default 为“通用”，Explore、explore、explorer 为“探索”，Plan、plan 为“规划”，Kimi Code 的 coder 为“编码”，Codex 的 worker 为“执行”，鼠标悬停显示原名；Provider 或用户自定义的类型照原名显示；Provider 没有给出类型时只写“子 agent”，不补任何 Provider 的类型名。适配器在运行开始和每次步骤变化时用 `subagent/progress` 事件给出运行中的卡片（最后 6 步）。它只是 Execution 活动：每次运行一条 kind 为 subagent 的活动，新进度把它移到末尾，仍在运行的卡片不会被较新的活动挤出显示窗口；它不写入 AgentData，也不成为消息。模型拿到子 agent 的结果时，Chat 显示这次运行的结果卡片：子 agent 类型、任务、前台或后台、状态、用时和步数，下面默认折叠为一行，只显示结果开头的纯文字和用过的工具；展开后才显示完整结果和最后 40 步的简要步骤，展开状态在消息重绘后保留。同一条活动随之以完成结束。Claude 的 Agent 调用没有写 `run_in_background` 时，以 CLI 返回的后台启动结果判断前台或后台。结果卡片是运行记录中的 artifact，不进入 context。适配器用 `SubagentRuns` 从实时事件跟踪主 agent 启动的每次运行：Claude 守护进程在 Agent 调用返回结果时给出前台运行的卡片；后台运行的卡片随 CLI 的 task_notification 系统消息给出，结果取子 agent 最后一条消息，用量取通知。CLI 只在通知到达一个仍在进行的轮次时才把它作为 user 消息回放到流里，为取通知自己开始一轮时不回放；回放与系统消息都到达时，同一次结束只出一张卡片。守护进程重启前开始的运行没有卡片。Claude 的后台运行让 Portal 轮次保持打开：CLI 报告本轮结果后，只要本轮启动的后台运行还没结束，或已结束运行的通知还没被模型取走（CLI 为每条通知各开一轮，或回放进正在进行的一轮），守护进程就继续读取；没有运行在进行时最多再等 15 秒，CLI 仍未开始新一轮就以最后一次回答结束；CLI 为取 task-notification 自己开始的那一轮仍属这个 Portal 轮次，卡片、续写的回答、文件改动和用量都记在本轮，先前的回答作为过程文字保留。等待期间仍可插话；停止本轮时守护进程对仍在运行的后台运行调用 stop_task，卡片以已停止结束。CLI 只报告任务 killed 且等待窗口内没有开始新一轮时，本轮以最后一次回答结束；Kimi 在发起它的主 agent 收到 subagent.completed、subagent.failed 或 subagent.cancelled 时给出卡片；Codex 后端按 thread 跟踪：父 thread 的 subAgentActivity 开始时出运行中卡片，子 thread 每一步更新，subAgentActivity 结束（completed 或 interrupted）时给出卡片，类型取子 thread 的 Codex 角色或昵称，任务取任务名，结果取子 agent 最后一条回复；Codex 的子 agent 不阻塞模型的调用，卡片都标为后台；DSH 在父会话的 subagent 调用开始时出运行中卡片，子会话（由桥接插件按任务描述对应到这次调用）每一步更新，调用返回结果时给出卡片，类型为“通用”，结果取工具调用的返回内容，DSH 的子 agent 只在前台运行。Claude 以外的 Provider，Portal 停止跟随这一轮之后才结束的后台运行没有卡片。子 agent 再启动的子 agent 只有自己的轨迹，不出卡片。Portal 按能力协议处理子 agent，不看 Provider 名称：声明 `subagents` 的 Provider（Claude、Kimi、Codex、DSH）在 Chat 中有“允许开启 sub agent”开关，声明 `subagent_events` 的适配器给出上面三种事件；DSH 声明这两项能力。两项能力的定义、字段口径和适配器测试的登记见 `decision_5c62deb8253a` 的“能力一览”。
 - **子 agent 卡片的交互。** 卡片还带这次运行的完整任务 `prompt`（最多 8000 字）、它改动的文件 `files`（取写类工具的路径参数和补丁头，最多 50 个，带工具名和次数）、token 用量 `usage`（total、input、cached_input、output、reasoning 和工具调用次数）、每一步的起止时间，以及子 agent 自己那条轨迹的键 `trace_ref`（活动脱敏会遮住以 key 结尾的字段，所以不叫 trace_key）。用量来源：Claude 取 CLI 的任务进度、Agent 调用结果和 task-notification，Codex 取子线程的 tokenUsage，Kimi 累加子 agent 每步的 usage 并以 subagent.completed 的用量为最终值，DSH 由桥接插件把子会话每次请求的用量作为 `thread/tokenUsage/updated` 放进 `subagent/event`，卡片累加这些请求（input 含缓存读写）；OpenCode 桥接按子会话每个 step-finish 的 tokens 累计，以 `usage/updated` 放进 `subagent/event`。Codex 的多 agent 把任务正文加密后发给子线程，Portal 读不到，Codex 卡片和窗口显示“这个 Provider 没有给出任务全文”。运行中卡片显示当前这一步已用的时间、token 和改动文件数，并有“详情”“纠偏”“停止”三个按钮。点卡片或“详情”打开这次运行的窗口：任务、改动的文件和全部步骤都来自 `GetSubagentRun` 读取的子 agent 轨迹；工具调用展开后是完整输入和输出摘要，失败的步骤标红并默认展开，路径和资源 ID 可以点开预览。运行期间窗口每 2.5 秒从第一个仍在运行的步骤（没有时从记录末尾）续读，读者滚到底部时跟随最新一步。“停止”只停这一个子 agent，父 turn 继续：读者确认后 Chat 调用 `CancelSubagent`，Execution 把 `subagent_stop` 输入控制交给 Provider；按钮只在 Provider 声明 `subagent_stop`、读者也能停止本轮时出现。“纠偏”把“关于子 agent「任务」：”放进输入框，读者写完发送后，如果 Provider 接受轮中输入，这条消息立即从队列注入当前轮。运行结束时，结果卡片从运行中卡片原来的位置移入并高亮一次；页面隐藏时标题显示“✓ N 个子 agent 已结束”，回到页面后恢复；页面可见但 Chat 不在视野内时弹出提示。结果卡片展开后显示改动的文件和它收到的任务，并有“全部步骤”“引用到输入框”“复制结果”“保存为文件”：引用把结果开头作为引用块放进输入框；保存写入 Resident 自己 Workspace 的 `subagent-results/<结束时间>-<任务>.md`，内容是任务、结果和改动的文件。卡片里的结果被截断时，复制和保存从轨迹取子 agent 最后说的完整一段（轨迹里的消息最多保留 20000 字）。Claude 守护进程从 CLI 的 task_started、task_progress、task_notification 记下每次运行的 task 和用量，`subagent/stop` 调用 CLI 的 stop_task；CLI 只报告任务 killed、不回放通知时，守护进程在这时以已停止结束卡片一次，之后到达的通知不再出卡。Kimi 读取会话任务，找到 `parent_tool_call_id` 是这次调用的子 agent 任务并取消，被取消的运行以已停止结束。DSH 的桥接以父 agent 的身份取消这次 `subagent` 调用的子 agent（子会话还没对应到调用时，对应后立即取消），调用以 cancelled 和已有的部分回答返回；OpenCode 的桥接只 abort 这次 `task` 调用的子会话（子会话还没建立时，建立后立即 abort），调用以中止失败返回。这两个桥接在接受停止时先向 Worker 发 `subagent/stopping`，调用以失败结束时卡片标为已停止；这个事件只交给卡片，不进入这一轮的事件。调用拿到结果后，子会话迟到的步骤不再生成运行中卡片：被 abort 的 OpenCode 子会话会在调用失败之后再更新一次它正在运行的那一步。支持停止之前启动的 DSH 或 OpenCode 进程返回 `subagent_stop_unsupported`。Codex 的子 agent 在自己的线程里运行，停止时向子线程当前轮发送 turn/interrupt；从父线程外部中断时父线程收不到 subAgentActivity，所以卡片以子线程这一轮的 turn/completed（interrupted 或 failed）结束，这一轮迟到的事件不再生成新卡片。父线程用 followup_task 给已结束的子 agent 派新任务时报告 `interacted`，Portal 重新加入它的线程，这次运行另起一张卡片，只含这次的步骤、结果和用量：`tokenUsage.total` 是整个子线程的累计值，卡片减去这次运行开始前的用量（第一条请求的 total 减去 last）。Codex 把命令输出放在 `aggregatedOutput`、文件改动的路径放在 `changes[].path`，运行窗口的步骤据此显示命令输出和改动的文件。
 - **Portal 自己送达的内容。** 输入、准备后的输入、一轮中实际送达的 Harness 提醒和恢复输入在送达时记录；不依靠后端文件反查。Fork 和跨 Provider 迁移继续引用已保存的 Segment，历史原生补录段保持可读。
 - **统一的不可变校验。** 运行时对所有记录使用同一条写入和重放校验路径，不根据历史版本、native_id 或元数据缺失放宽约束。数据库不保存 native_id。结构整理只通过显式版本转换执行；运行入口不根据旧格式放宽校验。历史来源标签仍表示实际来源，无须旧采集器或兼容写入分支。
@@ -216,7 +216,7 @@ Lineage Trigger Path 从自己的关联表引用 execution_id；Execution 不保
 
 Provider 压缩快照按出现顺序保存替换历史。多个快照可以引用同一个原始字节条目。读取时按原顺序恢复完整正文，包括加密摘要、媒体、附加字段和原始编码。正文的哈希、长度以及 Harness 产物引用持续有效。
 
-AgentData 通过 `agent_store_meta` 中的结构版本核对当前存储契约，直接维护已有 PostgreSQL 数据库。正文统一从 Payload 读取；按 Agent 检查内容时沿 trace 的 Sequence 成员定位，不建立按内容作者与时间排列的全局 Segment 索引。对外的 Segment 和 Sequence ID 保持稳定。数据库内以整数键引用 Payload、Segment 和 Sequence，内容哈希从 Payload 引用读回，媒体类型的例外随 Segment 保存。sequence_members 保存物理成员，sequence_prefixes 保存共享区间，sequence_segments 按原 ordinal 提供逻辑成员。Fork 在同一事务中固定共享前缀并分别追加新内容。压缩来源以有序数组保存在目标 Segment，转换来源保存在 segment_relations；会话及执行表为 provider_sessions、provider_bindings、executions、execution_inputs；其余运行记录由 agent_operations、agent_artifacts 和 operation_positions 保存。agent_store_meta 保存结构版本。
+正文统一从 Payload 读取；按 Agent 检查内容时沿 trace 的 Sequence 成员定位，不建立按内容作者与时间排列的全局 Segment 索引。对外的 Segment 和 Sequence ID 保持稳定。数据库内以整数键引用 Payload、Segment 和 Sequence，内容哈希从 Payload 引用读回，媒体类型的例外随 Segment 保存。sequence_members 保存物理成员，sequence_prefixes 保存共享区间，sequence_segments 按原 ordinal 提供逻辑成员。Fork 在同一事务中固定共享前缀并分别追加新内容。压缩来源以有序数组保存在目标 Segment，转换来源保存在 segment_relations；会话及执行表为 provider_sessions、provider_bindings、executions、execution_inputs；其余运行记录由 agent_operations、agent_artifacts 和 operation_positions 保存。
 
 Segment 类型为 input、model、tool、compaction、harness。工具和模型输出在完成时进入内容库，流式增量不覆盖已完成 Segment。纯 UI artifact 与 context_reset 不属于 Segment 类型。
 
@@ -256,7 +256,7 @@ Segment 的时间字段为 `started_at`、`finished_at`，不再保存独立的 
 
 模型请求计时由 Portal 自有 Adapter 或传输观测器提供，随完成事件写入 Segment。重试后的成功响应采用实际生成该响应的请求时间；子 Agent 请求按其自身会话关联，不继承父 Agent 的请求时间。
 
-计时是可选的本地观察，遵循 decision_25eb93d803a4 的“模型请求时间观察”和 decision_425e428410e0。Portal 自有 API 传输可复制实际请求边界，DSH 可由其既有 fetch 通路复制；Codex、Claude、Kimi 与 OpenCode 只有在既有原生事件给出可靠请求边界时才记录，当前缺少可靠 dispatch 事件的路径将 `started_at` 保持 NULL。已观察到的 Segment 完成时间不能与未知请求开始时间拼成请求耗时，Execution 总跨度、首 token、turn/step 开始也不能替代它。
+计时是可选的本地观察，遵循 decision_25eb93d803a4 的“模型请求时间观察”和 docs/providers/adapter-contract.md。Portal 自有 API 传输可复制实际请求边界，DSH 可由其既有 fetch 通路复制；Codex、Claude、Kimi 与 OpenCode 只有在既有原生事件给出可靠请求边界时才记录，当前缺少可靠 dispatch 事件的路径将 `started_at` 保持 NULL。已观察到的 Segment 完成时间不能与未知请求开始时间拼成请求耗时，Execution 总跨度、首 token、turn/step 开始也不能替代它。
 
 新 Execution 不为计时启动代理，不改变模型 base URL、认证、代理环境、TLS、压缩、重试或 HTTP/WebSocket 路由，也不解析模型正文补取关联 ID。旧绑定会话所需的代理兼容代码不证明新请求启用了计时。全局开关只控制可选时间副本的持久化；关闭、读取设置失败或缺少关联都不改变业务执行，不丢弃输出或重跑请求。历史缺失值继续为空。
 
@@ -285,6 +285,4 @@ Society 的 ConversationHistory 通过签名 Execution RPC `agent_data.chat_read
 
 Execution 通过签名 RPC `agent_data.context_read` 提供上下文快照、投递边界、诊断证据、最近会话和压缩记录、消息归属及提示记录查询。Society 负责请求方和目标的授权。Execution 校验查询名称，保留各查询的原生 JSON 返回类型及缺失记录的错误语义。
 
-Harness 在一个 PostgreSQL 查询快照中把效果观察与 AgentData 发布的只读视图 `harness_execution_facts` 关联。视图只提供执行 ID、发起者、Agent 和状态，由 Execution 安装。评审包的请求、回答与下一条输入由 AgentData 在自己的读取接口内查询原始内容和时间。
-
-离线回放采集通过 AgentData 的只读视图 `harness_compaction_events` 读取压缩时刻，通过 Scheduler 的只读视图 `harness_call_facts` 读取逐次用量和检查点中的 Harness 计划。采集在同一只读快照中选择已完成的执行并读取这些事实，在写入前再次检查记录策略。
+Harness 读取执行身份与状态时，通过 AgentData 的读取接口取得执行记录。

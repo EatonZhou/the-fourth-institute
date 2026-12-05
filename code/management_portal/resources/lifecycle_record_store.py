@@ -1,14 +1,10 @@
-"""Resource-owned project registration and separate lifecycle journals.
+"""Resource-owned project registration and change notifications."""
+from .registry_import import RegistrationRecords
 
-Each contract has its own table. Journals retain original actors, cursors and
-unknown history; they are not recomputed from the current identity.
-"""
 TABLES = {
     'project_registry': 'project_registration_records',
-    'knowledge_moves': 'knowledge_move_records',
 }
 KINDS = tuple(TABLES)
-PRIVATE_KINDS = frozenset(KINDS) - {'project_registry'}
 
 
 def validate(document):
@@ -16,22 +12,13 @@ def validate(document):
         raise ValueError('Resource lifecycle record must be an object')
 
 
-def initialize(connection, schema):
-    for kind in TABLES:
-        initialize_collection(connection, schema, kind)
-
-
 def initialize_collection(connection, schema, kind):
     """Install one owned table in the explicit per-collection transfer window."""
-    table = TABLES[kind]
-    s = '"' + schema.replace('"', '""') + '"'
-    connection.execute(f"""CREATE TABLE IF NOT EXISTS {s}.{table} (
-        collection TEXT NOT NULL CHECK(collection='{kind}'),
-        document_id TEXT NOT NULL, revision BIGINT NOT NULL,
-        document_json JSONB NOT NULL CHECK(jsonb_typeof(document_json)='object'),
-        PRIMARY KEY(collection,document_id))""")
-    connection.execute(f'CREATE INDEX IF NOT EXISTS {table}_revision_idx ON {s}.{table}(revision)')
-    if kind == 'project_registry':
+    _records.initialize_table(connection, schema, TABLES[kind])
+
+
+def after_table(connection, schema, table):
+    if table == TABLES["project_registry"]:
         install_project_notifications(connection, schema)
 
 
@@ -60,9 +47,8 @@ def install_project_notifications(connection, schema):
             sql.Identifier(schema, TABLES["project_registry"]), function))
 
 
-def import_restored(connection, schema):
-    """Offline import only, preserving each original JSON and revision."""
-    from .registry_import import import_registrations
-    initialize(connection, schema)
-    return sum(import_registrations(connection,schema,table,[kind],
-        'Restored Resource lifecycle facts disagree') for kind,table in sorted(TABLES.items()))
+_records = RegistrationRecords(
+    TABLES, "", frozenset(), "Restored Resource lifecycle facts disagree", after_table=after_table,
+)
+initialize = _records.initialize
+import_restored = _records.restore

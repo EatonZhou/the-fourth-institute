@@ -9,7 +9,7 @@ from management_common.tasks.attempts import attempt_scope
 from management_portal.society_service import background_tasks as tasks
 from management_portal.society_service.family import maintenance, maintenance_store as duties, resource_projection
 from management_portal.society_service.state_store import get_lineage_data_store
-from management_portal.society_service.user_pending_question_storage import Pending
+from management_portal.society_service.user_pending_questions import Pending
 
 
 def test_recovery_through_owner_store():
@@ -39,7 +39,7 @@ def test_recovery_through_owner_store():
         assert store.read_task(c, tasks.DUTY, extra["task_id"])["state"] == "cancelled"
         assert duties.reserve(c, 'cutover-f','other','m2','n2','steward',1,'new') is None
         assert duties.reserve(c, 'cutover-f','r','m','notice','steward',2,'replacement')["brief"] == "original"
-        Pending("resident_0123456789ab", "msg", None).write(c)
+        Pending("resident_0123456789ab", {"message_id": "msg"}, None).write(c)
         repair = tasks.current(c, tasks.REPAIR, ("resident_0123456789ab","msg"))
         assert c.execute(f"SELECT count(*) AS n FROM {tasks.table()} WHERE kind=%s AND subject=%s",
                          (tasks.REPAIR, "resident_0123456789ab")).fetchone()["n"] == 1
@@ -94,7 +94,6 @@ def test_concurrent_family_slot_and_deleted_projection():
 
 def test_facade_replays_one_frozen_queue_message():
     from unittest.mock import Mock, patch
-    from unittest import TestCase
     from management_portal.society_service.publication_tasks import run_inline
 
     society = get_lineage_data_store()
@@ -138,8 +137,7 @@ def test_facade_replays_one_frozen_queue_message():
     with (patch.object(maintenance.conversation_stream, "get_repository", return_value=repo),
           patch.object(maintenance,"send",side_effect=send),
           patch.object(maintenance,"task_text",side_effect=lambda f,k,fields: str(fields["queue_length"]))):
-        with TestCase().assertRaisesRegex(InstructionError, "reply lost"):
-            run_inline(tasks.DUTY, job["task_id"], maintenance.run)
+        assert run_inline(tasks.DUTY, job["task_id"], maintenance.run)
         with society.database.read() as c:
             current = tasks.current(c, tasks.DUTY, (family,rid,"head","queue"))
             assert current["last_error"] == "instruction.unknown: reply lost"

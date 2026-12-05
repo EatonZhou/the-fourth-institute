@@ -133,11 +133,12 @@ def test_admitted_restart_survives_contract_change(monkeypatch, requested):
     assert result['model_operation'] is False and not operations
 
 
-def test_old_committed_compaction_material_remains_readable(monkeypatch):
+def test_unmigrated_handoff_is_rejected(monkeypatch):
     record, _, _ = _restart_domain(monkeypatch)
     record.update(backend_route_id='zero', context_reset_at='', session_restart={
         'restart_id': 'old', 'configuration_only': True, 'status': 'completed', 'context_strategy': 'compact',
         'pending_handoff': {'operation_id': 'old', 'strategy': 'compact', 'context_reset_at': '',
                             'target': {'provider': 'codex', 'route': 'zero'}, 'prompt': 'old frozen material'},
     })
-    assert pending.validate_handoff(record) is None
+    with pytest.raises(ValueError, match="unsupported"):
+        pending.validate_handoff(record)

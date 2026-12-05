@@ -201,11 +201,15 @@
     const observer = new MutationObserver(visibility);
     observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden"] });
     const stopUpdates = window.PortalRefreshCoordinator.watchContent("repo_files", () => repoId, refresh);
+    const onAttach = event => {
+      if (event.detail?.added_repo_ids?.includes(repoId)) void refresh();
+    };
+    window.addEventListener("portal:events-resubscribed", onAttach);
     const onFocus = () => void refresh();
     window.addEventListener("focus", onFocus);
     return {
       root, workbench, openFile, refresh, hasDirty: () => panel("source")?.hasDirty?.() || false,
-      destroy() { disposed = true; removeSidebarCommand(); observer.disconnect(); stopUpdates(); window.removeEventListener("focus", onFocus); rail.destroy(); workbench.destroy(); },
+      destroy() { disposed = true; removeSidebarCommand(); observer.disconnect(); stopUpdates(); window.removeEventListener("portal:events-resubscribed", onAttach); window.removeEventListener("focus", onFocus); rail.destroy(); workbench.destroy(); },
     };
   }
 

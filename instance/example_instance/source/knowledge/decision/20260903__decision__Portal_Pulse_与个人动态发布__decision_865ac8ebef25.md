@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 30
+  number: 31
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T04:31:36Z"
+  updated_at: "2026-12-05T19:21:42Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_6199a7a36480"
 importance: 8
 metaness: 2
 ai_generated: true
@@ -27,7 +27,7 @@ links:
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/home.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/pulse/static/home_pulse.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_home_components.js
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_workbench.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_workbench.mjs
   related:
   - decision_3e063aac15b3
   - decision_00546e28e1e0
@@ -104,9 +104,9 @@ Portal 管理中的 Pulse 开关控制本站明确配置的事件源组。配置
 
 发行工程带出 Pulse 代码，只保证读取和发布能力可用。只有本站配置指向所选 Lineage 中实际存在、归属和类型正确且唯一的事件源，才有可初始化的流程开关。缺配置、未选择该 Lineage 或缺组件返回 `needs_configuration`；重复、归属错误或类型错误返回 `conflict`。这些诊断不产生“默认关闭已生效”的结论。
 
-开关映射由 `portal_feature_switches.installation_mapping` 提供，合同版本为 `tfi.portal-feature-binding.v1`。它显式接收站点配置、所选普通 Lineage ID 与发行定义行，返回可序列化绑定、最小站点配置及诊断；不读取源站运行状态，不设置启用默认值。`ready` 仅表示映射可用，流程运行还需自己的身份、依赖与准入条件。发行 catalog、快照和 manifest 继续由发行模块唯一维护（decision_15aab18c0ab3）。
+开关映射由 `portal_feature_switches.installation_mapping` 提供，合同版本为 `tfi.portal-feature-binding`。它显式接收站点配置、所选普通 Lineage ID 与发行定义行，返回可序列化绑定、最小站点配置及诊断；不读取源站运行状态，不设置启用默认值。`ready` 仅表示映射可用，流程运行还需自己的身份、依赖与准入条件。发行 catalog、快照和 manifest 继续由发行模块唯一维护（decision_15aab18c0ab3）。
 
-目标安装器核验目标定义后使用原生组件运行状态初始化；升级保留目标站已有映射与暂停值，不能用包内默认值覆盖本站选择。Event Source 的暂停值由 `event_source_progress.checkpoint_json` 保存，管理端通过 `component_runtime.views/set_paused` 读写；恢复沿原生重建观察基线与时间计划规则执行，不另存启用布尔值。初始化适配与升级事务由安装器负责，映射接口本身不执行安装。
+目标安装器核验目标定义后使用原生组件运行状态初始化；升级保留目标站已有映射与暂停值，不能用包内默认值覆盖本站选择。Event Source 的暂停值由 `lineage_program_work 的 event_sources 集合` 保存，管理端通过 `component_runtime.views/set_paused` 读写；恢复沿原生重建观察基线与时间计划规则执行，不另存启用布尔值。初始化适配与升级事务由安装器负责，映射接口本身不执行安装。
 
 管理写入在一次请求中固定同一映射，写前验证全组。部分调用失败时尝试恢复已调用组件的原值；恢复失败明确要求重读实际状态，不能宣称整组成功。权限错误仍交给权限入口，关闭不撤销既有任务或删除历史摘要。
 

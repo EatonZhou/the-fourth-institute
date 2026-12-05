@@ -31,7 +31,7 @@ def archive(platform, included=True, extra=None):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(content)
         rows.append({'path': name, 'size': len(content), 'sha256': hashlib.sha256(content).hexdigest()})
-    manifest = {'schema': 'tfi.release-engineering.v1', 'include_examples': included,
+    manifest = {'schema': 'tfi.release-engineering', 'include_examples': included,
                 'run_id': 'fixture', 'supervisor_resident_id': '', 'inventory': rows,
                 'files': {area: 'data/' + area for area in ('projects', 'features')},
                 'code': {'path': 'code'}, 'database': {'path': 'database/distribution.sql'},

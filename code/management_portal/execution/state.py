@@ -1,8 +1,10 @@
 """Execution-owned durable state, catalog invalidation and Resident retirement."""
+from management_common.tasks.kinds import TaskKind, cleanup_kind
+from datetime import timedelta
 from dataclasses import replace
 
 from management_common.portal.database import _database_schema, portal_database
-from management_common.state.registry import Notification, StateDeclaration, Table
+from management_common.state.registry import Notification, StateDeclaration, Stream, StreamSource, Table
 
 from .agent_data.current_execution import COLUMNS
 
@@ -22,8 +24,6 @@ def cleanup_residents(objects, cause):
     agent = _database_schema("agent")
     with portal_database(schema="execution_runtime").transaction() as c:
         c.execute("DELETE FROM execution_actor_dispatch_state WHERE actor=ANY(%s)", (ids,))
-        c.execute("DELETE FROM execution_store_meta WHERE key=ANY(%s)",
-                  ([f"quota_override:{binding}" for binding in bindings],))
         c.execute(f'DELETE FROM "{agent}".provider_bindings WHERE binding_id=ANY(%s) OR '
                   "(split_part(binding_id,':',1)='input' AND split_part(binding_id,':',2)=ANY(%s))",
                   (bindings, ids))
@@ -48,7 +48,7 @@ CATALOG_STATE = StateDeclaration(
         Table("execution_accounts.login_states", "runtime", "clear"),
         *_tables("execution_runtime", "capacity_settings service_settings", "business", "clear"),
         *_tables("execution_runtime", "capacity_dispatch_state execution_actor_dispatch_state execution_input_controls "
-                 "execution_store_meta execution_workers executions harness_auto_policy_state", "runtime", "clear"),
+                 "execution_workers executions harness_auto_policy_state", "runtime", "clear"),
         *_tables("execution_runtime", "execution_account_usage_hourly execution_token_usage_events", "history", "clear"),
         *_tables("model_apis", "apis routes relay_resources", "business", "omit"),
         Table("execution_accounts.registrations", "business", "omit"),
@@ -60,8 +60,12 @@ CATALOG_STATE = StateDeclaration(
                                 ("limit_value", "quota", "quota_threshold", "quota_credits",
                                  "dispatch_interval_min_seconds", "dispatch_interval_max_seconds")),
                    Notification("execution_runtime.executions", "account_status", "execution_id", ("status", "request_json"))),
-    tasks=("execution.after_login", "execution.failed_session_binding",
-           "directory-cleanup.execution", "deletion-cleanup.execution"),
+    tasks={
+        "execution.after_login": TaskKind("ExecutionService", timedelta(hours=1)),
+        "execution.failed_session_binding": TaskKind("ExecutionService", timedelta(hours=1)),
+        cleanup_kind("ExecutionService", directory=True): TaskKind("ExecutionService", timedelta(hours=168)),
+        cleanup_kind("ExecutionService"): TaskKind("ExecutionService", timedelta(hours=168)),
+    },
 )
 
 
@@ -86,4 +90,15 @@ AGENT_CACHE = StateDeclaration(
     ),
 )
 
-EXECUTION_STATE = replace(CATALOG_STATE, notifications=(*CATALOG_STATE.notifications, *AGENT_CACHE.notifications))
+SUBAGENT_STEPS = StreamSource(
+    "subagent-steps", "agent.sequences", "changes_subagent_steps", "UPDATE",
+    condition="OLD.updated_at IS DISTINCT FROM NEW.updated_at OR OLD.chat_revision IS DISTINCT FROM NEW.chat_revision",
+    body="""PERFORM {record}('subagent-steps','',split_part(a.agent_id,'/',1),true)
+            FROM {source}.agents a WHERE a.trace_sequence_key=NEW.sequence_key
+            AND a.sequence_kind='subagent_trace' AND position('/' in a.agent_id)>0;""",
+)
+
+EXECUTION_STATE = replace(CATALOG_STATE,
+                          streams=(Stream("subagent-steps", "site", "resident_id"),),
+                          stream_sources=(SUBAGENT_STEPS,),
+                          notifications=(*CATALOG_STATE.notifications, *AGENT_CACHE.notifications))

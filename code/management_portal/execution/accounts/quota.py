@@ -11,6 +11,28 @@ POLL_SECONDS = 15.0
 MAX_SAMPLE_AGE_SECONDS = 60.0
 
 
+def install_resident_quota_signal(connection):
+    """Wake sleeping claims after the Resident-owned policies commit."""
+    from management_common.portal.database import _database_schema
+    from ..scheduler.channels import SCHEDULER_CHANGE_CHANNEL
+
+    society = f'"{_database_schema("society")}"'
+    channel_value = _database_schema("execution_runtime") + ":claim,control"
+    connection.execute(f"""
+        CREATE OR REPLACE FUNCTION {society}.notify_resident_quota_policy()
+        RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN
+            PERFORM pg_notify('{SCHEDULER_CHANGE_CHANNEL}', '{channel_value}');
+            RETURN NULL;
+        END $$""")
+    connection.execute(f"""
+        CREATE OR REPLACE TRIGGER resident_quota_policy_changed
+        AFTER UPDATE OF quota_reserve_override_json,credits_preparation_policy ON {society}.residents
+        FOR EACH ROW WHEN (OLD.quota_reserve_override_json IS DISTINCT FROM NEW.quota_reserve_override_json
+                        OR OLD.credits_preparation_policy IS DISTINCT FROM NEW.credits_preparation_policy)
+        EXECUTE FUNCTION {society}.notify_resident_quota_policy()""")
+
+
 def normalize_quota_override(policy: Any) -> dict[str, Any]:
     """The binding-scoped control state, without duplicated audit metadata."""
     if not isinstance(policy, dict) or set(policy) not in (
@@ -110,10 +132,7 @@ def quota_state(sample: dict[str, Any], *, now: float, threshold=None,
         status = "unknown"
     credits_active = bool(credits_supported and allow_credits and fresh and used_up and status == "reserved"
                           and credits_available(sample, now=now, max_age=max_age))
-    # Older persisted samples also carry a retired dispatch decision.
-    observation = sample.copy()
-    observation.pop("automatic_paused", None)
-    return {**observation, "status": status, "remaining": remaining, "fresh": fresh, "close_threshold": threshold,
+    return {**sample, "status": status, "remaining": remaining, "fresh": fresh, "close_threshold": threshold,
             "allow_credits": bool(allow_credits), "credits_supported": bool(credits_supported),
             "credits_active": credits_active,
             "threshold_enabled": threshold_enabled, "used_up": used_up and status == "reserved",

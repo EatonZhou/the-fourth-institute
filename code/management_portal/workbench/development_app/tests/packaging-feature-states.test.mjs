@@ -4,10 +4,10 @@ import {featureStateFields} from '../src/packaging/feature-states.js';
 import {normalizeChecklist} from '../src/packaging/model.js';
 import {releaseFeatures} from '../src/packaging/feature-dependencies.js';
 test('legacy absence remains distinct; canonical false and null survive checklist save',()=>{
- assert.deepEqual(featureStateFields({optional_features:{tau:true}}),{});
+ assert.deepEqual(featureStateFields({}),{feature_states:{}});
  const raw={feature_states:{tau:{included:false,default_enabled:true},telepus:{included:true,default_enabled:null}},feature_states_origin:'legacy_selection_fields'};
  const saved=normalizeChecklist(raw,{validate:false});
- assert.deepEqual(saved.feature_states,raw.feature_states);assert.equal(saved.feature_states_origin,raw.feature_states_origin);
+ assert.deepEqual(saved.feature_states,raw.feature_states);assert.ok(!Object.hasOwn(saved,'feature_states_origin'));
  saved.feature_states.tau.included=true;assert.equal(raw.feature_states.tau.included,false);
 });
 test('canonical intent overrides stale aliases while dependencies remain included',()=>{

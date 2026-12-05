@@ -1,11 +1,12 @@
 """Forward committed PostgreSQL task hints to each Web process's local feed."""
+from management_common.tasks.schema import schema_name
 import json
 import logging
 import threading
 
 import psycopg
 
-from management_common.portal.database import _database_schema, portal_database_url
+from management_common.portal.database import portal_database_url
 from management_common.state.notifications import CHANNEL
 from management_common.tasks.schema import TASK_CHANGES
 from management_common.postgres_notifications import listen, schema_payloads
@@ -29,7 +30,7 @@ def forward(hub, payload):
 
 def start_task_listener():
     dsn = portal_database_url()
-    schema = _database_schema("business_tasks")
+    schema = schema_name()
     stop = threading.Event()
     hub = get_notification_hub()
 

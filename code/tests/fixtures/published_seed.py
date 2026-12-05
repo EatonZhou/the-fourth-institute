@@ -9,7 +9,6 @@ import json
 import os
 from pathlib import Path
 import subprocess
-import tarfile
 import tempfile
 
 
@@ -33,20 +32,8 @@ def published_seed(repository=Path(__file__).resolve().parents[3]):
         return
     commit = subprocess.check_output(
         ['git', '-C', str(repository), 'rev-parse', '--verify', 'HEAD'], text=True).strip()
-    from scripts.portal_seed_build import has_source, prepared_seed
-    if has_source(repository, commit):
-        with prepared_seed(repository, commit) as seed:
-            yield seed
-        return
-    with tempfile.TemporaryDirectory(prefix='published-seed-') as temporary:
-        root = Path(temporary)
-        with tempfile.TemporaryFile() as archive:
-            subprocess.run(['git', '-C', str(repository), 'archive', '--format=tar',
-                            commit + ':' + relative], stdout=archive, check=True)
-            archive.seek(0)
-            with tarfile.open(fileobj=archive) as contents:
-                if any(not (member.isfile() or member.isdir()) for member in contents.getmembers()):
-                    raise ValueError('Public seed must contain regular files and directories')
-                contents.extractall(root, filter='data')
-        print(json.dumps({'seed_source': str(repository), 'commit': commit, 'path': relative}))
-        yield root
+    from scripts.portal_seed_build import prepared_seed
+    with prepared_seed(repository, commit) as seed:
+        if seed is None:
+            raise ValueError('No public seed source in the selected Git snapshot')
+        yield seed

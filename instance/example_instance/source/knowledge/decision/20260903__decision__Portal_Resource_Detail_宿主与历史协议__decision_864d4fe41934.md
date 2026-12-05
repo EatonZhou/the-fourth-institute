@@ -4,22 +4,22 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 11
+  number: 12
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-10-27T12:53:27Z"
+  updated_at: "2026-12-05T19:21:42Z"
   updated_by:
     user: ""
-    agent: "resident_73cb83291316"
+    agent: "resident_6199a7a36480"
 importance: 9
 metaness: 2
 ai_generated: false
 links:
   source:
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_resource_detail.js
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_detail_surface.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_detail_surface.mjs
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_detail_workbench.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_resource_header.js
   related:

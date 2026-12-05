@@ -241,7 +241,7 @@ def test_lineage_catalog_persists_and_validates_definitions_contracts(tmp_path, 
         definition = _lineage_definition()
         catalog.upsert(definition)
 
-        expected = {**definition, "program": {**definition["program"], "schema": "tfi.hatg-program.v2"},
+        expected = {**definition, "program": {**definition["program"], "schema": "tfi.hatg-program"},
                     "directory": {"owner_id": LINEAGE_ID}}
         assert catalog.get(LINEAGE_ID) == expected
         assert LineageCatalog(
@@ -294,13 +294,13 @@ def test_lineage_catalog_persists_and_validates_definitions_contracts(tmp_path, 
         )
         catalog.upsert(_lineage_definition())
         assert catalog.get_state(LINEAGE_ID)[1] == {
-            "schema": "tfi.lineage-runtime-state.v1",
+            "schema": "tfi.lineage-runtime-state",
             "lineage_id": LINEAGE_ID,
             "runtime_revision": 0,
             "nodes": {}, "edges": {}, "updated_at": "",
         }
         runtime = {
-            "schema": "tfi.lineage-runtime-state.v1",
+            "schema": "tfi.lineage-runtime-state",
             "lineage_id": LINEAGE_ID,
             "runtime_revision": 3,
             "nodes": {}, "edges": {}, "updated_at": "",
@@ -313,7 +313,7 @@ def test_lineage_catalog_persists_and_validates_definitions_contracts(tmp_path, 
         reopened = LineageCatalog(
             LineageDataStore(),
         )
-        assert reopened.get_state(LINEAGE_ID)[1] == {**runtime, "schema": "tfi.lineage-runtime-state.v1"}
+        assert reopened.get_state(LINEAGE_ID)[1] == {**runtime, "schema": "tfi.lineage-runtime-state"}
         reopened.remove(LINEAGE_ID, deleted_by="sample_admin")
         with pytest.raises(KeyError):
             reopened.get(LINEAGE_ID)
@@ -325,7 +325,7 @@ def test_lineage_catalog_persists_and_validates_definitions_contracts(tmp_path, 
         definition = _lineage_definition()
         catalog.upsert(definition)
         runtime = {
-            "schema": "tfi.lineage-runtime-state.v1",
+            "schema": "tfi.lineage-runtime-state",
             "lineage_id": LINEAGE_ID,
             "runtime_revision": 4,
             "nodes": {}, "edges": {}, "updated_at": "",
@@ -335,10 +335,10 @@ def test_lineage_catalog_persists_and_validates_definitions_contracts(tmp_path, 
         snapshot_definition, snapshot_runtime = catalog.get_state(LINEAGE_ID)
 
         assert snapshot_definition == {
-            **definition, "program": {**definition["program"], "schema": "tfi.hatg-program.v2"},
+            **definition, "program": {**definition["program"], "schema": "tfi.hatg-program"},
             "directory": {"owner_id": LINEAGE_ID},
         }
-        assert snapshot_runtime == {**runtime, "schema": "tfi.lineage-runtime-state.v1"}
+        assert snapshot_runtime == {**runtime, "schema": "tfi.lineage-runtime-state"}
     with subtests.test(contract='test_resident_catalog_persists_validated_records'), isolated_portal_case() as case_path:
         tmp_path = case_path
         state_store = LineageDataStore()
@@ -362,7 +362,7 @@ def test_lineage_catalog_persists_and_validates_definitions_contracts(tmp_path, 
             LineageDataStore(),
         )
         stored_first = reopened.get(first["resident_id"])
-        assert {key: stored_first[key] for key in first} == {**first, "schema": "tfi.resident.v6"}
+        assert {key: stored_first[key] for key in first} == {**first, "schema": "tfi.resident"}
         assert stored_first['execution_settings']
         assert reopened.for_lineage(LINEAGE_ID) == [stored_first]
         assert reopened.target(second["resident_id"]).lineage_id == second["lineage_id"]

@@ -664,7 +664,7 @@ def get_runtime_capacity(inv: Invocation) -> dict[str, Any]:
 
 
 def get_portal_operation_binding(inv: Invocation) -> dict[str, Any]:
-    from management_common.portal_operations import OPERATIONS, run_arguments
+    from management_common.portal_operations import OPERATIONS, configured_device, operation_requirement, run_arguments
     from management_portal import permission_system
 
     operation = inv.argument("operation")
@@ -674,7 +674,14 @@ def get_portal_operation_binding(inv: Invocation) -> dict[str, Any]:
         binding = run_arguments(operation, {})
     except ValueError as exc:
         raise InstructionError("instruction.owner_unavailable", "Portal 运维入口尚未配置") from exc
-    if not permission_system.allows(inv.caller, "RunScript", binding):
+    device = inv.argument("resource_id")
+    if operation == "colab_session" and device is None:
+        device = configured_device()
+    requirement = operation_requirement(operation, {**binding, "arguments": {"resource_id": device}})
+    allowed = bool(requirement and permission_system.allows_roles(inv.caller, [requirement]))
+    if allowed and operation != "colab_session":
+        allowed = permission_system.allows(inv.caller, "RunScript", binding)
+    if not allowed:
         raise InstructionError("instruction.forbidden", "当前身份没有运行此运维脚本的权限")
     return binding
 

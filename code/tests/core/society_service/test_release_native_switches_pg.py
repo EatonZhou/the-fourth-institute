@@ -179,7 +179,7 @@ class NativeTargetTests(NativeTargetFixture, unittest.TestCase):
         ], name='fresh-engineering')
         document = json.loads(manifest.read_text())
         document.update(run_id=instance.document['seed_version'],
-                        minimal_seed={'schema': 'tfi.minimal-seed.v1', 'source_sha256': '0' * 64, 'projects': []})
+                        minimal_seed={'schema': 'tfi.minimal-seed', 'source_sha256': '0' * 64, 'projects': []})
         manifest.write_text(json.dumps(document))
         script = manifest.parent / 'code/scripts/tfi_release_install.py'
         original = script.read_bytes()

@@ -35,8 +35,8 @@ from scripts.portal_architecture_database import observe_database
 from scripts.portal_architecture_dependencies import dependency_report
 from scripts.portal_git import registered_worktrees
 
-SCHEMA = 'tfi.portal-architecture.v1'
-AUDIT_SCHEMA = 'tfi.portal-architecture-audit.v1'
+SCHEMA = 'tfi.portal-architecture'
+AUDIT_SCHEMA = 'tfi.portal-architecture-audit'
 ID = re.compile(r'\b(?:decision|plan)_[0-9a-f]{12}\b')
 RESOURCE_ADDRESS = re.compile(r'^[a-z][a-z0-9_]*_[0-9a-f]{12}(?:/.*)?$')
 
@@ -835,6 +835,10 @@ def audit(repo, mapping, spec, improve, evolution, documents, instructions, read
         external = m.get('level') == 'external' and m.get('implementation') == 'external'
         if not m.get('code_paths') and not external:
             note('module.paths_empty', mid)
+        for entry in m.get('entrypoints', []):
+            valid_entry = (entry in repo.files if repo.commit else (repo.root / entry).is_file())
+            if not repo.exists(entry) or not valid_entry:
+                note('module.entrypoint_missing', mid, path=entry)
         for pattern in m.get('code_paths', []):
             if not repo.exists(pattern):
                 note('module.path_missing', mid, path=pattern)
@@ -1119,6 +1123,8 @@ def run(repo, call):
             meta = metadata(text)
             if meta.get('kb_id') != address:
                 raise ValueError('resource identity mismatch')
+            if address in spec:
+                meta = dict(meta, audit_body=text.split('\n---\n', 1)[1])
             content_version = (meta.get('version') or {}).get('number')
             return address, meta, {'version': str(content_version if content_version is not None else result['version']),
                                    'response_version': result['version'],
@@ -1143,7 +1149,32 @@ def run(repo, call):
         report['by_code']['input.missing'] = 1
     if not repo.commit:
         report['segment_ownership'] = observe_segment_ownership()
+    from scripts.portal_architecture_content import inspect_sources
+    report['content_observations'] = inspect_sources(repo,
+        (docs[key]['audit_body'] for key in spec if key in docs),
+        {i.get('instruction') or i.get('name') for i in instructions})
     report['database_observations'] = observe_database(repo)
+    observations = report['content_observations']
+    for group, counts in observations['counts'].items():
+        for rule, count in counts.items():
+            if count:
+                report['findings'].append({'code':'prose.'+rule, 'subject':group, 'count':count})
+    for rule, count in {**observations['source_counts'],
+                        'new_versioned_types':len(observations['added_versioned_types'])}.items():
+        if count:
+            report['findings'].append({'code':'source.'+rule, 'subject':'architecture', 'count':count})
+    for rule in ('society.queued_outside_mailbox', 'society.residents_missing_route',
+                 'society.closed_stewards_with_duty', 'society.missing_event_source',
+                 'society.delivery_without_input', 'workbenches.generation_target_unknown',
+                 'wall.read_state_without_project', 'wall.jobs_on_deleted_objects'):
+        count = report['database_observations'].get('counts', {}).get(rule)
+        if count:
+            report['findings'].append({'code':'runtime.'+rule, 'subject':'database', 'count':count})
+    invalid = report['database_observations'].get('followup_work', {}).get('business_tasks.deadline_before_creation')
+    if invalid:
+        report['findings'].append({'code':'runtime.deadline_before_creation','subject':'database','count':invalid})
+    report['counts']['deviations'] = len(report['findings'])
+    report['by_code'] = dict(Counter(item['code'] for item in report['findings']))
     report.update(observe_followup_source(repo))
     report['working_state'] = working_state(repo)
     report['site_content'] = site_content(repo)
@@ -1167,22 +1198,27 @@ def observe_segment_ownership():
     from management_common.portal.database import portal_database
 
     try:
-        with portal_database(schema="agent").snapshot() as connection:
+        with portal_database(schema="agent").readonly_snapshot() as connection:
             rows = connection.execute("""
+                WITH candidates AS MATERIALIZED (
+                SELECT s.segment_key, s.segment_type, s.execution_id FROM segments s
+                WHERE NOT EXISTS (
+                    SELECT FROM sequence_members m
+                    WHERE m.segment_key=s.segment_key AND (
+                        EXISTS (SELECT FROM sequences q JOIN agents a ON a.trace_sequence_key=q.sequence_key
+                                WHERE q.tail_key=m.block_key)
+                        OR EXISTS (SELECT FROM sequence_prefixes p JOIN agents a ON a.trace_sequence_key=p.sequence_key
+                                   WHERE p.block_key=m.block_key AND m.ordinal >= p.block_first
+                                   AND m.ordinal < p.block_first+p.member_count)))
+                  AND NOT EXISTS (SELECT FROM segment_relations r WHERE r.source_segment_key=s.segment_key)
+                  AND NOT EXISTS (SELECT FROM segment_relations r WHERE r.target_segment_key=s.segment_key)
+                  AND coalesce(cardinality(s.compressed_source_keys), 0) = 0
+                )
                 SELECT s.segment_type, COALESCE(e.status, 'no_execution') AS execution_status,
                        count(*) AS count
-                FROM segments s LEFT JOIN executions e USING (execution_id)
-                WHERE NOT EXISTS (
-                    SELECT 1 FROM sequence_segments m JOIN agent_trace_ids a
-                      ON a.trace_sequence_id = m.sequence_id WHERE m.segment_id = s.segment_id)
-                  AND NOT EXISTS (SELECT 1 FROM segment_relation_ids r WHERE r.source_segment_id = s.segment_id)
-                  AND NOT EXISTS (SELECT 1 FROM segment_relation_ids r WHERE r.target_segment_id = s.segment_id)
-                  AND coalesce(cardinality(s.compressed_source_keys), 0) = 0
-                  AND NOT EXISTS (
-                      SELECT FROM (
-                          SELECT unnest(compact.compressed_source_keys) AS source_key FROM segments compact
-                          WHERE compact.compressed_source_keys IS NOT NULL
-                      ) compressed WHERE compressed.source_key=s.segment_key)
+                FROM candidates s LEFT JOIN executions e USING (execution_id)
+                WHERE (SELECT true FROM segments compact WHERE compact.compressed_source_keys IS NOT NULL
+                       AND compact.compressed_source_keys @> ARRAY[s.segment_key] LIMIT 1) IS NULL
                 GROUP BY 1, 2 ORDER BY 1, 2
             """).fetchall()
             payloads = connection.execute("""

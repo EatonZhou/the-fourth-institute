@@ -41,6 +41,8 @@ def pending_event_delivery_consumed(result: dict[str, Any], wire_id: str) -> boo
         )
         # Stored failure receipts cannot make progress by replaying. A committed
         # instruction can still recover projections using its original receipt.
+        if outputs.get("commit_state") == "unknown":
+            continue
         if status == "failed" and (outputs.get("retryable") is False or (
             item.get("replayed") and outputs.get("commit_state") != "committed"
         )):
@@ -69,6 +71,13 @@ def resolution_hold(result: dict[str, Any], wire_id: str) -> dict[str, Any] | No
         if not isinstance(item, dict):
             continue
         outputs = item.get("typed_outputs")
+        if item.get("wire_id") == wire_id and isinstance(outputs, dict) and outputs.get("commit_state") == "unknown":
+            details = outputs.get("details") or {}
+            receipt = details.get("instruction_result") or {}
+            if receipt.get("instruction") == "DeliverMessage" and receipt.get("replayed"):
+                return {"requires_resolution": True, "instruction": "DeliverMessage",
+                        "instruction_id": receipt["instruction_id"], "target_id": item.get("target_id", ""),
+                        "error": outputs.get("message", "")}
         if (item.get("wire_id") == wire_id and item.get("status") == "failed"
                 and isinstance(outputs, dict) and outputs.get("code") == RESOLUTION_REQUIRED):
             details = outputs.get("details") if isinstance(outputs.get("details"), dict) else {}

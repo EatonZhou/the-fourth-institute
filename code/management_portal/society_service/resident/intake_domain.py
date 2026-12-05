@@ -247,7 +247,9 @@ def _queue_resident_compaction(
     resident_id = resident_domain_common.record_resident_id(record)
     actor_id, message_id = request.actor_id, request.message_id
     session_id = resident_backend.record_session_id(record)
-    running = resident_input_queue_domain.active_resident_execution(record)
+    running = resident_execution_work.read(record)
+    if not resident_execution_work.is_active(running):
+        running = {"queue": running.get("queue", [])} if running.get("queue") or record.get("intake_open") is False else {}
     user_item = (
         dict(user_message)
         if isinstance(user_message, Mapping)
@@ -264,7 +266,6 @@ def _queue_resident_compaction(
     item["input_message"] = copy.deepcopy(user_item)
     if running:
         queue = resident_execution_work.normalized_queue(running)
-        item.pop("execution_id", None)
         queue.append(item)
         running["queue"] = queue
         running["updated_at"] = now
@@ -276,6 +277,7 @@ def _queue_resident_compaction(
         return
     job = {
         **item,
+        "execution_id": f"execution-{secrets.token_hex(12)}",
         "started_at": now,
         "updated_at": now,
         "error": "",
@@ -694,7 +696,10 @@ def _input_commit(request: ResidentInput):
         request.resident_id, request.message_id, request.reader,
         activation_policy=request.activation.name, relay_source=_accepted_relay_source(request),
     ) as connection:
+        resident_intake_admission.before_insert(connection, request.resident_id, request.message_id)
         yield connection
+        from management_portal.hatg.owner_outcomes import accepted_input
+        accepted_input(connection, request.resident_id, request.message_id)
         if source:
             from .. import followup_tasks
             task = followup_tasks.stage(connection, "relay", [*source, request.resident_id, request.message_id],
@@ -1184,7 +1189,9 @@ def _work_ahead(record: dict[str, Any]) -> tuple[dict[str, Any], bool]:
 
     from . import initialization as resident_initialization
     initialization_blocked = resident_initialization.blocked(record)
-    running = resident_input_queue_domain.active_resident_execution(record)
+    running = resident_execution_work.read(record)
+    if not resident_execution_work.is_active(running):
+        running = {"queue": running["queue"]} if running.get("queue") else {}
     if initialization_blocked:
         running = resident_execution_work.read(record)
         running['queue'] = resident_initialization.waiting_inputs(record, running)
@@ -1220,23 +1227,6 @@ def _bootstrap_session(request: ResidentInput, record: dict[str, Any], prepared:
     return _receipt(request, deferred_delivery=prepared.deferred_delivery)
 
 
-def _check_start_history(request, record, prompt, settings):
-    if request.isolated:
-        return
-    provider = AGENT_PROVIDERS.declaration(resident_backend.execution_backend(record))
-    if not provider or provider.canonical_history_import != "validated_codex_history":
-        return
-    if request.lineage_id:
-        from ..lineage import program_resident_inputs
-        if program_resident_inputs.delivery_profile(request.lineage_id, request.message_id).get("isolated"):
-            return
-    execution_port.validate_codex_start_history(
-        request.resident_id, binding_id=resident_backend.execution_binding_id(record),
-        thread_id=resident_backend.record_session_id(record), route_id=record.get("backend_route_id") or "",
-        settings=settings, prompt=prompt,
-    )
-
-
 def _enqueue(
     request: ResidentInput,
     record: dict[str, Any],
@@ -1257,7 +1247,6 @@ def _enqueue(
         require_execution_binding=True,
     ):
         return _receipt(request, deferred_delivery=prepared.deferred_delivery)
-    _check_start_history(request, record, prepared.provider_input, runtime_settings)
     queue_item = _queue_item(request, record, prepared, runtime_settings, user_item, now)
     record_message = _user_message_recorder(
         request.activation,
@@ -1267,10 +1256,10 @@ def _enqueue(
         invariant_locks.defer_until_state_unlock(
             lambda: lineage_message_events.wake_watchers(record, str(user_item.get("message_id") or ""))
         )
-    if running:
+    starts_job = not running and intake_state == resident_state.INTAKE_OPEN
+    if not starts_job:
         running[resident_state.INTAKE_FIELD] = intake_state
         queue = resident_execution_work.normalized_queue(running)
-        queue_item.pop("execution_id", None)
         queue.append(queue_item)
         running["queue"] = queue
         running["updated_at"] = now
@@ -1278,7 +1267,7 @@ def _enqueue(
     else:
         job = {
             **queue_item,
-            "execution_id": queue_item["execution_id"],
+            "execution_id": f"execution-{secrets.token_hex(12)}",
             "started_at": now,
             "updated_at": now,
             "error": "",
@@ -1291,8 +1280,10 @@ def _enqueue(
         else:
             record_message(request.resident_id, user_item)
             resident_execution_work.write(record, job)
-    if not running:
-        record["session_state"] = "queued" if intake_state == resident_state.INTAKE_CLOSED else "running"
+    if starts_job:
+        record["session_state"] = "running"
+    elif not resident_execution_work.is_active(job):
+        record["session_state"] = "queued"
     record["updated_at"] = now
     _save_admitted_record(record)
     return _receipt(request, deferred_delivery=prepared.deferred_delivery)
@@ -1430,12 +1421,7 @@ def queue_bootstrap_resident_session(
         ):
             return resident_execution_work.read(record)
         user_message_id = str(user_item.get("message_id") or "")
-    if intake_request is not None:
-        _check_start_history(intake_request, record, provider_message,
-                             resident_runtime_domain.read_resident_runtime_settings(record))
-    bootstrap_execution_id = f"execution-{secrets.token_hex(12)}"
     job = {
-        "execution_id": bootstrap_execution_id,
         "user_message_id": user_message_id,
         "raw_message": message,
         "message": provider_message,
@@ -1467,6 +1453,11 @@ def queue_bootstrap_resident_session(
             ACTIVATION_POLICIES[activation_policy],
             starts_now=resident_record_domain.resident_intake_state(record) == resident_state.INTAKE_OPEN,
         )
+    if user_item and record.get("intake_open") is False:
+        from .execution_storage import queue_input
+        job = {"queue": [queue_input(job)], "intake_state": "closed"}
+    else:
+        resident_execution_work.ensure_execution_id(job)
     if not user_item:
         resident_execution_work.write(record, job)
         return job

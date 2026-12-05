@@ -1,4 +1,3 @@
-// @classic PortalMailboxAlerts
 export default (function () {
   "use strict";
 

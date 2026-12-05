@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-10-29'
 version:
-  number: 10
+  number: 11
   created_at: "2026-10-29"
   created_by:
     user: "weihao"
     agent: "resident_dbfb834a0539"
-  updated_at: "2026-12-01T08:16:15Z"
+  updated_at: "2026-12-05T19:22:02Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_6199a7a36480"
 importance: 8
 ai_generated: false
 links:
@@ -118,7 +118,7 @@ Resident 增加方向时，不写姿态即为候选；User 增加时默认是探
 3. 没有新动静时只把截止时间向前推，不叫醒任何 Resident，不调用模型；
 4. 有新动静时把汇总文字发给 Project Resident，再推进截止时间。投递失败时截止时间不变，下一次仍会包含这些动静。
 
-这条流程在地图第一次被修改时画进 Project 层 Lineage：`ApplyResearchMapChanges` 成功后，以修改者的身份调用 `ApplyLineageChanges` 新建 Event、Effect 和两条连线（`client_key` 为 `research-map:digest:*`），并在 `research_map.automation` 表记下项目与 Lineage。修改者不能修改该 Lineage 时不画，地图修改照常成功，下一次修改再试。画好之后有人删除或暂停它，系统不会重新画；改时间、暂停都在 Lineage 中直接操作。
+这条流程在地图第一次被修改时画进 Project 层 Lineage：`ApplyResearchMapChanges` 成功后，以修改者的身份调用 `ApplyLineageChanges` 新建 Event、Effect 和两条连线（`client_key` 为 `research-map:digest:*`），并在 `research_map.maps` 的 Lineage 关联字段记下项目与 Lineage。修改者不能修改该 Lineage 时不画，地图修改照常成功，下一次修改再试。画好之后有人删除或暂停它，系统不会重新画；改时间、暂停都在 Lineage 中直接操作。
 
 人在地图页把方向交给已有团队、请 Project Resident 组建团队时，页面立即发出消息；人的其他决定由每日整理带给 Project Resident，再由它转告受影响的团队。
 

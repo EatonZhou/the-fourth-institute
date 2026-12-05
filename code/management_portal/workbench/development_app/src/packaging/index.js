@@ -3,7 +3,7 @@ import {platformEditor} from './platforms.js';
 import {releasePanel} from './release-panel.js';
 import {releaseApi,releaseCandidates} from './release-api.js';
 import {societyTemplateEditor} from './society-templates.js';
-import {releaseFeatures,FEATURE_TITLES} from './feature-dependencies.js';
+import {releaseFeatures} from './feature-dependencies.js';
 import './style.css';
 import './layout.css';
 import { CATEGORIES, FAMILY, TARGET, normalizeChecklist, restoreChecklist, requestFor, requestState } from './model.js';
@@ -12,7 +12,6 @@ import { chooseDirectory } from './directory-picker.js';
 import { createSelectionEditor } from './selection-editor.js';
 import {themeEditor} from './themes.js';
 import {documentEditor} from './documents.js';
-import {optionalFeatureEditor} from './optional-features.js';
 import {systemFlowEditor} from './system-flows.js';
 import {permissionEditor} from './permissions.js';
 
@@ -87,24 +86,23 @@ export async function mount(root, { sdk, signal: parentSignal }) {
     const group = node('fieldset'); group.append(node('legend', title));
     if(key==='tests')group.append(node('p','测试框架：目录、执行与结果记录。TAU：Agent 实际使用验证，包含必要框架支持。测试页面在关联投影中选择；账号、执行槽位、历史运行及全部测试团队不自动带出。','packagingHint'));
     const checks = options.map(title => {
-      const label = node('label', '', 'packagingChoice'), input = node('input'); input.type = 'checkbox'; input.value = title; input.checked = draft.categories[key].includes(title); input.manualChecked=input.checked; input.addEventListener('input',()=>{input.manualChecked=input.checked;}); label.append(input, document.createTextNode(title)); group.append(label); return input;
+      const label = node('label', '', 'packagingChoice'), input = node('input'); input.type = 'checkbox'; input.value = title; input.checked = draft.attachments[key].includes(title); input.manualChecked=input.checked; input.addEventListener('input',()=>{input.manualChecked=input.checked;}); label.append(input, document.createTextNode(title)); group.append(label); return input;
     });
     const custom = node('textarea', '', 'portalField'); custom.rows = 2; custom.placeholder = key==='tests'?'测试用例范围或补充说明':'其他内容，每行一项'; custom.setAttribute('aria-label', `${title}其他内容`);
-    const description=draft.attachment_descriptions[key]||'',extras=draft.categories[key].filter(v=>!options.includes(v));
+    const description=draft.attachment_descriptions[key]||'',extras=draft.attachments[key].filter(v=>!options.includes(v));
     custom.value=['tests','docs'].includes(key)?[description,...extras.filter(v=>!description.split('\n').map(line=>line.trim()).includes(v))].filter(Boolean).join('\n'):description||extras.join('\n');
     group.append(custom); categoryFields[key] = { checks, custom }; choices.append(group);
   }
   const optionalArea=node('section','','packagingOptionalArea');form.append(optionalArea);
-  const optionalFeatures=optionalFeatureEditor(optionalArea,{value:draft.optional_features,aliases:[categoryFields.tests.checks.find(v=>v.value==='TAU 功能').parentElement,categoryFields.tools.checks.find(v=>v.value==='Telepus').parentElement]});
   const featureStates=featureStateEditor(optionalArea,{sdk,signal,value:draft,getSnapshot:()=>collect(false),onChange:()=>markDirty(),onResolved:resolution=>{system.refresh();void editor.syncProjectionFeatures(resolution);void platforms.refresh();}});
-  for(const input of optionalArea.querySelectorAll('.packagingOptionalFeatures input'))featureStates.bind(({"TAU 功能":'tau',Telepus:'telepus'})[input.value]||input.value,input,input.parentElement.textContent);
+  featureStates.bind('tau', categoryFields.tests.checks.find(v=>v.value==='TAU 功能'),'TAU 功能');
+  featureStates.bind('telepus',categoryFields.tools.checks.find(v=>v.value==='Telepus'),'Telepus');
   featureStates.bind('test_framework',categoryFields.tests.checks.find(v=>v.value==='测试框架'),'测试框架');
   const button = (text, fn, readOnly=false) => { const b = node('button', text, 'portalButton'); b.type = 'button'; b.addEventListener('click', () => readOnly?read(fn):run(fn)); return b; };
   const selections=node('section','','packagingSelections');form.append(selections);
   const editor=createSelectionEditor(selections,{sdk,signal,value:draft,featureStates,onChange:()=>markDirty()});
   const templates=societyTemplateEditor(editor.societyRoot,{sdk,signal,value:draft.society_templates,onChange:()=>markDirty()});
-  const system=systemFlowEditor(optionalArea,{sdk,signal,value:draft.system_lineage,featureStates,getFeatures:()=>optionalFeatures.read(),onChange:()=>markDirty(),onDependency:value=>editor.setSystem(value)});
-  optionalArea.addEventListener('input',event=>{if(event.target.closest('.packagingOptionalFeatures'))system.refresh();});
+  const system=systemFlowEditor(optionalArea,{sdk,signal,value:draft.system_lineage,featureStates,getFeatures:()=>Object.fromEntries(featureStates.effectiveFeatures().map(id=>[id,true])),onChange:()=>markDirty(),onDependency:value=>editor.setSystem(value)});
   const platforms=platformEditor(form,{sdk,signal,value:draft,getFeatures:()=>featureStates.isReady()?featureStates.effectiveFeatures():releaseFeatures(collect(false)).included,onChange:()=>markDirty()});
   const permissions=permissionEditor(form,{sdk,signal,value:draft.permission_selection,onChange:()=>markDirty()});
   const themes=themeEditor(form,{sdk,signal,value:draft.themes,onChange:()=>markDirty()});
@@ -112,15 +110,7 @@ export async function mount(root, { sdk, signal: parentSignal }) {
   source.addEventListener('change',()=>documents.sourceChanged());customSource.addEventListener('input',()=>documents.sourceChanged());
   form.append(node('h2','附带内容'),choices);
   const notesLabel = node('label', '补充说明'), notes = node('textarea', '', 'portalField'); notes.rows = 3; notes.value = draft.notes; notesLabel.append(notes); form.append(notesLabel);
-  const collect = validate => normalizeChecklist({ ...(Object.hasOwn(draft,'native_switch_site_config')?{native_switch_site_config:draft.native_switch_site_config}:{}), ...editor.read(),...platforms.read(),...featureStates.read(),society_templates:templates.read(),legacy_mandatory_content:draft.legacy_mandatory_content,system_lineage:system.read(),permission_selection:permissions.read(),optional_features:optionalFeatures.read(),themes:themes.read(),document_indexes:documents.read(), ...Object.fromEntries(Object.entries(fields).map(([k,v]) => [k,v.value])), source:source.value === 'other' ? customSource.value : source.value, categories:Object.fromEntries(Object.entries(categoryFields).map(([k,{checks,custom}]) => [k,[...checks.filter(v => v.manualChecked).map(v => v.value),...custom.value.split('\n')]])), attachment_descriptions:Object.fromEntries(Object.entries(categoryFields).map(([k,{custom}])=>[k,custom.value])), notes:notes.value }, {validate});
-  const framework=categoryFields.tests.checks.find(v=>v.value==='测试框架');
-  const dependencyHint=node('p','','packagingHint');dependencyHint.dataset.featureDependency='test_framework';framework.parentElement.after(dependencyHint);
-  const refreshDependencies=()=>{
-    if(Object.hasOwn(featureStates.read(),'feature_states')){dependencyHint.textContent='';return;}
-    const features=releaseFeatures({...editor.read(),society_templates:templates.read(),optional_features:optionalFeatures.read(),categories:Object.fromEntries(Object.entries(categoryFields).map(([key,{checks}])=>[key,checks.filter(v=>v.manualChecked).map(v=>v.value)]))});
-    const reasons=features.required_by.test_framework||[];framework.checked=framework.manualChecked||reasons.length>0;framework.disabled=reasons.length>0;
-    dependencyHint.textContent=reasons.length?`自动包含：${reasons.map(id=>FEATURE_TITLES[id]||id).join('、')} 需要测试框架。撤销依赖后保留原手动选择。`:'';
-  };
+  const collect = validate => normalizeChecklist({ ...(Object.hasOwn(draft,'native_switch_site_config')?{native_switch_site_config:draft.native_switch_site_config}:{}), ...editor.read(),...platforms.read(),...featureStates.read(),society_templates:templates.read(),system_lineage:system.read(),permission_selection:permissions.read(),themes:themes.read(),document_indexes:documents.read(), ...Object.fromEntries(Object.entries(fields).map(([k,v]) => [k,v.value])), source:source.value === 'other' ? customSource.value : source.value, attachments:Object.fromEntries(Object.entries(categoryFields).map(([k,{checks,custom}]) => [k,[...checks.filter(v => v.manualChecked && !['TAU 功能','测试框架','Telepus'].includes(v.value)).map(v => v.value),...custom.value.split('\n')]])), attachment_descriptions:Object.fromEntries(Object.entries(categoryFields).map(([k,{custom}])=>[k,custom.value])), notes:notes.value }, {validate});
   const persist = async (automatic = false) => {
     // A checkbox may still be resolving its actual Workbench and bindings.
     // Explicit save must capture the completed edit, not the preceding model.
@@ -139,7 +129,7 @@ export async function mount(root, { sdk, signal: parentSignal }) {
   const reviewLabel = node('label', '', 'packagingChoice'); reviewLabel.append(reviewed, document.createTextNode('已核对本次功能、数据和发布位置'));
   const markDirty = () => {
     if(signal.aborted)return;
-    refreshDependencies();void featureStates.refresh();void platforms.refresh();reviewed.checked = false; editRevision++; notice.textContent = '正在自动保存…';
+    void featureStates.refresh();void platforms.refresh();reviewed.checked = false; editRevision++; notice.textContent = '正在自动保存…';
     clearTimeout(autoSaveTimer);
     autoSaveTimer=setTimeout(()=>{void persist(true).catch(error => {
       if (!signal.aborted) showError(error,'自动保存失败（请点击保存清单重试，暂勿刷新）');
@@ -230,7 +220,7 @@ export async function mount(root, { sdk, signal: parentSignal }) {
     // Existing configurations and runs remain readable when a candidate source
     // is temporarily unavailable. Each editor keeps its own error presentation.
     const settled=await Promise.allSettled([
-      (async()=>{await Promise.all([editor.ready(),platforms.ready(),themes.ready(),documents.ready(),permissions.ready(),templates.ready()]);await system.ready();await featureStates.ready();refreshDependencies();})(),
+      (async()=>{await Promise.all([editor.ready(),platforms.ready(),themes.ready(),documents.ready(),permissions.ready(),templates.ready()]);await system.ready();await featureStates.ready();})(),
       releases.ready(),
       saved.submission?refresh():Promise.resolve(),
     ]);

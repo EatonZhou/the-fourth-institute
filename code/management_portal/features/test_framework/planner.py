@@ -169,7 +169,7 @@ class RunPlanner:
         }
         identity = json.dumps({"selection": selection, "implementation": normalized_implementation, "selected": selected, "execution": execution}, sort_keys=True, ensure_ascii=False)
         return {
-            "schema": "tfi.test-run-plan.v2",
+            "schema": "tfi.test-run-plan",
             "plan_id": f"plan-{hashlib.sha256(identity.encode()).hexdigest()[:16]}",
             "request": {"select": selection, "implementation": normalized_implementation},
             "selected": selected,

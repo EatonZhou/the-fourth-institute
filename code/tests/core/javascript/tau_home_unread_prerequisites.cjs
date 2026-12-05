@@ -7,7 +7,7 @@ const code = path.resolve(__dirname, '../../..'), portal = path.join(code, 'mana
 const { chromium } = require(path.resolve(__dirname, "../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright"));
 const { readHomeUnreadPrerequisites: read } = require(path.resolve(__dirname, "../../../management_portal/features/test_framework/tau_home_unread_prerequisites.js"));
 const python = text => execFileSync(process.env.TFI_TEST_PYTHON || 'python3', ['-c', text], { cwd: code, encoding: 'utf8' });
-const html = python('from management_portal.web import script_groups; print(script_groups.expand_document(open("management_portal/web/templates/index.html").read()))');
+const html = python('print(open("management_portal/web/templates/index.html").read())');
 const routes = python('from management_portal.resources.portal import portal_route_script; print(portal_route_script().decode())');
 const residentId = 'resident_111111111111', lineageId = 'lineage_222222222222', actor = 'fixture';
 const inputId = 'msg_current_input', finalId = 'msg_current_final';

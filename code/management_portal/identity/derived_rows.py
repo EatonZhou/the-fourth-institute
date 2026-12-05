@@ -37,25 +37,3 @@ RULES = (
 
 def cleanup_objects(objects, cause):
     cleanup(RULES, objects)
-
-
-def orphan_avatar_predicate():
-    """Resolve each avatar subject against its current typed owner, including pre-ledger IDs."""
-    from management_common.state.registry import physical_name
-    residents = physical_name("society.residents")
-    lineages = physical_name("society.lineages")
-    users = physical_name("portal_identity.user_accounts")
-    projects = physical_name("resource_registry.project_registration_records")
-    return f"""(t.subject_kind='resident' AND NOT EXISTS
-                    (SELECT 1 FROM {residents} r WHERE r.resident_id=t.subject))
-        OR (t.subject_kind='user' AND NOT EXISTS
-                    (SELECT 1 FROM {users} u WHERE u.username=t.subject))
-        OR (t.subject_kind='scope' AND left(t.subject,8)='lineage:' AND NOT EXISTS
-                    (SELECT 1 FROM {lineages} l WHERE 'lineage:' || l.lineage_id=t.subject))
-        OR (t.subject_kind='scope' AND left(t.subject,8)='project:' AND EXISTS
-                    (SELECT 1 FROM {projects} p WHERE p.collection='project_registry' AND p.document_id='projects'
-                       AND jsonb_typeof(p.document_json->'projects')='array') AND NOT EXISTS
-                    (SELECT 1 FROM {projects} p CROSS JOIN LATERAL
-                        jsonb_array_elements(p.document_json->'projects') obj
-                     WHERE p.collection='project_registry' AND p.document_id='projects'
-                       AND 'project:' || (obj->>'id')=t.subject))"""

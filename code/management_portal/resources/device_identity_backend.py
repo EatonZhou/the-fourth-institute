@@ -29,8 +29,8 @@ from . import device_store
 from management_portal.runtime.shared_state import atomic_replace_json
 
 
-REGISTRY_SCHEMA = "tfi.device.v1"
-STATUS_SCHEMA = "tfi.device_status.v1"
+REGISTRY_SCHEMA = "tfi.device"
+STATUS_SCHEMA = "tfi.device_status"
 DEVICE_COLLECTION = "device"
 DEFAULT_STATUS_PATH = portal_path("cache") / "devices" / "status.json"
 DEFAULT_DEVICE_SECRET_ROOT = portal_path('secrets') / "devices"
@@ -946,7 +946,7 @@ def resolve_device_address(
     if isinstance(skill, str) and skill.strip():
         resolved_device["operation_skill"] = skill.strip()
     return {
-        "schema": "tfi.resource_resolution.v2",
+        "schema": "tfi.resource_resolution",
         "address": parsed.value,
         "root_id": parsed.root_id,
         "resource_type": "device",

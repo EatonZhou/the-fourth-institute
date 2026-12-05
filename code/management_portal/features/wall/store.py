@@ -6,7 +6,7 @@ from management_common.runtime_configuration import configuration
 from contextlib import contextmanager
 from functools import lru_cache
 from . import cleanup_tasks, job_tasks
-import psycopg
+import hashlib
 from psycopg.types.json import Jsonb
 from management_common.domain_database import DomainDatabase
 from management_common.relational_rows import identifier, read_rows, sync_rows
@@ -28,21 +28,6 @@ TABLES = {
 DDL = '\n'.join('CREATE TABLE IF NOT EXISTS '+table+' ('+','.join(identifier(k)+' '+v for k,v in fields.items())+');' for table,fields in TABLES.items()) + """
 CREATE INDEX IF NOT EXISTS wall_projects_parent_idx ON wall_projects(project_id);
 """
-# Older instances already have wall_jobs. Add the nullable receipt fields without
-# rewriting historical jobs, and avoid taking an ALTER lock on every process start.
-DDL += '\n'.join("""
-DO $upgrade$
-BEGIN
-    IF NOT EXISTS (SELECT 1 FROM pg_attribute
-                   WHERE attrelid = 'wall_jobs'::regclass AND attname = '%s' AND NOT attisdropped) THEN
-        ALTER TABLE wall_jobs ADD COLUMN %s %s;
-    END IF;
-END
-$upgrade$;
-""" % (name, identifier(name), kind)
-    for name, kind in TABLES['wall_jobs'].items() if name in SUBMISSION_TEXT)
-
-
 @lru_cache(maxsize=8)
 def _database(dsn,namespace):
     return DomainDatabase('portal_wall','wall',DDL)
@@ -52,24 +37,23 @@ def database():
     return _database(portal_database_url(),configuration().database_namespace)
 
 
+class ProjectBusy(ValueError):
+    """Another request owns the project workflow."""
+
+
 @contextmanager
 def project_lock(project_id):
-    """Serialize project workflows while their cleanup checkpoints commit independently."""
     owner = database().database
-    with psycopg.connect(owner.dsn, application_name="wall-project-lock") as fence:
-        fence.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
-                      (owner.schema + ":wall-project:" + project_id,))
+    key = hashlib.sha256(f"{owner.schema}:wall-project:{project_id}".encode()).digest()[:8]
+    with owner.advisory_lock(int.from_bytes(key, "big", signed=True), blocking=False) as acquired:
+        if not acquired:
+            raise ProjectBusy("WALL 工程正在处理其他操作，请稍后重试")
         yield
 
 
 def install():
     """Install current owner tables explicitly before serving requests."""
-    from management_common.state.registry import install_notifications
-    from .declaration import STATE
-
     database().install()
-    with database().transaction() as connection:
-        install_notifications(connection, (STATE,))
 
 
 def require_no_registrations(project_id):
@@ -141,28 +125,6 @@ def _jobs(connection, job_id=None, *, lock=False):
 class WallState:
     def transaction(self):
         return database().transaction('wall')
-
-    def read_maintenance(self, *, now):
-        """Only actionable maintenance work, never completed jobs or reader history."""
-        with database().read() as c:
-            projects = {row['id']: located_record({k: v for k, v in row.items() if v is not None})
-                        for row in read_rows(c, 'wall_projects')}
-            return {'projects': projects}
-
-    def claim_schedule(self, project, name, *, now):
-        """Claim a due plan under the same domain lock as other WALL mutations."""
-        with self.transaction() as c:
-            row = c.execute('SELECT automation,schedules,deleting FROM wall_projects WHERE id=%s', (project,)).fetchone()
-            if row is None or row['deleting']:
-                return False
-            column = 'automation' if name == 'analyse' else 'schedules'
-            plans = dict(row[column] or {})
-            config = plans if name == 'analyse' else plans.get(name, {})
-            if not config.get('enabled') or now - config.get('last_run', 0) < config.get('interval_minutes', 60) * 60:
-                return False
-            config['last_run'] = now
-            c.execute('UPDATE wall_projects SET ' + identifier(column) + '=%s WHERE id=%s', (Jsonb(plans), project))
-            return True
 
     def read_job(self, job_id):
         with database().read() as connection:

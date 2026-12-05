@@ -18,7 +18,7 @@ test('Chatroom list and message links reopen a live Chat after closing the activ
   const target = ROOMS[0];
   const message = { message_id: 'msg_fixture', ordinal: 1, author_id: 'alice', role: 'user',
     content_parts: [{ type: 'text', text: 'Chatroom message remains accessible' }] };
-  const page = startWorkbenchPage({
+  const page = await startWorkbenchPage({
     answers: {
       '/api/me': { username: 'fixture' }, '/api/users': [],
     },
@@ -62,7 +62,7 @@ test('Chatroom list and message links reopen a live Chat after closing the activ
 test('Chatroom cold links and in-page Mailbox navigation preserve the exact message target', async t => {
   const calls = [];
   const id = ROOMS[0].chatroom_id;
-  const page = startWorkbenchPage({
+  const page = await startWorkbenchPage({
     chatroomModule: {mount: () => ({
       setChatroom: async (id, options) => { calls.push({ id, ...options }); return ROOMS.find(r => r.chatroom_id === id); },
       destroy() {},
@@ -90,7 +90,7 @@ test('Chatroom cold links and in-page Mailbox navigation preserve the exact mess
 });
 
 test('image and file messages have quote actions, attachment excerpts and original-message links', async t => {
-  const page = startWorkbenchPage({ answers: { '/api/me': { username: 'fixture' } } });
+  const page = await startWorkbenchPage({ answers: { '/api/me': { username: 'fixture' } } });
   t.after(page.close);
   page.window.performance.getEntriesByType = () => [];
   await page.until(() => page.parts.PortalLineageWorkbenchEditors);
@@ -135,7 +135,7 @@ test('image and file messages have quote actions, attachment excerpts and origin
 });
 
 test('quoting authors adds named mentions to the real composer without duplicate or self pings', async t => {
-  const page = startWorkbenchPage({ answers: { '/api/me': { username: 'fixture' } } });
+  const page = await startWorkbenchPage({ answers: { '/api/me': { username: 'fixture' } } });
   const root = page.document.createElement('div');
   page.document.body.append(root);
   const resident = 'resident_0123456789ab';
@@ -179,7 +179,7 @@ test('quoting authors adds named mentions to the real composer without duplicate
 
 test('Chatrooms list pinned rooms first and pin from the card menu', async t => {
   const pins = new Map([[ROOMS[1].chatroom_id, '2026-10-01T00:00:00Z']]);
-  const page = startWorkbenchPage({
+  const page = await startWorkbenchPage({
     answers: {
       '/api/me': { username: 'fixture' },
     },

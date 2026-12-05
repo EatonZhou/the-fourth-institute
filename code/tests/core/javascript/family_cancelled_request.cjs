@@ -1,4 +1,5 @@
 'use strict';
+const {fixtureScript} = require('../../support/native_fixture_modules.cjs');
 const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
 
 
@@ -24,7 +25,7 @@ const request = (id, state) => ({
     try {
       app.window.__PORTAL_LANGUAGE__ = locale;
       for (const file of ['portal_translations.js', 'portal_i18n.js']) {
-        app.window.eval(fs.readFileSync(fixtureStaticPath(file), 'utf8'));
+        app.window.eval(fixtureScript(fixtureStaticPath(file)));
       }
       app.snapshot.input_states = [{ message_id: 'cancelled', state: 'completed' }];
       app.render();

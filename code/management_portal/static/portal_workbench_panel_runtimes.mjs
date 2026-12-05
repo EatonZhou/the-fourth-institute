@@ -1,4 +1,3 @@
-// @classic PortalWorkbenchPanelRuntimes
 export default (function (global) {
   "use strict";
 

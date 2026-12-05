@@ -1,7 +1,6 @@
 """The vocabulary of scheduler rows: statuses, JSON columns, ownership and handover checkpoints."""
 from __future__ import annotations
 
-import json
 from typing import Any
 
 from management_common.database.time import epoch_seconds, iso_time
@@ -42,15 +41,6 @@ class ClaimFenced(OperationError, PermissionError):
 
 def compact_json(value: object) -> str:
     return json_text(value, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
-
-
-def metadata_object(value: str) -> dict[str, Any]:
-    """Read JSON-encoded entries in the heterogeneous execution_store_meta TEXT column."""
-    try:
-        payload = json.loads(value)
-    except (TypeError, ValueError):
-        return {}
-    return json_object(payload)
 
 
 def json_object(value: object) -> dict[str, Any]:

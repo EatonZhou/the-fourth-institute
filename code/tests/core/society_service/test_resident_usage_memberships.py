@@ -41,7 +41,7 @@ def test_queries_use_bounded_primary_keys_without_workspace_extensions_or_graph(
     monkeypatch.setattr(lineage_data_residents, 'residents_from_rows', lambda *a, **k: pytest.fail('full domain assembly'))
     for name in ('residents_by_id', 'lineage_definition'):
         monkeypatch.setattr(state, name, lambda *a, **k: pytest.fail('full domain assembly'))
-    monkeypatch.setattr(resource_client, 'workspace_paths_many', lambda *a, **k: pytest.fail('Workspace RPC'))
+    monkeypatch.setattr(resource_client, 'get_resource_service', lambda *a, **k: pytest.fail('Workspace RPC'))
     residents = [R, *[f'resident_{i:012x}' for i in range(1000)]]
     assert state.resident_usage_memberships(residents) == [{'resident_id': R, 'lineage_id': L}]
     assert len(statements) == 3

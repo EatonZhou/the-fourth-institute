@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-10-19'
 version:
-  number: 43
+  number: 44
   created_at: "2026-10-19"
   created_by:
     user: ""
     agent: "resident_4b1da6140cf2"
-  updated_at: "2026-12-05T09:26:08Z"
+  updated_at: "2026-12-05T19:22:01Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -36,7 +36,7 @@ Family 通过门面接收请求，由一个实际成员承接，并把该成员�
 
 ## 原请求与执行身份
 
-门面保存外部原输入；family_relays 保存原输入到成员输入的转交关系，是回复与状态投影的依据。转交副本携带 business_ref，原发送者、内容、附件及引用保持不变。门面原消息在投递成功后结束自身排队；这表示已转交，不表示实际工作完成。
+门面保存外部原输入；family_relay_entries 保存原输入到成员输入的转交关系，是回复与状态投影的依据。转交副本携带 business_ref，原发送者、内容、附件及引用保持不变。门面原消息在投递成功后结束自身排队；这表示已转交，不表示实际工作完成。
 
 Router 选人输入另外保存 `family-route/<门面ID>/message/<原消息ID>`。其完成事件把 input_business_ref 交给转交 Effect，使输出绑定正确请求，不依赖 Router 复制 ID、当前上下文或完成顺序。
 
@@ -89,7 +89,7 @@ Solo 一次一个；点另一成员的 S 切换，点亮着的 S 或头部“退
 
 `GetFamilyChatPreferences(resident_id)` 返回 `muted_member_ids`、`solo_member_id`；`UpdateFamilyChatPreferences(resident_id, member_id, control="mute"|"solo", enabled)` 只修改实际调用者，不接受代填用户身份。门面 @viewer 可管理自己的偏好；已离开的成员只能关闭其仍保存的设置。通知写入 owner 不再读取这些偏好，正常记录所有结果和主动发件的未读提醒。
 
-`family_chat_preferences` 保存个人 Mute/Solo，读取已有分离设置时将旧 Mute 与旧 Exclude 的成员并入 Mute；修改后清除旧 Exclude 值，解除 Mute 可完整撤销两种来源。`family_chat_inputs` 保留每个已受理输入的不可变路由约束。路由读取边界将旧 `excluded_member_ids` 快照映射为当前 `muted_member_ids`；未设置偏好的空快照提供明确默认值，已存在但格式错误的排除列表须拒绝，不能按空偏好放行。共享代码激活期间仍由旧存储 owner 返回的快照也遵守这一边界，不重算或放宽原请求约束。LineageData v66 的私有旧字段仅承载兼容读取与原快照，不再作为独立功能或公开合同；本次无需破坏性 DDL 或重写历史请求。
+`family_chat_preferences` 保存每位用户的 Mute 和 Solo 设置。受理输入时把路由约束冻结在 `family_chat_inputs` 中，后续偏好变化从下一次受理起生效。
 
 到达事件中的 `direct_member_id` 由平台根据持久原输入的偏好与合法问题回答归属计算。生成的 router Effect 仅在原消息作者、事件主体、目标与平台重算值一致时取得有限转交身份；不信任单独提供的目标字段。普通路由同时约束 Router 的候选 facts 与 `RelayRequest` 的最终成员检查，不能仅靠 prompt 绕过 Solo/Mute。Conversation、翻页及浏览器增量显示均使用当前查看者偏好；原消息与权限本身不被删除或收紧。
 
@@ -147,7 +147,7 @@ scope=in 表示职责覆盖；寒暄或成员顺手可答的问题也属于 in�
 
 ## 状态、停止与撤回
 
-GetInputState 沿 family_relays 读取实际成员状态，保留门面原输入 ID，返回真实最终回复、更新时间和失败原因。include_progress 使用成员队列及活动，尚未转交时显示路由进度；include_context 使用实际成员的上下文，门面本身没有 Provider 上下文。GetMessage 通过门面投影读取同一个回复身份。
+GetInputState 沿 family_relay_entries 读取实际成员状态，保留门面原输入 ID，返回真实最终回复、更新时间和失败原因。include_progress 使用成员队列及活动，尚未转交时显示路由进度；include_context 使用实际成员的上下文，门面本身没有 Provider 上下文。GetMessage 通过门面投影读取同一个回复身份。
 
 | 控制 | 范围与结果 |
 | --- | --- |

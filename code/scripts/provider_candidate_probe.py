@@ -430,7 +430,7 @@ def dsh(root, model):
     transport = client._start(sid, {"provider_profile": "fixture", "cwd": os.getcwd(), "allow_subagents": False})
     try:
         info = transport._request("health", response_timeout=3)
-        check(info["protocol"] == "tfi.native-agent.v1" and info["capabilities"]["session_compact"], "bridge health")
+        check(info["protocol"] == "tfi.native-agent" and info["capabilities"]["session_compact"], "bridge health")
         catalog = [RECEIPT]
         calls, events = [], []
         def dispatch(call):

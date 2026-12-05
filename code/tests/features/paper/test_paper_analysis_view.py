@@ -19,7 +19,7 @@ def test_summary_is_v0_without_writing_or_claiming_a_deep_read(tmp_path):
     assert not missing.exists()
 
 
-@pytest.mark.parametrize("label", ["", "schema: tfi.paper_analysis.v1\n", "schema: dirtybase.paper_analysis.v1\n", "schema: future-format\n", "schema: {anything: [1, 2]}\n"])
+@pytest.mark.parametrize("label", ["", "schema: tfi.paper_analysis\n", "schema: dirtybase.paper_analysis.v1\n", "schema: future-format\n", "schema: {anything: [1, 2]}\n"])
 def test_deep_read_keeps_body_and_hides_managed_header(tmp_path, label):
     path = tmp_path / "analysis.md"
     raw = '---\n' + label + 'llm_resident_id: resident_0123456789ab\nllm_model: 未记录\n---\n\n# Analysis\n正文'
@@ -32,7 +32,7 @@ def test_deep_read_keeps_body_and_hides_managed_header(tmp_path, label):
     assert path.read_text() == raw
 
 
-@pytest.mark.parametrize("header", ["schema: tfi.paper_analysis.v1", "llm_model: [invalid]", "total_tokens: true", "total_tokens: -1", "- list", "broken: ["])
+@pytest.mark.parametrize("header", ["schema: tfi.paper_analysis", "llm_model: [invalid]", "total_tokens: true", "total_tokens: -1", "- list", "broken: ["])
 def test_label_or_invalid_facts_do_not_hide_note_content(header):
     raw = '---\n' + header + '\n---\n正文'
     assert analysis_view(raw, None, None)["body"] == raw

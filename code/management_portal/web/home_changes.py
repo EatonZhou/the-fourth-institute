@@ -10,6 +10,8 @@ from management_common.state.notifications import CHANNEL
 from management_portal.notifications import get_notification_hub
 from management_portal.notifications.subjects import business_projection_subject
 
+from management_portal.notifications import view_changes
+
 from .web_read_caches import _SCHEDULED_TRIGGERED_READ_CACHE
 
 
@@ -40,21 +42,27 @@ def start_home_listener():
         while not stop.is_set():
             try:
                 with listen(dsn, CHANNEL) as conn:
+                    cursors = view_changes.heads()
                     invalidate()
                     hub.publish("portal.gateway.reconnected", {})
                     while not stop.is_set():
                         accounts = quota = False
+                        streams = set()
                         lineages = set()
                         for event in conn.notifies(timeout=.25, stop_after=128):
                             parts = event.payload.split(":", 2)
                             if len(parts) != 3:
                                 continue
                             schema, domain, key = parts
-                            if (schema, domain) in account_sources:
+                            if schema == _database_schema("portal_changes") and domain == "stream" and key in cursors:
+                                streams.add(key)
+                            elif (schema, domain) in account_sources:
                                 accounts = True
                                 quota |= domain != "account_status"
                             elif (schema, domain) in schedule_sources and key.startswith("lineage_"):
                                 lineages.add((key, schedule_sources[schema, domain]))
+                        for stream in streams:
+                            view_changes.deliver(stream, cursors, hub)
                         if quota:
                             hub.publish(business_projection_subject("account_quota", "current"), {"fields": ["quota"]})
                         if accounts:

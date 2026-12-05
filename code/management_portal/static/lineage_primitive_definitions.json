@@ -1,5 +1,5 @@
 {
-  "schema": "tfi.hatg-primitive-definitions.v1",
+  "schema": "tfi.hatg-primitive-definitions",
   "default_types": {
     "event": "resident.work_finished"
   },

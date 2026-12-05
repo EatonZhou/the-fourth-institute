@@ -1,4 +1,5 @@
 from __future__ import annotations
+from management_common.clock import utc_now
 from management_common.portal.paths import path as portal_path
 from management_common.clock import utc_now_iso
 from management_common.filesystem_paths import filesystem_path, logical_path
@@ -9,7 +10,6 @@ import re
 import secrets
 import time
 from dataclasses import dataclass
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
@@ -104,7 +104,7 @@ def _decode_upload(payload: dict[str, Any], max_bytes: int) -> bytes:
 
 
 def _upload_path(root: Path, actor: str, filename: str, suffix: str) -> tuple[Path, Path]:
-    day = datetime.now(timezone.utc).strftime("%Y%m%d")
+    day = utc_now().strftime("%Y%m%d")
     stem = _slugify(Path(filename).stem or "attachment")[:36]
     name = f"{int(time.time())}_{secrets.token_hex(6)}_{stem}{suffix}"
     relative = Path(_actor_upload_dir(actor)) / day / name

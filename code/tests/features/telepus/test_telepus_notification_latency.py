@@ -12,7 +12,7 @@ import pytest
 
 from management_portal.features.telepus.refresh_service import NotificationScheduler
 from management_portal.features.telepus.weixin_format import notification_text
-from tests.support.telepus_notifications_test_support import reminder, mention, enable  # noqa: F401
+from tests.support.telepus_notifications_test_support import reminder, mention, enable, scan_or_retry  # noqa: F401
 from tests.support.telepus_weixin_test_support import bridge  # noqa: F401
 from tests.support.telepus_bridge_support import ACTOR, telepus_schema  # noqa: F401
 
@@ -142,7 +142,7 @@ def test_watch_backoff_cursor_snapshot_required_and_durable_resume(reminder, mon
     r.now[0] += 2
     fail[0] = False
     r.box['items'].append(mention('offline-new'))
-    r.notices.scan(ACTOR)
+    scan_or_retry(r)
     assert [row['source_message_id'] for row in r.notices.pending(ACTOR)] == ['offline-new']
     def quiet(actor, instruction, arguments):
         requests.append(deepcopy(arguments))
@@ -162,8 +162,11 @@ def test_busy_actor_defers_refresh_and_notifications_without_losing_cursor(remin
     enable(r, mention=True)
     r.box['items'] = [mention('during-send')]
     scheduler = NotificationScheduler(r.adapter)
-    key = 'notification-watch:' + ACTOR
-    before = r.notices.router.get_meta(key, '{}')
+    from management_common.state import reads
+    def boundary():
+        with r.notices.router.connect() as c:
+            return reads.read_data(c.raw, ACTOR, r.notices.watch_key(ACTOR))
+    before = boundary()
     r.adapter.store.update(ACTOR, get_updates_buf="before")
     account = r.adapter.store.account(ACTOR)
 
@@ -171,7 +174,7 @@ def test_busy_actor_defers_refresh_and_notifications_without_losing_cursor(remin
         r.adapter.refresh(ACTOR)
         scheduler._flush(ACTOR)
         assert r.notices.scan(ACTOR) == 1
-        assert r.notices.router.get_meta(key, '{}') == before
+        assert boundary() == before
         assert not r.server.sent
         r.adapter.poll_once(ACTOR)
         assert r.adapter.store.account(ACTOR)['get_updates_buf'] == 'cursor'
@@ -180,3 +183,32 @@ def test_busy_actor_defers_refresh_and_notifications_without_losing_cursor(remin
 
     r.notices.scan(ACTOR, on_pending=scheduler._flush)
     assert len(r.server.sent) == 1
+
+
+def test_web_owner_recovers_failed_watch_once(reminder, monkeypatch):
+    from management_common.tasks import store as tasks
+    from management_portal.features.telepus import notification_retry, portal_client, router_store
+    from tests.support.telepus_bridge_support import claim_and_run
+
+    r = reminder
+    enable(r, mention=True)
+    watch = r.portal.first_batch
+    def unavailable(*args):
+        raise ConnectionError("test")
+    monkeypatch.setattr(r.portal, "first_batch", unavailable)
+    assert r.notices.scan(ACTOR) == 2
+    with r.notices.router.transaction() as c:
+        job = notification_retry.active(c.raw, ACTOR)
+        assert job["owner_service"] == "Web" and job["progress"]["failures"] == 1
+        tasks.record(c.raw, notification_retry.KIND, job["task_id"], values={"next_attempt_at": tasks.NOW})
+
+    monkeypatch.setattr(r.portal, "first_batch", watch)
+    monkeypatch.setattr(portal_client, "PortalClient", lambda **_: r.portal)
+    monkeypatch.setattr(router_store, "RouterStore", lambda: r.notices.router)
+    r.box["items"] = [mention("resumed")]
+    for _ in range(2):
+        claim_and_run(notification_retry.KIND, job["task_id"],
+                      lambda attempt: notification_retry.run(attempt["task_id"], attempt["payload"]))
+    assert [row["source_message_id"] for row in r.notices.pending(ACTOR)] == ["resumed"]
+    with r.notices.router.connect() as c:
+        assert tasks.read_task(c.raw, notification_retry.KIND, job["task_id"])["state"] == "succeeded"

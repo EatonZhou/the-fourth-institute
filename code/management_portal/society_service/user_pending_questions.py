@@ -3,8 +3,8 @@
 An Agent message asks a User something in two ways: a question set (its
 ``portal-question`` fences, answered with one message) or a native tool
 request (``request_user_input``, ``request_approval``, ``mcp_elicitation``),
-answered while its turn waits.  ``user_pending_requests`` keeps one row per
-User and asking message, written in the same transaction as the message, so a
+answered while its turn waits. The Conversation stores recipients by answer slot
+in the transaction recording the asking message, so a
 read does not depend on how far back the message lies in its Conversation.
 
 Who is asked: each User the message names as recipient, and the User who
@@ -14,25 +14,16 @@ marks or from who may manage the Resident.  A relayed input keeps its
 sender; the User then answers in the outermost Family facade that holds the
 relay, so the row opens there while its key stays the member's message.
 
-The index is complete or the read fails. A message whose rows could not be
-worked out leaves a repair row in the same transaction; housekeeping repairs
-it, and reads fail rather than answer without it. A store that had
-Conversations before the index existed is not ready until ``backfill_step``
-(SocietyService housekeeping) has indexed them once (``READY_KEY`` in
-``lineage_meta``).
-
-The row only says where to look.  A read checks each row against its holder's
-current state (``question_set_state``, the native request's current status),
-the facade's current relay, and the User's current right to read and answer
-there; a row whose question no longer waits is hidden, then removed by
-housekeeping. Reading never repairs, cleans, answers or resumes work.
+The recipient index is committed with each Conversation event. A durable repair
+task preserves message delivery when attribution is temporarily unavailable.
+Reads check the current question, Family relay and caller permissions.
 """
 from __future__ import annotations
 
-import json
 import logging
+from dataclasses import dataclass
 import time
-from collections.abc import Iterable, Mapping
+from collections.abc import Mapping
 from typing import Any
 
 from management_common.actor_identity import canonical_actor_id
@@ -43,15 +34,12 @@ from management_common.provider.interactions import INTERACTIVE_TOOL_NAMES
 
 LOGGER = logging.getLogger(__name__)
 
-from .user_pending_question_storage import (
-    TABLE, tasks, READY_KEY, CLEANUP_KEY, COLUMNS, SCHEMA_SQL,
-    Pending, create_schema, mark_ready, record,
-)
-
-class IndexNotReady(RuntimeError):
-    """The index cannot say every waiting question now; the caller must not show an empty list."""
+from . import user_pending_question_storage as storage
+from . import background_tasks as tasks
 
 
+class PendingRepair(RuntimeError):
+    """Some questions still need their recipient attribution repaired."""
 
 
 def _user_key(user_id: object) -> str:
@@ -152,7 +140,7 @@ def asked_users(resident_id: str, message: Mapping[str, Any], repository: Any) -
     return asked
 
 
-def rows_for(resident_id: str, message: Mapping[str, Any], repository: Any) -> list[tuple[Any, ...]]:
+def rows_for(resident_id: str, message: Mapping[str, Any], repository: Any, *, recipients=None) -> list[storage.Recipient]:
     """The index rows of one message; raises when they cannot be worked out."""
 
     kind = asked_kind(resident_id, message)
@@ -160,45 +148,108 @@ def rows_for(resident_id: str, message: Mapping[str, Any], repository: Any) -> l
         return []
     message_id = str(message.get("message_id") or "")
     created_at = str(message.get("created_at") or "") or None
+    if kind == "question_set":
+        decoded = decode_question_content(message.get("content_parts") or [], resident_id, message_id)
+        slot = question_set({**message, "content_parts": decoded})["answer_message_id"]
+        requests = [(slot, "")]
+    else:
+        requests = [(part["result_segment_id"], part["execution_id"])
+                    for part in message["content_parts"] if part.get("type") == "tool_call"
+                    and part.get("tool_name") in INTERACTIVE_TOOL_NAMES
+                    and part.get("execution_id") and part.get("result_segment_id")]
+    if recipients is None:
+        recipients = asked_users(resident_id, message, repository)
     return [
-        (user, resident_id, message_id, place, message_id, kind, created_at)
-        for user, place in asked_users(resident_id, message, repository).items()
+        storage.Recipient(user, resident_id, message_id, place, slot, kind, created_at,
+                          execution, message.get("reply_to_message_id") or "")
+        for user, place in recipients.items()
+        for slot, execution in requests
     ]
 
 
+@dataclass
+class Pending:
+    resident_id: str
+    message: dict
+    rows: list[storage.Recipient] | None
+
+    def write(self, c, *, replace=False):
+        message_id = self.message["message_id"]
+        if replace:
+            storage.close_message(c, self.resident_id, message_id)
+        if self.message.get("role") == "user":
+            # The occurrence of the answer in the trace closes this exact slot.
+            storage.close_slot(c, self.resident_id, message_id, native=False)
+        if self.rows is None:
+            key = (self.resident_id, message_id)
+            previous = tasks.current(c, tasks.REPAIR, key, writing=True)
+            if previous and previous["state"] != "queued":
+                tasks.close(c, previous)
+                previous = None
+            if not previous:
+                tasks.admit(c, tasks.REPAIR, key, {})
+            return
+        rows = self.rows
+        if rows and rows[0].kind == "question_set" and replace:
+            from .resident.conversation_stream import get_repository
+            repo = get_repository()
+            slot = (self.resident_id, rows[0].slot)
+            if repo.messages.closed_answer_slots(c, [slot]) or repo.agent_data.trace_chat_messages_many([slot]):
+                rows = []
+        storage.record(c, rows)
+        executions = {p.get("execution_id") for p in self.message.get("content_parts") or ()
+                      if p.get("type") in {"tool_call", "tool_result"} and p.get("tool_name") in INTERACTIVE_TOOL_NAMES}
+        if executions:
+            for execution in sorted(filter(None, executions)):
+                settle_native(c, self.resident_id, execution_id=execution)
 
 
 def prepare(resident_id: str, message: Mapping[str, Any], repository: Any) -> Pending:
     """The index change of an Agent message, worked out before its write transaction.
 
     The message is delivered whatever happens here; a failure leaves a repair
-    row instead of rows, which housekeeping redoes.
+    task for the Society task worker.
     """
 
     message_id = str(message.get("message_id") or "")
     try:
-        return Pending(resident_id, message_id, rows_for(resident_id, message, repository))
+        return Pending(resident_id, message, rows_for(resident_id, message, repository))
     except Exception:  # noqa: BLE001 - delivery must not depend on this index; the repair row recovers it
         LOGGER.exception("could not index the questions of %s/%s; left for repair", resident_id, message_id)
-        return Pending(resident_id, message_id, None)
+        return Pending(resident_id, message, None)
 
 
+def restore_source(connection, resident_id, message_id, repository, *, recipients=None):
+    """Recompute the durable recipients of a stored message inside its writer fence."""
+    from .resident import record_domain
 
-
-def reindex(resident_id: str, message_id: str, repository: Any) -> list[tuple[Any, ...]]:
-    """The rows of one stored message as it is now; [] when it is gone or asks nothing."""
-
+    storage.close_message(connection, resident_id, message_id)
     message = repository.message(resident_id, message_id)
-    return rows_for(resident_id, message, repository) if message is not None else []
-
-
-def _require_ready(store: Any) -> None:
-    """Only inspect readiness; interactive reads never maintain the index."""
-    with store.database.read() as connection:
-        ready = connection.execute('SELECT value FROM lineage_meta WHERE key=%s', (READY_KEY,)).fetchone()
-        pending = connection.execute(f"SELECT 1 FROM {tasks.table()} WHERE kind=%s AND state IN {tasks.ACTIVE} LIMIT 1", (tasks.REPAIR,)).fetchone()
-    if not ready or ready['value'] != 'ready' or pending:
-        raise IndexNotReady('待答问题索引暂不可用')
+    if message is None:
+        return []
+    rows = rows_for(resident_id, message, repository, recipients=recipients)
+    kept = []
+    for row in rows:
+        place = record_domain.find_resident(row.resident_id)
+        if place is None:
+            continue
+        if row.kind == "question_set":
+            # A queued, subsequently withdrawn answer can still leave a question open.
+            slot = (resident_id, row.slot)
+            if (repository.messages.closed_answer_slots(connection, [slot])
+                    or repository.agent_data.trace_chat_messages_many([slot])):
+                continue
+            states = {(resident_id, message_id): "open"}
+        else:
+            states = None
+            parts = repository.tool_status_messages([dict(message)], resident_id=resident_id)[0]["content_parts"]
+            if not any(p.get("result_segment_id") == row.slot and p.get("type") == "tool_call"
+                       and p.get("status", "pending") == "pending" for p in parts):
+                continue
+        if _waiting(row._asdict(), place, repository, states):
+            kept.append(row)
+    storage.record(connection, kept)
+    return kept
 
 
 def _native_waiting(holder: str, message: Mapping[str, Any], repository: Any) -> bool:
@@ -237,6 +288,51 @@ def _waiting(row: Mapping[str, Any], place_record: Mapping[str, Any] | None, rep
     return message is not None and _native_waiting(holder, message, repository)
 
 
+def settle_native(connection, holder, *, input_id="", execution_id="", cancelled=False):
+    """Recheck native slots touched by an Execution, request answer or input cancellation."""
+    from .resident.conversation_stream import get_repository
+    from .resident import record_domain
+    from .family import facade
+
+    if execution_id:
+        where, params = "source_resident_id=%s AND execution_id=%s", (holder, execution_id)
+    else:
+        where, params = "source_resident_id=%s AND input_id=%s", (holder, input_id)
+        if cancelled:
+            where += " OR (resident_id=%s AND source_resident_id<>resident_id)"
+            params += (holder,)
+    rows = connection.execute(
+        f"SELECT * FROM {storage.TABLE} WHERE execution_id<>'' AND ({where}) FOR UPDATE", params
+    ).fetchall()
+    if not rows:
+        return
+    repo = get_repository()
+    statuses = {}
+    for row in rows:
+        source, mid, place = row["source_resident_id"], row["source_message_id"], row["resident_id"]
+        key = (source, mid)
+        if key not in statuses:
+            message = repo.message(source, mid)
+            parts = repo.tool_status_messages([message], resident_id=source)[0]["content_parts"] if message else []
+            statuses[key] = {p["result_segment_id"] for p in parts if p.get("type") == "tool_call"
+                             and p.get("tool_name") in INTERACTIVE_TOOL_NAMES and p.get("status", "pending") == "pending"}
+        if row["slot"] not in statuses[key]:
+            storage.close_slot(connection, source, row["slot"], native=True)
+        elif cancelled and source != place:
+            if holder == source:
+                # The cancelled member input owns this reply, even if its facade
+                # input already has a terminal state and emits no second change.
+                remove = row["input_id"] == input_id
+            else:
+                rec = record_domain.find_resident(place)
+                relay = facade.relayed_reply(rec, mid) if rec else None
+                remove = not relay or relay["worker_id"] != source or relay["request_message_id"] == input_id
+            if remove:
+                connection.execute(f"DELETE FROM {storage.TABLE} WHERE source_resident_id=%s "
+                                   "AND source_message_id=%s AND resident_id=%s AND execution_id<>''",
+                                   (source, mid, place))
+
+
 def _may_answer(record: Mapping[str, Any], kind: str, actor: str) -> bool:
     """The User may open the Conversation there and give the answer it takes."""
 
@@ -256,7 +352,7 @@ def _may_answer(record: Mapping[str, Any], kind: str, actor: str) -> bool:
 def list_user_pending_requests(actor: str, *, related_resident_id: str = "") -> dict[str, list[dict[str, Any]]]:
     """``{"requests": [...]}``: every question waiting for the calling User's answer that they may answer, oldest first.
 
-    Raises ``IndexNotReady`` rather than return a list that could miss one.
+    A pending attribution repair is reported to the caller.
     """
 
     from .resident import catalog as resident_catalog, conversation_stream as resident_conversation_stream
@@ -268,16 +364,20 @@ def list_user_pending_requests(actor: str, *, related_resident_id: str = "") -> 
     store = get_lineage_data_store()
     repository = resident_conversation_stream.get_repository()
     started = time.perf_counter()
-    _require_ready(store)
-    repaired = time.perf_counter()
     restriction = ""
     parameters = [_user_key(user)]
     if related_resident_id:
         restriction = " AND (resident_id=%s OR source_resident_id=%s)"
         parameters.extend((related_resident_id, related_resident_id))
     with store.database.read() as connection:
+        if connection.execute(
+            f"SELECT 1 FROM {tasks.table()} WHERE kind=%s AND state IN {tasks.ACTIVE} LIMIT 1",
+            (tasks.REPAIR,),
+        ).fetchone():
+            raise PendingRepair("待答问题索引暂不可用")
         rows = connection.execute(
-            f"SELECT {COLUMNS} FROM {TABLE} WHERE user_id=%s{restriction} ORDER BY created_at, source_message_id",
+            f"SELECT DISTINCT user_id, source_resident_id, source_message_id, resident_id, "
+            f"kind, created_at FROM {storage.TABLE} WHERE user_id=%s{restriction} ORDER BY created_at, source_message_id",
             parameters,
         ).fetchall()
     indexed = time.perf_counter()
@@ -286,9 +386,7 @@ def list_user_pending_requests(actor: str, *, related_resident_id: str = "") -> 
         for row in rows if row['kind'] == 'question_set'
     ], reuse_slots=True)
     questions_read = time.perf_counter()
-    # Finished question rows remain until housekeeping. Their authoritative
-    # state already rules them out, so do not resolve their Residents or walk
-    # Family relays just to discard them again below.
+    # Recheck current state, including answers that are waiting in the Mailbox.
     candidates = [row for row in rows if row['kind'] != 'question_set' or question_states.get(
         (str(row['source_resident_id']), str(row['source_message_id']))
     ) == 'open']
@@ -331,7 +429,7 @@ def list_user_pending_requests(actor: str, *, related_resident_id: str = "") -> 
             "source_resident_id": row["source_resident_id"],
             "source_message_id": row["source_message_id"],
             "resident_id": place,
-            "message_id": row["message_id"],
+            "message_id": row["source_message_id"],
             "kind": row["kind"],
             "created_at": created_at.isoformat() if hasattr(created_at, "isoformat") else str(created_at),
             "title": str(place_record.get("title") or ""),
@@ -340,175 +438,11 @@ def list_user_pending_requests(actor: str, *, related_resident_id: str = "") -> 
     if ended - started >= 0.25:
         LOGGER.warning(
             'Pending requests read slow rows=%d places=%d family_rows=%d permission_keys=%d '
-            'total_ms=%.1f readiness_ms=%.1f index_ms=%.1f questions_ms=%.1f records_ms=%.1f '
+            'total_ms=%.1f index_ms=%.1f questions_ms=%.1f records_ms=%.1f '
             'relay_ms=%.1f filter_ms=%.1f auth_ms=%.1f',
             len(rows), len(records), sum(map(len, by_place.values())), len(answerable),
-            (ended-started)*1000, (repaired-started)*1000, (indexed-repaired)*1000,
+            (ended-started)*1000, (indexed-started)*1000,
             (questions_read-indexed)*1000, (records_read-questions_read)*1000,
             (relays_read-records_read)*1000, (ended-relays_read-auth_seconds)*1000, auth_seconds*1000,
         )
     return {"requests": result}
-
-
-def maintain(*, batch_size: int = 32) -> None:
-    """Bounded repair/cleanup in the existing SocietyService housekeeping.
-
-    A durable keyset cursor visits open rows too, so a prefix of unanswered
-    questions cannot indefinitely hide stale rows later in the index.
-    """
-    from .resident import conversation_stream as resident_conversation_stream, record_domain as resident_record_domain
-    from .state_store import get_lineage_data_store
-    store = get_lineage_data_store()
-    repository = resident_conversation_stream.get_repository()
-    with store.database.read() as connection:
-        cursor = connection.execute('SELECT value FROM lineage_meta WHERE key=%s', (CLEANUP_KEY,)).fetchone()
-        after = json.loads(cursor['value']) if cursor else ['', '', '']
-        rows = connection.execute(
-            f'SELECT {COLUMNS} FROM {TABLE} WHERE (user_id,source_resident_id,source_message_id)>(%s,%s,%s) '
-            'ORDER BY user_id,source_resident_id,source_message_id LIMIT %s', (*after, batch_size),
-        ).fetchall()
-    records = {}
-    finished = []
-    for row in rows:
-        place = row['resident_id']
-        if place not in records:
-            records[place] = resident_record_domain.find_resident(place)
-        try:
-            waiting = _waiting(row, records[place], repository)
-        except KeyError:
-            waiting = False
-        if not waiting:
-            finished.append((row['user_id'], row['source_resident_id'], row['source_message_id']))
-    following = ([rows[-1][key] for key in ('user_id', 'source_resident_id', 'source_message_id')]
-                 if len(rows) == batch_size else ['', '', ''])
-    def commit(connection):
-        for key in finished:
-            connection.execute(f'DELETE FROM {TABLE} WHERE user_id=%s AND source_resident_id=%s AND source_message_id=%s', key)
-        connection.execute('INSERT INTO lineage_meta(key,value) VALUES (%s,%s) '
-                           'ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value', (CLEANUP_KEY, json.dumps(following)))
-    store.database.write(commit)
-
-
-# A message's body is its Segment's payload: the stored fences or tool parts mark the candidates.
-BACKFILL_MARKERS = (
-    "portal-question", "async_questions", *sorted(INTERACTIVE_TOOL_NAMES),
-)
-BACKFILL_BATCH_SIZE = 500
-
-
-def _progress(connection: Any) -> tuple[str, str, str] | None:
-    """Where the backfill stands: None once ready, else the last key it indexed ('' keys at the start)."""
-
-    row = connection.execute("SELECT value FROM lineage_meta WHERE key=%s", (READY_KEY,)).fetchone()
-    value = str(row["value"]) if row else ""
-    if value == "ready":
-        return None
-    parts = value.removeprefix("after:").split("\t") if value.startswith("after:") else []
-    return (parts[0], parts[1], parts[2]) if len(parts) == 3 else ("", "", "")
-
-
-_BACKFILL_THREAD: Any = None
-_BACKFILL_START = __import__("threading").Lock()
-
-
-def start_backfill(*, work_seconds: float = 5.0, rest_seconds: float = 2.0) -> bool:
-    """Keep the backfill going in one background thread of this process until ready; True once ready.
-
-    SocietyService housekeeping calls it at start and each round: it starts
-    the thread when none runs in this process, so a failed or stopped
-    run resumes from its committed place next round.  The thread alternates
-    ``work_seconds`` of batches with ``rest_seconds`` of rest and ends when
-    the index is ready; housekeeping's own period is unchanged.
-    """
-
-    import threading
-    import time
-
-    global _BACKFILL_THREAD
-    from .state_store import get_lineage_data_store
-
-    with get_lineage_data_store().database.read() as connection:
-        if _progress(connection) is None:
-            return True
-    with _BACKFILL_START:
-        if _BACKFILL_THREAD is not None and _BACKFILL_THREAD.is_alive():
-            return False
-
-        def run() -> None:
-            try:
-                while not backfill_step(time_budget_seconds=work_seconds):
-                    time.sleep(rest_seconds)
-            except Exception:  # noqa: BLE001 - the next housekeeping round resumes from the committed place
-                LOGGER.exception("pending-question backfill stopped; housekeeping resumes it")
-
-        _BACKFILL_THREAD = threading.Thread(target=run, name="pending-question-backfill", daemon=True)
-        _BACKFILL_THREAD.start()
-    return False
-
-
-def backfill_step(*, time_budget_seconds: float = 2.0) -> bool:
-    """Index the stored messages of a store that had Conversations before the index; True once ready.
-
-    SocietyService housekeeping calls it until it is done, so an upgraded
-    instance needs no separate step.  Each batch is committed with its place,
-    so a restart resumes and a repeat changes nothing; messages written since
-    the index existed were indexed when written.  Only questions still waiting
-    are indexed.
-    """
-
-    import time
-
-    from .resident import conversation_stream as resident_conversation_stream, record_domain as resident_record_domain
-    from .state_store import get_lineage_data_store
-
-    store = get_lineage_data_store()
-    with store.database.read() as connection:
-        after = _progress(connection)
-    if after is None:
-        return True
-    repository = resident_conversation_stream.get_repository()
-    records: dict[str, dict[str, Any] | None] = {}
-    names = ("user_id", "source_resident_id", "source_message_id", "resident_id", "message_id", "kind")
-
-    def still_waiting(row: tuple[Any, ...]) -> bool:
-        if row[3] not in records:
-            records[row[3]] = resident_record_domain.find_resident(row[3])
-        return _waiting(dict(zip(names, row)), records[row[3]], repository)
-
-    deadline = time.monotonic() + time_budget_seconds
-    while True:
-        batch = repository.agent_data.question_candidate_page(
-            after, limit=BACKFILL_BATCH_SIZE, markers=BACKFILL_MARKERS,
-        )
-        rows: list[tuple[Any, ...]] = []
-        repairs: list[Pending] = []
-        for position in batch:
-            if not position["candidate"] or not position["agent_id"]:
-                continue
-            try:
-                rows.extend(row for row in reindex(position["agent_id"], position["message_id"], repository)
-                            if still_waiting(row))
-            except Exception:  # noqa: BLE001 - left for housekeeping repair; reads report unready
-                LOGGER.exception("pending-question backfill left %s/%s for repair", position["agent_id"], position["message_id"])
-                repairs.append(Pending(position["agent_id"], position["message_id"], None))
-        done = len(batch) < BACKFILL_BATCH_SIZE
-        if batch:
-            last = batch[-1]
-            after = (str(last["sequence_id"]), str(last["source_kind"]), str(last["source_id"]))
-
-        def commit(connection: Any, rows: list[tuple[Any, ...]] = rows, repairs: list[Pending] = repairs,
-                   after: tuple[str, str, str] = after, done: bool = done) -> None:
-            record(connection, rows)
-            for repair in repairs:
-                repair.write(connection)
-            connection.execute(
-                "INSERT INTO lineage_meta(key, value) VALUES (%s, %s) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value",
-                (READY_KEY, "ready" if done else "after:" + "\t".join(after)),
-            )
-
-        store.database.write(commit)
-        if done:
-            LOGGER.info("pending-question index backfilled and ready")
-            return True
-        if time.monotonic() >= deadline:
-            return False

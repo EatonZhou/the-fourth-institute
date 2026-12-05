@@ -1,4 +1,5 @@
 'use strict';
+const {fixtureScript} = require('../../support/native_fixture_modules.cjs');
 const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
 
 
@@ -59,8 +60,8 @@ async function main() {
   for (const name of ['portal_state.js', 'portal_page_state.js', 'portal_ui_primitives.js', 'portal_ui.js',
     'portal_overlay.js', 'portal_resource_chips.js', 'portal_image_editor.js', 'portal_editor_open_service.js',
     'portal_command_registry.js', 'portal_workbench_context.js', ...portalWorkbenchScripts(),
-    'portal_resident_service.js', 'resident_protocol.js', ...chatWorkspaceScripts()]) {
-    w.eval(fs.readFileSync(fixtureStaticPath(name), 'utf8'));
+    'portal_resident_service.mjs', 'resident_protocol.js', ...chatWorkspaceScripts()]) {
+    w.eval(fixtureScript(fixtureStaticPath(name)));
   }
   w.PortalUI.toast = (text, kind) => notices.push({ text, kind });
   const panel = w.PortalChatWorkspace.panelPackage.create({ root: w.document.getElementById('chat'),

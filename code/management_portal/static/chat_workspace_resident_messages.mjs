@@ -1,4 +1,3 @@
-// @classic PortalChatWorkspaceResidentMessages
 export default (() => {
   // How a Resident's messages show: the body by kind, the footers for delivery,
   // infos, Mailbox groups, Family replies, recipients and token use, and a

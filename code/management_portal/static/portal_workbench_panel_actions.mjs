@@ -1,4 +1,3 @@
-// @classic PortalWorkbenchPanelActions
 export default (function (global) {
   "use strict";
 

@@ -12,11 +12,12 @@ it never fires for work it delivered itself, directly or through an Effect.
 """
 from __future__ import annotations
 
+from tests.support import lineage_graph_changes as graph_changes
 from pathlib import Path
 
 import pytest
 
-from management_portal.society_service.lineage import catalog as lineage_catalog, domain as lineage_domain, lifecycle as lineage_lifecycle, primitive_definitions as lineage_primitive_definitions, program_compilation as lineage_program_compilation, program_diagnostics as lineage_program_diagnostics, program_edits as lineage_program_edits, program_event_scope as lineage_program_event_scope, program_resident_inputs as lineage_program_resident_inputs, program_terminal_reconciliation as terminal, reads as lineage_reads
+from management_portal.society_service.lineage import catalog as lineage_catalog, domain as lineage_domain, lifecycle as lineage_lifecycle, primitive_definitions as lineage_primitive_definitions, program_compilation as lineage_program_compilation, program_diagnostics as lineage_program_diagnostics, program_event_scope as lineage_program_event_scope, program_resident_inputs as lineage_program_resident_inputs, program_terminal_reconciliation as terminal, reads as lineage_reads
 from tests.support import society_service_test_support as lineage_test_support
 from tests.support.lineage_primitives_test_support import ACTOR, WORK_A, WORK_B, WORK_C, _worker, primitive_store
 
@@ -273,14 +274,12 @@ def test_choosing_a_scope_drops_the_watch_wires(primitive_store: Path) -> None:
         },
         ACTOR,
     )
-    saved = lineage_program_edits.save_lineage_program_component(
-        str(created["lineage_id"]),
-        {"component_id": "event_source_any", "component": {
-            "config": {"event_type": "resident.work_finished", "resident_scope": "lineage"},
-        }},
-        ACTOR,
-    )
-    assert saved["removed_wire_ids"] == ["wire_watch_a"]
+    saved = graph_changes.change(
+                str(created['lineage_id']), ACTOR,
+                {"op": "update", "kind": 'component', "id": 'event_source_any', "changes": {'config': {'event_type': 'resident.work_finished', 'resident_scope': 'lineage'}}},
+                {"op": "delete", "kind": "wire", "id": "wire_watch_a"},
+            )
+    assert saved["deleted_ids"] == ["wire_watch_a"]
     lineage = lineage_reads.get_lineage(str(created["lineage_id"]), ACTOR)
     assert [wire["id"] for wire in lineage["program"]["wires"]] == ["wire_tell_c"]
     assert lineage["program"]["components"][0]["config"]["resident_scope"] == "lineage"

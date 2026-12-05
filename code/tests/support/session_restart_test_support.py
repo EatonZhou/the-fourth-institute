@@ -17,7 +17,7 @@ from management_common.instance.manifest import load as load_instance
 import pytest
 from management_portal.execution.agent_data.data_store import AgentDataStore
 from management_portal.society_service.resident import domain as resident_domain
-from management_portal.society_service.resident import access as resident_access, input_queue_domain as resident_input_queue_domain, record_domain as resident_record_domain, runtime_domain as resident_runtime_domain
+from management_portal.society_service.resident import access as resident_access, record_domain as resident_record_domain, runtime_domain as resident_runtime_domain
 from management_portal.society_service.resident import restart_domain as resident_restart_domain, session_backend_domain as resident_session_backend_domain
 from management_portal.execution.providers.codex import runtime_settings as codex_runtime_settings
 from tests.support.model_api_test_support import DEEPSEEK_PRIMARY, register_apis
@@ -71,7 +71,6 @@ def _restart_domain(
     monkeypatch.setattr(resident_restart_domain, "resolve_account_configuration", configuration.resolve_account)
     monkeypatch.setattr(resident_backend, "resolve_account_configuration", configuration.resolve_account)
     monkeypatch.setattr(resident_restart_domain, "runtime_configuration_catalog", configuration.runtime_catalog)
-    monkeypatch.setattr(resident_input_queue_domain, "sync_resident_quota_overrides", lambda _records: True)
     monkeypatch.setattr(
         execution_port,
         "health",
@@ -95,16 +94,6 @@ def _restart_domain(
                 },
             },
         },
-    )
-    monkeypatch.setattr(
-        execution_port,
-        "configure_binding_quota_overrides",
-        lambda policies: {"updated": len(policies)},
-    )
-    monkeypatch.setattr(
-        execution_port,
-        "forget_binding_quota_overrides",
-        lambda binding_ids: {"removed": len(binding_ids)},
     )
     record = {
         "resident_id": "resident_aaaaaaaaaaaa",
@@ -191,11 +180,6 @@ def _restart_domain(
         lambda *_args, **_kwargs: {"intake_state": "closed"},
     )
     monkeypatch.setattr(
-        resident_restart_domain,
-        "_session_restart_runtime_options",
-        lambda *_args, **_kwargs: {},
-    )
-    monkeypatch.setattr(
         resident_runtime_domain,
         "resident_working_directory",
         lambda *_args, **_kwargs: Path("/tmp/restart-target"),
@@ -248,7 +232,7 @@ def _restart_domain(
             "current_binding": {"provider_session_ref": "provider_new"},
         },
     )
-    monkeypatch.setattr(resident_record_domain, "state_lock", nullcontext)
+    monkeypatch.setattr(resident_record_domain, "state_lock", lambda resident_id, *, transactional=True: nullcontext())
     monkeypatch.setattr(resident_record_domain, "find_resident", lambda *_args: record)
     monkeypatch.setattr(resident_record_domain, "find_resident_canonical", lambda *_args: record)
 

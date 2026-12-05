@@ -1,4 +1,3 @@
-// @classic PortalResidentMenuMemory
 export default (() => {
   "use strict";
 

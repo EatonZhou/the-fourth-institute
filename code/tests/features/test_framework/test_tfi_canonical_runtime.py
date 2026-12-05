@@ -47,7 +47,7 @@ def test_seed_and_plan_aliases_cannot_enable_deleted_formats(stale_site):
     job = {'created_by': 'test', 'surface': 'test', 'search_id': '', 'run_generation': 1}
     batches = [{'batch_id': 'batch-000001', 'input_fingerprint': '0' * 64}]
     old = digest({'schema': 'archive.service-invocation-plan.v1', **job, 'batches': batches})
-    current = digest({'schema': 'tfi.service-invocation-plan.v1', **job, 'batches': batches})
+    current = digest({'schema': 'tfi.service-invocation-plan', **job, 'batches': batches})
     assert not plan_fingerprint_matches(job, batches, old)
     assert plan_fingerprint_matches(job, batches, current)
 

@@ -10,7 +10,7 @@ import hashlib
 from typing import Any, Callable, Mapping, Sequence
 
 from ...agent_data_contract import CodexHistoryBudgetExceeded
-from ...agent_data.data_store import AgentDataStore, get_agent_data_store
+from ...agent_data.data_store import AgentDataStore, get_agent_data_store, stable_segment_id
 from .history import response_items_from_segments
 from ...harness.history import approximate_value_tokens
 
@@ -20,7 +20,7 @@ def effective_segments(segments):
     return segments[start:]
 
 
-def fit_import(items, window, *, automatic=False, previous_tokens=0, input_tokens=0, compact=None, validate_only=False):
+def fit_import(items, window, *, automatic=False, previous_tokens=0, input_tokens=0, compact=None):
     """Size the wire history before recording an irreversible append intent."""
     limit = min(window * 9 // 10, window - input_tokens)
     budget = limit - previous_tokens
@@ -33,9 +33,7 @@ def fit_import(items, window, *, automatic=False, previous_tokens=0, input_token
     items = archived_tool_outputs(items)
     tokens = approximate_value_tokens(items)
     if tokens <= budget:
-        return items, tokens, "archived_tool_outputs_v1"
-    if validate_only:
-        return items, tokens, ""  # The execution owns native compaction under the thread lock.
+        return items, tokens, "archived_tool_outputs"
     if budget <= 0 or compact is None:
         raise RuntimeError("Codex has no capacity for automatic history compaction")
     items = compact(items, budget)
@@ -71,7 +69,7 @@ class CodexHistoryDelivery:
         except KeyError:
             return None
 
-    def initialize(self, thread_id: str, *, validate_only: bool = False) -> None:
+    def initialize(self, thread_id: str) -> None:
         if not self.references:
             return
         # The first batch uses the original per-thread receipt key. Following
@@ -90,12 +88,17 @@ class CodexHistoryDelivery:
                 break
             content = receipt["content"]
             delivered.extend(content["segments"])
+            if content.get("checkpoint_segment_id"):
+                delivered.append({"segment_id": content["checkpoint_segment_id"]})
             if "estimated_tokens" in content:
                 previous_tokens += content["estimated_tokens"]
             else:
                 unmeasured.extend(content["segments"])
             batch += 1
-        if self._read(intent_id) is not None:
+        intent = self._read(intent_id)
+        if intent and intent["content"].get("state") == "resolution_required":
+            raise RuntimeError(f"Codex history import requires owner review: {intent_id}")
+        if intent is not None:
             raise RuntimeError(
                 "Codex Fork history import outcome is unknown; refusing duplicate history injection"
             )
@@ -115,6 +118,7 @@ class CodexHistoryDelivery:
         segments = self.store.fork_context_segments(pending)
         if self.automatic:
             segments = effective_segments(segments)
+        start = len(pending) - len(segments)
         items = response_items_from_segments(segments)
         if not items:
             return  # No provider append or acknowledgement is needed for display-only history.
@@ -124,15 +128,14 @@ class CodexHistoryDelivery:
         items, tokens, projection = fit_import(
             items, self.context_window_tokens, automatic=self.automatic,
             previous_tokens=previous_tokens, input_tokens=self.input_tokens,
-            compact=self.compact, validate_only=validate_only,
+            compact=self.compact,
         )
-        if validate_only:
-            return
         digest = canonical_json_digest(items)
         evidence = {
             "provider": "codex", "backend_route_id": self.route_id,
             "backend_session_id": thread_id, "history_sha256": digest,
             "segments": pending, "estimated_tokens": tokens,
+            "window_start_segment_id": pending[start]["segment_id"],
             **({"projection": projection} if projection else {}),
         }
 
@@ -145,32 +148,18 @@ class CodexHistoryDelivery:
                 execution_id=self.execution_id,
             )
 
-        record(intent_id, "requested")
+        if projection == "native_compaction":
+            checkpoint = stable_segment_id("codex-import-compaction", intent_id,
+                                           canonical_json_digest(pending[start:]), digest)
+            with self.store.database.transaction():
+                offset = self.store.contexts.insert_import_checkpoint(
+                    self.agent_id, source_ids=[ref["segment_id"] for ref in pending[start:]],
+                    segment_id=checkpoint, items=items, serialize=response_items_from_segments,
+                    actor=self.actor, execution_id=self.execution_id,
+                )
+                evidence.update(checkpoint_segment_id=checkpoint, checkpoint_item_offset=offset)
+                record(intent_id, "requested")
+        else:
+            record(intent_id, "requested")
         self.send(thread_id, items)
         record(receipt_id, "acknowledged")
-
-
-def validate_codex_start_history(store, agent_id, *, binding_id, thread_id, route_id, settings, prompt):
-    """Check a Resident's first input before queueing, using its current binding and admission window."""
-    from .backend import CodexBackend
-    from .runtime_settings import codex_cli_overrides
-
-    if store.binding_has_accepted_input(binding_id, agent_id=agent_id):
-        return
-    if not store.agent(agent_id):
-        return  # A new identity has no inherited history.
-    snapshot = store.delivery_context_snapshot(agent_id, message_id="", binding_id=binding_id)
-    segments = snapshot["segments"]
-    if segments:
-        options = {} if settings.get("inherit_session_runtime") else codex_cli_overrides(settings)
-        window = CodexBackend().context_window_for_session(options, route_id, thread_id)
-        if thread_id:
-            refs = [{"segment_id": item["segment_id"], "provider_turn_id": item.get("provider_turn_id", "")}
-                    for item in segments]
-            CodexHistoryDelivery(
-                references=refs, route_id=route_id, agent_id=agent_id, actor="", execution_id="",
-                store=store, send=None, context_window_tokens=window.tokens, automatic=True,
-                input_tokens=approximate_value_tokens(prompt),
-            ).initialize(thread_id, validate_only=True)
-        else:
-            response_items_from_segments(effective_segments(segments))

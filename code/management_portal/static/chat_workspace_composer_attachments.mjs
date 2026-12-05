@@ -1,6 +1,5 @@
 import PortalChatWorkspaceComposer from "./chat_workspace_composer.mjs";
 import PortalChatWorkspaceMessageContent from "./chat_workspace_message_content.mjs";
-// @classic PortalChatWorkspaceComposerAttachments
 export default (() => {
   // Chat attachments are uploads (CreateUpload + its data channel); the
   // message then refers to the upload ID (decision_ad3e21094f14).

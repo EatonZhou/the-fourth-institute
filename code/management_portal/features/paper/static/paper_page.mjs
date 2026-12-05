@@ -10,7 +10,7 @@ import "./portal_workbench.mjs";
 import "./portal_workspace_surface.mjs";
 import "./portal_toolbar.js";
 import "./portal_board_toolbar.js";
-import "./portal_detail_surface.js";
+import "./portal_detail_surface.mjs";
 import "./portal_resource_header.js";
 import "./portal_semantic_search.js";
 import "./portal_resource_routes.js";

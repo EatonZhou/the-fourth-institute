@@ -133,8 +133,8 @@ def test_codex_runtime_options_leave_backend_defaults_implicit_contracts(subtest
         payload = request.to_payload()
         restored = ExecutionRequest.from_payload(payload)
 
-        assert payload["schema"] == "tfi.execution-request.v8"
-        assert payload["schema_version"] == 8
+        assert payload["schema"] == "tfi.execution-request"
+        assert "schema_version" not in payload
         assert payload["input_media"][0]["source"] == "/tmp/probe.png"
         assert restored.input_media == request.input_media
     with subtests.test(contract='test_execution_request_requires_current_input_media_field'), isolated_portal_case() as case_path:
@@ -1026,5 +1026,34 @@ def test_rpc_claim_loss_uses_scheduler_code(tmp_path, monkeypatch):
         with pytest.raises(ExecutionClaimOwnershipLost, match="lease reassigned"):
             client.request("claim", {"actor": "worker"})
         assert dispatch.call_count == 2
+    finally:
+        _close(server, thread)
+
+
+def test_execution_rpc_reports_observed_owner_failure(tmp_path, monkeypatch):
+    """Execution RPC 保留验证、导入失败和写入后的实际提交状态。"""
+    from management_common.operation.errors import OperationError
+
+    _, server, thread, client, _ = _stack(tmp_path)
+    target = tmp_path / "observed-output"
+    try:
+        def reject(method, params):
+            if params["case"] == "validation":
+                raise ValueError("invalid owner input")
+            if params["case"] == "import":
+                raise ImportError("missing owner dependency")
+            target.write_bytes(b"persisted")
+            raise ValueError("error after writing")
+
+        monkeypatch.setattr(server, "dispatch", reject)
+        with pytest.raises(ValueError, match="invalid owner input"):
+            client.request("claim", {"actor": "worker", "case": "validation"})
+        with pytest.raises(OperationError) as local:
+            client.request("claim", {"actor": "worker", "case": "import"})
+        assert local.value.failure_payload()["commit_state"] == "not_committed"
+        with pytest.raises(OperationError) as uncertain:
+            client.request("claim", {"actor": "worker", "case": "external"})
+        assert uncertain.value.failure_payload()["commit_state"] == "unknown"
+        assert target.read_bytes() == b"persisted"
     finally:
         _close(server, thread)

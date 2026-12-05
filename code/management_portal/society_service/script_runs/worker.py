@@ -1,8 +1,9 @@
 """SocietyService task handlers for an admitted native unit. Recovery never relaunches it."""
+from management_common.clock import utc_now
 
 from management_common.tasks import store as task_store
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 import json
 import sys
 import time
@@ -131,7 +132,7 @@ def retain(identifier, payload):
     record = store.get(identifier)
     if not record:
         return
-    age = (datetime.now(timezone.utc) - datetime.fromisoformat(record["finished_at"])).total_seconds()
+    age = (utc_now() - datetime.fromisoformat(record["finished_at"])).total_seconds()
     if age < store.ARTIFACT_RETENTION_DAYS * 86400:
         return max(1, store.ARTIFACT_RETENTION_DAYS * 86400 - age)
     store.expire_artifacts(identifier)
@@ -152,7 +153,7 @@ def expire_retention(identifier, payload, reason):
 
 
 def register_handlers():
-    from management_common.tasks.business_tasks import register
+    from management_common.tasks.runtime import register
 
     register(tasks.RUN, reconcile, expire_run, on_cancel=reconcile)
     register(tasks.DELIVERY, deliver, expire_delivery)

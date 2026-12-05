@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 44
+  number: 45
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-12-03T01:32:20Z"
+  updated_at: "2026-12-05T19:21:48Z"
   updated_by:
     user: ""
-    agent: "resident_2e9ea0072551"
+    agent: "resident_6199a7a36480"
 importance: 10
 metaness: 3
 ai_generated: false
@@ -33,7 +33,7 @@ links:
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/views/resident_chat_projection.py
   related:
   - decision_725dedbe89b2
-  - decision_91eb3626d323
+  - docs/providers/session-binding.md
   - decision_0f57656a2acd
   - decision_c524c775e0be
   - decision_1b2bdf5c33d6
@@ -104,7 +104,7 @@ Conversation 投影 ──6. 回复消息、终态、事件──> 调用方 / �
 
 ### 接收与开始处理
 
-准入的事务同时保存不可修改的输入、轮次或排队状态，以及 `resident_delivery_work` 中的投递发布意图。确认返回以这些事实提交为准，不等待工作区装配、Conversation 投影、事件唤醒或 Provider 注入完成。发布意图按 Resident 与消息 ID 合并，保存相应 Job revision；协调器在状态锁外处理，按观察到的 revision 确认，较新的意图不能被旧处理删除。唤醒失败不撤销已经提交的输入，重启扫描继续处理未确认的意图。
+准入的事务同时保存不可修改的输入、轮次或排队状态，以及 统一输入投递任务 中的投递发布意图。确认返回以这些事实提交为准，不等待工作区装配、Conversation 投影、事件唤醒或 Provider 注入完成。发布意图按 Resident 与消息 ID 合并，保存相应 Job revision；协调器在状态锁外处理，按观察到的 revision 确认，较新的意图不能被旧处理删除。唤醒失败不撤销已经提交的输入，重启扫描继续处理未确认的意图。
 
 准入读取只包含身份与配置。执行准备和提交后收尾需要工作区完整记录；它们在状态锁外装配，再于锁内重新核对原 Execution 与输入控制标识后提交。Send now 的本地接收与远端送达分别记录，未确定的远端回执保持待对账，不能据此重复投递到新的轮次。
 
@@ -125,7 +125,7 @@ SocietyService 在 Resident 状态锁外读取消息、验证不可变来源和�
 ### 投递方式
 
 - **正常发送（`enqueue_and_trigger`，默认）：** Resident 空闲且接单打开时立即开始；忙时排队，轮到后自动开始，不需要另一条消息唤醒。执行容量与全局节流照常生效，发送本身不增加延迟。
-- **注入（`InjectMailboxItem`）：** 对已入队的消息调用，`DeliverMessage` 的 `activation_policy` 不接受 `inject_active_turn`。把消息补充进正在进行的处理，Codex、Claude Code、Kimi Code、DSH 和 OpenCode 支持（各 Provider 的做法见 decision_425e428410e0）。系统在接收消息之前检查目标能力和是否确有正在进行的处理，空闲、正在停止或正在压缩上下文时拒绝。注入使用同一个消息 ID、同一个队列和执行服务的输入控制，没有另一套注入运行器：执行服务的持久回执确认接收后，消息才离开队列；当前处理在接收前结束时，这条输入进入下一轮，并向调用方明确返回“未注入、下一轮处理”。
+- **注入（`InjectMailboxItem`）：** 对已入队的消息调用，`DeliverMessage` 的 `activation_policy` 不接受 `inject_active_turn`。把消息补充进正在进行的处理，Codex、Claude Code、Kimi Code、DSH 和 OpenCode 支持（各 Provider 的做法见 docs/providers/adapter-contract.md）。系统在接收消息之前检查目标能力和是否确有正在进行的处理，空闲、正在停止或正在压缩上下文时拒绝。注入使用同一个消息 ID、同一个队列和执行服务的输入控制，没有另一套注入运行器：执行服务的持久回执确认接收后，消息才离开队列；当前处理在接收前结束时，这条输入进入下一轮，并向调用方明确返回“未注入、下一轮处理”。
 - **随下一次请求送达（`attach_to_next`）：** 用于 info 消息，只包含消息内容。消息照常进入对话并处于 `queued`，但不开始处理；它作为 Mailbox 中等待随行的 info 保存（每个 Resident 最多 200 条）。下一条请求生成执行请求时，所有等待中的 info 以“背景更新”的形式与请求共同包装、合并为当前内容后送达，携带的 info 身份与最终 prompt 一起保存到持久执行请求，再按该列表消费并记为 `completed`。恢复已有请求时读取原列表，避免同一 info 再次进入下一条请求。授权调用的隔离输入不能作为 info 消息。
 - **几种方式共用身份、不可修改的消息、幂等、队列和状态实现。** 业务调用、`ForwardMessagesToResident`、调用 `DeliverMessage` 的 Effect 和页面队列中的“立即注入”都遵守这套规则。接单开关是 Resident 整体的执行门控，投递方式不能替代它。其他取值在接收和 Lineage 组件配置入口直接拒绝；数据中残留的无效取值的未执行输入不会被恢复器自动启动。
 
@@ -142,7 +142,7 @@ SocietyService 在 Resident 状态锁外读取消息、验证不可变来源和�
 执行请求按业务字段受理；运行中的追加输入与设置更新使用各自的控制类型和回执，格式编号不改变投递动作。
 
 - **执行请求绑定稳定的 Resident 身份。** 准备阶段在同一事务登记 agent.executions、execution_inputs 和 resident_execution_work。ExecutionService 沿用这个 execution_id 接收 Resident 身份、输入、调用者、路由、设置与上下文。提交重试保留 ID；终态后重新执行分配新 ID。Execution 不保存 Trigger Path 身份。
-- **模型会话优先复用。** SessionManager 优先复用这个 Resident 当前有效、后端匹配的模型会话；重启或绑定失效时创建新会话并更新绑定（decision_91eb3626d323）。对话和输入 ID 不随会话更换而改变。
+- **模型会话优先复用。** SessionManager 优先复用这个 Resident 当前有效、后端匹配的模型会话；重启或绑定失效时创建新会话并更新绑定（docs/providers/session-binding.md）。对话和输入 ID 不随会话更换而改变。
 - **上下文在执行时组装。** 组装器把 Resident 初始说明、规则 Skill、当前对话、Fork 继承的上下文、调用方给出的上下文引用、工作目录信息和运行设置组成实际输入，最后加上所有者边界说明和 Resident 身份信封。系统指令清单 `SystemInstructions` 标明哪些系统 Skill 只在创建模型会话时注入一次，避免每轮重复发送。哪些来源被采用由入口和上下文策略决定（decision_c616d197abbb）。组装结果随执行请求写入 AgentData，可以通过 `GetSentPrompt` 查看；对话中的消息保持用户的原始表达。
 - **工作目录默认是 Resident 的默认工作区。** owner 可以为某一轮选择另一个已绑定的工作区根目录。Provider 不支持请求中的上下文、媒体或 Skill 时，组装阶段拒绝这次输入，不悄悄丢掉材料。
 
@@ -201,7 +201,7 @@ Family 门面的 input_state.work 已沿正式 relay holder 投影实际承接�
 ### 停止一条输入
 
 - **停止正在处理的消息和撤回排队中的消息都用 `CancelInput`。** 它按消息 ID 找到这条输入当前所处的位置：正在运行就停止这一轮，还在 Mailbox 中等待就撤回并记为 `cancelled`，已经结束就保留原结果并在回执中带 `already_terminal: true`；不会因为一条消息而停止另一条消息的当前工作。
-- **停止先保存意图，再更新运行状态。** 停止意图写在该 Resident 的执行记录中，Resident 身份记录不变。停止校验当前输入与 resident_execution_work 的控制字段；保存停止意图前不请求 Execution 状态，不以界面缓存作为控制真值。对已绑定的普通活动输入，在同一短事务内按 resident_id、message_id 和 execution_id 校验当前工作，保存停止意图与 resident_delivery_work 中的状态发布意图；该入口不等待 Workspace 解析、Conversation 读取或状态投影。准备态、暂存输入和清队列等路径仍遵守各自的精确输入契约。
+- **停止先保存意图，再更新运行状态。** 停止意图写在该 Resident 的执行记录中，Resident 身份记录不变。停止校验当前输入与 resident_execution_work 的控制字段；保存停止意图前不请求 Execution 状态，不以界面缓存作为控制真值。对已绑定的普通活动输入，在同一短事务内按 resident_id、message_id 和 execution_id 校验当前工作，保存停止意图与 统一输入投递任务 中的状态发布意图；该入口不等待 Workspace 解析、Conversation 读取或状态投影。准备态、暂存输入和清队列等路径仍遵守各自的精确输入契约。
 - **受理回执不依赖完整对话快照。** CancelInput 必须返回实际目标 resident_id、message_id 和 input_state；cursor、Resident state 和 controls 可以省略。cancellation_requested 只说明停止意图已保存，不代表执行已取消或原生进程已退出。客户端沿原消息身份通过输入状态与对话事件观察终态，不能把回执或 stopping 当作终结证据。
 - **状态发布和取消唤醒可以恢复。** 状态发布意图与停止意图同提交；提交后的进程内唤醒丢失时，持久工作扫描继续唤醒对应执行并发布最新状态。状态工作按 revision 确认，旧工作不能清除更新的意图。仅发布状态的工作不再投递业务输入或触发消息接收监听。
 - **停止意图始终跟着这条输入。** 等待输入只有消息 ID；一旦进入准备阶段就使用同一个 execution_id。停止与提交交错时，后续提交保留停止意图并取消那个确切的 Execution。执行记录的版本检查、状态合并和写回在同一个 PostgreSQL 行锁事务中完成，因此迟到的快照不会把已请求停止的输入重新显示为排队、运行或成功。
@@ -219,7 +219,7 @@ Family 门面的 input_state.work 已沿正式 relay holder 投影实际承接�
 
 当前未完成协调状态在完成结果投递并确认 Execution 后清理；执行历史永久保留在 agent.executions，输入关系保留在 agent.execution_inputs。重启恢复从这些未完成工作继续，不从界面状态或旧进程内线程列表重建事实。
 
-执行离开当前活动位置但仍需收尾时，resident_execution_release_work 保存 execution_id、resident_id 与调用者。恢复器按这些字段对账：仍由当前轮次持有的执行保持不变；已释放轮次对应的执行仍在运行时请求取消，等待 Worker 提交终态后才确认 Execution 并删除收尾状态。控制连接故障保留意图供下一次扫描重试，单项失败不阻塞其他轮次。业务收尾不改写新输入、不重放原提示，也不绕过 Scheduler 对 Provider 中断和会话占用的确认。
+执行离开当前活动位置但仍需收尾时，统一执行释放任务 保存 execution_id、resident_id 与调用者。恢复器按这些字段对账：仍由当前轮次持有的执行保持不变；已释放轮次对应的执行仍在运行时请求取消，等待 Worker 提交终态后才确认 Execution 并删除收尾状态。控制连接故障保留意图供下一次扫描重试，单项失败不阻塞其他轮次。业务收尾不改写新输入、不重放原提示，也不绕过 Scheduler 对 Provider 中断和会话占用的确认。
 
 ### 实时通知
 
@@ -252,7 +252,7 @@ Family 门面的 input_state.work 已沿正式 relay holder 投影实际承接�
 
 Trigger Path 的 Resident 步骤从图一侧记录 execution_id，多个步骤可以关联同一次 Execution。Execution 不反向保存 Trigger Path。Resident 输出或指令产生新 Event 时开始新的 Trigger Path。
 
-Mailbox 最近执行从 Agent 读取。resident_mailbox_progress 只保留有上限的输入重试检查点。清空队列只撤回等待输入，已提交 Execution 通过 CancelInput 停止。resident_execution_work 和 resident_execution_release_work 都是完成后清理的协调状态。
+Mailbox 最近执行从 Agent 读取。resident_mailbox_progress 只保留有上限的输入重试检查点。清空队列只撤回等待输入，已提交 Execution 通过 CancelInput 停止。resident_execution_work 保存当前协调状态。执行释放任务在确认后进入终态。
 
 ## 失败与恢复
 
@@ -301,7 +301,7 @@ Resident 用户消息由 SocietyService 在授权后依据当前接单状态处�
 
 普通文本准入只读取数据库中的 Resident 身份、Provider 配置和接单状态。默认 Workspace 的路径与绑定在执行准备阶段解析。附件、显式工作目录和原生命令需要的环境仍在各自处理路径核对；资源引用继续按发送者鉴权。
 
-待发布表 `resident_delivery_work` 按 Resident ID、消息 ID 保存工作修订号，与输入和 Job 同事务提交。协调器按 Resident 合并展示更新，逐个通知本批消息观察者，只删除已处理修订以内的待办；处理期间新受理的消息留给下一批。发布可重试，消息身份与投递控制 ID 保持稳定。普通请求的受理回执无需读取完整 Conversation 快照、controls 或事件游标，调用方通过快照和事件流取得这些投影。
+统一输入投递任务 按 Resident ID、消息 ID 保存工作修订号，与输入和 Job 同事务提交。协调器按 Resident 合并展示更新，逐个通知本批消息观察者，只删除已处理修订以内的待办；处理期间新受理的消息留给下一批。发布可重试，消息身份与投递控制 ID 保持稳定。普通请求的受理回执无需读取完整 Conversation 快照、controls 或事件游标，调用方通过快照和事件流取得这些投影。
 
 队列“立即注入”在短 Resident 临界区内检查目标和能力，把原消息从队列转成持久在途意图，返回 `accepted=true, injected=false, delivery_status=pending`。协调器在锁外读取执行环境、构造输入、查询与提交执行服务回执；提交前及结算时重新核对捕获的执行 ID 和控制 ID。准备期间发生停止或轮次切换时不把消息追加给新的执行。确定拒收时原消息退回普通队首；回执暂不可知时保留在途状态，避免重复执行。
 

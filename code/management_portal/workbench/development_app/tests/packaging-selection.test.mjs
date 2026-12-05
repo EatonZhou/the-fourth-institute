@@ -24,15 +24,7 @@ test('projection closure preserves manual choices, does not infer history, and r
  assert.equal(withoutManual.lineages.length,2);
  assert.deepEqual(expandSelection({...withoutManual,projections:[]}).projects,[]);
 });
-test('obsolete checklist options are discarded without guessing new selections or losing current notes',()=>{
- const value={legacy_selections:[{category:'business',value:'Article'}],categories:{business:['Paper','Projects','Repo'],projections:['开发投影'],data:['  全部讨论\n保留格式  '],docs:['README']},notes:'  原文\n '};
- const result=migrateSelection(value);
- assert.deepEqual(result.resource_types,[]);assert.deepEqual(result.projections,[]);
- assert.equal(result.projects_page,true);assert.equal(result.notes,value.notes);
- assert.equal(Object.hasOwn(result,'legacy_selections'),false);
- assert.deepEqual(result.categories,{docs:['README']});
- assert.deepEqual(migrateSelection(result),result);
-});
+
 const sdk=(denied=false,empty=false)=>({
  resource:async()=>({content:JSON.stringify({workbench_id:w,title:'投影',bindings:empty?{}:{main:{lineage_id:a},other:{lineage_id:b}}})}),
  hatg:async(name,args)=>{

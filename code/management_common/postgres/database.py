@@ -7,15 +7,16 @@ import re
 import threading
 import time
 import weakref
+from collections import Counter
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import ExitStack, contextmanager
 from contextvars import ContextVar
-from functools import partial
+from functools import lru_cache
 from typing import Any, TypeVar
 from urllib.parse import urlsplit, urlunsplit
 
 from management_common.backoff import next_delay
-from .commit_observation import transaction_exit
+from .commit_observation import observe_autocommit, transaction_exit
 from .advisory_sessions import AdvisorySessions, clear_idle_sessions
 
 
@@ -27,29 +28,31 @@ _IDENTIFIER = re.compile(r"^[a-z][a-z0-9_]{0,62}$")
 
 
 class _SharedPool:
-    __slots__ = ("pool", "references")
+    __slots__ = ("pool", "references", "limits", "minimums")
 
-    def __init__(self, pool: Any) -> None:
+    def __init__(self, pool: Any, minimum: int) -> None:
         self.pool = pool
         self.references = 1
+        self.minimums = Counter([minimum])
+        self.limits = weakref.WeakValueDictionary()
 
 
 # Starting psycopg workers may run a database owner's weakref finalizer on
 # the new thread. Finalizers must be able to acquire the registry meanwhile.
 _POOL_CREATION_LOCK = threading.Lock()
 _POOL_REGISTRY_LOCK = threading.RLock()
-_POOL_REGISTRY: dict[tuple[int, str, str, int, int, float, bool], _SharedPool] = {}
+_POOL_REGISTRY: dict[tuple[int, str], _SharedPool] = {}
 
 
 def pool_diagnostics() -> dict:
     """Numeric ownership/capacity counters; never expose DSNs or parameters."""
     with _POOL_REGISTRY_LOCK:
-        records = [(key[2] or 'shared', shared.references, shared.pool)
+        records = [(shared.references, shared.pool)
                    for key, shared in _POOL_REGISTRY.items() if key[0] == os.getpid()]
     pools = []
-    for schema, references, pool in records:
+    for references, pool in records:
         stats = pool.get_stats()
-        pools.append({'schema': schema, 'owners': references,
+        pools.append({'schema': 'shared', 'owners': references,
                       'closed': bool(pool.closed),
                       'stats': {key: value for key, value in stats.items() if type(value) is int}})
     return {'pool_count': len(pools), 'pools': pools}
@@ -71,6 +74,7 @@ def close_all_database_pools() -> None:
         }
         for key in [key for key in _POOL_REGISTRY if key[0] == process_id]:
             del _POOL_REGISTRY[key]
+    _raw_owner.cache_clear()
     clear_idle_sessions()
     for pool in pools:
         pool.close()
@@ -192,11 +196,8 @@ class PostgresConnection:
     ) -> Any:
         # prepare=False keeps a statement from being prepared, so PostgreSQL
         # plans it for its actual parameters every time.
-        return self.raw.execute(
-            statement,
-            tuple(parameters or ()),
-            prepare=prepare,
-        )
+        with observe_autocommit(self.raw, statement):
+            return self.raw.execute(statement, tuple(parameters or ()), prepare=prepare)
 
     def executemany(
         self,
@@ -206,7 +207,7 @@ class PostgresConnection:
         # psycopg exposes executemany() on Cursor, not Connection.  Portal
         # stores use this only for batched mutations and do not consume a
         # result cursor.
-        with self.raw.cursor() as cursor:
+        with observe_autocommit(self.raw, statement, batch=True), self.raw.cursor() as cursor:
             cursor.executemany(
                 statement,
                 parameters,
@@ -215,7 +216,8 @@ class PostgresConnection:
     def executescript(self, script: str) -> None:
         # PostgreSQL accepts a multi-statement simple query when no parameters
         # are present.
-        self.raw.execute(script, prepare=False)
+        with observe_autocommit(self.raw, script, batch=True):
+            self.raw.execute(script, prepare=False)
 
     def commit(self) -> None:
         with transaction_exit(self.raw, _commit_on_exit(self.raw)):
@@ -233,6 +235,20 @@ class PostgresConnection:
 _CURRENT_CONNECTIONS: ContextVar[
     dict[tuple[str, str, str], PostgresConnection] | None
 ] = ContextVar("postgres_current_connections", default=None)
+
+
+def _after_fork():
+    global _POOL_CREATION_LOCK, _POOL_REGISTRY_LOCK
+    # A parent worker may have held either lock when this child was forked.
+    # The PID-keyed registry keeps inherited libpq handles out of child use.
+    _POOL_CREATION_LOCK = threading.Lock()
+    _POOL_REGISTRY_LOCK = threading.RLock()
+    _CURRENT_CONNECTIONS.set(None)
+    _AFTER_COMMIT.set({})
+
+
+if hasattr(os, "register_at_fork"):
+    os.register_at_fork(after_in_child=_after_fork)
 
 
 class _SchemaConnection(PostgresConnection):
@@ -273,7 +289,7 @@ def atomic_transaction(*databases: PostgresDatabase) -> Iterator[None]:
         raise RuntimeError("Start the atomic transaction before domain operations")
     for db in databases:
         db._connection_pool()
-    with databases[0]._connection_pool().connection() as raw:
+    with databases[0]._domain_checkout() as raw:
         with transaction_exit(raw, raw.transaction()):
             active.update({key: _SchemaConnection(raw, key[1]) for key in keys})
             token = _CURRENT_CONNECTIONS.set(active)
@@ -283,7 +299,7 @@ def atomic_transaction(*databases: PostgresDatabase) -> Iterator[None]:
                 _CURRENT_CONNECTIONS.reset(token)
 
 
-def _release_pool(key, pool):
+def _release_pool(key, pool, minimum):
     if key[0] != os.getpid():
         return
     with _POOL_REGISTRY_LOCK:
@@ -291,31 +307,45 @@ def _release_pool(key, pool):
         if shared is None or shared.pool is not pool:
             return
         shared.references -= 1
+        shared.minimums[minimum] -= 1
+        if not shared.minimums[minimum]:
+            del shared.minimums[minimum]
         if shared.references:
+            remaining = max(shared.minimums)
+            if remaining < pool.min_size:
+                pool.resize(remaining, pool.max_size)
             return
         del _POOL_REGISTRY[key]
     pool.close()
 
 
-def _bind_session_schema(schema: str, connection: Any) -> None:
-    psycopg, _, _ = _postgres_modules()
-    connection.execute(
-        psycopg.sql.SQL("SET search_path TO {}").format(
-            psycopg.sql.Identifier(schema)
-        )
-    )
-    connection.commit()
-    connection._portal_session_schema = schema
-
-
-def _configure_session(schema: str, connection: Any) -> None:
-    _, row_factory, _pool = _postgres_modules()
+def _select_session(connection, schema, domain_settings, row_factory, autocommit):
+    # Bind settings outside the caller's transaction: commit/rollback during a
+    # checkout must preserve its schema. Raw callers get the DSN's own defaults.
     connection.row_factory = row_factory
-    connection.execute("SET timezone = 'UTC'")
-    connection.execute("SET lock_timeout = '30s'")
-    connection.execute("SET statement_timeout = '360s'")
-    connection.execute("SET jit = off")
-    _bind_session_schema(schema, connection)
+    profile = (domain_settings, schema)
+    previous = getattr(connection, "_portal_profile", None)
+    if previous != profile:
+        psycopg, _, _ = _postgres_modules()
+        connection.autocommit = True
+        statements = []
+        if previous is None or previous[0] != domain_settings:
+            statements.append("RESET ALL")
+            if domain_settings:
+                statements.extend(("SET timezone = 'UTC'", "SET lock_timeout = '30s'",
+                                   "SET statement_timeout = '360s'", "SET jit = off"))
+        statements.append("RESET search_path" if schema is None else "SET search_path TO {}")
+        command = psycopg.sql.SQL("; ".join(statements))
+        if schema is not None:
+            command = command.format(psycopg.sql.Identifier(schema))
+        try:
+            connection.execute(command, prepare=False)
+        except BaseException:
+            connection.close()
+            raise
+        connection._portal_profile = profile
+    if connection.autocommit != autocommit:
+        connection.autocommit = autocommit
 
 
 def has_enlisted_connection(*schemas):
@@ -324,7 +354,152 @@ def has_enlisted_connection(*schemas):
     return any(key[1] in schemas for key in active) if schemas else bool(active)
 
 
-class PostgresDatabase:
+class _PoolOwner:
+    """A reference to the process pool and a concurrency bound for this caller."""
+
+    def __init__(self, dsn, scope, min_size=None, max_size=None):
+        self.dsn = dsn
+        self._scope = scope
+        read_worker = configuration().society_read_worker
+        self._read_worker = read_worker
+        configured_max = configuration().postgres_pool_size
+        # Service processes can run 32 concurrent requests with multiple domain
+        # transactions per request. The process ceiling is separate from any
+        # smaller per-domain checkout limit supplied by its owner.
+        selected_min = 0 if min_size is None else min_size
+        selected_max = configured_max if max_size is None else max_size
+        # Projection processes execute one read at a time. Apply their limit
+        # after the domain factory's explicit size, which otherwise bypasses it.
+        if read_worker:
+            selected_min = min(selected_min, 1)
+            selected_max = 2
+        self._min_size = max(0, int(selected_min))
+        self._max_size = max(1, self._min_size, int(selected_max))
+        self._process_max = 2 if read_worker else max(1, configured_max, self._min_size)
+        self._max_idle = float(
+            configuration().postgres_pool_idle
+        )
+        if self._max_idle <= 0:
+            raise ValueError("PostgreSQL pool max idle seconds must be positive")
+        instance = re.sub(
+            r"[^a-zA-Z0-9_.-]+",
+            "-",
+            configuration().deployment,
+        ).strip("-") or "portal"
+        self._instance = instance
+        self._owner_lock = (os.getpid(), threading.RLock())
+        self._pool: Any = None
+        self._pool_pid = 0
+        self._pool_finalizer = None
+        self._checkout_limit = None
+
+    @property
+    def _pool_lock(self):
+        pid = os.getpid()
+        if self._owner_lock[0] != pid:
+            with _POOL_REGISTRY_LOCK:
+                if self._owner_lock[0] != pid:
+                    self._owner_lock = (pid, threading.RLock())
+        return self._owner_lock[1]
+
+    @property
+    def _application_name(self):
+        role = "read" if self._read_worker else "pool"
+        return f"tfi:{self._instance}:{role}:{os.getpid()}"[:63]
+
+    def _connection_pool(self) -> Any:
+        process_id = os.getpid()
+        with self._pool_lock:
+            if self._pool is not None:
+                if self._pool_pid == process_id and not self._pool.closed:
+                    return self._pool
+                self._pool_finalizer()
+                self._pool = None
+            key = (process_id, self.dsn)
+            with _POOL_CREATION_LOCK:
+                with _POOL_REGISTRY_LOCK:
+                    shared = _POOL_REGISTRY.get(key)
+                    if shared is not None:
+                        if self._min_size > shared.pool.min_size:
+                            shared.pool.resize(self._min_size, max(shared.pool.max_size, self._min_size))
+                        shared.minimums[self._min_size] += 1
+                        shared.references += 1
+                if shared is None:
+                    from .connections import PhysicalConnection
+                    _psycopg, row_factory, ConnectionPool = _postgres_modules()
+                    pool = ConnectionPool(
+                        conninfo=self.dsn,
+                        min_size=self._min_size,
+                        max_size=self._process_max,
+                        max_idle=self._max_idle,
+                        timeout=90.0,
+                        reconnect_timeout=900.0,
+                        kwargs={
+                            "row_factory": row_factory,
+                            "application_name": self._application_name,
+                        },
+                        connection_class=PhysicalConnection,
+                        open=True,
+                        name=f"portal-{process_id}",
+                    )
+                    try:
+                        pool.wait(timeout=45.0)
+                    except BaseException:
+                        # A failed acquisition must not leave an unregistered
+                        # pool's workers and connections alive.
+                        pool.close()
+                        raise
+                    shared = _SharedPool(pool, self._min_size)
+                    with _POOL_REGISTRY_LOCK:
+                        _POOL_REGISTRY[key] = shared
+                # Identically configured owners of one schema retain their bound.
+                # A weak value disappears with the last domain owner.
+                limit_key = (self._scope, self._max_size)
+                limit = shared.limits.get(limit_key)
+                if limit is None:
+                    limit = threading.BoundedSemaphore(self._max_size)
+                    shared.limits[limit_key] = limit
+                self._checkout_limit = limit
+            self._pool = shared.pool
+            self._pool_pid = process_id
+            self._pool_finalizer = weakref.finalize(self, _release_pool, key, shared.pool, self._min_size)
+            self._pool_finalizer.atexit = False
+            return self._pool
+
+    @contextmanager
+    def _checkout(self, *, autocommit=False, timeout=None, row_factory, schema, domain_settings):
+        from psycopg_pool import PoolTimeout
+
+        with self._pool_lock:
+            pool = self._connection_pool()
+            limit = self._checkout_limit
+        timeout = pool.timeout if timeout is None else timeout
+        deadline = time.monotonic() + timeout
+        if not limit.acquire(timeout=timeout):
+            raise PoolTimeout("Timed out waiting for a domain checkout")
+        try:
+            with pool.connection(timeout=max(0, deadline - time.monotonic())) as raw:
+                _select_session(raw, schema,
+                                domain_settings, row_factory, autocommit)
+                try:
+                    yield raw
+                finally:
+                    if not domain_settings:
+                        # Independent raw callers can change session settings.
+                        raw._portal_profile = None
+        finally:
+            limit.release()
+
+    def close(self):
+        with self._pool_lock:
+            if self._pool_finalizer is not None:
+                self._pool_finalizer()
+                self._pool_finalizer = None
+            self._pool = None
+            self._checkout_limit = None
+
+
+class PostgresDatabase(_PoolOwner):
     """Process-safe PostgreSQL transaction boundary for one data-domain schema."""
 
     backend = "postgresql"
@@ -350,46 +525,12 @@ class PostgresDatabase:
         self.transaction_key = (self.dsn, self.schema, transaction_owner)
         self.identity = f"{self.dsn}#{self.schema}"
         self.display_name = f"{_display_dsn(self.dsn)}#{self.schema}"
-        read_worker = configuration().society_read_worker
-        # Read workers share one bounded pool across domains. A borrowed
-        # physical session is bound to one owner for the whole checkout.
-        self._shared_schemas = read_worker
-        configured_max = int(
-            configuration().postgres_pool_size
-        )
-        # Each process opens one pool per schema. Idle pools release their
-        # connections after max_idle so the site stays under max_connections;
-        # busy pools keep reusing theirs within that window.
-        selected_min = 0 if min_size is None else min_size
-        selected_max = configured_max if max_size is None else max_size
-        # Projection processes execute one read at a time. Apply their limit
-        # after the domain factory's explicit size, which otherwise bypasses it.
-        if read_worker:
-            selected_min = min(selected_min, 1)
-            selected_max = 2
-        self._min_size = max(0, int(selected_min))
-        self._max_size = max(1, self._min_size, int(selected_max))
-        self._max_idle = float(
-            configuration().postgres_pool_idle
-        )
-        if self._max_idle <= 0:
-            raise ValueError("PostgreSQL pool max idle seconds must be positive")
-        instance = re.sub(
-            r"[^a-zA-Z0-9_.-]+",
-            "-",
-            configuration().deployment,
-        ).strip("-") or "portal"
-        self._application_name = (
-            f"tfi:{instance}:{'read' if read_worker else self.schema}:{os.getpid()}"
-        )[:63]
-        self._pool_lock = threading.Lock()
-        self._pool: Any = None
-        self._pool_pid = 0
-        self._pool_finalizer = None
+        super().__init__(self.dsn, self.schema, min_size, max_size)
         self._advisory_sessions = AdvisorySessions(self.dsn)
-        self._lock_application_name = f"tfi:{instance}:advisory:{os.getpid()}"[:63]
-        self._snapshot_application_name = f"tfi:{instance}:snapshot:{os.getpid()}"[:63]
-        self._configure = partial(_configure_session, self.schema)
+
+    def _domain_checkout(self, *, autocommit=False):
+        return self._checkout(schema=self.schema, domain_settings=True,
+                              row_factory=_portal_row_factory, autocommit=autocommit)
 
     def _current_connection(self) -> PostgresConnection | None:
         current = _CURRENT_CONNECTIONS.get()
@@ -421,83 +562,18 @@ class PostgresDatabase:
             )
             yield connection
 
-    def _connection_pool(self) -> Any:
-        process_id = os.getpid()
-        with self._pool_lock:
-            if self._pool is not None:
-                if self._pool_pid == process_id and not self._pool.closed:
-                    return self._pool
-                self._pool_finalizer()
-                self._pool = None
-            key = (
-                process_id,
-                self.dsn,
-                "" if self._shared_schemas else self.schema,
-                self._min_size,
-                self._max_size,
-                self._max_idle,
-                self._shared_schemas,
-            )
-            with _POOL_CREATION_LOCK:
-                with _POOL_REGISTRY_LOCK:
-                    shared = _POOL_REGISTRY.get(key)
-                    if shared is not None:
-                        shared.references += 1
-                if shared is None:
-                    _psycopg, row_factory, ConnectionPool = _postgres_modules()
-                    pool = ConnectionPool(
-                        conninfo=self.dsn,
-                        min_size=self._min_size,
-                        max_size=self._max_size,
-                        max_idle=self._max_idle,
-                        timeout=90.0,
-                        reconnect_timeout=900.0,
-                        kwargs={
-                            "row_factory": row_factory,
-                            "application_name": self._application_name,
-                        },
-                        configure=self._configure,
-                        open=True,
-                        name=f"portal-{self.schema}-{process_id}",
-                    )
-                    try:
-                        pool.wait(timeout=45.0)
-                    except BaseException:
-                        # A failed acquisition must not leave an unregistered
-                        # pool's workers and connections alive.
-                        pool.close()
-                        raise
-                    shared = _SharedPool(pool)
-                    with _POOL_REGISTRY_LOCK:
-                        _POOL_REGISTRY[key] = shared
-            self._pool = shared.pool
-            self._pool_pid = process_id
-            self._pool_finalizer = weakref.finalize(self, _release_pool, key, shared.pool)
-            self._pool_finalizer.atexit = False
-            return self._pool
-
     @contextmanager
     def _connection(self, *, autocommit: bool = False) -> Iterator[PostgresConnection]:
         current = self._current_connection()
         if current is not None:
             yield current
             return
-        pool = self._connection_pool()
         with ExitStack() as checkout:
-            raw = checkout.enter_context(pool.connection())
-            # Pool sessions are idle at checkout. Nested reads keep the active
-            # owner's transaction and its visibility of uncommitted writes.
-            if raw.autocommit != autocommit:
-                raw.autocommit = autocommit
+            raw = checkout.enter_context(self._domain_checkout(autocommit=autocommit))
             with transaction_exit(raw, checkout.pop_all()):
                 yield from self._borrowed_connection(raw)
 
     def _borrowed_connection(self, raw) -> Iterator[PostgresConnection]:
-        if self._shared_schemas and raw._portal_session_schema != self.schema:
-            # Complete the switch before starting the caller's transaction.
-            # A rollback or an explicit commit by that caller must not
-            # change the owner of the next statement on this checkout.
-            _bind_session_schema(self.schema, raw)
         connection = PostgresConnection(raw)
         active = dict(_CURRENT_CONNECTIONS.get() or {})
         active[self.transaction_key] = connection
@@ -552,14 +628,10 @@ class PostgresDatabase:
         """Read installed state in an independent, repeatable read-only transaction.
 
         Preview callers must not inherit a writer's uncommitted state or invoke
-        schema installation on a cold process. This connection deliberately
-        bypasses the pool and the current-transaction context.
+        schema installation on a cold process.
         """
         psycopg, row_factory, _pool = _postgres_modules()
-        with psycopg.connect(
-            self.dsn, autocommit=True, row_factory=row_factory,
-            application_name=self._snapshot_application_name,
-        ) as raw:
+        with pooled_connection(self.dsn, autocommit=True, row_factory=row_factory) as raw:
             with raw.transaction():
                 raw.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
                 raw.execute("SET LOCAL timezone = 'UTC'")
@@ -665,7 +737,7 @@ class PostgresDatabase:
         suffix = '_shared' if shared else ''
         with self._pool_lock:
             sessions = self._advisory_sessions
-        with sessions.connection(self._lock_application_name) as connection:
+        with sessions.connection(f"tfi:{self._instance}:advisory:{os.getpid()}"[:63]) as connection:
             if deadline is not None:
                 timeout = deadline - time.monotonic()
             if timeout is not None and timeout <= 0:
@@ -707,7 +779,20 @@ class PostgresDatabase:
         with self._pool_lock:
             self._advisory_sessions.close()
             self._advisory_sessions = AdvisorySessions(self.dsn)
-            if self._pool_finalizer is not None:
-                self._pool_finalizer()
-                self._pool_finalizer = None
-            self._pool = None
+            super().close()
+
+
+@lru_cache(maxsize=8)
+def _raw_owner(pid, dsn, read_worker, scope, max_size):
+    return _PoolOwner(dsn, ("independent", scope), max_size=max_size)
+
+
+@contextmanager
+def pooled_connection(dsn, *, schema=None, row_factory=None, autocommit=False, timeout=None, max_size=None):
+    """Independent checkout with DSN defaults, even inside a domain transaction."""
+    from psycopg.rows import tuple_row
+
+    owner = _raw_owner(os.getpid(), dsn, configuration().society_read_worker, schema, max_size)
+    with owner._checkout(schema=schema, row_factory=row_factory or tuple_row, autocommit=autocommit,
+                         domain_settings=False, timeout=timeout) as raw:
+        yield raw

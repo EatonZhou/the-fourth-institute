@@ -15,19 +15,42 @@ from psycopg.errors import LockNotAvailable, RaiseException
 
 
 def setup_owner(tmp_path):
-    from management_portal.resources.directory.identity_lifecycle import migrate_dependencies
+    from management_portal.resources.directory.identity_lifecycle import rebuild_dependencies
     from management_portal.resources.workspace.store import get_workspace_store
     store = get_workspace_store()
     root = tmp_path / 'owner'
     root.mkdir()
     rid = 'resident_000000009001'
     with store.database.transaction() as connection:
-        migrate_dependencies(connection, identities=[(rid, root)])
+        rebuild_dependencies(connection, identities=[(rid, root)])
     return store, rid, root
 
 
+def test_failed_index_rebuild_restores_prior_entries_and_readiness(tmp_path):
+    from management_common.directory import dependencies
+    from management_portal.resources.directory.identity_lifecycle import rebuild_dependencies
+
+    store, rid, root = setup_owner(tmp_path)
+    def unavailable(connection):
+        raise RuntimeError("identity source unavailable")
+
+    def snapshot(connection):
+        dependencies.require_ready(connection)
+        return [dict(row) for row in connection.execute(
+            f"SELECT * FROM {dependencies.schema()}.directory_dependencies ORDER BY kind,object_id,slot")]
+
+    with store.database.transaction() as conn:
+        before = snapshot(conn)
+        with pytest.raises(RuntimeError, match="identity source unavailable"), conn.raw.transaction():
+            rebuild_dependencies(conn, identity_source=unavailable)
+        assert snapshot(conn) == before
+        report = rebuild_dependencies(conn, identities=[(rid, root)])
+        assert report["entries"] == len(before)
+        assert snapshot(conn) == before
+
+
 def test_identity_retirement_preserves_independent_and_borrowed_roots(tmp_path):
-    from management_portal.resources.directory.identity_lifecycle import record_identity_directory, retire_identity_directory, migrate_dependencies
+    from management_portal.resources.directory.identity_lifecycle import record_identity_directory, retire_identity_directory, rebuild_dependencies
     from management_portal.resources.workspace.store import get_workspace_store
     from management_portal.resources.registry_store import get_registry_store
     from management_common.directory.cleanup_store import get_directory_cleanup_store
@@ -46,7 +69,7 @@ def test_identity_retirement_preserves_independent_and_borrowed_roots(tmp_path):
         writer.put('article', 'article_000000009001', {
             'id': 'article_000000009001', 'roots': [{'path': str(article), 'owner_id': 'article_000000009001'}]})
     with store.database.transaction() as connection:
-        migrate_dependencies(connection, identities=[(rid, root)])
+        rebuild_dependencies(connection, identities=[(rid, root)])
         record_identity_directory(rid, root, connection=connection)
         result = retire_identity_directory(rid, root, connection=connection,
             actor='test', deleted_at='2026-11-18T00:00:00Z')
@@ -101,7 +124,7 @@ def test_transfer_and_resource_registration_refresh_and_rollback(tmp_path):
         assert set(result['preserved_paths']) == {str(root / 'own'), str(root / 'paper')}
         raise Rollback()
     with store.database.read() as connection:
-        assert connection.execute(f'SELECT 1 FROM {deps.schema()}.identity_retirements WHERE identity=%s', (rid,)).fetchone() is None
+        assert not deps.retired(connection, rid)
     assert not store.cleanup.status(owner_id=rid)
     assert registry.get('article', article)
 
@@ -288,7 +311,7 @@ def test_installer_initializes_empty_owners_in_its_transaction(tmp_path):
 
 
 def test_migration_preserves_existing_mixed_pending_cleanup(tmp_path):
-    from management_portal.resources.directory.identity_lifecycle import migrate_dependencies
+    from management_portal.resources.directory.identity_lifecycle import rebuild_dependencies
     from management_portal.resources.registry_store import get_registry_store
     store, rid, root = setup_owner(tmp_path)
     article = root / 'paper'
@@ -302,7 +325,7 @@ def test_migration_preserves_existing_mixed_pending_cleanup(tmp_path):
         connection.execute(f"""UPDATE {store.cleanup.tasks} SET state='succeeded',ended_at=clock_timestamp() WHERE task_id IN (SELECT cleanup_id FROM {store.cleanup.rows}) AND task_id=%s""", (completed,))
         before = dict(connection.execute(f'SELECT * FROM {store.cleanup.rows} WHERE cleanup_id=%s', (completed,)).fetchone())
         pending_before = dict(connection.execute(f'SELECT * FROM {store.cleanup.rows} WHERE cleanup_id=%s', (cleanup_id,)).fetchone())
-        report = migrate_dependencies(connection, identities=[(rid, root)])
+        report = rebuild_dependencies(connection, identities=[(rid, root)])
         assert report['pending_tasks_examined'] == report['pending_tasks_augmented'] == 1
         assert report['preserved_locations_added'] >= 1
         assert report['completed_tasks_modified'] == 0

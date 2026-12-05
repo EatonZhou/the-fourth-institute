@@ -3,7 +3,6 @@
 :module: resource.service
 """
 import pytest
-from psycopg.types.json import Jsonb
 from management_portal.resources.registry_store import RegistryStore
 from management_portal.resources import live_source_store as owner
 from tests.support.directory_fixture_support import directory_owners  # noqa: F401
@@ -35,23 +34,16 @@ def test_selection_keeps_original_event_but_excludes_unselected_and_device_histo
 
 @pytest.mark.isolated_storage_shape
 @pytest.mark.usefixtures('directory_owners')
-def test_explicit_historical_initialization_preserves_values_versions_and_rejects_conflicts():
-    from scripts.tfi_release_initialization import initialize_directory_dependencies
-    store=RegistryStore();db=store.database
-    event={'resource_id':RID,'schema':'past-label','opaque':{'keep':True}}
-    with db.transaction() as c:
-        c.execute('INSERT INTO registry_documents VALUES(%s,%s,7,%s)',(COL,RID,Jsonb(event)))
-        c.execute('INSERT INTO registry_collections VALUES(%s,7)',(COL,))
-        c.execute("SELECT setval('registry_revision_seq',7)")
-    with pytest.raises(RuntimeError,match='owner transfer'):RegistryStore().install()
-    with db.transaction() as c:initialize_directory_dependencies(c.raw)
-    assert store.get(COL,RID)==event
-    with db.transaction() as c:
-        assert owner.import_restored(c,db.schema)==0
-        assert c.execute('SELECT revision FROM domain_live_records').fetchone()[0]==7
-        c.execute('INSERT INTO registry_documents VALUES(%s,%s,8,%s)',(COL,RID,Jsonb(event)))
-    with pytest.raises(ValueError,match='authorities disagree'):
-        with db.transaction() as c:owner.import_restored(c,db.schema)
-    with db.read() as c:
-        assert c.execute('SELECT revision FROM domain_live_records').fetchone()[0]==7
-        assert c.execute('SELECT revision FROM registry_documents WHERE collection=%s',(COL,)).fetchone()[0]==8
+def test_offline_import_preserves_event_and_revision():
+    from psycopg.types.json import Jsonb
+
+    store = RegistryStore()
+    event = {"resource_id": RID, "schema": "past-label", "opaque": {"keep": True}}
+    with store.database.transaction() as connection:
+        connection.execute("INSERT INTO domain_live_records VALUES (%s,%s,7,%s)", (COL, RID, Jsonb(event)))
+        assert owner.import_restored(connection, store.database.schema) == 0
+        assert owner.import_restored(connection, store.database.schema) == 0
+        revision, document = connection.execute(
+            "SELECT revision,document_json FROM domain_live_records WHERE document_id=%s", (RID,)
+        ).fetchone()
+        assert (revision, document) == (7, event)

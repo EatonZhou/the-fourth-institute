@@ -346,3 +346,18 @@ def test_trigger_rejected_before_record_keeps_error_without_observation(rpc):
     assert handle["submission_error"]["commit_state"] == "not_committed"
     assert handle["instruction_id"] == INSTRUCTION
     assert [name for name, _, _ in rpc.calls] == ["TriggerEvent"]
+
+
+def test_preparation_waits_through_outage_before_single_assignment(rpc, monkeypatch):
+    from unittest.mock import Mock
+
+    error = handoff.SocietyServiceUnavailable('owner offline')
+    prepare = Mock(side_effect=[error, error, BINDING])
+    hub = Mock(sequence=11, wait=Mock(side_effect=[([], 11), ([object()], 12)]))
+    assigned = []
+    monkeypatch.setattr(handoff, 'get_notification_hub', lambda: hub)
+    monkeypatch.setattr(handoff, 'ensure_invocation_resident', prepare)
+    handoff.submit_invocation(actor=ACTOR, message='task', resident_scope='scope',
+                              message_id=REQUEST, workflow_binding=BINDING, on_assigned=assigned.append)
+    assert prepare.call_count == 3 and hub.wait.call_count == 2
+    assert len(assigned) == 1 and [name for name, _, _ in rpc.calls].count('TriggerEvent') == 1

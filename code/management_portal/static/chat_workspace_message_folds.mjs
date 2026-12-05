@@ -1,4 +1,3 @@
-// @classic PortalChatWorkspaceMessageFolds
 export default (() => {
   // One Workspace's long-body folds (decision_f560803947c6): which bodies are
   // long, which messages start expanded, and the reader's fold toggle, which

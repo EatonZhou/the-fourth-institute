@@ -71,7 +71,7 @@ from management_portal.hatg.declarations import DecisionSlot, decision_elements
 from ..engine.model import DENY, PERMIT, TREES, Node, Tree
 from . import vocabulary
 
-SCHEMA = "tfi.permission-scheme.v2"
+SCHEMA = "tfi.permission-scheme"
 _NODE_ID = re.compile(r"@[a-z][a-z0-9_]*")
 _SCHEME_ID = re.compile(r"[a-z][a-z0-9_]{0,63}")
 FIELDS = frozenset({"schema", "scheme_id", "title", "description", "trees", "entries", "instructions"})
@@ -534,7 +534,10 @@ def compile_scheme(source: Mapping[str, Any], *,
     fixed, rules = _entries(source.get("entries") or [], trees, patterns, errors)
     if errors.items:
         raise SchemeError(errors.items)
-    digest = canonical_json_digest(source, compact=False)[:16]
+    fingerprint_source = source
+    if source.get("schema") == "tfi.permission-scheme":
+        fingerprint_source = {**source, "schema": "tfi.permission-scheme.v2"}
+    digest = canonical_json_digest(fingerprint_source, compact=False)[:16]
     return CompiledScheme(
         scheme_id=scheme_id, title=str(source.get("title") or scheme_id),
         description=str(source.get("description") or ""), digest=digest, rules_digest=rules_digest(source),

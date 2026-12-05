@@ -6,13 +6,13 @@ resume a timed source continues from its next planned time without replaying
 the paused window, and an observing source re-establishes its baseline.
 """
 from __future__ import annotations
+from management_common.clock import utc_now
 
 from management_common.operation.errors import OperationError
 from management_common.clock import utc_now_iso
 from management_portal.execution.service_settings import ExecutionSettings
 from management_portal.hatg.contracts import InstructionError
 
-from datetime import datetime, timezone
 from typing import Any
 
 from ..lineage import program_event_scope as lineage_program_event_scope, program_occurrences as lineage_program_occurrences, program_runtime as lineage_program_runtime, recurring_schedule as lineage_recurring_schedule
@@ -109,7 +109,7 @@ def views(lineage_id: str, actor: str, *, component_id: str = "") -> list[dict[s
 
 def _reached(value: object) -> bool:
     moment = lineage_recurring_schedule.parse_utc(value)
-    return moment is not None and moment <= datetime.now(timezone.utc)
+    return moment is not None and moment <= utc_now()
 
 
 def _resume_event_source(source: dict[str, Any], config: dict[str, Any]) -> None:

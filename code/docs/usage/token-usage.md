@@ -59,7 +59,7 @@ Codex 原生 session 的 token_count.rate_limits 可留存当时的周额度百�
 - **最终用量（final usage）**：执行结束时报告的累计用量。
 - **小时桶**：按 UTC 整点汇总的一小时。
 - **Resident 归因**：按执行请求 `metadata.resident_id` 把用量归到具体 Resident。
-- **账号归因**：按执行实际走的路由把用量归到执行账号（decision_d40f59f5508f）。
+- **账号归因**：按执行实际走的路由把用量归到执行账号（[ExecutionService 执行账号：目录、额度观察、接单阈值与调度设置](../accounts/execution-accounts.md)）。
 
 ### 一次用量怎样流动
 
@@ -110,7 +110,7 @@ Anthropic 原生的 `input_tokens` 不包含另外报告的 `cache_creation_inpu
 
 **Codex 的 rollout 补齐 Worker 没收到的请求。** 实时通知只送给当前连着 thread 的 Worker。发布或重启时 Worker 交接的几秒内结束的请求，以及 Portal 加入子 agent thread 之前的请求，没有任何 Worker 收到。Codex 把每条 `tokenUsage` 通知同时写入 thread 的 rollout，记为 `token_count` 事件。所以 Worker 在每次执行尝试结束时（完成、失败、取消和交接都一样）读取主 thread 的 rollout，以及本执行期间工作过的子 agent rollout（按头部的 `parent_thread_id` 逐层找到），取执行开始以后开始的 Codex 轮次中的全部请求。它用与实时通知相同的方式算出事件 ID（子 agent 同样加子 thread ID 前缀），并带上写入时间作为 `occurred_at` 上报；实时已报的请求按事件 ID 去重。执行开始以前就开始的轮次属于更早的执行，不在此补记。rollout 从末尾往前读，遇到执行开始以前写入的请求或轮次开始就停止；持续几小时的执行会写下几百 MB 的 rollout，所以这次读取不受其他读取者 128 MB 的扫描上限约束。
 
-**Claude Code 自己开始的轮次记入 Resident 的账本，不算进任何一轮。** 例外是本轮启动的后台子 agent：它还在运行时 Portal 轮次保持打开，CLI 为取它的 `<task-notification>` 自己开始的那一轮属于这次执行，由 Worker 上报、计入本轮用量（decision_b1ab45c4b3ec 的“子 agent 卡片”）。Portal 的一轮结束后，Claude Code 可能自己再开始一轮：它启动的后台任务完成了（`<task-notification>`）、另一个 Claude 会话发来消息、或者它关注的会话变为空闲。这一轮不属于任何执行，没有 Worker 上报它的请求。ExecutionService 每分钟读一次近期有执行的 Claude 会话记录，把不在该会话任何执行时间段内、也没有被任何执行上报过的请求，按请求发生的小时记入这个 Resident 和账号的账本。这些请求不进入任何执行的已记用量，所以 Chat 中每一轮的统计不变。每个会话已计到的时间点保存在 `execution_store_meta`，同一请求只记一次；最近两分钟内的请求等它写完再记；某个 Resident 还有未结束的执行时，只计到这个执行被接受之前；超过 20 小时的请求不再补记，因为执行的去重记录在执行结束 24 小时后删除。派生出的 Claude 会话的记录开头是来源会话条目的副本，时间仍是原来的时间，这些请求已在来源会话中计过；所以每个会话只计 Portal 登记它（第一次执行开始后几秒内）以后的请求。
+**Claude Code 自己开始的轮次记入 Resident 的账本，不算进任何一轮。** 例外是本轮启动的后台子 agent：它还在运行时 Portal 轮次保持打开，CLI 为取它的 `<task-notification>` 自己开始的那一轮属于这次执行，由 Worker 上报、计入本轮用量（decision_b1ab45c4b3ec 的“子 agent 卡片”）。Portal 的一轮结束后，Claude Code 可能自己再开始一轮：它启动的后台任务完成了（`<task-notification>`）、另一个 Claude 会话发来消息、或者它关注的会话变为空闲。这一轮不属于任何执行，没有 Worker 上报它的请求。ExecutionService 每分钟读一次近期有执行的 Claude 会话记录，把不在该会话任何执行时间段内、也没有被任何执行上报过的请求，按请求发生的小时记入这个 Resident 和账号的账本。这些请求不进入任何执行的已记用量，所以 Chat 中每一轮的统计不变。每个会话已计到的时间点保存在对应的 Provider 会话记录中。Provider、账号路由和原生会话 ID 共同确定这条记录，同一请求只记一次；最近两分钟内的请求等它写完再记；某个 Resident 还有未结束的执行时，只计到这个执行被接受之前；超过 20 小时的请求不再补记，因为执行的去重记录在执行结束 24 小时后删除。派生出的 Claude 会话的记录开头是来源会话条目的副本，时间仍是原来的时间，这些请求已在来源会话中计过；所以每个会话只计 Portal 登记它（第一次执行开始后几秒内）以后的请求。
 
 **Portal 没有发起的其他用量不计入。** 有人在 Codex 客户端里直接接着 Resident 的 thread 工作，这些请求不属于任何执行，不进入账本，也不进入任何一轮的用量。
 
@@ -149,7 +149,7 @@ Scheduler 用一张小时表 `execution_account_usage_hourly(bucket_hour, provid
 
 ### 查询接口
 
-ExecutionService 的 `execution.token_usage` RPC 读取小时账本，当前 schema 是 `tfi.execution-token-usage.v1`。
+ExecutionService 的 `execution.token_usage` RPC 读取小时账本，当前 schema 是 `tfi.execution-token-usage`。
 
 | 参数 | 规则 |
 | --- | --- |

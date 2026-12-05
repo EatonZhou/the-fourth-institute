@@ -1,4 +1,5 @@
 """SocietyService execution and expiry for discovery and saved search tasks."""
+from management_common.tasks import runtime as task_runtime
 
 from management_common.tasks.attempts import current_attempt
 from management_portal.society_service.resident_context import tasks as work
@@ -72,9 +73,8 @@ def cancel_search(task_id, payload):
 
 
 def register():
-    from management_common.tasks import business_tasks
 
-    business_tasks.register(work.SUMMARY, run_summary, expire_summary)
-    business_tasks.register(
+    task_runtime.register(work.SUMMARY, run_summary, expire_summary)
+    task_runtime.register(
         search.KIND, run_search, expire_search, on_cancel=cancel_search
     )

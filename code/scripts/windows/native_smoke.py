@@ -388,7 +388,7 @@ def main():
         rows.append(exercise(args.installer.resolve(), root.resolve(), included, args.evidence))
     with args.installer.open('rb') as stream:
         digest = hashlib.file_digest(stream, 'sha256').hexdigest()
-    receipt = {'schema': 'tfi.windows-native-smoke.v1', 'status': 'passed', 'exe_sha256': digest,
+    receipt = {'schema': 'tfi.windows-native-smoke', 'status': 'passed', 'exe_sha256': digest,
                'process_elevated': False,
                'source_commit': os.environ.get('TFI_PACKAGE_SHA', os.environ.get('GITHUB_SHA', '')),
                'harness_source_commit': os.environ.get('GITHUB_SHA', ''), 'cases': rows,

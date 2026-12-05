@@ -10,7 +10,6 @@ from tests.support.hatg_isa_kernel_test_support import CONTEXT, fake, kernel, sc
 def test_same_key_after_owner_failure(kernel, boundary):
     call = scheduler_call(idempotency_key="commit-observation")
     store = kernel.store
-    kernel.binding.observed_outcomes = frozenset({call.instruction})
     calls = []
     def handler(inv):
         calls.append(inv.instruction_id)
@@ -91,19 +90,41 @@ def test_unknown_request_never_becomes_a_fresh_key_after_retention(kernel, fake,
     assert len(fake.calls) == 1
 
     now = "2026-10-08T00:00:00.001Z"
-    assert kernel.store.prune(now=now) == 1
-    assert kernel.store.get(first.instruction_id) is None
-    now = "2026-10-15T00:00:00.001Z"
-    fenced = kernel.execute(call, CONTEXT)
-    assert not fenced.replayed
-    assert fenced.error["code"] == "instruction.conflict"
-    assert fenced.error["commit_state"] == "unknown"
-    assert fenced.error["details"]["reason"] == "idempotency_window_expired"
-    assert fenced.error["details"]["retention_days"] == 7
+    assert kernel.store.prune(now=now) == 0
+    replay = kernel.execute(call, CONTEXT)
+    assert replay.replayed
+    assert replay.error["commit_state"] == "unknown"
+    assert replay.error["details"]["requires_resolution"]
     assert len(fake.calls) == 1
 
-    now = "2026-10-15T00:00:00.002Z"
-    fresh = kernel.execute(call, CONTEXT)
-    assert fresh.error is None and not fresh.replayed
-    assert fresh.instruction_id != first.instruction_id
-    assert len(fake.calls) == 2
+
+def test_query_failure_preserves_its_physical_side_effect(kernel, tmp_path):
+    from dataclasses import replace
+
+    call = scheduler_call()
+    declared = kernel._catalog[call.instruction]
+    kernel._catalog = {**kernel._catalog, call.instruction: replace(declared, mutates=False)}
+    target = tmp_path / "query-output"
+
+    def handler(inv):
+        target.write_bytes(b"query side effect")
+        raise ValueError("query failed after producing output")
+
+    kernel.binding.handlers[call.instruction] = handler
+    result = kernel.execute(call, CONTEXT)
+    assert kernel.store.get(result.instruction_id)["error"]["details"]["requires_resolution"]
+    assert target.read_bytes() == b"query side effect"
+    assert result.error["commit_state"] == "unknown"
+    assert result.error["details"]["requires_resolution"]
+
+
+def test_select_writing_function_observed(kernel):
+    from management_common.postgres.commit_observation import observe
+
+    with kernel.store.database.read_current() as conn:
+        conn.execute("CREATE TEMP TABLE query_effect(i integer)")
+        conn.execute("CREATE FUNCTION pg_temp.record_query() RETURNS void LANGUAGE SQL AS 'INSERT INTO query_effect VALUES(1)'")
+        with observe() as evidence:
+            conn.execute("SELECT pg_temp.record_query()")
+        assert evidence.committed
+        assert conn.execute("SELECT count(*) FROM query_effect").fetchone()[0] == 1

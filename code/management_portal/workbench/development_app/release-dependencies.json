@@ -1,5 +1,5 @@
 {
-  "schema": "tfi.projection-release-dependencies.v1",
+  "schema": "tfi.projection-release-dependencies",
   "code_repository": "repo_2ef1aca76139",
   "files": [
     {

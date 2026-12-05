@@ -16,7 +16,7 @@ from ..resident.storage import RESIDENT_RECORD_SCHEMA
 
 def resident_from_row(row: Any) -> dict[str, Any]:
     row = dict(row)
-    value: dict[str, Any] = {"schema": RESIDENT_RECORD_SCHEMA, "folder_schema": "lineage-folder-v3"}
+    value: dict[str, Any] = {"schema": RESIDENT_RECORD_SCHEMA, "folder_schema": "lineage-folder"}
     for fields in resident_storage.DOMAIN_TABLES.values():
         value.update(resident_storage.decode(row, fields))
     value.update(lineage_id=str(row.get('lineage_id') or ''),
@@ -31,11 +31,11 @@ def resident_from_row(row: Any) -> dict[str, Any]:
     return value
 
 
-def resident_select(where: str = "", *, include_deleted: bool = False) -> str:
+def resident_select(where: str = "", *, include_deleted: bool = False, session: bool = True) -> str:
     selections = ['r.*', 'l.title AS lineage_title', 'l.project_id AS lineage_project_id', 'l.leader_resident_id AS home_leader', 'l.lineage_membership AS home_membership', 'l.is_project_entry AS home_is_project']
     joins = []
     for index, (table, fields) in enumerate(resident_storage.DOMAIN_TABLES.items()):
-        if table == 'residents':
+        if table == 'residents' or not session:
             continue
         alias = f'd{index}'
         selections.extend(
@@ -108,6 +108,8 @@ class ResidentRecords:
         self.outbox = outbox
         from collections import OrderedDict
         from threading import Lock
+        from management_common.state.notifications import GenerationCache
+        self._identity_cache = GenerationCache()
         self._record_cache = OrderedDict()
         self._record_cache_lock = Lock()
 
@@ -142,12 +144,12 @@ class ResidentRecords:
         schema = self.database.schema
         ws = _database_schema("workspace")
         projects = _database_schema("resource_registry")
-        domains = [(schema, key) for key in ("resident","lineage","family")]
+        domains = [(schema, key) for key in ("resident","resident_session","lineage","family")]
         domains.extend([(ws,"workspace"),(projects,"project")])
         barrier = clock.snapshot(*(f"{s}:{d}:*" for s,d in domains))
         record = self._load_record(resident_id, False)
         if barrier is not None:
-            deps = {f"{schema}:resident:{resident_id}"}
+            deps = {f"{schema}:resident:{resident_id}", f"{schema}:resident_session:{resident_id}"}
             for s,d,identifier in ((schema,"lineage",record.get("lineage_id")),
                                    (schema,"family",record.get("family",{}).get("family_id")),
                                    (projects,"project",record.get("lineage_project_id")),
@@ -208,9 +210,27 @@ class ResidentRecords:
         requested = list(dict.fromkeys(str(item) for item in resident_ids if str(item)))
         if not requested:
             return []
+        if self.database._current_connection() is not None:
+            return self._load_identity_records(requested)
+        from management_common.state.notifications import generations
+        schema = self.database.schema
+
+        def dependencies(rows):
+            return (*(f"{schema}:resident:{rid}" for rid in requested),
+                    *(f"{schema}:lineage:{row['lineage_id']}" for row in rows),
+                    *(f"{schema}:family:{row['family']['family_id']}" for row in rows if row.get("family")))
+
+        return deepcopy(self._identity_cache.read_dynamic(
+            tuple(requested), tuple(f"{schema}:{domain}:*" for domain in ("resident", "lineage", "family")),
+            lambda: self._load_identity_records(requested), dependencies, clock=generations(self.database.dsn)))
+
+    def admission_records(self, resident_ids):
+        return self._load_identity_records(resident_ids, session=True)
+
+    def _load_identity_records(self, requested, *, session=False):
         with self.database.snapshot() as connection:
             rows = connection.execute(
-                resident_select("WHERE r.resident_id = ANY(%s)"), (requested,),
+                resident_select("WHERE r.resident_id = ANY(%s)", session=session), (requested,),
             ).fetchall()
             roles = family_storage.resident_roles(connection, [row['resident_id'] for row in rows])
         records = {row['resident_id']: resident_from_row(row) for row in rows}

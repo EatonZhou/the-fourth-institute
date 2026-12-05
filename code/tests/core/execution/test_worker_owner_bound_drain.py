@@ -24,7 +24,7 @@ def test_manager_retains_only_current_owner_lease(tmp_path, monkeypatch, mode):
     worker = _worker(tmp_path, "old-owner", 123)
     worker.draining_started_at = time.time() - 2
     manager._draining = [worker]
-    health = {"schema": "tfi.execution-worker-health.v1", "worker_id": worker.worker_id,
+    health = {"schema": "tfi.execution-worker-health", "worker_id": worker.worker_id,
               "build_id": worker.build_id, "pid": 123 if mode != "wrong_pid" else 124,
               "owner_bound_executions": [{"execution_id": "test-turn", "lease_expires_at": time.time() + (30 if mode != "expired" else -1)}]}
     worker.health_path.write_text(json.dumps(health))

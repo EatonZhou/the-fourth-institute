@@ -15,9 +15,7 @@ def test_projection_configuration_ignores_site_mapping_and_keeps_authorization(t
     from management_portal.workbench.resource_access import dispatch
 
     calls = []
-    assert dispatch(None, 'configuration', {}, 'fixture-user', check_workbench=lambda: calls.append(True)) == {
-        'format_namespaces': [],
-    }
+    assert dispatch(None, 'configuration', {}, 'fixture-user', check_workbench=lambda: calls.append(True)) == {}
     assert calls == [True]
     with pytest.raises(Exception, match='不接受参数'):
         dispatch(None, 'configuration', {'key': 'domain_values'}, 'fixture-user', check_workbench=lambda: None)
@@ -33,7 +31,7 @@ def test_projection_configuration_is_empty_even_with_malformed_site_mapping(tmp_
     root = select_instance(monkeypatch, tmp_path / 'instance', site={}).root
     from management_portal.workbench.resource_access import dispatch
 
-    assert dispatch(None, 'configuration', {}, 'fixture-user', check_workbench=lambda: None) == {'format_namespaces': []}
+    assert dispatch(None, 'configuration', {}, 'fixture-user', check_workbench=lambda: None) == {}
     for value in [['archive.'], ['tfi.'], 'archive.', None, {'private': 'not-public'}]:
         (root / 'site.json').write_text(json.dumps({'deployment': {'compatibility': {'format_namespaces': value}}}))
-        assert dispatch(None, 'configuration', {}, 'fixture-user', check_workbench=lambda: None) == {'format_namespaces': []}
+        assert dispatch(None, 'configuration', {}, 'fixture-user', check_workbench=lambda: None) == {}

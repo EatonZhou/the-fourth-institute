@@ -5,6 +5,11 @@ import json
 import hashlib
 import time
 
+from uuid import uuid4
+
+from management_common.tasks import store as tasks
+from management_common.state import reads
+from . import notification_retry as retry
 from management_common.backoff import delay_at
 from .router_store import now_iso
 from .weixin_store import WeixinStore, chat_key
@@ -149,7 +154,7 @@ class Notifications:
         # Capture the baseline before acknowledging the switch. A read failure must
         # leave every preference unchanged; unsupported categories remain deferred.
         current = self.snapshot(actor) if enabling else {}
-        with self.router.connect() as c:
+        with self.router.transaction() as c:
             for category, enabled in changes.items():
                 if old[category] == enabled:
                     continue
@@ -168,7 +173,10 @@ class Notifications:
                 c.execute("INSERT INTO notification_preferences(portal_actor,category,enabled,enabled_at,baseline_ready) "
                           "VALUES(?,'lineage_failure',?,?,TRUE) ON CONFLICT(portal_actor,category) DO UPDATE SET "
                           "enabled=excluded.enabled,enabled_at=excluded.enabled_at", (actor, failure, now_iso()))
-            c.execute('DELETE FROM meta WHERE key=?', ('notification-watch:' + actor,))
+            retry.reset(c.raw, actor)
+            reads.forget_conversation(c.raw, self.watch_key(actor))
+            if any(self.preferences(actor).values()):
+                reads.merge_data(c.raw, actor, self.watch_key(actor), {"generation": uuid4().hex})
         return self.settings_view(actor)
 
     def clear(self, actor):
@@ -177,7 +185,8 @@ class Notifications:
             c.execute('DELETE FROM notification_preferences WHERE portal_actor=?', (actor,))
             c.execute('DELETE FROM meta WHERE key=?', ('notification-digest:' + actor,))
             c.execute('DELETE FROM notification_deliveries WHERE portal_actor=?', (actor,))
-            c.execute('DELETE FROM meta WHERE key=?', ('notification-watch:' + actor,))
+            retry.reset(c.raw, actor)
+            reads.forget_conversation(c.raw, self.watch_key(actor))
             from . import outbound_tasks as outbound
             outbound.tasks.record(c.raw, outbound.WEIXIN, match=outbound.tasks.Match(actor=actor, states=outbound.tasks.OPEN_STATES, payload_contains={"item": {"notification_actor": actor}}), cancelled_at=outbound.tasks.NOW,
                                   values={"next_attempt_at": outbound.tasks.NOW}, touch=False)
@@ -233,21 +242,30 @@ class Notifications:
                 "ON p.portal_actor=d.portal_actor AND p.category=d.category WHERE d.portal_actor=? AND p.enabled=TRUE "
                 "AND d.status='pending' ORDER BY d.discovered_at,d.key", (actor,)).fetchall()]
 
-    def scan(self, actor, *, on_pending=None):
+    @staticmethod
+    def watch_key(actor):
+        return "telepus:watch:" + reads.actor_key(actor)
+
+    def scan(self, actor, *, on_pending=None, retry_id=None):
         """One long watch/read pass; return the retry delay, or None when disabled."""
         # Network wait is outside the send lock. Settings/binding are re-read inside it.
         if not any(self.preferences(actor).values()):
             self._discard_transient(actor)
             return
-        key = 'notification-watch:' + actor
-        state = json.loads(self.router.get_meta(key, '{}'))
-        if self.clock() < state.get('retry_at', 0):
-            return state['retry_at'] - self.clock()
+        key = self.watch_key(actor)
+        with self.router.connect() as c:
+            state = reads.read_data(c.raw, actor, key)
+            pending_retry = retry.active(c.raw, actor)
+        if retry_id and (not pending_retry or pending_retry["task_id"] != retry_id):
+            return
+        if pending_retry and not retry_id:
+            # A retry worker owns recovery. A live subscription never bypasses its backoff.
+            return max(1, min(300, pending_retry["next_attempt_at"].timestamp() - self.clock()))
         try:
             # Obtain a durable boundary before loading the snapshot. Changes during
             # the load remain visible after that cursor, including after restart.
             batch = self.portal.first_batch(actor, 'WatchMailbox', {
-                'user_id': actor, 'after_cursor': state.get('cursor', ''), 'timeout_seconds': 25})
+                'user_id': actor, 'after_cursor': state.get('cursor', ''), 'timeout_seconds': 1 if retry_id else 25})
             watch = batch[-1] if batch else {}
             current = None
             if not state.get('cursor') or watch.get('keys') or watch.get('snapshot_required'):
@@ -262,38 +280,59 @@ class Notifications:
                     self._discard_transient(actor)
                     return
                 # A concurrent settings reset or another watcher invalidates this read.
-                if json.loads(self.router.get_meta(key, '{}')) != state:
-                    return 0
-                if current is not None and digest != state.get("digest"):
-                    self.reconcile(actor, current)
-                    state["digest"] = digest
-                state.update(cursor=watch.get('cursor', state.get('cursor', '')), failures=0, retry_at=0)
-                self.router.set_meta(key, json.dumps(state))
-                pending = bool(self.pending(actor))
-                if pending:
-                    self.store.enqueue(chat_key(account['ilink_bot_id']), {'notification_actor': actor})
-                    if on_pending is not None and current is not None:
-                        self._snapshots[actor] = (snapshot_completed, current)
+                with self.router.transaction() as c:
+                    if reads.read_data(c.raw, actor, key) != state:
+                        return 1
+                    if retry_id and not self._owns_retry(c, retry_id):
+                        return
+                    boundary = dict(state)
+                    if current is not None and digest != state.get("digest"):
+                        self._reconcile(c, actor, current)
+                        boundary["digest"] = digest
+                    boundary["cursor"] = watch.get("cursor", state.get("cursor", ""))
+                    reads.merge_data(c.raw, actor, key, boundary)
+                    pending = bool(self.pending(actor))
+                    if pending:
+                        self.store.enqueue(chat_key(account['ilink_bot_id']), {'notification_actor': actor})
+                        if on_pending is not None and current is not None:
+                            self._snapshots[actor] = (snapshot_completed, current)
+                    if retry_id:
+                        tasks.record(c.raw, retry.KIND, retry_id, terminal="succeeded")
+                state = boundary
             if pending and on_pending is not None:
                 try:
                     on_pending(actor)
                 finally:
                     self._snapshots.pop(actor, None)
-            return 0
+            return None if retry_id else 0
         except Exception as exc:
             # No response, exception text, content, credentials or DSN in logs/audit.
             with self.store.lock(actor, blocking=False) as acquired:
                 if not acquired:
                     return 1
                 if any(self.preferences(actor).values()):
-                    state['failures'] = min(state.get('failures', 0) + 1, 7)
-                    state['retry_at'] = self.clock() + delay_at(1, 300, state['failures'])
-                    self.router.set_meta(key, json.dumps(state))
+                    with self.router.transaction() as c:
+                        if reads.read_data(c.raw, actor, key) != state:
+                            return 1
+                        if retry_id and not self._owns_retry(c, retry_id):
+                            return
+                        previous = retry.active(c.raw, actor)
+                        if previous and not retry_id:
+                            return 1
+                        failures = min((previous["progress"].get("failures", 0) if previous else 0) + 1, 7)
+                        delay = delay_at(1, 300, failures)
+                        retry.defer(c.raw, actor, failures, self.clock() + delay, previous)
                     transient = transient_read_failure(exc)
-                    if (not transient and state['failures'] == 1) or (transient and state['failures'] == 4):
+                    if (not transient and failures == 1) or (transient and failures == 4):
                         self.diagnostic(actor, exc)
-                    return state['retry_at'] - self.clock()
+                    return delay
                 self._discard_transient(actor)
+
+    @staticmethod
+    def _owns_retry(c, task_id):
+        attempt = tasks.current_attempt()
+        return (attempt is not None and (attempt["kind"], attempt["task_id"]) == (retry.KIND, task_id)
+                and tasks.lock_attempt(c.raw, attempt, state="running", unexpired=True, uncancelled=True))
 
     @staticmethod
     def diagnostic(actor, error):

@@ -4,7 +4,7 @@ const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixtur
 
 const assert=require('node:assert/strict'),path=require('node:path');
 const code=process.env.TAU_CODE_ROOT||path.resolve(__dirname,'../../..');
-const {RESIDENT_MENU_SCRIPTS}=require(path.join(code,'tests/core/javascript/resident_menu_scripts.cjs'));
+const {loadMenuScript}=require(path.join(code,'tests/core/javascript/resident_menu_scripts.cjs'));
 const {HATG_PANEL_STYLES}=require(path.join(code,'tests/core/javascript/hatg_panel_styles.cjs'));
 const {chromium}=require(path.resolve(__dirname, "../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright"));
 const baseline=!!process.env.TAU_FAMILY_MENU_BASELINE;
@@ -16,7 +16,7 @@ const read=baseline?null:require(path.resolve(__dirname, "../../../management_po
   p.on('pageerror',e=>errors.push(e.message));
   await openNativeModulePage(p,'<!doctype html><main><button id="trigger">Local fixture</button></main>');
   for(const name of ['portal_design_system','portal_themes',...HATG_PANEL_STYLES,'lineage_function_blocks','portal_resident_menu'])await p.addStyleTag({path:fixtureStaticPath(name+'.css')});
-  for(const name of ['portal_text','portal_state','portal_translations','portal_i18n','portal_ui_primitives','portal_overlay','portal_ui','portal_detail_surface','lineage_element_fields',...RESIDENT_MENU_SCRIPTS])await p.addScriptTag({path:fixtureStaticPath(name+'.js')});
+  for(const name of ['portal_text','portal_state','portal_translations','portal_i18n','portal_ui_primitives','portal_overlay','portal_ui','portal_detail_surface','lineage_element_fields','portal_resident_menu'])await loadMenuScript(p, name);
   await p.evaluate(async () => {
     window.PortalHatgFunctionBlockMenu = (await import('/static/hatg_function_block_menu.js')).PortalHatgFunctionBlockMenu;
   });

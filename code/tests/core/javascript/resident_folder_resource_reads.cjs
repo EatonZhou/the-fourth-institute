@@ -1,4 +1,5 @@
 'use strict';
+const {fixtureScript} = require('../../support/native_fixture_modules.cjs');
 const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
 
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
@@ -17,7 +18,7 @@ w.PortalResidentService={listDirectory:async(id,rel)=>{
  if(id==='workspace_fixture')return {entries:[]};
  return {entries:rel?[{name:'note.md',type:'file'}]:[{name:'resident.md',type:'file'},{name:'notes',type:'directory'}]};
 }};
-for(const file of ['portal_file_tree','portal_personal_workspaces'])w.eval(fs.readFileSync(fixtureStaticPath(file+'.js'),'utf8'));
+for(const file of ['portal_file_tree','portal_personal_workspaces'])w.eval(fixtureScript(fixtureStaticPath(file+'.js')));
 (async()=>{
  const panel=w.PortalPersonalWorkspaces.mount({root,onOpen:(p,opts)=>opened.push({p,opts})});
  await panel.load();

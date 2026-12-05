@@ -136,18 +136,22 @@ def test_paper_summary_and_ccf_send_one_task_to_their_role_residents(subtests, i
     for feature, scope in [("summary", "paper:summary"), ("ccf", "paper:ccf")]:
         with subtests.test(feature=feature), isolated_portal_case() as case_path:
             paper = {"id": "paper_0123456789ab", "title": "Test fixture", "abstract": "Synthetic material"}
-            with mock.patch.object(paper_summaries, "_resident_reply", return_value=("受控测试摘要。", {})) as complete, mock.patch.object(paper_ccf_enrichment, "_resident_reply", paper_summaries._resident_reply):
-                if feature == "summary":
-                    paper_summaries._generate_paper_summary(paper, actor="alice")
-                else:
+            if feature == "summary":
+                job = {"actor": "alice", "paper_id": paper["id"], "kind": "summary", "summary_input": {"phase": "new"}}
+                with mock.patch.object(paper_summaries, "_paper_run_record_by_job_id", return_value=job), mock.patch.object(
+                    paper_summaries.paper_summary_input, "require_paper_read"
+                ), mock.patch.object(paper_summaries.paper_summary_input, "reply", return_value=("受控测试摘要。", {})) as complete:
+                    paper_summaries._generate_paper_summary(paper, actor="alice", job_id="summary-1")
+                options = complete.call_args.kwargs
+                assert options["job_id"] == "summary-1" and options["paper_id"] == paper["id"]
+                assert len(options["metadata"]["material_version"]) == 64
+            else:
+                with mock.patch.object(paper_ccf_enrichment, "_resident_reply", return_value=("受控测试摘要。", {})) as complete:
                     paper_ccf_enrichment._generate_ccf_enrichment_summary(paper, [], actor="alice")
+                options = complete.call_args.kwargs
+                assert options["resident_scope"] == scope
             complete.assert_called_once()
-            options = complete.call_args.kwargs
-            assert options['actor'] == 'alice' and options['resident_scope'] == scope
-            assert options['metadata']['source_identity']
-            if feature == 'summary':
-                assert options['metadata']['paper_id'] == paper['id']
-                assert len(options['metadata']['material_version']) == 64
+            assert options["actor"] == "alice" and options["metadata"]["source_identity"]
 
 
 def test_a_failed_paper_summary_is_an_error_and_is_not_delivered_again():
@@ -163,14 +167,17 @@ def test_a_failed_paper_summary_is_an_error_and_is_not_delivered_again():
         "title": "Failure fixture",
         "abstract": "Synthetic material",
     }
-    with mock.patch.object(
-        paper_summaries, "_resident_reply", side_effect=RuntimeError("paper:summary returned an empty reply"),
+    job = {"actor": "alice", "paper_id": paper["id"], "kind": "summary", "summary_input": {"phase": "new"}}
+    with mock.patch.object(paper_summaries, "_paper_run_record_by_job_id", return_value=job), mock.patch.object(
+        paper_summaries.paper_summary_input, "require_paper_read"
+    ), mock.patch.object(paper_summaries.paper_summary_input, "reply",
+        side_effect=RuntimeError("paper:summary returned an empty reply"),
     ) as complete, pytest.raises(RuntimeError, match="empty reply"):
-        paper_summaries._generate_paper_summary(paper, actor="alice")
+        paper_summaries._generate_paper_summary(paper, actor="alice", job_id="summary-1")
 
     complete.assert_called_once()
     # The request keeps the source's own qualifiers (synthetic, example, unverified) instead of promoting them.
-    assert "如实保留摘要材料对证据性质的限定" in complete.call_args.args[0]
+    assert "如实保留摘要材料对证据性质的限定" in complete.call_args.kwargs["prompt"]
 
 
 def test_paper_review_runs_as_portal_business_task(

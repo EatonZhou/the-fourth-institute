@@ -14,7 +14,7 @@ import pytest
 from management_portal.workbench.development_projection import application_definition
 from management_portal.workbench.store import ProjectionError, validate_manifest
 from tests.support.instance_test_support import select_instance
-from tests.support.tfi_projection_format_compatibility_test_support import _read_only
+from tests.support.tfi_projection_format_test_support import _read_only
 
 
 COMMIT = "421e133b5ab4ba64a39f1da530fd149405b3bf53"
@@ -31,7 +31,7 @@ def test_new_page_output_and_legacy_validation_preserve_payload(example, monkeyp
     }}})
     with _read_only():
         value = application_definition(COMMIT, example=example)
-        assert value["manifest"]["schema"] == "tfi.projection.v2"
+        assert value["manifest"]["schema"] == "tfi.projection"
         assert value["application"]["commit"] == COMMIT
         assert value["application"]["directory"] == "code/management_portal/workbench/development_app"
         assert set(value["application"]["entries"]) == (

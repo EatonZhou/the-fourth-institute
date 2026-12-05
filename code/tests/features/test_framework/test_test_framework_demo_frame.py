@@ -14,7 +14,7 @@ from unittest.mock import Mock
 import pytest
 
 from management_portal.resources.portal import portal_route_script
-from management_portal.web import script_groups; from management_portal.features import test_framework as framework
+from management_portal.features import test_framework as framework
 
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -83,12 +83,7 @@ def test_sandbox_frame_inlines_canonical_routes_before_dependent_components(
     }
     route_index, route_script = inline_scripts["/static/portal_resource_routes.js"]
     assert route_script.strip() == portal_route_script().decode("utf-8").strip()
-    for dependency in ("portal_resource_chips.js", "portal_chat_workspace.js"):
-        dependency_index, dependency_script = inline_scripts[f"/static/{dependency}"]
-        assert dependency_script.strip()
-        assert route_index < dependency_index
-    assert inline_scripts["/static/test_demo_components.js"][1].strip()
+    entry, = [i for i, (attrs, _) in enumerate(markup.scripts) if "data-portal-demo-entry" in attrs]
+    assert route_index < entry
     assert any(tag == "style" and attrs.get("data-portal-demo-src") == "/static/test_demo_components.css"
                for tag, attrs in markup.elements)
-    # The feature entry also imports the complete chat-workspace module.
-    assert set(script_groups.scripts("chat-workspace")) <= set(inline_scripts)

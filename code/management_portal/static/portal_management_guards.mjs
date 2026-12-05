@@ -1,4 +1,3 @@
-// @classic PortalManagementGuards
 export default (function () {
   "use strict";
 

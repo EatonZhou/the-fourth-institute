@@ -30,7 +30,6 @@ import PortalChatWorkspaceFamilyStatus from "./chat_workspace_family_status.mjs"
 import PortalChatWorkspaceForwardDialog from "./chat_workspace_forward_dialog.mjs";
 import PortalChatWorkspaceSearch from "./chat_workspace_search.mjs";
 import PortalChatWorkspaceResidentWorkspace from "./chat_workspace_resident_workspace.mjs";
-// @classic
 export default (function () {
   if (window.PortalChatWorkspace) return window.PortalChatWorkspace;
   const { workspaceInstanceId, normalizeResidentTarget, residentSessionScope } = PortalChatWorkspaceResidentWorkspace;

@@ -23,8 +23,16 @@ def actor_can_manage_lineage(
     lineage: Mapping[str, Any], actor: object, *, operation: str = "manage",
 ) -> bool:
     """A valid identity the personal AMA rule lets through; reading also asks GetLineage."""
-    if not actor_can_manage_lineages(actor):
+    if not actor_can_manage_lineages(actor) or not personal_scope_allows(lineage, actor, operation=operation):
         return False
+    if operation == "read":
+        from management_portal import permission_system
+
+        return permission_system.allows(str(actor), "GetLineage", {"lineage_id": lineage.get("lineage_id")})
+    return True
+
+
+def personal_scope_allows(lineage, actor, *, operation):
     if is_personal_lineage(lineage):
         from ..resident.access_scope import action_for
         resource_id = str(lineage.get("lineage_id") or "")
@@ -33,10 +41,6 @@ def actor_can_manage_lineage(
             action = action_for(resource_id, action)
         if not personal_ama.reaches(actor, lineage.get("created_by"), resource_id, action=action):
             return False
-    if operation == "read":
-        from management_portal import permission_system
-
-        return permission_system.allows(str(actor), "GetLineage", {"lineage_id": lineage.get("lineage_id")})
     return True
 
 

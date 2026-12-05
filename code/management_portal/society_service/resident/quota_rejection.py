@@ -1,0 +1,108 @@
+"""Retain the accepted input and retry its quota gate against account observations."""
+import time
+
+from management_portal.execution.quota_reset_time import reset_epoch_seconds
+
+from .. import background_tasks as tasks
+from ..domain_ports import execution_port
+from ..state_store import get_lineage_data_store
+from . import backend, conversation_stream, execution_work, held_infos, input_checkpoints, input_queue_domain
+from . import record_domain
+from .execution_storage import queue_input
+from .quota_account_routes import _resident_quota_account_resolver
+
+
+def defer(record, job, now):
+    rid, mid = record["resident_id"], job["user_message_id"]
+    db = get_lineage_data_store().database
+    item = queue_input(job)
+    item["retry_of_execution_id"] = job["execution_id"]
+    repo = conversation_stream.get_repository()
+    with db.transaction() as c:
+        root = c.execute("SELECT state FROM conversation_input_states WHERE resident_id=%s AND message_id=%s FOR UPDATE",
+                         (rid, mid)).fetchone()
+        if not root or root["state"] not in {"queued", "running"}:
+            return False
+        if record.get("intake_open") is not False or str(record.get("intake_transition_id")).startswith("quota:"):
+            input_queue_domain.commit_resident_intake_state(record, "closed", rejection=True)
+        for member in [item, *(item.get("mailbox_members") or [])]:
+            repo.set_input_state(rid, member["user_message_id"], "queued", updated_at=now, error={})
+        checkpoint = next((row for row in input_checkpoints.checkpoints(record)
+                           if row.get("execution_id") == job["execution_id"] and row.get("message_id") == mid), {})
+        infos = checkpoint.get("infos") or []
+        if infos:
+            from .input_recovery import _validate_recovery_infos
+            infos = _validate_recovery_infos(record, checkpoint, job)
+        for info in infos:
+            repo.reopen_input(rid, info["message_id"])
+        if infos:
+            held_infos.restore(record, infos)
+        execution_work.write(record, {"queue": [item, *execution_work.normalized_queue(job)], "intake_state": "closed"})
+        tasks.store.enqueue(c, kind=tasks.QUOTA_REJECTION, task_id=job["execution_id"], subject=rid,
+                            payload={"resident_id": rid, "message_id": mid, "transition": record.get("intake_transition_id"),
+                                     "rejected_at": now, "provider": backend.execution_provider(record),
+                                     "route": backend.execution_account_route(record, backend.session_record(record)) or ""})
+    return True
+
+
+def wake_on_observation(database, record):
+    """Reconsider a closed input on a new sample, including after a task deadline."""
+    from uuid import uuid4
+    rid = record["resident_id"]
+    transition = record["intake_transition_id"]
+    def wake(c):
+        tasks.lock(c, tasks.QUOTA_REJECTION, (rid, transition))
+        row = c.execute(f"""SELECT task_id,state,payload FROM {tasks.table()}
+            WHERE kind=%s AND subject=%s AND payload->>'transition'=%s
+            ORDER BY created_at DESC,task_id DESC LIMIT 1 FOR UPDATE""",
+                        (tasks.QUOTA_REJECTION, rid, transition)).fetchone()
+        if row and row["state"] == "queued":
+            tasks.store.record(c, tasks.QUOTA_REJECTION, row["task_id"],
+                               values={"next_attempt_at": tasks.store.WAKE}, touch=False)
+        elif row and row["state"] == "failed":
+            tasks.store.enqueue(c, kind=tasks.QUOTA_REJECTION, task_id=uuid4().hex,
+                                subject=rid, payload=row["payload"])
+    database.write(wake)
+
+
+def recover(task_id, payload):
+    from .. import resident_quota_intake as observer
+    from ..lifecycle import wake_execution_binding
+    from . import catalog
+
+    rid = payload["resident_id"]
+    current = record_domain.find_resident(rid)
+    if not current or current.get("intake_transition_id") != payload["transition"]:
+        return
+    if not str(payload["transition"]).startswith("quota:rejected:"):
+        return
+    accounts = execution_port.service().accounts()["accounts"]
+    binding = backend.session_record(current)
+    account_id = _resident_quota_account_resolver(accounts)(current, binding)
+    account = next((row for row in accounts if row["account_id"] == account_id), {})
+    quota = account.get("quota_reserve") or {}
+    now = time.time()
+    rejected = reset_epoch_seconds(payload["rejected_at"])
+    resets = [reset_epoch_seconds(window.get("resets_at")) for window in quota.get("windows") or []]
+    resets.append(reset_epoch_seconds(quota.get("valid_until")))
+    observed = reset_epoch_seconds(quota.get("observed_at"))
+    route_changed = (account and (payload["provider"], payload["route"]) !=
+                     (account["provider"], account.get("backend_route_id") or "") and payload["route"])
+    if account and observer._observed_intake(account, now) == "open" and (
+            route_changed or (observed and rejected and observed > rejected and quota.get("fresh")) or
+            any(value and rejected and rejected < value <= now for value in resets)):
+        with record_domain.state_lock(rid):
+            record = record_domain.find_resident(rid)
+            if record and record.get("intake_transition_id") == payload["transition"] and backend.session_record(record) == binding:
+                input_queue_domain.commit_resident_intake_state(record, "open")
+        wake_execution_binding(rid)
+        return
+    settings = current.get("execution_settings") or {}
+    if account and settings.get("auto_switch_on_quota"):
+        if observer._migrate_closed(catalog.get_catalog(), current, settings, account, accounts):
+            return 5
+    if (current.get("family") or {}).get("role") == "steward":
+        from .work_recovery import _notify_steward_blocked
+        _notify_steward_blocked(current, payload["message_id"], "执行账号额度已用尽")
+    future = [value for value in resets if value and value > now]
+    return max(1, min(future) - now) if future else 60

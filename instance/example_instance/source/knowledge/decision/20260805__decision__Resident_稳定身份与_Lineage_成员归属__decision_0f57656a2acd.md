@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-08-05'
 version:
-  number: 72
+  number: 73
   created_at: "2026-08-05"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-12-05T13:47:44Z"
+  updated_at: "2026-12-05T19:21:27Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -32,7 +32,7 @@ links:
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/subgraph.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/record_domain.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/workspace_domain.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_resident_discovery_service.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_resident_discovery_service.mjs
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/catalog.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/lineage.py
   - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_resident_folder_creation_contract.py
@@ -44,8 +44,8 @@ links:
   - decision_b820faf42218
   - decision_600ae27b0538
   - decision_d19b9909a674
-  - decision_c47a13e8b962
-  - decision_5bf5bfbd52cb
+  - docs/routing/session-account-switch.md
+  - docs/providers/resident-fork.md
   - decision_c524c775e0be
   - decision_741b04821171
   - concept_a98b3b2f350f
@@ -62,7 +62,7 @@ links:
 
 Resident 是 Portal 中可以被反复找到、继续对话和重新运行的 Agent。本篇说明一个 Resident 的身份由什么决定、它怎样属于一个 Lineage、换了模型会话或工作目录之后为什么仍是同一个 Resident，以及创建、打开、修改和删除 Resident 时身份与成员关系怎样变化。
 
-消息怎样投递和执行见 decision_c524c775e0be 与 decision_edc470e09f5a；Fork 的上下文派生见 decision_5bf5bfbd52cb；Lineage 聚合保存什么见 decision_6fc653d55c79；五层组织见 decision_3e07c6d35cac。
+消息怎样投递和执行见 decision_c524c775e0be 与 decision_edc470e09f5a；Fork 的上下文派生见 docs/providers/resident-fork.md；Lineage 聚合保存什么见 decision_6fc653d55c79；五层组织见 decision_3e07c6d35cac。
 
 ## 基本概念
 
@@ -111,7 +111,7 @@ Resident ──默认启动目录──> 自有工作区
 
 ### 重启和清空保留 Resident，Fork 创建新 Resident
 
-- **重启会话、清空上下文都保留同一个 Resident。** Resident ID、Conversation、工作区和成员关系不变，只替换或重置模型会话（decision_c47a13e8b962）。
+- **重启会话、清空上下文都保留同一个 Resident。** Resident ID、Conversation、工作区和成员关系不变，只替换或重置模型会话（docs/routing/session-account-switch.md）。
 - **Fork 创建一个新的普通 Resident。** 新 Resident 有自己的 ID，用来源关系连接来源 Resident。Family 门面（decision_44cf587c1721）不能被 Fork，需要 Fork 具体的成员。Fork 不是一种 Resident 类型或状态：Resident 记录保存时拒绝 `fork_id`、`fork_type`、`fork_status`、`is_fork` 等字段，也拒绝用 `budded` 这类状态值表示 Fork。
 
 ### Resident 的展示与访问
@@ -137,7 +137,7 @@ Lineages 导航展示 Project 和 Lineage，卡片打开其 Leader 对话与画�
 
 数据库中的 Resident 行不保存 `schema_name` 或 `folder_schema`。当前格式由代码和数据库迁移共同确定；接口需要 `schema`、`folder_schema` 时返回当前常量，写回时忽略这些投影字段。Resident 业务读写不按逐行格式值选择分支；实际文件格式校验仍归文件解析器负责。
 
-对外 Resident 记录的 API 结构保持 `tfi.resident.v6`，Resident Folder 格式保持 `lineage-folder-v3`。LineageData 的当前数据库契约统一见 decision_71aa039e3211，不在身份篇另存结构版本副本。API 将各领域的明确字段和派生结果组合成一条记录；持久化按字段归属写入对应表。`management_portal/society_service/resident/storage.py` 定义允许字段、列名与类型，未知字段或类型错误在写入前拒绝。
+对外 Resident 记录的 API 结构保持 `tfi.resident`，Resident Folder 格式保持 `lineage-folder`。LineageData 的当前数据库契约统一见 decision_71aa039e3211，不在身份篇另存结构版本副本。API 将各领域的明确字段和派生结果组合成一条记录；持久化按字段归属写入对应表。`management_portal/society_service/resident/storage.py` 定义允许字段、列名与类型，未知字段或类型错误在写入前拒绝。
 
 | 事实与字段 | 权威位置及负责领域 |
 | --- | --- |

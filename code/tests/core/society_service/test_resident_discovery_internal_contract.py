@@ -178,7 +178,7 @@ def test_internal_discovery_catalog_contains_all_formal_lineage_residents(
 
     result = lineage_reads.list_resident_discovery_catalog("portal")
 
-    assert result["schema"] == "tfi.resident-discovery-catalog.v1"
+    assert result["schema"] == "tfi.resident-discovery-catalog"
     home = next(r for r in result['residents'] if r['resident_id'] == 'resident_ce3e24fc60e0')
     assert home['lineage_id'] == 'lineage_aaaaaaaaaaaa'
     assert home['lineage_title'] == '小白皮书'

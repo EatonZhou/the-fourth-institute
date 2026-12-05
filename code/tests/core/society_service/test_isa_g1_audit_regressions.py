@@ -145,7 +145,7 @@ def test_web_early_instruction_errors_have_v2_envelope(monkeypatch, body, expect
     monkeypatch.setattr(asgi, "_same_origin", lambda _: True)
     response = asyncio.run(asgi.instruction_execute(_request("/api/instructions/execute", method="POST", body=body)))
     payload = json.loads(response.body)
-    assert payload["schema"] == "tfi.hatg-instruction-result.v2"
+    assert payload["schema"] == "tfi.hatg-instruction-result"
     assert payload["instruction_id"].startswith("inst_ent_")
     assert payload["status"] == "failed" and payload["replayed"] is False
     assert payload["error"]["code"] == expected

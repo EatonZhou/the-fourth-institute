@@ -35,9 +35,8 @@ def test_reply_placement_uses_execution_index_and_skips_unneeded_context(deliver
                 return connection.execute(query, parameters)
 
         measured = Measured()
-        assert chat_reply_placement.reply_placements(measured, [segment]) == {segment: appended}
-        context = chat_reply_placement.message_contexts(measured, [segment], ['current-output'])
-        assert 'conversation_context' not in context[segment]
+        rows = chat_reply_placement.message_placements(measured, [segment], ['current-output'])
+        assert [(r['segment_id'], r['display_request'], r['context_request']) for r in rows] == [(segment, appended, None)]
 
     def nodes(plan):
         yield plan
@@ -52,5 +51,5 @@ def test_reply_placement_uses_execution_index_and_skips_unneeded_context(deliver
                    {key: node.get(key) for key in ('Alias', 'Index Name', 'Actual Rows', 'Actual Loops', 'Rows Removed by Filter')}
                    for node in reads])
     # Ordinary execution output has no context search at all.
-    candidates = [node for node in nodes(plans[1]) if node.get('Alias') == 'candidate']
+    candidates = [node for node in nodes(plans[0]) if node.get('Alias') == 'candidate']
     assert all(node['Actual Loops'] == 0 for node in candidates)

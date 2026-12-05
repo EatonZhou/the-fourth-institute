@@ -52,10 +52,9 @@ def test_index_rechecks_old_acl_versions_without_changing_selected_slot(monkeypa
 
 
 def test_provision_rejects_shared_lineage_without_creating_or_changing_slot(monkeypatch):
-    from management_portal.web import portal_ui_state, personal_ama
     key = research.reserve_slot(actor='alice', operation_id='private', title='Private')['slot_id']
     fake_store = SimpleNamespace(get=lambda *a: {'value': {'lineage_id': 'lineage_shared', 'resident_id': 'resident_leader'}})
-    monkeypatch.setattr(portal_ui_state, 'get_portal_ui_state_store', lambda: fake_store)
+    monkeypatch.setattr(research.presentation_store, 'get_portal_ui_state_store', lambda: fake_store)
     def call(actor, instruction, args, **kw):
         assert instruction == 'GetLineage'
         return {'lineage': {'lineage_membership': 'formal', 'created_by': 'alice'}}
@@ -140,9 +139,9 @@ def test_api_does_not_accept_actor_resident_or_stale_principal(monkeypatch):
 
 
 def test_mismatched_ama_leader_has_no_creation_side_effect(monkeypatch):
-    from management_portal.web import portal_ui_state; from management_portal.society_service.resident import handoff as resident_handoff
+    from management_portal.society_service.resident import handoff as resident_handoff
     key = research.reserve_slot(actor='alice', operation_id='mismatch', title='Research')['slot_id']
-    monkeypatch.setattr(portal_ui_state, 'get_portal_ui_state_store', lambda: SimpleNamespace(get=lambda *a:
+    monkeypatch.setattr(research.presentation_store, 'get_portal_ui_state_store', lambda: SimpleNamespace(get=lambda *a:
         {'value': {'lineage_id': 'lineage_personal', 'resident_id': 'resident_leader'}}))
     calls = []
     def call(actor, instruction, args, **kw):
@@ -163,10 +162,12 @@ def test_legacy_catalog_reads_visible_references_without_creating_or_migrating(m
     from management_portal.workbench import service
     monkeypatch.setattr(research,'selected_slot',lambda **k:None)
     monkeypatch.setattr(research,'list_slots',lambda **k:[])
-    monkeypatch.setattr(service,'get_service',lambda:SimpleNamespace(builtin_application=lambda name,actor:{'workbench_id':'workbench_111111111111','bindings':{
-        'main':{'lineage_id':'lineage_111111111111','residents':{'surface-chat:alice:paper:paper:paper_000000000001':'resident_visible',
-                             'surface-chat:alice:paper:collection:old':'resident_denied',
-                             'surface-chat:bob:paper:paper:paper_000000000002':'resident_bob'}}}}))
+    from management_portal.features.paper import conversations
+    for actor, key, rid in [('alice','paper:paper_000000000001','resident_visible'),
+                            ('alice','collection:old','resident_denied'),
+                            ('bob','paper:paper_000000000002','resident_bob')]:
+        conversations.get_portal_ui_state_store().put(actor, conversations.NAMESPACE,
+            'surface-chat:' + actor + ':paper:' + key, {'resident_id':rid})
     calls=[]
     def call(actor,name,args,**kwargs):
         calls.append((actor,name,args))
@@ -176,8 +177,8 @@ def test_legacy_catalog_reads_visible_references_without_creating_or_migrating(m
         return {'resident':{'title':'Existing history','lineage_id':'lineage_111111111111'}}
     monkeypatch.setattr(research.isa_client,'call',call)
     value=research.catalog({},actor='alice')
-    assert value['selected'] is None and value['slots']==[]
-    assert value['legacy']==[{'workspace_key':'paper:paper_000000000001','title':'Existing history','resident_id':'resident_visible'}]
+    assert value['selected'] is None
+    assert value['slots']==[{'state':'bound','workspace_key':'paper:paper_000000000001','title':'Existing history','resident_id':'resident_visible'}]
     assert len(calls)==2
     assert value.get('deleted', []) == []  # Revocation is not deletion.
     def unavailable(*args, **kwargs):

@@ -1,4 +1,5 @@
 'use strict';
+const {fixtureScript} = require('../../support/native_fixture_modules.cjs');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -36,7 +37,7 @@ async function studioFixture(empty = false) {
     PortalUIPrimitives: { escapeHtml: String, randomUUID: () => w.crypto.randomUUID() },
     PortalI18n: { markup: String, t: String, text: tag, html: tag }, PortalSite: { setTitle() {} },
   });
-  w.eval(fs.readFileSync(path.join(root, 'workbench_studio.js'), 'utf8'));
+  w.eval(fixtureScript(path.join(root, 'workbench_studio.mjs')));
   await tick();
   const get = id => w.document.getElementById(id);
   assert.equal(mounts.length, 1);
@@ -98,7 +99,7 @@ for (const phase of ['before-read', 'during-read', 'failed-read']) {
     w.PortalWorkbench = { registerPanelPackage() {} };
     w.PortalI18n = { t: String };
     w.matchMedia = () => ({ addEventListener() {} });
-    w.eval(fs.readFileSync(path.join(root, 'projection_host.js'), 'utf8'));
+    w.eval(fixtureScript(path.join(root, 'projection_host.mjs')));
     const abort = new w.AbortController();
     try {
       if (phase === 'before-read') abort.abort();
@@ -124,7 +125,7 @@ for (const outcome of ['success', 'failure']) {
     w.PortalWorkbench = { registerPanelPackage() {}, model: { stack: () => ({}), split: () => ({}) }, create() { registrations++; throw new Error('unexpected stale registration'); } };
     w.PortalI18n = { t: String };
     w.matchMedia = () => ({ addEventListener() {} });
-    w.eval(fs.readFileSync(path.join(root, 'projection_host.js'), 'utf8'));
+    w.eval(fixtureScript(path.join(root, 'projection_host.mjs')));
     const abort = new w.AbortController(), target = w.document.getElementById('target');
     try {
       const pending = w.PortalProjectionHost.mount(target, {

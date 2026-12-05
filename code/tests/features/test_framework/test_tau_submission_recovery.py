@@ -51,7 +51,7 @@ def test_cleanup_rechecks_original_input_after_explicit_requeue(tmp_path, monkey
     from management_portal.hatg import isa_client
     resident_id, message_id = 'resident_0123456789ab', 'msg_original'
     (tmp_path / 'tau-invocation.json').write_text(json.dumps({
-        'schema': 'tfi.tau-invocation-checkpoint.v1', 'safe_to_cleanup': True,
+        'schema': 'tfi.tau-invocation-checkpoint', 'safe_to_cleanup': True,
         'handle': {'resident_id': resident_id, 'message_id': message_id},
     }))
     def call(actor, instruction, arguments):
@@ -67,7 +67,7 @@ def test_cleanup_retains_resources_if_current_input_cannot_be_read(tmp_path, mon
     """正式终态读取失败时保留资源，不沿用旧的safe标志。"""
     from management_portal.hatg import isa_client
     (tmp_path / 'tau-invocation.json').write_text(json.dumps({
-        'schema': 'tfi.tau-invocation-checkpoint.v1', 'safe_to_cleanup': True,
+        'schema': 'tfi.tau-invocation-checkpoint', 'safe_to_cleanup': True,
         'handle': {'resident_id': 'resident_0123456789ab', 'message_id': 'msg_original'},
     }))
     def unavailable(*args, **kwargs):
@@ -428,7 +428,7 @@ def test_pre_submission_lifecycle_rejection_does_not_create_unknown_input(tmp_pa
 def test_campaign_preserves_unresolved_work_and_recovers_without_retrigger(tmp_path, config, monkeypatch, crash):
     """提交结果未知或执行器崩溃时 TAU 运行保持进行中，下次执行观察原请求而不重发"""
     monkeypatch.setattr(TauCampaignExecutor, "_verify_source", lambda _self, _item: None)
-    plan = {"schema": "tfi.test-run-plan.v2", "executable": True, "campaign": "tau",
+    plan = {"schema": "tfi.test-run-plan", "executable": True, "campaign": "tau",
             "selected": [PLANNED], "execution": {"mode": "parallel-modules", "groups": [{
                 "group_id": "module:platform.core", "module_id": "platform.core", "runner": "tau",
                 "item_indexes": [0], "continue_on_failure": True}]}}
@@ -561,7 +561,7 @@ def test_campaign_process_exit_recovers_through_real_invocation_resolver(tmp_pat
         lambda _: _verified_dev_target(), resume=resume)
     monkeypatch.setattr(adapter, "cleanup", lambda **_: cleaned.append(True))
     monkeypatch.setattr(adapter, "finalize_group", lambda **_: {"status": "complete"})
-    plan = {"schema": "tfi.test-run-plan.v2", "executable": True, "campaign": "tau",
+    plan = {"schema": "tfi.test-run-plan", "executable": True, "campaign": "tau",
             "selected": [PLANNED], "execution": {"mode": "parallel-modules", "groups": [{
                 "group_id": "module:platform.core", "module_id": "platform.core", "runner": "tau",
                 "item_indexes": [0], "continue_on_failure": True}]}}

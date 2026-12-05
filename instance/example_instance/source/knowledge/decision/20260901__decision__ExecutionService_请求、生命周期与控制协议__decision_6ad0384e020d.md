@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-01'
 version:
-  number: 58
+  number: 59
   created_at: "2026-09-01"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T05:09:16Z"
+  updated_at: "2026-12-05T19:21:30Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -32,21 +32,21 @@ links:
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/requests.py
   related:
   - decision_ae422b92c6f3
-  - decision_f1331d57be89
-  - decision_425e428410e0
-  - decision_91eb3626d323
-  - decision_d40f59f5508f
+  - docs/usage/token-usage.md
+  - docs/providers/adapter-contract.md
+  - docs/providers/session-binding.md
+  - docs/accounts/execution-accounts.md
   - decision_25eb93d803a4
   - decision_b1ab45c4b3ec
   - decision_abaedeefca6f
   - decision_850e6248d680
-  - decision_c47a13e8b962
+  - docs/routing/session-account-switch.md
   - decision_e30897dd3dc3
   - decision_4dea0db1f45a
-  - decision_fc26f883773d
+  - docs/usage/usage-attribution.md
   - decision_075f66430606
   - decision_8ac0b5a6c0e5
-  - decision_3e8c2a7f91d4
+  - docs/providers/codex-app-server.md
   supersedes: []
   derived_from: []
 ---
@@ -54,13 +54,13 @@ links:
 
 本 Design 是 Portal 业务代码与 ExecutionService（统一执行模型请求的后台服务）之间的接入协议。它说明调用方怎样描述一次模型执行、怎样用稳定 ID 观察和控制它，以及执行工作进程（Worker）怎样在 Scheduler（持久调度器）授予的写入资格内推进执行。实现调用方或 Worker 时，可以只读本文，不需要了解某个模型服务供应方（Provider）的原生协议。
 
-ExecutionService 的组件和恢复架构见 decision_25eb93d803a4；Scheduler 的排队、公平和租约规则见 decision_8ac0b5a6c0e5；执行账号的 `accounts.*` 接口见 decision_d40f59f5508f。本篇负责请求字段、执行状态、远程调用方法、返回形状、权限依据和错误含义。
+ExecutionService 的组件和恢复架构见 decision_25eb93d803a4；Scheduler 的排队、公平和租约规则见 decision_8ac0b5a6c0e5；执行账号的 `accounts.*` 接口见 docs/accounts/execution-accounts.md。本篇负责请求字段、执行状态、远程调用方法、返回形状、权限依据和错误含义。
 
 ## 先理解协议中的一次执行
 
 一次执行由 `execution_id` 唯一标识。业务调用方提交请求后，Scheduler 把它保存为排队状态。某个 Worker 领取它时，Scheduler 发给这个 Worker 一份**领取资格**（claim）：Worker ID、一个随机生成的**领取令牌**（claim token）和一个到期时间（**租约**，lease）。Worker 只有在资格仍然有效时，才能开始模型调用、续租、上报事件、保存恢复点或提交终态。
 
-**Provider 会话**是 Codex、Claude Code 等原生的 thread 或 session。Portal 用稳定的会话地址 `binding_id` 指向它，由 SessionManager 在执行时找到对应的 Provider 会话（decision_91eb3626d323）。**恢复点**（checkpoint）是 Scheduler 为运行中的执行保存的恢复位置。**AgentData** 保存输入、输出、工具调用和最终结果；Scheduler 保存队列、领取资格、控制消息和用量账本。两边用同一个 `execution_id` 对齐。
+**Provider 会话**是 Codex、Claude Code 等原生的 thread 或 session。Portal 用稳定的会话地址 `binding_id` 指向它，由 SessionManager 在执行时找到对应的 Provider 会话（docs/providers/session-binding.md）。**恢复点**（checkpoint）是 Scheduler 为运行中的执行保存的恢复位置。**AgentData** 保存输入、输出、工具调用和最终结果；Scheduler 保存队列、领取资格、控制消息和用量账本。两边用同一个 `execution_id` 对齐。
 
 下图给出各方法发生的位置：
 
@@ -106,7 +106,7 @@ queued ──claim──> claimed ──start──> running ──finish──>
 
 ## 执行请求（ExecutionRequest）
 
-执行请求按实际业务字段读取。请求上的格式名和结构编号仅作自述。 原带 `provider_route_constraint` 的独立路线已移除，历史状态见 decision_6c2f91a7d84e。`ExecutionRequest.new()` 自动生成 `execution-` 加 24 位小写十六进制的 ID；没有显式给出 `agent_id` 时，依次使用 `binding_id` 和新生成的执行 ID。
+执行请求按实际业务字段读取。请求上的格式名和结构编号仅作自述。 原带 `provider_route_constraint` 的独立路线已移除，历史状态见 docs/accounts/model-api-registry.md。`ExecutionRequest.new()` 自动生成 `execution-` 加 24 位小写十六进制的 ID；没有显式给出 `agent_id` 时，依次使用 `binding_id` 和新生成的执行 ID。
 
 ### 通用字段
 
@@ -130,13 +130,13 @@ queued ──claim──> claimed ──start──> running ──finish──>
 | `metadata` | JSON 对象，放业务归因和追踪信息，例如 `resident_id`、`business_type`。 |
 | `schema`、`schema_version` | 请求生产者的描述性标签。 |
 
-请求在传输中必须携带 `identity` 对象（`tfi.operation-identity.v1`），记录这次执行的执行者、发起者和产生它的服务。它由 `agent_id` 和 `actor` 推导出来；缺少 `identity` 或它与这两个字段不一致时请求被拒绝。归属规则见 decision_ae422b92c6f3。
+请求在传输中必须携带 `identity` 对象（`tfi.operation-identity`），记录这次执行的执行者、发起者和产生它的服务。它由 `agent_id` 和 `actor` 推导出来；缺少 `identity` 或它与这两个字段不一致时请求被拒绝。归属规则见 decision_ae422b92c6f3。
 
 直接构造对象时 `input_media` 必须是元组，传输中的请求必须是数组；`runtime_options` 和 `metadata` 必须是对象。`session` 只接受 `mode`、`binding_id`、`backend_route_id`、`context_source_binding_id` 四个字段，出现其他字段即失败。
 
 ### 服务类型、Provider 与操作
 
-持续会话使用 `agent_session`，开始或继续一轮对话使用 `turn`。各 Provider 支持的 `create`、`fork`、`compact`、`release` 由 `execution/provider_catalog.py` 声明，完整对照见 [Provider 统一入口与兼容表](decision_425e428410e0)。一次性模型调用使用 `chat_completion` 和 `generate`。
+持续会话使用 `agent_session`，开始或继续一轮对话使用 `turn`。各 Provider 支持的 `create`、`fork`、`compact`、`release` 由 `execution/provider_catalog.py` 声明，完整对照见 [Provider 统一入口与兼容表](docs/providers/adapter-contract.md)。一次性模型调用使用 `chat_completion` 和 `generate`。
 
 组合在入队前校验，不支持的组合直接失败。Chat Completion 必须使用无状态会话。ExecutionService 只执行模型调用。
 
@@ -145,7 +145,7 @@ queued ──claim──> claimed ──start──> running ──finish──>
 - `mode` 默认 `stateless`（无状态），也可以是 `persistent`（持续）。持续会话必须提供 `binding_id`；无状态请求不能带 `binding_id` 和 `context_source_binding_id`。
 - `binding_id` 与 `context_source_binding_id` 最长 192 字符，以字母或数字开头，后面可以有字母、数字、点、下划线、冒号和连字符。Resident 的会话地址形如 `resident:<resident_id>`。
 - `create`、`compact`、`release` 必须使用持续会话。`fork` 必须声明一个持续的目标会话和唯一的 `context_source_binding_id`（上下文来源）；其他操作不能声明上下文来源。
-- `backend_route_id` 指定执行账号的路由（decision_d40f59f5508f）。只有声明接受路由的 Provider 可以携带它；Kimi Code 支持已登记的执行账号路由；取值遵循 Provider ID 的字符规则，最长 64 字符。
+- `backend_route_id` 指定执行账号的路由（docs/accounts/execution-accounts.md）。只有声明接受路由的 Provider 可以携带它；Kimi Code 支持已登记的执行账号路由；取值遵循 Provider ID 的字符规则，最长 64 字符。
 
 SessionManager 在调用 Provider 前继续检查：会话地址是否存在、是否属于同一个执行者、Provider 是否一致。`fork` 只在目标会话还不存在时使用来源会话；恢复同一次执行时，如果目标已经建立，以目标为准。
 
@@ -161,13 +161,13 @@ Runtime 只在 `turn` 和 `generate` 上附加指令；会话操作不计为注�
 
 ### Chat Completion 的执行边界
 
-独立 Chat Completion 继续使用普通 Execution 请求的 `chat_completion` 操作及其账号、权限和运行参数校验。模型 API 的登记与直连规则见 decision_6c2f91a7d84e；不再复制已移除的 v9 约束字段与专用路线规则。
+独立 Chat Completion 继续使用普通 Execution 请求的 `chat_completion` 操作及其账号、权限和运行参数校验。模型 API 的登记与直连规则见 docs/accounts/model-api-registry.md；不再复制已移除的 v9 约束字段与专用路线规则。
 
 ## 运行中的控制对象
 
 调用方可以向正在排队或运行的一轮对话发送两种控制。两者使用同一张持久表，控制 ID 都匹配 `^control-[0-9a-f]{24}$`（未指定时自动生成），`actor` 必填且最长 120 字符，`expected_turn_id` 可空、最长 512 字符。
 
-**追加输入**（`tfi.execution-input-control.v1`）包含 1 到 16 项输入：
+**追加输入**（`tfi.execution-input-control`）包含 1 到 16 项输入：
 
 | 项 | 形式 |
 | --- | --- |
@@ -178,7 +178,7 @@ Runtime 只在 `turn` 和 `generate` 上附加指令；会话操作不计为注�
 
 还可以带 `source_segment_id`（以 `segment_` 开头、最长 160 字符），指明这段输入对应 AgentData 中的哪条原始消息。完整的图片安全规则由 Provider 传输层执行。
 
-**本轮设置更新**（`tfi.execution-turn-settings-control.v1`）只允许修改 `service_tier`，取值为空字符串或 `priority`。Chat 页面切换 Speed 时用它让当前这一轮立即生效。
+**本轮设置更新**（`tfi.execution-turn-settings-control`）只允许修改 `service_tier`，取值为空字符串或 `priority`。Chat 页面切换 Speed 时用它让当前这一轮立即生效。
 
 两种控制都只接受 `service_type=agent_session`、`operation=turn`、Provider 声明支持运行中输入的执行（Antigravity 以外的会话型 Provider；本轮设置更新只有 Codex 能投递，其他 Provider 报告失败），并且执行处于 `queued`、`claimed` 或 `running`。调用方给出 `expected_turn_id` 时，它必须等于恢复点记录的当前一轮；没有当前一轮时，控制绑定到空的轮次 ID。相同控制 ID 和相同内容重复提交返回已有记录；同一个 ID 用于不同内容时失败。
 
@@ -198,16 +198,16 @@ Society 在授权 Resident 操作并冻结 Fork 片段选择后，经签名的�
 
 ### 服务与目录
 
-- **`health`**：返回 `tfi.execution-service.v1` 健康对象，固定字段为 `ok`、`schema`、`instance`、`build_id`、`scheduler`、`notifications`、`agent_data`。只读，不触发租约回收、Worker 清理或 AgentData 状态修正。
-- **`runtime.catalog`**：读取某个执行账号可用的模型、推理强度和服务等级。参数 `account_id` 或 `backend` 选定账号（都省略时用 Codex 的默认账号）；`include_backends=true` 时改为返回全部 Backend 及其账号路由（`tfi.agent-backends.v1`）。返回形状见 decision_425e428410e0。
-- **`accounts.list`、`accounts.resolve`、`accounts.usage`**：执行账号目录、额度与历史用量，见 decision_d40f59f5508f。
+- **`health`**：返回 `tfi.execution-service` 健康对象，固定字段为 `ok`、`schema`、`instance`、`build_id`、`scheduler`、`notifications`、`agent_data`。只读，不触发租约回收、Worker 清理或 AgentData 状态修正。
+- **`runtime.catalog`**：读取某个执行账号可用的模型、推理强度和服务等级。参数 `account_id` 或 `backend` 选定账号（都省略时用 Codex 的默认账号）；`include_backends=true` 时改为返回全部 Backend 及其账号路由（`tfi.agent-backends`）。返回形状见 docs/providers/adapter-contract.md。
+- **`accounts.list`、`accounts.resolve`、`accounts.usage`**：执行账号目录、额度与历史用量，见 docs/accounts/execution-accounts.md。
 
 ### 提交与观察
 
 - **`execution.submit`**：接收完整请求，先按执行 ID 比较首次提交的请求摘要；只有新执行才解析执行账号和准备会话，再持久入队。相同 `execution_id` 与相同请求返回已有记录；相同 ID 与不同请求被拒绝。
 - **`execution.status`**：参数为 `execution_id`、可选 `actor`、非负 `after_sequence`（只返回这个序号之后的事件），以及 `include_events`、`include_result`。`actor` 非空时必须等于执行所有者，否则按“不存在”处理；可信内部调用方可以传空 `actor`。返回八个固定字段的快照；关闭事件时 `events` 为空数组，关闭结果时 `result` 为空对象。
 - **`execution.wait`**：参数为 `execution_id`、必填 `actor`、事件游标 `after_sequence`、Scheduler 更新时间 `after_updated_at`、单段等待秒数（限制在 0.1 到 60 秒，默认 30），以及事件和结果开关。出现新事件、更新时间变化、进入终态或本段超时时返回快照。等待不续租，也不改变执行状态。服务端除了接收本进程的即时通知，还监听 Scheduler 数据库的变化通知，并每 5 秒复查一次，所以另一个进程（例如另一个部署）提交的终态也能及时唤醒等待者。facade 的分段、重连和取消行为见 decision_25eb93d803a4。
-- **`execution.token_usage`**：读取小时用量账本，参数和返回见 decision_f1331d57be89。它不接收 `actor`，也不改变任何执行。
+- **`execution.token_usage`**：读取小时用量账本，参数和返回见 docs/usage/token-usage.md。它不接收 `actor`，也不改变任何执行。
 
 ### 运行中的控制
 
@@ -221,11 +221,11 @@ Society 在授权 Resident 操作并冻结 Fork 片段选择后，经签名的�
 
 ### 输入是否已被接收
 
-调用方在自己的进程内读取 AgentData 中的执行和 Provider 轮次身份，按执行 ID 与 `agent_id` 精确匹配。排队状态、会话存在或另一次执行的轮次都不能证明本次输入已送达。具体数据接口见 decision_91eb3626d323。
+调用方在自己的进程内读取 AgentData 中的执行和 Provider 轮次身份，按执行 ID 与 `agent_id` 精确匹配。排队状态、会话存在或另一次执行的轮次都不能证明本次输入已送达。具体数据接口见 docs/providers/session-binding.md。
 
 ### 会话地址
 
-会话地址的读取与改动不经过 ExecutionService RPC：SocietyService 在自己的进程内直接调用 SessionManager，接口与规则见 decision_91eb3626d323。
+会话地址的读取与改动不经过 ExecutionService RPC：SocietyService 在自己的进程内直接调用 SessionManager，接口与规则见 docs/providers/session-binding.md。
 
 ## Worker 与 Scheduler RPC
 
@@ -267,10 +267,10 @@ Worker 得到 `ready=true` 后按 `interrupt_required` 解除跟随或中断，�
 
 ### 事件、恢复点与容量
 
-- **`scheduler.event`**：当前持有者为执行追加事件。普通事件得到严格递增的序号，并追加到这次执行的活动日志；`provider_event` 先递归脱敏。特殊类型 `token_usage_delta` 改为记入用量账本，`details` 中必须有稳定的 `event_id`（decision_f1331d57be89）。
+- **`scheduler.event`**：当前持有者为执行追加事件。普通事件得到严格递增的序号，并追加到这次执行的活动日志；`provider_event` 先递归脱敏。特殊类型 `token_usage_delta` 改为记入用量账本，`details` 中必须有稳定的 `event_id`（docs/usage/token-usage.md）。
 - **`scheduler.checkpoint`**：当前持有者写入非空恢复点，Scheduler 同时追加 `checkpointed` 事件，记录 Provider、会话、轮次和是否可恢复。旧持有者迟到的恢复点和新持有者对原一轮的恢复都保留交接标记，Provider 接收新的一轮后才清除。Provider 已完成的恢复点允许新 Worker 跳过重复调用。
 - **`scheduler.capacity.reassign`**：新会话在 Provider 故障切换确定实际路由后，调整执行占用的容量键。只有当前持有者、且会话还没有被固定到原路由时有效。
-- **`scheduler.capacity.configure`**、**`scheduler.quota_overrides.configure`**：账号调度设置与 binding 例外，见 decision_d40f59f5508f。
+- **`scheduler.capacity.configure`**、**`scheduler.quota_overrides.configure`**：账号调度设置与 binding 例外，见 docs/accounts/execution-accounts.md。
 - **`scheduler.quota_overrides.forget`**：按 `binding_ids` 删除已移除执行者的额度例外，重复删除无副作用。
 
 ### `scheduler.finish`
@@ -318,7 +318,7 @@ Execution 的完成状态、请求的操作类型和实际接纳的输入是不�
 
 ExecutionService 再核对长期 Execution 的 agent_id 和 execution_inputs 实际接纳关系，并检查尚存 Scheduler 请求的 agent_id。关联不匹配以 KeyError 隐藏，未授权以 PermissionError 拒绝。没有已知执行关联或目标不可用时返回 available=false 与原因，不据此推断执行不存在。旧 status、record 和控制方法继续使用原有所有者边界。
 
-成功结果为 `tfi.execution-input-diagnostics.v1`，含 available=true、解析后的 resident_id、message_id、execution_id，以及 source、status、owner_worker_id、lease_expires_at、updated_at、cancel_requested、attempts、recovery 和 native_turn_state。Scheduler 用列级白名单投影读取这些事实，不返回请求、事件、结果、错误正文、claim token 或完整恢复点。lease_expires_at 使用 UTC 时间；已知没有持有者或租约时分别保留空字符串和 null。recovery 的 provider_started、provider_completed、resumable、turn_id_recorded 为已记录布尔事实；缺失或类型不符为 unknown。Provider 开始不能从 running、适配器日志或存在原生轮次 ID 推断。
+成功结果为 `tfi.execution-input-diagnostics`，含 available=true、解析后的 resident_id、message_id、execution_id，以及 source、status、owner_worker_id、lease_expires_at、updated_at、cancel_requested、attempts、recovery 和 native_turn_state。Scheduler 用列级白名单投影读取这些事实，不返回请求、事件、结果、错误正文、claim token 或完整恢复点。lease_expires_at 使用 UTC 时间；已知没有持有者或租约时分别保留空字符串和 null。recovery 的 provider_started、provider_completed、resumable、turn_id_recorded 为已记录布尔事实；缺失或类型不符为 unknown。Provider 开始不能从 running、适配器日志或存在原生轮次 ID 推断。
 
 created_at、started_at、finished_at 来自长期 Execution 记录；未记录的时间为 unknown。started_at 表示 Execution 的持久开始时间，不能替代 Provider 已接收输入的证据。owner_worker 只含已登记持有者的 state（standby、active、draining、offline）和 heartbeat_at；未找到对应 Worker 时均为 unknown，不据心跳推断原生轮次此刻是否活动。
 

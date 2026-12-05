@@ -12,20 +12,19 @@ import psycopg
 import pytest
 
 from management_common.portal.database import portal_database
-from management_common.tasks import business_tasks as tasks
 from management_common.tasks import runtime
 from management_common.tasks import store
-from management_common.tasks.kinds import KINDS, TaskKind
+from management_common.tasks.kinds import policies as task_policies, TaskKind
 from tests.support.feature_storage_installation_support import database_environment
 
 
 @pytest.fixture(autouse=True)
 def fixture_kind(monkeypatch):
-    monkeypatch.setitem(KINDS, "fixture", TaskKind("Web", timedelta(minutes=1)))
+    monkeypatch.setitem(task_policies(), "fixture", TaskKind("Web", timedelta(minutes=1)))
 
 
 def enqueue(c, task_id, *, ttl=60, payload=None):
-    return tasks.enqueue(c, kind="fixture", task_id=task_id, payload=payload or {},
+    return store.enqueue(c, kind="fixture", task_id=task_id, payload=payload or {},
                          deadline_at=datetime.now(timezone.utc) + timedelta(seconds=ttl))
 
 
@@ -68,7 +67,7 @@ def test_domain_transaction_visibility_and_replay(database_environment):
         with pytest.raises(ValueError, match="different business facts"):
             enqueue(c, "atomic")
         with pytest.raises(ValueError, match="timezone"):
-            tasks.enqueue(c, kind="fixture", task_id="bad", payload={}, deadline_at=datetime(2030, 1, 1))
+            store.enqueue(c, kind="fixture", task_id="bad", payload={}, deadline_at=datetime(2030, 1, 1))
         with pytest.raises(ValueError, match="credentials"):
             enqueue(c, "bad", payload={"facts": [{"authorization": "fixture"}]})
     assert read_job(db, "atomic") == before
@@ -138,8 +137,8 @@ def test_web_lifespan_runs_retries_and_records_expiry(database_environment, monk
             raise RuntimeError("domain not ready")
 
     def parts(hook):
-        if hook == "business_tasks.handlers":
-            return [("fixture", lambda: tasks.register("fixture", run, expire))]
+        if hook == "business_tasks.handlers.Web":
+            return [("fixture", lambda: runtime.register("fixture", run, expire))]
         return []
 
     monkeypatch.setattr(asgi, "contributions", parts)
@@ -159,7 +158,10 @@ def test_web_lifespan_runs_retries_and_records_expiry(database_environment, monk
         with db.transaction() as c:
             c.execute("UPDATE tasks SET next_attempt_at=now() WHERE task_id='blocked'")
         until(lambda: read_job(db, "blocked")["state"] == "failed")
-        assert expired == [("blocked", runtime.DEADLINE_REASON)] * 2
+        assert expired[0] == ("blocked", store.DEADLINE_REASON)
+        assert expired[1][1].startswith(store.DEADLINE_REASON + "\n")
+        assert expired[1][1].endswith("RuntimeError: domain not ready")
+        assert read_job(db, "blocked")["last_error"] == expired[1][1]
         release.set()
         with db.transaction() as c:
             enqueue(c, "poll")
@@ -188,9 +190,9 @@ def test_installed_domains_register_on_cold_and_repeated_web_start(monkeypatch):
     dispatch_tables = []
     monkeypatch.setattr(runtime.Scanner, "start", lambda scanner: dispatch_tables.append(scanner.handlers))
     monkeypatch.setattr(runtime.Scanner, "stop", lambda scanner: None)
-    parts = contributions("business_tasks.handlers")
+    parts = contributions("business_tasks.handlers.Web")
     for _ in range(2):
-        runtime.web_lifespan(parts)()
+        runtime.service_lifespan("Web", parts)()
     first, second = dispatch_tables
     assert first == second
     assert "workbench.generation" in first
@@ -213,7 +215,7 @@ def test_owner_handles_cancellation_and_uninstalled_kind_at_deadline(database_en
         thread.join(5)
     assert read_job(db, "cancelled")["state"] == "cancelled"
     unavailable = read_job(db, "no-handler")
-    assert (unavailable["state"], unavailable["last_error"]) == ("failed", "没有处理方")
+    assert (unavailable["state"], unavailable["last_error"]) == ("failed", store.expiry_reason("", reconciliation_error="没有处理方"))
     assert read_job(db, "still-waiting")["state"] == "queued"
 
 
@@ -284,8 +286,8 @@ def test_all_owners_can_elect_and_only_run_their_rows(database_environment, monk
     with db.transaction() as c:
         for owner in owners:
             kind = "fixture." + owner
-            monkeypatch.setitem(KINDS, kind, TaskKind(owner, timedelta(minutes=1)))
-            tasks.enqueue(c, kind=kind, task_id=owner, payload={})
+            monkeypatch.setitem(task_policies(), kind, TaskKind(owner, timedelta(minutes=1)))
+            store.enqueue(c, kind=kind, task_id=owner, payload={})
             def run(task_id, payload, expected=owner):
                 observed.append((expected, task_id))
             scanners.append(runtime.Scanner({kind: (run, None)}, owner))
@@ -323,7 +325,7 @@ def test_cancel_callback_waits_for_action_and_retries_until_stopped(database_env
         return None
 
     monkeypatch.setattr(runtime, "_HANDLERS", {})
-    tasks.register("fixture", run, lambda *_: None, on_cancel=cancel)
+    runtime.register("fixture", run, lambda *_: None, on_cancel=cancel)
     scanner = runtime.Scanner(runtime._HANDLERS, owner_service="Web")
     other = runtime.Scanner(runtime._HANDLERS, owner_service="Web")
     with db.transaction() as c:

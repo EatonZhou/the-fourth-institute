@@ -28,7 +28,7 @@ from ..lineage import effect_syntax as lineage_effect_syntax
 from management_common.text_values import stripped_text
 
 
-SCHEMA = "tfi.scheduled_triggered_monitor.v1"
+SCHEMA = "tfi.scheduled_triggered_monitor"
 TRIGGER_EVENTS = frozenset({"time.reached", "file.changed"})
 RECENT_RUNS = 10
 # Runs read per Resident to count consecutive failures and find the last success.

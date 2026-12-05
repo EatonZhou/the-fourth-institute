@@ -52,7 +52,7 @@ class TauResidentAssignments:
 
     def _read(self) -> dict[str, Any]:
         if not self.path.is_file():
-            return {"schema": "tfi.portal-tau-residents.v1", "assignments": {}}
+            return {"schema": "tfi.portal-tau-residents", "assignments": {}}
         try:
             payload = json.loads(self.path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as exc:

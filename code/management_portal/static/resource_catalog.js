@@ -1376,7 +1376,7 @@
             <a class="portalButton" href="/r/decision_b06ae321a668">Portal 备份指令用法</a>
           `}
         </div>
-        ${deviceKind(record) === "google_colab" ? window.PortalI18n.html`
+        ${deviceKind(record) === "google_colab" && resolution?.canChangeSession ? window.PortalI18n.html`
           <form class="deviceSshActions" data-colab-session="${esc(record.resource_id)}">
             <label class="portalField"><span>硬件</span><select name="hardware">
               ${["CPU", "T4", "L4", "G4", "A100", "H100"].map(value => `<option>${value}</option>`).join("")}
@@ -1431,9 +1431,21 @@
     </section>`;
   }
 
-  async function resolveDevice(id, options = {}) {
+  async function resolveDevice(id, options = {}, fallbackObservation) {
     const {resource, target} = await window.PortalInstructionClient.execute("ResolveResource", {address: id}, options);
-    return {...target, record: resource};
+    const resolution = {...target, record: resource};
+    const device = {attributes: resource};
+    if (isGoogleDevice(device)) {
+      const [observations, binding] = await Promise.all([
+        googleDeviceObservations({deviceId: id}).catch(() => new Map()),
+        deviceKind(device) === "google_colab" ? window.PortalInstructionClient.execute("GetPortalOperationBinding", {
+          operation: "colab_session", resource_id: id,
+        }, options).catch(() => null) : null,
+      ]);
+      resolution.observation = observations.get(id) || fallbackObservation || resolution.observation;
+      resolution.canChangeSession = Boolean(binding?.path);
+    }
+    return resolution;
   }
 
   function renderDeviceDetail(record, resolution = null, warning = "") {
@@ -1684,13 +1696,7 @@
           }
           return {document};
         }
-        const resolutionResult = await resolveDevice(resource.resourceId, {signal}).catch(error => ({ __error: error }));
-        if (!resolutionResult?.__error && isGoogleDevice({ attributes: resolutionResult?.record })) {
-          const observations = await googleDeviceObservations({ deviceId: resource.resourceId }).catch(() => new Map());
-          resolutionResult.observation = observations.get(resource.resourceId)
-            || resource.payload?.attributes
-            || resolutionResult.observation;
-        }
+        const resolutionResult = await resolveDevice(resource.resourceId, {signal}, resource.payload?.attributes).catch(error => ({ __error: error }));
         return {
           record: resource.payload,
           resolution: resolutionResult?.__error ? null : resolutionResult,

@@ -222,7 +222,7 @@ def test_unavailable_tree_proof_refuses_before_any_service_operation(platform):
     assert commands == []
 
 
-def test_cutover_proof_checks_all_old_writer_processes():
+def test_shutdown_proof_checks_all_writer_processes():
     safe = 'ActiveState=inactive\nMainPID=0\nControlPID=0\nControlGroup='
     response = safe
     def run(*args, **kw):

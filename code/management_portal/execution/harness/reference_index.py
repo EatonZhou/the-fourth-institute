@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 
-import psycopg
+from management_common.postgres.database import pooled_connection
 from psycopg import sql
 from psycopg.rows import dict_row
 
@@ -87,8 +87,7 @@ REFERENCE_QUERY = (
 @contextmanager
 def reference_session(database):
     """Use an independent session for concurrent DDL or a short cleanup transaction."""
-    with psycopg.connect(database.dsn, autocommit=True, row_factory=dict_row) as connection:
-        connection.execute(sql.SQL("SET search_path TO {}").format(sql.Identifier(database.schema)))
+    with pooled_connection(database.dsn, schema=database.schema, autocommit=True, row_factory=dict_row) as connection:
         yield connection
 
 

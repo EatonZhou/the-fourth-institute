@@ -2,6 +2,7 @@
 
 :module: lineage.service
 """
+from tests.support import lineage_graph_changes as graph_changes
 from types import SimpleNamespace
 
 import pytest
@@ -9,7 +10,6 @@ import pytest
 from management_portal.hatg.catalog import instruction_catalog
 from management_portal.hatg.contracts import InstructionError
 from management_portal.society_service.lineage import definition_scope as scope
-from management_portal.society_service.lineage import program_edits as lineage_program_edits
 from tests.support.isa_test_support import ACTOR, ok, run
 from tests.support.lineage_lifecycle_test_support import lineage, resident, graph, future_creation_store  # noqa: F401
 
@@ -54,15 +54,15 @@ def test_concurrent_source_removal_is_rechecked_under_commit_lock(lineage):
         # A concurrent write runs with its own invocation context.
         from concurrent.futures import ThreadPoolExecutor
         with ThreadPoolExecutor(1) as pool:
-            pool.submit(lineage_program_edits.delete_lineage_program_component, lineage, {'component_id': component}, ACTOR).result()
-        lineage_program_edits.create_lineage_program_component(lineage, {'kind': 'event_source',
+            pool.submit(graph_changes.change, lineage, ACTOR, {"op": "delete", "kind": "component", "id": component}).result()
+        graph_changes.create_component(lineage, {'kind': 'event_source',
             'config': {'event_type': 'manual.triggered'}}, ACTOR)
     with pytest.raises(InstructionError, match='对象不属于'):
         scope.guard_source_scope('MoveLineageObjects', delayed_handler)(inv)
     assert graph(lineage)['program']['components'] == []
 
 
-def test_delete_replay_uses_tombstone_after_source_lineage_deleted(lineage):
+def test_delete_replay_uses_deletion_record_after_source_lineage_deleted(lineage):
     """删除源团队后，另一次删除请求仍能按原归属确认清理。"""
     target = resident(lineage, 'Deleted')
     args = {'lineage_id': lineage, 'operations': [{'op': 'delete', 'kind': 'resident', 'id': target}]}

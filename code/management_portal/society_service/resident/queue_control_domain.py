@@ -343,7 +343,7 @@ def merge_resident_queue_items(resident_id: str, actor: str, message_ids: Iterab
         if not resident_access.can_manage(record, organizer):
             raise PermissionError("只有对该 Resident 有整理权限的主体可以合并消息")
         job = resident_execution_work.read(record)
-        queue = resident_execution_work.public_waiting_queue(job) if resident_execution_work.is_active(job) else []
+        queue = resident_execution_work.public_waiting_queue(job)
         members = resident_mailbox.expand(queue, ids)
         resident_mailbox.check_compatible(target.resident_id, members)
         messages = {
@@ -364,14 +364,14 @@ def merge_resident_queue_items(resident_id: str, actor: str, message_ids: Iterab
         from ..state_store import get_lineage_data_store
         with invariant_locks.resident_conversation_lock(target.resident_id, transactional=True):
             resident_lifecycle_domain.accept_resident_user_message(target.resident_id, group)
-            resident_execution_work.write(record, job)
-            record["session_state"] = resident_record_domain.record_backend_session_state(record)
-            record["updated_at"] = now
-            resident_record_domain.save_resident_record(record)
             repository = resident_conversation_stream.get_repository()
             for old_group in superseded:
                 repository.set_input_state(target.resident_id, old_group, "cancelled",
                                            error={"code": resident_mailbox.SPLIT_REASON, "message": f"已并入 {group_id}"})
+            resident_execution_work.write(record, job)
+            record["session_state"] = resident_record_domain.record_backend_session_state(record)
+            record["updated_at"] = now
+            resident_record_domain.save_resident_record(record)
     member_ids = [str(entry.get("user_message_id") or "") for entry in members]
     return resident_input_queue_domain.resident_operation_result(
         target.resident_id, group_message_id=group_id, member_message_ids=member_ids, message_id=group_id,
@@ -392,7 +392,7 @@ def split_resident_queue_item(resident_id: str, actor: str, group_id: str) -> di
         if not resident_access.can_manage(record, organizer):
             raise PermissionError("只有对该 Resident 有整理权限的主体可以拆分群体消息")
         job = resident_execution_work.read(record)
-        queue = resident_execution_work.public_waiting_queue(job) if resident_execution_work.is_active(job) else []
+        queue = resident_execution_work.public_waiting_queue(job)
         position = next((index for index, entry in enumerate(queue)
                          if str(entry.get("user_message_id") or "") == group_id), -1)
         if position < 0:
@@ -403,13 +403,13 @@ def split_resident_queue_item(resident_id: str, actor: str, group_id: str) -> di
         members = resident_mailbox.expand(queue, [group_id])
         resident_execution_work.replace_waiting_queue(job, queue[:position] + members + queue[position + 1:], now)
         job["updated_at"] = now
+        resident_conversation_stream.get_repository().set_input_state(
+            target.resident_id, group_id, "cancelled", error={"code": resident_mailbox.SPLIT_REASON, "message": "Mailbox 拆分"},
+        )
         resident_execution_work.write(record, job)
         record["session_state"] = resident_record_domain.record_backend_session_state(record)
         record["updated_at"] = now
         resident_record_domain.save_resident_record(record)
-    resident_conversation_stream.get_repository().set_input_state(
-        target.resident_id, group_id, "cancelled", error={"code": resident_mailbox.SPLIT_REASON, "message": "Mailbox 拆分"},
-    )
     member_ids = [str(entry.get("user_message_id") or "") for entry in members]
     return resident_input_queue_domain.resident_operation_result(
         target.resident_id, group_message_id=group_id, member_message_ids=member_ids, message_id=group_id,

@@ -52,6 +52,9 @@ def put(connection, lineage_id, before, after):
             connection.executemany("INSERT INTO workspace_handoff_work(lineage_id,edge_id,kind,progress_json) VALUES(%s,%s,%s,%s) "
                                    "ON CONFLICT(lineage_id,edge_id,kind) "
                                    "DO UPDATE SET progress_json=excluded.progress_json", changed)
+            if kind == "absorption" and any(value.get("target_message_id") for value in new.values()):
+                from .background_tasks import schedule_program
+                schedule_program(connection, lineage_id)
 
 
 def resident_observations(connection, lineage_id):

@@ -61,7 +61,7 @@ def portal_route_contract() -> dict:
         route["parameter"] for route in NAVIGATION_REFERENCE_ROUTES.values()
     } | {"semantic"}
     return {
-        "schema": "tfi.resource-portal-routes.v1",
+        "schema": "tfi.resource-portal-routes",
         "routes": [
             {
                 "resource_type": kind,

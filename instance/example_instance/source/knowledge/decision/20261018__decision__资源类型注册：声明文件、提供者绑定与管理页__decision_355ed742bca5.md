@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-10-18'
 version:
-  number: 24
+  number: 25
   created_at: "2026-10-18T14:45:00Z"
   created_by:
     user: "ET"
     agent: "resident_667111522609"
-  updated_at: "2026-12-05T09:28:26Z"
+  updated_at: "2026-12-05T19:22:00Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -25,7 +25,7 @@ links:
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/service.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/providers/__init__.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_management_resource_types.js
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_management.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_management.mjs
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_nav.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/resource_tabs.js
   related:

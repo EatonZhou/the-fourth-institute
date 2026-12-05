@@ -15,7 +15,7 @@ const { chromium } = require(path.resolve(__dirname, "../../../management_portal
 const modules = ['portal_state.js', 'portal_page_state.js', 'portal_text.js', 'portal_i18n.js',
   'portal_ui_primitives.js', 'portal_ui.js', 'portal_overlay.js', 'portal_resource_chips.js',
   'portal_image_editor.js', 'portal_editor_open_service.js', 'portal_command_registry.js',
-  'portal_workbench_context.js', ...portalWorkbenchScripts(), 'portal_resident_service.js',
+  'portal_workbench_context.js', ...portalWorkbenchScripts(), 'portal_resident_service.mjs',
   'resident_protocol.js', ...chatWorkspaceScripts()];
 const routes = execFileSync('python3', ['-c',
   'from management_portal.resources.portal import portal_route_script; print(portal_route_script().decode())'],

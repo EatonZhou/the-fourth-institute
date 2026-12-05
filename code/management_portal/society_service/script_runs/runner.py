@@ -1,5 +1,6 @@
 """Host-side transient-unit entry point; no credentials cross into bubblewrap."""
 from __future__ import annotations
+from management_common.clock import utc_now
 
 import json
 import mimetypes
@@ -263,8 +264,7 @@ def _run(config: dict, run_dir: Path, *, socket_path: Path, forward=None):
             if result['status'] == 'succeeded':
                 result['status'] = 'failed'
     result['duration_seconds'] = round(time.time() - started, 3)
-    from datetime import datetime, timezone
-    result['finished_at'] = datetime.now(timezone.utc).isoformat()
+    result['finished_at'] = utc_now().isoformat()
     stderr = run_dir / 'stderr.log'
     if stderr.exists():
         with stderr.open('rb') as stream:

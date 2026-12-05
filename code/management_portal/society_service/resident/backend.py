@@ -203,14 +203,14 @@ def execution_account(record: Mapping[str, Any], binding: Mapping[str, Any] | No
     )
 
 
-def execution_account_projection(record: Mapping[str, Any]) -> dict[str, Any]:
+def execution_account_projection(record: Mapping[str, Any], binding: Mapping[str, Any] | None = None) -> dict[str, Any]:
     """Project an available account without requiring execution readiness.
 
     Missing site configuration must not hide Resident history or settings.
     Execution callers continue to use execution_account and its strict resolver.
     """
     try:
-        return execution_account(record)
+        return execution_account(record, binding)
     except (ValueError, KeyError):
         return {}
 

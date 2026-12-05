@@ -1,5 +1,6 @@
 """The resource index store: records held in memory and persisted per adapter, queried with current facts."""
 from __future__ import annotations
+from management_common.clock import utc_now_iso
 
 import json
 import threading
@@ -29,11 +30,11 @@ from management_portal.resources.schema import RESOURCE_INDEX_SCHEMA
 from management_portal.resources.config import resource_database_schema
 from management_portal.resources.timing import ReportingLock
 
-from management_portal.resources.resource_index_records import _now_iso, _json_value, _validate_record, ChangeSet
+from management_portal.resources.resource_index_records import _json_value, _validate_record, ChangeSet
 
 
 SCHEMA = RESOURCE_INDEX_SCHEMA
-RESOURCE_INDEX_STORE_SCHEMA = "tfi.resource-index-store.v1"
+RESOURCE_INDEX_STORE_SCHEMA = "tfi.resource-index-store"
 
 
 # A query slower than this reports its step timings (see resources/timing.py).
@@ -407,7 +408,7 @@ class IndexStore:
             }
             changed_adapters = {self._records[key]["source"]["adapter"] for key in deleted_ids}
             if changed_adapters:
-                self._index_updated_at = _now_iso()
+                self._index_updated_at = utc_now_iso()
             for adapter in stale:
                 previous = self._adapter_status.get(adapter) or {}
                 self._deleted_adapters[adapter] = (self._index_updated_at if adapter in changed_adapters
@@ -442,7 +443,7 @@ class IndexStore:
         validated, protected_ids = self._validated_upserts(changes, adapter, resource_errors)
         delete_ids = self._conflict_free_deletes(changes, set(validated) | protected_ids, resource_errors)
 
-        now = _now_iso()
+        now = utc_now_iso()
         with self._lock:
             self._checkpoints.pop(adapter, None)
             if scan_started_generation is not None:
@@ -795,7 +796,7 @@ class IndexStore:
         *,
         persist: bool = True,
     ) -> None:
-        now = _now_iso()
+        now = utc_now_iso()
         observed = time.monotonic()
         with self._lock:
             previous = self._adapter_status.get(adapter) or {}
@@ -828,7 +829,7 @@ class IndexStore:
         *,
         persist: bool = True,
     ) -> None:
-        now = _now_iso()
+        now = utc_now_iso()
         with self._lock:
             previous = self._adapter_status.get(adapter) or {}
             self._adapter_status[adapter] = {
@@ -912,8 +913,7 @@ class IndexStore:
     def _query_paper_rows(self, *, actor: str, options: dict[str, Any], limit: int, offset: int) -> dict[str, Any]:
         """Bounded persisted Paper reads; authorize before counting the visible offset.
 
-        Keyword queries use the stored exact substring projection. Legacy rows
-        without that projection are included for compatibility during refresh.
+        Keyword queries use the stored exact substring projection.
         """
         if options.get("catalog_changes") is True and set(options) <= {"catalog_changes", "cursor"}:
             from management_portal.resources.resource_index_paper_changes import page
@@ -923,9 +923,7 @@ class IndexStore:
         if "paper" not in self.resource_types.enabled_types():
             return {"resources": []}
         limit, offset = max(1, min(int(limit), 500)), max(0, int(offset))
-        # Existing deployments may retain the original TEXT JSON column.
-        # Cast at the read boundary; do not migrate the index to serve a page.
-        document = "record_json::jsonb"
+        document = "record_json"
         clauses = [f"{document}->>'resource_type' = 'paper'"]
         parameters: list[Any] = []
         if options.get("year"):
@@ -941,14 +939,12 @@ class IndexStore:
             clauses.append("resource_id = ANY(%s)")
             parameters.append(identifiers)
         keyword = str(options.get("keyword") or "").strip().casefold()
-        projection = ""
         if keyword:
             text = f"{document}->>'_paper_keyword_text'"
-            clauses.append(f"(({text}) IS NULL OR strpos(({text}), %s) > 0)")
+            clauses.append(f"strpos(({text}), %s) > 0")
             parameters.append(keyword.replace("\x00", "\ufffd"))
-            projection = f", ({text}) IS NOT NULL AS keyword_indexed"
         sql = (
-            f"SELECT {document} - '_paper_keyword_text' AS record_json{projection}"
+            f"SELECT {document} - '_paper_keyword_text' AS record_json"
             " FROM resource_index_records WHERE " + " AND ".join(clauses)
         )
         sql += f" ORDER BY COALESCE({document}->'attributes'->>'year', '') COLLATE \"C\" DESC, "
@@ -964,8 +960,6 @@ class IndexStore:
                     break
                 records = [located_record(row["record_json"]) for row in rows]
                 if keyword:
-                    for row, record in zip(rows, records):
-                        record["_paper_keyword_indexed"] = row["keyword_indexed"]
                     records = self._filter_private_records(records, actor)
                 for record, readable in zip(records, readable_flags(records, actor)):
                     if not readable:

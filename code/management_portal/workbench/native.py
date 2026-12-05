@@ -247,7 +247,19 @@ def ensure(name: str, *, create_role: bool = False, **options) -> dict:
 
 
 def turn(name: str, **options) -> dict:
-    bindings = execution_bindings(name, options, options.get("provider", "codex"))
+    from ..society_service.workflow.paper_summary import current, ROLE
+    summary = current()
+    if summary is not None:
+        if (name != "paper" or options["actor"] != summary.actor or options.get("resident_scope") != ROLE
+                or options.get("business_ref") != summary.job_id or options.get("cwd")):
+            raise PermissionError("Paper summary request does not match its admitted task")
+        options.pop("workflow")
+        summary.state()
+        workflow, _ = summary.workflow()
+        bindings = {"workflow_binding": workflow,
+                    "resident_binding": {key: workflow[key] for key in ("resident_id", "lineage_id")}}
+    else:
+        bindings = execution_bindings(name, options, options.get("provider", "codex"))
     return resident_handoff.run_resident_turn(**options, **bindings)
 
 

@@ -1,4 +1,3 @@
-// @classic PortalWorkspaceSurfacePanelOwnership
 export default (() => {
   "use strict";
 

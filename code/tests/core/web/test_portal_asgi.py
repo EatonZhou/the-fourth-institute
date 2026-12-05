@@ -513,7 +513,7 @@ def test_portal_routes_and_api_errors_share_http_contract(monkeypatch, isolated_
         assert (status, payload["code"]) == (403, "operation.forbidden")
 
         stored = []
-        monkeypatch.setattr('management_portal.web.portal_ui_state.get_portal_ui_state_store', lambda: type("Store", (), {
+        monkeypatch.setattr('management_portal.identity.presentation_store.get_portal_ui_state_store', lambda: type("Store", (), {
             "put": staticmethod(lambda actor, namespace, key, value: stored.append(actor) or {"key": key, "value": value}),
         })())
         posted = json.dumps({"namespace": "tests", "key": "one", "value": {"visible": True}}).encode()

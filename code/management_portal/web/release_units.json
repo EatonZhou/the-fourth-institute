@@ -75,13 +75,6 @@
         "management_portal/web/templates/reset_password.html"
       ]
     },
-    "script-group-generator": {
-      "files": [
-        "management_portal/script_groups.json",
-        "management_portal/web/script_groups.py",
-        "scripts/build_portal_classic_scripts.py"
-      ]
-    },
     "graph-editor": {
       "entries": [
         "hatg_panel.js",

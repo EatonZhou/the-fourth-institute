@@ -145,7 +145,7 @@ def test_target_intent_and_installation_support_are_separate():
     from management_common.distribution.targets import resolve_targets, preflight_manifest
     snapshot = {'notes': 'legacy unchanged'}
     legacy = resolve_targets(snapshot, ['projects'])
-    assert legacy['target_resolution'] == 'legacy-effective-linux' and 'target_platforms' not in snapshot
+    assert legacy['target_resolution'] == 'default' and 'target_platforms' not in snapshot
     saved = ReleaseStore().save_config(config_id='cross platform', name='cross platform', actor='reader', snapshot={'target_platforms':['windows','linux','windows']})
     assert saved['snapshot']['target_platforms'] == ['windows', 'linux']
     resolved = resolve_targets(saved['snapshot'])
@@ -190,7 +190,7 @@ def test_history_control_states_cannot_replay():
     assert frozen['society','trigger_paths'][0]['revision'] == 5
     assert frozen['society','trigger_paths'][0]['result_json'] == {'error':'partial'}
     assert frozen['society','trigger_path_steps'][0]['finished_at'] is not None
-    assert scrub(archive[0]['row'])['session_json'] == {}
+    assert scrub(next(item['row'] for item in archive if item['source_table']=='resident_sessions'))['session_json'] == {}
 
 
 def test_copy_anonymization_and_dangling_permissions():
@@ -482,26 +482,6 @@ def test_new_run_uses_current_configuration_and_old_receipt_keeps_snapshot(monke
     with pytest.raises(ValueError, match="deployment.distribution.facade_resident_id"):
         store.create_run(**{**args, "request_key": "invalid-team"})
     assert store.create_run(**args)["run_id"] == run["run_id"]
-
-
-def test_existing_configuration_migrates_to_current_content_without_changing_runs():
-    from management_portal.distribution.api import dispatch
-    store = ReleaseStore()
-    config = store.save_config(config_id='v0.7', actor='current-content', name='v0.7', snapshot={'notes': 'saved'})
-    run = store.create_run(actor='current-content', request_key='before-migration', mode='publish', config_id=config['config_id'])
-    db = database()
-    with db.transaction() as c:
-        c.execute("ALTER TABLE configurations ADD COLUMN revision BIGINT NOT NULL DEFAULT 4")
-    db.install()
-    assert store.get_config(config['config_id']) == config
-    assert 'revision' not in store.list_configs()[0]
-    assert store.get_run(run['run_id'])['snapshot'] == run['snapshot']
-    updated = store.save_config(actor='current-content', name='v0.7', config_id=config['config_id'],
-                                snapshot={'notes': 'latest'})
-    assert updated['snapshot']['notes'] == 'latest'
-    assert 'revision' not in updated
-    assert len(store.list_configs()) == 1
-    assert store.get_run(run['run_id'])['snapshot']['notes'] == 'saved'
 
 
 from tests.support.lineage_primitives_test_support import primitive_store  # noqa: E402, F401

@@ -14,7 +14,7 @@ function whichResident({ discovery = {}, window = {}, whichResident = {} } = {})
     ...window,
   };
   const state = { whichResident, recommendationResident: { resident_id: RECOMMENDER } };
-  const part = createWorkbenchModule(loadWorkbenchModule('lineage_workbench_which_resident.js', page),
+  const part = createWorkbenchModule(loadWorkbenchModule('lineage_workbench_which_resident.mjs', page),
     'createWhichResident', {
       state, residentDiscovery: discovery, renderAgentList() {},
       writeLineageUiState: patch => { io.saved = JSON.parse(JSON.stringify(patch.whichResident)); },

@@ -1,5 +1,6 @@
 """Recognize ordered release and provider acceptance facts once per subscribed Event Source."""
-from management_common.portal import release_events as portal_release_events; from management_common.provider import validation_timeouts as provider_validation_timeouts
+from management_common.portal import release_events as portal_release_events
+from management_portal.society_service import validation_timeouts as provider_validation_timeouts
 from . import primitives as lineage_primitives, program_runtime as lineage_program_runtime
 
 EVENT = 'portal.release_published'

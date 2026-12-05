@@ -26,7 +26,7 @@ def test_knowledge_resolver_forwards_resource_actor_contracts(subtests, isolated
         resident_id = "resident_0123456789ab"
         experiment_id = "experiment_0123456789ab"
         backend_resolution = {
-            "schema": "tfi.resource_resolution.v2",
+            "schema": "tfi.resource_resolution",
             "address": experiment_id,
             "root_id": experiment_id,
             "resource_type": "experiment",
@@ -347,8 +347,6 @@ def test_knowledge_mutations_sync_canonical_project_and_creator_permissions(
     service = ResourceService(index_provider=index)
     knowledge.install_mutation_provider(service)
     # Access admission is separate; exercise real mutation + permission lifecycle.
-    notify = mock.Mock(return_value=None)
-    monkeypatch.setattr(service, "_notify_mutation", notify)
 
     created = service.register(resource_type, {
         "project_id": "AI员工", "title": "Canonical ownership", "body": "Initial body",
@@ -388,7 +386,6 @@ def test_knowledge_mutations_sync_canonical_project_and_creator_permissions(
     # Only the everyone-viewer on 共享 is left; the Project's admin left with the element.
     assert permissions.holds(member, "@viewer", resource_id) and not permissions.holds(member, "@contributor", resource_id)
     index.project_updated.assert_called_once_with(resource_type, updated)
-    notify.assert_not_called()
 
 
 def test_knowledge_update_rejects_stale_version_before_writing(tmp_path) -> None:

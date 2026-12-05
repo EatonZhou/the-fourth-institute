@@ -49,7 +49,7 @@ def test_owned_workspace_alias_is_coalesced(tmp_path, external_resident_folder):
     alias.symlink_to(lineage, target_is_directory=True)
     alias_path = alias / "residents" / resident_id / "workspace"
     record = {
-        "resident_id": resident_id, "folder_schema": "lineage-folder-v3",
+        "resident_id": resident_id, "folder_schema": "lineage-folder",
         "workspace_path": str(lineage), "owned_workspace_id": "workspace_111111111111",
         "owned_workspace": {"workspace_id": "workspace_111111111111", "path": str(workspace.resolve())},
         "workspace_bindings": [{"workspace_id": "workspace_111111111111", "path": str(alias_path), "purpose": ""}],
@@ -69,7 +69,7 @@ def test_move_preserves_owned_identity_and_explicit_extra_workspaces(tmp_path):
     previous_path = tmp_path / "source" / "residents" / resident_id / "workspace"
     extra = {"workspace_id": "workspace_222222222222", "path": str(tmp_path / "shared"), "purpose": "Task files"}
     record = {
-        "resident_id": resident_id, "folder_schema": "lineage-folder-v3",
+        "resident_id": resident_id, "folder_schema": "lineage-folder",
         "workspace_path": str(lineage), "owned_workspace_id": "workspace_111111111111",
         "owned_workspace": {"workspace_id": "workspace_111111111111", "path": str(previous_path)},
         "workspace_bindings": [extra],
@@ -88,7 +88,7 @@ def test_extra_workspace_never_selects_default_cwd(tmp_path):
     resident_id = "resident_111111111111"
     lineage = tmp_path / "lineage"
     shared = {"workspace_id": "workspace_222222222222", "path": str(tmp_path / "shared"), "purpose": ""}
-    record = {"resident_id": resident_id, "folder_schema": "lineage-folder-v3",
+    record = {"resident_id": resident_id, "folder_schema": "lineage-folder",
               "workspace_path": str(lineage), "default_cwd": shared["path"], "workspace_bindings": [shared]}
     resident_record_domain.set_resident_owned_workspace_binding(record)
     expected = lineage / "residents" / resident_id / "workspace"
@@ -105,7 +105,7 @@ def test_peer_resident_rejects_conflicting_session_identity_before_write_contrac
             resident_id = 'resident_111111111111'
             created_resident_id = 'resident_222222222222'
             lineage_id = 'lineage_111111111111'
-            record = {'resident_id': resident_id, 'lineage_id': lineage_id, 'lineage_membership': 'formal', 'folder_schema': 'lineage-folder-v3', 'workspace_path': str(tmp_path / 'lineage')}
+            record = {'resident_id': resident_id, 'lineage_id': lineage_id, 'lineage_membership': 'formal', 'folder_schema': 'lineage-folder', 'workspace_path': str(tmp_path / 'lineage')}
             registry = {'residents': [{'resident_id': created_resident_id, 'lineage_id': lineage_id, 'lineage_membership': 'formal', 'backend': 'codex', 'codex_thread_id': '019f9f39-52a0-75d3-adb2-86c2b96a5352', 'backend_session_id': '019f9f39-52a0-75d3-adb2-86c2b96a5353'}]}
             monkeypatch.setattr(resident_lineage, 'snapshot', lambda _record: {'residents': []})
             with pytest.raises(ValueError, match='persisted Agent session fields'):

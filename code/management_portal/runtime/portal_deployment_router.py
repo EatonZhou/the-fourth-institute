@@ -196,7 +196,7 @@ class RouterPolicy:
                 "/static/portal_passkeys.js",
                 "/static/portal_ui_primitives.js",
                 "/static/settings.css",
-                "/static/settings.js",
+                "/static/settings.mjs",
             }
         ) and "dev" in valid:
             return "dev"
@@ -535,7 +535,7 @@ class PortalRouterHandler(BaseHTTPRequestHandler):
             except Exception as exc:
                 self.log_error("Portal runtime status unavailable: %s", exc)
                 payload = {
-                    "schema": "tfi.portal-runtime-status.v1",
+                    "schema": "tfi.portal-runtime-status",
                     "ok": False,
                     "ready": False,
                     "state": "blocked",

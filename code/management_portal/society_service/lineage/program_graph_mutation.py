@@ -317,38 +317,17 @@ def _remove_item(draft: _GraphDraft, kind: str, operation: dict[str, Any]) -> No
 
     item_id = str(operation["id"])
     draft.find(kind, item_id)
-    if kind == "component":
-        connected_ids = {
-            str(wire.get("id") or "")
-            for wire in draft.wires
-            if item_id
-            in {
-                str(wire.get("source") or ""),
-                str(wire.get("target") or ""),
-            }
-        }
-        draft.wires = [
-            wire
-            for wire in draft.wires
-            if str(wire.get("id") or "")
-            not in connected_ids
-        ]
-        draft.removed.update(
-            ("wire", wire_id)
-            for wire_id in connected_ids
-        )
-        draft.changed.update(
-            ("wire", wire_id)
-            for wire_id in connected_ids
-        )
-    target_collection = draft.collection(kind)
-    target_collection[:] = [
-        item
-        for item in target_collection
-        if str(item.get("id") or "") != item_id
-    ]
-    draft.removed.add((kind, item_id))
-    draft.changed.add((kind, item_id))
+    from .program_authoring import delete_program_objects_with_observer_dependents
+    program = {"components": draft.components, "wires": draft.wires}
+    removed = delete_program_objects_with_observer_dependents(
+        program, component_ids=[item_id] if kind == "component" else [],
+        wire_ids=[item_id] if kind == "wire" else [],
+    )
+    draft.components, draft.wires = program["components"], program["wires"]
+    for removed_kind in ("wire", "component"):
+        identities = {(removed_kind, value) for value in removed[removed_kind + "_ids"]}
+        draft.removed.update(identities)
+        draft.changed.update(identities)
 
 
 # The step of each operation; any other op removes (normalize_graph_mutations admits only these four).

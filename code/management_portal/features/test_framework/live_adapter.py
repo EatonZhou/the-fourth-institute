@@ -6,7 +6,7 @@ from pathlib import Path
 import re
 from typing import Any
 
-from management_portal.web import frontend_assets, frontend_manifest, script_groups
+from management_portal.web import frontend_assets, frontend_manifest
 from management_portal.resources.portal import portal_route_script
 from management_portal.features.test_framework import api
 
@@ -31,7 +31,7 @@ def demo_descriptor(case_id: str) -> dict[str, Any]:
         raise ValueError("测试用例没有已登记的 Live 呈现")
     raw = json.dumps(case.live, ensure_ascii=False, sort_keys=True)
     return {
-        "schema": "tfi.portal-live-tour.v1",
+        "schema": "tfi.portal-live-tour",
         "case_id": case.id,
         "title": case.title,
         "revision": hashlib.sha256(raw.encode("utf-8")).hexdigest()[:24],
@@ -82,16 +82,16 @@ def demo_frame_html(case_id: str, session: str) -> bytes:
         raise ValueError("沙盒 Live 需要有效的 session")
 
     html = frontend_manifest.expand_feature_pages(source.read_bytes()).decode("utf-8")
-    # Opaque-origin frames cannot fetch imports. Expand the same module entry
-    # served to ordinary pages, resolving both core and installed feature files.
-    def expand_entry(match: re.Match[str]) -> str:
+    # This opaque frame inlines the offline bundle of its registered module.
+    def inline_entry(match: re.Match[str]) -> str:
         if not re.search(r"""\btype=["']module["']""", match["attrs"]):
             return match[0]
-        entry = match["src"].partition("?")[0].removeprefix("/static/")
-        scripts, _ = script_groups.entry_assets(entry, lambda name: _static_asset("/static/" + name))
-        return "".join(f'<script src="{path}"></script>' for path in scripts)
+        if match["src"].partition("?")[0] != "/static/test_demo_components_page.mjs":
+            raise ValueError("Unknown Live demo module")
+        return '<script src="/static/portal_resource_routes.js"></script><!-- live-demo-entry -->'
 
-    html = _SCRIPT_RE.sub(expand_entry, html)
+
+    html = _SCRIPT_RE.sub(inline_entry, html)
     # The synchronous shared state owner must run once, before the guard and consumers.
     html = re.sub(r'<script\s+src=["\']/static/portal_state\.js["\']\s*></script>', '', html)
     bootstrap = {
@@ -108,4 +108,6 @@ def demo_frame_html(case_id: str, session: str) -> bytes:
     <script src="/static/portal_demo_frame.js"></script>
     """
     html = html.replace("<head>", f"<head>{guard}", 1) if "<head>" in html else guard + html
-    return _inline_static_assets(html).encode("utf-8")
+    bundle = Path(__file__).with_name("live_demo_bundle.js").read_text(encoding="utf-8")
+    safe = re.sub(r"</script", r"<\\/script", bundle, flags=re.IGNORECASE)
+    return _inline_static_assets(html).replace("<!-- live-demo-entry -->", f"<script data-portal-demo-entry>{safe}</script>").encode("utf-8")

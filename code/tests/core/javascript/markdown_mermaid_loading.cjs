@@ -1,3 +1,4 @@
+const {fixtureScript} = require('../../support/native_fixture_modules.cjs');
 const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
 // Full production Markdown and real DOM; the dynamic-import boundary records
 // module attempts and leaves loading pending. It provides no renderer output.
@@ -35,7 +36,7 @@ async function loadingContract(transform = source => source) {
   };
   try {
     for (const filename of ['portal_text.js', 'portal_ui_primitives.js']) {
-      window.eval(fs.readFileSync(fixtureStaticPath(filename), 'utf8'));
+      window.eval(fixtureScript(fixtureStaticPath(filename)));
     }
     const filename = path.join(staticRoot, 'markdown.js');
     new vm.Script(transform(fs.readFileSync(filename, 'utf8')), {

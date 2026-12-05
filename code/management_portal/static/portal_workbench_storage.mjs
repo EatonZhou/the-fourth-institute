@@ -1,4 +1,3 @@
-// @classic PortalWorkbenchStorage
 export default (function (global) {
   "use strict";
 

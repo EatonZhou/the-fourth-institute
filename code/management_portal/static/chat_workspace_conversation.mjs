@@ -1,4 +1,3 @@
-// @classic PortalChatWorkspaceConversation
 export default (() => {
   // A Resident's conversation as the Chat shows it: protocol messages as Chat
   // messages, infos folded into the request they came with, a Family facade's

@@ -145,8 +145,8 @@ def publish_registered_lineage_members(
         owned_path = lineage_folder(lineage_id) / "residents" / resident_id / "workspace"
         owned_id = identity_contract.new_id("workspace")
         record = {
-            "schema": "tfi.resident.v6",
-            "folder_schema": "lineage-folder-v3",
+            "schema": "tfi.resident",
+            "folder_schema": "lineage-folder",
             "resident_id": resident_id,
             "lineage_id": lineage_id,
             "workspace_path": str(lineage_folder(lineage_id)),
@@ -391,11 +391,11 @@ def install_resource_boundary(monkeypatch, *, synthetic_residents=True, test_pro
                 f"<runtime-context>\n{runtime_context}\n</runtime-context>\n\n"
                 f"{text}"
             )
-        response = sender(
-            {"id": resident_id},
-            text,
-            actor,
-        )
+        from management_portal.society_service.resident import intake_admission
+        from management_portal.society_service.state_store import get_lineage_data_store
+        with get_lineage_data_store().database.transaction() as connection:
+            intake_admission.before_insert(connection, resident_id, message.get("message_id"))
+            response = sender({"id": resident_id}, text, actor)
         if not isinstance(response, dict):
             return response
         if isinstance(response.get("message"), Mapping):

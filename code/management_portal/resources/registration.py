@@ -152,7 +152,7 @@ class ResourceRegistrationStore:
                               values={"last_error": error})
 
     def complete(self, resource_id, *, connection=None):
-        from management_common.resource.lifecycle import LifecycleStore
+        from management_common.resource.lifecycle import record_allocation
         from management_common.state import deletions
         with nullcontext(connection) if connection is not None else self._database.transaction() as conn:
             row = conn.execute(f"""SELECT payload,state FROM {task_table()} WHERE kind='resource-registration'
@@ -165,13 +165,6 @@ class ResourceRegistrationStore:
                 return
             if row['state'] in ('failed','cancelled','expiring'):
                 raise ValueError("Registration deadline or cancellation has ended this reservation")
-            scope=row['payload']['scope_id']
-            if scope:
-                alloc=f'"{LifecycleStore().db.schema}".allocations'
-                conn.execute(f"INSERT INTO {alloc}(resource_id,scope_id) VALUES(%s,%s) ON CONFLICT DO NOTHING",
-                             (resource_id,scope))
-                actual=conn.execute(f"SELECT scope_id FROM {alloc} WHERE resource_id=%s",(resource_id,)).fetchone()
-                if actual['scope_id']!=scope:
-                    raise ValueError("Registration allocation belongs to a different scope")
+            record_allocation(resource_id, scope_id=row['payload']['scope_id'], connection=conn, require_owner=True)
             task_store.record(conn, "resource-registration", match=task_store.Match(subjects=[resource_id], states=("queued", "running")),
                               terminal="succeeded", values={"last_error": ""})

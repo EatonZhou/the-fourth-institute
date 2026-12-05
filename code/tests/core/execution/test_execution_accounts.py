@@ -507,7 +507,7 @@ def test_public_account_rpcs_share_catalog_monitor_and_usage_schema():
     assert facade.resolve_account("claude", "test_alpha")["account_id"] == "test_alpha"
     assert facade.accounts()["accounts"][0]["account_id"] == "test_alpha"
     usage = facade.account_usage()
-    assert usage["schema"] == "tfi.execution-account-usage.v1"
+    assert usage["schema"] == "tfi.execution-account-usage"
     assert usage["accounts"] == []
     assert {"provider": "claude", "account_id": "test_alpha"} in usage["catalog"]
     server.quota_monitor.accounts.adapters["claude"].usage = lambda account: {"status": "ok"}

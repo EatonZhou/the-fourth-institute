@@ -1,9 +1,8 @@
 import PortalJSON from "./portal_json.mjs";
-// @classic PortalLineageProgram
 export default (function (global) {
   "use strict";
 
-  const PROGRAM_SCHEMA = "tfi.hatg-program.v2";
+  const PROGRAM_SCHEMA = "tfi.hatg-program";
   const COMPONENT_KINDS = Object.freeze([
     "event_source",
     "effect",

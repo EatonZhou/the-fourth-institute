@@ -29,7 +29,7 @@ async function check(routeScript, options = {}) {
     calls.push(plain({ name, args, controls }));
     return new Promise(resolve => { finishForward = () => resolve({ message_id: 'forwarded' }); });
   } };
-  const serviceFile = 'portal_resident_service.js';
+  const serviceFile = 'portal_resident_service.mjs';
   const serviceSource = fs.readFileSync(path.resolve(__dirname, '../../../management_portal/static', serviceFile), 'utf8');
   window.eval((options.transform ? options.transform(serviceFile, serviceSource) : serviceSource) + `\n//# sourceURL=${serviceFile}`);
   const items = [

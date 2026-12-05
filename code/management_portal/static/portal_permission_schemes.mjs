@@ -13,7 +13,6 @@ import PortalPermissionSchemesCheck from "./portal_permission_schemes_check.mjs"
 import PortalPermissionSchemesRender from "./portal_permission_schemes_render.mjs";
 import PortalPermissionSchemesEditorEvents from "./portal_permission_schemes_editor_events.mjs";
 import PortalPermissionSchemesActions from "./portal_permission_schemes_actions.mjs";
-// @classic PortalPermissionSchemes
 export default (() => {
   "use strict";
   // The "权限方案" page of Portal Management (decision_b820faf42218 §5,
@@ -41,7 +40,7 @@ export default (() => {
   const NODE_ID = /^@[a-z][a-z0-9_]*$/;
   const ENTRY_ID = /^[a-z][a-z0-9_]*$/;
 
-  // ---- rules model (tfi.permission-scheme.v2, decision_b820faf42218 §5.8) ----
+  // ---- rules model (tfi.permission-scheme, decision_b820faf42218 §5.8) ----
   const typesOf = node => (node?.each == null ? null : Array.isArray(node.each) ? node.each : [node.each]);
   // An entry is a node rule {p, a, r} or a relation rule {relation, a, r}.
   const isRelationRule = entry => entry?.relation !== undefined;

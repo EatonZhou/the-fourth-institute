@@ -93,7 +93,7 @@ def test_only_safe_terminal_releases_persisted_scope(setup, phase):
     insert(db, rid, MOVING)
 
 
-def test_unrelated_resident_save_and_related_soft_hard_delete(setup):
+def test_unrelated_resident_save_and_scoped_owned_reference_changes(setup):
     db, _ = setup
     rid = 'resident_112233445566'
     with db.transaction() as conn:
@@ -103,8 +103,7 @@ def test_unrelated_resident_save_and_related_soft_hard_delete(setup):
     with db.transaction() as conn:
         prepare_write(conn)
         conn.execute('UPDATE residents SET title=title WHERE resident_id=%s', (rid,))
-    for query in ("UPDATE residents SET deleted_at=clock_timestamp() WHERE resident_id=%s",
-                  "UPDATE residents SET owned_workspace_id=NULL,deleted_at=clock_timestamp() WHERE resident_id=%s",
+    for query in (f"UPDATE residents SET owned_workspace_id='{OTHER}' WHERE resident_id=%s",
                   "DELETE FROM residents WHERE resident_id=%s"):
         with pytest.raises(psycopg.errors.CheckViolation, match='reserved'):
             with db.transaction() as conn:
@@ -112,15 +111,45 @@ def test_unrelated_resident_save_and_related_soft_hard_delete(setup):
                 conn.execute(query, (rid,))
 
 
-def test_fixed_snapshot_writer_cannot_miss_new_scope(setup):
+@pytest.mark.parametrize("isolation", ["REPEATABLE READ", "SERIALIZABLE"])
+def test_fixed_snapshot_writer_cannot_miss_new_scope(setup, isolation):
     db, rid = setup
     with ThreadPoolExecutor(max_workers=1) as pool:
         with pytest.raises(psycopg.errors.SerializationFailure):
             with db.transaction() as conn:
-                conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+                conn.execute(f"SET TRANSACTION ISOLATION LEVEL {isolation}")
                 conn.execute("SELECT count(*) FROM workspace_move_scopes")
                 pool.submit(prepare, db).result(timeout=5)
                 insert(db, rid, MOVING)
+
+
+@pytest.mark.parametrize("isolation", ["REPEATABLE READ", "SERIALIZABLE"])
+def test_fixed_snapshot_can_bind_an_unmoved_workspace(setup, isolation):
+    db, rid = setup
+    with ThreadPoolExecutor(max_workers=1) as pool, db.transaction() as conn:
+        conn.execute(f"SET TRANSACTION ISOLATION LEVEL {isolation}")
+        conn.execute("SELECT count(*) FROM workspace_move_scopes")
+        pool.submit(prepare, db).result(timeout=5)
+        insert(db, rid, OTHER)
+
+
+def test_fixed_snapshot_removing_historical_binding_requires_visible_workspace(setup):
+    from management_portal.resources.workspace.store import now
+    db, rid = setup
+    insert(db, rid, MOVING)
+    store = get_workspace_store()
+    with db.transaction() as conn:
+        store.mark_deleted(MOVING, deleted_at=now(), deleted_by='test', connection=conn)
+    with pytest.raises(psycopg.errors.SerializationFailure, match='absent in this snapshot'):
+        with db.transaction() as conn:
+            conn.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ')
+            store.cleanup.lock(conn)
+            conn.execute('DELETE FROM resident_workspace_bindings WHERE resident_id=%s AND workspace_id=%s',
+                         (rid, MOVING))
+    with db.transaction() as conn:
+        store.cleanup.lock(conn)
+        assert conn.execute('DELETE FROM resident_workspace_bindings WHERE resident_id=%s AND workspace_id=%s',
+                            (rid, MOVING)).rowcount == 1
 
 
 def test_install_upgrades_v2_and_prepare_checks_trigger_body_events_and_enabled_state(setup):
@@ -158,6 +187,8 @@ def test_install_upgrades_v2_and_prepare_checks_trigger_body_events_and_enabled_
 
 def test_change_of_destination_resident_or_workspace_deletion_cannot_remove_scoped_binding(setup, tmp_path):
     from management_portal.resources.workspace.store import now
+    from management_common.state import deletions
+    from management_portal.society_service.resident.workspace_storage import cleanup_deleted_workspace_bindings
     db, rid = setup
     insert(db, rid, MOVING)
     other_rid = 'resident_123456abcdef'
@@ -170,12 +201,16 @@ def test_change_of_destination_resident_or_workspace_deletion_cannot_remove_scop
     store.ensure(MOVING, str(tmp_path / 'moved'), move=True)
     with pytest.raises(psycopg.errors.CheckViolation, match='reserved'):
         with db.transaction() as conn:
+            store.cleanup.lock(conn)
             conn.execute('UPDATE resident_workspace_bindings SET resident_id=%s WHERE resident_id=%s AND workspace_id=%s',
                          (other_rid, rid, MOVING))
+    with db.transaction() as conn:
+        store.mark_deleted(MOVING, deleted_at=now(), deleted_by='test', connection=conn)
+        cause = deletions.get(conn, 'workspace', MOVING)['cause']
     with pytest.raises(psycopg.errors.CheckViolation, match='reserved'):
         with db.transaction() as conn:
-            prepare_write(conn)
-            store.mark_deleted(MOVING, deleted_at=now(), deleted_by='test', connection=conn)
+            store.cleanup.lock(conn)
+            cleanup_deleted_workspace_bindings([{'resource_id': MOVING}], cause)
     with db.transaction() as conn:
         assert deps.verify_workspace_move_scope(OP, connection=conn, workspace_ids=[MOVING]) == (MOVING,)
 

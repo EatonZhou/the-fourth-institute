@@ -274,9 +274,9 @@ def test_durable_translation_dispatch_reauthorizes_before_progress(owner, monkey
     original = owner._drive
     monkeypatch.setattr(owner, "_drive", lambda context, *a, **kw: original(context["id"], *a, **kw))
     handlers = {}
-    monkeypatch.setattr("management_common.tasks.business_tasks.register",
+    monkeypatch.setattr("management_common.tasks.runtime.register",
                         lambda kind, run, expire, **options: handlers.update({kind: (run, expire)}))
-    for component, register in contributions("business_tasks.handlers"):
+    for component, register in contributions("business_tasks.handlers.Web"):
         if component == "paper":
             register()
     run, _ = handlers["paper-translation"]

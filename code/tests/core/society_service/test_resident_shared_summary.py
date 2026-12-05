@@ -39,7 +39,8 @@ def test_facade_and_internal_search_use_authored_summary_without_global_rewrite(
     authored = work.update_facade_summary(roles["steward"][0], C, summary=SUMMARY,
                                                source_versions=inputs["source_versions"])
     context.source.conversation_snapshot = lambda rid: pytest.fail("Family must not be re-summarized")
-    context.reconcile()
+    for resident_id in (A, B, C):
+        assert context.check_resident(resident_id) == 0
     assert prepare_due(context) == []
     assert context.claim_summary_jobs(WRITER)["jobs"] == []
     visible = context.search_directory(actor="caller", query="登录")["results"]

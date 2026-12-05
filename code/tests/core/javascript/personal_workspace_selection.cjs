@@ -1,4 +1,5 @@
 'use strict';
+const {fixtureScript} = require('../../support/native_fixture_modules.cjs');
 const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
 
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
@@ -15,7 +16,7 @@ w.PortalResidentService={listDirectory:async (id,relative)=>{
  const result=await w.PortalFileLinks.load('/fixture/shared');
  return {entries:result.children};
 }};
-for(const name of ['portal_file_tree.js','portal_personal_workspaces.js'])w.eval(fs.readFileSync(fixtureStaticPath(name),'utf8'));
+for(const name of ['portal_file_tree.js','portal_personal_workspaces.js'])w.eval(fixtureScript(fixtureStaticPath(name)));
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 let resolveSlow;
 let failures=0;

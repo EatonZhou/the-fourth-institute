@@ -9,6 +9,7 @@ import hashlib
 import time
 
 from management_common.portal.database import portal_database
+from management_common.postgres.database import row_values
 from management_common.lifetime_execution_lease import execution_lease
 
 _CURRENT = ContextVar("resource_lifecycle", default="")
@@ -143,7 +144,7 @@ class LifecycleStore:
             return db.execute("SELECT 1 FROM allocations WHERE scope_id=%s AND resource_id=%s",
                               (scope_id, resource_id)).fetchone() is not None
 
-    def prepare_name_reuse(self, resource_id, *, connection):
+    def prepare_name_reuse(self, resource_id, *, connection, allow_current=True):
         """Detach an allocation only after its scope has completed.
 
         The resource owner holds the name/directory exclusion and proves the
@@ -151,18 +152,20 @@ class LifecycleStore:
         of its replacement. Another scope must have finished all cleanup.
         """
         table = f'"{self.db.schema}".allocations'
-        row = connection.execute(f'SELECT * FROM {table} WHERE resource_id=%s FOR UPDATE',
-                                 (resource_id,)).fetchone()
+        row = connection.execute(f'''SELECT a.ordinal, a.scope_id, a.released, s.state
+            FROM {table} a JOIN "{self.db.schema}".scopes s ON s.id=a.scope_id
+            WHERE a.resource_id=%s FOR UPDATE OF a FOR SHARE OF s''', (resource_id,)).fetchone()
         if row is None:
             return
-        state = connection.execute(f'SELECT state FROM "{self.db.schema}".scopes WHERE id=%s FOR SHARE',
-                                   (row['scope_id'],)).fetchone()[0]
-        if row['scope_id'] == current_lifecycle() and state == 'open':
-            connection.execute(f'UPDATE {table} SET released=FALSE WHERE ordinal=%s', (row['ordinal'],))
+        ordinal, scope_id, released, state = row_values(row)
+        if allow_current and scope_id == current_lifecycle() and state == 'open':
+            connection.execute(f'UPDATE {table} SET released=FALSE WHERE ordinal=%s', (ordinal,))
             return
-        if not row['released'] or state != 'complete':
+        if not released or state != 'complete':
+            if not allow_current:
+                raise ValueError('Previous project allocation scope is still open')
             raise RuntimeError('Previous Project resource lifecycle cleanup is pending')
-        connection.execute(f'DELETE FROM {table} WHERE ordinal=%s', (row['ordinal'],))
+        connection.execute(f'DELETE FROM {table} WHERE ordinal=%s', (ordinal,))
 
     def actors(self, scope_id):
         """Residents assigned to this operation, including its new identities."""
@@ -209,41 +212,27 @@ def lifecycle_scope(scope_id='', *, actor=''):
             _CURRENT.reset(token)
 
 
-def record_allocation(resource_id, *, owner_id='', connection=None):
-    scope_id = current_lifecycle()
+def record_allocation(resource_id, *, owner_id='', connection=None, scope_id=None, require_owner=False):
+    if scope_id is None:
+        scope_id = current_lifecycle()
+        if resource_id.partition('_')[0] == 'notice':
+            return
     # Additional Workspaces survive unbinding and need explicit deletion.
     # Notices are durable operational history, not disposable test fixtures.
-    if not scope_id or resource_id.partition('_')[0] == 'notice':
+    if not scope_id:
         return
     store = LifecycleStore()
     if owner_id and not store.owns(scope_id, owner_id):
         return  # A lazy identity for an existing owner's root is a dependency.
     def insert(conn):
-        conn.execute(f'INSERT INTO "{store.db.schema}".allocations(resource_id,scope_id) '
-                     'VALUES (%s,%s) ON CONFLICT DO NOTHING', (resource_id, scope_id))
+        table = f'"{store.db.schema}".allocations'
+        result = conn.execute(f'INSERT INTO {table}(resource_id,scope_id) VALUES (%s,%s) ON CONFLICT DO NOTHING',
+                              (resource_id, scope_id))
+        if require_owner and not result.rowcount:
+            row = conn.execute(f'SELECT scope_id FROM {table} WHERE resource_id=%s', (resource_id,)).fetchone()
+            if row is None or row_values(row)[0] != scope_id:
+                raise ValueError("Registration allocation belongs to a different scope")
     if connection is None:
         store.db.write(insert)
     else:
         insert(connection)
-
-
-def release_completed_allocation(conn, resource_id):
-    """Release the slot for name reuse only after the previous scope has closed."""
-    from management_common.portal.database import _database_schema
-    scope = f'"{_database_schema("resource_lifecycle")}"'
-    allocation = conn.execute(
-        f"""SELECT s.state,a.released FROM {scope}.allocations a JOIN {scope}.scopes s ON s.id=a.scope_id
-        WHERE a.resource_id=%s FOR UPDATE OF a,s""",
-        (resource_id,),
-    ).fetchone()
-    if allocation:
-        state, released = (
-            allocation
-            if isinstance(allocation, tuple)
-            else (allocation["state"], allocation["released"])
-        )
-        if state != "complete" or not released:
-            raise ValueError("Previous project allocation scope is still open")
-        conn.execute(
-            f"DELETE FROM {scope}.allocations WHERE resource_id=%s", (resource_id,)
-        )

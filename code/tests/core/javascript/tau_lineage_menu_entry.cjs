@@ -19,7 +19,7 @@ const {PORTAL_COMPONENTS_STYLES}=require('./portal_components_styles.cjs');
    window.PortalInstructionClient={execute:()=>{throw new Error('Unexpected instruction');}};
    window.PortalAvatarEditor={loadAssets:async()=>{},read:async(kind,id)=>{avatarReads.push({kind,id});return null;},paint:node=>{node.textContent='L';},mount:()=>({close(){},destroy(){},isBusy:()=>false,hasUnsavedChanges:()=>false})};
   });
-  await p.addScriptTag({path:path.join(staticDir,'portal_scope_menu.js')});
+  await p.addScriptTag({path:path.join(staticDir,'portal_scope_menu.mjs')});
   await p.evaluate(()=>{
    window.openLocal=id=>PortalScopeMenu.open({kind:'lineage',id,record:{lineage_id:id,title:'Local Lineage',description:'Local fixture',function_blocks:[],nodes:[],allows:{UpdateLineage:true}},onOpenAdvanced:()=>{advancedCalls++;}});
   });

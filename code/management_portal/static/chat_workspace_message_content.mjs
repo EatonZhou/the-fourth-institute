@@ -1,4 +1,3 @@
-// @classic PortalChatWorkspaceMessageContent
 export default (() => {
   // What a chat message shows besides its text: Resident handoff cards and
   // forwarded references, the runtime status of a reply and its response sources,

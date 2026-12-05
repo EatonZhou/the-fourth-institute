@@ -1,11 +1,11 @@
 """Transactional, individually acknowledged deliveries of Resident terminal facts."""
 from __future__ import annotations
+from management_common.tasks import runtime as task_runtime
 
 import hashlib
 import json
 from . import publication_tasks as tasks
 
-from management_common.tasks import business_tasks
 from .family.relay_reference import MAX_RELAY_HOPS
 from .lineage.data_definitions import terminal_observers
 from .runtime.contracts import ResidentTerminalFact
@@ -47,6 +47,8 @@ def enqueue_terminal(connection, resident_id, job, status, at):
     eid = job.get("execution_id")
     if not eid:
         return
+    from .user_pending_question_storage import TABLE as recipients
+    connection.execute(f"DELETE FROM {recipients} WHERE source_resident_id=%s AND execution_id=%s", (resident_id, eid))
     enqueue_confirmation(connection, resident_id, eid)
     if not job.get("user_message_id") or job.get("operation") in {"backend_compact", "context_fork_create"}:
         return
@@ -117,7 +119,7 @@ def _deliver(item):
         subjects = {subject: (message, {} if subject == rid else
                     {"member_resident_id": rid, "member_message_id": mid})
                     for subject, message in item["subjects"].items()}
-        options = dict(completed_at=f["completed_at"], event_source_ids={item["source"]},
+        options = dict(execution_id=item["execution_id"], completed_at=f["completed_at"], event_source_ids={item["source"]},
                        subjects=subjects, ports=ports)
         with automatic_scope(actor):
             if status == "completed":
@@ -139,7 +141,12 @@ def run(task_id, payload):
                 (KIND, predecessor),
             ).fetchone():
                 return 1
-    return _deliver(payload)
+    from .graph.paths import MissingTerminalExecution
+    from management_common.tasks.attempts import TaskFailure
+    try:
+        return _deliver(payload)
+    except MissingTerminalExecution as exc:
+        return TaskFailure(str(exc))
 
 
 def settle_terminal(task_id, payload, reason=None):
@@ -153,4 +160,4 @@ def settle_terminal(task_id, payload, reason=None):
 
 
 def register():
-    business_tasks.register(KIND, run, settle_terminal, on_cancel=settle_terminal)
+    task_runtime.register(KIND, run, settle_terminal, on_cancel=settle_terminal)

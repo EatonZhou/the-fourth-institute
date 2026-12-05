@@ -7,6 +7,7 @@ import time
 from types import SimpleNamespace
 
 import pytest
+from tests.support.resident_quota_policy import put_quota_policy
 
 from management_portal.execution.accounts.accounts import ExecutionAccount, ExecutionAccounts
 from management_portal.execution.accounts.quota import quota_state
@@ -33,8 +34,6 @@ def scheduler():
     value = Scheduler(accounts=ExecutionAccounts((Adapter(),)), quota_reserve_enabled=True,
                       dispatch_interval_min_seconds=0, dispatch_interval_max_seconds=0)
     with value.changes.connect() as connection:
-        connection.execute("DELETE FROM execution_store_meta WHERE key LIKE %s", ('%:codex:paid_test',))
-        connection.execute("DELETE FROM execution_store_meta WHERE key=%s", ('quota_override:resident:resident_0123456789ab',))
         connection.execute("DELETE FROM capacity_settings WHERE capacity_key=%s", ('codex:paid_test',))
         connection.execute("DELETE FROM executions")
         connection.commit()
@@ -57,7 +56,7 @@ def quota(scheduler):
     return scheduler.health()['capacity_partitions']['codex:paid_test']['quota_reserve']
 
 
-def test_allow_credits_persists_and_manual_binding_close_keeps_option(scheduler):
+def test_allow_credits_persists_and_manual_binding_close_keeps_option(scheduler, put_quota_policy):
     scheduler.update_account_quota('paid_test', observation())
     assert not quota(scheduler)['credits_active']
     saved = configure(scheduler, allow_credits=True, close_threshold={'value': 0, 'unit': '%'})
@@ -66,7 +65,7 @@ def test_allow_credits_persists_and_manual_binding_close_keeps_option(scheduler)
     configure(restored)  # Old clients omit the new option.
     binding = 'resident:resident_0123456789ab'
     for revision, enabled in enumerate((True, False, True), 1):
-        restored.configure_binding_quota_overrides([{'binding_id': binding, 'revision': revision, 'enabled': enabled}])
+        put_quota_policy({'binding_id': binding, 'revision': revision, 'enabled': enabled})
         state = restored.binding_quota_states({binding: 'paid_test'})[binding]
         assert state['state'] == 'open'
         assert state['override_enabled'] is enabled
@@ -137,10 +136,10 @@ def test_invalid_threshold_rolls_back_paid_setting(scheduler):
 @pytest.mark.parametrize('scope', [{}, {'account_id': 'paid_test', 'operation_id': 'op'},
     {'account_id': 'paid_test', 'operation_id': 'op', 'execution_id': 'x', 'provider_session_ref': 's'},
     {'account_id': 'paid_test', 'operation_id': 'op', 'execution_id': ''}])
-def test_session_scope_validation_remains_strict(scheduler, scope):
+def test_session_scope_validation_remains_strict(scheduler, scope, put_quota_policy):
     with pytest.raises(ValueError, match='credits_scope'):
-        scheduler.configure_binding_quota_overrides([{'binding_id': 'resident:resident_0123456789ab',
-            'revision': 1, 'enabled': True, 'credits_scope': scope}])
+        put_quota_policy({'binding_id': 'resident:resident_0123456789ab',
+            'revision': 1, 'enabled': True, 'credits_scope': scope})
 
 
 from tests.support.family_quota_test_support import quota_family, ACTOR, owners, team  # noqa: E402,F401

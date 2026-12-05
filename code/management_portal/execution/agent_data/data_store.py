@@ -209,8 +209,8 @@ class AgentDataStore:
     def latest_input_execution(self, agent_id, message_id):
         return execution_inputs.latest(self, agent_id, message_id)
 
-    def terminal_input_execution(self, agent_id, message_id, *, status, observed_at):
-        return execution_inputs.terminal(self, agent_id, message_id, status=status, observed_at=observed_at)
+    def terminal_input_execution(self, agent_id, message_id, *, status, execution_id):
+        return execution_inputs.terminal(self, agent_id, message_id, status=status, execution_id=execution_id)
 
     def recent_input_executions(self, agent_id, *, limit):
         return execution_inputs.recent(self, agent_id, limit=limit)
@@ -577,9 +577,6 @@ class AgentDataStore:
     def message_agent_ids_many(self, message_ids):
         return self.chat.message_agent_ids_many(message_ids)
 
-    def question_candidate_page(self, after, *, limit, markers):
-        return self.chat.question_candidate_page(after, limit=limit, markers=markers)
-
     def read_chat_messages(
         self,
         agent_id: str,
@@ -626,6 +623,9 @@ class AgentDataStore:
         return self.chat.read_input_history(
             agent_id, sender, before_ordinal=before_ordinal, limit=limit,
         )
+
+    def chat_message_position(self, agent_id: str, message_id: str) -> dict | None:
+        return self.chat.chat_message_position(agent_id, message_id)
 
     def chat_message_ordinal(self, agent_id: str, message_id: str) -> int | None:
         return self.chat.chat_message_ordinal(agent_id, message_id)

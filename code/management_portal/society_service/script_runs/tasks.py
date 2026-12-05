@@ -1,4 +1,5 @@
 """Task projections for native script execution, completion delivery and retention."""
+from management_common.clock import utc_now
 
 from management_common.tasks.schema import task_table as table
 from management_common.tasks import store as task_store
@@ -44,7 +45,7 @@ def observation_deadline(started, timeout):
 
 
 def accept(connection, record):
-    started = instant(record.get("started_at")) or datetime.now(timezone.utc)
+    started = instant(record.get("started_at")) or utc_now()
     timeout = record.get("timeout_seconds")
     # Untimed native runs renew their observation horizon on positive liveness.
     deadline = observation_deadline(started, timeout)
@@ -68,7 +69,7 @@ def accept(connection, record):
 def record_outcome(connection, record):
     identifier = record["script_run_id"]
     step = record["status"]
-    finished = instant(record.get("finished_at")) or datetime.now(timezone.utc)
+    finished = instant(record.get("finished_at")) or utc_now()
     subject = record.get("lineage_id") or identifier
     actor = record.get("caller_id") or ""
     state = step if step in {"succeeded", "cancelled"} else "failed"

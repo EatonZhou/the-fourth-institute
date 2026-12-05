@@ -6,7 +6,6 @@ import threading
 from contextlib import contextmanager
 
 
-
 _IDLE_LIMIT = 2
 _REUSE_SECONDS = 5.0
 
@@ -97,9 +96,10 @@ class AdvisorySessions:
         generation, connection = cache.take(self.dsn)
         new_session = connection is None
         if new_session:
-            import psycopg
-            connection = psycopg.connect(self.dsn, autocommit=True, connect_timeout=30,
-                                         application_name=application_name)
+            from .connections import PhysicalConnection
+            connection = PhysicalConnection.connect(
+                self.dsn, autocommit=True, connect_timeout=30, application_name=application_name
+            )
         try:
             if new_session:
                 connection.execute("SET lock_timeout = '90s'")

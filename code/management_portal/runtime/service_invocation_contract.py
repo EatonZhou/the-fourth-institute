@@ -8,7 +8,9 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 
-PLAN_SCHEMA = "tfi.service-invocation-plan.v1"
+PLAN_SCHEMA = "tfi.service-invocation-plan"
+# Part of previously issued fingerprints, independent of the presentation schema.
+PLAN_FINGERPRINT_DOMAIN = "tfi.service-invocation-plan.v1"
 
 
 class ServiceInvocationConflict(OperationError):
@@ -51,7 +53,7 @@ def validate_manifest(batches: object) -> list[dict[str, str]]:
 
 def plan_fingerprint(job: Mapping[str, Any], batches: list[dict[str, str]]) -> str:
     identity = {name: job[name] for name in ("created_by", "surface", "search_id", "run_generation")}
-    return digest({"schema": PLAN_SCHEMA, **identity, "batches": validate_manifest(batches)})
+    return digest({"schema": PLAN_FINGERPRINT_DOMAIN, **identity, "batches": validate_manifest(batches)})
 
 
 def plan_fingerprint_matches(job: Mapping[str, Any], batches: list[dict[str, str]], fingerprint: object) -> bool:

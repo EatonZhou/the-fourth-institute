@@ -1,4 +1,5 @@
 """Resource-owned deletion state and cleanup contributions."""
+from management_common.tasks.kinds import cleanup_kind
 
 from contextlib import contextmanager
 
@@ -37,7 +38,7 @@ def apply_cleanup(service, cause, kind, attempt, actor):
         job = store.read_task(conn, kind, cause)
         if (
             not job
-            or kind != "deletion-cleanup." + deletions.SERVICES[job["owner_service"]]
+            or kind != cleanup_kind(job["owner_service"])
             or SERVICE_ACTORS[job["owner_service"]] != actor
             or job["attempts"] != attempt
             or "resource:*" not in job["payload"].get("steps", ())
@@ -58,7 +59,7 @@ def apply_cleanup(service, cause, kind, attempt, actor):
                 declared = "project" if object_kind == "project" else None
             if declared != object_kind:
                 continue
-            deletions._lock(conn, rid)
+            deletions.lock_identity(conn, rid)
             marker = deletions.get(conn, object_kind, rid)
             if not marker or marker["cause"] != cause:
                 continue
@@ -84,7 +85,7 @@ def apply_cleanup(service, cause, kind, attempt, actor):
     @contextmanager
     def current_deletion(object_kind, rid):
         with registry.database.transaction() as conn:
-            deletions._lock(conn, rid)
+            deletions.lock_identity(conn, rid)
             marker = deletions.get(conn, object_kind, rid)
             yield bool(marker and marker["cause"] == cause and store.owned_attempt(conn, job))
 

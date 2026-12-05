@@ -1,6 +1,5 @@
 import PortalChatWorkspaceMessages from "./chat_workspace_messages.mjs";
 import "./portal_ui_primitives.js";
-// @classic PortalChatWorkspaceSearch
 export default (() => {
   // Searching a conversation: the search owns only its query and results; the
   // messages and moving to a result stay with the Workspace and its history

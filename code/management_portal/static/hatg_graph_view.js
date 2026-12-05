@@ -1,6 +1,6 @@
 import { controlContent } from "/static/hatg_control_settings.js";
 import { default as PortalLineageProgram } from "/static/lineage_program.mjs";
-import { default as PortalDetailSurface } from "/static/portal_detail_surface.mjs";
+import "/static/portal_detail_surface.mjs";
 import { PortalHatgGraph } from "/static/lineage_graph.js";
 import { LineageTemplates } from "/static/lineage_templates.js";
 
@@ -215,7 +215,6 @@ export const PortalHatgGraphView = (() => {
         await Promise.all([
           window.PortalUIPrimitives.loadAsset("/static/portal_resident_menu.css"),
           window.PortalUIPrimitives.loadAsset("/static/portal_workspace_menu.css"),
-          window.PortalUIPrimitives.loadAsset("/static/portal_detail_surface.js", {ready: () => PortalDetailSurface}),
           window.PortalUIPrimitives.loadAsset("/static/portal_workspace_menu.js", {ready: () => window.PortalWorkspaceMenu}),
         ]);
         if (!isCurrent() || openSequence !== workspaceMenuOpenSequence) return;

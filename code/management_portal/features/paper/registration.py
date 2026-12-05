@@ -128,7 +128,7 @@ def create_paper_registration_draft(payload: dict, actor: str) -> dict:
     draft_dir.mkdir(parents=True, exist_ok=False)
     _paper_registration_draft_pdf(upload_id).write_bytes(pdf)
     draft = {
-        "schema": "tfi.paper_registration_draft.v1",
+        "schema": "tfi.paper_registration_draft",
         "upload_id": upload_id,
         "filename": filename,
         "actor": str(actor or ""),

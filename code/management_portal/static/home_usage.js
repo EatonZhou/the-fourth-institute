@@ -389,10 +389,7 @@
       if (usageRefresh) return usageRefresh;
       usageRefresh = window.PortalRefreshCoordinator.create({
         key: () => `home-token-usage:${currentPortalUsername() || "anonymous"}`,
-        interval: () => !usageError && (usageData?.refreshing || usageData?.status === "loading") ? 3000 : 300000,
-        hiddenInterval: 300000,
-        pauseWhenHidden: false,
-        initialDelay: 300000,
+        ...window.PortalRefreshCoordinator.contentOptions("home_status", () => "usage"),
         fetch: ({force = false, signal} = {}) => window.PortalInstructionClient.execute("GetAgentUsageSummary", { refresh: force }, { signal }),
         apply: acceptUsageSnapshot,
         onError: error => {

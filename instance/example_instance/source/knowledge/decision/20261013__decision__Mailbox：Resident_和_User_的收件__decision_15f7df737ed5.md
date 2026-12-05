@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-10-13'
 version:
-  number: 86
+  number: 87
   created_at: "2026-10-12T17:40:00Z"
   created_by:
     user: "ET"
     agent: "resident_0b07d8e39e01"
-  updated_at: "2026-12-05T13:47:45Z"
+  updated_at: "2026-12-05T19:21:57Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -33,15 +33,15 @@ links:
   - /opt/tfi/the-fourth-institute-dev/code/management_common/principal/principal_core.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/web_isa.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/mailbox_todos.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_mailbox_todos.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_mailbox_todos.mjs
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/views/agent_conversation_index_backend.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/views/conversation_index_projection.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/views/conversation_completion.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/http_portal_session.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/serve_management_portal.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/conversation_projection_domain.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_chat_workspace.js
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_agent_inbox.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_chat_workspace.mjs
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_agent_inbox.mjs
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_conversation_store.js
   - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_resident_mailbox.py
   - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_resident_mailbox_requeue.py
@@ -242,7 +242,7 @@ Mailbox 的历史分组查询从消息 ID 索引定位源 Segment，再沿 `mess
   },
   "content_parts": [{
     "type": "mailbox",
-    "schema": "tfi.mailbox-content.v1",
+    "schema": "tfi.mailbox-content",
     "members": [
       {"message_id": "<original_a>"},
       {"message_id": "<original_b>"}
@@ -281,7 +281,7 @@ Conversation Index（会话索引）是 Mailbox 背后由服务端生成的摘�
 | 阅读状态行 | 服务端为每位用户、每个条目保存的一行（Portal UI 的 `conversation_states`）：最新提醒的位置、读到的位置、置顶位置、免打扰偏好、清除时间和修订号。最新提醒位置大于读到的位置时条目未读；没有行的条目是已读、未置顶。 |
 | 提醒 | 值得用户注意的新事件把这一行的提醒位置推进到新位置：给他的结果、发给他的消息、发给他的通知、Notice Board 中提到他。提醒同时记下事件的标识，同一事件再次送达不再提醒。 |
 | 修订号（`read_revision`） | 一行每次变化（提醒、已读、未读、置顶、免打扰、清除）都从同一个序列取得更大的修订号。条目、角标汇总、Resident 状态快照和指令结果都带着它；浏览器只接受比手中更新的状态（decision_18abbdef3da3），`GetMailbox(user_id)` 条目的 `version` 也是它。 |
-| 清除时间 | 用户“清除全部”时，服务端为每个条目记下它当时的活动时间（`updated_at`）。活动时间不晚于清除时间的条目保持隐藏；出现新活动或新提醒后重新显示。分页读取 Resident 对话时，SocietyService 在读取身份和摘要之前就跳过这些隐藏的对话，每页用仍会显示的对话填满（weihao 有 502 个隐藏对话时，第一页原先只剩 13 条，后面各页为空）。 |
+| 清除时间 | 用户“清除全部”时，服务端为每个条目记下它当时的活动时间（`updated_at`）。活动时间不晚于清除时间的条目保持隐藏；出现新活动或新提醒后重新显示。分页读取 Resident 对话时，SocietyService 在读取身份和摘要之前就跳过这些隐藏的对话，每页用仍会显示的对话填满。 |
 
 阅读状态行只属于这位用户，只影响他自己的 Mailbox。
 

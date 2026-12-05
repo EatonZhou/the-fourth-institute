@@ -1,4 +1,5 @@
 from __future__ import annotations
+from management_common.clock import utc_now
 
 import json
 import logging
@@ -12,7 +13,7 @@ from typing import Any
 
 
 LOGGER = logging.getLogger(__name__)
-SCHEMA = "tfi.provider-transport.v1"
+SCHEMA = "tfi.provider-transport"
 PHASES = {"opening_response", "reading_response_body", "decoding_response_json"}
 ERROR_KINDS = {"none", "timeout", "read_timeout", "http_error", "tls_error", "connection_error", "url_error", "invalid_json", "unknown"}
 
@@ -69,7 +70,7 @@ class ProviderTransportObservation:
         self.phase = "opening_response"
         self.value = {
             "schema": SCHEMA,
-            "started_at": datetime.now(timezone.utc).isoformat(),
+            "started_at": utc_now().isoformat(),
             "finished_at": None,
             "request": {"characters": len(serialized_payload.decode("utf-8")), "utf8_bytes": len(serialized_payload),
                         "timeout_seconds": timeout_seconds},
@@ -91,11 +92,11 @@ class ProviderTransportObservation:
 
     def body_received(self, body: bytes) -> None:
         self.value["response"].update(body_complete=True, body_bytes=len(body))
-        self.value["finished_at"] = datetime.now(timezone.utc).isoformat()
+        self.value["finished_at"] = utc_now().isoformat()
 
     def finish(self, failure: Exception | None, observer: Callable[[dict], None] | None) -> None:
         if self.value["finished_at"] is None:
-            self.value["finished_at"] = datetime.now(timezone.utc).isoformat()
+            self.value["finished_at"] = utc_now().isoformat()
         now = self._end_phase()
         self.value["durations_ms"]["total"] = max(0, (now - self.started) * 1000)
         kind = "none" if failure is None else "unknown"

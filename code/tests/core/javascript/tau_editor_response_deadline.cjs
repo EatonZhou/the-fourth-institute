@@ -3,15 +3,15 @@ const assert = require('node:assert/strict'), fs = require('node:fs'), path = re
 const code = path.resolve(__dirname, '../../..');
 const { chromium } = require(path.resolve(__dirname, "../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright"));
 const { observeEditorResponses } = require(process.env.EDITOR_OBSERVER_SOURCE || path.join(code, 'management_portal/features/test_framework/tau_workbench_editor_evidence.js'));
-const native = fs.readFileSync(path.join(code, 'management_portal/static/portal_projections.js'), 'utf8');
+const native = fs.readFileSync(path.join(code, 'management_portal/static/portal_projections.mjs'), 'utf8');
 const workbenchId = 'workbench_111111111111';
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 const reports = [], calls = [], held = [];
 let mode = 'held';
 const body = JSON.stringify({ code: 'fixture.binding_conflict', error: 'PRIVATE-FIXTURE-ERROR', details: { secret: 'PRIVATE-FIXTURE' }, commit_state: 'not_committed', retryable: false });
 const server = http.createServer(async (req, res) => {
-  if (req.url === '/') return res.end('<!doctype html><script src="/static/portal_projections.js"></script><main>Local transport fixture</main>');
-  if (req.url === '/static/portal_projections.js') { res.setHeader('Content-Type', 'text/javascript'); res.end(native); return; }
+  if (req.url === '/') return res.end('<!doctype html><script src="/static/portal_projections.mjs"></script><main>Local transport fixture</main>');
+  if (req.url === '/static/portal_projections.mjs') { res.setHeader('Content-Type', 'text/javascript'); res.end(native); return; }
   if (req.url !== '/api/workbenches/facade') { res.statusCode = 404; res.end(); return; }
   let text = ''; for await (const chunk of req) text += chunk;
   calls.push(JSON.parse(text));
@@ -100,7 +100,7 @@ const server = http.createServer(async (req, res) => {
     const callCount = calls.length;
     await delay(20); assert.equal(calls.length, callCount, 'observer sends no retries or other requests');
     assert.throws(() => observeEditorResponses(page, { ...options, bodyTimeoutMs: Infinity }), /Invalid/);
-    const report = { status: 'passed', reports, native_client: 'portal_projections.js',
+    const report = { status: 'passed', reports, native_client: 'portal_projections.mjs',
       scope: 'local HTTP only; intentionally held original native responses; no production UI/business replay; observation deadlines are not caller RTT', formal_acceptance: false };
     if (process.env.TAU_EDITOR_DEADLINE_EVIDENCE) fs.writeFileSync(process.env.TAU_EDITOR_DEADLINE_EVIDENCE, JSON.stringify(report, null, 2) + '\n');
     console.log(JSON.stringify(report));

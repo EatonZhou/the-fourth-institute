@@ -8,7 +8,9 @@ from tests.support.cross_owner_storage_test_support import owners, ACTOR
 @pytest.mark.parametrize('accepted_before_loss',[False,True])
 def test_material_projection_failure_retry_keeps_identity(owners,monkeypatch,accepted_before_loss):
     import tempfile
-    from management_portal.features.paper import chat_research as research; from management_portal.web import portal_ui_state, personal_ama
+    from management_portal.features.paper import chat_research as research
+    from management_portal.web import personal_ama
+    from management_portal.identity import presentation_store as portal_ui_state
     from management_portal.society_service import get_society_service
     monkeypatch.setattr(tempfile,'tempdir',str(owners.root))
 

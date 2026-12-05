@@ -8,6 +8,7 @@ const {chromium}=require(path.resolve(__dirname,"../../../management_portal/feat
     await page.addInitScript(lineageId=>{
       document.addEventListener('DOMContentLoaded',()=>{
         window.bootReady=(async()=>{
+          await window.workshopFixtureReady;
           const query=new URLSearchParams(location.search);
           PortalI18n.apply('zh-CN');
           window.PortalIdentity={username:()=>query.get('account')||'sample_admin',peek:()=>({}),userId:async()=>'sample_admin',listUIAssociations:async()=>({items:[]})};

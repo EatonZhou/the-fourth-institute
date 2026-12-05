@@ -18,7 +18,7 @@ def test_delivery_wakes_only_after_commit_and_preserves_resident_order(monkeypat
             row = tasks.store.read_task(c, kind, key)
             observed.append((key, row["payload"]["revision"]))
 
-    monkeypatch.setattr(tasks.business_tasks, "advance", committed)
+    monkeypatch.setattr(tasks.task_runtime, "advance", committed)
     with pytest.raises(RuntimeError, match="rollback"):
         with db.transaction() as c:
             delivery_storage.stage(c, rid, "m", 1, True)

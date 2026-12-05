@@ -19,7 +19,7 @@ def write(root: Path, relative: str, text: str) -> Path:
 
 
 def pin(root: Path, ids: dict[str, str]) -> None:
-    write(root, "tests/cases/case_ids.json", json.dumps({"schema": "tfi.test-case-ids.v1", "ids": ids}))
+    write(root, "tests/cases/case_ids.json", json.dumps({"schema": "tfi.test-case-ids", "ids": ids}))
 
 
 def catalog_of(root: Path):

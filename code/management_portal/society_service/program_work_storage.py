@@ -8,6 +8,7 @@ identities. Terminal observations remain in Trigger Path steps. Component work r
 """
 from __future__ import annotations
 
+import json
 import logging
 from collections.abc import MutableMapping
 from contextlib import contextmanager
@@ -35,12 +36,7 @@ LOGGER = logging.getLogger(__name__)
 def recovery_lineage_ids(connection: Any) -> set[str]:
     """Discover pending Program deliveries without opening idle definitions."""
     return {row["lineage_id"] for row in connection.execute("""
-        SELECT lineage_id FROM lineage_program_work WHERE collection='event_wires' AND (NOT payload ? 'recovery_blocked'
-            OR NOT payload ? 'owner_recovery_checked')
-        UNION SELECT r.lineage_id FROM wire_delivery_receipts r
-            JOIN lineage_edges e ON e.lineage_id=r.lineage_id AND e.edge_id=r.wire_id
-            WHERE r.status='reserved' AND EXISTS (SELECT 1 FROM conversation_input_states s
-                WHERE s.resident_id=e.target_node_id AND s.message_id=r.message_id)
+        SELECT lineage_id FROM lineage_program_work WHERE collection='event_wires' AND NOT payload ? 'recovery_blocked'
         UNION SELECT lineage_id FROM lineage_program_work WHERE collection='expired_deliveries' AND NOT payload ? 'recovery_blocked'
         UNION SELECT lineage_id FROM lineage_program_work
             WHERE collection='component_states' AND COALESCE(payload->'pending_deliveries','{}'::jsonb)<>'{}'::jsonb
@@ -157,6 +153,10 @@ def _write_rows(connection: Any, lineage_id: str, field: str, old: Rows, new: Ro
             "DO UPDATE SET position=excluded.position,payload=excluded.payload",
             changed,
         )
+        if field in {"event_wires", "expired_deliveries"} or (field == "component_states" and any(
+                json.loads(value[-1]).get("pending_deliveries") for value in changed)):
+            from .background_tasks import schedule_program
+            schedule_program(connection, lineage_id)
 
 
 class _Objects(MutableMapping):

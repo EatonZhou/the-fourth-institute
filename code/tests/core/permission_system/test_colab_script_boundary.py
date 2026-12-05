@@ -43,7 +43,6 @@ def domain(monkeypatch, tmp_path):
     store = Store()
     owner = PARPermissions(store)
     monkeypatch.setattr(permission_system, 'active', lambda: owner)
-    monkeypatch.setattr(permission_system, '_off', lambda: False)
     with store.transaction() as con:
         store.add(con, [Entry('colab-contributor', 'permit', 'alice', '@contributor', DEVICE),
                         Entry('colab-viewer', 'permit', 'bob', '@viewer', DEVICE),

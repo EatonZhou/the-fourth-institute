@@ -80,7 +80,7 @@ def main(argv=None):
     parser.add_argument('--resident-id', required=True)
     args = parser.parse_args(argv)
     def call(name, **arguments):
-        response = execute(args.resident_id, {'schema': 'tfi.hatg-instruction.v2', 'instruction': name,
+        response = execute(args.resident_id, {'schema': 'tfi.hatg-instruction', 'instruction': name,
                            'arguments': arguments, 'idempotency_key': 'reset-reminder:' + uuid.uuid4().hex},
                            request_timeout=30, max_attempts=1)
         return response['result']

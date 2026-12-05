@@ -14,17 +14,17 @@ APP = Path(__file__).resolve().parents[2] / "management_portal/workbench/develop
 SUITE = APP / "tests"
 # Standalone Node suites predating the .test.mjs naming convention.
 EXTRA = {
-    "test_tfi_projection_format_compatibility_evolution.mjs",
-    "test_tfi_projection_format_compatibility_evolution_loading.mjs",
-    "test_tfi_projection_format_compatibility_progress.mjs",
-    "test_tfi_projection_format_compatibility_shared.mjs",
+    "test_tfi_projection_format_evolution.mjs",
+    "test_tfi_projection_format_evolution_loading.mjs",
+    "test_tfi_projection_format_progress.mjs",
+    "test_tfi_projection_format_shared.mjs",
     "test_tfi_projection_format_producers.mjs",
 }
 ESBUILD = {
     "architecture-protocol-workbench.test.mjs",
     "architecture-renderer-ownership.test.mjs",
     "instruction-workbench-renderer-d066.test.mjs",
-    "test_tfi_projection_format_compatibility_evolution_loading.mjs",
+    "test_tfi_projection_format_evolution_loading.mjs",
 }
 PYTHON = {"architecture-provider-typed-example.test.mjs", "instruction-workbench.test.mjs"}
 

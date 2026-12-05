@@ -1,5 +1,5 @@
 {
-  "schema": "tfi.reset-announcement-sources.v1",
+  "schema": "tfi.reset-announcement-sources",
   "selection_policy": "Prefer sustained updates, public readership evidence, dated records and corrections. Readership is not proof of accuracy; syndicated copies are not independent corroboration.",
   "sources": [
     {

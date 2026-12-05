@@ -6,6 +6,7 @@ const {chromium}=require("../../../management_portal/features/test_framework/tau
  try{
   await page.addInitScript(lineageId=>document.addEventListener('DOMContentLoaded',()=>{
    window.boot=(async()=>{
+          await window.workshopFixtureReady;
     PortalI18n.apply('zh-CN');window.PortalIdentity={username:()=>'sample_admin',peek:()=>({}),userId:async()=>'sample_admin',listUIAssociations:async()=>({items:[]})};
     window.PortalAPI={get:url=>fetch(url).then(r=>r.json())};window.PortalNav={personalAssistantTarget:async()=>null,loadChatWorkspace:async()=>{}};
     window.execute=async(instruction,args={},options={})=>{if(instruction==='GetLineageDirectory')return fetch('/lineage/api/lineages').then(response=>response.json());const d=await(await fetch('/rpc',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({instruction,arguments:args,options})})).json();if(d.error)throw Error(d.error.message);return d.result;};

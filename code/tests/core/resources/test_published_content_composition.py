@@ -129,7 +129,7 @@ def test_new_empty_owner_schemas_accept_verified_content(engineering_tool_bundle
     (project / 'summary.md').write_text('Synthetic seed project')
     with configured_runtime(instance=instance, database_namespace=configuration().database_namespace + '_e5'):
         manifest = {'run_id': instance.document['seed_version'],
-                    'minimal_seed': {'schema': 'tfi.minimal-seed.v1', 'source_sha256': '0'*64,
+                    'minimal_seed': {'schema': 'tfi.minimal-seed', 'source_sha256': '0'*64,
                                      'projects': [{'id': 'SeedProject', 'description': 'Seed', 'optional': False}]}}
         assert initialize(manifest, instance)['work_dispatched'] is False
         with pytest.raises(RuntimeError, match='Install published permission'):

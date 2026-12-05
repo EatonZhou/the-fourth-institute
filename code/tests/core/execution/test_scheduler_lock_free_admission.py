@@ -151,6 +151,9 @@ def test_unattributed_usage_counts_a_range_once_when_counters_race(scheduler, mo
 
     :design-point:
     """
+    from management_portal.execution.agent_data.data_store import get_agent_data_store
+    get_agent_data_store().ensure_provider_session(agent_id="resident_0123456789ab", actor_ref="test", provider="claude", backend_route_id="one",
+                                                   backend_session_id="race")
     request = {
         "provider": "claude", "service_type": "agent_session",
         "session": {"backend_route_id": "one"}, "metadata": {"resident_id": "resident_0123456789ab"},
@@ -171,7 +174,7 @@ def test_unattributed_usage_counts_a_range_once_when_counters_race(scheduler, mo
 
     def count(name):
         counts[name] = scheduler.record_unattributed_token_usage(
-            "self_started_usage:claude:race", expected="", watermark="2026-10-16T01:00:05Z",
+            ("claude", "one", "race"), expected="", watermark="2026-10-16T01:00:05Z",
             request=request, requests=usage,
         )
 
@@ -187,4 +190,4 @@ def test_unattributed_usage_counts_a_range_once_when_counters_race(scheduler, mo
     second.join(10)
 
     assert counts == {"first": 1, "second": 0}
-    assert scheduler.usage_watermarks(["self_started_usage:claude:race"])["self_started_usage:claude:race"] == "2026-10-16T01:00:05Z"
+    assert scheduler.usage_watermarks([("claude", "one", "race")])[("claude", "one", "race")] == "2026-10-16T01:00:05Z"

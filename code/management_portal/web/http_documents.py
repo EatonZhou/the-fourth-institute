@@ -61,9 +61,6 @@ def _serve_bytes(
             username,
         )
         from management_portal.web import frontend_manifest
-        if b"script-group" in data:
-            from .script_groups import expand_document
-            data = expand_document(data.decode("utf-8")).encode("utf-8")
         data = frontend_manifest.expand_feature_pages(data)
         data = frontend_manifest.declare_workbench_entry(data, getattr(handler, "path", ""))
         if b"/static/portal_themes.css" in data:

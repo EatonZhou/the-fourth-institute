@@ -3,7 +3,6 @@ import PortalProjectionHost from "./projection_host.mjs";
 import PortalWorkbenchCatalog from "./portal_workbench_catalog.mjs";
 import PortalDevelopmentWorkspace from "./development_workspace.mjs";
 import PortalResidentService from "./portal_resident_service.mjs";
-// @classic
 export default (() => {
   "use strict";
   const content = document.getElementById("projectionContent");

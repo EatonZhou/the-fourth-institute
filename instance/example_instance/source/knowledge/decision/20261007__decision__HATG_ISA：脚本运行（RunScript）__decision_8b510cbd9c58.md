@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-10-07'
 version:
-  number: 43
+  number: 44
   created_at: "2026-10-07T03:07:05Z"
   created_by:
     user: "weihao"
     agent: "resident_dfadf5a85ef9"
-  updated_at: "2026-12-05T13:47:53Z"
+  updated_at: "2026-12-05T19:21:56Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -48,8 +48,8 @@ Lineage 中有一类工作只需要按明确规则执行，不需要模型判断
 
 | 指令 | 改变状态 | 作用 | 默认方案要求 |
 | --- | --- | --- | --- |
-| `RunScript` | 是 | 在主机上启动一次脚本运行，立即返回运行 ID | 对 `lineage_id` 有 @admin |
-| `GetScriptRun` | 否 | 读取一次脚本运行的状态、输出字段和产物清单 | 对 `lineage_id` 有 @viewer |
+| `RunScript` | 是 | 在主机上启动一次脚本运行，立即返回运行 ID | 默认对 `lineage_id` 有 @admin。固定运维 Lineage 的标准 Colab 入口检查配置设备的 @contributor |
+| `GetScriptRun` | 否 | 读取一次脚本运行的状态、输出字段和产物清单 | 对 `lineage_id` 有 @viewer，或调用者持有设备 @contributor 并读取自己经标准入口启动的 Colab 运行 |
 | `ListScriptRuns` | 否 | 按 Lineage、Effect、状态或脚本文件列出脚本运行 | 对 `lineage_id` 有 @viewer |
 | `ReadScriptRunOutput` | 否 | 按字节偏移读取脚本日志。 | 对 `lineage_id` 有 @viewer |
 | `CancelScriptRun` | 是 | 停止一次正在进行的脚本运行 | 对 `lineage_id` 有 @admin |
@@ -106,7 +106,7 @@ Lineage 中有一类工作只需要按明确规则执行，不需要模型判断
 
 脚本以 Portal 服务所属的操作系统账号直接在主机上运行。它能访问该用户可访问的全部文件、凭证目录、本地服务套接字和网络，使用真实 HOME、PATH 与主机 /tmp，不隔离 PID、IPC 或 UTS。能调用 RunScript 的主体因此拥有该服务账号的主机权限；这是部署采用的能力边界。
 
-默认方案要求对所属 Lineage 有 `@admin`（weihao 2026-10-19）。Lineage 在 R 树中挂在所属 Project 下，所以 Project 的 admin（默认方案中包括该 Project 的 Resident）能在本 Project 的 Lineage 中运行脚本，对其他 Project 的 Lineage 只有 viewer，不能运行；不属于 Project 的 Lineage 按它在 R 树中的位置判定。判定用的 Lineage 与运行所属的 Lineage 由同一段代码确定：Effect 内取激活的 Lineage，Resident 省略 `lineage_id` 时取其所在 Lineage，User 省略时以缺少 `lineage_id` 拒绝；省略参数不会落到其他节点或免检。weihao 2026-10-19 接受“项目 admin 通过 RunScript 得到无沙箱的主机脚本能力”：例如 Resident 可以用 RunScript 编译文章，不需要为编译另设指令。以 Portal 服务身份运行的 Effect 不经过权限判定。脚本调用 ISA 时仍逐次以发起者为执行者、按发起者自身的权限检查相应指令。
+默认方案要求对所属 Lineage 有 `@admin`。固定运维 Lineage 的标准 Colab 入口检查 `arguments.resource_id` 所指配置设备的 `@contributor`。匹配条件包括已安装脚本的绝对路径、Python 解释器、默认工作目录、空 argv 以及未指定互斥键。Lineage 在 R 树中挂在所属 Project 下，所以 Project 的 admin（默认方案中包括该 Project 的 Resident）能在本 Project 的 Lineage 中运行脚本，对其他 Project 的 Lineage 只有 viewer，不能运行；不属于 Project 的 Lineage 按它在 R 树中的位置判定。判定用的 Lineage 与运行所属的 Lineage 由同一段代码确定：Effect 内取激活的 Lineage，Resident 省略 `lineage_id` 时取其所在 Lineage，User 省略时以缺少 `lineage_id` 拒绝；省略参数不会落到其他节点或免检。项目 admin 可以通过 RunScript 运行主机脚本。例如 Resident 可以用 RunScript 编译文章，不需要为编译另设指令。以 Portal 服务身份运行的 Effect 不经过权限判定。脚本调用 ISA 时仍逐次以发起者为执行者、按发起者自身的权限检查相应指令。
 
 - **每次运行交由 Portal 进程外的原生执行单元。** Linux 使用用户级 systemd 临时单元，保留 KillMode=control-group 与 15 秒停止宽限；macOS 启动独立会话的 runner，持久记录进程身份，取消时核对身份后停止进程组；Windows 使用独立 runner 和命名 Job Object 管理进程树，取消、超时与清理均核对原生所有权。Portal Web 重启不会中断已启动的脚本。三平台均支持正式运行入口；解释器、权限或原生进程能力缺失时明确拒绝。
 - **Linux 环境来自用户级 systemd 管理器；macOS 与 Windows runner 仅接收主机用户、PATH、语言、临时目录及系统启动所需环境白名单。** 启动边界显式传入所选实例的 `PORTAL_INSTANCE_ROOT`，通过实例清单解析各区域，不传递数据库 URL 或服务凭据。Linux 使用独立的 --setenv 参数。发起服务环境缺少 XDG_RUNTIME_DIR 或 DBUS_SESSION_BUS_ADDRESS 时，Linux 启动边界从当前 UID 的 /run/user/<uid> 与其中已存在的 bus 恢复这两项，供 systemd-run --user 连接用户管理器；它们只用于启动客户端，不通过 --setenv 传给脚本。不得通配转发 PORTAL_* 或补读旧环境变量。runner 再向脚本加入 PORTAL_SCRIPT_*、PORTAL_ISA_SOCKET、PATH、PYTHONPATH、NODE_PATH。Portal 不将服务进程的数据库连接或密钥环境变量加入该白名单；这不限制脚本直接访问主机。

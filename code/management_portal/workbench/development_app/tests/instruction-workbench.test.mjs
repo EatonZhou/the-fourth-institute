@@ -17,6 +17,21 @@ test('catalog needs no commit or timestamp to be read', () => {
   assert.equal(sourceForLesson('ReadResource').includes('/commit/'), false);
 });
 
+test('fixture matches the complete ListInstructions directory and its declarations', () => {
+  const probe = [
+    'import json, sys',
+    'from management_portal.hatg.routing import instruction_page, declaration_for',
+    'snapshot = json.load(sys.stdin)',
+    'items, cursor = instruction_page(group="all", detail=True)',
+    'assert not cursor and items == snapshot["instructions"]',
+    'schemas = {item["instruction"]: declaration_for(item["instruction"]).schema() for item in items}',
+    'assert schemas == snapshot["schemas"]',
+  ].join('\n');
+  execFileSync(process.env.PROJECTION_TEST_PYTHON || 'python3', ['-c', probe], {
+    cwd: new URL('../../../../', import.meta.url), input: JSON.stringify(catalog),
+  });
+});
+
 test('the published ISA has renamed instructions and no deleted entry points', () => {
   for (const name of ['Functionalize', 'Unfunctionalize', 'UpdateProviderAccount', 'UpdateUserCategory'])
     assert.ok(catalog.schemas[name], name);
@@ -24,7 +39,7 @@ test('the published ISA has renamed instructions and no deleted entry points', (
     'ListFunctionBlocks','GetResidentState','CancelMailboxItem','ListMailbox','EmitEvent','GetTriggerPathStep','GetFunctionBlock',
     'PublishRelease', 'SetColabSessionRunning', 'InstallProviderRuntime', 'CheckArticleRestore', 'RestoreArticle', 'GetResearchMapDigest',
     'UpdatePostMarks', 'SetPostPinned', 'SetPostFeatured', 'GetKnowledgeTags', 'UpdateKnowledgeTags',
-    'CreateWire', 'MoveResident', 'RelayFamilyMessage']) {
+    'CreateWire', 'MoveResident', 'RelayFamilyMessage', 'GetGpuStatus']) {
     assert.equal(catalog.schemas[name], undefined, name);
     assert.equal(catalog.instructions.some(item => item.instruction === name), false, name);
     assert.equal(lessonFor(name), null, name);
@@ -135,7 +150,7 @@ test('receipts preserve the distinction between delivery, running, observation a
   assert.ok(experiment('ReadResource', 'large', true).result.download_url);
   assert.equal(experiment('ReadResource', 'large', true).result.text, undefined);
   assert.equal(experiment('WatchConversationEvents', 'empty', true).result.high_watermark, 16);
-  assert.deepEqual(experiment('GetGpuStatus', 'unknown', true).result.devices, []);
+  assert.deepEqual(experiment('GetDeviceStatus', 'unknown', true).result.devices, []);
 });
 test('updated user, mailbox and cancellation lessons explain their actual state boundaries', () => {
   assert.equal(experiment('UpdateUser','invalid',true).result.error,'instruction.invalid_arguments');

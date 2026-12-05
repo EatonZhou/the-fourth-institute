@@ -42,12 +42,8 @@ def record_open(payload, *, actor):
         raise KeyError(identifier)
     get_resource_service().get(identifier, actor=actor)
     with presentation_store.database().transaction("recent:" + actor + ":" + identifier) as connection:
-        row = connection.execute("""INSERT INTO associations(actor,namespace,association_key,value_json,updated_at)
-            VALUES (%s,%s,%s,'{}',clock_timestamp())
-            ON CONFLICT(actor,namespace,association_key) DO UPDATE
-            SET updated_at=GREATEST(associations.updated_at,clock_timestamp())
-            RETURNING updated_at""", (actor, NAMESPACE, identifier)).fetchone()
-    return {"paper_id": identifier, "last_read_at": row[0].isoformat()}
+        opened_at = presentation_store.touch_association(connection, actor, NAMESPACE, identifier)
+    return {"paper_id": identifier, "last_read_at": opened_at.isoformat()}
 
 
 def _cursor(value):
@@ -84,13 +80,7 @@ def list_recent(params, *, actor):
     visible = []
     with presentation_store.database().read() as connection:
         while len(visible) <= limit:
-            condition, values = "", [actor, NAMESPACE]
-            if after:
-                condition = " AND (updated_at,association_key) < (%s::timestamptz,%s)"
-                values.extend(after)
-            rows = connection.execute("SELECT association_key,updated_at FROM associations "
-                "WHERE actor=%s AND namespace=%s" + condition +
-                " ORDER BY updated_at DESC,association_key DESC LIMIT %s", (*values, limit + 1)).fetchall()
+            rows = presentation_store.recent_associations(connection, actor, NAMESPACE, after, limit + 1)
             if not rows:
                 break
             ids = [row["association_key"] for row in rows if not is_deleted(row["association_key"])]

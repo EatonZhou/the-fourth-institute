@@ -461,7 +461,7 @@ class WindowsInstallerTests(unittest.TestCase):
             # This synthetic bundle has no generated browser assets.
             (root / "code/scripts/build_frontend_assets.py").write_text('print("TFI_FRONTEND_OUTPUTS=[]")\n')
             (root / "INSTALL.md").write_text("fixture")
-            spec = {"schema": "tfi.instance-seed.v1", "engineering": {
+            spec = {"schema": "tfi.instance-seed", "engineering": {
                 "files": files, "run_id": "fixture", "supervisor_resident_id": "",
                 "database": {"path": "database/distribution.sql", "format": "postgresql-sql",
                              "sha256": prepare_install.digest(seed / "database/distribution.sql")},

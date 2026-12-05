@@ -10,6 +10,7 @@ import subprocess
 
 import pytest
 
+from management_portal.web.page_bootstrap import inject_site_name
 from management_portal.web.page_renderers import render_knowledge_html
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -32,11 +33,11 @@ def test_article_detail_page_marks_its_body_to_hide_the_link_graph():
 def test_page_loads_its_parts_before_the_root_script():
     """页面先加载各部件脚本再加载根脚本，所列文件都存在，同前缀的静态脚本都被加载"""
     html = render_knowledge_html().decode()
-    scripts = re.findall(r'<script src="/static/(knowledge_board[a-z_]*\.js)"></script>', html)
+    scripts = re.findall(r'<script defer src="/static/(knowledge_board[a-z_]*\.js)"></script>', html)
     assert scripts[-1] == "knowledge_board.js" and len(scripts) > 1
     assert all((STATIC / name).is_file() for name in scripts)
     assert set(scripts) == {path.name for path in STATIC.glob("knowledge_board*.js")}
-    assert html.index("/static/portal_board_shell.js") < html.index("/static/knowledge_board_common.js")
+    assert html.index("/static/knowledge_board_page.mjs") < html.index("/static/knowledge_board_common.js")
     assert '<link rel="stylesheet" href="/static/knowledge_board.css" />' in html
     assert "<style" not in html and not re.search(r"<script>\s", html)
 
@@ -65,9 +66,8 @@ def test_board_scripts_pass_their_node_checks(script):
 
 
 def test_fixed_index_collection_return(tmp_path):
-    from management_portal.web.script_groups import expand_document
 
     document = tmp_path / "knowledge.html"
-    document.write_text(expand_document(render_knowledge_html().decode()), encoding="utf-8")
+    document.write_bytes(inject_site_name(render_knowledge_html()))
     script = ROOT / "tests/core/javascript/knowledge_fixed_index_return.browser.cjs"
     subprocess.run(["node", str(script), str(document)], cwd=ROOT, check=True, timeout=60)

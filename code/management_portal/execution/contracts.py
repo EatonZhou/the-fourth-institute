@@ -20,10 +20,9 @@ MAX_INPUT_MEDIA_ITEMS = 20
 MAX_INPUT_MEDIA_SOURCE_CHARS = 16_384
 MAX_INPUT_MEDIA_NAME_CHARS = 512
 MAX_INPUT_MEDIA_MIME_CHARS = 255
-EXECUTION_SCHEMA = "tfi.execution-request.v8"
-EXECUTION_SCHEMA_VERSION = 8
-EXECUTION_INPUT_CONTROL_SCHEMA = "tfi.execution-input-control.v1"
-EXECUTION_TURN_SETTINGS_CONTROL_SCHEMA = "tfi.execution-turn-settings-control.v1"
+EXECUTION_SCHEMA = "tfi.execution-request"
+EXECUTION_INPUT_CONTROL_SCHEMA = "tfi.execution-input-control"
+EXECUTION_TURN_SETTINGS_CONTROL_SCHEMA = "tfi.execution-turn-settings-control"
 EXECUTION_INPUT_CONTROL_ID_RE = re.compile(r"^control-[0-9a-f]{24}$")
 MAX_EXECUTION_INPUT_CONTROL_ITEMS = 16
 MAX_EXECUTION_INPUT_CONTROL_TEXT_CHARS = 200_000
@@ -327,7 +326,7 @@ class ExecutionRequest:
     )
     metadata: dict[str, Any] = field(default_factory=dict)
     schema: str = EXECUTION_SCHEMA
-    schema_version: int = EXECUTION_SCHEMA_VERSION
+    _admission_labels: dict[str, Any] = field(default_factory=dict, repr=False)
 
     @property
     def identity(self) -> OperationIdentity:
@@ -455,6 +454,12 @@ class ExecutionRequest:
     def to_payload(self) -> dict[str, Any]:
         self.validate()
         payload = asdict(self)
+        labels = payload.pop("_admission_labels")
+        if (self.schema == "tfi.execution-request.v8" and type(labels.get("schema_version")) is int
+                and labels["schema_version"] == 8):
+            payload["schema"] = EXECUTION_SCHEMA
+        elif "schema_version" in labels:
+            payload["schema_version"] = labels["schema_version"]
         payload["identity"] = self.identity.to_dict()
         payload["input_media"] = [
             item.to_payload() for item in self.input_media
@@ -495,7 +500,7 @@ class ExecutionRequest:
             ),
             metadata=dict(metadata) if isinstance(metadata, dict) else {},
             schema=payload.get("schema"),
-            schema_version=payload.get("schema_version"),
+            _admission_labels={key: payload[key] for key in ("schema_version",) if key in payload},
         )
         if "identity" not in payload:
             raise ValueError("execution identity required")

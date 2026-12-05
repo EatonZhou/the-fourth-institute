@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 68
+  number: 69
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-12-05T13:47:53Z"
+  updated_at: "2026-12-05T19:21:47Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -136,9 +136,9 @@ Portal 自己产生和修改的业务数据与运行数据，都以 PostgreSQL �
 
 领域通过 `management_common.portal.database.portal_database(schema=...)` 取得绑定统一连接地址和自身 schema 的 `PostgresDatabase` 对象（`management_common/postgres/database.py`），不在存储类、页面适配器或脚本中另建连接池。公共访问层负责：
 
-- 管理有界的连接池：池按进程和 schema 共享，按需建立连接，容量由 `PORTAL_POSTGRES_DOMAIN_POOL_SIZE` 决定（默认 8）。该值是每个池的上限，不会预先创建全部连接；不同进程和 schema 的潜在连接数会叠加。`PORTAL_POSTGRES_POOL_MAX_IDLE_SECONDS` 是空闲回收检查的周期（默认 1 秒），驱动每周期最多缩减一个连接，不能将它解释为所有空闲连接的最长保留时间；
-- Lineage 只读子进程启动时只绑定领域接口，第一次实际查询才初始化存储。同一进程、同一数据库地址下的各 schema 共用一个有界物理连接池，最小容量为 0、最大容量为 2；领域显式参数不能放大这个上限。查询结束后归还连接供后续请求复用，默认空闲回收周期为 30 秒，可由 `PORTAL_POSTGRES_POOL_MAX_IDLE_SECONDS` 覆盖。物理连接首次借出或切换领域时绑定目标 schema，同一领域连续借用沿用已绑定的路径。事务内的局部路径在事务结束时恢复；独立事务保持各自提交、回滚和快照边界，复用物理连接不合并领域事务。普通服务进程仍按进程与 schema 管理连接池，默认空闲回收周期为 1 秒；
-- 给每个连接设置 `application_name`，标明 Portal 实例、schema（只读共享池标为 `read`）和进程，便于运维定位连接来源；
+- 同一进程中访问同一数据库地址的领域共用有界物理连接池。连接按需建立和回收。进程总容量允许并发请求和跨领域的嵌套事务，领域还可以限制自己的并发借用数。持有会话咨询锁的连接独立于业务池，其生命周期与锁一致。
+- Lineage 只读子进程按需借用连接，物理池最多两个连接。借出时绑定目标 schema，事务结束后恢复局部设置，独立事务保留各自的提交、回滚与快照边界。
+- 连接的 `application_name` 标明实例、池的用途和进程。连接建立失败时及时释放未完成的会话。
 - 读写都在显式事务中进行：正常退出时提交，异常时回滚，退出时归还连接；
 - 遇到死锁、锁等待超时或序列化冲突时，在 10 秒内按 5 毫秒起、最多 100 毫秒的间隔重试整个事务；
 - 同一调用链嵌套写入时复用外层事务。
@@ -168,7 +168,7 @@ Portal 自己产生和修改的业务数据与运行数据，都以 PostgreSQL �
 
 ### 业务记录与绝对时间
 
-Paper 的 `reviews`、`notes`、`review_jobs`、`deep_read_jobs`、`exp_jobs`、`collector_jobs` 以明确身份列、业务字段和时间列保存，不使用通用 record_json 或列表 position。Review task 以 review_id 引用长期产物；读取接口组装结果，不复制正文。Paper 及其搜索记录没有 1000 条或其他数量裁剪；分页限制只影响一次返回量。
+Paper 的评审、笔记和长期任务 以明确身份列、业务字段和时间列保存，不使用通用 record_json 或列表 position。Review task 以 review_id 引用长期产物；读取接口组装结果，不复制正文。Paper 及其搜索记录没有 1000 条或其他数量裁剪；分页限制只影响一次返回量。
 
 模型 API 的可查询配置存入 `model_apis.apis` 具名字段；模型集合、默认参数和请求头具有明确语义，使用 JSONB。`model_apis.routes` 以 (backend, route_id) 为主键，通过 api_id 外键选择唯一登记。API 的展示顺序不参与路由，绑定缺失或 API 禁用时明确失败，不能改选首个启用项。
 
@@ -321,4 +321,4 @@ Society 在事务外通过 ResourceService 签名接口查询 Workspace 路径�
 
 ### 格式标签与实际兼容性
 
-当前生产者输出完整的 `tfi.*` 格式名与版本。各篇接口示例应使用其生产者当前输出的结构名；这不要求改写已有记录。`management_common/format_tags.py` 的 `schema_matches(actual, expected)` 保留精确比较语义，供确实需要区分协议解释方式的调用方使用；它不是所有读取入口的前置条件。只消费相同实际字段的配置、登记、执行输入和诊断记录，不因格式标签缺失或不同拒绝。涉及签名验证、身份解析或不同协议形状的分派仍由其所有者按真实语义核验，不因本规则放宽。任何路径都不为通过检查而改写输入、指纹或幂等身份。DSH 原生桥接协议使用 `tfi.native-agent.v1`（decision_276105b5d67b）。持久恢复记录、历史签名和外部 Provider 协议继续由各自所有者校验。
+当前生产者输出完整的 `tfi.*` 格式名与版本。各篇接口示例应使用其生产者当前输出的结构名；这不要求改写已有记录。只消费相同实际字段的配置、登记、执行输入和诊断记录，不因格式标签缺失或不同拒绝。涉及签名验证、身份解析或不同协议形状的分派仍由其所有者按真实语义核验，不因本规则放宽。任何路径都不为通过检查而改写输入、指纹或幂等身份。DSH 原生桥接协议使用 `tfi.native-agent`（docs/providers/deepseek-harness.md）。持久恢复记录、历史签名和外部 Provider 协议继续由各自所有者校验。

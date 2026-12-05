@@ -48,7 +48,7 @@ class NativeOptions:
         # Adapter can do; no Backend lists features by hand.
         from ..harness.capabilities import available_feature_ids
         harness = definition.harness_capabilities()
-        return {"schema": "tfi.runtime-capabilities.v1",
+        return {"schema": "tfi.runtime-capabilities",
                 "settings": list(definition.runtime_settings),
                 "operations": sorted(definition.operations),
                 "permission_presets": list(self.permission_labels), "permission_labels": dict(self.permission_labels),

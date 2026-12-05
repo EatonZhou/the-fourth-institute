@@ -18,7 +18,7 @@ from ..domain_ports import execution_port, resident_domain_port
 from ..state_store import get_lineage_data_store
 
 
-SCHEMA = "tfi.resident-execution.v1"
+SCHEMA = "tfi.resident-execution"
 SCHEMA_VERSION = 1
 TERMINAL_OUTCOMES = TERMINAL_STATUSES
 INVALID_ACTIVATION_REASON = "activation_policy.invalid"
@@ -74,25 +74,10 @@ def ensure_execution_id(job: dict[str, Any]) -> str:
     return planned
 
 
-def is_intake_held(job: Mapping[str, object]) -> bool:
-    return (
-        str(job.get(resident_state.INTAKE_FIELD) or "")
-        == resident_state.INTAKE_CLOSED
-        and not submitted_execution_id(job)
-        and not job.get("intake_admitted_at")
-    )
-
-
 def is_execution_held(job: Mapping[str, object]) -> bool:
-    return (
-        not submitted_execution_id(job)
-        and (
-            is_intake_held(job)
-            or is_mailbox_held(job)
-            or str(job.get("activation_policy") or "enqueue_and_trigger")
-            not in resident_message_contract.ACTIVATION_POLICIES
-        )
-    )
+    return (not submitted_execution_id(job) and
+            str(job.get("activation_policy") or "enqueue_and_trigger")
+            not in resident_message_contract.ACTIVATION_POLICIES)
 
 
 def is_mailbox_held(item: Mapping[str, object]) -> bool:
@@ -107,22 +92,22 @@ def set_mailbox_hold(item: dict[str, Any], held: bool) -> None:
         set_mailbox_hold(member, held)
 
 
-def pop_next_waiting(queue: list[dict[str, Any]]) -> dict[str, Any]:
-    """Take the first runnable item, retaining an unadmitted head if all wait.
+def advance_waiting(job, queue, timestamp, *, retain_continuation=False):
+    """Keep blocked inputs in their Mailbox until the Resident admits one."""
+    if job.get(resident_state.INTAKE_FIELD) != resident_state.INTAKE_CLOSED:
+        for position, item in enumerate(queue):
+            if not is_mailbox_held(item):
+                queue.pop(position)
+                promote_queue_item(job, item, queue, timestamp, retain_continuation=retain_continuation)
+                return True
+    intake = job.get(resident_state.INTAKE_FIELD)
+    job.clear()
+    job.update(queue=queue, intake_state=intake)
+    return False
 
-    Keeping the first held item as a held preparation uses the existing
-    intake/recovery lifecycle; it does not create an Execution admission.
-    """
-    position = next((i for i, item in enumerate(queue) if not is_mailbox_held(item)), 0)
-    return queue.pop(position)
 
-
-def replace_waiting_queue(job: dict[str, Any], queue: list[dict[str, Any]], timestamp: str) -> None:
-    """Organize the same public waiting list, including its unadmitted head."""
-    if is_active(job) and is_execution_held(job):
-        promote_queue_item(job, pop_next_waiting(queue), queue, timestamp)
-    else:
-        job["queue"] = queue
+def replace_waiting_queue(job, queue, timestamp):
+    job["queue"] = queue
 
 
 def can_preserve_for_session_restart(job: Mapping[str, object]) -> bool:
@@ -168,7 +153,6 @@ def new_compact_item(
     user_message_id: str,
 ) -> dict[str, Any]:
     return {
-        "execution_id": f"execution-{secrets.token_hex(12)}",
         "user_message_id": str(user_message_id or "").strip(),
         "operation": "backend_compact",
         "raw_message": "/compact",
@@ -201,7 +185,6 @@ def new_item(
     if not user_message_id:
         raise ValueError("Resident job requires message.message_id")
     return {
-        "execution_id": f"execution-{secrets.token_hex(12)}",
         "user_message_id": user_message_id,
         "input_message": copy.deepcopy(dict(user_item)),
         "raw_message": raw_message,
@@ -265,11 +248,8 @@ def read(
 def pending_records() -> list[dict[str, Any]]:
     """Find delivery work from its durable owner, including pre-submit work."""
     from . import catalog as resident_catalog
-    with get_lineage_data_store().database.read() as connection:
-        ids = [row["resident_id"] for row in connection.execute(
-            "SELECT resident_id FROM resident_execution_work ORDER BY resident_id"
-        ).fetchall()]
-    return resident_catalog.get_catalog().get_many(ids)
+    catalog = resident_catalog.get_catalog()
+    return catalog.get_many(catalog.state_store.resident_work_ids())
 
 
 def read_many(
@@ -363,10 +343,7 @@ def public_queue(
     resident_id: str,
     job: Mapping[str, object],
 ) -> dict[str, Any]:
-    """The Resident's waiting queue as its Chat shows it, from its Job as read.
-
-    The Job's queue is its Mailbox's queue rows; a held head waits in front.
-    """
+    """Project the ordered Mailbox queue into the Resident Chat."""
 
     return {
         "resident_id": resident_id,
@@ -542,7 +519,7 @@ def publish_conversation_state(
     ):
         repository.set_activities(resident_id, [])
     internal_queue = (
-        normalized_queue(dict(job or {})) if job and is_active(job) else []
+        normalized_queue(dict(job or {}))
     )
     repository.publish_queue(resident_id)
     candidates = [dict(job or {})] if job else []
@@ -576,14 +553,10 @@ def publish_conversation_state(
             input_state = "queued"
         error = {}
         if input_state == "failed":
-            error = {
-                "code": str(
-                    ((candidate.get("runtime_error") or {}).get("code") or "execution_failed")
-                    if isinstance(candidate.get("runtime_error"), Mapping)
-                    else "execution_failed"
-                ),
-                "message": str(candidate.get("error") or "Resident execution failed"),
-            }
+            failure = candidate.get("runtime_error")
+            error = dict(failure) if isinstance(failure, Mapping) else {}
+            error.setdefault("code", "execution_failed")
+            error.setdefault("message", str(candidate.get("error") or "Resident execution failed"))
         repository.set_input_state(
             resident_id,
             message_id,
@@ -987,13 +960,10 @@ def write(
     delivery_message_id: str = "",
 ) -> None:
     previous = read(record)
-    # A held preparation may acquire runnable followers through ordinary
-    # delivery, manual resume, merge or recovery. Select from the same durable
-    # waiting list under the caller's Resident state lock; never admit the hold.
-    if is_active(job) and is_mailbox_held(job) and not submitted_execution_id(job):
-        waiting = public_waiting_queue(job)
-        if any(not is_mailbox_held(item) for item in waiting):
-            promote_queue_item(job, pop_next_waiting(waiting), waiting, utc_now_iso())
+    if (not job.get("execution_id") and not job.get("operation") and job.get("queue")
+            and record.get("intake_open") is not False):
+        job["intake_state"] = resident_state.INTAKE_OPEN
+        advance_waiting(job, normalized_queue(job), utc_now_iso())
     previous_intents = previous.get(CONVERSATION_PROJECTION_INTENTS)
     # Projection authorization is owned exclusively by the narrow helpers
     # above. General Job transitions preserve the committed set exactly, so a
@@ -1137,12 +1107,7 @@ def public_execution_state(
     if is_execution_held(job):
         return {
             "status": "held",
-            "queue_reason": (
-                "mailbox_held" if is_mailbox_held(job) else
-                resident_state.INTAKE_CLOSED_QUEUE_REASON
-                if is_intake_held(job)
-                else INVALID_ACTIVATION_REASON
-            ),
+            "queue_reason": INVALID_ACTIVATION_REASON,
         }
     bound_execution_id = submitted_execution_id(job)
     if not bound_execution_id:
@@ -1242,24 +1207,7 @@ def waiting_input_queue(job: Mapping[str, object]) -> list[dict[str, Any]]:
 
 
 def public_waiting_queue(job: Mapping[str, object]) -> list[dict[str, Any]]:
-    """Return inputs that are publicly waiting rather than executing.
-
-    A held first input remains the internal durable job head so that reopening
-    intake or a later triggering message can resume it without re-enqueueing.
-    Publicly it is still a Queue item: it has not passed the intake gate yet.
-    An admitted input preparing its Session already belongs to the active turn.
-    """
-
-    queue = normalized_queue(job)
-    if is_active(job) and is_execution_held(job):
-        from .execution_storage import queue_input
-        # An unadmitted preparation re-enters this waiting list as an input,
-        # without its planned Execution, continuation or nested queue. A later
-        # runnable follower may become the head while this original waits.
-        return [queue_input(job), *queue]
-    return queue
-
-
+    return normalized_queue(job)
 
 
 # Fields that belong to one queued input: promoting the next input replaces

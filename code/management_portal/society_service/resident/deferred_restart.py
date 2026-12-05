@@ -62,6 +62,11 @@ def schedule(record, actor, payload, source, intent, *, model_operation: bool = 
                                  "payload": {**payload, "idempotency_key": request_id + ":execute"},
                                  "intake_before": before, "transition_id": current.get("intake_transition_id", ""),
                                  "phase": "waiting"}
+            from .. import background_tasks as tasks
+            db = resident_catalog.get_catalog().state_store.database
+            db.write(lambda c: tasks.store.enqueue(c, kind=tasks.DEFERRED_RESTART, task_id=request_id + ":" + current["resident_id"],
+                                                   subject=current["resident_id"],
+                                                   payload={"resident_id": current["resident_id"], "request_id": request_id}))
             current["session_restart"] = state
             resident_record_domain.save_resident_record(current)
         resident_catalog.get_catalog().state_store.transaction(commit)
@@ -147,22 +152,11 @@ def advance(record):
     return receipt.get("status") == "accepted"
 
 
-def reconcile(records=None):
-    if records is None:
-        from . import storage as resident_storage
-        catalog = resident_catalog.get_catalog()
-        with catalog.state_store.database.read() as connection:
-            ids = resident_storage.deferred_restart_resident_ids(connection)
-        records = catalog.get_many(ids)
-    for record in records:
-        if pending(record):
-            try:
-                advance(record)
-            except Exception:
-                # An unconfirmed handoff keeps its durable intent for retry.
-                # It must not prevent other Residents (or the remaining
-                # execution recovery stages) from making progress.
-                logging.getLogger(__name__).exception(
-                    "Deferred session restart reconciliation failed for %s",
-                    record.get("resident_id"),
-                )
+def run(task_id, payload):
+    from . import record_domain
+    record = record_domain.find_resident(payload["resident_id"]) or {}
+    if pending(record).get("request_id") == payload["request_id"]:
+        advance(record)
+        record = record_domain.find_resident(payload["resident_id"]) or {}
+        if pending(record).get("request_id") == payload["request_id"]:
+            return 5

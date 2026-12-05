@@ -29,7 +29,7 @@ def run_daily(call, *, since='2020-01-01T00:00:00Z', until=None,
                 snapshot = call(name, **arguments)
             return snapshot
         return call(name, **arguments)
-    result = {'schema': 'tfi.provider-daily-run.v1', 'provider_usage_refresh_requested': False}
+    result = {'schema': 'tfi.provider-daily-run', 'provider_usage_refresh_requested': False}
     try:
         from scripts.provider_usage_official_news import check_official_news
         result['official_reset_news'] = check_official_news()
@@ -86,7 +86,7 @@ def main():
         from scripts.resident_hatg_instruction import execute, _resident_id
         resident_id = _resident_id(resident_id or '')
         def call(name, **arguments):
-            return execute(resident_id, {'schema': 'tfi.hatg-instruction.v2', 'instruction': name,
+            return execute(resident_id, {'schema': 'tfi.hatg-instruction', 'instruction': name,
                 'arguments': arguments, 'idempotency_key': 'provider-daily:' + uuid.uuid4().hex},
                 request_timeout=30, max_attempts=1)['result']
     result = run_daily(call, **args)

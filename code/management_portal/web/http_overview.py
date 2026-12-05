@@ -9,7 +9,6 @@ from http.server import SimpleHTTPRequestHandler
 from pathlib import Path
 from urllib.parse import parse_qs
 
-from management_common.site.registry import get_runtime_config
 from management_portal.hatg import isa_client
 from management_portal.hatg.contracts import InstructionError
 from management_portal.web import http_auth, http_instance, http_responses, web_clients
@@ -160,7 +159,7 @@ def _society_service_status_payload() -> dict:
     except Exception as exc:
         busy = isinstance(exc, SocietyServiceBusy)
         return {
-            "schema": "tfi.portal-component-status.v1",
+            "schema": "tfi.portal-component-status",
             "component": "lineage",
             "service": "SocietyService",
             "state": "busy" if busy else "unavailable",
@@ -174,7 +173,7 @@ def _society_service_status_payload() -> dict:
             "detail": str(exc),
         }
     return {
-        "schema": "tfi.portal-component-status.v1",
+        "schema": "tfi.portal-component-status",
         "component": "lineage",
         "service": "SocietyService",
         "state": "ready",
@@ -190,7 +189,7 @@ def _resource_service_status_payload() -> dict:
         health = get_resource_service().status(timeout=2.25)
     except Exception as exc:
         return {
-            "schema": "tfi.portal-component-status.v1",
+            "schema": "tfi.portal-component-status",
             "component": "resource",
             "service": "ResourceService",
             "state": "unavailable",
@@ -200,7 +199,7 @@ def _resource_service_status_payload() -> dict:
             "detail": str(exc),
         }
     return {
-        "schema": "tfi.portal-component-status.v1",
+        "schema": "tfi.portal-component-status",
         "component": "resource",
         "service": "ResourceService",
         "state": "ready",
@@ -209,18 +208,6 @@ def _resource_service_status_payload() -> dict:
         "retry_after_ms": 0,
         "health": health,
     }
-
-
-def _runtime_config_payload(handler: SimpleHTTPRequestHandler) -> dict:
-    payload = get_runtime_config()
-    portal = payload.get("portal") if isinstance(payload.get("portal"), dict) else {}
-    portal.update({
-        "port": int(handler.server.server_address[1]),
-        "deployment": http_instance.deployment(),
-        "build_id": http_instance.build_id(),
-    })
-    payload["portal"] = portal
-    return payload
 
 
 def _route_health(request, _parsed, _actor: str):
@@ -241,10 +228,6 @@ def _route_agent_context_options(request, _parsed, actor: str):
     except InstructionError as exc:
         return http_responses._serve_exception_json(request, exc)
     return http_responses._serve_json(request, 200, options)
-
-
-def _route_config(request, _parsed, _actor: str):
-    return http_responses._serve_json(request, 200, _runtime_config_payload(request))
 
 
 def _route_daily_news(request, parsed, _actor: str):
@@ -269,6 +252,5 @@ def routes() -> tuple[RouteDefinition, ...]:
         RouteDefinition("GET", "/favicon.ico", _route_favicon, "portal-public", phase="public"),
         http_auth._principal_route("GET", "/api/users", _route_users, "portal-overview"),
         http_auth._principal_route("GET", "/api/agent-context-options", _route_agent_context_options, "portal-overview"),
-        RouteDefinition("GET", "/api/config", _route_config, "portal-overview"),
         http_auth._principal_route("GET", "/api/daily-news", _route_daily_news, "portal-overview"),
     )

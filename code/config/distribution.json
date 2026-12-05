@@ -1,5 +1,5 @@
 {
-  "schema": "tfi.release-engineering.v1",
+  "schema": "tfi.release-engineering",
   "features": [
     "article",
     "backup",
@@ -19,7 +19,7 @@
     "wall"
   ],
   "feature_resolution": {
-    "schema": "tfi.release-feature-states.v1",
+    "schema": "tfi.release-feature-states",
     "selection_origin": "explicit",
     "states": {
       "architecture_audit": {
@@ -461,7 +461,7 @@
     "conflicts": [],
     "valid": true,
     "initialization": {
-      "schema": "tfi.release-feature-states.v1",
+      "schema": "tfi.release-feature-states",
       "actions": [
         {
           "id": "model_request_timing",

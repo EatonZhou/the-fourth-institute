@@ -9,7 +9,7 @@ const http = require('node:http');
 const root = path.resolve(__dirname, "../../../..");
 const staticRoot = path.resolve(__dirname, "../../../../management_portal/static");
 const { chromium } = require(path.resolve(__dirname, "../../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright"));
-const modules = ['portal_code_editor.js', 'portal_command_registry.js', 'article_workspace_chat.js', 'article_workspace_monaco.js', 'article_workspace_events.js'];
+const modules = ['portal_code_editor.mjs', 'portal_command_registry.js', 'article_workspace_chat.js', 'article_workspace_monaco.js', 'article_workspace_events.js'];
 const html = fs.readFileSync(path.resolve(__dirname, "../../../../management_portal/features/article/templates/article_workspace.html"), 'utf8')
   .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
   .replace(/<link\b[^>]*>/gi, '')

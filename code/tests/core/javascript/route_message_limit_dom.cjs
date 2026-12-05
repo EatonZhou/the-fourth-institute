@@ -117,11 +117,11 @@ async function documentFixture(boundary, transform = (_name, source) => source) 
     assert.deepEqual(errors, [], 'no uncaught DOM/module errors');
   };
   try {
-    for (const name of ['portal_text.js', 'portal_state.js', 'portal_json.js', 'portal_ui.js', 'portal_ui_primitives.js',
+    for (const name of ['portal_text.js', 'portal_state.js', 'portal_json.mjs', 'portal_ui.js', 'portal_ui_primitives.js',
       'hatg_panel_features.js', 'hatg_panel_state.js', 'portal_instruction_client.js',
-      'portal_society_service.js', 'portal_resident_discovery_service.js',
-      'lineage_program.js', 'lineage_element_fields.js', 'lineage_primitive_inspector.js',
-      'lineage_invocation_inspector.js']) {
+      'portal_society_service.js', 'portal_resident_discovery_service.mjs',
+      'lineage_program.mjs', 'lineage_element_fields.mjs', 'lineage_primitive_inspector.mjs',
+      'lineage_invocation_inspector.mjs']) {
       window.eval(transform(name, vmScript(name)) + `\n//# sourceURL=${name}`);
     }
     // The real runtime and its parts; the broad page redraw calls only the real

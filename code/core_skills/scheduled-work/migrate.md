@@ -51,8 +51,8 @@
 ## 5. 改 Lineage
 
 - 定时连线的任务说明写成：“读 `<职责说明绝对路径>`，按其中步骤亲自完成……，并汇报。”日常任务的 `unavailable_policy` 用 `queue`。
-- 只保留人真正会用的手动入口：“立即运行”，以及需要参数的请求（例如“研究链接”，参数从触发附带的说明读取）。旧的 inventory、status、doctor、dry-run 之类调试入口删除（`DeleteComponent`）。
-- 连线可以直接指向真正做事的 Resident（`UpdateWire` 的 `changes.target`），不再由一个 Resident 跑脚本去投递给另一个 Resident。
+- 只保留人真正会用的手动入口：“立即运行”，以及需要参数的请求（例如“研究链接”，参数从触发附带的说明读取）。旧的 inventory、status、doctor、dry-run 之类调试入口删除（`ApplyLineageChanges` 的 delete 操作，kind=component）。
+- 连线可以直接指向真正做事的 Resident（`ApplyLineageChanges` 的 update 操作，kind=wire，changes.target 指定目标），不再由一个 Resident 跑脚本去投递给另一个 Resident。
 - 改动期间暂停定时事件源；改完用 `SetComponentPaused`（`paused: false`）恢复，用 `GetComponentRuntime` 确认 `next_due_at`，`GetLineageDiagnostics` 无错误。
 - Workspace：`UnbindWorkspace` 解除旧 Agent 目录；`BindWorkspace` 绑定 Resident 实际要写的目录。
 - 展示入口按实际依赖盘点。用当前公开指令修改关联；需要工程变更时进入正式开发流程，不直接编辑数据库。展示产物使用正式 Workspace 文件或项目资源地址，不沿用旧 Agent 目录或猜测 Lineage 路径。

@@ -212,14 +212,50 @@ def test_automatic_start_replays_archived_output_once_and_keeps_original():
     delivery.context_window_tokens = 100
     checkpoint = [{"type": "compaction", "encrypted_content": "compact"}]
     delivery.compact = lambda items, budget: checkpoint
-    delivery.initialize("too-small", validate_only=True)
+    store.append_agent_segments("child", [question, tool], actor_ref="owner")
+    later = store.put_segment(segment_type="input", content="next user input")
+    store.append_agent_segments("child", [later], actor_ref="owner")
     assert len(sent) == 1
     delivery.initialize("too-small")
     delivery.initialize("too-small")
     assert sent[1:] == [checkpoint]
+    snapshot = store.agent_context_snapshot("child")["segments"]
+    assert [s["segment_type"] for s in snapshot] == ["compaction", "input"]
+    assert snapshot[-1]["segment_id"] == later
+    from management_portal.society_service.resident.context_evidence import project_context_evidence
+    evidence = project_context_evidence(store.context_evidence_snapshot("child"))
+    assert all(row["matches_recorded_digest"] for row in evidence["fork_deliveries"])
+    delivery.references = [{"segment_id": snapshot[0]["segment_id"]}]
+    delivery.initialize("too-small")
+    delivery.initialize("new-thread")
+    assert sent[1:] == [checkpoint, checkpoint]
+    delivery.references = refs
     delivery.automatic = False
     with pytest.raises(ValueError, match="exceeds the import budget"):
         delivery.initialize("explicit")
+
+
+def test_automatic_window_evidence_starts_at_last_compaction():
+    from management_portal.society_service.resident.context_evidence import project_context_evidence
+
+    store = AgentDataStore()
+    old = store.put_segment(segment_type="input", content="before the checkpoint")
+    checkpoint = store.put_segment(segment_type="compaction", content_type="application/json",
+        content={"replacement_history": [{"type": "compaction", "encrypted_content": "summary"}]})
+    tail = store.put_segment(segment_type="input", content="recent")
+    ids = [old, checkpoint, tail]
+    store.append_agent_segments("resident-window", ids, actor_ref="owner")
+    sent = []
+    CodexHistoryDelivery(references=[{"segment_id": sid} for sid in ids], route_id="route",
+        agent_id="resident-window", actor="owner", execution_id="execution", store=store,
+        automatic=True, send=lambda _, items: sent.append(items)).initialize("thread")
+    assert len(sent) == 1 and len(sent[0]) == 2
+    evidence = project_context_evidence(store.context_evidence_snapshot("resident-window"))
+    assert len(evidence["fork_deliveries"]) == 2
+    for record in evidence["fork_deliveries"]:
+        assert record["matches_recorded_digest"] is True
+        assert record["window_start_segment_id"] == checkpoint
+        assert [ref["segment_id"] for ref in record["references"]] == ids
 
 
 def test_import_ack_survives_new_worker_and_new_execution_contracts(tmp_path, subtests, isolated_portal_case):

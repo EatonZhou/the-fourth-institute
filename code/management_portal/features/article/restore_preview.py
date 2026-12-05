@@ -4,12 +4,12 @@ No result from this module authorizes a future commit. Each owning service
 supplies current facts; the preview does not acquire locks or reserve paths.
 """
 from __future__ import annotations
+from management_common.clock import utc_now
 
 from management_common.canonical_json import canonical_json_digest as digest
 import hashlib
 import json
 import re
-from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 
 from .restore import read_tool_registration, ToolEvidenceUnavailable
@@ -216,8 +216,8 @@ def preview(*, arguments, actor, service, receipt_store):
         conflicts.append('target_must_be_a_new_path')
     # Recheck the four current grants before returning; no decision is persisted.
     _authorize(actor, arguments, source_root)
-    result = {'schema': 'tfi.article-restore-preview.v1', 'mode': 'dry_run',
-        'apply_supported': False, 'can_apply': False, 'observed_at': datetime.now(timezone.utc).isoformat(),
+    result = {'schema': 'tfi.article-restore-preview', 'mode': 'dry_run',
+        'apply_supported': False, 'can_apply': False, 'observed_at': utc_now().isoformat(),
         'article_id': arguments['article_id'], 'tool_evidence': tool_result, 'registration_ledger': ledger,
         'hatg_receipt': receipt, 'identity': identity, 'cleanup': cleanup,
         'source': source, 'target': target, 'current_inheritance': sharing, 'conflicts': conflicts,

@@ -1,3 +1,4 @@
+const {fixtureScript} = require('../../../support/native_fixture_modules.cjs');
 const { staticPath: fixtureStaticPath } = require("../../../support/frontend_fixture_paths.cjs");
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
@@ -26,7 +27,7 @@ function fixture() {
     clearTimeout: id => timers.delete(id),
   };
   for (const file of ['paper_record.js', 'paper_reviews.js']) {
-    vm.runInNewContext(fs.readFileSync(fixtureStaticPath(file), 'utf8'), context);
+    vm.runInNewContext(fixtureScript(fixtureStaticPath(file)), context);
   }
   const state = { selectedId: 'paper_a', detail: { paper: { id: 'paper_a' } }, mode: 'review' };
   const calls = { merged: [], sections: [], requests: [], modes: [] };

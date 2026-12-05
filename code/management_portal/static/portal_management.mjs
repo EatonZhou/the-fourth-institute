@@ -8,7 +8,6 @@ import PortalManagementGuards from "./portal_management_guards.mjs";
 import PortalManagementSections from "./portal_management_sections.mjs";
 import PortalManagementUsers from "./portal_management_users.mjs";
 import PortalManagementAccounts from "./portal_management_accounts.mjs";
-// @classic PortalManagementPanel
 export default (function () {
   "use strict";
 

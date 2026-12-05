@@ -33,9 +33,6 @@ def test_shared_scheduler_trigger_handles_all_row_shapes_and_suppresses_only_wor
                                ("trigger-control", request.execution_id, "trigger-test", "{}", "", "pending", "", "now", "now"))
             connection.execute("UPDATE execution_input_controls SET status='completed' WHERE control_id=%s", ("trigger-control",))
             connection.execute("DELETE FROM execution_input_controls WHERE control_id=%s", ("trigger-control",))
-            connection.execute("INSERT INTO execution_store_meta VALUES (%s,%s)", ("trigger-probe", "one"))
-            connection.execute("UPDATE execution_store_meta SET value='two' WHERE key=%s", ("trigger-probe",))
-            connection.execute("DELETE FROM execution_store_meta WHERE key=%s", ("trigger-probe",))
             connection.execute("DELETE FROM executions WHERE execution_id=%s", (request.execution_id,))
             connection.commit()
         assert next(listener.notifies(timeout=1, stop_after=1), None) is not None
@@ -74,7 +71,7 @@ def test_a_restart_during_a_backup_does_not_wait_for_the_backups_locks():
 
     with backup.changes.connect() as reader:
         for table in ("executions", "execution_workers", "capacity_dispatch_state",
-                      "execution_input_controls", "execution_store_meta"):
+                      "execution_input_controls", "capacity_settings"):
             reader.execute(f"SELECT 1 FROM {table} LIMIT 1").fetchall()
         started = threading.Thread(target=restart)
         started.start()

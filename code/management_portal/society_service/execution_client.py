@@ -3,8 +3,7 @@ from __future__ import annotations
 from functools import partial
 from typing import Any
 
-from management_common.operation.errors import OperationError
-from management_portal.execution.agent_data_contract import CHAT_READS, COMMANDS, MESSAGE_PAIR_READS, CodexHistoryBudgetExceeded
+from management_portal.execution.agent_data_contract import CHAT_READS, COMMANDS, MESSAGE_PAIR_READS
 from management_portal.execution.service_client import get_execution_service as service
 from management_portal.execution.session.manager import SessionManager
 from management_portal.execution.transport import ExecutionServiceUnavailable
@@ -30,14 +29,6 @@ def sessions() -> SessionManager:
 
 def health() -> dict[str, Any]:
     return service().health()
-
-
-def configure_binding_quota_overrides(policies: list[dict[str, Any]]) -> dict[str, Any]:
-    return service().configure_binding_quota_overrides(policies)
-
-
-def forget_binding_quota_overrides(binding_ids: list[str]) -> dict[str, Any]:
-    return service().forget_binding_quota_overrides(binding_ids)
 
 
 def token_usage(
@@ -111,18 +102,6 @@ def delivery_context_snapshot(agent_id: str, *, message_id: str, binding_id: str
     return _read_agent_context("delivery_context_snapshot", agent_id, message_id=message_id, binding_id=binding_id)
 
 
-def validate_codex_start_history(agent_id, *, binding_id, thread_id, route_id, settings, prompt):
-    try:
-        return service().client.request("agent_data.validate_codex_start_history", {
-            "agent_id": agent_id, "binding_id": binding_id, "thread_id": thread_id,
-            "route_id": route_id, "settings": settings, "prompt": prompt,
-        })
-    except OperationError as exc:
-        if exc.code != "history_import_budget":
-            raise
-        raise CodexHistoryBudgetExceeded(exc.details["estimated_tokens"], exc.details["available_tokens"]) from exc
-
-
 def prepare_context_preservation(agent_id: str, **kwargs: Any) -> dict[str, Any]:
     return service().client.request("agent_data.prepare_context_preservation", {"agent_id": agent_id, **kwargs})
 
@@ -141,7 +120,7 @@ def context_evidence_snapshot(agent_id: str) -> dict[str, Any]:
 
 
 def input_source_segment_id(agent_id: str, message_id: str) -> str:
-    message = agent_data.chat_message(agent_id, message_id)
+    message = agent_data.chat_message_position(agent_id, message_id)
     if not message:
         from .resident.conversation_stream import get_repository
         accepted = get_repository().message(agent_id, message_id)

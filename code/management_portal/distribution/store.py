@@ -1,5 +1,7 @@
 """Durable release inputs and runs. IDs here are local operation identities."""
 from __future__ import annotations
+from management_common.tasks.kinds import TaskKind
+from datetime import timedelta
 
 from management_common.tasks import store as task_store
 
@@ -22,7 +24,9 @@ STATE = StateDeclaration("distribution", (
     Table("distribution.runs", "history", "omit"),
     Table("distribution.stages", "history", "omit"),
     Table("distribution.page_preferences", "business", "omit"),
-), tasks=(tasks.KIND,))
+), tasks={
+        tasks.KIND: TaskKind("Web", timedelta(hours=168)),
+    })
 
 
 DDL = """
@@ -30,10 +34,9 @@ CREATE TABLE IF NOT EXISTS configurations (
  config_id TEXT PRIMARY KEY, name TEXT NOT NULL,
  snapshot JSONB NOT NULL, provenance JSONB NOT NULL, created_by TEXT NOT NULL,
  created_at TIMESTAMPTZ NOT NULL DEFAULT now(), updated_at TIMESTAMPTZ NOT NULL DEFAULT now());
-ALTER TABLE configurations DROP COLUMN IF EXISTS revision;
 CREATE TABLE IF NOT EXISTS runs (
  run_id TEXT PRIMARY KEY, task_id TEXT NOT NULL, actor TEXT NOT NULL, request_key TEXT NOT NULL,
- request_hash TEXT NOT NULL, config_id TEXT,
+ request_hash TEXT NOT NULL, config_id TEXT, original_selection_sha256 TEXT,
  snapshot JSONB NOT NULL, provenance JSONB NOT NULL, mode TEXT NOT NULL,
  tau_validation BOOLEAN NOT NULL, responsible_resident_id TEXT NOT NULL,
  supervisor_resident_id TEXT NOT NULL, result JSONB NOT NULL,
@@ -85,12 +88,12 @@ class ReleaseStore:
         if not isinstance(config_id, str) or not config_id.strip() or len(config_id) > 128:
             raise ValueError("Invalid configuration ID")
         with database().transaction("config:" + config_id) as c:
-            from management_common.distribution.targets import normalize_targets
+            from management_common.distribution.targets import normalize_targets, target_origin
             from .features import normalize_snapshot
             snapshot = normalize_snapshot(snapshot)
             from .resource_dependencies import freeze
             snapshot = freeze(snapshot)
-            snapshot = {**snapshot, 'target_platforms': normalize_targets(snapshot.get('target_platforms', ['linux']))}
+            snapshot = {**snapshot, 'target_platforms_source': target_origin(snapshot), 'target_platforms': normalize_targets(snapshot.get('target_platforms', ['linux']))}
             row = c.execute("""
                 INSERT INTO configurations(config_id,name,snapshot,provenance,created_by)
                 VALUES (%s,%s,%s::jsonb,%s::jsonb,%s)
@@ -136,8 +139,7 @@ class ReleaseStore:
             selected = snapshot if snapshot is not None else config["snapshot"] if config else None
             if not isinstance(selected, dict):
                 raise ValueError("A configuration or snapshot is required")
-            from management_common.distribution.targets import normalize_targets
-            target_origin = 'explicit' if 'target_platforms' in selected else 'legacy-effective-linux'
+            from management_common.distribution.targets import normalize_targets, target_origin
             from .features import normalize_snapshot
             selected = normalize_snapshot(selected)
             from .resource_dependencies import freeze
@@ -145,12 +147,13 @@ class ReleaseStore:
             # Raw client snapshots are always resolved server-side.
             if snapshot is not None or 'resource_dependencies' not in selected:
                 selected = freeze(selected)
-            selected = {**selected, 'target_platforms': normalize_targets(selected.get('target_platforms', ['linux']))}
+            origin = target_origin(selected)
+            selected = {**selected, 'target_platforms_source': origin, 'target_platforms': normalize_targets(selected.get('target_platforms', ['linux']))}
             from .team import release_team
             team = release_team()
             run_id = uuid.uuid4().hex
             source = {"configuration": config_id,
-                      "source": selected.get("source"), **(provenance or {}), 'target_origin': target_origin}
+                      "source": selected.get("source"), **(provenance or {}), 'target_origin': origin}
             c.execute("""INSERT INTO runs(run_id,task_id,actor,request_key,request_hash,config_id,
                 snapshot,provenance,mode,tau_validation,responsible_resident_id,supervisor_resident_id,result)
                 VALUES (%s,%s,%s,%s,%s,%s,%s::jsonb,%s::jsonb,%s,%s,%s,%s,'{}'::jsonb)""",

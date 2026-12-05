@@ -5,6 +5,8 @@ cleanup, then reconciles Provider cwd and Git worktrees. Cross-filesystem copies
 first terminate affected executions. User-authored text is not a path registry.
 """
 from __future__ import annotations
+from management_common.database.identifiers import quote_identifier
+
 from management_common.portal.paths import path as portal_path
 
 import copy
@@ -160,10 +162,6 @@ def plan(project_id: str, new_project_id: str, *, projects_root: Path | None = N
     return change
 
 
-def _quote(name: str) -> str:
-    return '"' + name.replace('"', '""') + '"'
-
-
 # -- database -------------------------------------------------------------------
 
 
@@ -189,7 +187,7 @@ _REGISTRY_PROJECT_LISTS = ("article",)
 
 
 def _table(connection, schema, table):
-    target = f"{_quote(_database_schema(schema))}.{_quote(table)}"
+    target = f"{quote_identifier(_database_schema(schema))}.{quote_identifier(table)}"
     return target if connection.execute("SELECT to_regclass(%s)", (target,)).fetchone()[0] else None
 
 
@@ -221,7 +219,7 @@ def _rename_registry(connection, change, changes, *, apply):
         for collection in collections:
             if writer is None:
                 rows = connection.execute(
-                    f"SELECT document_id,document_json FROM {_quote(registry.database.schema)}.{_quote(tables[collection])} WHERE collection=%s",
+                    f"SELECT document_id,document_json FROM {quote_identifier(registry.database.schema)}.{quote_identifier(tables[collection])} WHERE collection=%s",
                     (collection,)).fetchall()
                 documents = {row["document_id"]: json.loads(row["document_json"]) if isinstance(row["document_json"], str) else row["document_json"] for row in rows}
             else:
@@ -245,7 +243,7 @@ def _rename_workbench(connection, change, changes, *, apply):
     versions = _table(connection, "workbenches", "versions")
     if not versions:
         return
-    schema = _quote(_database_schema("workbenches"))
+    schema = quote_identifier(_database_schema("workbenches"))
     live = "v.app_id=a.id AND v.revision IN (a.revision,a.published) AND %s=ANY(v.project_ids)"
     if apply:
         # Take the same lock as Workbench deletion and lock matching apps before
@@ -293,7 +291,7 @@ def rewrite_database(change: ProjectRename, rewriter: Rewriter, *, apply: bool, 
                 target = _table(connection, schema, table)
                 if not target:
                     continue
-                where = f"{_quote(column)}=%s AND ({predicate.format(schema=_quote(_database_schema(schema)))})"
+                where = f"{quote_identifier(column)}=%s AND ({predicate.format(schema=quote_identifier(_database_schema(schema)))})"
                 if apply:
                     if schema == "portal_wall":
                         # WallState serializes its load/edit/save under this
@@ -301,7 +299,7 @@ def rewrite_database(change: ProjectRename, rewriter: Rewriter, *, apply: bool, 
                         connection.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,0))",
                                            (_database_schema(schema) + ":wall:wall",))
                     extra = ", updated_at=clock_timestamp()" if schema == "workspace" else ""
-                    rows = connection.execute(f"UPDATE {target} t SET {_quote(column)}=%s{extra} WHERE {where} RETURNING *",
+                    rows = connection.execute(f"UPDATE {target} t SET {quote_identifier(column)}=%s{extra} WHERE {where} RETURNING *",
                                               (change.new_id, change.old_id)).fetchall()
                     count = len(rows)
                     if schema == "workspace":

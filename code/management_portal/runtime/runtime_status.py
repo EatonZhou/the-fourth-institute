@@ -5,7 +5,7 @@ from management_common.runtime_configuration import configuration
 from management_common.service_rpc import exchange
 
 
-RUNTIME_STATUS_SCHEMA = "tfi.portal-runtime-status.v1"
+RUNTIME_STATUS_SCHEMA = "tfi.portal-runtime-status"
 
 
 def _actual_agent_data_schema() -> str:

@@ -1,4 +1,3 @@
-// @classic ResidentChatSurface
 export default (() => {
   function isInterruptedResidentRequest(error) {
     if (Number(error?.status)) return false;

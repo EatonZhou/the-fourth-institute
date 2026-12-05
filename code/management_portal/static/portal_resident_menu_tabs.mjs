@@ -1,4 +1,3 @@
-// @classic PortalResidentMenuTabs
 export default (() => {
   "use strict";
 

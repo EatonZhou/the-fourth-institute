@@ -1,3 +1,4 @@
+const {fixtureScript} = require('../../support/native_fixture_modules.cjs');
 const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
 const assert = require('node:assert/strict');
 const test = require('node:test');
@@ -61,7 +62,7 @@ function harness() {
   });
   for (const name of [...require('./portal_workspace_surface_scripts.cjs').portalWorkspaceSurfaceScripts(),
     'knowledge_board_detail_metadata.js', 'knowledge_board_detail.js']) {
-    vm.runInContext(fs.readFileSync(fixtureStaticPath(name), 'utf8'), context, {filename: name});
+    vm.runInContext(fixtureScript(fixtureStaticPath(name)), context, {filename: name});
   }
   // The DOM rendering is observed; all editing, draft parsing, state and request logic are production scripts.
   context.renderDetailBody = () => {

@@ -5,7 +5,7 @@ const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixtur
 const assert=require('node:assert/strict'),path=require('node:path'),fs=require('node:fs');
 const code=process.env.TAU_CODE_ROOT||path.resolve(__dirname,'../../..'),staticDir=path.join(code,'management_portal/static');
 const {chromium}=require(path.resolve(__dirname, "../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright"));
-const {RESIDENT_MENU_SCRIPTS}=require(path.join(code,'tests/core/javascript/resident_menu_scripts.cjs'));
+const {loadMenuScript}=require(path.join(code,'tests/core/javascript/resident_menu_scripts.cjs'));
 const {HATG_PANEL_STYLES}=require(path.join(code,'tests/core/javascript/hatg_panel_styles.cjs'));
 const {readFunctionBlockMenuReady}=require(path.resolve(__dirname, "../../../management_portal/features/test_framework/tau_function_block_menu_evidence"));
 const {readFunctionBlockObjectRows}=require(path.resolve(__dirname, "../../../management_portal/features/test_framework/tau_function_block_objects_evidence"));
@@ -18,7 +18,7 @@ const B='fbi_fixture',E='effect_fixture',V='event_source_fixture',R='resident_fi
   p.on('pageerror',e=>errors.push(e.message));
   await openNativeModulePage(p,'<!doctype html><main><div id="hatgCanvas" class="hatgCanvas" style="height:500px;width:700px"><div id="world"><svg id="edges"></svg><svg id="effects"></svg><div id="labels"></div><div id="nodes"></div></div></div></main>');
   for(const n of ['portal_design_system','portal_themes',...HATG_PANEL_STYLES,'lineage_function_blocks','portal_resident_menu'])await p.addStyleTag({url:'/static/'+n+'.css'});
-  for(const n of ['portal_text','portal_state','portal_translations','portal_i18n','portal_ui_primitives','portal_overlay','portal_ui','portal_detail_surface','lineage_element_fields',...RESIDENT_MENU_SCRIPTS,'portal_json','lineage_program'])await p.addScriptTag({path:fixtureStaticPath(n+'.js')});
+  for(const n of ['portal_text','portal_state','portal_translations','portal_i18n','portal_ui_primitives','portal_overlay','portal_ui','portal_detail_surface','lineage_element_fields','portal_resident_menu','portal_json','lineage_program'])await loadMenuScript(p, n);
   await loadNativeGraph(p);
   await p.evaluate(async () => {
     window.PortalHatgGraphView = (await import('/static/hatg_graph_view.js')).PortalHatgGraphView;

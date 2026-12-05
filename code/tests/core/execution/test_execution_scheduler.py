@@ -296,7 +296,7 @@ def test_scheduler_event_cursor_advances_across_service_replacement_contracts(tm
             ):
                 catalog = service.runtime_catalog()
                 assert catalog["models"] == ["gpt-test"]
-                assert catalog["schema"] == "tfi.agent-runtime-catalog.v1"
+                assert catalog["schema"] == "tfi.agent-runtime-catalog"
                 assert catalog["account_id"] == "codex_one"
         finally:
             _close(server, thread)
@@ -1018,6 +1018,10 @@ def test_scheduler_delivers_native_turn_settings_control(
         timeout_seconds=0.1,
     )["turn_controls"]
 
+    held = scheduler.wait_for_worker_control(request.execution_id, **owner, held_control_ids=(control.control_id,),
+                                             timeout_seconds=0.1)
+    assert "turn_controls" not in held
+    assert scheduler.input_control(control.control_id)["status"] == "pending"
     assert receipt["status"] == "pending"
     assert [item["control_id"] for item in delivered] == [control.control_id]
     assert delivered[0]["action"] == "update_settings"

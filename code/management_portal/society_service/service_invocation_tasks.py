@@ -117,7 +117,7 @@ def expire_cancellation(task_id, facts, reason):
 
 
 def register_handlers():
-    from management_common.tasks.business_tasks import register
+    from management_common.tasks.runtime import register
 
     register(KIND, advance, expire, on_cancel=cancel_invocation)
     register(CANCEL, cancel_inputs, expire_cancellation)

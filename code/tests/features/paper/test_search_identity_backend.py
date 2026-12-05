@@ -277,7 +277,7 @@ def test_resource_index_search_record_uses_one_canonical_id_contracts(subtests, 
         resolve.assert_called_once_with('search_0123456789ab', actor='sample_admin')
         assert result['root_id'] == expected['root_id']
         assert result['resource_type'] == expected['resource_type']
-        assert result['schema'] == 'tfi.resource_resolution.v2'
+        assert result['schema'] == 'tfi.resource_resolution'
         assert result['address'] == 'search_0123456789ab'
         assert result['record'] == {'resource_id': 'search_0123456789ab'}
 

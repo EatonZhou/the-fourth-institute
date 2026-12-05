@@ -19,8 +19,10 @@ def _observed_intake(account, now):
         return "open"  # No observation can sustain our automatic Close.
     quota = account.get("quota_reserve") or {}
     threshold = quota.get("close_threshold") or {}
-    if threshold.get("value") == 0 or quota.get("credits_active") is True:
+    if quota.get("credits_active") is True:
         return "open"
+    if quota.get("used_up") is True:
+        return "closed"
     if (account.get("status") not in {"ok", "available"}
             or quota.get("fresh") is not True or quota.get("complete") is not True
             or quota.get("status") not in {"available", "reserved"}
@@ -35,6 +37,8 @@ def _observed_intake(account, now):
 
 
 def _needs_change(record, target):
+    if str(record.get("intake_transition_id") or "").startswith("quota:rejected:"):
+        return False
     if record.get("intake_open") is False:
         return target == "open" and str(record.get("intake_transition_id") or "").startswith("quota:")
     return target == "closed"
@@ -67,15 +71,52 @@ def _candidate_page(catalog, low, after):
 
 
 class QuotaIntakeObserver:
-    def __init__(self):
-        self.after = ""
+    def watch(self, stop, owns):
+        """Resample after subscription, takeover and relevant committed changes."""
+        from management_common.portal.database import _database_schema
+        from management_common.state.notifications import CHANNEL, subscribe
+        from psycopg import OperationalError
+        database = resident_catalog.get_catalog().state_store.database
+        watched = {(_database_schema(schema), domain) for schema, domain in (
+            ("execution_accounts", "account_catalog"), ("model_apis", "account_catalog"),
+            ("execution_accounts", "account_status"), ("execution_account_observations", "account_quota"),
+            ("execution_runtime", "account_quota"), ("agent", "chat_route"))}
+        while not stop.is_set():
+            try:
+                with subscribe(database.dsn, CHANNEL) as subscription:
+                    pending = True
+                    changed_residents = set()
+                    while not stop.is_set():
+                        if not owns():
+                            pending = True
+                        elif pending:
+                            changed_residents.clear()
+                            after = reconcile_quota_intake()
+                            while after and owns() and not stop.is_set():
+                                after = reconcile_quota_intake(after)
+                            pending = bool(after)
+                        elif changed_residents:
+                            reconcile_quota_intake(resident_ids=sorted(changed_residents))
+                            changed_residents.clear()
+                        for event in subscription.notifies(timeout=1, stop_after=1024):
+                            parts = event.payload.split(":", 2)
+                            if len(parts) != 3:
+                                continue
+                            if tuple(parts[:2]) in watched:
+                                pending = True
+                            elif parts[:2] == [database.schema, "resident"]:
+                                key = parts[2].split(":", 1)[0]
+                                if key == "*":
+                                    pending = True
+                                elif key:
+                                    changed_residents.add(key)
+            except (OperationalError, OSError, RuntimeError, ValueError):
+                logging.getLogger(__name__).exception("Quota subscription interrupted")
+                stop.wait(1)
 
-    def __call__(self):
-        self.after = reconcile_quota_intake(self.after)
 
-
-def reconcile_quota_intake(after=""):
-    """Revisit one keyset page per tick. Wrap for new identities and route changes."""
+def reconcile_quota_intake(after="", *, resident_ids=None):
+    """Reconcile a keyset page from the current quota measurements and bindings."""
     try:
         accounts = execution_port.service().accounts()["accounts"]
     except (ExecutionServiceUnavailable, ExecutionResponseUnknown, TimeoutError) as error:
@@ -93,7 +134,7 @@ def reconcile_quota_intake(after=""):
     now = time.time()
     low = [a for a in accounts if _observed_intake(a, now) == "closed"]
     catalog = resident_catalog.get_catalog()
-    ids = _candidate_page(catalog, low, after)
+    ids = _candidate_page(catalog, low, after) if resident_ids is None else resident_ids
     records = catalog.get_identity_records(ids)
     bindings = resident_backend.session_routes_for_bindings(
         resident_backend.execution_binding_id(r) for r in records)
@@ -104,21 +145,27 @@ def reconcile_quota_intake(after=""):
             binding = bindings.get(resident_backend.execution_binding_id(record), {})
             account_id = resolve(record, binding)
             account = by_id.get(account_id, {})
-            if record.get("family") and (record.get("execution_settings") or {}).get("auto_switch_on_quota") is True:
-                try:
-                    low_quota.observe(catalog.state_store.database, record, account, accounts)
-                except Exception:
-                    logging.getLogger(__name__).exception("Quota notice failed for %s", record["resident_id"])
             target = _observed_intake(account, time.time())
-            released = target == "closed" and resident_session_credits.override_enabled(record)
+            released = (target == "closed" and not (account.get("quota_reserve") or {}).get("used_up")
+                        and resident_session_credits.override_enabled(record))
             if released:
                 target = "open"
+            if record.get("family"):
+                try:
+                    low_quota.observe(catalog.state_store.database, record, account, accounts, closed=target == "closed")
+                except Exception:
+                    logging.getLogger(__name__).exception("Quota notice failed for %s", record["resident_id"])
+            if str(record.get("intake_transition_id") or "").startswith("quota:rejected:"):
+                from .resident.quota_rejection import wake_on_observation
+                wake_on_observation(catalog.state_store.database, record)
+                continue
             if _needs_change(record, target):
-                _apply(record, target, account_id, account, resolve, binding, released=released)
-            elif target == "closed" and record.get("intake_open") is False and (
+                if _apply(record, target, account_id, account, resolve, binding, released=released):
+                    record = catalog.get_admission(record["resident_id"])
+            if target == "closed" and record.get("intake_open") is False and (
                     record.get("intake_transition_id") or "").startswith("quota:"):
                 settings = record.get("execution_settings") or {}
-                if settings.get("auto_switch_on_quota") and settings.get("switch_on_quota_close"):
+                if settings.get("auto_switch_on_quota") and (settings.get("switch_on_quota_close") or (record.get("family") or {}).get("role") == "steward"):
                     try:
                         _migrate_closed(catalog, record, settings, account, accounts)
                     except Exception:
@@ -131,17 +178,25 @@ def _migrate_closed(catalog, record, settings, account, accounts):
 
     rid = record["resident_id"]
     with catalog.state_store.database.read() as connection:
-        if not low_quota.has_work(connection, rid):
+        if (record.get("family") or {}).get("role") != "steward" and not low_quota.has_work(connection, rid):
             return
-    candidate = low_quota.preferred_account(settings, account, accounts)
+    candidate = low_quota.preferred_account(settings, account, accounts, principal=rid)
     if not candidate:
-        return
+        return False
     transition = record["intake_transition_id"]
     options = account_policy.migration_target_options(candidate, account["provider"],
         source_settings=settings, source_account=account)
-    restart_domain.restart_resident_session(rid, rid, {
+    with resident_record_domain.state_lock(rid):
+        current = resident_record_domain.find_resident_canonical(rid)
+        if (not current or current.get("intake_open") is not False
+                or current.get("intake_transition_id") != transition
+                or current.get("execution_settings") != settings
+                or current.get("backend_route_id") != record.get("backend_route_id")):
+            return False
+    receipt = restart_domain.restart_resident_session(rid, rid, {
         **options, "operation": "switch_account", "idempotency_key": "switch:" + transition,
     }, portal_reason="quota_switch", intake_transition_id=transition)
+    return (receipt or {}).get("status") not in {"failed", "cancelled"}
 
 
 def recheck_quota_closed_intake(record):

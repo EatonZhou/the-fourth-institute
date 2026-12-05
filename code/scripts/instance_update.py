@@ -110,7 +110,7 @@ def run(instance, *, prepare, child, observe, base_python=None, offline=False, p
     database_wanted = database_before.get('active') == 'active' or (
         database_before.get('active') == 'failed' and database_before.get('enabled', True))
     record = previous if recovering else {
-        'schema': 'tfi.instance_update.v1', 'id': uuid.uuid4().hex,
+        'schema': 'tfi.instance_update', 'id': uuid.uuid4().hex,
         'instance_id': instance.instance_id, 'code': identity, 'before': before,
         'completed': [], 'owners': {}, 'started_at': time.time(),
     }

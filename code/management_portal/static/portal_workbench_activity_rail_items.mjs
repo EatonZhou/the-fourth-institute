@@ -1,4 +1,3 @@
-// @classic PortalWorkbenchActivityRailItems
 export default (function (global) {
   "use strict";
 

@@ -321,10 +321,11 @@ def route_task_failed(resident_id: str, message_id: str) -> None:
         return
     routing_failed({"occurred_at": original.get("created_at"), "payload": {
         "resident_id": source[0], "message_id": source[1],
-    }}, str((state.get("error") or {}).get("message") or "Family Router 执行失败"))
+    }}, str((state.get("error") or {}).get("message") or "Family Router 执行失败"),
+        error_code=str((state.get("error") or {}).get("code") or ""))
 
 
-def routing_failed(event, error: str, *, node_id: str = ""):
+def routing_failed(event, error: str, *, node_id: str = "", error_code: str = ""):
     """Close a failed routing attempt so the facade shows it and can explicitly retry."""
     from ..resident import record_domain as resident_record_domain
     payload = event.get("payload") or {}
@@ -355,11 +356,14 @@ def routing_failed(event, error: str, *, node_id: str = ""):
             return
         if _instant(repository.routing_retry_at(facade_id, request_id)) > _instant(event.get("occurred_at")):
             return
-        repository.set_input_state(facade_id, request_id, "failed", error={"message": error})
+        failure = {"message": error}
+        if error_code:
+            failure["code"] = error_code
+        repository.set_input_state(facade_id, request_id, "failed", error=failure)
         states = repository.input_statuses_by_id([(facade_id, mid) for mid, _ in related])
         for key, state in states.items():
             if state["state"] == "queued":
-                repository.set_input_state(*key, "failed", error={"message": error})
+                repository.set_input_state(*key, "failed", error=failure)
 
 
 def view(facade, entry):

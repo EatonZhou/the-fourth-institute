@@ -1,4 +1,5 @@
 from __future__ import annotations
+from management_common.clock import utc_now
 
 import logging
 
@@ -9,7 +10,6 @@ import re
 import secrets
 import threading
 import time
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -424,7 +424,7 @@ class TelegramAdapter:
         file_path = str(file_info.get("file_path") or "").strip()
         data = self.client.download_file(file_path, max_bytes=TELEPUS_TELEGRAM_IMAGE_MAX_BYTES)
         suffix = _image_suffix(file_path, str(candidate.get("mime_type") or ""), data)
-        now = datetime.now(timezone.utc)
+        now = utc_now()
         message_id = int(message.get("message_id") or 0)
         unique = str(candidate.get("file_unique_id") or file_info.get("file_unique_id") or file_id)
         digest = hashlib.sha256(f"{unique}:{len(data)}:{hashlib.sha256(data).hexdigest()}".encode("utf-8")).hexdigest()[:12]

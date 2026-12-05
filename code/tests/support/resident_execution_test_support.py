@@ -98,7 +98,6 @@ def resident_record(
     registered_portal_tools,
     request: pytest.FixtureRequest,
 ) -> dict[str, object]:
-    monkeypatch.setattr(execution_client, "configure_binding_quota_overrides", mock.Mock(return_value={"updated": 0}))
     from dataclasses import asdict
     from management_portal.execution.accounts.accounts import default_execution_accounts
     monkeypatch.setattr(execution_client, "health", lambda: {})

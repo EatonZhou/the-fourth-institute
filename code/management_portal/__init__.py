@@ -9,7 +9,6 @@ from .features import registry as portal_features
 install(FeatureContributions(
     read=portal_features.contributions,
     related_types=portal_features.related_types,
-    migrate_workflow_script=portal_features.migrate_workflow_script,
     resident_input_variants=portal_features.resident_input_variants,
 ))
 
@@ -17,7 +16,7 @@ from management_common import portal_runtime_ports
 
 
 def _invocation_associations():
-    from .web.portal_ui_state import get_portal_ui_state_store
+    from .identity.presentation_store import get_portal_ui_state_store
 
     return get_portal_ui_state_store()
 

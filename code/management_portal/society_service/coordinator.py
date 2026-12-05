@@ -1,4 +1,5 @@
 from __future__ import annotations
+from management_common.clock import utc_now
 
 import json
 import sys
@@ -27,9 +28,8 @@ class LineageCoordinator:
         reconcile_lineage: Callable[[str], dict[str, Any]],
         recover_program: Callable[[], dict[str, Any]] | None = None,
         housekeeping: Callable[[], Any] | None = None,
-        observe_quota_intake: Callable[[], Any] | None = None,
+        observe_quota_intake: Callable[..., None] | None = None,
         housekeeping_seconds: float = 300.0,
-        recovery_seconds: float = 30.0,
         cancel_execution: Callable[[str, str], Any] | None = None,
         dispatch_arrival: Callable[[str, str, str], Any] | None = None,
         wake_for_due_sources: bool = True,
@@ -53,7 +53,7 @@ class LineageCoordinator:
             60.0,
             float(housekeeping_seconds),
         )
-        self._recovery_seconds = max(0.05, float(recovery_seconds))
+        self._quota_thread = None
         self._wake = threading.Event()
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
@@ -124,6 +124,10 @@ class LineageCoordinator:
             daemon=True,
         )
         self._thread.start()
+        if self._observe_quota_intake is not None:
+            self._quota_thread = threading.Thread(target=self._observe_quota_intake,
+                    args=(self._stop, lambda: self._timer_owner), name="society-account-quota", daemon=True)
+            self._quota_thread.start()
 
     def stop(self, timeout: float = 30.0) -> None:
         deadline = time.monotonic() + max(0.0, float(timeout))
@@ -139,6 +143,8 @@ class LineageCoordinator:
             self._arrival_executor.shutdown(wait=False, cancel_futures=True)
             self._arrival_executor = None
 
+        if self._quota_thread:
+            self._quota_thread.join(timeout=max(0, deadline - time.monotonic()))
         thread = self._thread
         if thread is not None:
             thread.join(timeout=max(0.0, float(timeout)))
@@ -293,7 +299,7 @@ class LineageCoordinator:
             return
         if moment.tzinfo is None:
             moment = moment.replace(tzinfo=timezone.utc)
-        delay = (moment - datetime.now(timezone.utc)).total_seconds()
+        delay = (moment - utc_now()).total_seconds()
         # Deadlines can pass while recovery scans other Lineages. Dispatch the
         # first targeted pass promptly. Back off if that pass returns a stale time.
         if delay <= 0 and not recovered:
@@ -565,7 +571,8 @@ class LineageCoordinator:
         next_housekeeping = (
             time.monotonic() + self._housekeeping_seconds
         )
-        next_recovery = time.monotonic() + self._recovery_seconds
+        if self._recover_program is not None:
+            self._submit(("maintenance", "program-recovery"), self._recover_pending_program)
         self._refresh_timer_owner()
         while not self._stop.is_set():
             next_retry = self._next_lineage_retry_at()
@@ -575,7 +582,6 @@ class LineageCoordinator:
                 0.0,
                 min(
                     next_housekeeping,
-                    next_recovery,
                     next_resident_retry,
                     next_retry if next_retry is not None else float("inf"),
                 )
@@ -623,13 +629,6 @@ class LineageCoordinator:
                     with self._lock:
                         self._pending_lineages.add(lineage_id)
             now = time.monotonic()
-            if now >= next_recovery:
-                if self._timer_owner and self._observe_quota_intake is not None:
-                    self._submit(("maintenance", "quota-intake"), self._observe_quota_intake)
-                self._submit(("maintenance", "recover"), self._recover)
-                if self._recover_program is not None:
-                    self._submit(("maintenance", "program-recovery"), self._recover_pending_program)
-                next_recovery = time.monotonic() + self._recovery_seconds
             if now >= next_housekeeping:
                 self._submit(("maintenance", "housekeeping"), self._run_housekeeping)
                 next_housekeeping = now + self._housekeeping_seconds

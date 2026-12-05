@@ -15,7 +15,6 @@ from unittest import mock
 
 from management_portal.execution.providers.codex_app_server_client import CodexAppServerClient
 from management_portal.execution.providers.codex_app_server_protocol import CodexAppServerError, CodexThreadNotFound, CodexTurnAuthenticationError, CodexCompactionInProgress, CodexThreadWriterBusy, CodexTurnContinuationRequired, CodexTurnConnectionLost, CodexTurnInterrupted, CodexTurnRetryableFailure, CodexTurnSafetyBlocked, CompactWaiter, GoalWaiter, PendingRequest, TurnWaiter, codex_final_agent_response, terminal_turn_error
-from management_portal.execution.providers import codex_app_server_threads
 from management_portal.execution.providers.codex_app_server_threads import codex_thread_execution_lock
 from management_portal.execution.providers.codex_app_server_turn_follow import CodexTurnFollower
 from management_portal.execution.transport import ExecutionClaimOwnershipLost
@@ -2674,17 +2673,16 @@ class CodexAppServerClientTest(unittest.TestCase):
             with codex_thread_execution_lock("thread-shared"):
                 second_entered.set()
 
-        with mock.patch.object(codex_app_server_threads, "THREAD_LOCK_ROOT", Path(self.temp_dir.name)):
-            first_thread = threading.Thread(target=first)
-            second_thread = threading.Thread(target=second)
-            first_thread.start()
-            second_thread.start()
-            self.assertTrue(first_entered.wait(2))
-            self.assertFalse(second_entered.wait(0.05))
-            release_first.set()
-            self.assertTrue(second_entered.wait(2))
-            first_thread.join(2)
-            second_thread.join(2)
+        first_thread = threading.Thread(target=first)
+        second_thread = threading.Thread(target=second)
+        first_thread.start()
+        second_thread.start()
+        self.assertTrue(first_entered.wait(2))
+        self.assertFalse(second_entered.wait(0.05))
+        release_first.set()
+        self.assertTrue(second_entered.wait(2))
+        first_thread.join(2)
+        second_thread.join(2)
 
 
     def test_thread_execution_lock_wait_can_be_cancelled(self) -> None:
@@ -2714,19 +2712,18 @@ class CodexAppServerClientTest(unittest.TestCase):
             finally:
                 second_finished.set()
 
-        with mock.patch.object(codex_app_server_threads, "THREAD_LOCK_ROOT", Path(self.temp_dir.name)):
-            first_thread = threading.Thread(target=first)
-            second_thread = threading.Thread(target=second)
-            first_thread.start()
-            second_thread.start()
-            self.assertTrue(first_entered.wait(2))
-            cancellation_requested.set()
-            self.assertTrue(second_finished.wait(2))
-            self.assertEqual(len(second_errors), 1)
-            self.assertIsInstance(second_errors[0], InterruptedError)
-            release_first.set()
-            first_thread.join(2)
-            second_thread.join(2)
+        first_thread = threading.Thread(target=first)
+        second_thread = threading.Thread(target=second)
+        first_thread.start()
+        second_thread.start()
+        self.assertTrue(first_entered.wait(2))
+        cancellation_requested.set()
+        self.assertTrue(second_finished.wait(2))
+        self.assertEqual(len(second_errors), 1)
+        self.assertIsInstance(second_errors[0], InterruptedError)
+        release_first.set()
+        first_thread.join(2)
+        second_thread.join(2)
 
 
     def test_pending_request_wait_can_be_cancelled(self) -> None:

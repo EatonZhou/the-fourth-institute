@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-10-19'
 version:
-  number: 44
+  number: 45
   created_at: "2026-10-19"
   created_by:
     user: ""
     agent: "resident_4b1da6140cf2"
-  updated_at: "2026-12-05T09:26:09Z"
+  updated_at: "2026-12-05T19:22:01Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -23,7 +23,7 @@ links:
   - decision_44cf587c1721
   - decision_89b9df038a95
   - decision_d19b9909a674
-  - decision_c47a13e8b962
+  - docs/routing/session-account-switch.md
   - decision_15f7df737ed5
   - plan_2a5bca6bf011
   supersedes: []
@@ -106,7 +106,7 @@ Mailbox 操作和授权由 [Mailbox Design](/resource/knowledge?item=decision_15
 
 ### 成员执行与 Session 恢复
 
-恢复使用原消息 ID、原文、发送者与已保存的输出，不发送替代任务。会话操作成功只表明会话配置已提交。根据原输入的真实终态决定是否用 `RequeueMessage` 显式恢复；取消迁移、初始化失败、明确停止、已经完成或已排队的输入不得重复放回。用户取消本次失败恢复的选择持久保存。详细迁移、接单持有与取消协议由 [Session 重启 Design](/resource/knowledge?item=decision_c47a13e8b962) 定义。
+恢复使用原消息 ID、原文、发送者与已保存的输出，不发送替代任务。会话操作成功只表明会话配置已提交。根据原输入的真实终态决定是否用 `RequeueMessage` 显式恢复；取消迁移、初始化失败、明确停止、已经完成或已排队的输入不得重复放回。用户取消本次失败恢复的选择持久保存。详细迁移、接单持有与取消协议由 [Session 重启 Design](/resource/knowledge?item=docs/routing/session-account-switch.md) 定义。
 
 已确认 Provider 返回用量限制时，先核对原失败输入及实际账号。执行者显式开启故障切换并符合恢复条件时，恢复 owner 才选择已登记的兼容账号；按原重启意图、上下文策略和结果回读继续。人工处理仍按权限显式 RestartSession 或 RequeueMessage。
 
@@ -156,7 +156,7 @@ Family 的既有配置、历史策略与已提交操作继续可读。待执行�
 
 ### 账号种类优先级
 
-门面 Menu → Settings 在自动转组开关下提供可展开的“账号种类优先级”；Family Function Block 使用同一编辑器。列表只含订阅种类；服务账号和 API 种类列在下方，用户点“允许自动切换”后才加入列表参与排序，“不再允许”将其移出。上下移动后保存，取消不写入；恢复默认需要保存确认。通过 UpdateFamily(auto_migrate_priority=[...]) 保存到本 Family，空数组表示跟随站点 default.backend_priority；保留非空数组的既有自定义排序；列入数组的非订阅种类就是用户的明确允许。此处保存的 Family 配置保有原归属。真实失败恢复按执行者显式开关和有效候选顺序办理，路由和执行前均不据此选备用账号。
+Family 通过成员的执行设置识别已选账号。恢复过程检查接单状态、恢复开关及可用接入。
 
 Execution 的 ListProviderAccounts 为可执行 Agent 账号提供 migration_type（id、label、default_priority）。订阅按 Provider 分组，API 接入按 Provider＋Model API 身份分组，服务账号单独分组。Claude Code 订阅和 Claude Code＋DeepSeek API 因而属于不同种类；不能用 harness 相同推导为同类。相同 Provider 绑定同一个 Model API 的多个账号属于同类。未接入的已保存种类保留，不自动删除配置。
 
@@ -170,6 +170,6 @@ Execution 的 ListProviderAccounts 为可执行 Agent 账号提供 migration_typ
 
 门面转交只处理请求归属与投递。遇到历史额度复核时，沿同一原请求和目标重试，保留原观测和已提交回执。取消、成员名册、附件授权和幂等规则继续约束投递。角色健康合并真实 Session 绑定、接单状态及迁移和恢复记录，并独立显示缺失角色、执行服务不可达与缺少联系人。
 
-平台保障包括接单监督、原请求的转交与恢复回读和恢复通知。自动恢复以有效账号、可迁移工作和可用恢复入口为条件；条件不满足时保留故障与待处理事项。后续扩展由 [自维护补强计划](/resource/knowledge?item=plan_2a5bca6bf011) 定义。
+平台保障包括接单监督、原请求的转交与恢复回读和恢复通知。自动恢复以有效账号、可迁移工作和可用恢复入口为条件；条件不满足时保留故障与待处理事项。。
 
 Execution 拥有额度观测、容量与租约事实；Society 拥有接单转换；Restart/lifecycle 拥有迁移和临时接单关闭；Family 监督负责串联事实、保留原请求及升级。Steward 保存原因判断与组织决定，不另建轮询器或迁移执行器。平台运行保护不因用户删除某个角色任务模板而关闭。

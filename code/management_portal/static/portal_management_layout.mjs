@@ -1,4 +1,3 @@
-// @classic PortalManagementLayout
 export default (function () {
   "use strict";
 

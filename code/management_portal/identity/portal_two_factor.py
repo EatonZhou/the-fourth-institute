@@ -15,7 +15,7 @@ from management_portal.permission_system.access.identity_store import IdentitySt
 from management_common.site.config import site_name
 
 
-SCHEMA = "tfi.portal-two-factor.v1"
+SCHEMA = "tfi.portal-two-factor"
 TOTP_PERIOD_SECONDS = 30
 TOTP_DIGITS = 6
 RECOVERY_CODE_COUNT = 10

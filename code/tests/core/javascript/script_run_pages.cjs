@@ -1,4 +1,5 @@
 'use strict';
+const {fixtureScript} = require('../../support/native_fixture_modules.cjs');
 const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
 
 
@@ -80,8 +81,8 @@ async function main() {
     } });
     assert.ok(escapeSource);
     w.eval(`window.PortalUIPrimitives = {escapeHtml: (${escapeSource})};`);
-    for (const name of ['portal_text.js', 'portal_script_runs.js']) {
-      w.eval(fs.readFileSync(fixtureStaticPath(name), 'utf8'));
+    for (const name of ['portal_text.js', 'portal_script_runs.mjs']) {
+      w.eval(fixtureScript(fixtureStaticPath(name)));
     }
     view = w.PortalScriptRuns.mount(root, {
       lineageId: 'lineage_test', triggerPathId: 'path_test',

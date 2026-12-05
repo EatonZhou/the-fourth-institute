@@ -349,9 +349,16 @@ def test_wall_instance_dispatches_its_own_jobs(monkeypatch, instance):
     """独立实例按稳定业务键派发自己的 WALL 工作，不依赖旧站标签。"""
     configure_runtime(web_deployment=instance)
     handlers = {}
-    monkeypatch.setattr(wall.business_tasks, "register", lambda k, run, expire: handlers.update({k: (run, expire)}))
+    def register(kind, run, expire, *, on_cancel=None):
+        handlers[kind] = (run, expire, on_cancel)
+
+    monkeypatch.setattr(wall.task_runtime, "register", register)
     wall.register_handlers()
-    assert handlers == {"wall-job": (wall._run_job, wall._expire_job)}
+    assert handlers == {
+        "wall-job": (wall._run_job, wall._expire_job, None),
+        "wall.schedule": (wall._run_schedule, wall._expire_schedule, None),
+        "wall.resident_cleanup": (wall._run_cleanup, wall._expire_cleanup, wall._run_cleanup),
+    }
 
 
 @pytest.mark.parametrize("kind", ["design", "improvement"])
@@ -1335,21 +1342,6 @@ def test_wall_scan_completion_race_does_not_leave_loading(wall_project, monkeypa
     assert next(p for p in result["blocks"] if p["source_id"] == "design.md")["title"] == "Newer edit"
 
 
-def test_wall_runtime_stops_and_can_restart_without_leaving_a_timer(wall_project, monkeypatch):
-    """WALL 运行线程可停止并重新启动且不遗留定时线程"""
-    import threading
-    ticked = threading.Event()
-    configure_runtime(web_deployment='dev')
-    monkeypatch.setattr(wall, "_tick", ticked.set)
-    for _ in range(2):
-        wall.start_runtime()
-        thread = wall._RUNTIME_THREAD
-        assert ticked.wait(2)
-        wall.stop_runtime()
-        assert not thread.is_alive() and not wall._RUNTIME_STARTED
-        ticked.clear()
-
-
 def test_wall_unchanged_poll_has_no_document_payload(wall_project):
     """WALL 未变化轮询仅返回签名且诊断变化更新响应"""
     wall._scan(wall.project("portal", "owner"), "owner")
@@ -1621,18 +1613,19 @@ def test_wall_independent_schedules_persist_and_trigger_without_analysis(wall_pr
 
     :design: decision_06defc47e960, decision_08bb2d9141f9
     """
-    monkeypatch.setattr(wall, 'start_runtime', lambda: None)
     config = {'enabled': False, 'interval_minutes': 60, 'auto_fix': False, 'backend_route_id': 'three',
               'schedules': {'verify': {'enabled': True, 'interval_minutes': 30},
                             'publish-all': {'enabled': True, 'interval_minutes': 60}}}
     wall.automation(config, 'owner')
-    calls = []
-    monkeypatch.setattr(wall, 'action', lambda payload, actor: calls.append((payload, actor)))
-    wall._tick()
-    assert {item[0]['action'] for item in calls} == {'verify', 'publish-all'}
-    assert all(item[1] == 'owner' and item[0]['backend_route_id'] == 'three' for item in calls)
-    wall._tick()
-    assert len(calls) == 2
+    from management_common.tasks import store as tasks
+    with tasks.database().read() as conn:
+        due = tasks.list_tasks(conn, kind="wall.schedule", unfinished=True)
+    for task in due:
+        for replay in range(2):
+            wall._run_schedule(task["task_id"], task["payload"])
+    jobs = list(wall._read_state()["jobs"].values())
+    assert len(jobs) == 2 and {j["action"] for j in jobs} == {"verify", "publish-all"}
+    assert all(j["actor"] == "owner" and j["backend_route_id"] == "three" for j in jobs)
     saved = wall._read_state()['projects']['portal']['schedules']
     wall.automation(config, 'owner')
     assert wall._read_state()['projects']['portal']['schedules']['verify']['last_run'] == saved['verify']['last_run']

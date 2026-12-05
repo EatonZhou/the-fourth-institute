@@ -29,7 +29,7 @@ from . import registry_sync
 
 FULL_COMMIT_RE = re.compile(r"^[0-9a-f]{40}$")
 _RESOURCE_SERVICE = get_resource_service()
-REGISTRY_SCHEMA = "tfi.repo.v1"
+REGISTRY_SCHEMA = "tfi.repo"
 REPO_COLLECTION = "repo"
 DEFAULT_SSH_KEY_ROOT = Path.home() / ".ssh"
 DEFAULT_SCAN_ROOTS = (
@@ -894,7 +894,7 @@ def resolve_repo_address(address: str, *, decoded: bool = False) -> dict[str, An
     checkout = _select_checkout(record)
     checkout_root = Path(stripped_text(checkout.get("path"))).resolve(strict=False)
     result: dict[str, Any] = {
-        "schema": "tfi.resource_resolution.v2",
+        "schema": "tfi.resource_resolution",
         "address": clean_address,
         "root_id": root_id,
         "resource_type": "repo",

@@ -354,10 +354,6 @@ RESIDENT_ID_RE = re.compile(r"^resident_[0-9a-f]{12}$")
 
 TODO_ID_RE = re.compile(r"^todo_[0-9a-f]{12}$")
 
-LEGACY_RESIDENT_ADDRESS_RE = re.compile(
-    r"(?<![A-Za-z0-9_])(?:(?:resident_agent|Agent_Team)_[0-9a-f]{6,12}|(?:agent|fork|team)_[0-9a-f]{10,12})(?![0-9a-f])"
-)
-
 DEFAULT_PROJECTS_ROOT = None
 DEFAULT_PAPER_ROOT = None
 
@@ -503,7 +499,7 @@ def command_scan_resident(args: argparse.Namespace, registry: dict) -> int:
     }
     _print(
         {
-            "schema": "tfi.lineage_resource_audit.v1",
+            "schema": "tfi.lineage_resource_audit",
             "state": "clean" if not violations else "violations",
             "fact_store": "PostgreSQL SocietyService catalogs",
             "resource_registry": "PostgreSQL resource_registry",
@@ -746,7 +742,7 @@ def scan_project_review_ids(
             )
     records = list(plan["records"])
     return {
-        "schema": "tfi.review_identity_scan.v1",
+        "schema": "tfi.review_identity_scan",
         "apply": bool(apply),
         "review_count": len(records),
         "active_count": sum(not bool(record["archived"]) for record in records),
@@ -978,7 +974,7 @@ def command_scan_system(args: argparse.Namespace, registry: dict) -> int:
         for kind in violation_counts
     }
     report = {
-        "schema": "tfi.system_resource_id_audit.v1",
+        "schema": "tfi.system_resource_id_audit",
         "state": "clean" if not violations else "violations",
         "adapter_counts": adapter_counts,
         "resource_count": sum(adapter_counts.values()),

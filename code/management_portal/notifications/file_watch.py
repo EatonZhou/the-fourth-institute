@@ -45,6 +45,7 @@ class RecursiveFileChangeWatcher:
         thread_name: str = "portal-filesystem-projection",
         recursive: bool = True,
         track_new_directories: bool | None = None,
+        watch_limit: int | None = None,
     ) -> None:
         self._discover_directories = directories if callable(directories) else None
         self._configured_directories = {
@@ -60,6 +61,8 @@ class RecursiveFileChangeWatcher:
             if track_new_directories is None
             else bool(track_new_directories)
         )
+        self.watch_limit = watch_limit
+        self._at_capacity = False
         self._lock = threading.RLock()
         self._stopped = threading.Event()
         self._fd = -1
@@ -100,6 +103,8 @@ class RecursiveFileChangeWatcher:
                 "ready": self._ready,
                 "initial_directory_discovery_seconds": self._discovery_seconds,
                 "watch_count": len(self._paths_by_watch),
+                "watch_limit": self.watch_limit,
+                "at_capacity": self._at_capacity,
                 "last_event_at": self._last_event_at,
                 "last_error": self._last_error,
             }
@@ -141,6 +146,9 @@ class RecursiveFileChangeWatcher:
         with self._lock:
             if self._stopped.is_set() or resolved in self._watch_by_path:
                 return
+            if self.watch_limit is not None and len(self._paths_by_watch) >= self.watch_limit:
+                self._at_capacity = True
+                return
             watch = int(add_watch(self._fd, os.fsencode(resolved), self._WATCH_MASK))
             if watch < 0:
                 error_number = ctypes.get_errno()
@@ -161,6 +169,9 @@ class RecursiveFileChangeWatcher:
                     self._add_directory(path, add_watch)
         except OSError as exc:
             self._set_error(exc)
+
+    def _installation_priority(self, path: Path):
+        return str(path)
 
     def _run(self) -> None:
         try:
@@ -187,7 +198,7 @@ class RecursiveFileChangeWatcher:
                 self._fd = fd
                 self._add_watch = add_watch
                 directories = tuple(
-                    sorted(self._configured_directories, key=str)
+                    sorted(self._configured_directories, key=self._installation_priority)
                 )
             for directory in directories:
                 try:

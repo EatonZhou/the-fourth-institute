@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-11-07'
 version:
-  number: 14
+  number: 15
   created_at: "2026-11-07"
   created_by:
     user: ""
     agent: "resident_7fdebb465cdf"
-  updated_at: "2026-12-03T19:13:34Z"
+  updated_at: "2026-12-05T19:22:04Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -166,11 +166,11 @@ Chat 页面中的问题集（消息的 `async_questions` 部分）在 Telegram �
 | --- | --- |
 | `chat_state` | 聊天 ID、Telegram 用户、Portal 用户、模式（`assistant`、`exact`）、精准路由的目标 Resident ID、正在跟踪的 Resident 及其事件游标 |
 | `inputs` | 本聊天发出的每条输入：目标 Resident、Portal 消息 ID、平台消息 ID、摘录、是否已结束 |
-| `delivered_messages` | 已发到本聊天的 Portal 消息，保证每条只发一次 |
+| 消息关联和投递回执 | 按聊天和 Portal 消息身份确认投递 |
 | `message_links` | Telegram 消息 ID 与 Portal 消息 ID 的对应，供引用 |
 | `question_sessions` | 在 Telegram 中作答的问题集：问题、已答内容、当前题号、能否借出权限、提问消息 ID、状态 |
-| `callback_tokens`、`attachment_deliveries` | 按钮回调（含 `/history` 的展开与翻页）与附件发送 |
-| `processed_updates`、`audit_events` | 去重与审计 |
+| 按钮回调和附件回执 | 确认回调目标和附件投递 |
+| `processed_updates` | 去重 |
 
 审计不保存消息正文、引用内容或附件路径。收到消息时记一条 `message_received`，只含聊天类型、长度、是否命令及命令名（仅限 `/` 加小写字母的命令名）、是否回复了某条消息（`has_reply`）、正文是否带了引用块（`quote_text`）、各类附件的个数和平台消息 ID，用于排查；需要原文时以 Portal 中的消息为准。
 

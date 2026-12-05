@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-20'
 version:
-  number: 69
+  number: 70
   created_at: "2026-09-20"
   created_by:
     user: ""
     agent: "resident_8be5b285cc4b"
-  updated_at: "2026-12-05T09:25:59Z"
+  updated_at: "2026-12-05T19:21:51Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -17,18 +17,18 @@ importance: 8
 ai_generated: false
 links:
   source:
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_user_avatar.js
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_resident_avatar.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_user_avatar.mjs
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_resident_avatar.mjs
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_avatar_editor.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_resident_menu.css
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/identity/avatar_store.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/identity/avatar_database.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/settings.js
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_management.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/settings.mjs
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_management.mjs
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_nav.js
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_scope_menu.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_scope_menu.mjs
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/principal_backpack.css
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/principal_backpack.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/principal_backpack.mjs
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/web_isa.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/http_account.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/identity/user_avatar.py
@@ -142,7 +142,7 @@ User、Resident、Project 和 Lineage 都可以有头像。头像有两种：42 
 ### 存储
 
 - **头像记录和 PNG 字节属于当前实例的 PostgreSQL。** User、Resident、Project 和 Lineage 使用同一头像存储 owner，按对象类型与对象 ID 定位；上传图片以内容 SHA-256 标识版本。保存、删除、重命名和 Resident 首次抽取通过数据库事务协调，不依赖各服务进程的文件缓存。
-- **文件目录只用于导入历史头像。** 数据库尚无该对象记录时，可从显式配置的 `PORTAL_USER_AVATAR_ROOT`、`PORTAL_RESIDENT_AVATAR_ROOT` 或 `PORTAL_SCOPE_AVATAR_ROOT` 读取历史记录及图片；未配置时的导入源是服务进程 `Path.home()/.tfi/portal/<kind>_avatars`。读取只接受对应的 `tfi.user-avatar.v1`、`tfi.resident-avatar.v1`、`tfi.scope-avatar.v1`，校验图片哈希后写入数据库。新头像不写回这些文件目录，也不自动寻找其他旧目录。
+- **文件目录只用于导入历史头像。** 数据库尚无该对象记录时，可从显式配置的 `PORTAL_USER_AVATAR_ROOT`、`PORTAL_RESIDENT_AVATAR_ROOT` 或 `PORTAL_SCOPE_AVATAR_ROOT` 读取历史记录及图片；未配置时的导入源是服务进程 `Path.home()/.tfi/portal/<kind>_avatars`。读取只接受对应的 `tfi.user-avatar`、`tfi.resident-avatar`、`tfi.scope-avatar`，校验图片哈希后写入数据库。新头像不写回这些文件目录，也不自动寻找其他旧目录。
 - **服务使用操作系统用户自己的 HOME。** 按《Portal 实例协议》「服务进程的 HOME」，服务单元不改写 `HOME`，Windows 上也不改写 `USERPROFILE`、`APPDATA`、`LOCALAPPDATA`，所以上面导入源中的 `Path.home()` 就是运行服务的操作系统用户的主目录。独立发行不继承源站的头像导入路径；只有运维显式配置的导入源才可位于实例之外。
 - 清除头像时删除头像行，项目改名在同一事务中移动头像。读取按当前主体定位头像，缺失时显示默认头像。
 

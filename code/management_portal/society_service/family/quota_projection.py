@@ -16,6 +16,8 @@ def _unfinished(state):
 
 
 def quota_switch(record, actor):
+    from ..state_store import get_lineage_data_store
+    relays = get_lineage_data_store().family_relays
     repository = resident_conversation_stream.get_repository()
     records = {record["resident_id"]: record}
     identities = dict(records)
@@ -49,7 +51,7 @@ def quota_switch(record, actor):
         if not requests:
             return
         if links is None:
-            links = family_facade.relay_links(facade)
+            links = relays.links_for({fid: list(requests)}).get(fid, {})
         linked, unlinked = {}, {}
         for mid, roots in requests.items():
             source = source_states.get((fid, mid), {})
@@ -84,13 +86,16 @@ def quota_switch(record, actor):
             walk(identities[rid], messages, outcomes, depth + 1)
 
     fid = record['resident_id']
-    links = family_facade.relay_links(record)
+    links = relays.unfinished_links(fid)
     # A linked source only vetoes routing if cancelled. Read those exceptions
     # with the existing state index instead of probing every historical relay.
     wanted = ("queued", "failed", "cancelled") if links else ("queued", "failed")
     inputs = repository.input_statuses(fid, states=wanted)
     sources = {(fid, item['message_id']): item for item in inputs}
     ids = set(links) | {item['message_id'] for item in inputs if item['state'] != 'cancelled'}
+    # A source with a settled link must never fall through to its former routing task.
+    all_source_links = relays.links_for({fid: [mid for (rid, mid) in sources if mid not in links]}).get(fid, {})
+    ids.difference_update(all_source_links)
     walk(record, {mid: {mid} for mid in ids}, sources, 0, links)
     visible = {rid: records[rid] for rid in candidates
                if resident_access.resident_visible_to_actor(records[rid], actor)}

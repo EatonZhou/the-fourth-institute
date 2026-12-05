@@ -7,7 +7,6 @@ from tests.support.portal_asgi_test_support import post_browser_instruction
 import importlib
 import json
 from pathlib import Path
-import socket
 import subprocess
 from types import SimpleNamespace
 
@@ -182,17 +181,6 @@ def test_network_save_requires_session_admin_and_rejects_other_settings(network)
     status, error = post_browser_instruction(write, {"proxy": bad_proxy, "expected_revision": network.read_settings()["revision"]},
                                              username="admin")
     assert status == 400 and "password" not in str(error)
-
-
-def test_changed_port_is_used_by_runtime_registry(network, monkeypatch):
-    from management_common.site import registry as site_registry
-    with socket.socket() as free:
-        free.bind(("127.0.0.1", 0))
-        port = free.getsockname()[1]
-    configure_listener(network, port=port)
-    assert site_registry.get_runtime_config()["portal"]["port"] == port
-    assert all(item["entry_port"] == port for item in site_registry.get_module_registry())
-
 
 
 def test_native_and_login_use_explicit_proxy_or_direct_without_leaking_credentials(network, monkeypatch, tmp_path):

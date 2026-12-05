@@ -127,11 +127,23 @@ class _ExecutionRequestHandler(socketserver.StreamRequestHandler):
                 return
             if "actor" in params and str(params["actor"] or "").strip() != actor:
                 raise PermissionError("RPC actor must match the authenticated assertion")
-            if method == "state.apply_deletion_cleanup":
-                from management_common.state.cleanup_rpc import receive
-                result = receive("ExecutionService", actor, **params)
-            else:
-                result = self.server.dispatch(method, params)
+            from management_common.postgres.commit_observation import observe, observed_failure_state
+            with observe() as evidence:
+                try:
+                    if method == "state.apply_deletion_cleanup":
+                        from management_common.state.cleanup_rpc import receive
+                        result = receive("ExecutionService", actor, **params)
+                    else:
+                        result = self.server.dispatch(method, params)
+                except Exception as exc:
+                    failure = failure_payload(exc)
+                    state = observed_failure_state(exc, failure["commit_state"], evidence)
+                    if state != failure["commit_state"]:
+                        from management_common.operation.errors import remote_failure
+                        failure["commit_state"] = state
+                        failure["details"].pop("domain_committed", None)
+                        raise remote_failure(failure) from exc
+                    raise
             response = {"id": request_id, "ok": True, "result": result}
         except Exception as exc:
             response = {
@@ -194,6 +206,8 @@ class ExecutionServiceServer(LocalServiceSocketMixin, socketserver.ThreadingTCPS
             self.socket_path.unlink(missing_ok=True)
         self.scheduler = scheduler
         self.agent_data = agent_data or get_agent_data_store()
+        self._referenced_artifacts: set[str] = set()
+        self._recheck_artifact_references_at = 0.0
         self.preparation = preparation or ExecutionPreparation(
             session_manager=SessionManager(agent_data=self.agent_data), accounts=scheduler.accounts,
         )
@@ -289,7 +303,10 @@ class ExecutionServiceServer(LocalServiceSocketMixin, socketserver.ThreadingTCPS
         if time.monotonic() >= getattr(self, '_next_artifact_cleanup', 0):
             from .harness.retention import maintain
             try:
-                cleanup = maintain(self.agent_data)
+                if time.monotonic() >= self._recheck_artifact_references_at:
+                    self._referenced_artifacts.clear()
+                    self._recheck_artifact_references_at = time.monotonic() + 24 * 3600
+                cleanup = maintain(self.agent_data, self._referenced_artifacts)
                 if cleanup.candidates or cleanup.stopped != "complete":
                     LOGGER.info("Harness artifact retention %s", cleanup)
                 result["harness_artifacts_removed"] = cleanup.removed

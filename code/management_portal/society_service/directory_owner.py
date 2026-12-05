@@ -78,7 +78,7 @@ def record_lineage_directory(connection, lineage_id, project_id, *, include_resi
             record_identity_directory(rid, root / 'residents' / rid, connection=connection)
 
 
-def migrate_identity_directories(connection):
+def rebuild_identity_directories(connection):
     """Read Society-owned roots during the offline directory migration.
 
     The install/migration owner provides an external connection in the same

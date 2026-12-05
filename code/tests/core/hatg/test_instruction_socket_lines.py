@@ -90,7 +90,7 @@ def test_response_and_caller_error_bytes(owner, verifier, monkeypatch):
     monkeypatch.setattr(routing, "execute_local", execute)
     with receive(owner, verifier, "GetLineage") as client, client.makefile("rb") as stream:
         assert stream.read() == (
-            '{"id":"r","ok":true,"result":{"schema":"tfi.hatg-instruction-result.v2",'
+            '{"id":"r","ok":true,"result":{"schema":"tfi.hatg-instruction-result",'
             '"instruction_id":"i","instruction":"GetLineage","status":"committed","replayed":false,'
             '"result":{"text":"目录🌍\\n"}}}\n'
         ).encode()

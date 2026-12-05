@@ -261,7 +261,7 @@ class TauAdapter(RunnerAdapter):
             except Exception as exc:
                 cleanup_error = str(exc)
         receipt = {
-            "schema": "tfi.portal-tau-helper-cleanup.v1",
+            "schema": "tfi.portal-tau-helper-cleanup",
             "checked_at_epoch": time.time(),
             "terminated_pids": terminated,
             "remaining_pids": remaining,
@@ -410,7 +410,7 @@ class _TauCaseRun:
 
         self.run_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
         atomic_replace_json(self.run_dir / "tau-invocation.json", {
-            "schema": "tfi.tau-invocation-checkpoint.v1",
+            "schema": "tfi.tau-invocation-checkpoint",
             "handle": dict(handle), "safe_to_cleanup": safe,
         }, mode=0o600)
 

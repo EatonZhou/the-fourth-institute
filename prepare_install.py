@@ -30,7 +30,7 @@ def prepare(repo, *, target_platforms=None, include_examples=True):
     from management_common.instance_seed import prepare as prepare_seed
     seed = prepare_seed(repo)
     specification = json.loads((seed / 'manifest.json').read_text(encoding='utf-8'))
-    if specification['schema'] != 'tfi.instance-seed.v1':
+    if specification['schema'] != 'tfi.instance-seed':
         raise ValueError('Unsupported instance seed')
     manifest = specification['engineering']
     if target_platforms is not None:
@@ -78,7 +78,7 @@ def prepare(repo, *, target_platforms=None, include_examples=True):
     rows = inventory(temporary)
     code_rows = [{**row, 'path': row['path'][5:]} for row in rows if row['path'].startswith('code/')]
     canonical = json.dumps(code_rows, ensure_ascii=False, sort_keys=True, separators=(',', ':'), allow_nan=False)
-    manifest.update(schema='tfi.release-engineering.v1', inventory=rows,
+    manifest.update(schema='tfi.release-engineering', inventory=rows,
                     code={'path': 'code', 'sha256': hashlib.sha256(canonical.encode()).hexdigest()},
                     installer={'entrypoint': 'code/scripts/tfi_release_install.py'})
     manifest_path = temporary / 'manifest.json'

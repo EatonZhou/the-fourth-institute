@@ -4,6 +4,7 @@
 :importance: P2
 :design: decision_4637ca4a69e2, decision_898b8911a2ff
 """
+from tests.support import lineage_graph_changes as graph_changes
 from tests.support.effect_recovery_artifacts_test_support import activation
 from tests.support.directory_fixture_support import directory_owners  # noqa: F401
 from dataclasses import replace
@@ -472,7 +473,7 @@ def test_removing_effect_node_settles_only_confirmed_activation(primitive_store,
 
     :design-point:
     """
-    from management_portal.society_service.lineage import lifecycle as lineage_lifecycle, program_edits as lineage_program_edits
+    from management_portal.society_service.lineage import lifecycle as lineage_lifecycle
     from tests.support.lineage_primitives_test_support import _worker, WORK_A, ACTOR
     effect_id = "effect_aaaaaaaaaaaa"
     created = lineage_lifecycle.create_lineage({"title": "Effect deletion receipt",
@@ -483,11 +484,19 @@ def test_removing_effect_node_settles_only_confirmed_activation(primitive_store,
     if in_flight:
         journal.record_call_started(lid, "key", "c1", {"instruction": "GetResident", "caller": ACTOR})
         with pytest.raises(journal.RecoveryPending):
-            lineage_program_edits.delete_lineage_program_component(lid, {"component_id": effect_id, "expected_revision": created["revision"]}, ACTOR)
+            graph_changes.change(
+                lid, ACTOR,
+                {"op": "delete", "kind": "component", "id": effect_id},
+                revision=created['revision'],
+            )
         assert any(node["id"] == effect_id for node in get_lineage_data_store().lineage_definition(lid)["program"]["components"])
         assert not journal.trigger_paths.effect_finished(lid, "key")
     else:
-        lineage_program_edits.delete_lineage_program_component(lid, {"component_id": effect_id, "expected_revision": created["revision"]}, ACTOR)
+        graph_changes.change(
+            lid, ACTOR,
+            {"op": "delete", "kind": "component", "id": effect_id},
+            revision=created['revision'],
+        )
         assert journal.trigger_paths.effect_finished(lid, "key")["status"] == "cancelled"
         assert not any(node["id"] == effect_id for node in get_lineage_data_store().lineage_definition(lid)["program"]["components"])
 

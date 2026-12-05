@@ -5,9 +5,9 @@ in the account home; thread cwd is a separate per-request setting. SQLite
 triggers normalize native inserts and resume/archive updates at their writer.
 """
 from __future__ import annotations
+from management_common.clock import utc_now
 
 import argparse
-from datetime import datetime, timezone
 import json
 from pathlib import Path, PurePosixPath
 import sqlite3
@@ -85,7 +85,7 @@ def prepare_account_index(home: Path | str) -> dict:
                 from management_common.file.permissions import ensure_private_directory
                 folder = directory_runtime(home) / "index-backups"
                 ensure_private_directory(folder)
-                stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+                stamp = utc_now().strftime("%Y%m%dT%H%M%S%fZ")
                 backup_path = folder / f"{database.stem}-{stamp}.sqlite"
                 with sqlite3.connect(backup_path) as backup:
                     connection.backup(backup, pages=256)

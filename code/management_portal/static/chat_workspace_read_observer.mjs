@@ -1,4 +1,3 @@
-// @classic PortalChatWorkspaceReadObserver
 export default /* @__PURE__ */ (() => {
   // The read receipt of a Resident's conversation: while the viewer can see it,
   // it is marked read in the Conversation store, at most once a frame, and

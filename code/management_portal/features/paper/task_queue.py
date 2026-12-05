@@ -1,10 +1,10 @@
 """Admission and cold-worker registration for Paper business tasks."""
+from management_common.tasks import runtime as task_runtime
 from datetime import datetime, timezone
 from functools import cache, partial
 
 from management_common.tasks import store
 from management_common.tasks.kinds import declaration
-from management_common.tasks import business_tasks
 from management_common.resource.lifecycle import LifecycleStore, current_lifecycle, lifecycle_scope
 from . import state_store
 
@@ -33,6 +33,8 @@ def enqueue(kind, task_id, payload, *, connection=None, created_at=None, subject
                 if original != payload or old["subject"] != options["subject"] or old["actor"] != options["actor"]:
                     raise ValueError("Paper summary ID reused with different input")
                 return False
+            from .summary_input import new_input
+            options["payload"] = {**payload, "run_data": {"summary_input": new_input()}}
         return store.enqueue(conn, **options)
     if connection is not None:
         return accept(connection)
@@ -62,9 +64,9 @@ def _table_handlers(table, target):
 
 def register_handlers():
     from . import assets, registration, summaries, reading_jobs, reviews, figure_jobs, collection_jobs, ccf_enrichment, translation_service
-    business_tasks.register("paper-collection", _scoped(collection_jobs.run_task),
+    task_runtime.register("paper-collection", _scoped(collection_jobs.run_task),
                             collection_jobs.expire_task, on_cancel=_scoped(collection_jobs.cancel_task))
-    business_tasks.register("paper-translation", _scoped(translation_service.run_task),
+    task_runtime.register("paper-translation", _scoped(translation_service.run_task),
                             translation_service.expire_task, on_cancel=_scoped(translation_service.cancel_task))
     for kind, run, expire in (
         ("ccf", ccf_enrichment.run_task, ccf_enrichment.expire_task),
@@ -73,10 +75,10 @@ def register_handlers():
         ("registration-draft", registration.run_draft, registration.expire_draft),
         ("figure", figure_jobs.run_task, figure_jobs.expire_task),
     ):
-        business_tasks.register("paper-" + kind, _scoped(run), expire)
+        task_runtime.register("paper-" + kind, _scoped(run), expire)
     for kind, table, target in (
         ("deep-read", "deep_read_jobs", reading_jobs._run_deep_read_job),
         ("exp", "exp_jobs", reading_jobs._run_exp_job),
         ("review", "review_jobs", reviews._run_review_job),
     ):
-        business_tasks.register("paper-" + kind, *_table_handlers(table, target))
+        task_runtime.register("paper-" + kind, *_table_handlers(table, target))

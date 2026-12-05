@@ -20,7 +20,7 @@ from .portal_session_auth import authentication_setting
 
 LOGGER = logging.getLogger(__name__)
 
-RESET_SCHEMA = "tfi.portal-password-resets.v1"
+RESET_SCHEMA = "tfi.portal-password-resets"
 RESET_MAX_AGE = 30 * 60
 RATE_WINDOW = 15 * 60
 MAX_REQUESTS_PER_EMAIL = 3

@@ -376,7 +376,7 @@ if __name__ == "__main__":
     unittest.main()
 
 
-class ExplicitCutoverTest(unittest.TestCase):
+class ServiceActivationTest(unittest.TestCase):
 
 
 

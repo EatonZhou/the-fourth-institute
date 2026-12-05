@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-02'
 version:
-  number: 60
+  number: 61
   created_at: "2026-09-02"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T19:45:15Z"
+  updated_at: "2026-12-05T19:21:36Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -77,7 +77,7 @@ Implementation 的字段：
 | --- | --- |
 | `id` | 实现 ID，形如 `impl-` 加 16 位十六进制数，目录内唯一 |
 | `runner` | `pytest` 或 `tau`；TAU 依赖可选浏览器运行时 |
-| `entrypoint` | 入口，例如 `tests/cases/test_x.py::test_y`；目录内唯一 |
+| `entrypoint` | 入口，例如 `tests/core/execution/test_segment_ownership.py::test_compaction_only_ownership_survives_delivery_audit`；目录内唯一 |
 | `source` | 源码文件；运行和查看源码时按入口解析当前声明行，目录不保存行号。JSON 定义的源码预览从首行开始 |
 | `profiles` | 可以使用的运行配置 |
 | `risk` | 执行风险：`no-external-side-effects`、`external-side-effects` 或 `unspecified`（未声明时的取值） |
@@ -104,7 +104,7 @@ Implementation 的字段：
   ```
 - **保留的用例 ID 稳定，新测试的 ID 由入口派生。** 仍存在的旧 pytest 入口在 `tests/cases/case_ids.json` 中保留 ID；已删除的浏览器入口从该映射中清除。其他测试 ID 由入口摘要派生。测试移动、改名和显式 JSON 入口的冲突仍由目录同步校验。
 <!-- wall: {"key": "db0d87294e8b4f9b"} -->
-- **`sync_catalog` 检查、固定和导出目录。** `python -m management_portal.test_framework.tools.sync_catalog` 报告被拒绝的字段和无法解析的源码、测试已经不存在的 `case_ids.json` 条目、按移动规则沿用的 ID，以及测试已经不存在的 `live_cases.json` Live 定义；有错误时以状态 1 退出。它还报告两类需要人处理、但不影响退出状态的问题：标题不含中文的测试（没有 docstring 标题，目录显示函数名），以及设计点已不在设计文档中的绑定。WALL 用设计点标签文字的哈希作点 ID，改写标签就会让绑定失效，除非该点带有 `<!-- wall: {"key": ...} -->` 显式 key。工具按 `<Projects>/<项目>/knowledge_base/<类型>/*__<ID>.md` 读取设计文档，读不到的绑定只计入“未检查”。`--apply` 把沿用的 ID 写入新入口并删除失效条目（在各文件的 `.lock` 文件锁内原子替换）；`--pin-derived` 将当前派生的用例 ID 固定到源码入口，保留已有登记；`--export <路径>` 把完整目录写成一份 `tfi.test-catalog.v2` 文档，供留存证据。`live_cases.json` 继续按入口为自动发现的测试提供 Live 定义。
+- **`sync_catalog` 检查、固定和导出目录。** `python -m management_portal.test_framework.tools.sync_catalog` 报告被拒绝的字段和无法解析的源码、测试已经不存在的 `case_ids.json` 条目、按移动规则沿用的 ID，以及测试已经不存在的 `live_cases.json` Live 定义；有错误时以状态 1 退出。它还报告两类需要人处理、但不影响退出状态的问题：标题不含中文的测试（没有 docstring 标题，目录显示函数名），以及设计点已不在设计文档中的绑定。WALL 用设计点标签文字的哈希作点 ID，改写标签就会让绑定失效，除非该点带有 `<!-- wall: {"key": ...} -->` 显式 key。工具按 `<Projects>/<项目>/knowledge_base/<类型>/*__<ID>.md` 读取设计文档，读不到的绑定只计入“未检查”。`--apply` 把沿用的 ID 写入新入口并删除失效条目（在各文件的 `.lock` 文件锁内原子替换）；`--pin-derived` 将当前派生的用例 ID 固定到源码入口，保留已有登记；`--export <路径>` 把完整目录写成一份 `tfi.test-catalog` 文档，供留存证据。`live_cases.json` 继续按入口为自动发现的测试提供 Live 定义。
 - **SPEC.md 索引的每份 Design 都要出现在测试分类表中。** `tests/features/test_framework/test_test_framework.py` 检查分类表覆盖 SPEC.md 的全部顶层领域和当前索引的每个 Design ID，并检查每个条目的 `module` 都来自分类表；在 SPEC.md 新增或移动 Design 时，同时把它的 ID 加入对应模块，否则该检查失败。
 - **目录校验在读取时进行。** 每个条目必须有合法 ID、`key`、标题和能识别的模块，说明可以为空；`is_design_point` 为真或含 `architecture-conformance` 的条目必须有非空 `design_refs`（含 `architecture-conformance` 而没有声明时默认为 SPEC.md）；Test Case 的 `id`、`key` 以及 Implementation 的 `id`、`entrypoint` 在目录内唯一。模块 ID 必须来自当前分类表；旧模块名没有别名映射。`tests/features/test_framework/test_catalog_from_code.py` 检查仓库目录没有错误。
 - **单个条目有错误时，其余条目照常可用。** docstring 中被拒绝的字段（未知字段、未知模块、无效等级）记入 `catalog_errors`，这个测试仍按其余字段和推断值留在目录中；无法解析的源码文件记一条错误，它的测试暂时不出现；重复的 ID、入口或设计点绑定使相关条目进入 `catalog_errors`，其他条目正常返回。
@@ -174,7 +174,7 @@ Test 页面通过已安装的 `builtin:test_framework` 工具读取目录。`Get
 
 ### 目录查询
 
-`GET /test/api/catalog` 的查询参数为：`search`（单值）；可重复的 `importance`、`module`、`aspect`、`lifecycle`；只识别字面 `true` 或 `false` 的 `is_design_point`、`has_live` 和 `has_design_point_ref`；单值 `design_point_ref`。响应 schema 为 `tfi.portal-test-framework.v2`，包含：
+`GET /test/api/catalog` 的查询参数为：`search`（单值）；可重复的 `importance`、`module`、`aspect`、`lifecycle`；只识别字面 `true` 或 `false` 的 `is_design_point`、`has_live` 和 `has_design_point_ref`；单值 `design_point_ref`。响应 schema 为 `tfi.test-catalog-page`，包含：
 
 - `summary`：命中条目的总数、设计点数、没有实现的数量、待检查数量和按重要级别的计数；
 - `catalog_errors`：格式错误或重复的条目及原因；
@@ -186,11 +186,11 @@ Test 页面通过已安装的 `builtin:test_framework` 工具读取目录。`Get
 - `tau_residents`：有条目的模块的 TAU Resident 投影；
 - `access`：当前用户及是否可以操作。
 
-`projection=workspace` 时 schema 为 `tfi.portal-test-workspace-catalog.v1`，`cases` 中每条只含浏览所需的字段（ID、`key`、标题、重要级别、模块、覆盖角度、设计点、绑定、生命周期、执行方式列表和 Live 定义），完整定义通过 `catalog/case` 按需读取。`GET /test/api/catalog/query` 使用相同参数，返回 `tfi.portal-test-catalog-query.v1`、`case_ids` 和 `count`。
+`projection=workspace` 时 schema 为 `tfi.test-workspace-catalog`，`cases` 中每条只含浏览所需的字段（ID、`key`、标题、重要级别、模块、覆盖角度、设计点、绑定、生命周期、执行方式列表和 Live 定义），完整定义通过 `catalog/case` 按需读取。`GET /test/api/catalog/query` 使用相同参数，返回 `tfi.test-catalog-query`、`case_ids` 和 `count`。
 
 `GET /test/api/source` 只读取目录中登记的实现源码，文件必须位于仓库内，返回路径、内容、起始行和入口。
 
-格式标签的新写入使用上述 `tfi.*`。具有严格 schema 判定的读取入口只接受精确的当前格式名与版本，由 `management_common/format_tags.py#schema_matches` 统一判断；错版本、额外空白或其他前缀均不接受。格式校验不改变其他字段校验、摘要、身份或幂等语义，不因读取而写回或批量改写历史记录。
+格式标签的新写入使用上述 `tfi.*`。具有严格 schema 判定的读取入口只接受精确的当前格式名与版本；错版本、额外空白或其他前缀均不接受。格式校验不改变其他字段校验、摘要、身份或幂等语义，不因读取而写回或批量改写历史记录。
 
 ### 预览与启动
 
@@ -203,7 +203,7 @@ Test 页面通过已安装的 `builtin:test_framework` 工具读取目录。`Get
 }
 ```
 
-纯 TAU 运行的 `implementation` 还可以带 `max_parallel_modules`、`resident_account_id` 和 `resident_runtime`（见 `decision_c953eab654cd`）；在其他运行中使用这些字段返回 `400`。本地运行的 `implementation` 可以带布尔值 `fail_fast`（默认 `false`）；用于 TAU Campaign 或取值不是布尔值时返回 `400`。成功响应 schema 为 `tfi.portal-test-run-plan.v2`：
+纯 TAU 运行的 `implementation` 还可以带 `max_parallel_modules`、`resident_account_id` 和 `resident_runtime`（见 `decision_c953eab654cd`）；在其他运行中使用这些字段返回 `400`。本地运行的 `implementation` 可以带布尔值 `fail_fast`（默认 `false`）；用于 TAU Campaign 或取值不是布尔值时返回 `400`。成功响应 schema 为 `tfi.test-run-plan`：
 
 | 字段 | 含义 |
 | --- | --- |
@@ -224,7 +224,7 @@ Test 页面通过已安装的 `builtin:test_framework` 工具读取目录。`Get
 
 运行记录包含发起者、执行进程身份、冻结计划、开始和结束时间、逐项结果、分组和汇总报告。本地分片按程序断言统计通过与失败；TAU 按使用报告统计过程和问题，不计算证据完整性通过率。缺少截图、计时、因果说明或结构化材料时注明未记录，不改判产品结果。
 
-`POST /test/api/run/cancel` 接受 `run_id`：已结束的运行原样返回；否则记录进入 `cancelling`。本地运行的执行进程在下一次写入进度时（至多约 2 秒）看到这个状态，向各组进程发送 `SIGTERM`，10 秒后仍未退出时发送 `SIGKILL`；TAU Campaign 的执行进程在等待 Resident 时读到这个状态，通知正在执行的 Resident 输入停止。执行结束后写入最终状态。`POST /test/api/runs/delete` 接受 `run_ids` 列表：去重后，只要有一个 ID 不存在或运行尚未结束，整批拒绝；成功时删除记录；证据与产物目录的删除和期限按《目录与路径协议》（decision_4aa13bc21e8e）处理。接口返回 `tfi.portal-test-run-deletion.v1`、`deleted_run_ids`、`deleted_count` 和 `artifact_warnings`（产物清理失败的说明）。
+`POST /test/api/run/cancel` 接受 `run_id`：已结束的运行原样返回；否则记录进入 `cancelling`。本地运行的执行进程在下一次写入进度时（至多约 2 秒）看到这个状态，向各组进程发送 `SIGTERM`，10 秒后仍未退出时发送 `SIGKILL`；TAU Campaign 的执行进程在等待 Resident 时读到这个状态，通知正在执行的 Resident 输入停止。执行结束后写入最终状态。`POST /test/api/runs/delete` 接受 `run_ids` 列表：去重后，只要有一个 ID 不存在或运行尚未结束，整批拒绝；成功时删除记录；证据与产物目录的删除和期限按《目录与路径协议》（decision_4aa13bc21e8e）处理。接口返回 `tfi.test-run-deletion`、`deleted_run_ids`、`deleted_count` 和 `artifact_warnings`（产物清理失败的说明）。
 
 ## 实现说明
 
@@ -235,7 +235,7 @@ Test 页面通过已安装的 `builtin:test_framework` 工具读取目录。`Get
 | 文件 | 内容 |
 | --- | --- |
 | `tau-residents.json` | TAU 模块与 Resident 的绑定 |
-| `target.json` | TAU 的测试目标（schema `tfi.portal-test-target.v1`）：明确选定的受测 Dev 部署及其期望的运行 `build_id`；缺失或无效时 TAU 不可用。环境变量 `PORTAL_TEST_TARGET_FILE` 可指定其他路径；该文件不入 Git |
+| `target.json` | TAU 的测试目标：明确选定的受测 Dev 部署及其期望的运行 `build_id`；缺失或无效时 TAU 不可用。环境变量 `PORTAL_TEST_TARGET_FILE` 可指定其他路径；该文件不入 Git |
 | `runs.json` | 运行索引，`runs` 数组中每条运行一行摘要 |
 | `runs/<run_id>.json` | 每条运行的完整记录 |
 | `run-artifacts/<run_id>/` | 本地运行每组的完整输出和 `results.jsonl` 测试事件；历史 TAU 用例的证据 |

@@ -35,7 +35,7 @@ def _application_shell(sidebar, config, *, example):
         "title": "Portal 开发投影", "description": "从架构模块理解 Portal，查看阶段进展和未来方向，与开发团队讨论。",
         "html": "", "navigation": "top", "project_ids": list(config.get("project_ids", [])),
         "bindings": {} if example else {"main": {"lineage_id": config["lineage_id"], "residents": {"facade": config["facade_resident_id"]}, "events": {}}},
-        "manifest": {"schema": "tfi.projection.v2", "chat": {"binding": "main", "role": "facade"}, "sidebar": sidebar,
+        "manifest": {"schema": "tfi.projection", "chat": {"binding": "main", "role": "facade"}, "sidebar": sidebar,
                      "context": [{"channel": "focus", "publishers": [item["id"] for item in sidebar], "subscribers": [item["id"] for item in sidebar]}]},
     }
 

@@ -1,26 +1,17 @@
-// The chat workspace is portal_chat_workspace.js together with the module
-// scripts (chat_workspace_*.js) that every page loads just before it. Tests
-// load the same scripts in the same order, and look a declaration up in
-// whichever script holds it, so moving code between them changes no case.
+const {moduleFiles} = require('../../support/native_fixture_modules.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 
 const STATIC = path.resolve(__dirname, '../../../management_portal/static');
-const ENTRY = 'portal_chat_workspace.js';
+const ENTRY = 'portal_chat_workspace.mjs';
 
-// The chat workspace's scripts in the order pages load them: the
-// "chat-workspace" group of script_groups.json. A case that runs a copy of the
-// code passes that copy's static directory.
-function chatWorkspaceScripts(staticRoot = STATIC) {
-  const groups = JSON.parse(fs.readFileSync(path.join(staticRoot, '..', 'script_groups.json'), 'utf8'));
-  const files = groups['chat-workspace'].map(source => source.replace(/^\/static\//, ''));
-  if (files.at(-1) !== ENTRY) throw new Error(`the chat-workspace script group must load the modules before ${ENTRY}`);
-  return files;
+function chatWorkspaceScripts() {
+  return [ENTRY];
 }
 
 // The chat workspace's scripts, by file name.
 function chatWorkspaceSources(staticRoot = STATIC) {
-  return Object.fromEntries(chatWorkspaceScripts(staticRoot).map(file => [
+  return Object.fromEntries(moduleFiles(staticRoot, ENTRY).map(file => [
     file, fs.readFileSync(path.join(staticRoot, file), 'utf8'),
   ]));
 }

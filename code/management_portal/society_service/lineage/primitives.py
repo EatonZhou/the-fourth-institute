@@ -20,7 +20,7 @@ EVENT_TYPES = frozenset(
 )
 RUNTIME_EVENT_TYPES = EVENT_TYPES | {"timer.fired"}
 OPERATOR_INPUT_STATES = {"continue", "stop"}
-PACKET_SCHEMA = "tfi.hatg-packet.v1"
+PACKET_SCHEMA = "tfi.hatg-packet"
 RESIDENT_ID_RE = re.compile(r"^resident_[0-9a-f]{12}$")
 
 MAX_EVENT_PAYLOAD_TEXT = 2_000
@@ -313,7 +313,7 @@ def read_event_identity(raw: object) -> OperationIdentity:
     if "schema" in raw:
         return OperationIdentity.from_dict(raw)
     return OperationIdentity.from_dict({
-        "schema": "tfi.operation-identity.v1",
+        "schema": "tfi.operation-identity",
         "initiated_by": raw.get("principal"),
         "producer": OperationIdentity.producer.to_dict(),
         **raw,

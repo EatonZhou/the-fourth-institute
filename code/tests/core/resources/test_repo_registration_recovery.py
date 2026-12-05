@@ -31,7 +31,7 @@ def setup_recovery(tmp_path, monkeypatch, *, duplicate=True):
     (original / "data.txt").write_text("retained source\n")
     old = repos.register_repo_checkout(original, project_ids=["@public"])
     evidence = json.dumps({
-        "schema": "tfi.hatg-instruction-result.v2",
+        "schema": "tfi.hatg-instruction-result",
         "instruction": "ResolveResource", "instruction_id": "inst_res_fixture",
         "status": "committed", "result": {"resource": canonical_record(old["id"], old)},
     }).encode()
@@ -139,7 +139,7 @@ def test_recovery_uses_retained_build_when_cached_head_is_obsolete(tmp_path, mon
     repo_bytes = json.dumps(historical).encode()
     changes["evidence_sha256"] = hashlib.sha256(repo_bytes).hexdigest()
     build = {
-        "schema": "tfi.hatg-instruction-result.v2", "instruction": "ResolveResource",
+        "schema": "tfi.hatg-instruction-result", "instruction": "ResolveResource",
         "instruction_id": "inst_res_build", "status": "committed",
         "result": {"resource": {
             "resource_id": "workbench_123456789abc",

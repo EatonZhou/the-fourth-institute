@@ -465,8 +465,6 @@ class SocietyServiceServer(LocalServiceSocketMixin, DrainingStreamServer):
         self.runtime_ports = build_backend_runtime_ports()
 
         def housekeeping() -> None:
-            from .resident.input_queue_domain import sync_resident_quota_overrides
-            quota_synced = sync_resident_quota_overrides()
             event_projection.prune_execution_activity(
                 older_than_epoch=(
                     time.time()
@@ -478,24 +476,18 @@ class SocietyServiceServer(LocalServiceSocketMixin, DrainingStreamServer):
             get_lineage_data_store().database.write(changes.prune)
             # Finished Trigger Paths are the durable trace of Lineage runs and are never pruned.
             get_lineage_data_store().family_relays.prune()
-            from . import user_pending_questions
-            # Once per store: a background thread of this service runs it to the end.
-            if user_pending_questions.start_backfill():
-                user_pending_questions.maintain()
             orphaned = principal_hierarchy_domain.delete_orphaned_personal_amas()
             if orphaned["failed"]:
                 raise RuntimeError(
                     "Personal AMA cleanup failed: " + json.dumps(orphaned["failed"], ensure_ascii=False, sort_keys=True)
                 )
 
-            if not quota_synced:
-                raise RuntimeError("Resident quota override reconciliation pending")
 
         from .resident_quota_intake import QuotaIntakeObserver
 
         from management_common.tasks.runtime import holds_scanner_lease
         self.coordinator = LineageCoordinator(
-            observe_quota_intake=QuotaIntakeObserver(),
+            observe_quota_intake=QuotaIntakeObserver().watch,
             resume_residents=lambda: _domain_module(
                 "resident"
             ).resume_pending_resident_executions(),

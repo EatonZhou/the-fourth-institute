@@ -42,6 +42,14 @@
     window.addEventListener("pagehide", event => {
       if (!event.persisted) close();
     });
+    function interest(method, id) {
+      const stop = host?.PortalEvents?.[method]?.(id);
+      const release = () => {
+        if (interests.delete(release)) stop?.();
+      };
+      interests.add(release);
+      return release;
+    }
     window.PortalEvents = {
       connect: () => host?.PortalEvents?.connect?.(),
       close,
@@ -49,15 +57,8 @@
       isLeader: () => false,
       closedStreams: () => withClosedRequests(host?.PortalEvents?.closedStreams?.() || []),
       retry: () => host?.PortalEvents?.retry?.(),
-      watchResident: residentId => {
-        const stop = host?.PortalEvents?.watchResident?.(residentId);
-        const release = () => {
-          if (!interests.delete(release)) return;
-          stop?.();
-        };
-        interests.add(release);
-        return release;
-      },
+      watchResident: id => interest("watchResident", id),
+      watchRepo: id => interest("watchRepo", id),
     };
     return;
   }
@@ -95,29 +96,33 @@
   let interestTimer = null;
   let presenceTimer = null;
   const residentInterests = new Map();
+  const repoInterests = new Map();
   const peerInterests = new Map();
 
-  function localResidentIds() {
-    return stopped || document.hidden ? [] : [...residentInterests.keys()].sort();
+  function localIds(interests) {
+    return stopped || document.hidden ? [] : [...interests.keys()].sort();
   }
 
   function publishInterests() {
-    post({ type: "interests", residentIds: localResidentIds() });
+    post({ type: "interests", residentIds: localIds(residentInterests), repoIds: localIds(repoInterests) });
   }
 
   function subscriptionUrl() {
-    const residents = new Set(localResidentIds());
+    const residents = new Set(localIds(residentInterests));
+    const repos = new Set(localIds(repoInterests));
     if (sharedLeadership) {
       for (const [peer, interest] of peerInterests) {
         if (Date.now() - interest.receivedAt > interestLeaseMs) {
           peerInterests.delete(peer);
           continue;
         }
+        for (const repoId of interest.repoIds) repos.add(repoId);
         for (const residentId of interest.residentIds) residents.add(residentId);
       }
     }
     const params = new URLSearchParams({ domains: "execution,resource,resident,lineage,projection,task" });
     if (residents.size) params.set("resident_ids", [...residents].sort().join(","));
+    if (repos.size) params.set("repo_ids", [...repos].sort().join(","));
     return `/api/events?${params}`;
   }
 
@@ -129,8 +134,8 @@
     }, 150);
   }
 
-  function residentIdsOf(url) {
-    const value = new URL(url, window.location.href).searchParams.get("resident_ids") || "";
+  function interestIdsOf(url, parameter) {
+    const value = new URL(url, window.location.href).searchParams.get(parameter) || "";
     return value.split(",").filter(Boolean);
   }
 
@@ -181,8 +186,11 @@
   }
 
   function completeHandover() {
-    const previous = new Set(residentIdsOf(sourceUrl));
-    const added = residentIdsOf(nextSourceUrl).filter(residentId => !previous.has(residentId));
+    const added = parameter => {
+      const previous = new Set(interestIdsOf(sourceUrl, parameter));
+      return interestIdsOf(nextSourceUrl, parameter).filter(id => !previous.has(id));
+    };
+    const interests = {added_resident_ids: added("resident_ids"), added_repo_ids: added("repo_ids")};
     if (handoverTimer !== null) window.clearTimeout(handoverTimer);
     handoverTimer = null;
     recordClosed(source, sourceUrl, "handover_complete");
@@ -193,7 +201,7 @@
     nextSourceUrl = "";
     markStreamSignal();
     // Added Residents were read before this stream carried their events.
-    publishEvent("portal:events-resubscribed", { added_resident_ids: added });
+    publishEvent("portal:events-resubscribed", interests);
   }
 
   function closeNextSource(reason = "next_stream_closed") {
@@ -210,19 +218,19 @@
     openSource();
   }
 
-  function watchResident(value) {
-    const residentId = String(value || "").trim();
-    if (!residentId) throw new Error("resident_id required");
-    residentInterests.set(residentId, (residentInterests.get(residentId) || 0) + 1);
+  function watchInterest(interests, value, kind) {
+    const id = String(value || "").trim();
+    if (!id) throw new Error(`${kind}_id required`);
+    interests.set(id, (interests.get(id) || 0) + 1);
     publishInterests();
     scheduleSubscriptionRefresh();
     let released = false;
     return () => {
       if (released) return;
       released = true;
-      const count = (residentInterests.get(residentId) || 0) - 1;
-      if (count > 0) residentInterests.set(residentId, count);
-      else residentInterests.delete(residentId);
+      const count = (interests.get(id) || 0) - 1;
+      if (count > 0) interests.set(id, count);
+      else interests.delete(id);
       publishInterests();
       scheduleSubscriptionRefresh();
     };
@@ -543,7 +551,10 @@
       const residentIds = Array.isArray(message.residentIds)
         ? message.residentIds.filter(value => typeof value === "string" && value.trim())
         : [];
-      if (residentIds.length) peerInterests.set(message.sender, { residentIds, receivedAt: Date.now() });
+      const repoIds = Array.isArray(message.repoIds)
+        ? message.repoIds.filter(value => typeof value === "string" && value.trim())
+        : [];
+      if (residentIds.length || repoIds.length) peerInterests.set(message.sender, { residentIds, repoIds, receivedAt: Date.now() });
       else peerInterests.delete(message.sender);
       scheduleSubscriptionRefresh();
       return;
@@ -580,7 +591,8 @@
   window.PortalEvents = {
     connect,
     close,
-    watchResident,
+    watchResident: id => watchInterest(residentInterests, id, "resident"),
+    watchRepo: id => watchInterest(repoInterests, id, "repo"),
     closedStreams: () => withClosedRequests(closedStreams.map(item => ({ ...item }))),
     isConnected: () => connected,
     isLeader: () => leader,

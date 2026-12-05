@@ -29,12 +29,12 @@ def pending_child(future_creation_store, monkeypatch):
 
 @pytest.fixture
 def consent_io(monkeypatch):
-    policies = []
-    monkeypatch.setattr(execution_port, 'configure_binding_quota_overrides',
-                        lambda values: policies.extend(copy.deepcopy(values)))
     monkeypatch.setattr(execution_port, 'health', lambda: {'scheduler': {'capacity_partitions': {
         'codex:one': {'quota_reserve': paid_quota()}}}})
-    return policies
+    def current(record):
+        owner = resident_record_domain.find_resident(record["resident_id"])
+        return owner.get("credits_preparation_policy") or owner.get("quota_reserve_override") or {}
+    return current
 
 
 def test_runtime_settings_exposes_current_initialization(pending_child):
@@ -75,7 +75,7 @@ def test_human_resumes_same_initialization_and_keeps_original_queued_input(
     saved = resident_execution_work.read(resident_record_domain.find_resident(rid))
     assert saved['execution_id'] == before['execution_id']
     assert [i['user_message_id'] for i in saved['queue']] == [mid]
-    assert consent_io[-1]['credits_scope'] == {
+    assert consent_io(pending_child)['credits_scope'] == {
         'account_id': 'codex_one', 'operation_id': 'initialization-credits:paid-fork',
         'execution_id': before['execution_id'],
     }
@@ -93,7 +93,7 @@ def test_bad_confirmation_never_changes_initialization(pending_child, consent_io
     with pytest.raises(ValueError):
         confirm(pending_child, **changes)
     assert resident_execution_work.read(pending_child) == before
-    assert not consent_io
+    assert not consent_io(pending_child).get("credits_scope")
 
 
 def test_resident_cannot_confirm_initialization(pending_child, consent_io):
@@ -101,13 +101,13 @@ def test_resident_cannot_confirm_initialization(pending_child, consent_io):
     with pytest.raises(PermissionError, match='人类'):
         resident_initialization.retry(args.pop('resident_id'), pending_child['resident_id'],
                                       request_id='agent-consent', **args)
-    assert not consent_io
+    assert not consent_io(pending_child).get("credits_scope")
 
 
 def test_initialization_consent_is_independent_of_balance_observations(pending_child, consent_io, monkeypatch):
     monkeypatch.setattr(execution_port, 'health', lambda: pytest.fail('initialization queried account quota'))
     result = confirm(pending_child)
-    assert consent_io[-1]['credits_scope']['operation_id'] == 'initialization-credits:paid-fork'
+    assert consent_io(pending_child)['credits_scope']['operation_id'] == 'initialization-credits:paid-fork'
     assert result['initialization_id'] == resident_execution_work.read(pending_child)['execution_id']
 
 
@@ -120,7 +120,7 @@ def test_created_session_promotes_consent_before_original_queue(pending_child, c
     def create(**kw):
         calls.append(kw['operation'])
         assert kw['operation'] == 'create'
-        assert consent_io[-1]['credits_scope']['execution_id'] == kw['execution_work']['execution_id']
+        assert consent_io(pending_child)['credits_scope']['execution_id'] == kw['execution_work']['execution_id']
         register_session(pending_child, '01a00000-0000-7000-8000-000000000931', backend_route_id='one')
         return {'backend_session_id': '01a00000-0000-7000-8000-000000000931', 'backend_route_id': 'one'}
     monkeypatch.setattr(resident_session_backend_domain, 'run_backend_session_operation', create)
@@ -148,21 +148,19 @@ def test_candidate_recovery_authorizes_each_step_and_then_resulting_session(
     calls = []
     backend = candidate_backend(calls)
     def checked(**kw):
-        policy = consent_io[-1]
+        policy = consent_io(current)
         assert policy['binding_id'] == attempt['candidate_binding_id']
         assert policy['credits_scope']['execution_id'] == attempt['execution_ids'][kw['operation']]
         return backend(**kw)
     monkeypatch.setattr(resident_session_backend_domain, 'run_backend_session_operation', checked)
-    deleted = []
-    monkeypatch.setattr(execution_port, 'forget_binding_quota_overrides', lambda ids: deleted.extend(ids))
     current = execute(current)
     assert current['session_state'] == 'active'
     assert current['quota_reserve_override']['credits_scope']['provider_session_ref'] == resident_backend.session_record(current)['provider_session_ref']
-    assert deleted == [attempt['candidate_binding_id']]
+    assert not current.get('credits_preparation_policy')
     assert [call['operation'] for call in calls] == ['create', 'compact']
 
 
-def test_completion_advances_when_consent_sync_is_pending(pending_child, consent_io, monkeypatch):
+def test_completion_uses_committed_session_consent(pending_child, consent_io, monkeypatch):
     confirm(pending_child)
     rid = pending_child['resident_id']
     register_session(pending_child, '01a00000-0000-7000-8000-000000000932', backend_route_id='one')
@@ -176,7 +174,6 @@ def test_completion_advances_when_consent_sync_is_pending(pending_child, consent
     job['completion_applied_execution_id'] = job['execution_id']
     resident_execution_work.write(record, job)
     monkeypatch.setattr(resident_input_queue_domain, 'acknowledge_execution', lambda _: True)
-    monkeypatch.setattr(resident_input_queue_domain, 'sync_resident_quota_overrides', lambda _: False)
     monkeypatch.setattr(resident_execution_domain, '_created_session_thread', lambda *a: pytest.fail('must not recreate'))
     assert not resident_execution_domain._create_resident_session(rid, prepared[1], record, job)
     assert not resident_execution_work.read(record)

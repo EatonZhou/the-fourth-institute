@@ -40,12 +40,7 @@ def test_cold_read_never_installs_resource_schema(database_environment, kind):
         'index': lambda: IndexStore(),
     }
     assert installed_schemas(database_environment) == []
-    # The type-state store still resolves its physical layout. Content receipts now have a single owner.
-    expected_error = (
-        pytest.raises(RuntimeError, match="Resource storage missing or conflicting")
-        if kind == "types" else pytest.raises(psycopg.errors.UndefinedTable)
-    )
-    with expected_error:
+    with pytest.raises(psycopg.errors.UndefinedTable):
         reads[kind]()
     assert installed_schemas(database_environment) == []
 
@@ -104,7 +99,7 @@ def test_explicit_resource_startup_and_resource_only_dependency_bootstrap(databa
     from management_common.directory import dependencies as deps
     from management_common.directory.cleanup_store import get_directory_cleanup_store
     from management_portal.resources.storage import install_resource_storage
-    from management_portal.resources.directory.identity_lifecycle import migrate_dependencies
+    from management_portal.resources.directory.identity_lifecycle import rebuild_dependencies
     from management_portal.permission_system.engine.store import Store
     install_resource_storage()
     queue = get_directory_cleanup_store()
@@ -116,7 +111,7 @@ def test_explicit_resource_startup_and_resource_only_dependency_bootstrap(databa
     # This is an explicit new resource-only installation, not a silent omission
     # of an existing Society source. The coordinator supplies the empty inventory.
     with queue.database.transaction() as connection:
-        migrate_dependencies(connection, identities=[])
+        rebuild_dependencies(connection, identities=[])
         deps.require_ready(connection)
     install_resource_storage()
     with queue.database.read() as connection:

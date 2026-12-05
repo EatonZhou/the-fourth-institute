@@ -1,4 +1,3 @@
-// @classic PortalLineageWorkbenchLocation
 export default (() => {
   "use strict";
 

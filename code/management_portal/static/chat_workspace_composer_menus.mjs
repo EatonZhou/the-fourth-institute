@@ -1,5 +1,4 @@
 import PortalChatWorkspaceComposer from "./chat_workspace_composer.mjs";
-// @classic PortalChatWorkspaceComposerMenus
 export default (() => {
   // The two menus a Workspace's composer opens from what is typed: slash
   // commands after "/" and Resident mentions after "@". Each Workspace creates

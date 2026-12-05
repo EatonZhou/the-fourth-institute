@@ -38,7 +38,7 @@ async function scenario(browser,patched){
    window.PortalUIPrimitives={randomUUID:()=>crypto.randomUUID()};
    window.PortalEvents={watchResident:()=>()=>{}};
   });
-  for(const n of ['portal_api.js','portal_instruction_client.js','portal_resident_service.js','resident_projection.js','resident_protocol.js']){
+  for(const n of ['portal_api.js','portal_instruction_client.js','portal_resident_service.mjs','resident_projection.js','resident_protocol.js']){
    const source=patched&&draft&&fs.existsSync(path.join(draft,n))?path.join(draft,n):fixtureStaticPath(n);
    await p.addScriptTag({path:source});
   }

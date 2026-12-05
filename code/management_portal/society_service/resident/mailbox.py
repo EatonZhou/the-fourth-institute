@@ -1,7 +1,7 @@
 """Mailbox groups: merge waiting messages into one group message, split it back (decision_15f7df737ed5).
 
 A group is an ordinary queued user message whose author is the Mailbox
-(origin ``tfi.message-origin.v2``, sender ``mailbox``, ``initiated_by``
+(origin ``tfi.message-origin``, sender ``mailbox``, ``initiated_by``
 the real organizer).  Its single ``mailbox`` content part lists the member
 messages in processing order.  The members keep their messages exactly as
 they were sent; only the queue changes.  While the group waits, each member
@@ -41,7 +41,7 @@ from . import conversation_stream as resident_conversation_stream, execution_wor
 from .domain_common import protocol_message_text
 from ..state_store import get_lineage_data_store
 
-CONTENT_SCHEMA = "tfi.mailbox-content.v1"
+CONTENT_SCHEMA = "tfi.mailbox-content"
 MIN_MEMBERS = 2
 SPLIT_REASON = "mailbox_split"
 

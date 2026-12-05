@@ -24,3 +24,11 @@ test('a replacement authorized model cannot retain a revoked object or an old de
   assert.equal(searchExploration(old, '引擎').length, 1);
   assert.deepEqual(searchExploration(next, '引擎'), []); assert.deepEqual(searchExploration(next, '旧批设计'), []);
 });
+
+test('design search accepts current document addresses without a frozen companion', () => {
+  const current = evidence('current', '提交入口');
+  delete current.frozen;
+  const index = explorationSearchIndex({objects:[module], evidence:[current]}, {'design:one':'当前来源'});
+  assert.equal(searchExploration(index, '当前来源')[0].id, 'current');
+  assert.equal(searchExploration(index, '引擎')[0].id, module.id);
+});

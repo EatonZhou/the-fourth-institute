@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-04'
 version:
-  number: 42
+  number: 43
   created_at: "2026-09-04"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-12-05T09:26:03Z"
+  updated_at: "2026-12-05T19:21:49Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -37,7 +37,7 @@ links:
   - decision_c524c775e0be
   - decision_86721bb4e8c8
   - decision_abaedeefca6f
-  - decision_91eb3626d323
+  - docs/providers/session-binding.md
   supersedes: []
   derived_from: []
 ---
@@ -118,7 +118,7 @@ WALL 和资源页中的“讨论”面板用 Invocation 为“某个用户对某
 
 | 函数 | 作用 |
 | --- | --- |
-| `ensure_invocation_resident(...)` | 只找到或创建 Resident 并写关联，不投递消息；返回 `tfi.resident-invocation.v1` 身份，含 `resident_id`、`lineage_id`、`resident_scope`、`lineage_scope`、`backend`、`created` |
+| `ensure_invocation_resident(...)` | 只找到或创建 Resident 并写关联，不投递消息；返回 `tfi.resident-invocation` 身份，含 `resident_id`、`lineage_id`、`resident_scope`、`lineage_scope`、`backend`、`created` |
 | `lookup_invocation_resident(actor, resident_scope, lineage_binding)` | 只读已有关联，不创建也不配置；没有关联时返回空 |
 | `submit_invocation(...)` | 准备并提交一次输入，返回明确的提交状态与恢复句柄，不等待 |
 | `wait_for_input(actor, resident_id, message_id, ...)` | 等待一条输入进入终态 |
@@ -174,7 +174,7 @@ WALL 和资源页中的“讨论”面板用 Invocation 为“某个用户对某
 
 调用表把身份、Resident/Lineage、消息与执行 ID、状态和指纹存为明确列。绑定、授权依据、路由约束、结果引用和批次使用用途明确的 JSONB；批次不重复父调用的身份和共享绑定，接口读取时组装这些字段。`schema`、`batch_count`、是否当前代次及屏障信息由代码、批次数量和专属状态表投影，不写入整份 `record`。搜索任务仅保存自身业务状态，恢复时读取调用领域的同一份计划。
 
-- 调用记录由 SocietyService 的服务调用领域负责（`society_service/service_invocation_domain.py`、`service_invocation_store.py`），保存在 PostgreSQL 的 `service_invocations` schema 中：主记录以 `(发起者, surface, search_id, 代次)` 为键，连接搜索 Resident 与 Lineage、冻结的绑定及其指纹、授权核查依据、计划指纹、每个批次的消息 ID 与状态；屏障保存在 `service_run_fences` 表。记录不包含候选正文、模型结果或密钥，也不作为工作区或页面状态公开。
+- 调用记录由 SocietyService 的服务调用领域负责（`society_service/service_invocation_domain.py`、`service_invocation_store.py`），保存在 PostgreSQL 的 `service_invocations` schema 中：主记录以 `(发起者, surface, search_id, 代次)` 为键，连接搜索 Resident 与 Lineage、冻结的绑定及其指纹、授权核查依据、计划指纹、每个批次的消息 ID 与状态；恢复者按服务运行身份检查屏障。记录不包含候选正文、模型结果或密钥，也不作为工作区或页面状态公开。
 - `completed`、`failed`、`cancelled` 终态不会被迟到的非终态观察改回。
 - 服务端入口（都由可信的业务适配器传入权威任务，没有让浏览器自报调用者的 HTTP 入口）：
 

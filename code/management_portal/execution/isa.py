@@ -4,6 +4,7 @@ ExecutionService owns model-interface registration and calls, execution
 accounts, their scheduler settings and token usage.
 """
 from __future__ import annotations
+from management_common.clock import utc_now
 
 from .accounts.busy import account_busy_counts
 
@@ -492,7 +493,7 @@ def probe_model_api(inv: Invocation) -> dict[str, Any]:
 # -- accounts, scheduling and usage ------------------------------------------------
 
 
-def _registration_public(row, actor, *, login_states=None):
+def _registration_public(row, actor, *, login_states=None, can_update=None):
     from .accounts.login import get_login_state
     from .accounts.hosting import account_home, codex_socket_path
     from management_portal import permission_system
@@ -503,8 +504,9 @@ def _registration_public(row, actor, *, login_states=None):
             raise
         login_state = "unavailable"
     result = {**row, "login_state": login_state}
-    if (row["kind"] == "subscription_login" or row["provider"] == "codex") and permission_system.allows(
-            actor, "UpdateProviderAccount", {"account_id": row["account_id"]}):
+    if (row["kind"] == "subscription_login" or row["provider"] == "codex") and (
+            can_update if can_update is not None else permission_system.allows(
+                actor, "UpdateProviderAccount", {"account_id": row["account_id"]})):
         result["home_path"] = str(account_home(row["provider"], row["account_id"]))
         if row["provider"] == "codex":
             result["socket_path"] = str(codex_socket_path(row["account_id"]))
@@ -779,10 +781,15 @@ def list_provider_accounts(inv: Invocation) -> dict[str, Any]:
     observed_by_id = {item.get("account_id") or item.get("id"): item for item in observed_accounts}
     present = {item.get("account_id") or item.get("id") for item in accounts}
     accounts.extend({"account_id": key, "provider": row["provider"]} for key, row in by_id.items() if key not in present)
+    from management_portal import permission_system
+    gated_ids = [row["account_id"] for row in rows if row["kind"] == "subscription_login" or row["provider"] == "codex"]
+    can_update = dict(zip(gated_ids, permission_system.allows_calls(
+        inv.caller, "UpdateProviderAccount", [{"account_id": identifier} for identifier in gated_ids]
+    ), strict=True))
     for item in accounts:
         row = by_id.get(item.get("account_id") or item.get("id"))
         if row:
-            public = _registration_public(row, inv.caller, login_states=login_states)
+            public = _registration_public(row, inv.caller, login_states=login_states, can_update=can_update.get(row["account_id"], False))
             item.update({"registration": public, "kind": row["kind"], "enabled": row["enabled"],
                          "login_state": public["login_state"], "registration_version": row["version"]})
             observed = observed_by_id.get(row["account_id"])
@@ -976,7 +983,7 @@ def _series_bucket(period: str, hour: str) -> str:
 
 def get_usage(inv: Invocation) -> dict[str, Any]:
     collection_started_at = usage_read_model.collection_time()
-    now = datetime.now(timezone.utc)
+    now = utc_now()
     period = inv.argument("period")
     start = _period_start(period, now)
     end = now + timedelta(hours=1)

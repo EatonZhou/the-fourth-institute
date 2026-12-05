@@ -6,6 +6,8 @@ assistant is a Family set up on their personal Ask Me Anything.
 """
 from __future__ import annotations
 
+from management_portal.hatg.slow_call_profile import track
+
 from management_common.principal.principal_core import is_user_or_resident
 
 from typing import Any
@@ -141,7 +143,6 @@ def _finish_personal_ama(graph: dict[str, Any], owner_id: str) -> None:
     lineage_id = graph["lineage_id"]
     leader = str(graph.get("leader_resident_id") or "")
     if leader and resident_catalog.get_catalog().get(leader).get("registration_state") == "ready":
-        resident_catalog.ensure_resident_agent(resident_catalog.get_catalog().get(leader), actor=owner_id)
         return
     lineage_state._publish_lineage_resource_projection(
         lineage_id, None, creation=lineage_aggregate.read_lineage_state(lineage_id),
@@ -150,6 +151,7 @@ def _finish_personal_ama(graph: dict[str, Any], owner_id: str) -> None:
         resident_registration_domain.confirm_resident_registration(leader, owner_id)
 
 
+@track("lineage", "GetResidentSidebar", scope="principal_hierarchy")
 def navigation(actor: str) -> dict[str, Any]:
     from . import resource_client
     from .lineage.access_policy import changeable_ids

@@ -1,11 +1,11 @@
 // Platform definitions and support facts belong to the release service. The
-// Linux fallback below is only the explicitly agreed legacy/new-draft intent.
+// Linux fallback below is only the explicitly agreed new-draft intent.
 export function platformSelection(value={}) {
   const explicit=Array.isArray(value.target_platforms);
   return {target_platforms:explicit?[...new Set(value.target_platforms.filter(v=>typeof v==='string'&&v.trim()).map(v=>v.trim()))]:['linux'],
-    target_platforms_source:explicit?(value.target_platforms_source||'explicit'):(Object.keys(value).length?'legacy-linux':'default')};
+    target_platforms_source:explicit?(value.target_platforms_source||'explicit'):'default'};
 }
-export const PLATFORM_RULES='target_platforms 是本次发行目标，不是已实现或已验证声明；按唯一目标目录解析必要功能×平台能力，缺口进入 needs_configuration 并列出原因，不将诊断/部分工程标为所有目标可安装。实现状态 implemented/incomplete/unsupported 与验证 not_run/passed/failed 分开；安装前核对实际 OS/架构、所选目标和必要能力。历史 run 快照保持原文，旧版 Linux 范围仅作明确派生事实。';
+export const PLATFORM_RULES='target_platforms 是本次发行目标，不是已实现或已验证声明；按唯一目标目录解析必要功能×平台能力，缺口进入 needs_configuration 并列出原因，不将诊断/部分工程标为所有目标可安装。实现状态 implemented/incomplete/unsupported 与验证 not_run/passed/failed 分开；安装前核对实际 OS/架构、所选目标和必要能力。省略平台时使用默认 Linux，运行记录保留平台来源。';
 
 export function platformEditor(root,{sdk,signal,value,onChange,getFeatures=()=>[]}) {
   let state=platformSelection(value),catalogue=[],error='',loaded=false,verifying=false,resolution=null,generation=0,lastRequest='';
@@ -14,7 +14,7 @@ export function platformEditor(root,{sdk,signal,value,onChange,getFeatures=()=>[
   box.append(el('legend','目标平台'),status,body);root.append(box);
   function draw(){
     if(signal.aborted)return;body.replaceChildren();
-    status.textContent=[state.target_platforms_source==='legacy-linux'?'此配置来自旧版，编辑范围沿用 Linux；历史运行快照不变。':'选择要带出的目标平台。',error||(verifying?'正在核实所选目标…':!loaded?'正在读取平台目录…':'选择目标不代表已可安装或已验证。')].join(' ');
+    status.textContent=['选择要带出的目标平台。',error||(verifying?'正在核实所选目标…':!loaded?'正在读取平台目录…':'选择目标不代表已可安装或已验证。')].join(' ');
     const records=[...catalogue,...state.target_platforms.filter(id=>!catalogue.some(v=>v.id===id)).map(id=>({id,label:id}))];
     for(const item of records){
       const row=el('label'),input=el('input');row.className='packagingChoice';input.type='checkbox';input.value=item.id;input.checked=state.target_platforms.includes(item.id);

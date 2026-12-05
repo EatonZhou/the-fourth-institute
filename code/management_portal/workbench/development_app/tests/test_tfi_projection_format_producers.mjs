@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 import { createExecutionSimulation } from '../src/architecture/execution-workbench.model.js';
 import { readContent, CONTENT_SCHEMA } from '../src/architecture/instruction-workbench.model.js';
 import { evolutionBinding, MAP_REF } from '../src/architecture/model.js';
-import { independentFixture } from './test_tfi_projection_format_compatibility_architecture_fixtures.mjs';
+import { independentFixture } from './test_tfi_projection_format_architecture_fixtures.mjs';
 
 function freeze(value) {
   if (value && typeof value === 'object') { Object.values(value).forEach(freeze); Object.freeze(value); }
@@ -41,7 +41,7 @@ test('new teaching wrapper retains the exact frozen directory, lesson and archit
   const batch = await x.loader.loadPair(x.pair, {discoveryPin: x.pairPin});
   const originals = [...x.f.texts], binding = JSON.stringify(batch.binding);
   const result = await x.loader.catalog(batch, 'hatg', {catalogAttachment: pin});
-  assert.equal(result.content.schema, 'tfi.hatg-instruction-workbench.v1');
+  assert.equal(result.content.schema, 'tfi.hatg-instruction-workbench');
   assert.equal(CONTENT_SCHEMA, result.content.schema);
   assert.equal(readContent(result.content).provenance.commit, x.commit);
   assert.equal(result.content.provenance.architecture_commit, batch.binding.commit);
@@ -67,10 +67,10 @@ test('catalog loading reads the current directory when its label changes', async
 });
 
 test('outer format preserves exact canonical map bindings and digest', () => {
-  const raw = 'schema: tfi.portal-architecture.v1\nmodel_version: 2\nmodules: []\n';
-  const digest = sha(raw), map = {schema: 'tfi.portal-architecture.v1', model_version: 2};
+  const raw = 'schema: tfi.portal-architecture\nmodel_version: 2\nmodules: []\n';
+  const digest = sha(raw), map = {schema: 'tfi.portal-architecture', model_version: 2};
   const mapping = freeze({ref: MAP_REF, schema: map.schema, model_version: 2, revision: digest});
-  const input = {evolutionAvailable: true, evolutionSchema: 'tfi.portal-evolution.v2',
+  const input = {evolutionAvailable: true, evolutionSchema: 'tfi.portal-evolution',
     modelVersion: 2, mapSchema: map.schema, mapHash: digest, moduleMap: mapping};
   assert.equal(evolutionBinding(input).valid, true);
   assert.equal(evolutionBinding({...input, moduleMap: {...mapping, schema: 'archive.portal-architecture.v1'}}).valid, true);

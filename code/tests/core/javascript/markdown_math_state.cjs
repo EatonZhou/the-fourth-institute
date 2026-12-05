@@ -1,3 +1,4 @@
+const {fixtureScript} = require('../../support/native_fixture_modules.cjs');
 const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
 // Full Markdown and Primitives modules hydrate real repository KaTeX output
 // into a DOM. Only the module URL maps from the browser route to its local ESM.
@@ -40,7 +41,7 @@ async function mathContract(transform = source => source) {
   };
   try {
     for (const filename of ['portal_text.js', 'portal_ui_primitives.js']) {
-      window.eval(fs.readFileSync(fixtureStaticPath(filename), 'utf8'));
+      window.eval(fixtureScript(fixtureStaticPath(filename)));
     }
     const browserUrl = '"/static/vendor/katex/katex.mjs"';
     const localUrl = JSON.stringify(pathToFileURL(path.join(staticRoot, 'vendor/katex/katex.mjs')).href);

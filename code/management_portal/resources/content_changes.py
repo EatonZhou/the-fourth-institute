@@ -9,9 +9,9 @@ import stat
 import uuid
 from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
-from datetime import datetime, timezone
+from management_common.clock import utc_now_offset_auto
 
-from management_common.tasks.schema import task_table
+from management_common.tasks.schema import ACTIVE, task_table
 from management_common.filesystem_paths import filesystem_path
 from management_common.execution.association import current_execution_id
 from management_common.portal.database import _database_schema, portal_database
@@ -94,11 +94,11 @@ def record_text_change(address, path, before, after, *, before_version=None, aft
     def snapshot(text, version):
         return {"text": text, "sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(),
                 "version": copy.deepcopy(version or {})}
-    change = {"schema": "tfi.resource-content-change.v1",
+    change = {"schema": "tfi.resource-content-change",
               "change_id": uuid.uuid4().hex, "resource_id": capture["resource_id"],
               "address": str(address), "path": str(path),
               "execution_id": capture["execution_id"], "actor": capture["actor"],
-              "created_at": datetime.now(timezone.utc).isoformat(),
+              "created_at": utc_now_offset_auto(),
               "before": snapshot(before, before_version), "after": snapshot(after, after_version)}
     batch = _FILE_BATCH.get()
     if batch is not None:
@@ -145,7 +145,7 @@ def _settle_files(store, resource_id, *, expired_change=None):
     with store.database.transaction() as conn:
         table = task_table()
         rows = conn.execute(f"""SELECT payload FROM {table} WHERE subject=%s AND kind=%s
-                                AND state IN ('queued','running','expiring')
+                                AND state IN {ACTIVE}
                                 ORDER BY created_at,task_id FOR UPDATE""", (resource_id, FILE_TASK)).fetchall()
         for row in rows:
             intent = row['payload']
@@ -236,5 +236,5 @@ def expire_file(change_id, payload, reason):
 
 
 def register_handlers():
-    from management_common.tasks.business_tasks import register
+    from management_common.tasks.runtime import register
     register(FILE_TASK, reconcile_file, expire_file)

@@ -19,18 +19,18 @@ from management_portal.identity.portal_two_factor import PortalTwoFactorStore
 
 def test_new_envelopes_keep_actor_and_idempotency_fields():
     origin = principal.message_origin('alice', initiated_by='bob')
-    assert origin['schema'] == 'tfi.message-origin.v1'
+    assert origin['schema'] == 'tfi.message-origin'
     assert origin['sender']['id'] == 'alice' and origin['initiated_by']['id'] == 'bob'
     grouped = principal.mailbox_origin('alice')
-    assert grouped['schema'] == 'tfi.message-origin.v2'
+    assert grouped['schema'] == 'tfi.message-origin'
     assert grouped['sender'] == {'kind': 'mailbox', 'id': 'mailbox'}
-    assert principal.OperationIdentity.for_actor('alice').to_dict()['schema'] == 'tfi.operation-identity.v1'
-    payload = {'schema': 'tfi.hatg-instruction.v2', 'instruction': 'GetResident',
+    assert principal.OperationIdentity.for_actor('alice').to_dict()['schema'] == 'tfi.operation-identity'
+    payload = {'schema': 'tfi.hatg-instruction', 'instruction': 'GetResident',
                'arguments': {'resident_id': 'resident_111111111111'}, 'idempotency_key': 'frozen',
                'expected_version': 'opaque-version'}
     original = deepcopy(payload)
     new = InstructionCall.from_payload(payload).to_payload()
-    assert new == {**payload, 'schema': 'tfi.hatg-instruction.v2'} and payload == original
+    assert new == {**payload, 'schema': 'tfi.hatg-instruction'} and payload == original
     archived = {**payload, 'schema': 'archive.hatg-instruction.v2'}
     frozen = deepcopy(archived)
     assert InstructionCall.from_payload(archived).to_payload() == new
@@ -43,7 +43,7 @@ def test_new_envelopes_keep_actor_and_idempotency_fields():
         assert error.value.code == "instruction.invalid_arguments"
         assert invalid == before_invalid
     result = InstructionResult('inst_test', 'GetResident', 'committed', {'value': 'unchanged'}, replayed=True).to_payload()
-    assert result['schema'] == 'tfi.hatg-instruction-result.v2'
+    assert result['schema'] == 'tfi.hatg-instruction-result'
     assert result['replayed'] is True and result['result'] == {'value': 'unchanged'}
 
 
@@ -79,7 +79,17 @@ def test_default_plan_digest_uses_new_tag_and_accepts_frozen_old_preimage():
     def wire(tag):
         return hashlib.sha256(json.dumps({'schema': tag, **identity, 'batches': batches},
             ensure_ascii=False, sort_keys=True, separators=(',', ':'), allow_nan=False).encode()).hexdigest()
-    assert contract.plan_fingerprint(identity, batches) == wire('tfi.service-invocation-plan.v1')
+    assert contract.plan_fingerprint(identity, batches) == wire('tfi.service-invocation-plan')
     assert not contract.plan_fingerprint_matches(identity, batches, wire('archive.service-invocation-plan.v1'))
     assert not contract.plan_fingerprint_matches(identity, contract.batch_manifest(identity, ['changed', 'two']),
                                                  wire('archive.service-invocation-plan.v1'))
+
+
+def test_replayed_origin_matches_converted_record_and_preserves_other_input_tags():
+    for current, old in ((principal.message_origin("alice", channel="weixin"), "tfi.message-origin.v1"),
+                         (principal.mailbox_origin("alice"), "tfi.message-origin.v2")):
+        supplied = {**current, "schema": old}
+        assert principal.message_attribution({"origin": supplied})["origin"] == current
+        assert supplied["schema"] == old
+        unrelated = {**current, "schema": "caller.tag"}
+        assert principal.message_attribution({"origin": unrelated})["origin"] == unrelated

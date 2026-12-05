@@ -4,7 +4,6 @@ Chronology uses created_at with a stable ID tie-breaker. JSON is reserved for
 named generated results, usage, process ownership and input receipts.
 """
 from __future__ import annotations
-from management_common.tasks import store as task_store
 
 from management_common.portal.database import portal_database_url
 from management_common.runtime_configuration import configuration
@@ -12,7 +11,7 @@ from contextlib import ExitStack, contextmanager
 from functools import lru_cache
 from psycopg.types.json import Jsonb
 from management_common.database.time import epoch_seconds, instant
-from management_common.state import changes
+from management_common.state import changes, deletions
 from management_common.domain_database import DomainDatabase
 from management_common.location_records import located_record, stored_record
 
@@ -357,7 +356,7 @@ def merge(kind, record_id, patch):
         return decode(kind, row)
 
 
-def delete(kind, record_id):
+def delete(kind, record_id, *, actor=""):
     identity, _fields = _kind(kind)
     with mutation_lock(kind, record_id) as connection:
         if kind in jobs.KINDS:
@@ -368,7 +367,9 @@ def delete(kind, record_id):
                 jobs.change(connection, jobs.KINDS[kind], str(record_id),
                             {"status": "cancelled", "error": "Paper job removed"})
             if kind == "review_jobs":
-                task_store.record(connection, "paper-review", record_id, merge={"result_ref": {"removed": True}}, touch=False)
+                deletions.record(connection, "paper-review-job", str(record_id), parent_id=job["paper_id"],
+                                 title=job.get("title") or "", owner_id=job.get("created_by") or "",
+                                 deleted_by=actor, cause="paper-review-job-delete")
             else:
                 connection.execute(f"DELETE FROM {kind} WHERE job_id=%s", (record_id,))
             return job
@@ -376,7 +377,7 @@ def delete(kind, record_id):
         return decode(kind, row) if row else None
 
 
-def delete_paper(kind, paper_id):
+def delete_paper(kind, paper_id, *, actor=""):
     if "paper_id" not in _kind(kind)[1]:
         raise ValueError(f"Paper record kind has no paper: {kind}")
     with database().transaction(lock_key(kind)) as connection:
@@ -385,7 +386,7 @@ def delete_paper(kind, paper_id):
                 f"SELECT job_id FROM {jobs.relation(kind)} WHERE paper_id=%s ORDER BY job_id", (paper_id,)
             ).fetchall()
             for row in rows:
-                delete(kind, row["job_id"])
+                delete(kind, row["job_id"], actor=actor)
             return len(rows)
         return connection.execute(f"DELETE FROM {kind} WHERE paper_id=%s", (str(paper_id),)).rowcount
 

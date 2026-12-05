@@ -1,5 +1,5 @@
 {
-  "schema": "tfi.native-dependency-catalog.v1",
+  "schema": "tfi.native-dependency-catalog",
   "packages": {
     "linux/x86_64": {
       "postgres": {

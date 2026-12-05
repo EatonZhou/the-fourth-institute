@@ -157,6 +157,15 @@ class WorkspaceStore:
             (workspace_id,),
         ).fetchone()
 
+    def fence_binding_snapshots(self, workspace_ids, *, connection):
+        """Version the affected rows in the transaction that first reserves a move.
+
+        Fixed-snapshot binding writers take FOR SHARE on these rows. PostgreSQL
+        retries stale writers without requiring a global epoch or rejecting
+        unrelated bindings. The business fields and updated_at stay unchanged.
+        """
+        connection.execute(f"UPDATE {self.table} SET title=title WHERE workspace_id=ANY(%s)", (workspace_ids,))
+
     def lock_for_retirement(self, workspace_id, *, connection):
         """Fence location changes and new FK references until the retirement decision commits."""
         self.cleanup.lock(connection)
@@ -397,7 +406,7 @@ class WorkspaceStore:
     @staticmethod
     def descriptor(row):
         return {
-            "schema": "tfi.collaboration-descriptor.v2",
+            "schema": "tfi.collaboration-descriptor",
             "resource_id": row["workspace_id"], "title": row["title"], "summary": row["summary"],
             "attributes": {"path": located_path(row["path"]),
                            "directory": {"owner_id": row['owner_id']},

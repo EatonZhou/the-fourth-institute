@@ -119,7 +119,7 @@ This is unbilled Dev validation, not proof of successful live API translation.
 New auto admissions freeze both DeepSeek and Kimi registration/recipe material
 in the private cache key. Google starts DeepSeek only on a proven real network
 timeout, as before. DeepSeek starts Kimi only after a terminal `failed` Execution
-with recorded `tfi.provider-transport.v1` evidence: timeout/read_timeout/connection_error
+with recorded `tfi.provider-transport` evidence: timeout/read_timeout/connection_error
 with no HTTP response, or HTTP500/502/503/504. A running/queued task is not a
 proven timeout. Cancellation, resource/auth permission errors, HTTP401/402/403/429,
 quota/credentials, unknown error codes, TLS/JSON errors, empty/truncated/refused

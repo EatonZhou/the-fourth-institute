@@ -1,5 +1,4 @@
 import PortalResidentMenuFrame from "./portal_resident_menu_frame.mjs";
-// @classic PortalResidentMenuFamily
 export default (() => {
   "use strict";
 

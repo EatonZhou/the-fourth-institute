@@ -1,4 +1,3 @@
-// @classic PortalChatWorkspaceMessageViewport
 export default (() => {
   // One Workspace's message viewport: which scrolls are the reader's (the wheel,
   // scroll keys, a scrollbar drag, a touch), following the tail, and the reading

@@ -738,7 +738,7 @@ class ExecutionWorkerManager:
                 and current is not None
                 and current.process.poll() is None
             ),
-            "schema": "tfi.execution-worker-manager-health.v2",
+            "schema": "tfi.execution-worker-manager-health",
             "instance": self.instance,
             "manager_pid": os.getpid(),
             "explicit_restart_supported": True,

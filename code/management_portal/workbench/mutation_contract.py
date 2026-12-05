@@ -29,7 +29,7 @@ MANIFEST = {
     "required": ["schema", "sidebar"],
     "additionalProperties": False,
     "properties": {
-        "schema": {"description": "完整清单格式标签。", "const": "tfi.projection.v2"},
+        "schema": {"description": "完整清单格式标签。", "const": "tfi.projection"},
         "sidebar": {
             "description": "按展示顺序列出的 1–32 个功能区。功能区 ID 不重复。",
             "type": "array", "minItems": 1, "maxItems": 32,

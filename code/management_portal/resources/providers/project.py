@@ -278,8 +278,7 @@ class _ProjectCreation(Creation):
                 raise RuntimeError('Previous Project directory cleanup is pending')
             from management_common.state import deletions
             marker = deletions.get(connection, "project", self.resource_id)
-            from management_portal.resources.deleted_identity_boundary import reuse
-            reuse(connection, "project", self.resource_id)
+            deletions.release_for_reuse(connection, "project", self.resource_id)
             self._retire_previous(connection, marker["cause"])
 
 

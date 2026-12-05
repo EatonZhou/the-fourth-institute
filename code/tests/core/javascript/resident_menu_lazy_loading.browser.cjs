@@ -7,7 +7,6 @@ const fs = require('node:fs');
 const path = require('node:path');
 const {chromium} = require("../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright");
 const root = path.resolve(__dirname, '../../../management_portal/static');
-const groups = JSON.parse(fs.readFileSync(path.join(root, '../script_groups.json'), 'utf8'));
 
 (async () => {
   const browser = await chromium.launch({headless: true});
@@ -38,7 +37,7 @@ const groups = JSON.parse(fs.readFileSync(path.join(root, '../script_groups.json
     }
     // Lineage preloads Chat through this declared group. Resident Menu and all
     // its parts must still be discovered by navigation, not by a test-only list.
-    for (const url of groups['chat-workspace']) await page.addScriptTag({url});
+    await page.addScriptTag({type:'module', url:'/static/portal_chat_workspace.mjs'});
     await page.evaluate(() => {
       // Only isolate unrelated identity/catalog/inbox services, not the loader
       // or any Resident Menu factory. The group adapter avoids business writes.

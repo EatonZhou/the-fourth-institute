@@ -1,7 +1,8 @@
-"""Durable preclaim dependencies and exact recovery of legacy creation requests.
+"""Durable preclaim dependencies and offline migration of creation declarations.
 
 :module: platform.core
 """
+from scripts.migrate_creation_workspace_dependencies import run as migrate
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -62,13 +63,13 @@ def test_pending_default_requires_its_owning_lineage(registration):
         assert classify(TARGET) == "independent"
 
 
-def test_rejected_unallocated_intent_can_reopen_without_leaving_global_unknown(registration):
+def test_rejected_preallocated_intent_can_reopen_without_leaving_global_unknown(registration):
     intent = CreationIntent("resident", "sample_admin", {}, "not-yet-admitted")
     with pytest.raises(ValueError, match="invalid request"):
-        with intent.open(lambda: {}):
+        with intent.open(lambda: {"resident_id": RESIDENT}):
             raise ValueError("invalid request")
     assert classify(TARGET) == "independent"
-    with intent.open(lambda: {}):
+    with intent.open(lambda: {"resident_id": RESIDENT}):
         assert classify(TARGET) == "unknown"
 
 
@@ -91,8 +92,7 @@ def test_preparing_handoff_names_source_before_copy_claim(lineage_store, tmp_pat
     assert classify(source) == "independent"
 
 
-@pytest.mark.parametrize("dependency_declaration", [pytest.param(None, id="False")])
-def test_resident_registration_resumes_original_null_creation(registration, tmp_path, monkeypatch, dependency_declaration):
+def test_resident_registration_replays_migrated_frozen_bindings(registration, tmp_path, monkeypatch):
     reference = tmp_path / "reference"
     reference.mkdir()
     get_workspace_store().ensure(TARGET, str(reference))
@@ -109,9 +109,11 @@ def test_resident_registration_resumes_original_null_creation(registration, tmp_
         with old.prepare([(target, "directory")]):
             keys.append(old.key)
         assert classify(TARGET) == "unknown"
+        assert migrate(apply=True)["resident_declarations"] == 1
+        assert migrate(apply=True)["resident_declarations"] == 0
         with original(record, payload, workspace_path, runtime_settings, actor, intent) as staged:
             assert staged[0].key == old.key
-            assert staged[0].workspace_dependencies is dependency_declaration
+            assert TARGET in staged[0].workspace_dependencies["workspace_ids"]
             yield staged
 
     monkeypatch.setattr(resident_registration_domain, "_stage_registration", stage)
@@ -122,44 +124,7 @@ def test_resident_registration_resumes_original_null_creation(registration, tmp_
     with get_workspace_store().database.transaction() as connection:
         stored = creation_dependency_record(keys[0], connection=connection)
     assert stored["resource_id"] == record["resident_id"]
-    assert stored["completed"] and stored["workspace_dependencies"] is dependency_declaration
-
-
-@pytest.mark.parametrize("field", ["operation_id", "resource_id", "actor", "scope_id", "payload"])
-def test_legacy_selection_requires_every_frozen_field(registration, monkeypatch, field):
-    from management_portal.resources import creation
-
-    actor, operation_id, payload = "sample_admin", "legacy-proof", {"frozen": True}
-    evidence = {
-        "operation_id": creation.creation_operation_key(actor, operation_id),
-        "resource_id": RESIDENT, "actor": actor, "scope_id": "", "payload": payload,
-        "completed": False, "aborted": False, "workspace_dependencies": None,
-    }
-    evidence[field] = "not the original evidence"
-    monkeypatch.setattr(creation, "creation_dependency_record", lambda *_args, **_kwargs: evidence)
-    assert workspace_dependencies.recoverable_workspace_dependencies(
-        RESIDENT, actor=actor, operation_id=operation_id, payload=payload, workspace_ids=(),
-    ) == ()
-
-
-def test_legacy_commit_checks_actual_workspace_activity(registration, tmp_path):
-    from management_portal.resources.workspace.store import now
-
-    root = tmp_path / "retired"
-    root.mkdir()
-    workspaces = get_workspace_store()
-    workspaces.ensure(TARGET, str(root))
-    old = Creation(RESIDENT, actor="sample_admin", payload={}, operation_id="old-active-check")
-    with old.prepare([(tmp_path / "unpublished", "directory")]):
-        with workspaces.database.transaction() as connection:
-            workspaces.cleanup.lock(connection)
-            workspaces.mark_deleted(TARGET, deleted_at=now(), deleted_by="sample_admin", connection=connection)
-        with workspaces.database.transaction() as connection:
-            with pytest.raises(ValueError, match="no longer active"):
-                workspace_dependencies.validate_creation_bindings(
-                    old, [{"workspace_id": TARGET}], connection=connection, legacy=True,
-                )
-            assert creation_dependency_record(old.key, connection=connection)["workspace_dependencies"] is None
+    assert stored["completed"] and TARGET in stored["workspace_dependencies"]["workspace_ids"]
 
 
 @pytest.fixture
@@ -182,8 +147,6 @@ def pending_legacy_handoff_copy(directory_owners, tmp_path, monkeypatch):
     materialize = WorkspaceCreationStore.materialize
 
     def stage_old(store, **arguments):
-        arguments.pop("resolve_workspace_dependencies")
-        arguments.pop("resume_legacy_copy", None)
         arguments["workspace_dependencies"] = None
         return materialize(store, **arguments)
 
@@ -200,83 +163,55 @@ def pending_legacy_handoff_copy(directory_owners, tmp_path, monkeypatch):
     return item, options, keys[0]
 
 
-def test_handoff_resumes_old_copy_without_rewriting_its_null_declaration(pending_legacy_handoff_copy):
+def test_handoff_replays_only_after_migration(pending_legacy_handoff_copy):
     from management_portal.society_service.lineage.handoff_backend import materialize_handoff_item
+    from management_portal.resources.creation import CreationDependencyUnknown
 
     item, options, key = pending_legacy_handoff_copy
+    assert migrate(apply=False)["copy_declarations"] == 1
     assert classify(TARGET) == "unknown"
+    with pytest.raises(CreationDependencyUnknown, match="declaration changed"):
+        materialize_handoff_item(item, **options)
+    assert migrate(apply=True)["copy_declarations"] == 1
+    assert migrate(apply=True)["copy_declarations"] == 0
+    assert classify(TARGET) == "dependent"
     result = materialize_handoff_item(item, **options)
     assert (Path(result["target_path"]) / "file").read_text() == "keep"
     with get_workspace_store().database.transaction() as connection:
         stored = creation_dependency_record(key, connection=connection)
-    assert stored["completed"] and stored["workspace_dependencies"] is None
+    assert stored["completed"] and stored["workspace_dependencies"]["workspace_ids"] == [TARGET]
 
 
-@pytest.mark.parametrize("mismatch", ["actor", "operation_id", "target", "payload", "retired_source"])
-def test_handoff_rejects_legacy_replay_after_selection_conflicts(
-    pending_legacy_handoff_copy, monkeypatch, tmp_path, mismatch,
-):
-    """旧 NULL 回放在认领事务内重新核对原请求和存活源。"""
-    from management_portal.resources.creation import CreationDependencyUnknown
-    from management_portal.resources.workspace.store import now
-    from management_portal.society_service.lineage.handoff_backend import materialize_handoff_item
-
-    item, options, key = pending_legacy_handoff_copy
-    store = get_workspace_store()
-    with store.database.read() as connection:
-        before = creation_dependency_record(key, connection=connection)
-    if mismatch == "actor":
-        options = {**options, "actor": "other_actor"}
-    elif mismatch == "operation_id":
-        options = {**options, "operation_id": "other-copy"}
-    elif mismatch == "target":
-        item = {**item, "target": {"path": str(tmp_path / "different-target")}}
-    elif mismatch == "payload":
-        item = {**item, "target": {**item["target"], "label": "Different title"}}
-
-    def selected(*args, **kwargs):
-        if mismatch == "retired_source":
-            with store.database.transaction() as connection:
-                store.cleanup.lock(connection)
-                store.mark_deleted(TARGET, deleted_at=now(), deleted_by="sample_admin", connection=connection)
-        # Simulate the stale selector result at the boundary before prepare.
-        return None
-
-    monkeypatch.setattr(workspace_dependencies, "recoverable_workspace_dependencies", selected)
-    error = ValueError if mismatch == "retired_source" else CreationDependencyUnknown
-    message = "no longer active" if mismatch == "retired_source" else "Legacy Workspace replay requires"
-    with pytest.raises(error, match=message):
-        materialize_handoff_item(item, **options)
-    assert not Path(item["target"]["path"]).exists()
-    with store.database.read() as connection:
-        assert creation_dependency_record(key, connection=connection) == before
-        if mismatch in ("actor", "operation_id"):
-            from management_portal.resources.creation import creation_operation_key
-            candidate = creation_operation_key(options["actor"], "workspace:" + options["operation_id"])
-            assert creation_dependency_record(candidate, connection=connection) is None
-
-
-def test_handoff_refuses_registration_when_source_retires_after_publication(pending_legacy_handoff_copy, monkeypatch):
+@pytest.mark.parametrize("record_deletion", [True, False])
+def test_handoff_requires_live_source_at_registration(pending_legacy_handoff_copy, monkeypatch, record_deletion):
     """旧 copy 完成文件发布后仍不得登记已退役来源的结果。"""
     from management_portal.resources.workspace.store import now
     from management_portal.society_service.lineage.handoff_backend import materialize_handoff_item
 
     item, options, key = pending_legacy_handoff_copy
     store = get_workspace_store()
+    assert migrate(apply=True)["copy_declarations"] == 1
     publish = Creation.publish
 
     def retire_after_publish(creation, initialize):
         publish(creation, initialize)
         with store.database.transaction() as connection:
             store.cleanup.lock(connection)
-            store.mark_deleted(TARGET, deleted_at=now(), deleted_by="sample_admin", connection=connection)
+            if record_deletion:
+                store.mark_deleted(TARGET, deleted_at=now(), deleted_by="sample_admin", connection=connection)
+            else:
+                from management_common.directory.dependencies import prepare_write
+                prepare_write(connection)
+                connection.execute(f"DELETE FROM {store.table} WHERE workspace_id=%s", (TARGET,))
 
     monkeypatch.setattr(Creation, "publish", retire_after_publish)
-    with pytest.raises(ValueError, match="no longer active"):
+    from management_portal.resources.errors import WorkspaceRetired
+    error = pytest.raises(ValueError, match="dependency was retired") if record_deletion else pytest.raises(WorkspaceRetired)
+    with error:
         materialize_handoff_item(item, **options)
     with store.database.read() as connection:
         stored = creation_dependency_record(key, connection=connection)
-        assert stored["workspace_dependencies"] is None and not stored["completed"]
+        assert stored["workspace_dependencies"]["workspace_ids"] == [TARGET] and not stored["completed"]
         assert not store.rows([stored["resource_id"]], connection=connection)
 
 

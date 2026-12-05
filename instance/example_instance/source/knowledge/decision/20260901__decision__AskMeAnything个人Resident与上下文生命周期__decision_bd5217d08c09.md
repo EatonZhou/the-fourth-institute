@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-01'
 version:
-  number: 40
+  number: 41
   created_at: "2026-09-01"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-12-05T13:47:56Z"
+  updated_at: "2026-12-05T19:21:30Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -27,12 +27,12 @@ links:
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/views/resident_sidebar_backend.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/domain.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/home.js
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/lineage_workbench.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/lineage_workbench.mjs
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/serve_management_portal.py
   - /opt/tfi/the-fourth-institute-dev/code/tests/core/web/test_resident_sidebar_backend.py
   - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_resident_context_reset.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/personal_assistant.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_agent_inbox.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_agent_inbox.mjs
   related:
   - decision_328fb2548b8f
   - decision_44cf587c1721
@@ -40,7 +40,7 @@ links:
   - plan_7dddf00a1913
   - decision_3e07c6d35cac
   - decision_0f57656a2acd
-  - decision_c47a13e8b962
+  - docs/routing/session-account-switch.md
   - decision_b1ab45c4b3ec
   - decision_152d5c046a23
   - decision_34158fdd4078
@@ -79,9 +79,9 @@ Ask Me Anything 是每个用户自己的个人 Agent 关联。用户可以从 Ho
 ### 只有能看到的 Resident 才显示为入口
 
 - **入口可用的前提是目标出现在当前用户可见的 Resident 目录中。** 关联本身不授予访问权；用户打开、发消息、清空上下文、重启或 Fork 时，服务端照常检查权限。
-- **个人 AMA 只属于它的所有者，管理员也看不到。** 每个用户只有一个 AMA Lineage（`lineage_membership=personal`）。这个 Lineage、带 `personal_owner_id` 的 Resident 与 Family，以及个人 Lineage 目录中的 Workspace，只对登记所有者、代表所有者的 Resident 和 Portal 自身存在（weihao 2026-10-12）。这是 Society 对个人 AMA 的规定，不是权限规则（weihao 2026-10-26）：共用的登记所有者查询和私有性判定函数位于 `permission_system/personal_ama.py`，Society 在进入权限端口前执行私有性判定，权限实现复用登记所有者查询来判定主体代表关系。管理员和普通表项不能越过它。所有者本人或其既有 AMA 可用正式临时凭证委托精确资源与动作，判定读取活跃临时行，详见本文“对话中的临时授权与个人 AMA 委托”。对其他主体，这些对象不存在：读、改、搜索、列出得到 not found，不提示“无权”或需要什么权限。规定放过的再由方案判定。Lineage 列表、Resident 目录、资源搜索和按 ID 读取都按这条规定隐藏；登记所有者本人直接可见，登记尚未同步完成时也能使用自己的 AMA。带 `personal_owner_id` 的分支被移到别的 Lineage 后仍按所有者私有。个人 Lineage 中新建的 Resident（私人 Family 的门面、Router、steward 和后加入的成员）同样登记 `personal_owner_id` 为所有者，受同一保护，并且不进入任何人的找人候选。
-- **个人助手的名字和头像全站可见**（weihao 2026-11-08）。私有规定隐藏对象本身，但用户入口关联指向的那个 Resident（个人助手门面，或尚未建成 Family 时的 AMA）的名字与头像一样公开：任何已登录用户读取 `/api/account/avatar?principal=<resident_id>` 时，除头像外还得到 `title`。其他私人 Resident（Router、steward、分支和成员）只公开头像，不公开名字；会话、状态和其余字段仍按私有规定处理。页面读不到某个 Resident 时（例如活动轨上别人的个人助手快捷入口），用这个公开名字显示，而不显示 ID。
-- **给 AMA 发消息对所有人开放**（weihao 2026-10-26）。投递例外不要求先取得临时委托：任何已登录的 User 和 Resident 都可以 DeliverMessage 或 ForwardMessagesToResident 到任何人的个人 AMA Resident，Resident 做完别人通过 AMA 交办的任务后可以直接回传。只开放投递，读对话、搜索、查看状态和管理仍按私有规定处理。不能读该 AMA 的发送方只得到自己那条消息的回执（消息 ID、消息本身、输入状态、是否接收与排期），不带 AMA 的状态、队列、游标或对话控制，也看不到主人的消息；引用回复仍要求能读被引用的对话。投递还要通过方案：默认方案“全员可给 Resident 发消息”覆盖个人空间中的 AMA（decision_600ae27b0538）。
+- **个人 AMA 只属于它的所有者，管理员也看不到。** 每个用户只有一个 AMA Lineage（`lineage_membership=personal`）。这个 Lineage、带 `personal_owner_id` 的 Resident 与 Family，以及个人 Lineage 目录中的 Workspace，只对登记所有者、代表所有者的 Resident 和 Portal 自身存在。这是 Society 对个人 AMA 的规定，不是权限规则：共用的登记所有者查询和私有性判定函数位于 `permission_system/personal_ama.py`，Society 在进入权限端口前执行私有性判定，权限实现复用登记所有者查询来判定主体代表关系。管理员和普通表项不能越过它。所有者本人或其既有 AMA 可用正式临时凭证委托精确资源与动作，判定读取活跃临时行，详见本文“对话中的临时授权与个人 AMA 委托”。对其他主体，这些对象不存在：读、改、搜索、列出得到 not found，不提示“无权”或需要什么权限。规定放过的再由方案判定。Lineage 列表、Resident 目录、资源搜索和按 ID 读取都按这条规定隐藏；登记所有者本人直接可见，登记尚未同步完成时也能使用自己的 AMA。带 `personal_owner_id` 的分支被移到别的 Lineage 后仍按所有者私有。个人 Lineage 中新建的 Resident（私人 Family 的门面、Router、steward 和后加入的成员）同样登记 `personal_owner_id` 为所有者，受同一保护，并且不进入任何人的找人候选。
+- **个人助手的名字和头像全站可见**。私有规定隐藏对象本身，但用户入口关联指向的那个 Resident（个人助手门面，或尚未建成 Family 时的 AMA）的名字与头像一样公开：任何已登录用户读取 `/api/account/avatar?principal=<resident_id>` 时，除头像外还得到 `title`。其他私人 Resident（Router、steward、分支和成员）只公开头像，不公开名字；会话、状态和其余字段仍按私有规定处理。页面读不到某个 Resident 时（例如活动轨上别人的个人助手快捷入口），用这个公开名字显示，而不显示 ID。
+- **给 AMA 发消息对所有人开放**。投递例外不要求先取得临时委托：任何已登录的 User 和 Resident 都可以 DeliverMessage 或 ForwardMessagesToResident 到任何人的个人 AMA Resident，Resident 做完别人通过 AMA 交办的任务后可以直接回传。只开放投递，读对话、搜索、查看状态和管理仍按私有规定处理。不能读该 AMA 的发送方只得到自己那条消息的回执（消息 ID、消息本身、输入状态、是否接收与排期），不带 AMA 的状态、队列、游标或对话控制，也看不到主人的消息；引用回复仍要求能读被引用的对话。投递还要通过方案：默认方案“全员可给 Resident 发消息”覆盖个人空间中的 AMA（decision_600ae27b0538）。
 - **入口失效时只影响入口本身。** 关联缺失、目标已删除、用户失去查看权限或关联读取失败时，入口显示为不可用，其他入口和 Resident 目录照常工作。
 
 ## 登记所有者与代表权限
@@ -89,7 +89,7 @@ Ask Me Anything 是每个用户自己的个人 Agent 关联。用户可以从 Ho
 个人 AMA 及其所有分支代表登记所有者。登记时保存 `personal_owner_id`，Fork 逐代继承同一字段，ResourceService 从 Resident 描述符中的该字段读取代表关系；调用者、创建者、名称、页面关联和旧 `record_type` 不替代登记所有者。代表关系有两个用处：
 
 - 私有规定把代表所有者的 Resident 当作所有者，它们能访问和管理所有者的个人 AMA。
-- **AMA 等同于主人**（weihao 2026-10-26）。在权限判定中，这些 Resident 与所有者 User 拥有同样的权限：用户能做的事，AMA 自动能做。权限引擎判定它们时加上主人在权限树上的位置，主人的表项、分类和收到的临时凭证都对它们生效，与方案怎样放置 AMA 无关；Portal 管理员保底也按主人判定，但它们不能对主人本人做管理员名单变更。临时凭证中 AMA Resident 与主人算同一方，两者之间不签发凭证，一方可以续期、收回或交还另一方的凭证（decision_b820faf42218 第 3.1、5.5、5.6 节）。
+- **AMA 等同于主人**。在权限判定中，这些 Resident 与所有者 User 拥有同样的权限：用户能做的事，AMA 自动能做。权限引擎判定它们时加上主人在权限树上的位置，主人的表项、分类和收到的临时凭证都对它们生效，与方案怎样放置 AMA 无关；Portal 管理员保底也按主人判定，但它们不能对主人本人做管理员名单变更。临时凭证中 AMA Resident 与主人算同一方，两者之间不签发凭证，一方可以续期、收回或交还另一方的凭证（decision_b820faf42218 第 3.1、5.5、5.6 节）。
 
 这只对登记了 `personal_owner_id` 的 Resident 成立；其他 Resident 仍只按自己的权限判定，不继承发起者的权限。
 

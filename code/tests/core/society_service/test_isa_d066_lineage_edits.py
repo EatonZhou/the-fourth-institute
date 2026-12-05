@@ -99,7 +99,7 @@ def test_dry_run_rejects_a_missing_resident_instead_of_previewing_a_delete(linea
     assert graph(lineage) == before
 
 
-def test_resident_deletion_can_reconcile_its_original_tombstone_without_a_graph_write(lineage, monkeypatch):
+def test_resident_deletion_can_reconcile_its_original_deletion_record_without_a_graph_write(lineage, monkeypatch):
     from management_portal.society_service.resident import workspace_domain as resident_workspace_domain
 
     resident(lineage, "Retained")

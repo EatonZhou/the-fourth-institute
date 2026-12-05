@@ -1,4 +1,3 @@
-// @classic PortalLineageWorkbenchCardMenus
 export default (() => {
   "use strict";
 

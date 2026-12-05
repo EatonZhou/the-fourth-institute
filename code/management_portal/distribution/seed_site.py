@@ -16,5 +16,5 @@ def entry(actor, *, packaging=False):
     with Store().connect() as connection:
         if connection.execute("SELECT 1 FROM apps WHERE native_entrypoint='development'").fetchone():
             return None
-    return {'schema': 'tfi.installation-view.v1', 'view': 'packaging' if packaging else 'development',
+    return {'schema': 'tfi.installation-view', 'view': 'packaging' if packaging else 'development',
             'module': '/static/minimal_installation.js'}

@@ -1,17 +1,17 @@
 """Chatroom identity, membership, viewer state and pending deliveries."""
+from management_common.tasks import store as task_store
 from management_common.portal.database import portal_database_url
 from management_common.state import changes
 from management_common.runtime_configuration import configuration
 from contextlib import nullcontext
 from datetime import datetime, timedelta
 from functools import lru_cache
-from management_common.tasks import business_tasks
 from management_common.domain_database import DomainDatabase
 from management_common.state import reads as conversation_receipt_store
 from psycopg.types.json import Jsonb
 from management_common.database.time import instant, iso_time
 
-SCHEMA = "tfi.chatroom.v2"
+SCHEMA = "tfi.chatroom"
 INBOX_KEY_PREFIX = "chatroom:"
 
 FIELDS=('title','created_by','created_at','updated_at','last_ordinal','last_message','called_residents')
@@ -117,7 +117,7 @@ DELIVERY_TASK = 'chatroom.delivery'
 
 
 def enqueue_delivery(connection, chatroom_id, delivery_id, created_at, *, actor=""):
-    business_tasks.enqueue(connection, kind=DELIVERY_TASK, task_id=delivery_id,
+    task_store.enqueue(connection, kind=DELIVERY_TASK, task_id=delivery_id,
                            subject=chatroom_id, actor=actor, payload={'chatroom_id': chatroom_id},
                            deadline_at=datetime.fromisoformat(created_at) + timedelta(days=7))
 
@@ -162,7 +162,7 @@ def _hydrate(c, rows, *, viewer=None, delivery_ids=None):
         rooms[row['chatroom_id']]['members'].append(row['actor'])
     # Members' read state lives in their Mailbox rows.
     keys = {_inbox_key(chatroom_id): chatroom_id for chatroom_id in ids}
-    for row in conversation_receipt_store.chatroom_viewers(c, list(keys), viewer):
+    for row in conversation_receipt_store.viewer_positions(c, list(keys), viewer):
         room = rooms[keys[row['conversation_key']]]
         room['read_revisions'][row['actor']] = int(row['revision'])
         room['read_through'][row['actor']] = int(row['read_position'])
@@ -221,9 +221,14 @@ class ChatroomState:
             newest_changed = int((previous or {}).get('last_ordinal') or 0) != int(room.get('last_ordinal') or 0)
             changed = {actor: state for actor, state in viewers_after.items()
                        if newest_changed or viewers_before.get(actor) != state}
-            if changed or viewers_before.keys() - viewers_after.keys():
-                room.setdefault('read_revisions', {}).update(conversation_receipt_store.save_chatroom_viewers(
-                    c, _inbox_key(chatroom_id), int(room.get('last_ordinal') or 0), changed,
-                    leaving=viewers_before.keys() - viewers_after.keys(),
-                ))
+            leaving = viewers_before.keys() - viewers_after.keys()
+            if changed or leaving:
+                key = _inbox_key(chatroom_id)
+                revisions = room.setdefault('read_revisions', {})
+                newest = int(room.get('last_ordinal') or 0)
+                for actor, (read, muted, mentions) in changed.items():
+                    revision = conversation_receipt_store.save_viewer_position(c, actor, key, newest, read, muted, mentions)
+                    if revision is not None:
+                        revisions[actor] = revision
+                conversation_receipt_store.forget_viewers(c, key, leaving)
             _save_relations(c, chatroom_id, previous or {}, room)

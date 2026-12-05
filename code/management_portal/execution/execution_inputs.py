@@ -2,8 +2,6 @@
 from __future__ import annotations
 
 from typing import Any, Iterable, Mapping
-from datetime import timedelta
-import re
 from management_common.terminal_status import TERMINAL_STATUSES
 from management_common.database.time import decode_times, iso_time, instant
 
@@ -116,32 +114,15 @@ def latest(store: Any, agent_id: str, message_id: str) -> dict[str, Any] | None:
     return decode_times(row, {"created_at", "finished_at"}) if row is not None else None
 
 
-def terminal(store: Any, agent_id: str, message_id: str, *, status: str, observed_at: str) -> dict[str, Any] | None:
-    """Resolve a historical terminal fact without following a later retry.
-
-    An input may belong to another execution by the time an asynchronous
-    completion is delivered. Only the matching outcome already finished at
-    the fact's observation time can be its cause.
-    """
+def terminal(store: Any, agent_id: str, message_id: str, *, status: str, execution_id: str) -> dict[str, Any] | None:
+    """Validate a named occurrence. Direct dispatch without an ID requires an unambiguous binding."""
     if status not in TERMINAL_STATUSES:
         raise ValueError("terminal execution status required")
-    observed = instant(observed_at)
-    if observed is None:
-        raise ValueError("terminal fact observation time required")
-    # Society's older notices serialize whole seconds, while Agent records
-    # retain microseconds. Interpret the serialized observation at its own
-    # precision, otherwise a finish at .123 would be excluded by its own
-    # notice rendered as :00Z. The next represented time bucket is excluded.
-    precision = re.search(r":\d{2}(?:\.(\d+))?(?:Z|[+-]\d{2}:?\d{2})?$", str(observed_at).strip())
-    digits = len(precision.group(1) or "") if precision else 6
-    cutoff = observed + timedelta(microseconds=10 ** max(0, 6 - digits))
     with store.database.read_current() as connection:
-        row = connection.execute(
+        rows = connection.execute(
             "SELECT e.execution_id,e.status,e.created_at,e.finished_at FROM executions e "
             "JOIN execution_inputs i USING(execution_id) WHERE e.agent_id=%s AND i.message_id=%s "
-            "AND e.status=%s AND e.finished_at<%s "
-            "ORDER BY e.finished_at DESC,e.created_at DESC,e.execution_id DESC LIMIT 1",
-            (agent_id, message_id, status, cutoff),
-        ).fetchone()
-    return decode_times(row, {"created_at", "finished_at"}) if row is not None else None
-
+            "AND e.status=%s AND (%s='' OR e.execution_id=%s) LIMIT 2",
+            (agent_id, message_id, status, execution_id, execution_id),
+        ).fetchall()
+    return decode_times(rows[0], {"created_at", "finished_at"}) if len(rows) == 1 else None

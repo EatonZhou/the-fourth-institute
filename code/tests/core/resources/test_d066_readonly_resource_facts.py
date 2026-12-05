@@ -88,7 +88,6 @@ def test_collaboration_and_project_facts_do_not_migrate_or_cache(database, monke
     monkeypatch.setattr(store, 'install', Mock(side_effect=AssertionError('bootstrap')))
     monkeypatch.setattr(store, 'writer', Mock(side_effect=AssertionError('writer')))
     monkeypatch.setattr(project_registry, 'load', Mock(side_effect=AssertionError('load migration')))
-    monkeypatch.setattr(project_registry, '_migrate_tags', Mock(side_effect=AssertionError('tags migration')))
     cache = (999, {'projects': [{'id': 'stale'}]})
     monkeypatch.setattr(project_registry, '_cache', cache)
     descriptors = collaboration_registry.CollaborationDescriptorStore(registry=store)

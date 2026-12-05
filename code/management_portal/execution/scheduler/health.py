@@ -15,7 +15,7 @@ from .rows import ACTIVE_STATUSES
 from .workers import WorkerRegistry
 
 
-SCHEDULER_SCHEMA = "tfi.execution-scheduler.v10"
+SCHEDULER_SCHEMA = "tfi.execution-scheduler"
 
 
 class SchedulerHealth:

@@ -22,7 +22,7 @@ from management_portal.runtime.shared_state import atomic_replace_json
 
 PAPER_FIGURE_IMAGE_MAX_BYTES = 25 * 1024 * 1024
 PAPER_FIGURE_IMAGE_MAX_PIXELS = 40_000_000
-FIGURE_EXPLANATION_RESULT_SCHEMA = "tfi.paper.figure-explanation.result.v1"
+FIGURE_EXPLANATION_RESULT_SCHEMA = "tfi.paper.figure-explanation.result"
 
 
 def upload_figure_input_image(payload: dict, actor: str) -> dict:
@@ -218,7 +218,7 @@ def explain_figure(payload: dict, actor: str) -> dict:
     paper_job_ownership.checkpoint("validated_explanation", {"content": explanation, "usage": usage})
     committed_at = _now()
     receipt = {
-        "schema": "tfi.paper.figure-explanation.commit.v1", "commit_id": secrets.token_hex(12),
+        "schema": "tfi.paper.figure-explanation.commit", "commit_id": secrets.token_hex(12),
         "paper_id": paper_id, "figure_id": figure_id,
         "content_sha256": hashlib.sha256(explanation.encode("utf-8")).hexdigest(),
         "committed_by": actor, "committed_at": committed_at,

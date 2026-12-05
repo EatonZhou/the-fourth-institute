@@ -119,7 +119,7 @@ def test_scheduler_aggregates_provider_usage_by_hour_and_resident(
         provider="codex",
     )
 
-    assert payload["schema"] == "tfi.execution-token-usage.v1"
+    assert payload["schema"] == "tfi.execution-token-usage"
     assert payload["rows"] == [
         {
             "bucket_hour": "2026-08-03T12:00:00Z",
@@ -656,6 +656,9 @@ def test_turns_claude_code_takes_on_its_own_count_for_the_resident_once(tmp_path
         worker_id=WORKER_ID, claim_token=claim["claim_token"],
     )
 
+    from management_portal.execution.agent_data.data_store import get_agent_data_store
+    get_agent_data_store().ensure_provider_session(agent_id="resident_0123456789ab", actor_ref="test", provider="claude", backend_route_id=route, backend_session_id=session_id)
+
     class AgentData:
         @staticmethod
         def active_provider_sessions(provider: str, *, active_since: str) -> list[dict]:
@@ -666,11 +669,9 @@ def test_turns_claude_code_takes_on_its_own_count_for_the_resident_once(tmp_path
                 "binding_ids": [binding_id], "executions": [("2026-08-03T09:50:00.000Z", "2026-08-03T10:10:00.000Z")],
             }]
 
-        @staticmethod
-        def provider_session_executions(provider: str, *, active_since: str, session_ids: list[str]) -> list[dict]:
-            assert session_ids == [session_id]
-            return AgentData.active_provider_sessions(provider, active_since=active_since)
-
+    key = ("claude", route, session_id)
+    monkeypatch.setattr(scheduler.usage, "session_windows", lambda keys, active_since: {
+        key: AgentData.active_provider_sessions("claude", active_since=active_since)[0]})
     noon = datetime(2026, 8, 3, 12, 0, tzinfo=timezone.utc)
     assert record_self_started_claude_usage(AgentData(), scheduler, now=noon) == 1
     assert record_self_started_claude_usage(AgentData(), scheduler, now=noon) == 0
@@ -681,10 +682,10 @@ def test_turns_claude_code_takes_on_its_own_count_for_the_resident_once(tmp_path
     import os
     from unittest.mock import Mock
     os.utime(projects / f"{session_id}.jsonl", (noon.timestamp(), noon.timestamp()))
-    monkeypatch.setattr(AgentData, "provider_session_executions", Mock(side_effect=AssertionError("history reread")))
+    monkeypatch.setattr(scheduler.usage, "session_windows", Mock(side_effect=AssertionError("history reread")))
     monkeypatch.setattr(scheduler, "earliest_unfinished_executions", Mock(side_effect=AssertionError("cutoff reread")))
     assert record_self_started_claude_usage(AgentData(), scheduler, now=noon.replace(minute=6)) == 0
-    AgentData.provider_session_executions.assert_not_called()
+    scheduler.usage.session_windows.assert_not_called()
     scheduler.earliest_unfinished_executions.assert_not_called()
 
     rows = scheduler.token_usage(start_hour="2026-08-03T09:00:00Z", end_hour="2026-08-03T13:00:00Z", provider="claude")["rows"]

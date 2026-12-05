@@ -1,4 +1,3 @@
-// @classic
 export default (() => {
   if (window.PortalDocumentStatistics) return window.PortalDocumentStatistics;
   "use strict";

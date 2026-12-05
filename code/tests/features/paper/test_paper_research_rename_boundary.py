@@ -8,7 +8,9 @@ from tests.support.cross_owner_storage_test_support import owners, ACTOR
 
 
 def test_rename_keeps_identity_history_and_rejects_invalid_authority(owners, monkeypatch):
-    from management_portal.features.paper import chat_research as research; from management_portal.web import portal_ui_state, personal_ama
+    from management_portal.features.paper import chat_research as research
+    from management_portal.web import personal_ama
+    from management_portal.identity import presentation_store as portal_ui_state
     from management_portal.society_service import get_society_service; from management_portal.society_service.resident import catalog as resident_catalog, runtime_domain as resident_runtime_domain
     from tests.support.permission_test_support import enable
     from management_portal.permission_system.facts import collect_portal_facts

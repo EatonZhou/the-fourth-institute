@@ -1,4 +1,3 @@
-// @classic PortalPermissionSchemesMergeNotes
 export default (() => {
   "use strict";
 

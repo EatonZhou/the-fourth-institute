@@ -46,20 +46,15 @@ async function run({route: extraRoute, beforeReady, afterReady} = {}) {
     await page.goto('http://fixture.local/fixture');
     await page.addScriptTag({content: fs.readFileSync(path.join(portal, 'static/portal_site.js'), 'utf8')
       + '({site_name:"HATG test",storage_namespace:"hatg-test",paths:{}});'});
-    const groups = JSON.parse(fs.readFileSync(path.join(portal, 'script_groups.json'), 'utf8'));
-    const groupNames = name => groups[name].map(file => path.basename(file, '.js'));
-    const scripts = [...groupNames('portal-foundation'), 'portal_page_state', 'portal_api',
-      'portal_instruction_client', 'portal_resident_service', 'portal_identity', 'portal_society_service', 'portal_resident_discovery_service', 'portal_lineage_catalogs',
-      // Site navigation owns unrelated resource routes; this fixture mounts the panel only.
-      ...groupNames('portal-shell').filter(name => name !== 'portal_nav'), 'portal_workbench_context',
-      ...portalWorkbenchScripts(path.join(portal, 'static')).map(file => file.replace(/\.js$/, '')),
-      'lineage_workbench_controller', 'portal_resource_header'];
-    for (const name of scripts) await page.addScriptTag({path: fixtureStaticPath(name + '.js')});
-    await page.addScriptTag({ url: '/static/portal_hatg_loader.js' });
+    for (const name of ['portal_signed_in_shell.mjs', 'portal_page_state.js', 'portal_society_service.js',
+      'portal_resident_discovery_service.mjs', 'portal_workbench_context.js', 'portal_workbench.mjs',
+      'lineage_workbench_controller.mjs', 'portal_resource_header.js', 'portal_hatg_loader.mjs']) {
+      await page.addScriptTag({url: '/static/' + name, type: name.endsWith('.mjs') ? 'module' : 'text/javascript'});
+    }
     await page.evaluate(async lineageId => {
       const root = document.createElement('section'); root.style.cssText = 'height:900px;width:1100px'; document.body.replaceChildren(root);
       window.opened = [];
-      window.panel = (await PortalHatgLoader.load()).mountHatgPanel({root, lineageId,
+      window.panel = (await (await import("/static/portal_hatg_loader.mjs")).default.load()).mountHatgPanel({root, lineageId,
         pageState: {read: () => ({}), write() {}, writeSoon() {}}, waitForServiceReady: async () => {},
         onLocationChange() {}, onDeleteLineage() {},
         emit(type, payload) {if (type === 'open-resource') window.opened.push(payload.resource);},

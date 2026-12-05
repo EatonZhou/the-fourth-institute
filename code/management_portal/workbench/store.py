@@ -1,4 +1,5 @@
 from __future__ import annotations
+from management_common.clock import utc_now
 
 from management_common.tasks import store as task_store
 
@@ -495,14 +496,13 @@ class Store:
                             or stored["status"] == "cancelled" and stored.get("error") == "所属工作台已删除"):
                     return stored
                 if row is None:
-                    from datetime import datetime, timezone
                     from management_common.database.time import instant
                     from .durable_tasks import enqueue_generation
                     app = connection.execute('SELECT id FROM apps WHERE id=%s FOR KEY SHARE',
                                              (data.get("workbench_id"),)).fetchone()
                     if not app:
                         raise ProjectionError("projection.job_workbench", "所属工作台已删除", 409)
-                    enqueue_generation(connection, job_id, instant(data.get("created_at")) or datetime.now(timezone.utc),
+                    enqueue_generation(connection, job_id, instant(data.get("created_at")) or utc_now(),
                                        data["workbench_id"], actor)
                 if row and data == stored:
                     return stored

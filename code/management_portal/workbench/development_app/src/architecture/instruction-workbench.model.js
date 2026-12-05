@@ -1,7 +1,7 @@
 import {lessons, categoryNotes} from './instruction-workbench.content.js';
 import { REPOSITORY } from '../shared/current-sources.js';
 
-export const CONTENT_SCHEMA = 'tfi.hatg-instruction-workbench.v1';
+export const CONTENT_SCHEMA = 'tfi.hatg-instruction-workbench';
 const clone = value => JSON.parse(JSON.stringify(value));
 const ownerTitles = {web: 'Portal Web', lineage: 'SocietyService', resource: 'ResourceService', execution: 'ExecutionService', entry: '入口本地'};
 export function readContent(content) {

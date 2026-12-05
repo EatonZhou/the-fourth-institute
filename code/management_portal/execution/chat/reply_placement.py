@@ -11,34 +11,15 @@ from typing import Any
 
 
 
-def message_contexts(connection: Any, segment_ids: list[str], message_ids: list[str]) -> dict[str, dict]:
-    """Durable trace position and the work containing a received side input.
-
-    Context is an occurrence, not reply ownership. Confirmed collaboration and
-    synchronous Portal exchanges retain their position without becoming requests.
-    """
-    rows = connection.execute(
-        "SELECT position.source_id AS segment_id,trace.agent_id,position.ordinal,position.context_request AS context_id "
-        "FROM chat_positions position JOIN agent_trace_ids trace ON trace.trace_sequence_id=position.sequence_id "
-        "WHERE position.source_key=ANY(ARRAY(SELECT position_key(id) FROM unnest(%s::text[]) ids(id))) "
-        "AND position.message_id=ANY(%s) AND (position.source_kind='notice' OR trace.agent_id=position.author_agent)",
+def message_placements(connection: Any, segment_ids: list[str], message_ids: list[str]):
+    """Read occurrence, contextual input and reply placement in one indexed batch."""
+    return connection.execute(
+        "SELECT position_id(p.source_key) AS segment_id,a.agent_id,p.ordinal,p.context_request,p.display_request,"
+        "p.author_agent FROM chat_message_positions p JOIN agents a ON a.trace_sequence_key=p.sequence_key "
+        "WHERE p.source_key=ANY(ARRAY(SELECT position_key(id) FROM unnest(%s::text[]) ids(id))) "
+        "AND p.message_id=ANY(%s) AND (p.source_kind='notice' OR a.agent_id=p.author_agent)",
         (segment_ids, message_ids),
     ).fetchall()
-    return {str(row['segment_id']): {
-        'conversation_position': {'resident_id': str(row['agent_id']), 'ordinal': int(row['ordinal'])},
-        **({'conversation_context': {'request_message_id': str(row['context_id'])}} if row['context_id'] else {}),
-    } for row in rows}
-
-
-def reply_placements(connection: Any, segment_ids: list[str]) -> dict[str, str]:
-    rows = connection.execute(
-        "SELECT position_id(p.source_key) AS segment_id,p.display_request AS message_id "
-        "FROM chat_message_positions p JOIN agents a ON a.trace_sequence_key=p.sequence_key "
-        "AND a.agent_id=p.author_agent WHERE p.source_key=ANY(ARRAY("
-        "SELECT position_key(id) FROM unnest(%s::text[]) ids(id))) AND p.display_request IS NOT NULL",
-        (segment_ids,),
-    ).fetchall()
-    return {str(row['segment_id']): str(row['message_id']) for row in rows if row['message_id']}
 
 
 def reply_windows(connection: Any, windows: list[tuple]) -> list[tuple]:

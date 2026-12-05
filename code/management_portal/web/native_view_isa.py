@@ -7,7 +7,8 @@ from .views import account_avatars, agent_status_backend, resident_chat_projecti
 from .views.resident_discovery_client import ResidentDiscoveryClient
 
 from .http_principal_backpack import _backpack
-from . import portal_ui_state, user_preferences
+from . import user_preferences
+from management_portal.identity import presentation_store as portal_ui_state
 from .web_resources import _resource_reference_payload, resource_reference_rows
 from management_portal.resources import resource_favorites
 

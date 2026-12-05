@@ -30,11 +30,6 @@ def _public_paths() -> dict[str, str]:
             "test_results_root": (instance.directory("cache") / "test-results").as_posix()}
 
 
-def _public_compatibility() -> dict:
-    """Browser storage and format identifiers are canonical, not site options."""
-    return {"browser_identifiers": {}, "format_namespaces": []}
-
-
 def inject_site_name(data: bytes) -> bytes:
     """Brand explicitly marked Portal documents, including anonymous pages."""
     if b"data-portal-site-title" not in data or b'id="portalSiteScript"' in data:
@@ -70,7 +65,6 @@ def inject_site_name(data: bytes) -> bytes:
     config = json.dumps({
         "site_name": name, "paths": _public_paths(),
         "storage_namespace": browser_storage_namespace(),
-        "compatibility": _public_compatibility(),
     }, ensure_ascii=True)
     for character, escaped in (("<", "\\u003c"), (">", "\\u003e"), ("&", "\\u0026")):
         config = config.replace(character, escaped)

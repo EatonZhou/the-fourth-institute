@@ -1,4 +1,3 @@
-// @classic PortalWorkbenchRuntimeContext
 export default (function (global) {
   "use strict";
 

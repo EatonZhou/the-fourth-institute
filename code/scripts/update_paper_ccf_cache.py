@@ -39,7 +39,7 @@ def retry_previous_errors(*, delay_seconds: float, retry_all_errors: bool, min_p
     errors = [item for item in source.get("errors", []) if isinstance(item, dict)]
     auto_paper_ranks = paper_ccf._normalize_ccf_paper_ranks(paper_ranks)
     report = {
-        "schema": "tfi.paper.ccf_retry.v1",
+        "schema": "tfi.paper.ccf_retry",
         "source_report": str(source_path),
         "started_at": paper_records._now(),
         "finished_at": None,

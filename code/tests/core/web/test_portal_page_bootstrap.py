@@ -9,7 +9,7 @@ import re
 from pathlib import Path
 from types import SimpleNamespace
 
-from management_portal.web import http_auth, script_groups
+from management_portal.web import http_auth
 from management_portal.web.page_bootstrap import inject_page_bootstrap
 
 
@@ -103,7 +103,7 @@ def test_html_response_injects_after_versioning_without_changing_identity_or_cac
     assert args[2] == b'{}'
 
 
-def test_html_response_expands_script_groups_before_versioning(monkeypatch):
+def test_html_response_versions_native_entry(monkeypatch):
     """HTML 响应先展开页面写的脚本组，组内脚本与其他脚本一样带版本号并列入启动清单"""
     from management_portal.web import http_documents, http_responses, user_preferences
 
@@ -112,13 +112,13 @@ def test_html_response_expands_script_groups_before_versioning(monkeypatch):
     monkeypatch.setattr(user_preferences, "_portal_user_preferences", lambda username: {})
     monkeypatch.setattr(http_responses, "_serve_payload", lambda *args, **kwargs: (args, kwargs))
     html = b'''<html><head><script src="/static/portal_theme.js"></script>
-      <script data-portal-script-group="chat-workspace"></script></head>
+      <script type="module" src="/static/portal_chat_workspace.mjs"></script></head>
       <body><header data-portal-site-header></header></body></html>'''
     args, _ = http_documents._serve_bytes(request, 200, html, "text/html")
     result = args[2].decode()
     config = json.loads(re.search(r'\}\s*\)\((\{.*?\})\);</script>', result).group(1))
     assert config["assets"] == [versioned(source) for source in (
-        *TRANSLATION_SCRIPTS, "/static/portal_theme.js", *script_groups.scripts("chat-workspace"))]
+        *TRANSLATION_SCRIPTS, "/static/portal_theme.js", "/static/portal_chat_workspace.mjs")]
     assert "data-portal-script-group" not in result
 
 

@@ -26,7 +26,7 @@ _session_next_attempt: dict[str, float] = {}
 def provision(username: str) -> dict[str, Any]:
     """Ensure the User's Ask Me Anything and entry; repeated calls change nothing."""
     from ..society_service import get_society_service
-    from .portal_ui_state import get_portal_ui_state_store
+    from ..identity.presentation_store import get_portal_ui_state_store
 
     service = get_society_service().lineage
     result = dict(service.ensure_personal_ama(username, username))
@@ -76,7 +76,7 @@ def public_entry_title(resident_id: str) -> str:
 
 def public_entry_titles(resident_ids):
     """Only the current primary entry for an owner may publish its title."""
-    from .portal_ui_state import get_portal_ui_state_store
+    from ..identity.presentation_store import get_portal_ui_state_store
     from ..resources import get_resource_service
     from ..society_service.personal_assistant import NAMESPACE as assistant_namespace
 
@@ -132,7 +132,7 @@ def personal_assistant_target(username: str) -> dict[str, str]:
     """
     from ..hatg import isa_client
     from ..society_service.personal_assistant import NAMESPACE as assistant_namespace
-    from .portal_ui_state import get_portal_ui_state_store
+    from ..identity.presentation_store import get_portal_ui_state_store
 
     store = get_portal_ui_state_store()
     entry = store.get(username, assistant_namespace, KEY)
@@ -167,7 +167,7 @@ def personal_assistant_target(username: str) -> dict[str, str]:
 
 def _provision_session(username: str) -> None:
     from ..society_service.personal_assistant import NAMESPACE as assistant_namespace
-    from .portal_ui_state import get_portal_ui_state_store
+    from ..identity.presentation_store import get_portal_ui_state_store
 
     try:
         # The entry is written last, so its presence means setup already finished.

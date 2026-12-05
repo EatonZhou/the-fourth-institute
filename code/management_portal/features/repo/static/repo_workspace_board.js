@@ -87,7 +87,15 @@
       projectFilterSummary?.sync?.();
     }
 
+    let watchedRepo = "";
+    let releaseFileWatch;
     function updateModeControls() {
+      const selected = state.mode === "workspace" ? state.selectedId : "";
+      if (selected !== watchedRepo) {
+        releaseFileWatch?.();
+        watchedRepo = selected;
+        releaseFileWatch = selected ? window.PortalEvents?.watchRepo?.(selected) : null;
+      }
       elements.modeTabs.forEach(tab => {
         const active = tab.dataset.repoMode === state.mode;
         tab.classList.toggle("active", active);
@@ -342,8 +350,7 @@
       state.activeTab = "code";
       state.file = null;
       updateModeControls();
-      if (state.overview?.id === state.selectedId && state.tree) renderWorkspace();
-      else loadWorkspace({ path: "", file: "", tab: "code" })
+      loadWorkspace({ path: "", file: "", tab: "code" })
         .catch(error => showToast(error.message || error, "error"));
     }
 

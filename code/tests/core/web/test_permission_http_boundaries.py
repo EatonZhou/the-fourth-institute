@@ -158,7 +158,6 @@ def test_stale_execution_receipt_does_not_replace_resource_authorization(checkpo
         update_contract={'type': 'object', 'properties': {'text': {'type': 'string'}},
                          'required': ['text'], 'additionalProperties': False},
     )
-    monkeypatch.setattr(registry, "_notify_mutation", mock.Mock(return_value={}))
     with execution_scope("stale-execution"):
         result = registry.update(D, {"text": "allowed"}, actor="bob")
     update.assert_called_once()

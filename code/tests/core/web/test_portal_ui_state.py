@@ -7,7 +7,7 @@ import json
 
 import pytest
 
-from management_portal.web.portal_ui_state import PortalUIStateStore
+from management_portal.identity.presentation_store import PortalUIStateStore
 
 
 def test_associations_are_actor_and_namespace_scoped_contracts(tmp_path, subtests, isolated_portal_case):

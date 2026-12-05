@@ -959,7 +959,15 @@ def test_followup_observations_use_owner_task_schema_and_business_facts(monkeypa
             {'kind': 'paper', 'affected': 3}, {'kind': 'wall', 'affected': 2}]
         scanner_rows = c.execute(queries['business_tasks.scanners']).fetchone()[0]
         assert {r['owner_service'] for r in scanner_rows} == {'ExecutionService', 'ResourceService', 'SocietyService', 'Web'}
-        assert next(r for r in scanner_rows if r['owner_service'] == 'Web')['oldest_wait_seconds'] is not None
+        assert next(r for r in scanner_rows if r['owner_service'] == 'Web')['oldest_wait_seconds'] == 0
+        c.execute(f"""UPDATE "{task_schema}".tasks SET created_at=now()-interval '31 days',
+                      next_attempt_at=now()+interval '1 day' WHERE task_id='later'""")
+        c.execute(f"""UPDATE "{task_schema}".tasks SET next_attempt_at=now()-interval '17 seconds'
+                      WHERE task_id='active'""")
+        waits = {r['owner_service']: r['oldest_wait_seconds'] for r in
+                 c.execute(queries['business_tasks.scanners']).fetchone()[0]}
+        assert waits['Web'] == 17
+        assert waits['SocietyService'] is None
         c.execute('CREATE TEMP TABLE content_changes(change_id text,payload jsonb)')
         c.execute("""INSERT INTO content_changes SELECT id,jsonb_build_object('created_at', now()-age)
                      FROM (VALUES ('legacy',interval '2 days'), ('waiting',interval '2 days'),

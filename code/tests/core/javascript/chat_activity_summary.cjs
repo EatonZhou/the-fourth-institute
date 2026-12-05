@@ -1,4 +1,5 @@
 'use strict';
+const {fixtureScript} = require('../../support/native_fixture_modules.cjs');
 const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
 
 const assert = require('node:assert/strict');
@@ -27,7 +28,7 @@ for (const name of [
   'portal_overlay.js', 'portal_preview_contract.js', 'portal_file_links.js', 'portal_resource_chips.js',
   'portal_image_editor.js', 'portal_editor_open_service.js', 'portal_command_registry.js',
   'portal_workbench_context.js', ...portalWorkbenchScripts(), 'resident_protocol.js', ...chatWorkspaceScripts(),
-]) w.eval(fs.readFileSync(fixtureStaticPath(name), 'utf8'));
+]) w.eval(fixtureScript(fixtureStaticPath(name)));
 const root = w.document.getElementById('fixture');
 const family = w.document.getElementById('family');
 const workspace = w.PortalChatWorkspace.createWorkspace({

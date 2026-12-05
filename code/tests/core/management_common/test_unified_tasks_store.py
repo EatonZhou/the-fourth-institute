@@ -10,7 +10,7 @@ import pytest
 from psycopg.rows import dict_row
 
 from management_common.tasks import store
-from management_common.tasks.kinds import KINDS, TaskKind
+from management_common.tasks.kinds import policies as task_policies, TaskKind
 from management_common.tasks.schema import schema
 
 from tests.support import feature_storage_installation_support
@@ -21,10 +21,10 @@ database_environment = feature_storage_installation_support.database_environment
 @pytest.fixture(autouse=True)
 def policies(monkeypatch):
     lifetime = timedelta(hours=2)
-    monkeypatch.setitem(KINDS, "fixture.a", TaskKind("Web", lifetime))
-    monkeypatch.setitem(KINDS, "fixture.b", TaskKind("Web", lifetime))
+    monkeypatch.setitem(task_policies(), "fixture.a", TaskKind("Web", lifetime))
+    monkeypatch.setitem(task_policies(), "fixture.b", TaskKind("Web", lifetime))
     monkeypatch.setitem(
-        KINDS,
+        task_policies(),
         "fixture.delivery",
         TaskKind(
             "SocietyService",
@@ -109,7 +109,7 @@ def test_owner_rotation_expiry_and_fencing(database_environment):
             )
 
         assert [batch()[0]["kind"] for _ in range(3)] == ["fixture.a", "fixture.b", "fixture.a"]
-        c.execute("UPDATE tasks SET deadline_at=now(),lease_until=now() WHERE task_id='b1'")
+        c.execute("UPDATE tasks SET deadline_at=now(),lease_until=now(),last_error='business failure' WHERE task_id='b1'")
         (expired,) = batch(expired=True)
         assert expired["state"] == "expiring"
         assert store.finish(c, expired, delay=10, error="retry cleanup")
@@ -119,7 +119,7 @@ def test_owner_rotation_expiry_and_fencing(database_environment):
         assert not store.finish(c, expired, state="succeeded")
         assert store.finish(c, replacement, error="没有处理方")
         final = store.read_task(c, "fixture.b", "b1")
-        assert (final["state"], final["last_error"]) == ("failed", "没有处理方")
+        assert (final["state"], final["last_error"]) == ("failed", "business failure\n" + store.DEADLINE_REASON + "\n没有处理方")
         assert final["ended_at"] and final["attempts"] == 3
 
 
@@ -311,3 +311,23 @@ def test_reclaimed_manual_lease_fences_the_previous_attempt(database_environment
         assert not store.finish(c, first, state="failed")
         assert store.finish(c, second, delay=20)
         assert store.read_task(c, "fixture.a", "manual")["last_error"] == ""
+
+
+def test_deadline_before_first_claim_skips_run_and_preserves_cause(database_environment):
+    from management_common.clock import utc_now
+    from management_common.tasks import runtime
+
+    store.install()
+    expired = []
+    handlers = {"fixture.a": (lambda *_: pytest.fail("expired task ran"),
+                              lambda key, payload, reason: expired.append(reason))}
+    scanner = runtime.Scanner(handlers, "Web")
+    with scanner.database.transaction() as c:
+        store.enqueue(c, kind="fixture.a", task_id="late", payload={}, deadline_at=utc_now()-timedelta(hours=1))
+        assert not store.claim_one(c, scanner.owner, "fixture.a", "late", owner_service="Web", lease_seconds=30)
+        claim = store.claim_one(c, scanner.owner, "fixture.a", "late", owner_service="Web", lease_seconds=30, expired=True)
+        assert claim["state"] == "expiring" and claim["attempts"] == 1
+    scanner._run_job(claim)
+    with scanner.database.read() as c:
+        task = store.read_task(c, "fixture.a", "late")
+    assert (task["state"], task["last_error"], expired) == ("failed", store.DEADLINE_REASON, [store.DEADLINE_REASON])

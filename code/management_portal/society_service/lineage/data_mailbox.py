@@ -100,7 +100,7 @@ def mailbox_queues(connection: Any, resident_ids: list[str]) -> dict[str, list[d
     return queues
 
 
-def sync_mailbox_queue(connection: Any, resident_id: str, queue: object) -> None:
+def sync_mailbox_queue(connection: Any, resident_id: str, queue: object, *, admitted=()) -> None:
     """Make the Mailbox's queue and group rows the Job's queue.
 
     A message that leaves the queue stays in the Mailbox, ``pending``,
@@ -187,6 +187,13 @@ def sync_mailbox_queue(connection: Any, resident_id: str, queue: object) -> None
             f"AND input.state IN {TERMINAL_STATUS_SQL}",
             (resident_id, left),
         )
+        remaining = {row["message_id"] for row in connection.execute(
+            "SELECT message_id FROM resident_mailbox WHERE resident_id=%s AND message_id=ANY(%s)",
+            (resident_id, left),
+        ).fetchall()}
+        lost = sorted(remaining.difference(admitted))
+        if lost:
+            raise ValueError(f"Unfinished Resident input would leave the Mailbox queue for {resident_id}: {lost}")
         connection.execute(
             "UPDATE resident_mailbox SET place = 'pending', updated_at = %s "
             "WHERE resident_id = %s AND message_id = ANY(%s)",
@@ -201,27 +208,15 @@ class ResidentMailboxes:
         self.database = database
 
     def mailbox_holds(self, requests: Iterable[tuple[str, str]]) -> dict[tuple[str, str], bool]:
-        """Exact current waiting holds, including an unadmitted preparation.
-
-        No message body, history or unrelated queue item is loaded. A head's
-        progress supersedes its former pending Mailbox envelope.
-        """
+        """Read manual holds on queued inputs without loading message bodies."""
         wanted = list(dict.fromkeys(requests))
         if not wanted:
             return {}
         with self.database.read_current() as connection:
             rows = connection.execute(
-                "SELECT requested.resident_id, requested.message_id, CASE "
-                "WHEN work.input_message_id=requested.message_id THEN "
-                "COALESCE(work.progress_json->'mailbox_held'='true'::jsonb, false) "
-                "AND COALESCE(work.progress_json->>'submitted_at','')='' "
-                "AND COALESCE(work.progress_json->>'intake_admitted_at','')='' "
-                "AND COALESCE(work.progress_json->>'finished_at','')='' "
-                f"AND COALESCE(work.progress_json->>'outcome','') NOT IN {TERMINAL_STATUS_SQL} "
-                "ELSE mailbox.place IN ('queue','group') "
-                "AND COALESCE(mailbox.item_json->'mailbox_held'='true'::jsonb, false) END AS held "
+                "SELECT requested.resident_id, requested.message_id, mailbox.place IN ('queue','group') "
+                "AND COALESCE(mailbox.item_json->'mailbox_held'='true'::jsonb, false) AS held "
                 "FROM unnest(%s::text[], %s::text[]) requested(resident_id,message_id) "
-                "LEFT JOIN resident_execution_work work ON work.resident_id=requested.resident_id "
                 "LEFT JOIN resident_mailbox mailbox ON mailbox.resident_id=requested.resident_id "
                 "AND mailbox.message_id=requested.message_id",
                 tuple(list(column) for column in zip(*wanted)),

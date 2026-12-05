@@ -1,11 +1,14 @@
 """Durable deadlines for owner registration and directory creation journals."""
 from copy import deepcopy
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
+
+from management_common.clock import utc_now
 import re
 
 from management_common.portal.database import portal_database
 
-from management_common.tasks import business_tasks
+from management_common.tasks import runtime as task_runtime, store as task_store
+from management_common.tasks.schema import ACTIVE
 
 REGISTRATION = "resource-registration"
 CREATION = "resource-creation"
@@ -13,8 +16,8 @@ LIFETIME = timedelta(days=1)
 
 
 def enqueue_deadline(connection, kind, operation_id, created_at=None, *, subject="", actor=""):
-    business_tasks.enqueue(connection, kind=kind, task_id=operation_id, payload={}, subject=subject, actor=actor,
-                           deadline_at=(created_at or datetime.now(timezone.utc)) + LIFETIME)
+    task_store.enqueue(connection, kind=kind, task_id=operation_id, payload={}, subject=subject, actor=actor,
+                           deadline_at=(created_at or utc_now()) + LIFETIME)
 
 
 def archive_completed_creation(connection, document, *, deletion_cause=None, keep_document=True):
@@ -159,7 +162,7 @@ def expire_creation(key, payload, reason):
             # not just a Resident ID that another admission also references.
             compensation = conn.execute(f"""SELECT task_id FROM {store.task_table()}
                 WHERE kind='society.registration_compensation' AND owner_service='SocietyService'
-                AND task_id=%s AND subject=%s AND state IN ('queued','running','expiring')
+                AND task_id=%s AND subject=%s AND state IN {ACTIVE}
                 AND (progress->>'next_step')::integer=0 AND progress#>>'{{steps,0,kind}}'='registration_abort'
                 AND progress#>>'{{steps,0,creation_operation_id}}'=%s
                 AND progress#>>'{{steps,0,actor}}'=%s AND progress#>>'{{steps,0,record,resident_id}}'=%s
@@ -190,6 +193,6 @@ def expire_creation(key, payload, reason):
 
 def register_handlers():
     from .content_changes import register_handlers as register_content_handlers
-    business_tasks.register(REGISTRATION, check_registration, expire_registration)
-    business_tasks.register(CREATION, check_creation, expire_creation)
+    task_runtime.register(REGISTRATION, check_registration, expire_registration)
+    task_runtime.register(CREATION, check_creation, expire_creation)
     register_content_handlers()

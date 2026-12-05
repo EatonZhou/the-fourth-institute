@@ -3,6 +3,8 @@
 The registry sequence/counters remain the projection invalidation contract. No
 Tool content is read from or written to the generic registry document table.
 """
+from management_common.database.identifiers import quote_identifier
+
 from contextlib import contextmanager
 
 from management_common.location_records import located_record
@@ -15,7 +17,7 @@ FENCE = 'registry_tool_collections_retired'
 
 
 def initialize(connection, schema):
-    s = '"' + schema.replace('"', '""') + '"'
+    s = quote_identifier(schema)
     connection.execute(f"""CREATE TABLE IF NOT EXISTS {s}.tool_records (
         resource_id text PRIMARY KEY,version bigint NOT NULL CHECK(version>0),revision bigint NOT NULL,
         tool_key text,name text,document_json jsonb NOT NULL CHECK(jsonb_typeof(document_json)='object'),

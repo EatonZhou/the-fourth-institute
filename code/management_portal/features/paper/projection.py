@@ -15,7 +15,7 @@ class InputConfirmationPending(RuntimeError):
     """The original submission is still uncertain; never submit another input."""
 
 
-PAPER_INPUT_RECEIPT_SCHEMA = "tfi.paper-resident-input.v1"
+PAPER_INPUT_RECEIPT_SCHEMA = "tfi.paper-resident-input"
 
 
 def workflow_targets(resident_ids: list[str]) -> list[dict]:

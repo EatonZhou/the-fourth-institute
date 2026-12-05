@@ -286,6 +286,7 @@ async def portal_events(request: Request):
         if request.headers.get("Authorization"):
             return _json_error(401, "Authentication required")
         return RedirectResponse("/login", status_code=302)
+    repo_ids = {rid for rid in _query_set(request, "repo_ids") if re.fullmatch(r"repo_[0-9a-f]{12}", rid)}
     subscription_filter = ChangeSubscription(_query_set(request, "domains"), _query_set(request, "resident_ids"))
     ensure_notification_listener()
     fanout = getattr(request.app.state, "notification_fanout", None)
@@ -310,7 +311,15 @@ async def portal_events(request: Request):
             yield b"retry: 1500\n\n"
             # A page that reconnects to a newly started Web reloads to get the new assets.
             yield _sse("portal-ready", {"snapshot_required": True, "server_started_at": http_instance._SERVER_STARTED_AT})
+            renew_after = 0.0
             while True:
+                if repo_ids and time.monotonic() >= renew_after:
+                    from ..notifications.content_files import renew_open_repos
+                    try:
+                        await asyncio.to_thread(renew_open_repos, actor, repo_ids)
+                    except Exception:
+                        LOGGER.exception("Could not renew repo file watches")
+                    renew_after = time.monotonic() + 30
                 batch = await subscription.wait(SSE_HEARTBEAT_SECONDS)
                 if batch is None:
                     yield _sse("heartbeat", {"at": time.time()})
@@ -778,7 +787,7 @@ async def lifespan(_app: Starlette):
 
     instruction_server = await asyncio.to_thread(start_web_instruction_server)
     try:
-        stop_tasks = business_tasks_runtime.web_lifespan(contributions("business_tasks.handlers"))
+        stop_tasks = business_tasks_runtime.service_lifespan("Web", contributions("business_tasks.handlers.Web"))
         try:
             yield
         finally:

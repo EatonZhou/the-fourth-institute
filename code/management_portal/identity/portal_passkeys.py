@@ -26,7 +26,7 @@ from management_portal.permission_system.access.identity_store import IdentitySt
 from management_common.site.config import site_name
 
 
-SCHEMA = "tfi.portal-passkeys.v1"
+SCHEMA = "tfi.portal-passkeys"
 CEREMONY_MAX_AGE = 5 * 60
 MAX_PENDING_CEREMONIES = 1000
 MAX_CREDENTIALS_PER_USER = 10

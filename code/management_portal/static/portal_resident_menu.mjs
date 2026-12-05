@@ -11,7 +11,6 @@ import PortalResidentMenuDuties from "./portal_resident_menu_duties.mjs";
 import PortalResidentMenuMemory from "./portal_resident_menu_memory.mjs";
 import PortalResidentMenuRuntime from "./portal_resident_menu_runtime.mjs";
 import PortalResidentMenuEvents from "./portal_resident_menu_events.mjs";
-// @classic PortalResidentMenu
 export default (() => {
   "use strict";
   const esc = value => window.PortalUIPrimitives.escapeHtml(value);

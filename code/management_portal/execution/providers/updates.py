@@ -7,11 +7,11 @@ activation waits for the affected provider to drain before replacing its runtime
 """
 
 from __future__ import annotations
+from management_common.clock import utc_now
 
 from management_common.canonical_json import canonical_json_digest
 from contextlib import contextmanager
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
 
 import json
 import logging
@@ -39,7 +39,7 @@ from management_common.process.runtime import run_process
 from management_common.portal.paths import path as portal_path
 from management_common.code_environment import provider_entry, provider_directory
 from .preparation import phase, diagnosed, PreparationError
-from .activation import RECONCILE_SECONDS, activation_window, notify_pending_updates, publish_activation_ready, wait_for_execution_idle
+from .activation import RECONCILE_SECONDS, activation_window, notify_pending_updates, wait_for_execution_idle
 
 LOGGER = logging.getLogger(__name__)
 ACTIVATION_WAIT_SECONDS = 72 * 60 * 60
@@ -717,7 +717,6 @@ def _activate_verified(provider, runtime, root, *, prepare=False):
 def _switch_if_ready(provider, runtime, root, *, prepare=False):
     if _active_executions(provider) or not runtime.activation_ready(root):
         return False
-    publish_activation_ready(provider, root.name)
     return _switch_runtime(provider, runtime, root, prepare=prepare)
 
 
@@ -867,7 +866,7 @@ def wait_for_installation_unlock(deadline):
 def _version_observation(runtime, installed, available):
     return {"version_format": 2, "installed_version": runtime.version_label(installed, installed=True),
             "available_version": runtime.version_label(available),
-            "checked_at": datetime.now(timezone.utc).isoformat(), "check_error": ""}
+            "checked_at": utc_now().isoformat(), "check_error": ""}
 
 
 def _observe_versions(item):
@@ -985,8 +984,8 @@ def prepare_runtime(provider: str, *, background: bool = True) -> dict:
         state, save = locked
         state.setdefault("preparations", {})[provider] = {
             "status": "preparing", "owner": process_identity(),
-            "started_at": datetime.now(timezone.utc).isoformat(), "phase": "prerequisites",
-            "updated_at": datetime.now(timezone.utc).isoformat()}
+            "started_at": utc_now().isoformat(), "phase": "prerequisites",
+            "updated_at": utc_now().isoformat()}
         save()
 
     def work():
@@ -997,7 +996,7 @@ def prepare_runtime(provider: str, *, background: bool = True) -> dict:
             result = state.setdefault("preparations", {}).setdefault(provider, {})
             state.get("activation_failures", {}).pop(provider, None)
             def report_phase(name):
-                result.update(phase=name, updated_at=datetime.now(timezone.utc).isoformat())
+                result.update(phase=name, updated_at=utc_now().isoformat())
                 save()
             try:
                 report_phase("prerequisites")
@@ -1033,7 +1032,7 @@ def prepare_runtime(provider: str, *, background: bool = True) -> dict:
             if result.get("status") == "ready":
                 for field in ("phase", "diagnostic", "message"):
                     result.pop(field, None)
-            result["updated_at"] = datetime.now(timezone.utc).isoformat()
+            result["updated_at"] = utc_now().isoformat()
             save()
             public = {key: value for key, value in result.items() if key != "owner"}
         if public["status"] == "pending":
@@ -1181,7 +1180,7 @@ def _finish_pending(provider, path, apply=None, *, error=None, roll=None):
         del state["pending"][provider]
         state.get("activation_failures", {}).pop(provider, None)
         if preparing:
-            preparation.update(status="ready", source="installed", updated_at=datetime.now(timezone.utc).isoformat())
+            preparation.update(status="ready", source="installed", updated_at=utc_now().isoformat())
             for field in ("phase", "diagnostic", "message"):
                 preparation.pop(field, None)
         save()
@@ -1311,7 +1310,6 @@ def _activate_account_migration(key, account_id, deadline):
             raise RuntimeError("Dedicated Claude service did not confirm its route and version")
         if busy("claude"):
             return False
-        publish_activation_ready("claude", key)
         hold.unlink()
         return True
 

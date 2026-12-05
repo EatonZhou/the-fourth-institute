@@ -1,3 +1,4 @@
+const {fixtureScript} = require('../../support/native_fixture_modules.cjs');
 const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
@@ -43,7 +44,7 @@ function fixture() {
     },
   };
   for (const file of ['portal_refresh_coordinator.js', 'portal_semantic_search.js']) {
-    window.eval(fs.readFileSync(fixtureStaticPath(file), 'utf8'));
+    window.eval(fixtureScript(fixtureStaticPath(file)));
   }
   return {
     window, timers, notices, requests,

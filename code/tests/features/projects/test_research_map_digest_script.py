@@ -38,20 +38,16 @@ def test_digest_is_not_an_instruction():
     assert "GetResearchMapDigest" not in {item.name for item in DECLARATIONS}
 
 
-def test_template_migration_exact_idempotent_and_deployment_owned():
+def test_digest_script_uses_installed_target():
     from management_portal.features.projects import map_automation as automation
     from management_portal.society_service.lineage.program_diagnostics import effect_script_analysis
 
     target = "/installed portal/code/scripts/research_map_digest.py"
-    migrated = automation.migrate_digest_script(automation.LEGACY_SCRIPT, script_path=target)
-    assert target in migrated and "GetResearchMapDigest" not in migrated
-    assert automation.migrate_digest_script(migrated) == migrated
-    for custom in ("# custom\n" + automation.LEGACY_SCRIPT, automation.LEGACY_SCRIPT + "\n", "output status=ok"):
-        assert automation.migrate_digest_script(custom) == custom
-    analysis = effect_script_analysis({"script": migrated, "endpoint_names": ["target"],
+    script = automation.digest_script(target)
+    analysis = effect_script_analysis({"script": script, "endpoint_names": ["target"],
                                        "endpoints": {"target": "resident_00000000000a"}})
     assert analysis.diagnostics == []
-    assert 'exclusive_key="research-map:digest"' in migrated
+    assert 'exclusive_key="research-map:digest"' in script
 
 
 def test_effect_interpreter_passes_endpoint_and_lineage_to_runscript():

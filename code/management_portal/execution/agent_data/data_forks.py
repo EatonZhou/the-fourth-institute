@@ -222,7 +222,7 @@ class AgentForks:
                 (sequence_id,),
             ).fetchone()
             last = connection.execute(
-                "SELECT ordinal FROM sequence_segments WHERE sequence_id=%s ORDER BY ordinal OFFSET %s LIMIT 1",
+                "SELECT ordinal FROM sequence_member_keys WHERE sequence_key=(SELECT sequence_key_of(%s)) ORDER BY ordinal OFFSET %s LIMIT 1",
                 (sequence_id, count - 1),
             ).fetchone()
             if first is None or last is None:

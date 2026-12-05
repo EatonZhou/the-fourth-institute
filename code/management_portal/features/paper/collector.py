@@ -18,8 +18,8 @@ from management_common.tasks.attempts import current_attempt
 from . import projection as paper_projection
 
 
-CONTRACT = "tfi.paper.collector.v2"
-RESULT_SCHEMA = "tfi.paper.collector.result.v1"
+CONTRACT = "tfi.paper.collector"
+RESULT_SCHEMA = "tfi.paper.collector.result"
 MAX_DIRECTION_CHARS = 20000
 
 
@@ -75,7 +75,7 @@ def _prompt(job: dict) -> str:
 确实需要新论文且用户允许时，仅用已授权业务接口正式登记，取得并核实保存结果后返回 registered。
 生成文本不等于正式登记；不得仅给出登记建议就声称成功。最多返回 max_papers 篇论文。
 最终仅返回 JSON（无 markdown），协议如下：
-{"schema":"tfi.paper.collector.result.v1","job_id":"本次 job_id",
+{"schema":"tfi.paper.collector.result","job_id":"本次 job_id",
  "status":"completed 或 error","papers":[{"paper_id":"实际 paper Resource ID",
  "action":"existing 或 registered"}],"summary":"如实说明结果","error":"失败原因，成功时空串"}
 找不到符合要求的论文可以 completed + 空 papers，并如实说明；无法执行不是零结果成功。

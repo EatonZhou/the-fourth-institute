@@ -50,11 +50,11 @@ python3 -m management_portal.workbench.development_projection --commit <完整40
 
 ## 独立功能页导航（可选）
 
-在 `tfi.projection.v2` 的 manifest 中加入 `"navigation": {"mode": "pages"}`。该字段只接受这个对象；省略时继续使用原有可组合的 Panel 布局。它属于修订内容，随正常保存、构建、发布生效；应用入口、构建器、资产与 SDK 调用无需改变。
+在 `tfi.projection` 的 manifest 中加入 `"navigation": {"mode": "pages"}`。该字段只接受这个对象；省略时继续使用原有可组合的 Panel 布局。它属于修订内容，随正常保存、构建、发布生效；应用入口、构建器、资产与 SDK 调用无需改变。
 
 ```json
 {
-  "schema": "tfi.projection.v2",
+  "schema": "tfi.projection",
   "navigation": {"mode": "pages"},
   "sidebar": [
     {"id": "overview", "title": "概览", "icon": "window", "source": "package:overview"},
@@ -188,7 +188,7 @@ Workbench 的 `html` 字段保存业务内容片段及其内联业务脚本，�
 Portal 宿主统一提供 TFI Portal 导航；投影源码只负责业务界面，不复制 Portal 顶栏、绑定配置横条或手动连接入口。
 
 投影读取器只接受完整的 canonical `tfi.<tag>.vN`，格式名称和版本必须精确匹配。
-`Projection.resource('configuration', {})` 在工作台访问校验后固定返回 `{format_namespaces: []}`；
+`Projection.resource('configuration', {})` 在工作台访问校验后固定返回 `{}`；
 该操作不读取本站历史前缀配置，调用参数必须为空对象。应用启动无需读取它。
 历史前缀即使通过配置或函数参数提供也不接受；不改写资源原文、持久 ID、原始摘要或绑定字段。
 页面与绑定设置位于 `/workbenches?panel=settings&id=workbench_*`，AI 工坊属于同一 Workbenches 页面内的模块。

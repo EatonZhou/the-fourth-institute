@@ -281,3 +281,42 @@ def test_page_decorations_reuse_committed_facts_and_refresh_execution():
         c.execute("UPDATE executions SET usage_json=jsonb_set(usage_json,'{model}',to_jsonb(%s::text)) "
                   "WHERE execution_id='execution_warm'", ("updated-model",))
     assert page()[-1]["usage"]["model"] == "updated-model"
+
+
+def test_large_overlapping_page_decorates_only_new_messages_after_append(monkeypatch):
+    from management_common.state.notifications import generations
+    from management_common.state.registry import install_notifications
+    from management_portal.execution.state import AGENT_CACHE
+    from tests.core.management_common.test_state_cache_callers import observed, until
+
+    store = AgentDataStore()
+    owner = "resident_large_page"
+
+    def append(mid):
+        store.display_chat_message(owner, {"message_id":mid, "role":"user", "author_id":"alice",
+                                          "content_parts":[{"type":"text", "text":mid}]})
+
+    for i in range(130):
+        append(f"large-{i}")
+    db = store.database
+    with db.transaction() as c:
+        install_notifications(c, (AGENT_CACHE,))
+    clock = generations(db.dsn)
+    key = db.schema + ":chat_position:large-new"
+    until(lambda: clock.snapshot(key))
+    page = lambda: store.read_chat_message_page(owner, limit=130)["messages"]
+    assert len(page()) == 130
+    with observed(clock, key):
+        append("large-new")
+    calls = []
+    apply = store.chat._apply_decorations
+
+    def counted(connection, messages):
+        calls.extend(m["message_id"] for m in messages)
+        return apply(connection, messages)
+
+    monkeypatch.setattr(store.chat, "_apply_decorations", counted)
+    assert page()[-1]["message_id"] == "large-new"
+    # Hash-bucket collisions in the notification clock can invalidate a few
+    # unrelated objects as well. They must never force the entire page cold.
+    assert "large-new" in calls and len(calls) < 10

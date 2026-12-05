@@ -1,4 +1,3 @@
-// @classic PortalMailboxTodos
 export default (function () {
   "use strict";
 

@@ -76,6 +76,8 @@ def change_colab_session(device_id: str, action: str, payload: dict, *, actor: s
     cli = _colab_command()
     lock = portal_path("secrets") / "colab-cli" / "session-action.lock"
     with lock.open("a+b") as stream, lock_stream(stream):
+        if not permission_system.allows_roles(actor, [("@contributor", device_id)]):
+            raise PermissionError("Colab requires contributor permission on the target device")
         status = _read([*cli, "status", "-s", session])
         absent = f"[colab] Session '{session}' not found." in status.splitlines()
         current = re.search(rf"^\[{re.escape(session)}\] [^\n|]+ \| Hardware: (\w+) \|", status, re.MULTILINE)

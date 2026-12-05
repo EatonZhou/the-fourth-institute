@@ -34,7 +34,6 @@ PAPER_STORE_ROOT = portal_path('papers')
 # Reviews, notes, job records and curated venues live in paper_state_store.
 
 
-PAPER_RUN_LOCK_ROOT = PAPER_STORE_ROOT / "_work" / "run_locks"
 
 
 PDF_TEXT_ROOT = DATA_ROOT / "pdf_text"
@@ -429,7 +428,7 @@ class PaperStore:
         )
         tags = _merge_project_tags(paper.get("tags") or [], paper)
         manifest = {
-            "schema": "tfi.paper.v1",
+            "schema": "tfi.paper",
             "paper_id": paper["id"],
             "paper_key": str(existing.get("paper_key") or paper.get("slug") or _slugify(paper["title"])),
             "root": str(paper_dir),
@@ -812,10 +811,9 @@ def _paper_run_record_by_job_id(paper_id: str, job_id: str) -> dict:
     return next(records(paper_id, identity=job_id), {})
 
 
-def _paper_run_lock(paper_id, job_id):
-    PAPER_RUN_LOCK_ROOT.mkdir(parents=True, exist_ok=True)
-    digest = hashlib.sha256(f"{paper_id}\n{job_id}".encode()).hexdigest()
-    return exclusive_file_lock(PAPER_RUN_LOCK_ROOT / (digest + ".lock"))
+def _paper_run_lock(paper_id):
+    # All summary attempts for this Paper publish to the same pair of files.
+    return paper_state_store.database().transaction("paper-runs:" + paper_id)
 
 
 def _update_paper_run_record(paper_id: str, job: dict) -> None:
@@ -825,7 +823,7 @@ def _update_paper_run_record(paper_id: str, job: dict) -> None:
     if not job_id:
         _write_paper_run_record(paper_id, job)
         return
-    with _paper_run_lock(paper_id, job_id):
+    with _paper_run_lock(paper_id):
         existing = _paper_run_record_by_job_id(
             paper_id,
             job_id,

@@ -7,7 +7,7 @@ const vm = require('node:vm');
 const { test } = require('node:test');
 
 const source = fs.readFileSync(path.resolve(__dirname,
-  '../../../management_portal/static/portal_projections.js'), 'utf8');
+  '../../../management_portal/static/portal_projections.mjs'), 'utf8');
 
 function host(reply) {
   const calls = [];
@@ -15,7 +15,7 @@ function host(reply) {
   vm.runInNewContext(source, {
     window, URL, location: { pathname: '/workbenches', origin: 'https://portal.test' },
     fetch: async (...args) => { calls.push(args); return reply(); },
-  }, { filename: 'portal_projections.js' });
+  }, { filename: 'portal_projections.mjs' });
   return { request: window.PortalProjections.request, calls };
 }
 

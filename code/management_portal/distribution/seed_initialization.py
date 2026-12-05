@@ -11,7 +11,7 @@ def initialize(manifest, instance):
     seed = manifest.get('minimal_seed')
     if not isinstance(seed, dict) or set(seed) != {'schema', 'source_sha256', 'projects'}:
         raise ValueError('Invalid minimal seed declaration')
-    if seed['schema'] != 'tfi.minimal-seed.v1' or not re.fullmatch('[0-9a-f]{64}', seed['source_sha256']):
+    if seed['schema'] != 'tfi.minimal-seed' or not re.fullmatch('[0-9a-f]{64}', seed['source_sha256']):
         raise ValueError('Invalid minimal seed identity')
     if instance.document.get('seed_version') != manifest.get('run_id'):
         raise ValueError('Minimal seed does not belong to this installation')

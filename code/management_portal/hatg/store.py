@@ -163,7 +163,7 @@ class ExecutionStore:
             "code": "instruction.failed",
             "message": "执行已中断，业务结果未获确认；请先读取目标对象并核对结果。原幂等键不会重新执行业务操作",
             "retryable": False, "commit_state": "unknown",
-            "details": {"reason": "interrupted", "instruction_id": instruction_id},
+            "details": {"reason": "interrupted", "instruction_id": instruction_id, "requires_resolution": True},
         }
         return bool(connection.execute(
             f"UPDATE {TABLE} SET status='failed', updated_at=%s, error_json=%s "
@@ -245,6 +245,21 @@ class ExecutionStore:
                     "((%s,%s,%s),('','',%s)) AND request_key<>'' ORDER BY (status='expired') DESC LIMIT 1 FOR UPDATE",
                     (now, caller, call.instruction, request_key, _request_digest(caller, call.instruction, request_key)),
                 ).fetchone()
+                if existing is None and call.instruction == "DeliverMessage" and entry == "lineage" and recovery_key.startswith("route:"):
+                    # Imported acknowledgements have no original arguments or caller. The
+                    # trusted route identifies the original occurrence and has just been authorized.
+                    imported = connection.execute(
+                        f"SELECT * FROM {TABLE} WHERE recovery_key=%s AND request_key=%s AND instruction='DeliverMessage' "
+                        "AND status='committed' AND recovery_key<>'' ORDER BY (entry='migration') LIMIT 1 FOR SHARE",
+                        (recovery_key, request_key),
+                    ).fetchone()
+                    if imported:
+                        if imported["entry"] != "migration" and imported["fingerprint"] != print_:
+                            raise InstructionError("instruction.idempotency_conflict", "Route 已接收不同内容的输入")
+                        replay = _record(imported)
+                        replay["references"] = {"message_id": (replay["references"] or {})["message_id"],
+                                                "resident_id": call.arguments["resident_id"]}
+                        return replay, True
                 if existing is not None and existing["status"] == "expired" and existing["reusable"]:
                     connection.execute(f"DELETE FROM {TABLE} WHERE instruction_id=%s", (existing["instruction_id"],))
                     # A stale fence can coexist with a later ordinary receipt.
@@ -289,12 +304,21 @@ class ExecutionStore:
                             commit_state="unknown",
                         )
                     return _record(existing), True
+            targets = {}
+            if call.instruction == "DeliverMessage":
+                message = call.arguments.get("message") or {}
+                if isinstance(message, Mapping):
+                    mid = message.get("message_id")
+                    if not mid and request_key:
+                        from management_common.message_identity import derived_message_identity
+                        mid = derived_message_identity("isa-deliver", call.arguments["resident_id"], caller, request_key)
+                    targets = {"resident_id": call.arguments["resident_id"], "message_id": mid}
             connection.execute(
                 f"INSERT INTO {TABLE}(instruction_id, instruction, scope_kind, scope_id, caller, entry, "
                 "request_key, fingerprint, status, created_at, updated_at, references_json, error_json, recovery_key) "
-                "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,'executing',%s,%s,'null','null',%s)",
+                "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,'executing',%s,%s,%s,'null',%s)",
                 (instruction_id, call.instruction, scope[0], scope[1], caller, entry,
-                 request_key, print_, now, now, recovery_key),
+                 request_key, print_, now, now, json_text({"recovery_target": targets} if targets else None), recovery_key),
             )
             return {"instruction_id": instruction_id, "status": "executing"}, False
 
@@ -310,6 +334,9 @@ class ExecutionStore:
         cutoff_text = cutoff.astimezone(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
         eligible = ("updated_at < %s AND updated_at::timestamptz < %s::timestamptz "
                     "AND status IN ('committed','failed') AND recovery_key='' "
+                    "AND error_json->>'commit_state' IS DISTINCT FROM 'unknown' "
+                    "AND NOT (scope_kind='installation' AND entry='installer' AND caller='offline-installation' "
+                    "AND instruction='InitializeReleaseFeature') "
                     "AND coalesce(error_json ->> 'code','') <> 'instruction.projection_pending'")
 
         def remove(connection: Any) -> tuple[int, int]:
@@ -368,9 +395,10 @@ class ExecutionStore:
             # A finished record whose Effect never acknowledged it (the activation
             # died) must not stay forever; the ordinary sweep then expires it.
             connection.execute(
-                f"UPDATE {TABLE} SET recovery_key='' WHERE recovery_key<>'' "
+                f"UPDATE {TABLE} SET recovery_key='' WHERE recovery_key<>'' AND recovery_key NOT LIKE 'route:%%' "
                 "AND status IN ('committed','failed') AND updated_at < %s::timestamptz "
-                "AND coalesce(error_json ->> 'code','') <> 'instruction.projection_pending'",
+                "AND error_json->>'commit_state' IS DISTINCT FROM 'unknown' "
+                    "AND coalesce(error_json ->> 'code','') <> 'instruction.projection_pending'",
                 (hold_cutoff,),
             )
             return connection.execute(
@@ -464,7 +492,7 @@ class ExecutionStore:
                 ]
         self.database.write(lambda connection: connection.execute(
             f"UPDATE {TABLE} SET status=%s, updated_at=%s, references_json=CASE "
-            "WHEN %s AND references_json ? 'owner_result' THEN references_json ELSE %s::jsonb END, error_json=%s "
+            "WHEN %s AND references_json ?| ARRAY['owner_result','recovery_target'] THEN references_json ELSE %s::jsonb END, error_json=%s "
             "WHERE instruction_id=%s AND status<>'expired'",
             (
                 status, now, bool(error and error.get("commit_state") == "unknown"),
@@ -488,6 +516,20 @@ class ExecutionStore:
                  PROJECTION_PENDING_CODE, recovery_key, recovery_key),
             ).fetchone()
         return _record(row) if row is not None else None
+
+    def record_query_failure(self, invocation, scope, error, now):
+        """Expose an uncertain read by execution ID without caching ordinary query responses."""
+        failure = error.to_dict()
+        failure["message"] = failure["message"][:1000]
+        failure["details"] = references(failure.get("details")) or {}
+        self.database.write(lambda connection: connection.execute(
+            f"INSERT INTO {TABLE}(instruction_id,instruction,scope_kind,scope_id,caller,entry,"
+            "request_key,fingerprint,status,created_at,updated_at,references_json,error_json,recovery_key) "
+            "VALUES (%s,%s,%s,%s,%s,%s,'',%s,'failed',%s,%s,'null',%s,'') "
+            "ON CONFLICT (instruction_id) DO NOTHING",
+            (invocation.instruction_id, invocation.name, *scope, invocation.caller, invocation.entry,
+             fingerprint(invocation.call, invocation.declaration), now, now, json_text(failure)),
+        ))
 
     def find_instruction_id(self, *, caller: str, instruction: str, request_key: str) -> str:
         """Read only the original caller/instruction/key index; never reserve or replay."""

@@ -18,12 +18,8 @@ TABLE = "function_block_duties"
 COLUMNS = {TABLE: ("function_block_id", "holder_id", "description", "category", "position", "parameters",
                    "memory_level", "memory_prompt")}
 CATEGORIES = ("fixed", "common", "custom")
-# Used at initial installation and by the explicit Duty schema upgrade.
 SCHEMA_SQL = f"""
-DO $function_block_duties$
-BEGIN
-    IF to_regclass('{TABLE}') IS NULL THEN
-        CREATE TABLE {TABLE} (
+        CREATE TABLE IF NOT EXISTS {TABLE} (
             function_block_id TEXT PRIMARY KEY
                 REFERENCES function_blocks(function_block_id) ON DELETE CASCADE,
             holder_id TEXT NOT NULL,
@@ -34,18 +30,7 @@ BEGIN
             memory_level TEXT NOT NULL DEFAULT '',
             memory_prompt TEXT NOT NULL DEFAULT ''
         );
-        CREATE INDEX {TABLE}_holder_idx ON {TABLE}(holder_id);
-    ELSIF NOT EXISTS (
-        SELECT 1 FROM information_schema.columns
-        WHERE table_schema=current_schema() AND table_name='{TABLE}' AND column_name='memory_prompt'
-    ) THEN
-        ALTER TABLE {TABLE}
-            ADD COLUMN memory_level TEXT NOT NULL DEFAULT '',
-            ADD COLUMN memory_prompt TEXT NOT NULL DEFAULT '';
-        CREATE INDEX {TABLE}_holder_idx ON {TABLE}(holder_id);
-    END IF;
-END
-$function_block_duties$
+        CREATE INDEX IF NOT EXISTS {TABLE}_holder_idx ON {TABLE}(holder_id);
 """
 
 

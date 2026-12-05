@@ -12,7 +12,7 @@ from ..state_store import get_lineage_data_store
 from .primitives import now_iso as _now_iso
 
 
-STATE_SCHEMA = "tfi.hatg-graph-state.v1"
+STATE_SCHEMA = "tfi.hatg-graph-state"
 MAX_STATE_CELLS = 4096
 MAX_VALUE_BYTES = 128 * 1024
 MAX_STATE_BYTES = 2 * 1024 * 1024

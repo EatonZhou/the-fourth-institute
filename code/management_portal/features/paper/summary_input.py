@@ -1,15 +1,16 @@
-"""Summary job input identity; caller holds the per-job execution lock.
+"""Persist one summary input at admission and resume its original receipt."""
+import re
 
-New jobs opt in at creation. A legacy job is never upgraded to 'new' merely
-because its receipt is missing. Recovery observes one original input only.
-"""
+from ...society_service.workflow.paper_summary import summary_scope
+from ... import permission_system
+from ...resources import get_resource_service
 from . import projection as projection
 from . import store as store
 from .resident import normalize_task_result
 from .records import _now
 from ...society_service.workflow.lineage_workflows import WorkflowFailed, WorkflowPending
 
-SCHEMA = "tfi.paper-summary-input.v1"
+SCHEMA = "tfi.paper-summary-input"
 CONFIRMATION_SECONDS = 900
 FIRST_RECHECK_SECONDS = 5
 MAX_RECHECK_SECONDS = 60
@@ -41,6 +42,14 @@ def new_input() -> dict:
     return {"schema": SCHEMA, "phase": "new"}
 
 
+def require_paper_read(paper_id, actor):
+    if not actor or not isinstance(paper_id, str) or not re.fullmatch(r"paper_[0-9a-f]{12}", paper_id):
+        raise ValueError("Summary requires a registered Paper and its caller")
+    if paper_id not in permission_system.permitted_ids(actor, "ReadResource", "address", [paper_id]):
+        raise PermissionError("Paper summary requires current Paper read permission")
+    get_resource_service().get(paper_id, actor=actor)
+
+
 def validate_job(job: dict, actor: str) -> dict:
     if not actor or job.get("actor") != actor:
         raise PermissionError("Summary recovery requires the original current caller")
@@ -49,6 +58,7 @@ def validate_job(job: dict, actor: str) -> dict:
     state = job.get("summary_input")
     if not isinstance(state, dict) or state.get("phase") not in ("new", "dispatching", "generated"):
         raise projection.InputConfirmationPending("Summary has no verified input locator; no input resubmitted")
+    require_paper_read(job.get("paper_id"), actor)
     return dict(state)
 
 
@@ -75,18 +85,20 @@ def reply(*, paper_id: str, job_id: str, actor: str, prompt: str, metadata: dict
         receipt = state.get("receipt") or {}
         if not receipt:
             raise projection.InputConfirmationPending("Summary submission locator unavailable; no input resubmitted")
-        confirmed = projection.confirm_input(actor=actor, receipt=receipt)
-        remember(confirmed)
-        result = projection.resume(actor=actor, resident_id=confirmed["resident_id"],
-            lineage_id=confirmed["lineage_id"], message_id=confirmed["input_message_id"],
-            receipt=confirmed, on_submitted=remember)
+        with summary_scope(paper_id=paper_id, job_id=job_id, actor=actor):
+            confirmed = projection.confirm_input(actor=actor, receipt=receipt)
+            remember(confirmed)
+            result = projection.resume(actor=actor, resident_id=confirmed["resident_id"],
+                lineage_id=confirmed["lineage_id"], message_id=confirmed["input_message_id"],
+                receipt=confirmed, on_submitted=remember)
     else:
         save(phase="dispatching", business_ref=job_id, confirmation_deadline=_now() + CONFIRMATION_SECONDS,
              material_version=str(metadata.get("material_version") or ""))
         try:
-            result = projection.turn(actor=actor, prompt=prompt, resident_scope="paper:summary", cwd="",
-                business_ref=job_id, metadata={**metadata, "material_attempt": job_id},
-                on_assigned=remember, on_submitted=remember)
+            with summary_scope(paper_id=paper_id, job_id=job_id, actor=actor):
+                result = projection.turn(actor=actor, prompt=prompt, resident_scope="paper:summary", cwd="",
+                    business_ref=job_id, metadata={**metadata, "material_attempt": job_id},
+                    on_assigned=remember, on_submitted=remember)
         except (WorkflowPending, WorkflowFailed) as exc:
             remember(projection.receipt_from_resident_handle(exc.handle))
             raise

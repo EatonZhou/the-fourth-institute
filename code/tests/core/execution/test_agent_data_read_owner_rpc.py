@@ -79,6 +79,16 @@ def test_history_page_over_the_execution_socket(isolated_portal_case, tmp_path, 
         args = {"limit": 1}
         expected = server.agent_data.read_chat_message_page("resident_000000000001", **args)
         assert execution_client.read_agent_chat("read_chat_message_page", "resident_000000000001", **args) == expected
+        rid = "resident_000000000001"
+        message = server.agent_data.display_chat_message(rid, {
+            "message_id":"location", "role":"user", "author_id":"alice",
+            "content_parts":[{"type":"text","text":"body"}],
+        })
+        assert execution_client.input_source_segment_id(rid, "location") == message["segment_id"]
+        assert execution_client.agent_data.chat_message_position(rid, "location") == {
+            "ordinal":1, "segment_id":message["segment_id"]}
+        server.agent_data.clear_chat(rid, actor_ref="alice")
+        assert execution_client.agent_data.chat_message_position(rid, "location") is None
     finally:
         _close(server, thread)
 
@@ -179,49 +189,3 @@ def test_society_resource_change_receipt_and_context_archive_over_socket(residen
                               "content_parts": [{"type": "text", "text": "after"}]})
     lifecycle_steps_domain.apply_resident_lifecycle_step("clear", step)
     assert repo.context_reset_boundary(rid) == ["next"]
-
-def test_start_history_budget_survives_signed_admission_check(resident_record, monkeypatch):
-    from management_portal.execution.agent_data_contract import CodexHistoryBudgetExceeded
-    from management_portal.execution.providers.codex import history_delivery
-
-    rid = resident_record["resident_id"]
-
-    def over_budget(store, agent_id, **params):
-        assert agent_id == rid and params["prompt"] == "new input"
-        raise CodexHistoryBudgetExceeded(128, 64)
-
-    monkeypatch.setattr(history_delivery, "validate_codex_start_history", over_budget)
-    with pytest.raises(CodexHistoryBudgetExceeded) as error:
-        execution_client.validate_codex_start_history(
-            rid, binding_id="resident:" + rid, thread_id="", route_id="zero", settings={}, prompt="new input",
-        )
-    assert error.value.error_details == {
-        "provider": "codex", "estimated_tokens": 128, "available_tokens": 64, "retryable": False,
-    }
-
-
-def test_start_history_admission_uses_declared_import_strategy(monkeypatch):
-    from dataclasses import replace
-    from types import SimpleNamespace
-    from unittest.mock import Mock
-
-    from management_portal.society_service.resident import intake_domain as intake
-
-    catalog = intake.AGENT_PROVIDERS
-    provider = catalog.declaration("antigravity")
-    record = {"backend": "antigravity", "resident_id": "resident_123456789abc"}
-    request = SimpleNamespace(isolated=False, lineage_id="", resident_id=record["resident_id"])
-    validate = Mock()
-    monkeypatch.setattr(intake.execution_port, "validate_codex_start_history", validate)
-    monkeypatch.setattr(intake.resident_backend, "record_session_id", lambda record: "thread")
-    intake._check_start_history(request, record, "question", {})
-    validate.assert_not_called()
-
-    strategy = catalog.declaration("codex").canonical_history_import
-    monkeypatch.setitem(catalog.data, "antigravity", replace(provider, canonical_history_import=strategy))
-    intake._check_start_history(request, record, "question", {})
-    validate.assert_called_once_with(record["resident_id"], binding_id="resident:" + record["resident_id"],
-                                     thread_id="thread", route_id="", settings={}, prompt="question")
-    request.isolated = True
-    intake._check_start_history(request, record, "isolated", {})
-    validate.assert_called_once()

@@ -1,4 +1,3 @@
-// @classic PortalResourceFavorites
 export default (() => {
   "use strict";
 

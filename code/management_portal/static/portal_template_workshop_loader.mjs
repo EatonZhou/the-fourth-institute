@@ -1,6 +1,5 @@
 import PortalHatgLoader from "./portal_hatg_loader.mjs";
 import PortalWorkbench from "./portal_workbench.mjs";
-// @classic PortalTemplateWorkshopLoader
 export default (() => {
   'use strict';
   let loading = null, markup = null;

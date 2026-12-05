@@ -1,6 +1,5 @@
 import "./portal_ui_primitives.js";
 import "./portal_instruction_client.js";
-// @classic PortalChatWorkspaceRefs
 export default (() => {
   // The references a message carries: the Skills, Agents and resources a person
   // picks in the composer's reference popover, the count and summary shown beside

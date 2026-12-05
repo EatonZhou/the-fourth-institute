@@ -229,7 +229,7 @@ def read_many(connection: Any, lineage_ids: list[str]) -> dict[str, dict[str, An
     if not result:
         return result
     nodes = active_nodes(connection, lineage_ids)
-    node_ids = [n["node_id"] for n in nodes]
+    component_ids = [n["node_id"] for n in nodes if n["node_type"] != "resident"]
     resident_ids = {n["node_id"] for n in nodes if n["node_type"] == "resident"}
     residents = {r["resident_id"]: decode_times(r, ("created_at", "updated_at")) for r in connection.execute("SELECT resident_id,title,backend,created_at,updated_at FROM residents WHERE resident_id=ANY(%s)", (list(resident_ids),)).fetchall()} if resident_ids else {}
     controls = {row["node_id"]: row["control"] for row in nodes if row["control"]}
@@ -238,7 +238,7 @@ def read_many(connection: Any, lineage_ids: list[str]) -> dict[str, dict[str, An
         # A deferred FK checks the completed pair at commit.
         row = residents.get(rid, {})
         result[lid]["nodes"].append({"id": rid, **{k: v for k, v in row.items() if k != "resident_id" and v is not None}, **controls.get(rid, {})})
-    components = {r["node_id"]: decode(r, COMPONENT_FIELDS) for r in connection.execute("SELECT * FROM lineage_components WHERE node_id=ANY(%s)", (node_ids,)).fetchall()} if node_ids else {}
+    components = {r["node_id"]: decode(r, COMPONENT_FIELDS) for r in connection.execute("SELECT * FROM lineage_components WHERE node_id=ANY(%s)", (component_ids,)).fetchall()} if component_ids else {}
     blocks = {r["function_block_id"]: {"id": r["function_block_id"], **decode(r, BLOCK_FIELDS), "x": r["x"], "y": r["y"], "elements": []} for r in connection.execute("SELECT b.* FROM function_blocks b JOIN lineage_nodes n ON n.node_id=b.function_block_id WHERE b.lineage_id=ANY(%s)", (lineage_ids,)).fetchall()}
     if blocks:
         for row in connection.execute("SELECT * FROM function_block_elements WHERE function_block_id=ANY(%s) ORDER BY element_id", (list(blocks),)).fetchall():

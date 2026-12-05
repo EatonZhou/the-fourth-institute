@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-01'
 version:
-  number: 47
+  number: 48
   created_at: "2026-09-01"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T04:31:40Z"
+  updated_at: "2026-12-05T19:21:29Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_6199a7a36480"
 importance: 9
 metaness: 2
 ai_generated: true
@@ -22,9 +22,9 @@ links:
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_conversation_store.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/views/resident_chat_projection.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/portal_chat_workspace_projection.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_chat_workspace.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_chat_workspace.mjs
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/templates/lineage.html
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/lineage_workbench.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/lineage_workbench.mjs
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_navigation.js
   related:
   - decision_a6bebf4ac283
@@ -102,7 +102,7 @@ Watchboard 是 Resident 可以安装的监控板扩展，用来展示和操作�
 - **再次单击当前 Resident 不重新加载。** Chat 已经显示这个 Resident 且加载完成时，Console 只重新聚焦 Chat，并在 Lineage 变化时同步地址和 HATG。
 - **双击 Resident 卡片，在新标签页中打开它的 Chat。** 同一个 Resident 可以同时在多个 Chat Panel 中打开；每个 Chat 实例各自保存输入草稿、附件选择、队列操作和滚动位置，互不覆盖。多实例规则见 decision_79de71d9890d。
 - **地址栏始终指向当前目标。** 选中 Resident 时地址为 `/lineage?resident=<Resident ID>&lineage=<Lineage ID>`，选中聊天室时为 `/lineage?chatroom=<Chatroom ID>`。刷新页面或从外部链接进入时，Console 按地址中的参数重新定位同一目标。`program_item=<对象 ID>` 让 HATG 打开后定位组件、连线或 Function Block；定位 Family 时进入该 Family 的独立视图，包括展开必要的外层 Family。`view=hatg` 与 `lineage` 一起构成显式画布入口：登录身份与布局偏好恢复后，应用已有的“HATG 协作”布局并激活画布，避免隐藏状态或挤窄的恢复布局遮挡目标；沿用布局锁约束。未指定 `view=hatg` 的链接保持原有布局恢复行为；`open_chat=1` 让页面打开后直接显示 Chat，使用后从地址中去掉。
-- **Ctrl+~（反引号键）回到这个标签页上次离开的 Resident。** macOS 上也按 Control 键：⌘ 加反引号键和 ⌘+Tab 被系统用来切换窗口和应用，Ctrl+Tab 被浏览器用来切换标签页，网页都收不到；浏览器或系统不拦截这些键时，它们也有同样作用。`/portal-help` 只写“Ctrl + 反引号键”，并说明这个键在 Esc 下方、数字 1 左边；Chat 的 Markdown 不能在代码格式里显示反引号，帮助用文字称呼这个键（weihao 2026-10-13）。所有带 Portal 导航的页面都注册这个快捷键，公开的新用户指引页也注册；延迟加载脚本的页面在注册表加载之后注册。每个浏览器标签页单独记录“上一个界面”：在 Society 页面切换 Resident 时，刚离开的 Resident 记为上一个；离开页面时，记录跟随地址栏的最终地址。刷新页面后，Console 按这份记录在页面内切回上一个 Resident；从其他页面按快捷键时，打开离开 Society 页面时正在显示的 Resident。资源详情等内嵌框架加载的页面和其他标签页不改变这份记录。
+- **Ctrl+~（反引号键）回到这个标签页上次离开的 Resident。** macOS 上也按 Control 键：⌘ 加反引号键和 ⌘+Tab 被系统用来切换窗口和应用，Ctrl+Tab 被浏览器用来切换标签页，网页都收不到；浏览器或系统不拦截这些键时，它们也有同样作用。`/portal-help` 只写“Ctrl + 反引号键”，并说明这个键在 Esc 下方、数字 1 左边；Chat 的 Markdown 不能在代码格式里显示反引号，帮助用文字称呼这个键。所有带 Portal 导航的页面都注册这个快捷键，公开的新用户指引页也注册；延迟加载脚本的页面在注册表加载之后注册。每个浏览器标签页单独记录“上一个界面”：在 Society 页面切换 Resident 时，刚离开的 Resident 记为上一个；离开页面时，记录跟随地址栏的最终地址。刷新页面后，Console 按这份记录在页面内切回上一个 Resident；从其他页面按快捷键时，打开离开 Society 页面时正在显示的 Resident。资源详情等内嵌框架加载的页面和其他标签页不改变这份记录。
 
 ### 加载与会话操作
 

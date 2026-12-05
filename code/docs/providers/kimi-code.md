@@ -6,7 +6,7 @@ Kimi Code Provider 通过 Kimi Code 的 HTTP 会话接口与 WebSocket 实时流
 
 Provider ID 为 `kimi`。账号分为三种：既有 `service`、绑定模型 API 的 `api_profile` 和原生订阅登录 `subscription_login`。服务账号继续使用空 route，API 账号的 route 默认为 account_id，通过 config.api_id 绑定支持 Chat Completions 的接口，彼此不共用服务配置。既有 Kimi 服务使用模型 API 登记（PostgreSQL `model_apis`）中 站点配置 `deployment.kimi.provider_profile` 指定的条目，默认条目为 `kimi_example`。网络探测使用这条路线的 `base_url` 加 `/models`，与实际服务地址保持一致。
 
-对于既有 service 账号，`systemd/portal-kimi-code-config.toml` 是模型目录的来源，第一项为默认模型；`PORTAL_KIMI_CODE_DEFAULT_MODEL` 可以选择模板中已有的模型。执行适配器与服务启动都校验模型，未登记模型直接拒绝。运行配置按模板写入 Kimi 工作目录，密钥从登记的凭据引用读取，不进入消息或日志。运行时程序通过 `kimi-code-current` 选择，安装与切换见 decision_e587fe1c472e。
+对于既有 service 账号，`systemd/portal-kimi-code-config.toml` 是模型目录的来源，第一项为默认模型；`PORTAL_KIMI_CODE_DEFAULT_MODEL` 可以选择模板中已有的模型。执行适配器与服务启动都校验模型，未登记模型直接拒绝。运行配置按模板写入 Kimi 工作目录，密钥从登记的凭据引用读取，不进入消息或日志。运行时程序通过 `kimi-code-current` 选择，安装与切换见 [Provider 运行时的安装、依赖更新与 Codex App Server 部署](runtime-installation.md)。
 
 既有 service 账号由 `portal-kimi-code.service` 管理。API 账号和订阅登录账号由 `kimi_account_runtime` 按需启动独立的回环 HTTP 服务，使用账号私有目录、动态端口和受管理的进程树；启动锁与进程记录使 Worker 交接后能够重新连接。Windows 独立后台在恢复执行前必须证明已经离开调用方的进程 Job；允许继续属于操作系统任务宿主的外层 Job，不能仅因存在外层 Job 就拒绝启动。仍在调用方 Job 中或无法观察归属时拒绝启动。原启动者退出后命名 Job 可能无法重新打开，停止服务时沿用已核验 PID 与创建时间的进程身份清理，不以未经核验的 PID 或程序名终止进程。API 账号的模型目录、默认模型、地址、附加请求头和密钥来自所绑定的 Model API，使用原生 openai 传输；不读取服务模板的 Kimi 模型。订阅登录账号的 OAuth 配置由 Kimi 自己维护，Portal 只向其中合并 Portal 工具 hook，不写入模型 API 配置。配置版本变化时，仅在所有会话空闲后重启该账号服务并保留原生会话文件；运行中拒绝重启，Stop 和追加输入仍可连接原服务。删除空闲且无引用的账号时停止其进程并移除目录。当前 HTTP 接口在本机回环地址提供服务，保持现有无需鉴权的运行方式；更改这项隔离规则需要单独决定。Kimi 状态和凭据目录按 Provider 声明纳入受限脚本的遮蔽范围。
 
@@ -16,7 +16,7 @@ Provider ID 为 `kimi`。账号分为三种：既有 `service`、绑定模型 AP
 
 ## 公共执行流程
 
-当前适配器消费原始 live 事件与 snapshot 契约，可安装版本的兼容范围及恢复方式由运行时更新 Design（decision_e587fe1c472e）统一规定。`server_hello` 接受声明版本 1 或 2（未声明时按 1），其他声明版本明确拒绝；声明数字本身不能证明原始事件订阅可用。2.4 系列仍保留原始事件订阅，即使握手声明为 2；仅支持 transcript 的接口不因此获得兼容承诺。只有本次订阅 ack 明确提供 accepted_subscriptions、code 为 0（未给出时按 0）且列表包含目标 Session，才报告订阅已就绪。缺少该字段视为不支持原始事件订阅；空列表、不含目标或失败 code 均拒绝。HTTP/WebSocket 能连接或空成功 ack 都不能代替订阅确认，也不能把残缺内容判为完整回答。
+当前适配器消费原始 live 事件与 snapshot 契约，可安装版本的兼容范围及恢复方式由运行时更新 Design（[Provider 运行时的安装、依赖更新与 Codex App Server 部署](runtime-installation.md)）统一规定。`server_hello` 接受声明版本 1 或 2（未声明时按 1），其他声明版本明确拒绝；声明数字本身不能证明原始事件订阅可用。2.4 系列仍保留原始事件订阅，即使握手声明为 2；仅支持 transcript 的接口不因此获得兼容承诺。只有本次订阅 ack 明确提供 accepted_subscriptions、code 为 0（未给出时按 0）且列表包含目标 Session，才报告订阅已就绪。缺少该字段视为不支持原始事件订阅；空列表、不含目标或失败 code 均拒绝。HTTP/WebSocket 能连接或空成功 ack 都不能代替订阅确认，也不能把残缺内容判为完整回答。
 
 `KimiBackend` 继承 `NativeSocketBackend`。公共流程负责上下文种子、操作分派、事件交付、输入绑定、取消、交接和错误续接，以及结束后的用量与压缩记录。Kimi 客户端负责把这些动作映射到原生 HTTP 与 WebSocket 协议，工具网关只在本次执行期间绑定。API 账号的客户端、工具目录、wire 日志和用量读取均跟随账号 home；创建或 fork 后保存 session 到 route 的映射，旁路输入泵与取消使用同一账号。已有会话不可通过改 route 原地跨账号迁移。
 
@@ -48,7 +48,7 @@ Resident 的 `allow_subagents` 决定是否提供 Agent 与 AgentSwarm。工具�
 
 订阅账号的额度观察来自其原生 HTTP 服务的 `auth` 与 `oauth/usage`。原生服务拥有区域路由和 OAuth 凭据，Portal 不自行向中国区或国际区另建查询通道。观察只连接已运行的账号服务，不创建 Session 或发起模型推理；API 与既有服务账号仍按所绑定模型 API 的余额观察。
 
-原生 5 小时、7 天、月度总额度和月度编程额度的已用比例转换为 Portal 标准剩余百分比，并保留各自重置时间。可选窗口不补造读数；失败与无效结果保留上次采样并标记过期，不把未知当零，也不根据额度查询失败推断登录失效。订阅额度采用统一百分比保护策略（decision_d40f59f5508f）；Home 以 5 小时和每周两项为摘要，详情仅展示节点相关信息（decision_4dea0db1f45a）。这项额度查询与逐请求 token 账本、每日历史用量互相独立。
+原生 5 小时、7 天、月度总额度和月度编程额度的已用比例转换为 Portal 标准剩余百分比，并保留各自重置时间。可选窗口不补造读数；失败与无效结果保留上次采样并标记过期，不把未知当零，也不根据额度查询失败推断登录失效。订阅额度采用统一百分比保护策略（[ExecutionService 执行账号：目录、额度观察、接单阈值与调度设置](../accounts/execution-accounts.md)）；Home 以 5 小时和每周两项为摘要，详情仅展示节点相关信息（[ExecutionService 执行账号：目录、额度观察、接单阈值与调度设置](../accounts/execution-accounts.md)）。这项额度查询与逐请求 token 账本、每日历史用量互相独立。
 
 ## 压缩与用量
 
@@ -56,7 +56,7 @@ Resident 的 `allow_subagents` 决定是否提供 Agent 与 AgentSwarm。工具�
 
 每轮结束或失败后的清理阶段，适配器从原生记录读取模型请求用量，逐条写入公共账本。某条用量事件发出失败时记日志并继续处理其余请求。公共基类负责读取失败的处理与日志，Provider 只负责原生格式解析；不以会话累计值推算本轮消费。
 
-实现入口是 `execution/kimi_backend.py`、`kimi_code_client.py`、`kimi_live_events.py`、`kimi_code_server.py`、`kimi_portal_tools.py`、`kimi_tool_gateway.py` 和 `execution/provider_turn_usage.py`。用量、压缩和上下文继承的公共规则见 decision_b1ab45c4b3ec；运行时安装见 decision_e587fe1c472e。
+实现入口是 `management_portal/execution/providers/kimi/backend.py`、`management_portal/execution/providers/kimi_code_client.py`、`management_portal/execution/providers/kimi_live_events.py`、`management_portal/execution/providers/kimi_code_server.py`、`management_portal/execution/providers/kimi_portal_tools.py`、`management_portal/execution/providers/kimi/tool_gateway.py` 和 `management_portal/execution/providers/turn_usage.py`。用量、压缩和上下文继承的公共规则见 decision_b1ab45c4b3ec；运行时安装见 [Provider 运行时的安装、依赖更新与 Codex App Server 部署](runtime-installation.md)。
 
 ## API 账号宿主与参数支持
 

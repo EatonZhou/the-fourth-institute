@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 11
+  number: 12
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T04:31:34Z"
+  updated_at: "2026-12-05T19:21:46Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_6199a7a36480"
 importance: 5
 metaness: 2
 ai_generated: false
@@ -22,7 +22,7 @@ links:
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/permission_system/access/portal_access_control.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/identity/portal_two_factor.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/identity/portal_passkeys.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/settings.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/settings.mjs
   - /opt/tfi/the-fourth-institute-dev/code/tests/features/telepus/test_portal_access_control.py
   - /opt/tfi/the-fourth-institute-dev/code/tests/core/web/test_portal_two_factor.py
   - /opt/tfi/the-fourth-institute-dev/code/tests/core/web/test_portal_passkeys.py

@@ -81,8 +81,7 @@ def test_society_reads_owner_over_signed_socket(tmp_path, monkeypatch):
         assert observation['request'] == {'lineage_id': lid}
         assert observation['status']['completed'] is False
 
-        selection = dict(creator='alice', operation_id='fresh', payload={}, workspace_ids=[wid], scope_id='')
-        assert client.creation_workspace_dependencies(rid, **selection) == [wid]
+        assert client.active_workspace_dependencies([wid]) == [wid]
         with workspaces.database.transaction() as conn:
             workspaces.mark_deleted(wid, deleted_at='2026-01-01T00:00:00Z', deleted_by='alice', connection=conn)
             assert resource_client.workspace_paths_many([wid], include_deleted=True, connection=conn) == {wid: ''}
@@ -90,7 +89,7 @@ def test_society_reads_owner_over_signed_socket(tmp_path, monkeypatch):
         assert resource_client.workspace_paths_many([wid], include_deleted=True) == {wid: ''}
         assert client.workspace_rows([wid], include_deleted=True)[wid]['deleted_at'] == '2026-01-01T00:00:00Z'
         with pytest.raises(WorkspaceRetired) as retired:
-            client.creation_workspace_dependencies(rid, **selection)
+            client.active_workspace_dependencies([wid])
         assert retired.value.details['action'] == 'reselect_workspace'
         with pytest.raises(KeyError):
             resource_client.workspace_paths_many([wid])

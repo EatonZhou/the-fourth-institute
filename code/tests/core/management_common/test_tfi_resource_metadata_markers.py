@@ -91,7 +91,7 @@ def test_existing_marker_and_documents_keep_value_and_xmin(marker_store, namespa
 @pytest.mark.parametrize("value", [
     "tfi.resource-registry.v1", "archive.resource-registry.v3",
     "tfi.resource-index-store.v2", "archive.resource-index-store.v0",
-    "foreign.resource-index-store.v1", " tfi.resource-registry.v2", "7", "",
+    "foreign.resource-index-store.v1", " tfi.resource-registry", "7", "",
 ])
 def test_marker_name_version_or_prefix_does_not_gate_reads_or_rewrite(marker_store, value):
     kind, database, reopen, table, _suffix, rows = marker_store

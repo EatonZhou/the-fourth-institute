@@ -35,11 +35,12 @@ def test_repair_keeps_valid_users_when_other_input_authors_are_unusable(monkeypa
         "legacy": {"role": "user", "author_id": "legacy-user"},
     }
     resident = "resident_123456789abc"
-    monkeypatch.setattr(questions, "asked_kind", lambda *_: "question_set")
     monkeypatch.setattr(questions, "_answered_inputs", lambda *_: list(inputs))
     monkeypatch.setattr(questions, "_open_place", lambda resident_id, *_: resident_id)
     repository = SimpleNamespace(message=lambda _, input_id: inputs[input_id])
 
-    rows = questions.rows_for(resident, {"message_id": "msg_reply"}, repository)
+    message = {"role": "agent", "message_id": "msg_reply", "content_parts": [
+        {"type": "async_questions", "answer_message_id": "answer", "questions": [{"title": "Q"}]}]}
+    rows = questions.rows_for(resident, message, repository)
 
     assert {row[0] for row in rows} == {"organizer", "writer", "legacy-user"}

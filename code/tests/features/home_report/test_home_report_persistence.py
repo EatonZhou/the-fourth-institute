@@ -3,6 +3,8 @@
 :module: resource.service
 :design: decision_b12782e7f490
 """
+from management_common.tasks import store as task_store
+from management_common.tasks import runtime as task_runtime
 from tests.support.directory_task_support import run_directory_tasks
 from tests.support.home_report_persistence_test_support import KEY, RID, TARGET, create, renderer, reports, wait_ready, queued_render
 import hashlib
@@ -484,31 +486,13 @@ def test_actual_par_report_actions_and_read_revocation(reports,monkeypatch):
     finally:
         permission_system.forget_implementation()
 
-def test_legacy_media_offline_inventory_and_explicit_retry(reports):
-    from management_portal.features.home_report.media_migration import report_media
-    store, _ = reports
-    create(store)
-    media = PersistentMedia(store, renderer)
-    pending = store.directory(RID) / '1/media-low-state.json'
-    pending.write_text(json.dumps({'status': 'pending', 'quality': 'low'}))
-    before = pending.read_bytes()
-    assert media.status(RID, 1, 'alice', quality='low')['status'] == 'pending'
-    assert report_media(store=store) == [RID + '/1/low']
-    assert pending.read_bytes() == before
-    assert report_media(store=store, apply=True) == [RID + '/1/low']
-    assert report_media(store=store, apply=True) == []
-    media.start(RID, 1, 'alice', quality='low', retry=True)
-    assert wait_ready(media, 'low')['status'] == 'ready'
-
-
 def test_media_enqueue_failure_rolls_back_business_state(reports, monkeypatch):
-    from management_common.tasks import business_tasks
     store, _ = reports
     create(store)
     media = PersistentMedia(store, renderer)
     def reject(*args, **kwargs):
         raise RuntimeError('queue unavailable')
-    monkeypatch.setattr(business_tasks, 'enqueue', reject)
+    monkeypatch.setattr(task_store, 'enqueue', reject)
     with pytest.raises(RuntimeError, match='queue unavailable'):
         media.start(RID, 1, 'alice', quality='low')
     assert media.status(RID, 1, 'alice', quality='low') is None
@@ -517,14 +501,13 @@ def test_media_enqueue_failure_rolls_back_business_state(reports, monkeypatch):
 def test_cold_web_contribution_runs_committed_media(reports, monkeypatch):
     from management_portal.features.registry import contributions
     from management_portal.features.home_report import persistent_media as domain
-    from management_common.tasks import business_tasks
     store, _ = reports
     create(store)
     media = PersistentMedia(store, renderer)
     media.start(RID, 1, 'alice', quality='low')
     handlers = {}
-    monkeypatch.setattr(business_tasks, 'register', lambda kind, run, expire: handlers.update({kind: (run, expire)}))
-    dict(contributions('business_tasks.handlers'))['home_report']()
+    monkeypatch.setattr(task_runtime, 'register', lambda kind, run, expire: handlers.update({kind: (run, expire)}))
+    dict(contributions('business_tasks.handlers.Web'))['home_report']()
     monkeypatch.setattr(domain, 'ReportStore', lambda: store)
     monkeypatch.setattr(domain, 'PersistentMedia', lambda store: PersistentMedia(store, renderer))
     run, _ = handlers['home_report.media']

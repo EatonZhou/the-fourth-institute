@@ -4,6 +4,7 @@ Lineage owns installed workflow switches. Projection writes never call back
 into Lineage or change Provider transport lifecycles.
 """
 
+from management_common.distribution.features import included
 from management_common.portal.database import portal_database
 from management_portal.hatg.configuration_contracts import RETENTION_DAYS
 
@@ -29,20 +30,21 @@ class ExecutionSettings:
             harness_retention_days INTEGER NOT NULL DEFAULT 30
         )''')
         connection.execute('''INSERT INTO service_settings(singleton, provider_timing_proxy_enabled)
-            VALUES (1, TRUE) ON CONFLICT (singleton) DO NOTHING''')
+            VALUES (1, %s) ON CONFLICT (singleton) DO NOTHING''', (included('model_request_timing'),))
 
     def get(self):
         with self.database.transaction() as connection:
             row = connection.execute('SELECT provider_timing_proxy_enabled, '
                                      + ', '.join(RETENTION_DAYS) + ' FROM service_settings WHERE singleton = 1').fetchone()
             return {
-                'model_request_timing_enabled': bool(row['provider_timing_proxy_enabled']) if row else True,
+                'model_request_timing_enabled': included('model_request_timing') and (not row or bool(row['provider_timing_proxy_enabled'])),
                 **{name: int(row[name]) if row else default
                    for name, (_minimum, _maximum, default) in RETENTION_DAYS.items()},
             }
 
     def model_request_timing_enabled(self):
-        """The response persistence path reads only the column every schema generation has."""
+        if not included('model_request_timing'):
+            return False
         with self.database.transaction() as connection:
             row = connection.execute('SELECT provider_timing_proxy_enabled FROM service_settings WHERE singleton = 1').fetchone()
             return bool(row['provider_timing_proxy_enabled']) if row else True
@@ -87,6 +89,8 @@ class ExecutionSettings:
 
     @staticmethod
     def _set(connection, client_key, enabled):
+        if enabled and not included('model_request_timing'):
+            raise ValueError('Feature not included in this distribution: model_request_timing')
         connection.execute('UPDATE service_settings SET provider_timing_proxy_enabled = %s WHERE singleton = 1', (enabled,))
 
     def update(self, enabled):

@@ -7,8 +7,7 @@ import "./portal_ui_primitives.js";
 import "./portal_page_state.js";
 import "./portal_identity.js";
 import "./portal_ui.js";
-import "./portal_resident_avatar.js";
-// @classic
+import "./portal_resident_avatar.mjs";
 export default (() => {
   'use strict';
   if (window.PortalWorkbenchCatalog) return window.PortalWorkbenchCatalog;

@@ -22,7 +22,7 @@ import pytest
 
 pytestmark = pytest.mark.usefixtures("registered_execution_defaults")
 
-from management_portal.society_service.resident import hatg_credentials as resident_hatg_credentials, conversation_projection_domain as resident_conversation_projection_domain, directory_domain as resident_directory_domain, execution_domain as resident_execution_domain, intake_domain as resident_intake_domain, execution_work as resident_execution_work, protocol as resident_protocol, record_domain as resident_record_domain, runtime_domain as resident_runtime_domain, session_backend_domain as resident_session_backend_domain, prompt_domain as resident_prompt_domain, input_queue_domain as resident_input_queue_domain, execution_engine_domain as resident_execution_engine_domain; from management_portal.society_service import resource_client
+from management_portal.society_service.resident import hatg_credentials as resident_hatg_credentials, conversation_projection_domain as resident_conversation_projection_domain, directory_domain as resident_directory_domain, execution_domain as resident_execution_domain, intake_domain as resident_intake_domain, execution_work as resident_execution_work, protocol as resident_protocol, record_domain as resident_record_domain, runtime_domain as resident_runtime_domain, session_backend_domain as resident_session_backend_domain, prompt_domain as resident_prompt_domain, execution_engine_domain as resident_execution_engine_domain; from management_portal.society_service import resource_client
 from management_portal.society_service.resident import domain as backend
 from management_portal.society_service.resident import conversation_records as resident_conversation_records
 from tests.support.resident_execution_test_support import resident_record  # noqa: F401 - fixture
@@ -406,7 +406,7 @@ def test_runtime_mode_persists_for_next_turn_without_steering(
     def reject_injection(*_args, **_kwargs):
         pytest.fail("mode changes must not steer or interrupt the active turn")
 
-    monkeypatch.setattr(resident_input_queue_domain, "_submit_active_turn_input", reject_injection)
+    monkeypatch.setattr(execution_port.service(), "append_input", reject_injection)
     result = resident_protocol.update_resident_runtime_settings(
         resident_id, "CASE-A", {"runtime_settings": {"collaboration_mode": mode}},
     )

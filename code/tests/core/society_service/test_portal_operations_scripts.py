@@ -29,7 +29,7 @@ CODE = Path(__file__).resolve().parents[3]
 def runner(monkeypatch, tmp_path):
     state = SimpleNamespace(caller_id=ACTOR, lineage_id=LINEAGE, arguments={}, outputs=[],
                             operation="install_provider_runtime", claims={}, record={}, lookups=[])
-    config = {"deployment": {"portal_operations": {"lineage_id": LINEAGE}}}
+    config = {"deployment": {"portal_operations": {"lineage_id": LINEAGE}, "google_cloud_devices": {"compute_device_id": DEVICE}}}
     monkeypatch.setattr(bindings, "read_site_config", lambda: config)
     monkeypatch.setattr(portal_operations, "load", lambda: SimpleNamespace(
         code_root=lambda: CODE, directory=lambda name: tmp_path / name,
@@ -330,7 +330,7 @@ def test_publish_invokes_configured_dev_and_keeps_partial_push_receipt(monkeypat
 
 @pytest.mark.parametrize("stage", ["push", "activation"])
 def test_release_cli_reports_progress_before_a_failure(monkeypatch, tmp_path, capsys, stage):
-    from scripts import portal_git, portal_seed_inventory, tfi_development_runtime
+    from scripts import portal_git, tfi_development_runtime
 
     main, dev = tmp_path / "main", tmp_path / "dev"
     monkeypatch.setattr(tfi_dev, "configuration", lambda: {
@@ -338,7 +338,6 @@ def test_release_cli_reports_progress_before_a_failure(monkeypatch, tmp_path, ca
     })
     monkeypatch.setattr(tfi_dev, "lock", lambda _: nullcontext())
     monkeypatch.setattr(tfi_dev, "branch", lambda *_: None)
-    monkeypatch.setattr(portal_seed_inventory, "verify_publication_inventory", lambda *_: None)
     from management_common import frontend_assets
     from scripts import portal_content_install, portal_frontend_assets, portal_seed_build
     monkeypatch.setattr(tfi_dev, "require_dependency_environments", lambda *_: {"release": {"python": "test-python"}})
@@ -419,15 +418,56 @@ def test_binding_discovery_enforces_run_script_without_starting_it(runner, permi
             InstructionContext(caller=user, entry="web"),
         )
 
-    for operation in bindings.OPERATIONS:
+    for operation in bindings.OPERATIONS.keys() - {"colab_session"}:
         allowed = resolve("alice", operation)
         assert allowed.result == bindings.run_arguments(operation, {}), allowed.error
         denied = resolve("bob", operation)
         assert denied.error["code"] == "instruction.forbidden"
         assert not denied.result
+    permissions.place(Fact("device", DEVICE))
+    permissions.grant("bob", DEVICE, "@contributor")
+    assert resolve("bob", "colab_session").result == bindings.run_arguments("colab_session", {})
     permissions.deny("alice", LINEAGE, "@admin")
     assert resolve("alice", "colab_session").error["code"] == "instruction.forbidden"
     assert resolve("alice", "unknown").error["code"] == "instruction.not_found"
     monkeypatch.setattr(bindings, "read_site_config", lambda: {})
     assert resolve("alice", "colab_session").error["code"] == "instruction.owner_unavailable"
     assert runner.lookups == []
+
+
+def test_device_grant_is_bound_to_the_invocation_and_its_receipt(runner, permissions, monkeypatch):
+    from management_portal.hatg.catalog import instruction_catalog
+    from management_portal.hatg.contracts import InstructionContext, InstructionError
+    from management_portal.permission_system.facts import Fact
+    from management_portal.society_service.isa import authorize_script_instruction
+    from management_portal.society_service.script_runs import store
+
+    permissions.users("bob", "alice", category="intern")
+    permissions.place(Fact("project", "Ops"), Fact("lineage", LINEAGE, {"project": "Ops"}), Fact("device", DEVICE))
+    permissions.grant("bob", DEVICE, "@contributor")
+    permissions.deny("bob", LINEAGE, "@viewer")
+    args = bindings.run_arguments("colab_session", {"resource_id": DEVICE, "running": False})
+    catalog = instruction_catalog()
+    context = InstructionContext(caller="bob", entry="web")
+
+    def authorize(name, arguments):
+        authorize_script_instruction(catalog[name], arguments, context)
+
+    authorize("RunScript", args)
+    for changes in ({"path": bindings.script_path("publish_release")}, {"cwd": "/"}, {"argv": ["unused"]},
+                    {"runtime": "bash"}, {"exclusive_key": "another-run"},
+                    {"arguments": {"resource_id": "device_000000000000", "running": False}}):
+        with pytest.raises((PermissionError, InstructionError)):
+            authorize("RunScript", {**args, **changes})
+    row = {**args, "script_run_id": RUN_ID, "caller_id": "bob"}
+    monkeypatch.setattr(store, "get", lambda identifier: row if identifier == RUN_ID else None)
+    read = {"script_run_id": RUN_ID, "lineage_id": LINEAGE}
+    authorize("GetScriptRun", read)
+    row["caller_id"] = "alice"
+    with pytest.raises(InstructionError):
+        authorize("GetScriptRun", read)
+    row["caller_id"] = "bob"
+    permissions.deny("bob", DEVICE, "@contributor")
+    for name, arguments in (("RunScript", args), ("GetScriptRun", read)):
+        with pytest.raises((PermissionError, InstructionError)):
+            authorize(name, arguments)

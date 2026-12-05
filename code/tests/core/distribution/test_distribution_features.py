@@ -21,21 +21,13 @@ from tests.support.distribution_application_flows_test_support import install_ta
 
 
 @pytest.mark.parametrize('included', [set(), {'model_request_timing'}])
-def test_copied_execution_owner_respects_omission_and_local_switches(tmp_path, included):
-    from pathlib import Path
-    from management_portal.distribution.engineering import execution_feature_slice
+def test_copied_execution_owner_respects_omission_and_local_switches(monkeypatch, included):
+    from management_portal.execution import service_settings
     from management_portal.distribution.initialization import _TargetDatabase
-    source = (Path(__file__).resolve().parents[3] / 'management_portal/execution/service_settings.py')
-    original = source.read_text()
-    target = tmp_path / 'management_portal/execution/service_settings.py'
-    target.parent.mkdir(parents=True)
-    target.write_text(original)
-    execution_feature_slice(tmp_path, included)
-    namespace = {'__name__': 'copied_execution_settings'}
-    exec(compile(target.read_text(), str(target), 'exec'), namespace)
+    monkeypatch.setattr(service_settings, 'included', included.__contains__)
     with psycopg.connect(configuration().database_url, autocommit=True, row_factory=dict_row) as connection:
         try:
-            owner = namespace['ExecutionSettings']
+            owner = service_settings.ExecutionSettings
             database = _TargetDatabase(connection, 'distribution_execution_test')
             with database.transaction() as target:
                 owner.install_tables(target)
@@ -58,7 +50,6 @@ def test_copied_execution_owner_respects_omission_and_local_switches(tmp_path, i
             assert settings.model_request_timing_enabled() is ('model_request_timing' in included)
         finally:
             connection.execute('DROP SCHEMA IF EXISTS distribution_execution_test CASCADE')
-    assert source.read_text() == original
 
 
 def system_source():
@@ -72,7 +63,8 @@ def system_source():
 
 def test_single_identity_defaults_dependencies_and_legacy_are_separate():
     legacy = {'categories': {'tools': ['Telepus']}, 'system_lineage': {'selected':[]}}
-    result = resolve_features(legacy)
+    from scripts.migrate_release_state import snapshot
+    result = resolve_features(snapshot(legacy))
     state = result['states']['telepus']
     assert result['valid'] and state['included'] and state['default_enabled'] is None
     assert state['resolved_default_enabled'] is False and state['effective_enabled'] is False
@@ -105,7 +97,7 @@ def test_save_load_copy_and_run_freeze_feature_states():
     copied = store.save_config(config_id='copy', actor='feature-publisher', name='copy', snapshot=store.get_config(saved['config_id'])['snapshot'])
     assert copied['snapshot']['feature_states'] == changed['feature_states']
     assert store.get_run(run['run_id'])['snapshot']['feature_states'] == initial['feature_states']
-    assert normalize_snapshot({'optional_features':{'model_request_timing':True}})['feature_states']['model_request_timing']['default_enabled'] is None
+    assert normalize_snapshot({'feature_states':{'model_request_timing':{'included':True}}})['feature_states']['model_request_timing']['default_enabled'] is None
 
 
 def test_legacy_page_flags_and_structural_dependencies_share_canonical_resolution(monkeypatch):
@@ -115,6 +107,8 @@ def test_legacy_page_flags_and_structural_dependencies_share_canonical_resolutio
     legacy = {'projects_page': True, 'test_view': True,
               'society_templates': {'selected': [{'id': 'template_111111111111'}]},
               'resource_types': [{'type': 'paper', 'instances': []}]}
+    from scripts.migrate_release_state import snapshot
+    legacy = snapshot(legacy)
     before = deepcopy(legacy)
     normalized = normalize_snapshot(legacy)
     for identity in ['projects', 'test_view']:
@@ -133,24 +127,24 @@ def test_legacy_page_flags_and_structural_dependencies_share_canonical_resolutio
     explicit = {**legacy, 'feature_states': {'projects': {'included': False, 'default_enabled': None},
                                           'test_view': {'included': False, 'default_enabled': None}}}
     current = normalize_snapshot(explicit)
-    assert current['projects_page'] is False and current['test_view'] is False
+    assert 'projects_page' not in current and 'test_view' not in current
     resolution = resolve_features(explicit)
     assert not resolution['states']['projects']['included']
     assert not resolution['states']['test_view']['included']
     assert resolution['states']['society_templates']['included']  # The selected object still needs its code.
     projected = selection_snapshot(explicit, resolution)
-    assert projected['projects_page'] is False and projected['test_view'] is False
+    assert 'projects_page' not in projected and 'test_view' not in projected
 
 
 def test_legacy_page_migration_save_copy_does_not_change_frozen_run():
     store = ReleaseStore()
-    saved = store.save_config(config_id='legacy', actor='page-migration', name='legacy', snapshot={'projects_page': True, 'test_view': True})
+    saved = store.save_config(config_id='legacy', actor='page-migration', name='legacy', snapshot={'feature_states': {'projects': {'included': True}, 'test_view': {'included': True}}})
     frozen = store.create_run(actor='page-migration', request_key='legacy-page-freeze', mode='publish', config_id=saved['config_id'])
     changed = {**saved['snapshot'], 'feature_states': {'projects': {'included': False}, 'test_view': {'included': False}}}
     revised = store.save_config(actor='page-migration', name='edited', snapshot=changed, config_id=saved['config_id'])
     copied = store.save_config(config_id='copy', actor='page-migration', name='copy', snapshot=revised['snapshot'])
     assert copied['snapshot']['feature_states'] == revised['snapshot']['feature_states']
-    assert not copied['snapshot']['projects_page'] and not copied['snapshot']['test_view']
+    assert not copied['snapshot']['feature_states']['projects']['included'] and not copied['snapshot']['feature_states']['test_view']['included']
     assert store.get_run(frozen['run_id'])['snapshot'] == frozen['snapshot']
     assert frozen['snapshot']['feature_states']['projects']['included'] is True
 

@@ -1,5 +1,5 @@
 {
-  "schema": "tfi.minimal-seed-source.v2",
+  "schema": "tfi.minimal-seed-source",
   "projects": [
     {
       "id": "AI员工",

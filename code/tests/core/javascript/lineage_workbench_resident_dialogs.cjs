@@ -10,7 +10,7 @@ const MEMBER = 'resident_aaaaaaaaaaaa', LINEAGE = 'lineage_bbbbbbbbbbbb';
 
 test('failed save keeps the draft and cancellation does not claim a pending write was cancelled', async t => {
   let denied = true;
-  const page = startWorkbenchPage({
+  const page = await startWorkbenchPage({
     answers: {
       '/api/me': {username:'fixture'},
     },
@@ -62,7 +62,7 @@ test('failed save keeps the draft and cancellation does not claim a pending writ
 });
 
 test('the edit dialog saves a Resident name and refuses an empty one', async t => {
-  const page = startWorkbenchPage({
+  const page = await startWorkbenchPage({
     answers: {
       '/api/me': { username: 'fixture' },
     },

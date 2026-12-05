@@ -20,7 +20,7 @@ def _records() -> tuple[dict, dict]:
         "lineage_id": LINEAGE_ID,
         "lineage_leader_resident_id": LEADER_ID,
         "lineage_membership": "formal",
-        "folder_schema": "lineage-folder-v3",
+        "folder_schema": "lineage-folder",
         "workspace_path": "/tmp/lineage_111111111111",
         "registration_state": "ready",
     }

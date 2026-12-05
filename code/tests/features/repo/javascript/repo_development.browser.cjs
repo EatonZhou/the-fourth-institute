@@ -17,8 +17,8 @@ const scripts = ['portal_state.js', 'portal_page_state.js', 'portal_text.js', 'p
   'portal_image_editor.js', 'portal_editor_open_service.js', 'portal_command_registry.js',
   'portal_workbench_context.js', ...portalWorkbenchScripts(), ...portalWorkspaceSurfaceScripts(),
   'portal_preview_contract.js', 'portal_preview_runtime.js', 'portal_pdf_preview.js', 'portal_preview_renderers.js',
-  'portal_resident_service.js', 'portal_resident_runtime_controller.js', 'resident_protocol.js',
-  ...chatWorkspaceScripts(), 'markdown.js', 'portal_document_statistics.js', 'vendor/monaco/vs/loader.js', 'portal_code_editor.js',
+  'portal_resident_service.mjs', 'portal_resident_runtime_controller.js', 'resident_protocol.js',
+  ...chatWorkspaceScripts(), 'markdown.js', 'portal_document_statistics.mjs', 'vendor/monaco/vs/loader.js', 'portal_code_editor.mjs',
   'portal_source_editor_panel.js', 'portal_repository_panels.js', 'repo_workspace_development.js'];
 const styles = ['portal_components.css', 'portal_components_markdown.css', 'portal_components_chat_frame.css',
   'portal_components_messages.css', 'portal_components_composer.css', 'portal_components_queue.css',

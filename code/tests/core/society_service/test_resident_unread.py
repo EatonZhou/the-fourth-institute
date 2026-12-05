@@ -248,3 +248,15 @@ def test_marking_read_with_a_seen_revision_keeps_a_newer_alert_unread(chat, monk
     assert refused.value.details['current_version'] == str(current)
     assert mark(str(current))['item']['unread'] is False
     assert not unread()
+
+
+def test_notifiable_probe_widens_past_control_receipts_and_preserves_late_completion(chat):
+    ids = [f"older-request-{i}" for i in range(20)]
+    for i, mid in enumerate(ids):
+        say(chat, mid)
+        chat.set_input_state(RESIDENT, mid, "completed", updated_at=f"2026-10-20T10:00:{i:02d}Z")
+    say(chat, "early-reply", "agent", reply_to_message_id=ids[1])
+    assert chat.latest_notifiable_input_states_for_messages({RESIDENT: ids})[RESIDENT]["message_id"] == ids[1]
+    say(chat, "late-reply", "agent", reply_to_message_id=ids[0])
+    chat.set_input_state(RESIDENT, ids[0], "completed", updated_at="2026-10-21T10:00:00Z")
+    assert chat.latest_notifiable_input_states_for_messages({RESIDENT: ids})[RESIDENT]["message_id"] == ids[0]

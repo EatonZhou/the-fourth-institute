@@ -159,7 +159,7 @@ def model_catalog(entry: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("Claude route default_model must be an enabled model")
     _model_aliases(entry)
     return {
-        "schema": "tfi.claude-runtime-catalog.v1",
+        "schema": "tfi.claude-runtime-catalog",
         "backend": "claude",
         "provider": "claude",
         "provider_profile": str(entry["id"]),

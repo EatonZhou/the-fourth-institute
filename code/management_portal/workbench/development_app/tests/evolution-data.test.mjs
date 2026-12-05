@@ -7,8 +7,8 @@ function fixture(){
  const frames=[0,1,2,3].map(i=>({id:`scene-${i}`,status:'simulated',duration_ms:1000}));
  const direction={id:'agent-society-city',title:'City',status:'proposed',modules:['direct'],plans:[],visual:{storyboard:frames}};
  const attached={id:'goal-grown-studio',title:'Studio',status:'proposed',modules:['direct'],plans:['plan_x'],visual:{storyboard:frames}};
- const e={schema:'tfi.portal-evolution.v2',directions:[direction,attached],plans:[{id:'plan_x',title:'Partial Plan',modules:['plan-only']},{id:'unrelated',title:'Hidden'}],deleted_directions:[{id:'deleted',deleted_reason:'No successor'}],module_map:{ref:REFS.modules,schema:'tfi.portal-architecture.v1',revision:'map-hash',snapshot_ref:'snapshot'}};
- const map={schema:'tfi.portal-architecture.v1',modules:[{id:'direct',title:'Direct module'},{id:'plan-only',title:'Plan module'}]};
+ const e={schema:'tfi.portal-evolution',directions:[direction,attached],plans:[{id:'plan_x',title:'Partial Plan',modules:['plan-only']},{id:'unrelated',title:'Hidden'}],deleted_directions:[{id:'deleted',deleted_reason:'No successor'}],module_map:{ref:REFS.modules,schema:'tfi.portal-architecture',revision:'map-hash',snapshot_ref:'snapshot'}};
+ const map={schema:'tfi.portal-architecture',modules:[{id:'direct',title:'Direct module'},{id:'plan-only',title:'Plan module'}]};
  const sources={ [REFS.evolution]:{data:e,text:'directions:\n  - id: agent-society-city\n  - id: goal-grown-studio\n',version:'evo-hash'},[REFS.modules]:{data:map,text:'modules:\n  - id: direct\n  - id: plan-only\n',version:'map-hash'},snapshot:{data:map,text:'bound',version:'map-hash'},plan_x:{text:'## 问题\nProblem\n\n## 预期体验\nExperience\n\n## 成功检验\nCheck',version:'body-hash',recordVersion:'2'}};
  const calls=[];
  const resources={async read(ref,format){calls.push([ref,format]);const s=sources[ref];if(s?.error)throw Error('offline');return {readable:!!s&&!s.denied,data:s&&!s.denied?(format==='yaml'?structuredClone(s.data):s.text):null,metadata:{content_sha256:s?.version,record:{version:{number:s?.recordVersion}}}};}};

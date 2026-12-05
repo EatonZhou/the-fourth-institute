@@ -51,7 +51,7 @@ const root = path.resolve(__dirname, '../../../management_portal/static');
         return {resident_id: args.resident_id};
       }};
     });
-    for (const name of ['portal_ui_primitives.js', 'portal_resident_service.js', 'resident_protocol.js', 'hatg_mailbox_panel.js', 'chat_workspace_message_content.js', 'chat_workspace_inputs.js']) {
+    for (const name of ['portal_ui_primitives.js', 'portal_resident_service.mjs', 'resident_protocol.js', 'hatg_mailbox_panel.js', 'chat_workspace_message_content.mjs', 'chat_workspace_inputs.mjs']) {
       const content = process.env.PORTAL_MAILBOX_UI_BASELINE === '1'
         ? execFileSync('git', ['show', `HEAD:code/management_portal/static/${name}`], {cwd: root, encoding: 'utf8'})
         : fs.readFileSync(fixtureStaticPath(name), 'utf8');

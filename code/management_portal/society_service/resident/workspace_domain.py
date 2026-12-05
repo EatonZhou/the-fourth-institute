@@ -1,5 +1,7 @@
 """Resident domain responsibilities: workspace."""
 from __future__ import annotations
+import logging
+from management_common.tasks.kinds import cleanup_kind
 from contextlib import contextmanager
 from ..errors import WorkspaceBindingPending
 from .. import business_fact_views
@@ -68,7 +70,8 @@ def resolve_resident_identities(resident_ids: list[str], actor: str) -> dict:
             routes[rid] = None
         except (KeyError, PermissionError, RuntimeError, ValueError):
             continue
-        except Exception:
+        except Exception as error:
+            logging.getLogger(__name__).warning("resolve_resident_identities failed (%s)", type(error).__name__)
             routes[rid] = None
     return routes
 
@@ -335,10 +338,10 @@ def resident_deletion_complete(resident_id: str, lineage_id: str) -> bool:
         if not record or record["parent_id"] != lineage_id:
             return False
         return bool(connection.execute(
-            f"SELECT 1 FROM {task_table()} WHERE kind='deletion-cleanup.society' AND task_id=%s "
+            f"SELECT 1 FROM {task_table()} WHERE kind=%s AND task_id=%s "
             "AND state='succeeded' AND payload->'objects' @> jsonb_build_array("
             "jsonb_build_object('kind','resident','resource_id',%s::text))",
-            (record["cause"], resident_id),
+            (cleanup_kind("SocietyService"), record["cause"], resident_id),
         ).fetchone())
 
 

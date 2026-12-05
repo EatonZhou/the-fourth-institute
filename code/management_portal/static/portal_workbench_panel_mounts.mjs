@@ -1,4 +1,3 @@
-// @classic PortalWorkbenchPanelMounts
 export default (function (global) {
   "use strict";
 

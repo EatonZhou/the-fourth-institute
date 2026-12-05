@@ -1,90 +1,55 @@
-"""Low-level schema and transactional rows for the pending-question index."""
-from __future__ import annotations
+"""Recipient lookup for active Conversation questions, indexed by their closing event."""
+from typing import NamedTuple
 
-from collections.abc import Iterable
-from typing import Any
+TABLE = "conversation_question_recipients"
 
-from . import background_tasks as tasks
 
-TABLE = "user_pending_requests"
-READY_KEY = "user_pending_requests"
-CLEANUP_KEY = "user_pending_requests_cleanup_after"
-# Created when absent; an existing table is not locked on process start.
-SCHEMA_SQL = """
-DO $user_pending_requests$
-BEGIN
-    IF to_regclass('user_pending_requests') IS NULL THEN
-        CREATE TABLE user_pending_requests (
-            user_id TEXT NOT NULL,
-            source_resident_id TEXT NOT NULL,
-            source_message_id TEXT NOT NULL,
-            resident_id TEXT NOT NULL,
-            message_id TEXT NOT NULL,
-            kind TEXT NOT NULL,
-            created_at TIMESTAMPTZ NOT NULL,
-            PRIMARY KEY (user_id, source_resident_id, source_message_id)
+class Recipient(NamedTuple):
+    user_id: str
+    source_resident_id: str
+    source_message_id: str
+    resident_id: str
+    slot: str
+    kind: str
+    created_at: str
+    execution_id: str
+    input_id: str
+
+
+TABLE_COLUMNS = {TABLE: Recipient._fields}
+
+
+def create_schema(c):
+    c.executescript(f"""
+        CREATE TABLE {TABLE} (
+            user_id text NOT NULL,
+            source_resident_id text NOT NULL REFERENCES residents ON DELETE CASCADE,
+            source_message_id text NOT NULL,
+            resident_id text NOT NULL REFERENCES residents ON DELETE CASCADE,
+            slot text NOT NULL, kind text NOT NULL, created_at timestamptz NOT NULL,
+            execution_id text NOT NULL, input_id text NOT NULL,
+            PRIMARY KEY (source_resident_id, source_message_id, slot, user_id)
         );
-        CREATE INDEX user_pending_requests_source_idx
-            ON user_pending_requests(source_resident_id, source_message_id);
-        -- A store without Conversation history has nothing to backfill.
-        IF to_regclass('conversation_events') IS NOT NULL
-                AND to_regclass('lineage_meta') IS NOT NULL THEN
-            IF NOT EXISTS (SELECT 1 FROM conversation_events LIMIT 1) THEN
-                INSERT INTO lineage_meta(key, value) VALUES ('user_pending_requests', 'ready')
-                    ON CONFLICT (key) DO UPDATE SET value='ready';
-            END IF;
-        END IF;
-    END IF;
-END
-$user_pending_requests$
-"""
-COLUMNS = "user_id, source_resident_id, source_message_id, resident_id, message_id, kind, created_at"
+        CREATE INDEX ON {TABLE}(user_id, created_at);
+        CREATE INDEX ON {TABLE}(source_resident_id, slot);
+        CREATE INDEX ON {TABLE}(resident_id) WHERE execution_id <> '';
+    """)
 
 
-def create_schema(connection: Any) -> None:
-    """Create the index when absent; created in a store without history, it is ready at once."""
-
-    connection.execute(SCHEMA_SQL)
-
-
-def mark_ready(connection: Any) -> None:
-    connection.execute(
-        "INSERT INTO lineage_meta(key, value) VALUES (%s, 'ready') ON CONFLICT (key) DO UPDATE SET value='ready'",
-        (READY_KEY,),
-    )
+def close_message(c, holder, message_id):
+    c.execute(f"DELETE FROM {TABLE} WHERE source_resident_id=%s AND source_message_id=%s",
+              (holder, message_id))
 
 
-class Pending:
-    """What one message write adds to the index: its rows, or a repair when they could not be worked out."""
-
-    def __init__(self, resident_id: str, message_id: str, rows: list[tuple[Any, ...]] | None) -> None:
-        self.resident_id, self.message_id, self.rows = resident_id, message_id, rows
-
-    def write(self, connection: Any) -> None:
-        if self.rows is None:
-            key = (self.resident_id, self.message_id)
-            previous = tasks.current(connection, tasks.REPAIR, key, writing=True)
-            if previous and previous["state"] != "queued":
-                tasks.close(connection, previous)
-                previous = None
-            if not previous:
-                tasks.admit(connection, tasks.REPAIR, key, {})
-            return
-        record(connection, self.rows)
+def close_slot(c, holder, slot, *, native):
+    c.execute(f"DELETE FROM {TABLE} WHERE source_resident_id=%s AND slot=%s "
+              "AND (execution_id<>'')=%s", (holder, slot, native))
 
 
-def record(connection: Any, rows: Iterable[tuple[Any, ...]]) -> None:
+def record(c, rows):
     for row in rows:
-        connection.execute(
-            f"INSERT INTO {TABLE} ({COLUMNS}) VALUES (%s,%s,%s,%s,%s,%s,COALESCE(%s::timestamptz, now())) "
-            "ON CONFLICT (user_id, source_resident_id, source_message_id) "
-            "DO UPDATE SET kind=EXCLUDED.kind, resident_id=EXCLUDED.resident_id",
+        c.execute(
+            f"INSERT INTO {TABLE} ({', '.join(Recipient._fields)}) "
+            "VALUES (%s,%s,%s,%s,%s,%s,COALESCE(%s::timestamptz,now()),%s,%s) ON CONFLICT DO NOTHING",
             row,
         )
-
-
-TABLE_COLUMNS = {
-    TABLE: tuple(part.strip() for part in COLUMNS.split(",")),
-}
-INDEXES = frozenset({"user_pending_requests_source_idx"})
-

@@ -183,7 +183,7 @@ def update_smoke(argv, destination, instance_root):
     A distinct receipt simulates an older compatible package; the update only
     replaces code and restarts, so the database row must survive unchanged.
     """
-    probe = '\nimport os, pathlib, sys\nplatform, root = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])\nsys.path.insert(0, str(platform / "code"))\nfrom management_common.instance.manifest import load\nfrom management_portal.execution.shared.service_runtime import clean_environment\nimport psycopg\nwith psycopg.connect(clean_environment(load(root))["PORTAL_DATABASE_URL"]) as db:\n    if sys.argv[3] == "create":\n        db.execute("CREATE TABLE public.tfi_desktop_update_probe (value text)")\n        db.execute("INSERT INTO public.tfi_desktop_update_probe VALUES (\'local data survives\')")\n    else:\n        assert db.execute("SELECT value FROM public.tfi_desktop_update_probe").fetchall() == [("local data survives",)]\n'
+    probe = '\nimport os, pathlib, sys\nplatform, root = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])\nsys.path.insert(0, str(platform / "code"))\nfrom management_common.instance.manifest import load\nfrom management_portal.execution.shared.service_runtime import clean_environment\nos.environ["PORTAL_INSTANCE_ROOT"] = str(root)\nfrom management_common.postgres.database import pooled_connection\nwith pooled_connection(clean_environment(load(root))["PORTAL_DATABASE_URL"]) as db:\n    if sys.argv[3] == "create":\n        db.execute("CREATE TABLE public.tfi_desktop_update_probe (value text)")\n        db.execute("INSERT INTO public.tfi_desktop_update_probe VALUES (\'local data survives\')")\n    else:\n        assert db.execute("SELECT value FROM public.tfi_desktop_update_probe").fetchall() == [("local data survives",)]\n'
     python = destination / "dependencies/python/bin/python3"
     command([python, "-c", probe, destination, instance_root, "create"])
     marker = destination / "macos-package.json"
@@ -269,7 +269,7 @@ assert cbor2.loads(cbor2.dumps({'offline': True})) == {'offline': True}
     for name in ('example-seed.zip', 'base-seed.zip'):
         (payload / name).unlink()
     receipt = {
-        "schema": "tfi.macos-package.v1", "target": "macos/" + arch,
+        "schema": "tfi.macos-package", "target": "macos/" + arch,
         "source_commit": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repo, text=True).strip(),
         "source_dirty": bool(subprocess.check_output(["git", "status", "--porcelain"], cwd=repo)),
         "python": runtime, "bundled_native_dependencies": bundled,

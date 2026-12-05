@@ -96,7 +96,7 @@ def test_missing_workspace_keeps_ama_filter_and_checks_revocation(isolated_porta
         assert service.project_changes(['Example'], actor='bob') == {}
 
 
-def test_owner_descriptor_membership_and_tombstone_from_same_row(isolated_portal_case, monkeypatch):
+def test_owner_descriptor_membership_and_deletion_record_from_same_row(isolated_portal_case, monkeypatch):
     with isolated_portal_case() as root:
         store = IndexStore()
         service = ResourceService(index_provider=store)

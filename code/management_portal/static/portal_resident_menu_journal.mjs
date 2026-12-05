@@ -1,4 +1,3 @@
-// @classic PortalResidentMenuJournal
 export default (() => {
   "use strict";
 

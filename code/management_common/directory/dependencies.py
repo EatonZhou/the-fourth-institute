@@ -6,6 +6,9 @@ Triggers invalidate unrefreshed writes, including legacy SQL callers. Deletion
 never repairs or scans owner tables to compensate for missing migration.
 """
 
+from contextlib import contextmanager
+from contextvars import ContextVar
+
 from .paths import cleanup_location, cleanup_path, lexical_path, DirectoryComparison
 from ..portal.database import _database_schema
 from ..instance.manifest import current_instance
@@ -18,6 +21,20 @@ READINESS = Notification("directory_lifecycle.directory_dependency_state", "dire
 
 class DirectoryDependenciesMissing(RuntimeError):
     pass
+
+
+_REBUILD_CONNECTION = ContextVar('directory_index_rebuild_connection', default=None)
+
+
+@contextmanager
+def rebuilding_index(connection):
+    if not connection.in_transaction:
+        raise RuntimeError('Directory index rebuild requires a transaction')
+    token = _REBUILD_CONNECTION.set(connection)
+    try:
+        yield
+    finally:
+        _REBUILD_CONNECTION.reset(token)
 
 
 def schema():
@@ -175,17 +192,17 @@ def replace(connection, kind, object_id, entries, *, registration_paths=None):
         for _, _, path, _ in entries:
             registration_paths.require(connection, path)
     s = schema()
-    migrating = connection.execute("SELECT current_setting('tfi.directory_dependency_migration',true)").fetchone()[0] == 'v1'
+    rebuilding = _REBUILD_CONNECTION.get() is connection
     old = {row['location'] for row in connection.execute(
         f'SELECT location FROM {s}.directory_dependencies WHERE kind=%s AND object_id=%s', (kind, object_id)).fetchall()}
-    if kind == 'identity' and entries and not migrating:
+    if kind == 'identity' and entries and not rebuilding:
         from .move_store import DirectoryMoveStore
         DirectoryMoveStore().require_identity_move_writer(connection,
             [*(cleanup_path(location) for location in old), *(path for _, _, path, _ in entries)])
     for _, owner, path, disposition in entries:
         if disposition == 'owned' and retired(connection, owner):
             raise ValueError('Cannot attach a directory to a retired identity')
-        if not migrating and disposition != 'claim' and cleanup_location(path) not in old:
+        if not rebuilding and disposition != 'claim' and cleanup_location(path) not in old:
             pending = queue.pending_at(path, connection=connection)
             if pending:
                 from .cleanup_store import DirectoryPendingCleanup

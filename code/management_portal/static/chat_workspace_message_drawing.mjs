@@ -1,4 +1,3 @@
-// @classic PortalChatWorkspaceMessageDrawing
 export default (() => {
   // One Workspace's drawing of its message list. Three entries draw it:
   // setMessages with the whole conversation, appendMessage with one new message

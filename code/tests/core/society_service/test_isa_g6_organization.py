@@ -2,6 +2,7 @@
 
 :module: spec.design-governance
 """
+from tests.support import lineage_graph_changes as graph_changes
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from threading import Barrier, Event
@@ -10,7 +11,7 @@ from types import SimpleNamespace
 import pytest
 
 from management_portal.hatg.contracts import InstructionError
-from management_portal.society_service.lineage import graph_edits as lineage_graph_edits, lifecycle as lineage_lifecycle, moves as lineage_moves, program_edits as lineage_program_edits, reads as lineage_reads, resident_nodes as lineage_resident_nodes, state as lineage_state; from management_portal.society_service import principal_hierarchy_domain, project_domain, resource_client; from management_portal.society_service.resident import catalog as resident_catalog, registration_domain as resident_registration_domain
+from management_portal.society_service.lineage import graph_edits as lineage_graph_edits, lifecycle as lineage_lifecycle, moves as lineage_moves, reads as lineage_reads, resident_nodes as lineage_resident_nodes, state as lineage_state; from management_portal.society_service import principal_hierarchy_domain, project_domain, resource_client; from management_portal.society_service.resident import catalog as resident_catalog, registration_domain as resident_registration_domain
 from tests.support.isa_test_support import ACTOR, ok, reset_kernels
 from tests.support.hatg_move_resident_test_support import teams, request, execute, graph  # noqa: F401
 from tests.support.principal_hierarchy_test_support import family, make_project_graph
@@ -112,7 +113,7 @@ def test_personal_lineage_auto_move_preserves_membership(future_creation_store, 
     """从个人 Lineage 迁出对象时自动新建的 Lineage 保持个人归属和原 Project"""
     reset_kernels()
     source = lineage_lifecycle.create_lineage({"title": "Personal", "lineage_membership": "personal", "project_id": project_id}, ACTOR)
-    source = lineage_program_edits.create_lineage_program_component(source["lineage_id"], {
+    source = graph_changes.create_component(source["lineage_id"], {
         "kind": "event_source", "config": {"event_type": "manual.triggered"},
         "expected_revision": source["revision"],
     }, ACTOR)["lineage"]

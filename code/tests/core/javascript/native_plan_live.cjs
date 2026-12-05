@@ -26,7 +26,7 @@ const routeScript = input.routeScript;
    window.PortalInstructionClient={execute:async name=>{throw new Error('Unexpected instruction '+name);}};
   });
   await page.addScriptTag({content:routeScript});
-  for(const name of ['portal_state.js','portal_page_state.js','portal_text.js','portal_ui_primitives.js','portal_ui.js','portal_overlay.js','portal_preview_contract.js','portal_resource_chips.js','portal_image_editor.js','portal_editor_open_service.js','portal_command_registry.js','portal_workbench_context.js',...portalWorkbenchScripts(),'portal_resident_service.js','resident_protocol.js',...chatWorkspaceScripts()]) {
+  for(const name of ['portal_state.js','portal_page_state.js','portal_text.js','portal_ui_primitives.js','portal_ui.js','portal_overlay.js','portal_preview_contract.js','portal_resource_chips.js','portal_image_editor.js','portal_editor_open_service.js','portal_command_registry.js','portal_workbench_context.js',...portalWorkbenchScripts(),'portal_resident_service.mjs','resident_protocol.js',...chatWorkspaceScripts()]) {
    await page.addScriptTag({content:fs.readFileSync(fixtureStaticPath(name),'utf8')});
   }
   await page.addStyleTag({content:PORTAL_COMPONENTS_STYLES.map(name=>fs.readFileSync(fixtureStaticPath(name+'.css'),'utf8')).join('\n')});

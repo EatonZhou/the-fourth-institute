@@ -47,7 +47,7 @@ def engineering(tmp_path, *, files=None, mappings=()):
                        key=lambda row: row["path"])
     code_rows = [{**row, "path": row["path"][5:]} for row in inventory if row["path"].startswith("code/")]
     canonical = json.dumps(code_rows, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-    manifest = {"schema": "tfi.release-engineering.v1", "run_id": "seed-run", "supervisor_resident_id": "",
+    manifest = {"schema": "tfi.release-engineering", "run_id": "seed-run", "supervisor_resident_id": "",
                 "unresolved": [], "inventory": inventory,
                 "database": {"path": "database/distribution.sql", "format": "postgresql-sql",
                              "sha256": _digest(contents["database/distribution.sql"])},

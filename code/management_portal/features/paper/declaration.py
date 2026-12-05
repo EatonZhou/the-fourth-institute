@@ -1,3 +1,5 @@
+from management_common.tasks.kinds import TaskKind
+from datetime import timedelta
 from management_common.state.stream_sources import keyed
 from management_common.state.registry import ObjectKind, StateDeclaration, Stream, StreamSource, Table
 
@@ -24,12 +26,24 @@ STATE = StateDeclaration(
         Table("paper.reader_translation_tasks", "cache", "clear"),
     ),
     references=READING_REFERENCES,
-    objects=(ObjectKind("paper-collection", "paper.collector_jobs"),),
+    objects=(ObjectKind("paper-collection", "paper.collector_jobs"),
+             ObjectKind("paper-review-job", "business_tasks.tasks"),),
     streams=(Stream("review-projection", "", "review_id"),
              Stream("review-catalog", "", "paper_id")),
     stream_sources=(keyed("review-projection", "paper.reviews", "review_id"),
                     StreamSource("review-catalog", "paper.reviews", "track_catalog_review")),
-    tasks=('paper-translation', 'paper-collection', 'paper-ccf', 'paper-summary', 'paper-assets', 'paper-registration-draft', 'paper-figure', 'paper-deep-read', 'paper-exp', 'paper-review'),
+    tasks={
+        'paper-translation': TaskKind("Web", timedelta(hours=18), active_merge_index="tasks_active_paper_translation"),
+        'paper-collection': TaskKind("Web", timedelta(hours=18)),
+        'paper-ccf': TaskKind("Web", timedelta(hours=18)),
+        'paper-summary': TaskKind("Web", timedelta(hours=18)),
+        'paper-assets': TaskKind("Web", timedelta(hours=18)),
+        'paper-registration-draft': TaskKind("Web", timedelta(hours=18)),
+        'paper-figure': TaskKind("Web", timedelta(hours=18)),
+        'paper-deep-read': TaskKind("Web", timedelta(hours=18)),
+        'paper-exp': TaskKind("Web", timedelta(hours=18)),
+        'paper-review': TaskKind("Web", timedelta(hours=18)),
+    },
 )
 
 

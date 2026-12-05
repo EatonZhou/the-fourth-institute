@@ -107,7 +107,7 @@ def test_update_recovers_interrupted_input_even_after_a_successor_starts(team, m
     resident_execution_work.write(record, {**next_checkpoint["item"], "execution_id": next_checkpoint["execution_id"]})
     # The coordinator's normal scan finds maintenance work independently of
     # the latest round's failure state or an unrelated running request.
-    assert recovery.reconcile_failed_work() == 1
+    assert recovery.reconcile_failed_work([_record(resident_id)]) == 1
     job = resident_execution_work.read(_record(resident_id))
     assert job["user_message_id"] == successor
     assert [item["user_message_id"] for item in resident_execution_work.normalized_queue(job)] == [original]
@@ -259,9 +259,10 @@ def test_scheduler_quota_wait_is_not_recovered_as_a_failed_round(team, monkeypat
 def test_fallback_selection_ignores_stale_quota_and_respects_tried_accounts():
     accounts = [_account("codex", "one", 0), _account("codex", "two", 0, fresh=False),
                 _account("claude", "claude_one", 50)]
-    assert recovery.fallback_account(accounts, "codex", "one", []) == {}
-    assert recovery.fallback_account(accounts, "codex", "one", ["codex_two"]) == {}
-    assert recovery.fallback_account(accounts, "codex", "one", ["codex_two"],
+    from management_portal.society_service.resident.account_policy import fallback_account
+    assert fallback_account(accounts, "codex", "one", []) == {}
+    assert fallback_account(accounts, "codex", "one", ["codex_two"]) == {}
+    assert fallback_account(accounts, "codex", "one", ["codex_two"],
                                      priority=[{"kind": "claude:subscription_login", "model": "default"}]) == dict(accounts[2], migration_model="default")
 
 

@@ -53,15 +53,20 @@ def test_provider_body_preserves_metadata_and_records_complete_history(item, bod
 
 def test_body_uses_metadata_read_inside_resource_lock(item):
     path, record, _ = item
-    calls = 0
-    def resolve(*args, **kwargs):
-        nonlocal calls
-        calls += 1
-        if calls == 2:
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    waiting = Event()
+    lock = knowledge_backend.knowledge_identity_lock
+    def acquiring(identifier):
+        waiting.set()
+        return lock(identifier)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with lock(KNOWLEDGE_ID), mock.patch.object(knowledge_backend, "knowledge_identity_lock", acquiring):
+            editor = pool.submit(knowledge_backend.update_item_text, KNOWLEDGE_ID, body="new body")
+            assert waiting.wait(3)
             path.write_text(path.read_text().replace("'keep me'", "'updated before lock'"))
-        return record
-    with mock.patch.object(knowledge_backend, "resolve_item_address", side_effect=resolve):
-        knowledge_backend.update_item_text(KNOWLEDGE_ID, body="new body")
+        editor.result(timeout=3)
     assert _frontmatter(path.read_text())["custom"] == "updated before lock"
 
 

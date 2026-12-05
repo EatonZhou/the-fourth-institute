@@ -38,7 +38,7 @@ def mark_retired_lineage(resource_id):
         deletions.record(connection, 'lineage', resource_id, cause='fixture-retirement', deleted_by='CASE-A')
 
 
-def test_favorite_status_uses_authorized_tombstones_and_distinguishes_access_from_existence(monkeypatch):
+def test_favorite_status_uses_authorized_deletion_records_and_distinguishes_access_from_existence(monkeypatch):
     """收藏状态区分无权访问、资源缺失和服务不可用
 
     :module: platform.core

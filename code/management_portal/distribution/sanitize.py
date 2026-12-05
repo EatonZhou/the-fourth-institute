@@ -12,7 +12,7 @@ HUMAN_FIELDS = {"created_by", "updated_by", "deleted_by", "actor", "actor_ref", 
 ANONYMOUS_USER_ID = 'tfi-exported-user'
 ANONYMOUS_LABEL = 'TFI portal'
 HUMAN_LABEL_FIELDS = {'sender_name', 'display_name', 'human_name'}
-ANONYMIZATION = {'schema': 'tfi.release-anonymization.v1', 'human_principal': {'kind': 'user', 'id': ANONYMOUS_USER_ID},
+ANONYMIZATION = {'schema': 'tfi.release-anonymization', 'human_principal': {'kind': 'user', 'id': ANONYMOUS_USER_ID},
                  'rule_version': 2, 'recipient_collision_rule': 'one anonymous User per recipient set; other principals preserved',
                  'human_display_name': ANONYMOUS_LABEL, 'authentication_exported': False,
                  'resident_service_mailbox_identities': 'preserved'}

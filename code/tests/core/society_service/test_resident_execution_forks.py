@@ -392,7 +392,7 @@ def test_fork_creation_does_not_enter_shared_registry_or_family_locks(
         defer_backend_start=True,
     )
 
-    assert created["schema"] == "tfi.resident-creation-result.v1"
+    assert created["schema"] == "tfi.resident-creation-result"
     assert resident_catalog.get_catalog().get(created["resident_id"])[
         "resident_id"
     ] == created["resident_id"]

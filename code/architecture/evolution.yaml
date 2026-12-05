@@ -1,5 +1,5 @@
-schema: tfi.portal-evolution.v2
-observed_at: '2026-12-01T08:17:29Z'
+schema: tfi.portal-evolution
+observed_at: '2026-12-05T16:24:38Z'
 sources:
   design: decision_13e1a748cf04
   design_version: '9'
@@ -7,7 +7,7 @@ sources:
   plan_index: IMPROVE.md
 module_map:
   ref: repo_2ef1aca76139/file/code/architecture/modules.yaml
-  schema: tfi.portal-architecture.v1
+  schema: tfi.portal-architecture
   model_version: 2
 semantics:
   directions: >-
@@ -305,12 +305,39 @@ deleted_directions:
     replaced_by: []
 
 plans:
-  - id: plan_af52d8b6e5ad
-    title: Family 恢复记录按条存放，处理后删除
+  - id: plan_f6007e1273d6
+    title: Resident 自动账号切换：低额度评估与有序候选
     status: proposed
-    source: {ref: plan_af52d8b6e5ad, version: '4'}
-    modules: [lineage.family]
+    source: {ref: plan_f6007e1273d6, version: '2'}
+    modules: [execution.providers, lineage.family]
     depends_on: []
     suggested_after: []
     cost_level: high
-    cost: 需要迁移已有恢复记录，并验证并发处理、完成后清理和故障恢复。
+    cost: 涉及额度观察、账号排序、跨模型选择和接单恢复。
+  - id: plan_7a823600953a
+    title: Resident 菜单首页：用概览取代空的“说明”页
+    status: proposed
+    source: {ref: plan_7a823600953a, version: '1'}
+    modules: [lineage.definition, interface.conversation]
+    depends_on: []
+    suggested_after: []
+    cost_level: low
+    cost: 需要汇总既有信息并调整菜单和删除入口。
+  - id: plan_2a3cbbd03861
+    title: Segment 归属不变量：每个 segment 要么在 trace 里，要么在转换关系链里
+    status: proposed
+    source: {ref: plan_2a3cbbd03861, version: '10'}
+    modules: [execution.agent-data]
+    depends_on: []
+    suggested_after: []
+    cost_level: high
+    cost: 涉及输出选择、失败与取消路径以及已有片段的归属。
+  - id: plan_62e9a943e9c2
+    title: 状态协议第三轮收尾：连接池和恢复规则，几处慢查询，兼容代码，Design 与 Skill 正文对齐并由审计检查
+    status: proposed
+    source: {ref: plan_62e9a943e9c2, version: '4'}
+    modules: [execution.scheduling, lineage.automation, execution.agent-data]
+    depends_on: []
+    suggested_after: []
+    cost_level: high
+    cost: 需要分批迁移状态、修复恢复路径并核对线上负载与文档。

@@ -7,9 +7,9 @@ metadata:
 
 # 停用资源类型
 
-用户希望某类资源不再出现在目录或用于新登记时，使用类型停用流程。先读取 `GetInstructionSchema(UpdateResourceType)` 和 `GetResourceType`，核对实例数、installed、enabled 与 version。
+用户希望某类资源不再出现在目录或用于新登记时，使用类型停用流程。先读取 `GetInstructionSchema(SetResourceTypeEnabled)` 和 `GetResourceType`，核对实例数、installed、enabled 与 version。
 
-按授权提交 `UpdateResourceType`：arguments 为 `resource_type`、`enabled: false`，expected_version 放在调用信封。冲突后重读，不覆盖其他人的状态变化；权限由当前策略决定，不硬编码“只有管理员”。
+按授权提交 `SetResourceTypeEnabled`：arguments 为 `resource_type`、`enabled: false`，expected_version 放在调用信封。冲突后重读，不覆盖其他人的状态变化；启停需要 `@shared` 的 `@admin`。
 
 停用后，类型退出正常目录和搜索，并拒绝新实例登记；已有实例与稳定 ID 保留，已知地址仍可按提供者能力解析、读取或删除。回读 enabled/state，并核对需要保留的已有地址。重新启用使用同一指令的 enabled=true；仅已安装的类型可以启用。
 

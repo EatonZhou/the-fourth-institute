@@ -165,7 +165,7 @@ def test_entry_is_named_after_its_owner_once_and_the_name_is_public(personal, mo
     """个人入口以“<用户> 的 AMA”命名，已自定义的名字不被覆盖，名字对其他用户可见"""
     from management_portal.web import personal_ama
     from management_portal.permission_system import personal_ama as ama_permissions
-    from management_portal.web.portal_ui_state import get_portal_ui_state_store
+    from management_portal.identity.presentation_store import get_portal_ui_state_store
     from management_portal.resources.collaboration_registry import CollaborationDescriptorStore
     def descriptor(_store, rid):
         # The fixture registers no descriptors; project the catalog record as registration does.

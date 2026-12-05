@@ -6,7 +6,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { chromium } = require("../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright");
-const { RESIDENT_MENU_SCRIPTS } = require('./resident_menu_scripts.cjs');
+const { loadMenuScript } = require('./resident_menu_scripts.cjs');
 const { PORTAL_COMPONENTS_STYLES } = require('./portal_components_styles.cjs');
 const root = path.resolve(__dirname, '../../../management_portal/static');
 (async () => {
@@ -29,9 +29,9 @@ const root = path.resolve(__dirname, '../../../management_portal/static');
       await page.addStyleTag({ url: '/static/' + name + '.css' });
     }
     for (const name of ['portal_text', 'portal_state', 'portal_translations', 'portal_i18n', 'portal_ui_primitives',
-      'portal_overlay', 'portal_ui', 'portal_detail_surface', 'portal_society_service', ...RESIDENT_MENU_SCRIPTS,
+      'portal_overlay', 'portal_ui', 'portal_detail_surface', 'portal_society_service', 'portal_resident_menu',
       'resident_protocol', 'chat_workspace_family_status']) {
-      await page.addScriptTag({ url: '/static/' + name + '.js' });
+      await loadMenuScript(page, name);
     }
     await page.evaluate(async () => {
       PortalI18n.apply('en');

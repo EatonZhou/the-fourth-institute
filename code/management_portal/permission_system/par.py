@@ -275,18 +275,33 @@ class PARPermissions:
                 and len(decisions) == len(items) and all(item.allowed for item in decisions))
 
     def allows_elements(self, actor, items: list[tuple[str, str]]) -> bool:
+        return bool(items) and all(self.element_decisions(actor, items))
+
+    def element_decisions(self, actor, items):
         principal = _principal(actor)
-        if principal is None or principal.kind not in {"user", "resident"}:
-            return _is_portal(actor)
-        try:
-            for action, _ in items:
-                self.schemes.require_current_declaration(action.split(":", 1)[0])
-        except PermissionError:
-            return False
+        if principal is None or principal.kind not in {"user", "resident"} or not items:
+            return [_is_portal(actor)] * len(items)
+        admitted = set()
+        for name in {action.split(":", 1)[0] for action, _ in items}:
+            try:
+                self.schemes.require_current_declaration(name)
+            except PermissionError:
+                continue
+            admitted.add(name)
         scheme, decisions = self._decide(principal.id, items)
         elements = {slot.element for slots in scheme.instructions.values() for slot in slots}
-        return (bool(items) and all(action in elements for action, _ in items)
-                and len(decisions) == len(items) and all(item.allowed for item in decisions))
+        return [action in elements and action.split(":", 1)[0] in admitted and decision.allowed
+                for (action, _), decision in zip(items, decisions, strict=True)]
+
+    def allows_calls(self, actor, instruction, arguments):
+        from management_portal.tools.tool_contracts import permission_declaration
+        from management_portal.hatg.contracts import InstructionContext
+        principal = _principal(actor)
+        if not arguments or principal is None or principal.kind not in {"user", "resident"}:
+            return [_is_portal(actor)] * len(arguments)
+        errors = self._check(permission_declaration(instruction), arguments,
+                             InstructionContext(caller=principal.id, entry="web"), log=False)
+        return [error is None for error in errors]
 
     def _elements(self, scheme: CompiledScheme, instruction: str, parameter: str) -> list[str] | None:
         """The A elements deciding ``parameter`` of ``instruction``; ``None`` when nothing does."""

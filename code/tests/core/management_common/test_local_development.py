@@ -154,42 +154,25 @@ class WorkflowTest(WorkflowFixture, unittest.TestCase):
         """选中一个 Chat 模块时，兼容单元从入口 import 闭包生成。"""
         static = self.work / "code/management_portal/static"
         static.mkdir(parents=True)
-        page = '<script data-portal-script-group="chat-workspace"></script>\n'
-
-        def connect(*modules):
-            imports = [f'import part_{name} from "./chat_workspace_{name}.mjs";\n' for name in modules]
-            (static / "portal_chat_workspace.mjs").write_text("".join(imports) + "// @classic\nexport default {};\n")
-            for name in modules:
-                (static / f"chat_workspace_{name}.mjs").write_text(f"// @classic Part_{name}\nexport default {{}};\n")
-
-        for name in ("portal_chat_workspace.js", "chat_workspace_a.js"):
-            (static / name).write_text("base\n")
-        connect("a")
-        (static.parent / "index.html").write_text(page)
+        manifest = static.parent / "web/release_units.json"
+        manifest.parent.mkdir(exist_ok=True)
+        manifest.write_text('{"stable_imports":["portal_chat_workspace.mjs"]}')
+        entry = static / "portal_chat_workspace.mjs"
+        part = static / "chat_workspace_a.mjs"
+        entry.write_text('import "./chat_workspace_a.mjs";')
+        part.write_text('export default 1;')
         dev.git(self.work, "add", "code")
         dev.git(self.work, "commit", "-m", "chat")
         self.publish("chat", push=False)
-        (static / "chat_workspace_a.js").write_text("calls b\n")
-        (static / "portal_chat_workspace.js").write_text("creates b\n")
-        (static / "chat_workspace_b.js").write_text("new module\n")
-        connect("a", "b")
-        (static.parent / "index.html").write_text(page + "<!-- unrelated -->\n")
-        (self.work / "file").write_text("still editing\n")
-        result = self.publish("chat module", push=False,
-                             paths=("code/management_portal/static/chat_workspace_a.js",))
-        released = self.root / "code/management_portal"
-        self.assertEqual((released / "static/portal_chat_workspace.js").read_text(), "creates b\n")
-        self.assertEqual((released / "static/chat_workspace_b.js").read_text(), "new module\n")
-        self.assertIn('./chat_workspace_b.mjs', (released / "static/portal_chat_workspace.mjs").read_text())
-        self.assertEqual((released / "index.html").read_text(), page)
+        entry.write_text('import "./chat_workspace_a.mjs";\nimport "./chat_workspace_b.mjs";')
+        part.write_text('export default 2;')
+        (static / "chat_workspace_b.mjs").write_text('export default 3;')
+        (self.work / "file").write_text("still editing")
+        self.publish("chat module", push=False, paths=("code/management_portal/static/chat_workspace_a.mjs",))
+        released = self.root / "code/management_portal/static"
+        for name in ("portal_chat_workspace.mjs", "chat_workspace_a.mjs", "chat_workspace_b.mjs"):
+            self.assertEqual((released / name).read_text(), (static / name).read_text())
         self.assertEqual((self.root / "file").read_text(), "base\n")
-        self.assertEqual(result["release_unit_paths"], [
-            "code/management_portal/static/chat_workspace_a.mjs",
-            "code/management_portal/static/chat_workspace_b.js",
-            "code/management_portal/static/chat_workspace_b.mjs",
-            "code/management_portal/static/portal_chat_workspace.js",
-            "code/management_portal/static/portal_chat_workspace.mjs",
-        ])
 
     def test_unrelated_release_work_is_not_a_clean_tree_gate(self):
         self.change()

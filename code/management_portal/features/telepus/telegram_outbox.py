@@ -3,7 +3,7 @@ from urllib.error import HTTPError
 from uuid import uuid4
 
 from management_common.tasks.attempts import current_attempt
-from management_common.tasks import business_tasks, runtime as business_tasks_runtime
+from management_common.tasks import runtime as task_runtime
 from . import outbound_tasks as outbound
 from .telegram_format import split_telegram_text
 
@@ -70,7 +70,7 @@ def deliver(task_id, payload):
 
 
 def send_pending(adapter, task_id):
-    return business_tasks_runtime.advance(KIND, task_id)
+    return task_runtime.advance(KIND, task_id)
 
 
 def _invalid(conn, job):
@@ -139,6 +139,7 @@ def expire(task_id, payload, reason):
 
 
 def register_handlers():
-    from . import weixin_adapter
-    business_tasks.register(KIND, deliver, expire)
-    business_tasks.register(outbound.WEIXIN, weixin_adapter.deliver, weixin_adapter.expire)
+    from . import notification_retry, weixin_adapter
+    task_runtime.register(notification_retry.KIND, notification_retry.run, notification_retry.expire)
+    task_runtime.register(KIND, deliver, expire)
+    task_runtime.register(outbound.WEIXIN, weixin_adapter.deliver, weixin_adapter.expire)

@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 53
+  number: 54
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-12-05T09:26:17Z"
+  updated_at: "2026-12-05T19:21:43Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -25,7 +25,7 @@ links:
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_theme.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_themes.css
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_board_shell.js
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/settings.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/settings.mjs
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/templates/settings.html
   - /opt/tfi/the-fourth-institute-dev/code/tests/core/permission_system/test_portal_identity_bootstrap.py
   related:
@@ -195,7 +195,7 @@ PortalNav.openPage 统一处理宿主发起的页面体验入口。可导航目�
 - 账号菜单根据服务端部署状态列出 Dev 和 Release，并标记当前版本。版本入口不按普通用户身份隐藏。部署状态读取失败时显示错误，不生成未登记的版本按钮。
 - Settings 和 Management 面板在同一账号运行期可以复用；请求序号阻止旧响应覆盖新面板。错误显示在 `role=alert` 区域。
 - `/settings` 提供独立宿主。`PortalSettingsPanel.mount(host)` 只接受有效宿主；无效宿主不创建实例。
-- Tools 首次打开时才装配其模块与读取应用目录；选择 Resident 后回读配置与可编辑权限，不默认启用工具。MCP 发现由显式操作触发，连接资源和精确工具选择复用统一能力配置；工具注册、撤销、版本冲突与生效合同见 decision_ccbb1cac24aa。工具面板纳入宿主的繁忙与未保存检查；销毁停止读取，已提交保存按原身份完成并使共享配置观察失效。
+- Tools 首次打开时才装配其模块与读取应用目录；选择 Resident 后回读配置与可编辑权限，不默认启用工具。MCP 发现由显式操作触发，连接资源和精确工具选择复用统一能力配置；工具注册、撤销、版本冲突与生效合同见 docs/routing/resident-capability-config.md。工具面板纳入宿主的繁忙与未保存检查；销毁停止读取，已提交保存按原身份完成并使共享配置观察失效。
 - Settings 偏好使用乐观更新。保存期间禁用相关输入；失败恢复先前值并显示通知。
 
 ## 公开接口

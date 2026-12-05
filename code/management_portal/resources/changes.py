@@ -41,7 +41,7 @@ class ChangeNotification:
 
     def as_dict(self) -> dict[str, object]:
         return {
-            "schema": "tfi.resource_change_notification.v1",
+            "schema": "tfi.resource_change_notification",
             "accepted": self.accepted,
             "change": {
                 "kind": self.change.kind,

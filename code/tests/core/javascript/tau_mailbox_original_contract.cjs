@@ -28,7 +28,7 @@ let browser,probe,changes,capture;const calls=[];
 const scripts={
  '/static/portal_api.js':fs.readFileSync(path.join(code,'management_portal/static/portal_api.js'),'utf8'),
  '/static/portal_instruction_client.js':fs.readFileSync(path.join(code,'management_portal/static/portal_instruction_client.js'),'utf8'),
- '/static/portal_resident_service.js':fs.readFileSync(draft?path.join(draft,'portal_resident_service.js'):path.join(code,'management_portal/static/portal_resident_service.js'),'utf8'),
+ '/static/portal_resident_service.mjs':fs.readFileSync(draft?path.join(draft,'portal_resident_service.mjs'):path.join(code,'management_portal/static/portal_resident_service.mjs'),'utf8'),
  '/static/original-fixture.js':`window.originalRead=async()=>{await Promise.resolve();return Promise.allSettled([PortalResidentService.projection({residentId:'${target.residentId}'}),PortalResidentService.projection({residentId:'${target.residentId}'})]);};`,
 };
 const server=http.createServer((req,res)=>{
@@ -37,7 +37,7 @@ const server=http.createServer((req,res)=>{
   calls.push({method:req.method,url:req.url,id:req.headers['x-portal-request-id']});
   res.writeHead(404,{'Content-Type':'application/json'});res.end(JSON.stringify({error:{code:'operation.not_found',message:'PRIVATE_DO_NOT_RETAIN'}}));return;
  }
- res.writeHead(200,{'Content-Type':'text/html'});res.end(`<style>.portalAgentInboxPanel{display:none}</style><aside data-portal-agent-inbox><button data-agent-conversation-trigger aria-expanded="false"><span data-agent-conversation-count>9</span></button><section class="portalAgentInboxPanel"><div data-agent-conversation-key="${target.entryKey}" data-status="idle"></div></section></aside><script>window.PortalI18n={requestLanguage:()=>"en",message:v=>typeof v==='string'?v:'error',t:v=>v};window.PortalUIPrimitives={randomUUID:()=>crypto.randomUUID()};window.snapshot={entries:[],unreadCount:8,sections:{},ready:true};window.PortalConversationStore={snapshot:()=>window.snapshot};</script><script src="/static/portal_api.js"></script><script src="/static/portal_instruction_client.js"></script><script src="/static/portal_resident_service.js"></script><script src="/static/original-fixture.js"></script>`);
+ res.writeHead(200,{'Content-Type':'text/html'});res.end(`<style>.portalAgentInboxPanel{display:none}</style><aside data-portal-agent-inbox><button data-agent-conversation-trigger aria-expanded="false"><span data-agent-conversation-count>9</span></button><section class="portalAgentInboxPanel"><div data-agent-conversation-key="${target.entryKey}" data-status="idle"></div></section></aside><script>window.PortalI18n={requestLanguage:()=>"en",message:v=>typeof v==='string'?v:'error',t:v=>v};window.PortalUIPrimitives={randomUUID:()=>crypto.randomUUID()};window.snapshot={entries:[],unreadCount:8,sections:{},ready:true};window.PortalConversationStore={snapshot:()=>window.snapshot};</script><script src="/static/portal_api.js"></script><script src="/static/portal_instruction_client.js"></script><script src="/static/portal_resident_service.mjs"></script><script src="/static/original-fixture.js"></script>`);
 });
 (async()=>{try{
  await new Promise(r=>server.listen(0,'127.0.0.1',r));const origin='http://127.0.0.1:'+server.address().port;
@@ -62,7 +62,7 @@ const server=http.createServer((req,res)=>{
  assert.equal(calls.length,2);assert.equal(new Set(calls.map(x=>x.id)).size,2);
  assert.ok(calls.every(c=>c.method==='POST'&&c.url==='/api/instructions/execute'&&typeof c.id==='string'&&c.id.length>0));
  assert.equal(evidence.records.length,2);
- for(const r of evidence.records){assert.equal(r.submitted_instruction,'GetResidentChatProjection');assert.equal(r.selected_resident,true);assert.ok(calls.some(c=>c.id===r.transport_id));assert.equal(r.initiator_association,'unique_original_request_signature');assert.equal(r.error_code,'operation.not_found');assert.ok(r.caller_stack.some(x=>x.source==='/static/portal_resident_service.js'));assert.ok(r.caller_stack.some(x=>x.source==='/static/original-fixture.js'));
+ for(const r of evidence.records){assert.equal(r.submitted_instruction,'GetResidentChatProjection');assert.equal(r.selected_resident,true);assert.ok(calls.some(c=>c.id===r.transport_id));assert.equal(r.initiator_association,'unique_original_request_signature');assert.equal(r.error_code,'operation.not_found');assert.ok(r.caller_stack.some(x=>x.source==='/static/portal_resident_service.mjs'));assert.ok(r.caller_stack.some(x=>x.source==='/static/original-fixture.js'));
   // Each read carries its own transport id, so its cause is the Service's own observation, not a stack or timing guess.
   assert.equal(r.native_source_association,'unique_original_transport');assert.equal(r.native_source.transport_id,r.transport_id);
   assert.equal(r.native_source.observation.consumer,'direct_service');assert.equal(r.trigger_reason,'original_native_observation');}

@@ -4,4 +4,4 @@
 
 先在 thinking、idea、insight 中查重。稳定设计另用 decision，未来改进方案另用 plan；保留既有条目身份，用 links 连接来源，不直接改前缀或目录转换类型。
 
-用户要求保存时，按 `./knowledge-base-rules.md` 提交 title 与 body，由服务维护身份与审计。结构服务内容，旧的加粗冒号标记已不再使用。
+用户要求保存时，按 `./knowledge-base-rules.md` 提交 title 与 body，由服务维护身份与审计。

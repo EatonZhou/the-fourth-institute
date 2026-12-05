@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-28'
 version:
-  number: 57
+  number: 58
   created_at: "2026-09-28T10:45:00Z"
   created_by:
     user: "weihao"
     agent: "resident_2a1fc6cd272d"
-  updated_at: "2026-11-30T04:31:29Z"
+  updated_at: "2026-12-05T19:21:53Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_6199a7a36480"
 importance: 8
 metaness: 2
 ai_generated: false
@@ -154,6 +154,6 @@ CancelInput 在默认方案中要求对目标 Resident 有 contributor（decisio
 
 Resident 接单时在事务内创建 agent.executions 与 execution_inputs，之后准备输入、等待 Worker、Provider 执行和收尾共用同一 execution_id。准备失败和执行前取消也保留执行记录；单纯等待的消息不提前创建执行。终态输入显式重试时新建 Execution，原记录保留。带 `resident_id` 的 ClearMailbox 撤回未接单输入，不停止已接单但仍在调度器等待的 Execution。多个来源可合并进入一个执行，来源授权按各输入保留；执行表不保存 Trigger Path ID。
 
-### Family 门面的输入状态（ET 10-15）
+### Family 门面的输入状态
 
 `GetInputState` 对门面返回原请求的处理状态，而不是 Router 转交回执。已转交时沿 Family 的转交关联（包括嵌套 Family）读取实际成员的状态、最终回复 ID、更新时间和错误，返回的 `message_id` 仍为门面原输入。`include_progress` 给出排队位置、启动阶段和实时活动；尚未转交时给出与门面对话相同的路由进度。`include_context` 跟随实际成员的上下文，尚未转交时为 false。调用者仍通过门面 `GetMessage` 读取对应回复。

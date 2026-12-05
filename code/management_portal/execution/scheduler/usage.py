@@ -5,6 +5,7 @@ import re
 from datetime import datetime, timezone
 from typing import Any
 
+from management_common.portal.database import _database_schema
 from management_common.database.time import decode_times, instant, iso_time
 
 from ..contracts import TOKEN_USAGE_KEYS, execution_timestamp
@@ -15,7 +16,7 @@ from .changes import SchedulerChanges
 from .rows import ACTIVE_STATUSES, assert_owner, compact_json, json_object
 
 
-TOKEN_USAGE_SCHEMA = "tfi.execution-token-usage.v1"
+TOKEN_USAGE_SCHEMA = "tfi.execution-token-usage"
 RESIDENT_ID_RE = re.compile(r"^resident_[0-9a-f]{12}$")
 
 
@@ -143,13 +144,42 @@ class TokenUsage:
             connection.commit()
         return {"recorded": True, "duplicate": False}
 
-    def usage_watermarks(self, keys: list[str]) -> dict[str, str]:
-        """How far each requested transcript was counted."""
+    def usage_watermarks(self, keys: list[tuple[str, str, str]]) -> dict[tuple[str, str, str], str]:
+        """Read the CAS positions for the specific provider, route and native sessions."""
+        if not keys:
+            return {}
         with self.changes.connect() as connection:
             rows = connection.execute(
-                'SELECT key,value FROM execution_store_meta WHERE key = ANY(%s)', (keys,),
+                f'SELECT provider, backend_route_id, backend_session_id, usage_counted_until '
+                f'FROM "{_database_schema("agent")}".provider_sessions '
+                'JOIN unnest(%s::text[], %s::text[], %s::text[]) '
+                'AS wanted(provider, backend_route_id, backend_session_id) '
+                'USING(provider, backend_route_id, backend_session_id) WHERE usage_counted_until IS NOT NULL',
+                tuple(map(list, zip(*keys))),
             ).fetchall()
-        return {row["key"]: row["value"] for row in rows}
+        return {(row["provider"], row["backend_route_id"], row["backend_session_id"]):
+                iso_time(row["usage_counted_until"]) for row in rows}
+
+    def session_windows(self, keys, *, active_since):
+        """Only the execution windows on each changed transcript's exact route."""
+        if not keys:
+            return {}
+        agent = f'"{_database_schema("agent")}"'
+        with self.changes.connect() as connection:
+            rows = connection.execute(
+                f"SELECT s.provider,s.backend_route_id,s.backend_session_id,e.agent_id,e.started_at,e.finished_at "
+                f"FROM {agent}.provider_sessions s JOIN {agent}.executions e USING(provider_session_ref) "
+                "JOIN unnest(%s::text[],%s::text[],%s::text[]) AS wanted(provider,backend_route_id,backend_session_id) "
+                "ON (s.provider,s.backend_route_id,s.backend_session_id)=(wanted.provider,wanted.backend_route_id,wanted.backend_session_id) "
+                "WHERE e.provider=s.provider AND (e.finished_at IS NULL OR e.finished_at >= %s) "
+                "ORDER BY e.started_at,e.execution_id", (*map(list, zip(*keys)), active_since),
+            ).fetchall()
+        windows = {}
+        for row in rows:
+            key = (row["provider"], row["backend_route_id"], row["backend_session_id"])
+            session = windows.setdefault(key, {"agent_id": row["agent_id"], "executions": []})
+            session["executions"].append((iso_time(row["started_at"]), iso_time(row["finished_at"])))
+        return windows
 
     def latest_runtime_root(self, binding_ids: list[str]) -> str:
         """The runtime directory the latest kept request of these bindings named ('' when none)."""
@@ -172,7 +202,7 @@ class TokenUsage:
 
     def record_unattributed_token_usage(
         self,
-        key: str,
+        key: tuple[str, str, str],
         *,
         expected: str,
         watermark: str,
@@ -190,14 +220,12 @@ class TokenUsage:
             # Moving the watermark first is the compare-and-set: a concurrent
             # counter of the same range waits on this row, then finds it moved.
             advanced = connection.execute(
-                'UPDATE execution_store_meta SET value = %s WHERE key = %s AND value = %s',
-                (watermark, key, expected),
+                f'UPDATE "{_database_schema("agent")}".provider_sessions SET usage_counted_until=%s '
+                'WHERE provider=%s AND backend_route_id=%s AND backend_session_id=%s '
+                'AND usage_counted_until IS NOT DISTINCT FROM %s::timestamptz '
+                'AND (usage_counted_until IS NULL OR usage_counted_until < %s)',
+                (watermark, *key, expected or None, watermark),
             ).rowcount
-            if not advanced and expected == "":
-                advanced = connection.execute(
-                    'INSERT INTO execution_store_meta(key, value) VALUES (%s, %s) ON CONFLICT(key) DO NOTHING',
-                    (key, watermark),
-                ).rowcount
             if not advanced:
                 connection.rollback()
                 return 0

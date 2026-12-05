@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-01'
 version:
-  number: 29
+  number: 30
   created_at: "2026-09-01"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T04:57:57Z"
+  updated_at: "2026-12-05T19:21:35Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -61,7 +61,7 @@ Portal 管理很多种业务对象：知识条目、论文、代码仓库、文�
 - **资源类型注册表**：从仓库 `config/resource-types/` 读取全部合法资源类型和 ID 语法；每个类型一个声明文件，`_registry.json` 保存语法与历史例外。代码中由 `ResourceTypeRegistry` 读取并校验。声明、提供者绑定、启用与停用及管理页见 decision_355ed742bca5。
 - **地址解析器**：只检查地址字符串的形状，拆出根 ID、资源类型和内部路径，不查询对象是否存在。代码中为 `AddressParser`。
 - **领域解析器**：理解某一类资源的地址含义的组件，代码中称为 Resolver。例如只有 Repo 的领域解析器知道 `file/src/main.py` 指仓库中的哪个文件。领域解析器还可以附带正文读取函数。
-- **解析结果**：一个地址所指目标的标准描述，格式标识为 `tfi.resource_resolution.v2`。
+- **解析结果**：一个地址所指目标的标准描述，格式标识为 `tfi.resource_resolution`。
 - **访问者（actor）**：本次请求代表的身份，由认证入口提供，使用已认证的 Portal 用户或 Resident；匿名访问不能作为资源访问身份。
 
 ## 设计点
@@ -183,7 +183,7 @@ ResourceService 规范化解析结果
 - 领域解析器必须返回一个对象，其中包含 `record` 对象。
 - `record.resource_id` 必须等于请求地址的根 ID。`record` 中用 `id` 或其他 `*_id` 字段重复同一身份会被拒绝。
 - 领域解析器可以返回 `root_id`、`resource_type` 和 `address`；返回时必须分别与解析出的根 ID、类型和规范地址一致。
-- ResourceService 统一写入格式标识 `tfi.resource_resolution.v2`、规范地址、根 ID、资源类型、`target_kind`（目标种类）、`exists`（是否存在）和 `metadata`（附加信息）。领域解析器没有给出后三项时，默认分别为根资源类型、`true` 和空对象。
+- ResourceService 统一写入格式标识 `tfi.resource_resolution`、规范地址、根 ID、资源类型、`target_kind`（目标种类）、`exists`（是否存在）和 `metadata`（附加信息）。领域解析器没有给出后三项时，默认分别为根资源类型、`true` 和空对象。
 - 嵌套目标的解析结果可以增加子目标标题、文件名、内容大小等信息，但结果中唯一的 `resource_id` 仍是根 ID。
 
 ## 调用入口

@@ -210,7 +210,7 @@ async function observeBrowser(context, { evidenceDir }) {
   const id = kind => `${capture}:${kind}:${++sequence}`;
   const write = data => {
     if (stopped) return;
-    fs.appendFileSync(file, JSON.stringify({ schema: 'tfi.tau-browser-observation.v1', capture_id: capture, observed_at_ms: Date.now(), ...data }) + '\n', { mode: 0o600 });
+    fs.appendFileSync(file, JSON.stringify({ schema: 'tfi.tau-browser-observation', capture_id: capture, observed_at_ms: Date.now(), ...data }) + '\n', { mode: 0o600 });
   };
   const listen = (object, event, callback) => {
     object.on(event, callback);

@@ -230,6 +230,22 @@ def allows_elements(actor: str, requirements: Iterable[tuple[str, str]]) -> bool
     return _open_for(actor) or active().allows_elements(actor, items)
 
 
+def allows_calls(actor, instruction, arguments):
+    """Evaluate each complete call with its actual argument-dependent permission targets."""
+    if not arguments:
+        return []
+    decisions = active().allows_calls(actor, instruction, arguments)
+    if instruction in administrators.REQUIREMENTS:
+        return [allowed or administrators.passes(actor, instruction, args)
+                for allowed, args in zip(decisions, arguments, strict=True)]
+    return decisions
+
+
+def element_decisions(actor, pairs):
+    """Independent registered element decisions in input order, from a single scheme snapshot."""
+    return active().element_decisions(actor, pairs) if pairs else []
+
+
 def allows_each(actor: str, instructions: Iterable[str], arguments: Mapping[str, Any] | None = None) -> dict[str, bool]:
     """``{instruction: allows(...)}`` for the buttons of one object, all called with the same ``arguments``."""
     return {name: allows(actor, name, arguments) for name in dict.fromkeys(instructions)}

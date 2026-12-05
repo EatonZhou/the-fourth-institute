@@ -68,7 +68,6 @@ def install_society_resource_ports() -> None:
     lineage_folder = deferred('.lineage.locations', 'lineage_folder')
     parse_program_resource_suffix = deferred('.lineage.program_addresses', 'parse_program_resource_suffix')
     execution_initiator = deferred('.resident.work_origin', 'execution_initiator')
-    migrate_selections = deferred('.resident.tool_selection_migration', 'migrate_selections')
 
     bind_society_facts(SocietyFacts(execution_initiator, _input_open, _input_prepared))
     bind_society_resource_ports(SocietyResourcePorts(
@@ -104,5 +103,4 @@ def install_society_resource_ports() -> None:
         delete_project=lambda project_id, actor: society_service.get_society_service().project.delete_project(project_id, actor),
         rename_project=_rename_project,
         describe_lineage_change_permissions=_describe_lineage_change_permissions,
-        migrate_tool_selections=migrate_selections,
     ))

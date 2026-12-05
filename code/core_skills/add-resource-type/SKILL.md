@@ -11,13 +11,13 @@ metadata:
 
 ## 已有类型
 
-- 类型已经安装但停用：按当前 `UpdateResourceType` schema 提交 `resource_type` 与 `enabled: true`，可在调用信封的 `expected_version` 中携带刚读到的版本；冲突后重读再判断。
+- 类型已经安装但停用：取得 `@shared` 的 `@admin` 后，按当前 `SetResourceTypeEnabled` schema 提交 `resource_type` 与 `enabled: true`，可在调用信封的 `expected_version` 中携带刚读到的版本；冲突后重读再判断。
 - 类型未安装：按本站部署流程安装其功能，安装状态以实际安装为准，启用请求不改变它。
 - 用户只是新增一个该类型的对象：读取 `GetResourceType` 能力，调用 `RegisterResource` 或类型专用创建指令，不新增类型。
 
 ## 真正的新类型
 
-当前 ISA 没有创建类型声明的指令，`UpdateResourceType` 只负责启停。新增类型属于 Portal 工程开发：
+当前 ISA 没有创建类型声明的指令，`SetResourceTypeEnabled` 只负责启停。新增类型属于 Portal 工程开发：
 
 1. 从实例配置取得 `${code_root}`，读取工程现行开发规则和相邻类型声明。
 2. 在 `config/resource-types/<type>.json` 定义 `type`、`category`、中英文 `title`、`description`、`provider`、`catalog_section`、`catalog_order`、`registerable`、`scope`、`unit`、`enabled_by_default`。字段以当前类型注册器校验为准。

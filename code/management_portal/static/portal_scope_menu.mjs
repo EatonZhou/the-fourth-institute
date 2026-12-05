@@ -1,5 +1,4 @@
 import PortalDetailSurface from "./portal_detail_surface.mjs";
-// @classic PortalScopeMenu
 export default (() => {
   "use strict";
   // Project and Lineage Menus, built on the Resident Menu's dialog:
@@ -343,7 +342,7 @@ export default (() => {
       };
       try {
         await Promise.all([
-          window.PortalUIPrimitives.loadAsset("/static/portal_resident_service.js", {ready: () => window.PortalResidentService}),
+          import("/static/portal_resident_service.mjs"),
           window.PortalUIPrimitives.loadAsset("/static/resident_protocol.js", {ready: () => window.PortalResidentProtocol}),
         ]);
         if (!currentOwner()) return;

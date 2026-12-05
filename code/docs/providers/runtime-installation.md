@@ -2,7 +2,7 @@
 
 Portal 的 Resident 通过几种原生 Provider 工作：Codex、Claude Code、Kimi Code 和 DSH。每种 Provider 都依赖一个由第三方发布的运行时程序包，安装在 Portal 主机上。运维人员需要能回答三个问题：现在各 Provider 运行的是哪个版本，新版本怎样装上并切换过去，切换失败时怎样退回。本 Design 说明运行时的安装位置、版本切换与自动更新，以及 Codex App Server 按账号部署的进程结构。
 
-Codex 会话协议见 decision_3e8c2a7f91d4，Codex 账号选择见 decision_3dd52c0692c1；Claude Code 守护进程和 Kimi Code 服务的进程细节分别见 decision_3948ce9b9443 与 decision_6b9e42f1c8a7。
+Codex 会话协议见 [共享 Codex App Server 的会话与 turn 协议](codex-app-server.md)，Codex 账号选择见 [Codex 账号路由、会话归属与故障切换](../routing/codex-account-routing.md)；Claude Code 守护进程和 Kimi Code 服务的进程细节分别见 [Claude Code Provider daemon 与 Session 接入](claude-code.md) 与 [Kimi Code Provider 的 Session 接入](kimi-code.md)。
 
 ## 基本概念
 
@@ -20,7 +20,7 @@ Codex 会话协议见 decision_3e8c2a7f91d4，Codex 账号选择见 decision_3dd
 | Claude Code | PyPI 包 `claude-agent-sdk`，安装在独立的 Python 虚拟环境中 | `claude-agent-sdk-<版本>` | `claude-agent-sdk-current` | `portal-claude-code.service` |
 | Kimi Code | npm 包 `@moonshot-ai/kimi-code` 中当前原生适配器支持的最新稳定版本 | `kimi-code-<版本>` | `kimi-code-current` | `portal-kimi-code.service` |
 | DSH | npm 包 `@deepseek-ai/dsh` 与 `@deepseek-ai/dsh-llm` 的 `next` 版本，加上 Portal 仓库中的桥接脚本 `management_portal/dsh_runtime/bridge.mjs` | `dsh-runtime-<dsh 版本>-<dsh-llm 版本>` | `dsh-runtime-current` | 没有常驻服务；每个 DSH 会话按需启动自己的进程 |
-| OpenCode | npm 包 `opencode-ai` 的 `latest` 版本；安装时同时记录各服务可调用工具的模型清单 | `opencode-<版本>` | `opencode-current` | 没有常驻服务；每个 Portal 会话由 `management_portal/opencode_bridge.py` 启动一个 `opencode serve` |
+| OpenCode | npm 包 `opencode-ai` 的 `latest` 版本；安装时同时记录各服务可调用工具的模型清单 | `opencode-<版本>` | `opencode-current` | 没有常驻服务；每个 Portal 会话由 `management_portal/execution/providers/opencode_bridge.py` 启动一个 `opencode serve` |
 | Google Antigravity | ACP 注册表中 `antigravity-acp` 的 `agent.json` 声明的版本，归档只从 `dl.google.com` 下载 | `antigravity-<版本>` | `antigravity-current`，校验通过后写入 `.portal-validated` 才计为已安装 | 没有常驻服务；ACP 适配器为每个绑定启动原生 agent |
 
 实例将每个稳定入口的绝对路径显式保存在 `config/site.json` 的 `deployment.providers` 中：Codex 用 `codex_binary`，Claude SDK 用 `claude_runtime_current`，Claude daemon 代码包用 `claude_app_server_current`，Kimi 用 `kimi_runtime_current`，DSH 用 `dsh_runtime_current`，OpenCode 用 `opencode_runtime_current`。这些字段保存软链接本身的位置，版本目录由链接目标选择；路径解析仅规范化父目录，保留最后一级链接。运行时更新器、客户端和服务安装器使用相同字段，显式路径非法时报告错误，不改用另一程序。未配置的源码安装保留首次接入发现与平台引导默认值。
@@ -69,7 +69,7 @@ Claude 原生 session/close 指定 session_id 时释放该确切原生会话的�
 
 ## 首次接入的环境准备
 
-AI Backend 页面通过 InstallProviderRuntime 准备所选 Provider。已有可用运行时直接复用，包括开发机现有程序；不强制独立安装或隔离目录，不在接入动作中升级现有可用程序。直连模型 API 无需本地 Agent 程序。缺失的运行时由原 ProviderRuntime.available/stage 和统一激活 owner 完成，沿用更新锁、空闲保护、切换与失败回退，不建立另一套安装器。
+AI Backend 页面用 `GetPortalOperationBinding` 查询 `operation=install_provider_runtime`，使用返回的 Lineage 和脚本路径调用 `RunScript`，在 `arguments.provider` 填写所选 Provider 标识。调用者需要该运维 Lineage 的 `@admin`。已有可用运行时直接复用，包括开发机现有程序；不强制独立安装或隔离目录，不在接入动作中升级现有可用程序。直连模型 API 无需本地 Agent 程序。缺失的运行时由原 ProviderRuntime.available/stage 和统一激活 owner 完成，沿用更新锁、空闲保护、切换与失败回退，不建立另一套安装器。
 
 任务在服务端异步运行，preparations 记录 preparing、ready、pending、failed 及进程身份。页面可关闭并重新打开观察；进程退出或本进程任务已结束而状态仍 preparing 时标为 interrupted，可重试。准备失败仅返回安全提示；原始安装器错误不进入页面。运行时准备与账号授权、服务可执行性分别判断，实际模型回复由账号接入测试验证。Codex 在程序尚未安装时允许先登记，登录或执行检查时沿原服务控制入口补齐实例；程序路径优先使用站点配置和 PATH 里的现有程序，再用受管路径。Claude 的未运行 daemon 不视为有活跃任务。
 
@@ -107,9 +107,9 @@ Codex 的每个执行账号由登记中的 `account_id` 标识，并关联供会
 | 账号目录 `CODEX_HOME` | 账号登记中的 `config.account_dir`，保存该账号的凭据、配置与原生会话；放在哪里由主机用户决定（《Portal 实例协议》「执行账号目录」） |
 | 连接端点 | 实例 `runtime/` 下的 `s/codex-<account_id>.sock`。文件名沿用账号端点标识；POSIX 上这是 Host 写入的私有连接描述符（Windows 描述符位于 `runtime/ipc/`），记录 Codex 回环 WebSocket 的端口与 capability token，客户端读取后连接该账号实例 |
 | 定义来源 | `scripts/instance_service_definitions.py` 遍历实例清单的 `services.components`，交给对应平台渲染器生成各组件定义 |
-| 已安装定义 | Linux 用户 systemd 目录中的 `<service_prefix>-codex-app-server@<account_id>.service`；每个已登记账号有独立定义。`scripts/instance_services.py` 安装并核对归属，`service_runtime` 从清单解析程序与账号目录 |
+| 已安装定义 | Linux 用户 systemd 目录中的 `<service_prefix>-codex-app-server@<account_id>.service`；每个已登记账号有独立定义。`management_common/instance_services.py` 安装并核对归属，`service_runtime` 从清单解析程序与账号目录 |
 
-账号登记入口与登录完成流程经 `account_hosting` 调用服务控制面；服务控制面负责登记组件、安装定义、启停和移除实例。常规定义安装只安装并 reload，实例的启停属于显式账号生命周期操作。登记停用只阻止新工作派发，保留现有进程；删除必须满足账号空闲条件，具体规则见 decision_7956d7cb4bde。
+账号登记入口与登录完成流程经 `account_hosting` 调用服务控制面；服务控制面负责登记组件、安装定义、启停和移除实例。常规定义安装只安装并 reload，实例的启停属于显式账号生命周期操作。登记停用只阻止新工作派发，保留现有进程；删除必须满足账号空闲条件，具体规则见 [AI 执行账号登记与管理页：Provider、执行账号与模型 API](../accounts/backend-registration.md)。
 
 所有账号组件使用同一套平台渲染规则、当前 Codex 运行时与 `management_portal.codex_app_server_host` 启动入口；可执行文件从当前部署配置派生，账号目录取自账号登记。Host 在账号目录作为进程工作目录的条件下启动 `codex app-server`，线程任务的工作目录继续由每次请求单独设置。每个实例有独立的账号目录与连接端点，登录身份、连接和原生会话不会在账号间混用。
 
@@ -128,7 +128,7 @@ Codex 的每个执行账号由登记中的 `account_id` 标识，并关联供会
 
 ## 相关实现与测试
 
-更新检查的实现在 `management_portal/execution/provider_updates.py`，入口脚本是 `scripts/update_provider_runtimes.py`，首次安装 DSH 运行时由 `scripts/prepare_agent_runtimes.py` 完成。`tests/cases/test_provider_updates.py` 验证：每个 Portal 安装运行时的 Provider 都声明了运行时类、只在空闲时切换、DSH 的 `dsh-llm` 单独更新也会触发安装、目标 LLM 要求的 Cordis 依赖用于独立安装且保留仓库运行时、服务重启失败时退回原版本，以及安装不完整的 Kimi 目录会在切换前重新安装。
+更新检查的实现在 `management_portal/execution/providers/updates.py`，入口脚本是 `scripts/update_provider_runtimes.py`，首次安装 DSH 运行时由 `scripts/prepare_agent_runtimes.py` 完成。`tests/core/execution/test_provider_updates.py` 验证：每个 Portal 安装运行时的 Provider 都声明了运行时类、只在空闲时切换、DSH 的 `dsh-llm` 单独更新也会触发安装、目标 LLM 要求的 Cordis 依赖用于独立安装且保留仓库运行时、服务重启失败时退回原版本，以及安装不完整的 Kimi 目录会在切换前重新安装。
 
 Claude SDK 的安装统一调用 `ClaudeRuntime.stage`；`scripts/install_claude_code_backend` 使用同一入口，并从 `requirements-claude-code.txt` 读取配套依赖。声明的 SDK 版本用于首次安装，已经安装的更高版本继续保留。Portal 自己的 daemon 代码另按 app-server 版本复制安装，源码发布和 daemon 副本启用需要分别确认。更新检查与待切换启用共用状态文件锁和原子保存流程。
 

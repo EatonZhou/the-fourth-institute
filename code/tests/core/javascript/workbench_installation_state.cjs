@@ -18,8 +18,8 @@ const workbenchScripts = new Set(portalWorkbenchScripts(staticRoot));
 const createHarness = () => harness({sourceTransform: (name, text) =>
   workbenchScripts.has(name) ? source(name) : text});
 const stateSource = source('portal_state.js');
-const lineageSource = source('lineage_workbench.js');
-const chatTargetsSource = source('lineage_workbench_chat_targets.js');
+const lineageSource = source('lineage_workbench.mjs');
+const chatTargetsSource = source('lineage_workbench_chat_targets.mjs');
 function expression(text, predicate) {
   let selected;
   traverse(babelParse(text), {enter(p) { if (predicate(p.node)) { assert.equal(selected, undefined); selected = p.node; } }});

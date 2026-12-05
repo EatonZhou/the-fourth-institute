@@ -83,7 +83,7 @@ def test_installation_view_respects_instance_and_existing_entry(tmp_path, monkey
     for packaging in (False, True):
         result = entry('fixture-user', packaging=packaging)
         if minimal and not registered:
-            assert result == {'schema': 'tfi.installation-view.v1',
+            assert result == {'schema': 'tfi.installation-view',
                               'view': 'packaging' if packaging else 'development',
                               'module': '/static/minimal_installation.js'}
         else:

@@ -86,6 +86,19 @@ def test_moves_removals_relations_and_notes_keep_the_map_consistent():
         apply(document)
 
 
+def test_direction_removal_keeps_revision_and_records_deletion():
+    from management_common.state import deletions
+    created = store.apply("removed-map", 0, [{"op": "add_direction", "title": "Arm", "key": "a"}],
+                          actor="alice", resident=False)
+    key = created["created"]["a"]
+    store.apply("removed-map", 1, [{"op": "remove_direction", "direction_id": key}], actor="alice", resident=False)
+    assert store.direction(key) is None
+    assert store.read("removed-map", revision=1)["directions"][0]["direction_id"] == key
+    with store.database().read() as conn:
+        receipt = deletions.get(conn, "direction", key)
+        assert (receipt["project_id"], receipt["deleted_by"]) == ("removed-map", "alice")
+
+
 def test_the_store_keeps_revisions_history_layout_and_project_identity():
     """地图按修订提交：过期的修订被拒绝，历史修订可以读回，布局不进入修订；方向登记在项目之下，随项目改名或删除"""
     project = "MapProject"
@@ -115,7 +128,7 @@ def test_the_store_keeps_revisions_history_layout_and_project_identity():
     with pytest.raises(ValueError):
         store.update_layout(project, {"direction_ffffffffffff": {"x": 1, "y": 1}}, actor="alice")
 
-    assert store.direction(direction_id) == {"project_id": project, "created_by": "alice", "removed": False}
+    assert store.direction(direction_id) == {"project_id": project, "created_by": "alice"}
     assert {"resource_id": direction_id, "resource_type": "direction", "project_id": project,
             "created_by": "alice"} in store.permission_records()
     store.record_automation(project, "lineage_000000000001", actor="alice")

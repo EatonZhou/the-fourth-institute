@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 18
+  number: 19
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T04:31:39Z"
+  updated_at: "2026-12-05T19:21:43Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_6199a7a36480"
 importance: 8
 metaness: 2
 ai_generated: true
@@ -84,7 +84,7 @@ UI Association（界面关联）是 Portal 为每位登录用户在服务端保�
 
 ## 存储与并发
 
-关联保存在 PostgreSQL 的 `portal_ui.associations` 表中，主键为 `(actor, namespace, association_key)`。每条关联单独一行，值保存在有大小限制的 `value_json`，更新时间保存在 `updated_at`。同一 schema 的 `user_preferences` 按用户保存偏好，`favorites` 按用户、界面和资源保存收藏：Project 和 Lineage 收藏使用 `surface='lineage'`，Resident 收藏使用 `surface='resident'`，论文收藏使用 `surface='paper'`。导航列出用户能访问的全部对象，Portal 不保存“在导航中显示或隐藏”的偏好；收藏只决定“我的收藏”视图和星标（decision_6eac174d85bf）。
+关联保存在 PostgreSQL 的 `portal_ui.associations` 表中，主键为 `(actor, namespace, association_key)`。每条关联单独一行，值保存在有大小限制的 `value_json`，更新时间保存在 `updated_at`。`favorites` 按用户、界面和资源保存收藏：Project 和 Lineage 收藏使用 `surface='lineage'`，Resident 收藏使用 `surface='resident'`，论文收藏使用 `surface='paper'`。导航列出用户能访问的全部对象，Portal 不保存“在导航中显示或隐藏”的偏好；收藏只决定“我的收藏”视图和星标（decision_6eac174d85bf）。
 
 写入和删除都在一个数据库事务中完成：
 

@@ -1,4 +1,5 @@
 'use strict';
+const {fixtureScript} = require('../../support/native_fixture_modules.cjs');
 const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
 
 // The read receipt of a Resident's conversation: sent while the reader can
@@ -29,7 +30,7 @@ w.eval(input.routeScript);
 for (const name of ['portal_state.js', 'portal_page_state.js', 'portal_text.js', 'portal_ui_primitives.js', 'portal_ui.js',
   'portal_overlay.js', 'portal_resource_chips.js', 'portal_image_editor.js', 'portal_editor_open_service.js',
   'portal_command_registry.js', 'portal_workbench_context.js', ...portalWorkbenchScripts(), 'resident_protocol.js', ...chatWorkspaceScripts()]) {
-  w.eval(fs.readFileSync(fixtureStaticPath(name), 'utf8'));
+  w.eval(fixtureScript(fixtureStaticPath(name)));
 }
 const frame = async () => {
   await new Promise(resolve => w.requestAnimationFrame(() => resolve()));

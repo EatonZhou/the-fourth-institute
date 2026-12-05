@@ -1,7 +1,6 @@
 """Account-owned PDF highlights, isolated by Paper and PDF fingerprint."""
 from __future__ import annotations
 
-import json
 import math
 import re
 
@@ -25,10 +24,8 @@ def _scope(actor, paper_id, document):
 def list_highlights(actor, paper_id, document):
     prefix = _scope(actor, paper_id, document)
     with presentation_store.database().read() as db:
-        rows = db.execute("""SELECT value_json FROM associations
-            WHERE actor=%s AND namespace=%s AND left(association_key,length(%s))=%s
-            ORDER BY association_key""", (actor, NAMESPACE, prefix, prefix))
-        return {"highlights": [row[0] for row in rows]}
+        rows = presentation_store.association_items(db, actor, NAMESPACE, prefix=prefix)
+        return {"highlights": [value for key, value in rows]}
 
 
 def _highlight(value):
@@ -130,11 +127,7 @@ def save_highlight(actor, payload):
     with presentation_store.database().transaction(f"{NAMESPACE}:{actor}:{prefix}") as db:
         key = prefix + identity
         if operation == "delete":
-            db.execute("DELETE FROM associations WHERE actor=%s AND namespace=%s AND association_key=%s",
-                       (actor, NAMESPACE, key))
+            presentation_store.remove_association(db, actor, NAMESPACE, key)
         else:
-            db.execute("""INSERT INTO associations(actor,namespace,association_key,value_json,updated_at)
-                VALUES (%s,%s,%s,%s::jsonb,now()) ON CONFLICT(actor,namespace,association_key)
-                DO UPDATE SET value_json=excluded.value_json,updated_at=excluded.updated_at""",
-                       (actor, NAMESPACE, key, json.dumps(value)))
+            presentation_store.write_association(db, actor, NAMESPACE, key, value)
     return {"id": identity, "operation": operation}

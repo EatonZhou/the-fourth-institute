@@ -72,7 +72,7 @@ def test_invalid_workspace_id_rejected(wid):
         owner.workspace_move_target('Named', wid, connection=None)
 
 
-def test_project_absent_or_tombstoned_is_not_a_destination(registry):
+def test_project_absent_or_retired_is_not_a_destination(registry):
     with registry.readonly_snapshot() as conn:
         with pytest.raises(KeyError):
             owner.workspace_move_target('Missing', WID, connection=conn)

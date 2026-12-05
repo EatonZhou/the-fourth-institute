@@ -1,4 +1,3 @@
-// @classic PortalWorkspaceSurfaceSelectionEvents
 export default (() => {
   "use strict";
 

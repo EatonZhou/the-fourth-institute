@@ -21,8 +21,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Callable, Iterator
 
 from management_common.backoff import next_delay
-from management_common.file.lock import try_lock_descriptor, unlock_descriptor
-from management_common.portal.paths import path as portal_path
+from ..agent_data.data_store import get_agent_data_store
 
 from .codex.app_server_mcp import CodexMcpConfig
 from .codex_app_server_protocol import (
@@ -39,7 +38,6 @@ if TYPE_CHECKING:
     from .codex_app_server_rpc import CodexRpcConnection
 
 
-THREAD_LOCK_ROOT = portal_path("runtime") / "codex-app-server-threads"
 DEFAULT_IDLE_UNSUBSCRIBE_SECONDS = 5 * 60 * 60
 DEFAULT_MAX_LOADED_THREADS = 30
 THREAD_LOCK_POLL_INTERVAL_SECONDS = 0.25
@@ -107,27 +105,17 @@ def codex_thread_execution_lock(
     safe_thread_id = str(thread_id or "").strip()
     if not safe_thread_id:
         raise ValueError("thread_id required")
-    root = THREAD_LOCK_ROOT
-    root.mkdir(parents=True, exist_ok=True)
-    lock_name = hashlib.sha256(safe_thread_id.encode("utf-8")).hexdigest() + ".lock"
-    with (root / lock_name).open("a+", encoding="utf-8") as stream:
-        acquired = False
-        try:
-            while not acquired:
-                if cancellation_requested and cancellation_requested():
-                    raise InterruptedError(
-                        f"Codex thread lock cancelled for {safe_thread_id}"
-                    )
-                acquired = try_lock_descriptor(stream.fileno())
-                if not acquired:
-                    if not blocking:
-                        yield False
-                        return
-                    time.sleep(max(0.01, float(poll_interval_seconds)))
-            yield True
-        finally:
-            if acquired:
-                unlock_descriptor(stream.fileno())
+    database = get_agent_data_store().database
+    identity = f"{database.schema}:codex-thread:{safe_thread_id}".encode()
+    key = int.from_bytes(hashlib.sha256(identity).digest()[:8], "big", signed=True)
+    while True:
+        if cancellation_requested and cancellation_requested():
+            raise InterruptedError(f"Codex thread lock cancelled for {safe_thread_id}")
+        with database.advisory_lock(key, blocking=False) as acquired:
+            if acquired or not blocking:
+                yield acquired
+                return
+        time.sleep(max(0.01, float(poll_interval_seconds)))
 
 
 @dataclass(frozen=True)

@@ -1,5 +1,4 @@
 """Resource transactions for selecting active Workspace dependencies during creation."""
-from management_common.resource.lifecycle import current_lifecycle
 from ..errors import WorkspaceRetired
 from .store import get_workspace_store
 
@@ -34,27 +33,8 @@ def require_active_workspaces(workspace_ids, *, connection, allow_unregistered=F
         raise WorkspaceRetired()
 
 
-def recoverable_workspace_dependencies(resource_id, *, actor, operation_id, payload, workspace_ids, scope_id=None):
-    """A uniquely matched unfinished old allocation may finish under its original NULL."""
-    from ..creation import (
-        CreationDependencyUnknown, creation_dependency_record, creation_operation_key,
-    )
-
+def active_workspace_dependencies(workspace_ids):
     ids = tuple(sorted(set(workspace_ids)))
-    key = creation_operation_key(actor, operation_id)
-    workspaces = get_workspace_store()
-    with workspaces.database.transaction() as connection:
-        workspaces.cleanup.lock(connection)
+    with get_workspace_store().database.transaction() as connection:
         require_active_workspaces(ids, connection=connection)
-        try:
-            row = creation_dependency_record(key, connection=connection)
-        except CreationDependencyUnknown:
-            # The typed prepare path owns schema creation and rejects any old
-            # NULL or conflicting row. Never choose legacy from missing proof.
-            return ids
-        if (row and not row["completed"] and not row["aborted"]
-                and row["workspace_dependencies"] is None
-                and matches_creation(row, key=key, resource_id=resource_id, actor=actor,
-                                      scope_id=current_lifecycle() if scope_id is None else scope_id, payload=payload)):
-            return None
     return ids

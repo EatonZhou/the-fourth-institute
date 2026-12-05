@@ -677,7 +677,7 @@ def test_resource_backup_route_reads_daily_copy_projection() -> None:
     """资源备份接口返回每日副本概览"""
     server, thread, base = _server("sample_admin")
     overview = {
-        "schema": "tfi.resource-backup-overview.v2",
+        "schema": "tfi.resource-backup-overview",
         "health": {"status": "healthy"},
     }
     try:
@@ -990,7 +990,7 @@ def test_repo_description_route_generates_and_notifies_resource_index() -> None:
     server, thread, base = _server("CASE-A")
     repo_id = "repo_0123456789ab"
     generated = {
-        "schema": "tfi.repo-descriptions.v1",
+        "schema": "tfi.repo-descriptions",
         "requested_count": 1,
         "generated_count": 1,
         "skipped_count": 0,

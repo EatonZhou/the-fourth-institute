@@ -10,7 +10,7 @@ export function explorationSearchIndex(model, designTitles = {}) {
   const designs = new Map();
   for (const evidence of model.evidence) {
     if (evidence.kind !== 'design') continue;
-    const key = evidence.frozen.address;
+    const key = evidence.frozen?.address || evidence.address;
     const label = designTitles[key] || evidence.symbol.replace(/^#+\s*/, '') || evidence.claim;
     if (!designs.has(key)) designs.set(key, { type: 'design', id: evidence.id, label,
       category: '设计依据', description: evidence.claim, terms: label });

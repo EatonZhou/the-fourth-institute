@@ -21,53 +21,8 @@
     <link rel="stylesheet" href="/static/portal_design_system.css" data-portal-skin="default" />
     <link rel="stylesheet" href="/static/portal_themes.css" data-portal-skin-provider="themes" />
     <link rel="stylesheet" href="/static/portal_board_toolbar.css" />
-    <script data-portal-script-group="portal-foundation"></script>
-    <script src="/static/portal_page_state.js"></script>
-    <script src="/static/portal_api.js"></script>
-    <script src="/static/portal_instruction_client.js"></script>
-    <script src="/static/portal_resident_service.js"></script>
-    <script src="/static/portal_passkeys.js"></script>
-    <script src="/static/portal_identity.js"></script>
-    <script src="/static/portal_overlay.js"></script>
-    <script src="/static/portal_events.js"></script>
-    <script src="/static/portal_refresh_coordinator.js"></script>
-    <script src="/static/portal_conversation_store.js"></script>
-    <script src="/static/portal_ui_primitives.js"></script>
-    <script src="/static/portal_nav.js"></script>
-    <script src="/static/portal_resource_routes.js"></script>
-    <script src="/static/resource_tabs.js"></script>
-    <script src="/static/resident_protocol.js"></script>
-    <script src="/static/resident_projection.js"></script>
-    <script src="/static/portal_ui.js"></script>
-    <script src="/static/portal_form_controls.js"></script>
-    <script src="/static/portal_button_tooltips.js"></script>
-    <script src="/static/portal_toolbar.js"></script>
-    <script src="/static/portal_board_toolbar.js"></script>
-    <script src="/static/portal_detail_surface.js"></script>
-    <script src="/static/portal_resource_header.js"></script>
-    <script src="/static/portal_semantic_search.js"></script>
-    <script src="/static/portal_resource_detail.js"></script>
-    <script src="/static/portal_resource_chips.js"></script>
-    <script src="/static/portal_file_links.js"></script>
-    <script src="/static/portal_preview_contract.js"></script>
-    <script src="/static/portal_preview_runtime.js"></script>
-    <script src="/static/portal_pdf_preview.js"></script>
-    <script src="/static/portal_preview_renderers.js"></script>
-    <script src="/static/portal_editor_open_service.js"></script>
-    <script src="/static/portal_command_registry.js"></script>
-    <script src="/static/portal_workbench_context.js"></script>
-    <script data-portal-script-group="portal-workbench"></script>
-    <script src="/static/portal_document_statistics.js"></script>
-    <script data-portal-script-group="portal-workspace-surface"></script>
-    <script src="/static/portal_board_shell.js"></script>
-    <script src="/static/portal_image_editor.js"></script>
-    <script src="/static/portal_model_api_settings.js"></script>
-    <script src="/static/portal_resident_runtime_controller.js"></script>
-    <script data-portal-script-group="chat-workspace"></script>
-    <script src="/static/portal_command_palette.js"></script>
-    <script src="/static/vendor/d3/d3.v7.9.0.min.js"></script>
     <!-- release-peer --><link rel="stylesheet" href="/static/knowledge_board.css" />
-    <script src="/static/markdown.js"></script>
+    <!-- release-peer --><script type="module" src="/static/knowledge_board_page.mjs"></script>
   </head>
   <body class="portalBoardShell knowledgeInitializing">
     <header class="resourceSectionPageHeader">
@@ -279,20 +234,20 @@
       </div>
     </div>
 
-    <!-- release-peer --><script src="/static/knowledge_board_common.js"></script>
-    <!-- release-peer --><script src="/static/knowledge_board_filters.js"></script>
-    <!-- release-peer --><script src="/static/knowledge_board_search.js"></script>
-    <!-- release-peer --><script src="/static/knowledge_board_render.js"></script>
-    <!-- release-peer --><script src="/static/knowledge_board_loading.js"></script>
-    <!-- release-peer --><script src="/static/knowledge_board_detail_metadata.js"></script>
-    <!-- release-peer --><script src="/static/knowledge_board_detail_files.js"></script>
-    <!-- release-peer --><script src="/static/knowledge_board_detail_graph.js"></script>
-    <!-- release-peer --><script src="/static/knowledge_board_detail.js"></script>
-    <!-- release-peer --><script src="/static/knowledge_board_chat.js"></script>
-    <!-- release-peer --><script src="/static/knowledge_board_map.js"></script>
-    <!-- release-peer --><script src="/static/knowledge_board_map_canvas.js"></script>
-    <!-- release-peer --><script src="/static/knowledge_board_radar.js"></script>
-    <!-- release-peer --><script src="/static/knowledge_board_archive.js"></script>
-    <!-- release-peer --><script src="/static/knowledge_board.js"></script>
+    <!-- release-peer --><script defer src="/static/knowledge_board_common.js"></script>
+    <!-- release-peer --><script defer src="/static/knowledge_board_filters.js"></script>
+    <!-- release-peer --><script defer src="/static/knowledge_board_search.js"></script>
+    <!-- release-peer --><script defer src="/static/knowledge_board_render.js"></script>
+    <!-- release-peer --><script defer src="/static/knowledge_board_loading.js"></script>
+    <!-- release-peer --><script defer src="/static/knowledge_board_detail_metadata.js"></script>
+    <!-- release-peer --><script defer src="/static/knowledge_board_detail_files.js"></script>
+    <!-- release-peer --><script defer src="/static/knowledge_board_detail_graph.js"></script>
+    <!-- release-peer --><script defer src="/static/knowledge_board_detail.js"></script>
+    <!-- release-peer --><script defer src="/static/knowledge_board_chat.js"></script>
+    <!-- release-peer --><script defer src="/static/knowledge_board_map.js"></script>
+    <!-- release-peer --><script defer src="/static/knowledge_board_map_canvas.js"></script>
+    <!-- release-peer --><script defer src="/static/knowledge_board_radar.js"></script>
+    <!-- release-peer --><script defer src="/static/knowledge_board_archive.js"></script>
+    <!-- release-peer --><script defer src="/static/knowledge_board.js"></script>
   </body>
 </html>

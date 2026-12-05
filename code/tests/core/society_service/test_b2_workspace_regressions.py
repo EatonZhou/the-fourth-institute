@@ -125,7 +125,7 @@ def test_owned_workspace_projection_does_not_create_reference_bindings(tmp_path)
 
     :module: platform.core"""
     from management_portal.society_service.resident.record_domain import set_resident_owned_workspace_binding as _set_resident_owned_workspace_binding
-    record = {"resident_id": "resident_aaaaaaaaaaaa", "folder_schema": "lineage-folder-v3", "workspace_path": str(tmp_path),
+    record = {"resident_id": "resident_aaaaaaaaaaaa", "folder_schema": "lineage-folder", "workspace_path": str(tmp_path),
               "workspace_paths": [str(tmp_path / "unrequested")], "workspace_bindings": []}
     _set_resident_owned_workspace_binding(record)
     assert record["workspace_bindings"] == []

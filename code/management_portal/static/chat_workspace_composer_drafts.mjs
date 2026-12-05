@@ -1,5 +1,4 @@
 import PortalChatWorkspaceRefs from "./chat_workspace_refs.mjs";
-// @classic PortalChatWorkspaceComposerDrafts
 export default (() => {
   // One Workspace's drafts: the message being written, saved per conversation
   // (decision_f560803947c6). An edit is saved after a pause, and at once when

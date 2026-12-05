@@ -98,19 +98,47 @@ def binding() -> OwnerBinding:
         recover_projections=recover_projections,
         recover_interrupted={"RelayRequest": _access_scope(recover_relay),
                              "DeliverMessage": _access_scope(conversation.recover_prepared_delivery)},
-        observed_outcomes=frozenset({"DeliverMessage", "ClearContext", "ForkResident"}),
+        observed_outcomes=frozenset({"DeliverMessage", "ClearContext", "ForkResident",
+                                     *blackboard.HANDLERS, *shared_state.HANDLERS}),
         verify_owner_result={"ForkResident": fork_result_visible},
         authorization_arguments=authorization_arguments,
     )
 
 
+def authorize_script_instruction(declaration, arguments, context, *, instruction_id=""):
+    from management_common.portal_operations import bound_operation, operation_requirement, standard_invocation
+    from management_portal import permission_system
+    from management_portal.hatg.contracts import InstructionError
+
+    if declaration.name == "RunScript":
+        operation = bound_operation(arguments)
+        if operation:
+            requirement = operation_requirement(operation, arguments)
+            if not requirement or not permission_system.allows_roles(context.caller, [requirement]):
+                raise PermissionError("当前身份缺少执行该运维操作的权限")
+            if operation == "colab_session" and standard_invocation(arguments):
+                return
+    try:
+        return permission_system.authorize_instruction(declaration, arguments, context, instruction_id=instruction_id)
+    except InstructionError as error:
+        if declaration.name != "GetScriptRun" or error.code not in {"instruction.forbidden", "instruction.not_found"}:
+            raise
+        from ..script_runs import store
+        row = store.get(arguments["script_run_id"])
+        if (row and row["lineage_id"] == arguments["lineage_id"] and row["caller_id"] == context.caller
+                and bound_operation(row) == "colab_session" and standard_invocation(row)):
+            requirement = operation_requirement("colab_session", row)
+            if requirement and permission_system.allows_roles(context.caller, [requirement]):
+                return
+        raise
+
+
 def build_kernel() -> InstructionKernel:
-    from management_portal.permission_system import authorize_instruction
     from management_portal.hatg.store import ExecutionStore
     from management_portal.society_service.state_store import get_lineage_data_store
 
     return InstructionKernel(
         binding(),
         store=ExecutionStore(get_lineage_data_store().database),
-        authorizer=authorize_instruction,
+        authorizer=authorize_script_instruction,
     )

@@ -2,14 +2,14 @@
 
 DeepSeek Harness（简称 DSH）是 DeepSeek 发布的本地 Agent 运行时。它以 npm 包 `@deepseek-ai/dsh` 的形式安装，在本机用 Node.js 运行，调用绑定 API 提供的模型，并提供 shell、文件读写、文件搜索、todo 列表和网页工具。Portal 把它作为一种原生 Provider（后端名 `dsh`）：Resident 选择 DSH 后，每个 Portal 会话按需启动一个自己的 DSH 进程，Portal 通过 Unix socket 请求它运行一轮对话、中断或释放会话。
 
-本 Design 说明 DSH 在 Portal 中能做什么、会话和进程怎样对应、凭据和环境怎样传入、一轮对话怎样运行，以及断线或 Worker 换代后怎样避免重复执行。所有原生 Provider 共用的执行、事件与中断契约见 decision_425e428410e0；执行账号与额度保护见 decision_d40f59f5508f；运行时的安装与自动更新见 decision_e587fe1c472e；系统指令的生成见 decision_ef1d6c925955。
+本 Design 说明 DSH 在 Portal 中能做什么、会话和进程怎样对应、凭据和环境怎样传入、一轮对话怎样运行，以及断线或 Worker 换代后怎样避免重复执行。所有原生 Provider 共用的执行、事件与中断契约见 [Provider Adapter 的统一执行、事件与中断契约](adapter-contract.md)；执行账号与额度保护见 [ExecutionService 执行账号：目录、额度观察、接单阈值与调度设置](../accounts/execution-accounts.md)；运行时的安装与自动更新见 [Provider 运行时的安装、依赖更新与 Codex App Server 部署](runtime-installation.md)；系统指令的生成见 decision_ef1d6c925955。
 
 ## 基本概念
 
 - **路线**：DSH 的 api_profile 执行账号通过 config.api_id 显式绑定已启用且支持 Anthropic Messages 的模型 API；route 默认为 account_id。地址、密钥、默认模型和模型目录来自该 API，用量归属于其 billing_account_id。既有 deepseek 路线及其会话身份保留；尚未建立执行账号登记的旧服务路线仍按 model_api_store.route_api_id 显式解析，不按厂商扫描或回退其他接口。已有账号登记优先，停用或失效时不回退。
 - **DSH 会话**：DSH 保存的一段连续对话，用会话 ID（形如 `dsh-<32 位十六进制>`）标识，在 Portal 会话记录中作为原生会话 ID 保存。
 - **会话进程**：服务一个 DSH 会话的 Node.js 进程。每个会话最多一个进程，第一次需要时启动，空闲一段时间后自行退出，下次需要时再从磁盘上的会话记录恢复。
-- **Portal 桥接插件**：Portal 仓库中的 `management_portal/dsh_runtime/bridge.mjs`，以插件 `portal-control` 的身份加载进会话进程。它在 Unix socket 上接收 Portal 的请求，调用 DSH 的公开服务运行对话，并把事件和工具调用转回 Portal。协议名为 `tfi.native-agent.v1`，每条消息是一行 JSON。
+- **Portal 桥接插件**：Portal 仓库中的 `management_portal/dsh_runtime/bridge.mjs`，以插件 `portal-control` 的身份加载进会话进程。它在 Unix socket 上接收 Portal 的请求，调用 DSH 的公开服务运行对话，并把事件和工具调用转回 Portal。协议名为 `tfi.native-agent`，每条消息是一行 JSON。
 - **稳定 turn ID**：Portal 为每一轮对话分配、重试时保持不变的 ID。DSH 用它识别重复请求，保证同一轮只执行一次。
 - **运行时目录**：已安装的 DSH npm 包和桥接插件所在目录，默认通过 Provider 运行时根下的 `dsh-runtime-current` 链接访问（Provider 运行包属于代码层依赖，放在代码目录的 `dependencies/` 下）。
 
@@ -26,7 +26,7 @@ DeepSeek Harness（简称 DSH）是 DeepSeek 发布的本地 Agent 运行时。�
 - **可选模型和推理强度来自路线条目。** 路线条目中已启用的模型都可选；每个模型的推理强度只保留条目声明的 `low`、`high`、`max` 三种。条目的默认模型必须已启用，否则这条路线的目录无效。请求中的模型或推理强度不在目录中时，这一轮在启动 DSH 前失败；推理强度留空时 DSH 使用 `high`。
 - **DSH 只接受已授权的完整访问执行。** 一轮请求必须是 owner 执行，权限配置为 `owner` 或 `danger-full-access`，文件系统授权方式为 `A`（完整访问）；其他授权方式在进入 DSH 前就被拒绝。DSH 的沙箱策略固定为完整访问，工作区根目录是本轮的工作目录。
 - **直接输入图片的请求失败。** 其他文件通过已授权的资源引用和 shell 工具读取。
-- **Fork 和切换 Provider 使用 Portal 保存的上下文。** DSH 没有原生 Fork。`ForkResident`、`RestartSession` 以 DSH 为目标时，Portal 把 AgentData 中保存的可移植上下文作为第一轮的上下文种子交给一个新的 DSH 会话（decision_c47a13e8b962）。继承的记录放在这一轮提示的最前面，后面仍是 Portal 为新 Resident 本轮放上的身份说明、消息和授权上下文；来源会话的启动指令不进入继承记录，包括 DSH 在自己会话里记下的系统消息和开发者消息。
+- **Fork 和切换 Provider 使用 Portal 保存的上下文。** DSH 没有原生 Fork。`ForkResident`、`RestartSession` 以 DSH 为目标时，Portal 把 AgentData 中保存的可移植上下文作为第一轮的上下文种子交给一个新的 DSH 会话（[Resident Session 重启、账号切换与上下文清空](../routing/session-account-switch.md)）。继承的记录放在这一轮提示的最前面，后面仍是 Portal 为新 Resident 本轮放上的身份说明、消息和授权上下文；来源会话的启动指令不进入继承记录，包括 DSH 在自己会话里记下的系统消息和开发者消息。
 - **Resident 的初始说明随用户消息发送。** Resident 请求附带初始说明时，DSH 把它放进本轮的用户消息；系统指令的传递见下文“一轮对话”。
 
 ## 会话与进程
@@ -109,7 +109,7 @@ DshClient 每次启动进程时在状态目录下重新生成配置目录 `profi
 Resident 的“允许开启 sub agent”打开时，DSH 的模型多一个 `subagent` 工具，参数是简短的任务描述（`description`）和任务提示（`prompt`）。DSH 在同一进程里为子 Agent 新建一个会话，会话头记下父会话 ID 和来源 `subagent`；子 Agent 使用与父会话相同的路线、模型和本地工具，没有 Portal 工具，也不能再启动子 Agent。工具调用一直等到子 Agent 结束，结果是子 Agent 最后的回答，所以子 Agent 运行在这一轮之内，取消这一轮也会取消它。
 
 - **子 Agent 的步骤按调用归属转给 Portal。** 子会话的记录不带父调用的 ID。子会话第一条 `subagent/descriptor` 事件的 `label` 就是那次调用的 `description`，桥接插件据此把子会话对应到这一轮中还没有对应的 `subagent` 调用（描述相同时按调用顺序）；对应之前的事件在对应后补发。子会话的助手消息、工具调用和任务提示按一轮对话的同样规则转换，包装成 `subagent/event`（`traceKey` 为子会话 ID，`parentToolUseId` 为父调用 ID，`model` 为子会话最近一次请求的模型）；DSH 为子 Agent 生成的系统提示不转发。Worker 交接后，新的 Worker 收到父会话和子会话中尚未发送的事件。
-- **Chat 显示与其他 Provider 相同的子 Agent 卡片。** DshClient 把桥接事件交给 `DshSubagentCards`（`management_portal/dsh_subagent_cards.py`）：父会话的 `subagent` 调用开始时发出运行中的卡片（`subagent/progress`），子 Agent 每走一步更新一次，调用返回结果时发出完成卡片（类型 `subagentRun` 的 `item/completed`，状态 `completed`、`failed` 或 `stopped`，种类显示为“通用”）。卡片用量是子会话各次请求之和：桥接插件把子会话每条助手消息的用量作为 `thread/tokenUsage/updated` 放进 `subagent/event`，input 含缓存读写。子 Agent 的步骤另外记入它自己的 `subagent_trace` 序列。
+- **Chat 显示与其他 Provider 相同的子 Agent 卡片。** DshClient 把桥接事件交给 `DshSubagentCards`（`management_portal/execution/providers/dsh_subagent_cards.py`）：父会话的 `subagent` 调用开始时发出运行中的卡片（`subagent/progress`），子 Agent 每走一步更新一次，调用返回结果时发出完成卡片（类型 `subagentRun` 的 `item/completed`，状态 `completed`、`failed` 或 `stopped`，种类显示为“通用”）。卡片用量是子会话各次请求之和：桥接插件把子会话每条助手消息的用量作为 `thread/tokenUsage/updated` 放进 `subagent/event`，input 含缓存读写。子 Agent 的步骤另外记入它自己的 `subagent_trace` 序列。
 - **可以单独停止一个子 Agent，这一轮继续。** 运行中卡片的“停止”经 Execution 输入控制到 DshClient 的 `stop_subagent`，桥接 `subagent/stop` 找到这次调用对应的子 Agent，按父 Agent 的方式取消它（`ctx.agents.get(子会话).cancel({kind: 'parent'})`）；子会话还没对应到调用时，对应后立即取消。`subagent` 调用以 “subagent run was cancelled” 和已有的部分回答返回，模型接着这一轮工作。桥接先发 `subagent/stopping`，卡片以已停止结束；调用已有结果时返回 `subagent_finished`，这一轮结束后返回 `no_active_turn`。
 - **DSH 自己完成的压缩记入 AgentData。** DSH 在会话进程里压缩，并把压缩检查点写进会话日志，被替换范围之后的消息保留。每一轮结束后，DshBackend 读取会话日志，把 AgentData 还没有记录的最新一次压缩记为 Provider 压缩（见 decision_b1ab45c4b3ec）；记录失败只写日志，不影响这一轮。
 
@@ -125,19 +125,19 @@ Resident 的“允许开启 sub agent”打开时，DSH 的模型多一个 `suba
 
 ## 运行时包
 
-`management_portal/dsh_runtime/package.json` 是共享运行时的包模板，列出 DSH 的 npm 依赖 `@deepseek-ai/cordis`、`@deepseek-ai/dsh`、`@deepseek-ai/dsh-llm`，不写版本。安装共享运行时时，`execution/provider_updates.py` 的 `DshRuntime` 把选定的 `@deepseek-ai/dsh` 与 `@deepseek-ai/dsh-llm` 版本写入运行时目录的 package.json，`@deepseek-ai/cordis` 取该 dsh-llm 版本声明的 peer 依赖。每次启动会话时，DshClient 从自身 Portal 源码复制 bridge.mjs、api_provider.mjs 和 request_timing.mjs 到会话配置目录；第三方依赖从运行时目录加载。`health` 报告运行时中实际安装的 `@deepseek-ai/dsh` 版本。运行时目录缺少 DSH 启动程序时，会话无法启动，错误提示安装经过验证的共享运行时。新版本的安装、验证和切换见 decision_e587fe1c472e。
+`management_portal/dsh_runtime/package.json` 是共享运行时的包模板，列出 DSH 的 npm 依赖 `@deepseek-ai/cordis`、`@deepseek-ai/dsh`、`@deepseek-ai/dsh-llm`，不写版本。安装共享运行时时，`management_portal/execution/providers/updates.py` 的 `DshRuntime` 把选定的 `@deepseek-ai/dsh` 与 `@deepseek-ai/dsh-llm` 版本写入运行时目录的 package.json，`@deepseek-ai/cordis` 取该 dsh-llm 版本声明的 peer 依赖。每次启动会话时，DshClient 从自身 Portal 源码复制 bridge.mjs、api_provider.mjs 和 request_timing.mjs 到会话配置目录；第三方依赖从运行时目录加载。`health` 报告运行时中实际安装的 `@deepseek-ai/dsh` 版本。运行时目录缺少 DSH 启动程序时，会话无法启动，错误提示安装经过验证的共享运行时。新版本的安装、验证和切换见 [Provider 运行时的安装、依赖更新与 Codex App Server 部署](runtime-installation.md)。
 
 ## 相关实现与测试
 
-- `management_portal/execution/provider_catalog.py`：DSH 的 Provider 定义（支持的操作、运行设置、默认路线）。
-- `management_portal/dsh_provider_catalog.py`：路线校验和模型目录。
-- `management_portal/execution/account_adapters.py`：按登记解析执行账号与账单归属。
-- `management_portal/execution/native_options.py`：授权方式与运行设置的校验。
-- `management_portal/execution/dsh_backend.py` 的 `DshBackend`（继承 `native_socket_backend.py` 的 `NativeSocketBackend`）与 `management_portal/execution/native_harness_tools.py`：执行、事件转换入口和 Portal 工具。
-- `management_portal/dsh_client.py`：会话进程的启动、中断与释放。
+- `management_portal/execution/providers/catalog.py`：DSH 的 Provider 定义（支持的操作、运行设置、默认路线）。
+- `management_portal/execution/providers/dsh_provider_catalog.py`：路线校验和模型目录。
+- `management_portal/execution/accounts/adapters.py`：按登记解析执行账号与账单归属。
+- `management_portal/execution/native/options.py`：授权方式与运行设置的校验。
+- `management_portal/execution/providers/dsh/dsh_backend.py` 的 `DshBackend`（继承 `management_portal/execution/native/socket_backend.py` 的 `NativeSocketBackend`）与 `management_portal/execution/native/harness_tools.py`：执行、事件转换入口和 Portal 工具。
+- `management_portal/execution/providers/dsh_client.py`：会话进程的启动、中断与释放。
 - `management_portal/dsh_runtime/bridge.mjs`：桥接插件。
-- `management_portal/dsh_subagent_cards.py`：子 Agent 卡片；`management_portal/execution/provider_turn_usage.py` 的 `read_dsh_turn_usage`：一轮的用量（含子 Agent）。
+- `management_portal/execution/providers/dsh_subagent_cards.py`：子 Agent 卡片；`management_portal/execution/providers/turn_usage.py` 的 `read_dsh_turn_usage`：一轮的用量（含子 Agent）。
 
-测试在 `tests/cases/test_dsh_backend.py`：各 Provider 走同一条执行管线、运行设置在适配器边界转换、无法执行的授权方式被拒绝、DSH 只声明已实现的操作、目录与账号不暴露密钥、子 Agent 工具随“允许开启 sub agent”加载与重启。`tests/cases/test_dsh_bridge_handover.py` 在模拟运行时上驱动真实桥接插件，包括子 Agent 事件与卡片；`tests/cases/test_provider_turn_usage.py` 覆盖子 Agent 用量。`test_live_dsh_postgres_result_recovery_and_followup` 在设置 `PORTAL_TEST_DSH_LIVE` 时用真实 DSH 验证结果恢复和后续一轮。
+测试在 `tests/core/execution/test_dsh_backend.py`：各 Provider 走同一条执行管线、运行设置在适配器边界转换、无法执行的授权方式被拒绝、DSH 只声明已实现的操作、目录与账号不暴露密钥、子 Agent 工具随“允许开启 sub agent”加载与重启。`tests/core/execution/test_dsh_bridge_handover.py` 在模拟运行时上驱动真实桥接插件，包括子 Agent 事件与卡片；`tests/core/execution/test_provider_turn_usage.py` 覆盖子 Agent 用量。`test_live_dsh_postgres_result_recovery_and_followup` 在设置 `PORTAL_TEST_DSH_LIVE` 时用真实 DSH 验证结果恢复和后续一轮。
 
 文件、Shell 和文件搜索插件依赖原生 workingDirectory 服务；会话配置必须加载 dsh-working-directory，并以 Execution 的 cwd 作为 defaultDirectory。仅进程启动或模型回复成功不证明工具可用。tests/cases/test_api_harness_routes.py 使用隔离登记和本地 Messages 服务驱动实际 DSH，核验自定义模型、两种认证、附加请求头以及工具实际写入文件；不使用真实凭据或外部模型。

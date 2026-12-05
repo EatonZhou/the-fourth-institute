@@ -45,7 +45,7 @@ function deletionFixture() {
   vm.runInContext(declarations(chatWorkspaceScripts(),
     ['normalizeResidentTarget', 'residentSessionScope', 'rejectUnavailableTarget', 'showError', 'loadInputHistory']), shared);
   const workspaceMethods = vm.runInNewContext(
-    declarations('chat_workspace_resident_workspace.js', ['sessionScope', 'inputHistoryScope'])
+    declarations('chat_workspace_resident_workspace.mjs', ['sessionScope', 'inputHistoryScope'])
       + '\n({sessionScope, inputHistoryScope})',
     {residentSessionScope: shared.residentSessionScope},
   );
@@ -85,7 +85,7 @@ function deletionFixture() {
       state.chatTarget = {id, key: 'resident:' + id, lineage_id: options.lineageId};
     },
   });
-  vm.runInContext(declarations(['lineage_workbench.js', ...workbenchModuleFiles()], ['deleteResidentFromWorkbench', 'onResidentDeletionPending', 'removeDeletedResidentSurfaces',
+  vm.runInContext(declarations(['lineage_workbench.mjs', ...workbenchModuleFiles()], ['deleteResidentFromWorkbench', 'onResidentDeletionPending', 'removeDeletedResidentSurfaces',
     'clearDeletedResidentLocation', 'loadDetail', 'loadFolder']), ctx);
   return {ctx, target, state, removal, historyRead, calls, notices, primary, secondary, other, location};
 }
@@ -298,7 +298,7 @@ test('Preview save conflict explains failure and keeps the draft on its document
     save: async () => {throw new Error('文件版本冲突，请重新读取后再保存');},
   }, agentPreviewPanelComponent: {setReadError: noop, setSaveError: value => renderedErrors.push(value), setDownload: noop, setPath: noop}};
   f.ctx.loadFolder = () => assert.fail('failed save must not replace content');
-  vm.runInContext(declarations('lineage_workbench_preview_editing.js', ['savePreviewEdit']), f.ctx);
+  vm.runInContext(declarations('lineage_workbench_preview_editing.mjs', ['savePreviewEdit']), f.ctx);
   const result = await f.ctx.savePreviewEdit();
   assert.ok(result.error);
   assert.deepEqual(notices, ['文件版本冲突，请重新读取后再保存']);
@@ -310,7 +310,7 @@ test('Preview save conflict explains failure and keeps the draft on its document
     activePreviewPayload: () => session.snapshot().payload, previewIsEditable: () => true,
     previewDownloadUrl: () => '', previewExternalUrl: () => '', previewRefreshKey: () => '',
     previewUsesTextLayout: () => true, applyPreviewWordWrap: noop});
-  vm.runInContext(declarations('lineage_workbench_preview_rendering.js', ['renderPreviewActions']), f.ctx);
+  vm.runInContext(declarations('lineage_workbench_preview_rendering.mjs', ['renderPreviewActions']), f.ctx);
   f.ctx.renderPreviewActions();
   assert.equal(renderedErrors.at(-1), notices[0]);
   // Switching to another tab clears its notice; returning keeps the first
@@ -406,7 +406,7 @@ test('unreadable restored Preview explains the failed file without retaining its
     stopPreviewRefresh: noop, setPreviewTitle: noop, setPreviewOpenInput: noop, renderPreviewActions: noop,
     $id: id => {if (!elements.has(id)) elements.set(id, {}); return elements.get(id);},
   });
-  vm.runInContext(declarations('lineage_workbench_preview_documents.js', ['resetAgentPreviewToEmpty']), f.ctx);
+  vm.runInContext(declarations('lineage_workbench_preview_documents.mjs', ['resetAgentPreviewToEmpty']), f.ctx);
   await f.tabs.restorePersistence({schemaVersion: 1, activeKey: '/denied.txt', documents: [
     {key: '/denied.txt', value: {path: '/denied.txt'}},
   ]});
@@ -561,7 +561,7 @@ test('round rail reads explicit icons across labels while unknown markers stay i
     storageKey: () => 'isolated', markerPaths: {star: '', flag: ''}, markerKind: value => value,
     resetScope: noop, requestFor: () => 'x', identity: () => 'reader',
     flags: new Map(), notice: {}, t: value => value, window: {}, schedule: noop, statusDirty: false});
-  vm.runInContext(declarations('chat_workspace_round_rail.js', ['readFlags', 'setMarker']), ctx);
+  vm.runInContext(declarations('chat_workspace_round_rail.mjs', ['readFlags', 'setMarker']), ctx);
   assert.equal(ctx.readFlags().get('x'), 'star');
   raw = '["x"]';
   assert.equal(ctx.readFlags().get('x'), 'flag');

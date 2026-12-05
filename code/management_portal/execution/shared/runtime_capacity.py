@@ -7,9 +7,9 @@ Execution counts are for the connected ExecutionService: queued includes quota,
 dispatch-interval and binding waits; it is not a count of runnable requests.
 """
 from __future__ import annotations
+from management_common.clock import utc_now
 
 from contextlib import closing
-from datetime import datetime, timezone
 from pathlib import Path
 import shutil
 from typing import Any
@@ -18,7 +18,7 @@ from management_common.portal.database import portal_database
 from management_portal.execution import get_execution_service
 
 
-SCHEMA = "tfi.runtime-capacity.v1"
+SCHEMA = "tfi.runtime-capacity"
 def disk_paths():
     from management_common.instance.manifest import load, AREAS
     instance = load()
@@ -105,7 +105,7 @@ def runtime_capacity(*, include_disks: bool = True) -> dict[str, Any]:
     """Collect independent observations; errors never contain source diagnostics."""
     capacity: dict[str, Any] = {
         "schema": SCHEMA,
-        "observed_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+        "observed_at": utc_now().isoformat().replace("+00:00", "Z"),
     }
     for name, read in (
         ("database", _database_capacity),

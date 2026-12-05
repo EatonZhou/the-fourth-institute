@@ -37,7 +37,7 @@ def runtime(tmp_path, monkeypatch):
     store = LineageDataStore()
     repo = ResidentConversationRepository(store, AgentDataStore())
     lineage = {"lineage_id": LID, "nodes": [], "edges": []}
-    record = dict(resident_id=RID, lineage_id=LID, title='Search fixture', backend='provider_api', folder_schema='lineage-folder-v3',
+    record = dict(resident_id=RID, lineage_id=LID, title='Search fixture', backend='provider_api', folder_schema='lineage-folder',
                   workspace_path=str(lineage_folder(LID)),
                   backend_route_id='test', execution_settings={'model':'ranker', 'prompt_context':{'system_prompt':'Rank candidates'}})
     store.put_lineage_definition(LID, lineage, {})

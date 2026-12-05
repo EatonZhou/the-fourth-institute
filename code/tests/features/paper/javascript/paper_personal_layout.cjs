@@ -1,10 +1,11 @@
+const {fixtureScript} = require('../../../support/native_fixture_modules.cjs');
 const { staticPath: fixtureStaticPath } = require("../../../support/frontend_fixture_paths.cjs");
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const {createHarness}=require("../../../core/javascript/workbench_visibility_state.cjs");
 (async()=>{const h=createHarness();try{
 const {window:w,root}=h;root.id='paperWorkbench';
 root.innerHTML='<section id="paperLibraryPane"><button id="toggleLibraryPaneBtn"></button><div class="leftBody"><nav id="leftFaceTabs">Library CCF</nav><input id="filter" value="keep"><div id="collectorForm">collect</div><div id="folderTree"></div></div></section><section id="paperWorkspacePane">Reader</section><section id="chat">Chat</section>';
-const load=name=>w.eval(fs.readFileSync(fixtureStaticPath(name),'utf8'));
+const load=name=>w.eval(fixtureScript(fixtureStaticPath(name)));
 load('paper_library_view.js');load('paper_personal.js');load('paper_layout.js');load('paper_navigation.js');
 const state={principalId:'userA',favoriteIds:new Set(),favoritePending:new Set(),mode:'library'},calls=[];
 let feed=null;

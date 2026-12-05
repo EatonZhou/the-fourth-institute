@@ -7,7 +7,7 @@ from management_common.limit_contract import normalize_optional_limit
 from . import primitive_definitions as lineage_primitive_definitions, program_event_scope as lineage_program_event_scope
 
 
-SCHEMA = "tfi.hatg-execution-explanations.v1"
+SCHEMA = "tfi.hatg-execution-explanations"
 
 
 def _object(value: object) -> dict[str, Any]:

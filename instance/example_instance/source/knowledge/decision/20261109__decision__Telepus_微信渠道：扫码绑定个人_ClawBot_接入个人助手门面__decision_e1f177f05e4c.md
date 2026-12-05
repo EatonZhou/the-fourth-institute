@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-11-09'
 version:
-  number: 30
+  number: 31
   created_at: "2026-11-09"
   created_by:
     user: ""
     agent: "resident_a3dc51f3859d"
-  updated_at: "2026-12-05T09:26:16Z"
+  updated_at: "2026-12-05T19:22:04Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -106,7 +106,7 @@ Telepus 门面的微信区域向所有已登录查看者展示绑定列表，包
    1. **按微信消息 ID。** 引用标识取 `ref_msg.svr_id`，没有时取 `ref_msg.message_item.msg_id`（参考插件的同一规则），在消息对应表中查找。对应表登记两类消息：Telepus 发出的每一段回复、问答卡片和 `/history` 条目（发送返回的服务端消息 ID → 它显示的 Portal 消息），以及用户自己发来、已成功投递的消息（微信消息 ID → 投递生成的 Portal 消息 ID）。
    2. **按引用文字。** 没有标识或标识查不到时，用引用自带的摘录与本聊天最近登记的消息比对。摘录依次取 `ref_msg.title`、`message_item` 本身的文字、`message_item.item_list[*]` 中第一项有文字的内容；文字项取 `text_item.text`，语音取转写文字 `voice_item.text`，图片、文件和视频写成 `[图片]`、`[文件 <名称>]`、`[视频]`。比对规则：去掉首尾空白和 Markdown 标记后，摘录等于某条消息的开头或完整包含在其中。只在恰好匹配一条时采用，多条或没有都视为找不到。用户只选中了一部分文字（`partial_text`）时同样按整条消息引用。
    3. **按消息时间。** 有的客户端引用时只给 `message_item`，其中 `msg_id` 为 `"0"`，没有 `svr_id`、标题和文字，只有被引用消息的 `create_time_ms`（及 `update_time_ms`）。`svr_id`、`msg_id` 为 `0`、`"0"` 或空时不算标识，不参与查找，也不为它分配本地 ID。Telepus 为本聊天收发的每条消息记下时间：入站消息用 iLink 消息自带的 `create_time_ms`，发出的消息用发送响应中的时间，没有时用发送完成时的本机时间。引用只带时间时，先在本聊天的消息时间记录里找时间最接近、且相差不超过 3 秒的一条；记录里没有时（例如记录开始之前的消息），再用消息对应表 `message_links` 的登记时间找，窗口为登记时间比引用时间早 5 秒到晚 3 秒（登记时间只到秒，且写在发送完成之后）。客户端给的时间毫秒位为 0（只到秒）时，按秒比较。最接近的几条如果都指向同一条 Portal 消息（分段发送的各段），算对上；指向不同消息时不采用。对上后按前两步的结果处理：是 Portal 关联消息就带 `quote`，是本地处理的消息就带它的原文。
-   4. **找不到。** 没有对上 Portal 消息时，被引用的内容一律作为引用块（每行以 `> ` 开头）放在正文前面，按普通消息投递，与网页上粘贴引用文字的效果相同。用户最常引用的正是 Telepus 自己处理过、在 Portal 里没有对应的消息：回答格式不对的问答、命令及其回复、问答回执。这些消息的文字与消息时间一起保存在桥接库的 `weixin_messages` 表，与 `message_links.excerpt` 同属桥接数据：每个聊天最多 500 条，保存 7 天，到期由刷新服务的定期清理删除；服务重启后仍可找回，不写入审计或日志。引用内容依次取这份记录中的文字、引用自带的摘录；都取不到时写 `> [引用了一条消息，内容未能读取]`，不静默丢掉。正文是命令（以 `/` 开头）时不加引用块，命令照常执行。
+   4. **找不到。** 没有对上 Portal 消息时，被引用的内容一律作为引用块（每行以 `> ` 开头）放在正文前面，按普通消息投递，与网页上粘贴引用文字的效果相同。用户最常引用的正是 Telepus 自己处理过、在 Portal 里没有对应的消息：回答格式不对的问答、命令及其回复、问答回执。这些消息的文字与消息时间一起保存在桥接库的 `platform_message_ids` 表，与 `message_links.excerpt` 同属桥接数据：每个聊天最多 500 条，保存 7 天，到期由刷新服务的定期清理删除；服务重启后仍可找回，不写入审计或日志。引用内容依次取这份记录中的文字、引用自带的摘录；都取不到时写 `> [引用了一条消息，内容未能读取]`，不静默丢掉。正文是命令（以 `/` 开头）时不加引用块，命令照常执行。
 
    每次收到引用时，审计记录一条 `quote_received`，含是否带标识（`has_id`、`id_valid`，`0` 不算有效标识）、按哪一步找到（`id`、`text`、`time`、`none`）、引用给出的消息时间（`quote_time_ms`）、按时间对上时的误差（`time_delta_ms`，对上的消息时间减引用时间，毫秒）和对上的来源（`time_source`：`record` 时间记录、`link` 消息对应表）、`ref_msg` 的结构（`shape`：各层键名、`message_item.type`、嵌套项类型和摘录长度），没对上时还记引用内容来自哪里（`text_source`：`record`、`quote`、`none`），不含消息内容，用来核对微信不同版本实际给出的引用字段。投递审计 `message_delivered` 的 `quoted` 表示带了 Portal `quote`，`quote_text` 表示正文带了引用块。微信与 Telegram 共用 `message_received` 审计，规则同 decision_66f5be947b67：审计不保存消息正文、引用内容或附件路径。收到消息时记一条 `message_received`，只含聊天类型、长度、是否命令及命令名（仅限 `/` 加小写字母的命令名）、是否回复了某条消息（`has_reply`）、正文是否带了引用块（`quote_text`）、各类附件的个数和平台消息 ID，用于排查；需要原文时以 Portal 中的消息为准。Telegram 的回复引用使用同一张对应表，用户回复自己的消息时同样对应到投递生成的 Portal 消息。
 5. 之后与 Telegram 相同：问题会话、命令、Resident ID、按模式投递，消息 ID 由“渠道 + 绑定 + 微信消息 ID”确定性生成并作为幂等键。
@@ -195,12 +195,11 @@ Telepus 自己生成的说明（`/help`、问答卡片等）按同样规则排�
 | --- | --- |
 | `weixin_accounts` | Portal 用户、`ilink_bot_id`、`ilink_user_id`、接口地址、`bot_token`、收取游标、最近的 `context_token` 与时间、输入状态票据、状态（`active`、`expired`）、最近错误的脱敏诊断（`last_error`，按来源写：微信接口失败写“微信接口失败（iLink <ret>）”，`-14` 写“微信绑定已失效，请重新扫码绑定”；Portal 指令失败写“Portal <指令> 调用失败（<错误码>）”；网络失败写“网络连接失败”；不含错误消息原文。下一次收取成功、提醒或回复发送成功时清空） |
 | `weixin_bindings` | 进行中的扫码绑定：发起用户、二维码值、换码次数、轮询主机、状态，完成或过期后删除 |
-| `outbound_queue` | 因额度暂停的待发内容：聊天、Portal 消息 ID、剩余分段；主动 `/more` 续读与自动补发分开保存 |
+| 待发任务 | 因额度暂停的待发内容：聊天、Portal 消息 ID、剩余分段；主动 `/more` 续读与自动补发分开保存 |
 | `notification_preferences` | 用户、类别、开关、开启时间与基线是否建立；解绑或绑定失效时清除 |
 | `notification_deliveries` | 稳定来源键、用户、类别、基线/待发/已发/已作废状态及时间；问答卡片按同一来源登记成功 |
 | `platform_message_ids` | 渠道、聊天与完整平台消息 ID 到本地整数 ID 的对应；保留微信无符号 64 位 ID 的精度 |
 
-`chat_state`、`inputs`、`delivered_messages`、`message_links`、`question_sessions`、`processed_updates` 增加渠道列，已有记录属于 Telegram。发送额度的计数保存在 `chat_state`。已保存的聊天和消息对应按当前结构读取，渠道与摘录属于各自的消息记录。
 
 聊天的存储主键编码渠道与平台聊天 ID：Telegram 沿用已有数字 ID，微信使用 `weixin:<ilink_bot_id>`；渠道列由该键生成，已有主键与数据保留。微信去重使用平台 ID 对应的负本地 ID，与 Telegram 正数 update ID 分开。附件编号、全文和翻页操作沿用桥接的回调记录，并按聊天保存文字命令的对应关系。
 
@@ -208,9 +207,9 @@ Telepus 自己生成的说明（`/help`、问答卡片等）按同样规则排�
 
 微信提醒的入口为绑定行上的“聊天室 @ 我”开关、“待我回答”三档选择、“Lineage 自动执行失败”开关及 `/notify`；设置工具为 `GetTelepusWeixinNotifications` 和 `UpdateTelepusWeixinNotifications`，只允许本人或 Portal 管理员操作。`notifications.py` 消费本人 Mailbox，`refresh_service.py` 调度监听，`weixin_adapter.py` 在普通回复之后发送经复核的提醒，每批最多五项、其余保持待发，保留额度提示位。基线、字段缺失、来源去重及链接约定见 decision_c41e1310c463。
 
-引用解析优先由 `notifications.py` 查询同一用户已发提醒的服务端 ID 或可见文本指纹，命中单条 @ 时交给 `mention_reply.py` 调用聊天室接口；命中问题提醒交给 `question_answer.py` 复核并回答，含授权的问题组提示回 Portal；汇总只回说明。其他引用映射由 `management_portal/features/telepus/weixin_adapter.py` 提取标识和摘录，`router_store.py` 查找同聊天的对应关系；`quote_text.py` 使用 Markdown 解析器取可见文字、统一空白。文字比对取最近 500 条登记记录（发出段与用户输入），按 Portal 对话和消息 ID 去重，恰好一条来源时才采用。`router_core.py` 在投递成功后登记用户输入，并为问答卡片设置来源；两个适配层在每段发送成功后记录实际文字与来源，包含 `/more`、`/history` 和 `/full`。已保存的用户输入也可参与 ID 和文字查找。引用字段的读取集中在 `weixin_quote.py`（`quote_id`、`quote_excerpt`、`quote_shape`），`weixin_adapter._content` 与 `notifications.quoted` 共用；同一文件的 `QuoteRecord` 读写 `weixin_messages`，`TimedClient` 包住 iLink 客户端，使每次发送都登记消息时间；提醒也因此能按时间被引用作答。`quote_received` 审计只带标识、匹配步骤、来源和结构，不带引用正文。Portal 现有引用 owner 填充作者与摘录，门面投影及 Chat 保留引用块和跳转目标。回归入口为 `tests/features/telepus/test_telepus_quote_mapping.py`、`test_personal_phone_assistant.py` 与 `javascript/chat_conversation_projection.cjs`。
+引用解析优先由 `notifications.py` 查询同一用户已发提醒的服务端 ID 或可见文本指纹，命中单条 @ 时交给 `mention_reply.py` 调用聊天室接口；命中问题提醒交给 `question_answer.py` 复核并回答，含授权的问题组提示回 Portal；汇总只回说明。其他引用映射由 `management_portal/features/telepus/weixin_adapter.py` 提取标识和摘录，`router_store.py` 查找同聊天的对应关系；`quote_text.py` 使用 Markdown 解析器取可见文字、统一空白。文字比对取最近 500 条登记记录（发出段与用户输入），按 Portal 对话和消息 ID 去重，恰好一条来源时才采用。`router_core.py` 在投递成功后登记用户输入，并为问答卡片设置来源；两个适配层在每段发送成功后记录实际文字与来源，包含 `/more`、`/history` 和 `/full`。已保存的用户输入也可参与 ID 和文字查找。引用字段的读取集中在 `weixin_quote.py`（`quote_id`、`quote_excerpt`、`quote_shape`），`weixin_adapter._content` 与 `notifications.quoted` 共用；同一文件的 `QuoteRecord` 读写 `platform_message_ids`，`TimedClient` 包住 iLink 客户端，使每次发送都登记消息时间；提醒也因此能按时间被引用作答。`quote_received` 审计只带标识、匹配步骤、来源和结构，不带引用正文。Portal 现有引用 owner 填充作者与摘录，门面投影及 Chat 保留引用块和跳转目标。回归入口为 `tests/features/telepus/test_telepus_quote_mapping.py`、`test_personal_phone_assistant.py` 与 `javascript/chat_conversation_projection.cjs`。
 
-等待提示由 `management_portal/features/telepus/waiting.py` 统一判断，计时、已回复和已提示状态保存在桥接库的 `meta` 中；每聊天事务锁避免并发刷新重复发出。两个适配层确认发送成功后登记，微信在发送前检查额度，跳过的提示不入队。渠道经 `telepus/portal_client.py`、`hatg/contracts.py` 的可信 `InstructionContext.channel`、`society_service/resident_protocol.py` 的投递上下文进入输入署名；Family 的路由任务和经过核验的转交从持久原消息继承渠道。`management_portal/society_service/resident/prompt_domain.py` 生成手机回复说明，`static/chat_workspace_messages.js` 显示作者旁标记。定向回归在 `tests/features/telepus/test_telepus_waiting.py`、`test_telepus_origin.py` 与 `test_resident_user_authorization.py`。
+等待提示由 `management_portal/features/telepus/waiting.py` 统一判断，计时、已回复和已提示状态保存在桥接库的 `meta` 中；每聊天事务锁避免并发刷新重复发出。两个适配层确认发送成功后登记，微信在发送前检查额度，跳过的提示不入队。渠道经 `telepus/portal_client.py`、`hatg/contracts.py` 的可信 `InstructionContext.channel`、`society_service/resident/protocol.py` 的投递上下文进入输入署名；Family 的路由任务和经过核验的转交从持久原消息继承渠道。`management_portal/society_service/resident/prompt_domain.py` 生成手机回复说明，`static/chat_workspace_messages.mjs` 显示作者旁标记。定向回归在 `tests/features/telepus/test_telepus_waiting.py`、`test_telepus_origin.py` 与 `test_resident_user_authorization.py`。
 
 微信渠道位于 `management_portal/telepus/`：`weixin_client` 实现 iLink 请求、CDN 加解密与上传，`weixin_adapter` 负责收取、转换、发送与额度，`weixin_format` 负责格式与分段，`weixin_binding` 实现绑定领域服务。`router_core` 通过渠道呈现对象生成交互，`channel` 声明按钮、编辑、发送、命令菜单和长度能力并提供公共分段；`telegram_presentation` 保持 Telegram 呈现，`weixin_format` 提供微信文字问答与命令。`telepus-weixin-router` 是新的 Portal 内置组件；Telepus 服务开关管理三个服务（decision_692a484e9bea）。联系人入口位于 Telepus 门面（`resident_4d7f422f024f`）的 Watchboard 应用，按 Telegram 与 WeChat · 微信分区，使用登录用户身份展示二维码、轮询与提交 PIN，状态变化后更新联系人区域。测试使用模拟的 iLink 服务端，覆盖绑定状态流转、去重、引用对应（微信消息 ID、引用文字、用户自己的消息）、额度暂停与补发、编号作答和 `-14` 失效。
 

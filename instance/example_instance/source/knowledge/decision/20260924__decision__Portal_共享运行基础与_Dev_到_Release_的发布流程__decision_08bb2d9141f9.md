@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-24'
 version:
-  number: 62
+  number: 63
   created_at: "2026-09-24"
   created_by:
     user: ""
     agent: "resident_403556d33f74"
-  updated_at: "2026-12-04T10:50:42Z"
+  updated_at: "2026-12-05T19:21:52Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -100,15 +100,7 @@ Release 快进、推送和激活排队之前，发布器检查两棵树下所需
 
 ## 浏览器兼容单元
 
-一个页面由 HTML 外壳和若干脚本组成，脚本之间按名称调用彼此的工厂函数并传递依赖。只发布其中一个文件，Release 就会用新脚本调用旧脚本里还不存在的函数，或让页面加载 Release 里还没有的模块。`code/scripts/portal_release_units.py` 登记这些必须来自同一提交的文件组，发布工具在提交前把选中路径扩展到它们所属的整组：
-
-- **Lineage 工作台**：`lineage.html`、`hatg-panel.html` 以及工作台、HATG 画布和 Lineage 程序的脚本与样式，按固定清单登记。
-- **Chat 工作区**：入口脚本 `portal_chat_workspace.js`、全部 `chat_workspace_*.js` 模块和脚本组清单 `management_portal/script_groups.json`，模块取自清单中 `chat-workspace` 组列出的脚本。页面只写这一组的占位元素，服务端发出页面前把它展开为组内脚本，服务端公开静态文件列表也从这一组取得；清单与模块一起发布，Release 因而不会出现入口脚本已要求新模块、页面还没加载它的情况。页面不随行。
-
-- **通用工作台脚本**：`portal-workbench` 组中的 `portal_workbench.js` 与它创建的部件工厂脚本组成一个兼容单元，成员按 `script_groups.json` 的加载顺序取得。
-- **Workspace Surface 脚本**：`portal-workspace-surface` 组中的 `portal_workspace_surface.js` 与 Preview 面板、文件浏览器、Document Session、文档标签页和选区控制器的部件脚本组成另一个兼容单元；部件在根脚本之前加载。
-
-这两个组分别将根脚本和部件一起发布。脚本组清单本身仍由 Chat 工作区兼容单元携带，不纳入这两个组的单元，避免仅修改工作台或 Workspace Surface 部件时把整套 Chat 一同提交；修改清单时按它所属的 Chat 单元扩展。此划分对应 `portal_release_units.py` 的 `PART_SCRIPT_GROUPS` 与 `script_group_unit`，共享清单说明加载顺序，各组的运行状态仍由自己的工厂实例持有。
+浏览器页面从原生模块入口加载依赖。发布工具根据页面和功能声明识别入口，沿模块导入关系收集同一提交需要提供的文件。选中单元成员时，发布路径扩展到该单元，结果的 `release_unit_paths` 列出随行文件。
 
 单元之间可以共享文件，扩展会继续进行，直到没有新文件加入。单元里已从源码删除的成员不阻止其他文件发布；没有修改的成员不增加提交内容。`--all` 不做扩展。
 
@@ -152,4 +144,4 @@ Release 快进、推送和激活排队之前，发布器检查两棵树下所需
 
 两个 Web 入口、用户路由、实例目录与服务控制命令见 `decision_850e6248d680`；本规范定义两棵工作树、共享运行和发布流程。
 
-Chat 工作区通过引用组件管理目录加载、弹层和关闭时清理，选中的引用保存在当前消息草稿中。搜索组件持有工作区的搜索状态，使用同一消息接口。原生入口直接导入这两个组件，经典脚本按相同依赖顺序从模块生成。
+Chat 工作区通过引用组件管理目录加载、弹层和关闭时清理，选中的引用保存在当前消息草稿中。搜索组件持有工作区的搜索状态，使用同一消息接口。原生入口直接导入这两个组件。

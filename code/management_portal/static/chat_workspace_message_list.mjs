@@ -1,4 +1,3 @@
-// @classic PortalChatWorkspaceMessageList
 export default (() => {
   // The message list: grouping consecutive replies and Family work, the list HTML
   // with inheritance cards and the live runtime stream, quoting a text selection,

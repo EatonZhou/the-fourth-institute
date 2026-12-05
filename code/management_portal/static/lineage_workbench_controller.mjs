@@ -1,4 +1,3 @@
-// @classic PortalLineageWorkbenchController
 export default (() => {
   "use strict";
 

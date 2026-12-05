@@ -1,5 +1,4 @@
 import PortalDetailSurface from "./portal_detail_surface.mjs";
-// @classic PortalLineageElementFields
 export default (function (global) {
   "use strict";
 

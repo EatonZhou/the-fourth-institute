@@ -1,4 +1,3 @@
-// @classic PortalManagementServices
 export default (function () {
   "use strict";
 

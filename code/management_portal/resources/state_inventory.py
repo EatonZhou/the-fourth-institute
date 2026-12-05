@@ -1,8 +1,10 @@
 """Durable state and distribution policies owned by this domain."""
 from dataclasses import replace
+from datetime import timedelta
 
 from management_common.knowledge.resource_types import KNOWLEDGE_TYPES
 from management_common.state.registry import DerivedRows, ObjectKind, Stream, StreamSource, Table
+from management_common.tasks.kinds import TaskKind, cleanup_kind
 from .state_declaration import STATE as base
 
 
@@ -32,7 +34,6 @@ STATE = replace(
         Table("resource_registry.aibackend_records", "business", "clear"),
         Table("resource_registry.device_records", "business", "clear"),
         Table("resource_registry.content_changes", "history", "clear"),
-        Table("resource_registry.knowledge_move_records", "history", "clear"),
         Table("resource_registry.projection_release_records", "history", "clear"),
         Table("resource_registry.registration_control_records", "runtime", "clear"),
         Table("resource_release.resource_index_adapters", "cache", "clear"),
@@ -70,6 +71,13 @@ STATE = replace(
                      "UPDATE", "track_indexed_paper",
                      "left(NEW.resource_id,6)='paper_' AND (NEW.record_json - '_paper_keyword_text') IS DISTINCT FROM (OLD.record_json - '_paper_keyword_text')"),
     ),
-    tasks=(*base.tasks, "resource-creation", "resource-registration", "resource-file-change",
-           "directory-cleanup.resource", "deletion-cleanup.resource"),
+    tasks={
+        **base.tasks,
+        "resource.knowledge_move": TaskKind("ResourceService", timedelta(hours=24)),
+        "resource-creation": TaskKind("ResourceService", timedelta(hours=24)),
+        "resource-registration": TaskKind("ResourceService", timedelta(hours=24)),
+        "resource-file-change": TaskKind("ResourceService", timedelta(hours=24)),
+        cleanup_kind("ResourceService", directory=True): TaskKind("ResourceService", timedelta(hours=168)),
+        cleanup_kind("ResourceService"): TaskKind("ResourceService", timedelta(hours=168)),
+    },
 )

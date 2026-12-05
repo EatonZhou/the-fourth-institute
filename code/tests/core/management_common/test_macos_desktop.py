@@ -132,7 +132,7 @@ class MacDesktop(unittest.TestCase):
     def test_code_update_stops_instances_then_swaps_code_and_writes_receipt_last(self):
         with tempfile.TemporaryDirectory() as tmp:
             bundle, platform = Path(tmp) / "app", Path(tmp) / "Library/TFI"
-            receipt = {"schema": "tfi.macos-package.v1", "target": "macos/aarch64", "python": {"v": 1},
+            receipt = {"schema": "tfi.macos-package", "target": "macos/aarch64", "python": {"v": 1},
                        "bundled_native_dependencies": [{"name": "postgres"}], "source_dirty": False,
                        "prepared_engineering_validation": "passed", "source_commit": "new"}
             for root, commit, text in ((bundle, "new", "new code"), (platform, "old", "old code")):
@@ -160,7 +160,7 @@ class MacDesktop(unittest.TestCase):
             for root, arch in ((bundle, "macos/x86_64"), (platform, "macos/aarch64")):
                 root.mkdir(parents=True)
                 (root / "macos-package.json").write_text(json.dumps({
-                    "schema": "tfi.macos-package.v1", "target": arch, "python": {"v": 1},
+                    "schema": "tfi.macos-package", "target": arch, "python": {"v": 1},
                     "bundled_native_dependencies": [1], "source_dirty": False,
                     "prepared_engineering_validation": "passed"}))
             with patch.object(launcher, "stop_all") as stop, self.assertRaisesRegex(ValueError, "芯片"):

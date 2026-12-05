@@ -7,7 +7,7 @@
 ## 先认识几个身份
 
 - **会话地址（`binding_id`）**：Portal 自己的稳定会话地址。Resident 的会话地址是 `resident:<resident_id>`。
-- **Provider 会话**：Provider 维护的原生会话，由 Provider、**路由**（这个会话属于哪个执行账号，见 decision_d40f59f5508f）和原生会话 ID 三者共同确定，Portal 给它一个内部引用 `provider_session_ref`。
+- **Provider 会话**：Provider 维护的原生会话，由 Provider、**路由**（这个会话属于哪个执行账号，见 [ExecutionService 执行账号：目录、额度观察、接单阈值与调度设置](../accounts/execution-accounts.md)）和原生会话 ID 三者共同确定，Portal 给它一个内部引用 `provider_session_ref`。
 - **RuntimeSession**：一次执行开始前生成的只读会话快照，交给 Provider Adapter 使用。
 - **上下文附加记录**：Portal 为某一轮附加给模型的系统上下文的摘要，包括内容指纹、最近一次附加时间和累计次数。
 
@@ -100,7 +100,7 @@ Provider 调用和 AgentData 内容写入都成功后，Runtime 把原生会话 
 | `restore_session` | 用替换回执回滚一次替换。回执中的两个对应关系都必须属于这个地址，并且当前对应关系仍与回执一致；之后又被替换过时拒绝回滚。回执的替换前为空时，回滚就是删除这次替换上的对应关系，恢复到没有会话。 |
 | `release_session` | 只删除 Portal 的对应关系，保留原生会话记录和完整轨迹。可选 `expected_provider_session_ref` 在删除事务内比较，防止迟到的清理删掉后来替换上的会话；地址已经不存在时同样成功。 |
 
-业务身份和 AgentData 分属两个数据库。以 Resident 重启会话为例（decision_c47a13e8b962）：SocietyService 先在状态锁外准备好新的 Provider 会话，再在一次短提交中检查业务状态、按预期替换对应关系并保存 Resident 身份；身份保存失败时，用替换回执有条件地回滚。慢的 Provider 操作、等待终态和资源同步都在状态锁之外完成。
+业务身份和 AgentData 分属两个数据库。以 Resident 重启会话为例（[Resident Session 重启、账号切换与上下文清空](../routing/session-account-switch.md)）：SocietyService 先在状态锁外准备好新的 Provider 会话，再在一次短提交中检查业务状态、按预期替换对应关系并保存 Resident 身份；身份保存失败时，用替换回执有条件地回滚。慢的 Provider 操作、等待终态和资源同步都在状态锁之外完成。
 
 SocietyService 通过执行层适配器（`execution_client.sessions()`）在自己的进程内直接调用这些接口，Resident 的短状态锁内不增加网络等待；ExecutionService 不为它们提供 RPC。它们不发起 Provider 工作，也不决定业务的重启策略。
 

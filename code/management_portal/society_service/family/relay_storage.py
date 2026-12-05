@@ -41,22 +41,6 @@ def install(c):
     )
     c.execute("""CREATE INDEX IF NOT EXISTS family_continue_request ON family_relay_entries
         (resident_id,(value->>'request_message_id')) WHERE section='recoveries'""")
-    if not c.execute(
-        "SELECT to_regclass(current_schema()||'.family_relays') AS old"
-    ).fetchone()["old"]:
-        return
-    c.execute("LOCK TABLE family_relays IN ACCESS EXCLUSIVE MODE")
-    c.execute("""INSERT INTO family_relay_entries(lineage_id,resident_id,section,message_id,ordinal,value)
-        SELECT old.lineage_id,old.resident_id,section.key,item.key,part.n,part.value
-        FROM family_relays old JOIN residents r USING(resident_id) JOIN lineages l ON l.lineage_id=old.lineage_id
-        CROSS JOIN LATERAL jsonb_each(old.relay_json::jsonb) section
-        CROSS JOIN LATERAL jsonb_each(section.value) item
-        CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN section.key IN ('reassignments','route_restorations')
-            THEN item.value ELSE jsonb_build_array(item.value) END) WITH ORDINALITY part(value,n)
-        WHERE TRUE
-        AND section.key NOT IN ('activity_review','supervision','progress')
-        ON CONFLICT DO NOTHING""")
-    c.execute("DROP TABLE family_relays")
 
 
 def _purge_owned(c, residents, params):
@@ -67,13 +51,6 @@ def _purge_owned(c, residents, params):
         ("family_chat_preferences", "facade_id"),
     ):
         c.execute(f"DELETE FROM {table} WHERE {column} IN ({residents})", params)
-    # Quota tables were retired in the same release. Old installations can
-    # encounter either migration first.
-    for table in ("family_quota_reviews", "family_quota_migrations"):
-        if c.execute(
-            "SELECT to_regclass(current_schema()||'.'||%s) AS name", (table,)
-        ).fetchone()["name"]:
-            c.execute(f"DELETE FROM {table} WHERE resident_id IN ({residents})", params)
 
 
 def purge_resident(c, resident):
@@ -160,14 +137,31 @@ class RelayRepository:
             ).fetchall()
         return {row["message_id"]: located_record(row["value"]) for row in rows}
 
-    def recent_links(self, resident, limit):
+    def recent_links(self, resident, limit=None, *, since=None, until=None):
         with self.database.read() as c:
             rows = c.execute(
                 """SELECT message_id,value FROM family_relay_entries WHERE resident_id=%s
-                AND section='links' AND expires_at>now() ORDER BY value->>'relayed_at' DESC NULLS LAST,
+                AND section='links' AND expires_at>now()
+                AND (%s::timestamptz IS NULL OR (value->>'relayed_at')::timestamptz >= %s)
+                AND (%s::timestamptz IS NULL OR (value->>'relayed_at')::timestamptz <= %s)
+                ORDER BY value->>'relayed_at' DESC NULLS LAST,
                 message_id LIMIT %s""",
-                (resident, limit),
+                (resident, since, since, until, until, limit),
             ).fetchall()
+        return {row["message_id"]: located_record(row["value"]) for row in rows}
+
+    def unfinished_links(self, facade_id, messages=None):
+        """Only reachable inner facades and leaves with pending or failed inputs."""
+        with self.database.read() as c:
+            rows = c.execute("""
+                SELECT edge.message_id,edge.value FROM family_relay_entries edge
+                LEFT JOIN conversation_input_states target
+                  ON target.resident_id=edge.value->>'resident_id' AND target.message_id=edge.value->>'message_id'
+                WHERE edge.resident_id=%s AND edge.section='links' AND edge.expires_at>now()
+                  AND (%s::text[] IS NULL OR edge.message_id=ANY(%s))
+                  AND (target.state IN ('running','queued','failed') OR EXISTS (
+                      SELECT FROM family_residents f WHERE f.role='facade' AND f.resident_id=edge.value->>'resident_id'))
+                """, (facade_id, messages, messages)).fetchall()
         return {row["message_id"]: located_record(row["value"]) for row in rows}
 
     def links_for(self, requests):

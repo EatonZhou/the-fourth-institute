@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-11-04'
 version:
-  number: 18
+  number: 19
   created_at: "2026-11-04"
   created_by:
     user: ""
     agent: "resident_37dd0dcc31bf"
-  updated_at: "2026-11-05T02:58:09Z"
+  updated_at: "2026-12-05T19:22:03Z"
   updated_by:
     user: ""
-    agent: "resident_84b50e9a69e6"
+    agent: "resident_6199a7a36480"
 importance: 7
 ai_generated: false
 links:
@@ -31,7 +31,7 @@ metaness: 3
 
 Chat Workspace 的消息区使用一体化的轮次导航滚动条：连续滚动用于阅读，消息节点用于定位一轮工作，个人标记用于保留关注入口。三者共享同一条纵向空间关系，使长对话可以按位置浏览，也可以按用户发起的工作回访。
 
-状态：用户已明确要求 Portal 开发团队实现本设计（2026-11-04）。投影前端负责人统一集成与发布，共享 Chat 作者负责实现与实际样稿，测试成员按正式框架独立验证真实使用。尺寸、时延和动效参数通过实际 Chat 校准；实现、组件验证和真实使用证据分别记录，不互相代替。
+状态：用户已明确要求 Portal 开发团队实现本设计。投影前端负责人统一集成与发布，共享 Chat 作者负责实现与实际样稿，测试成员按正式框架独立验证真实使用。尺寸、时延和动效参数通过实际 Chat 校准；实现、组件验证和真实使用证据分别记录，不互相代替。
 
 本设计补充 [Portal Chat Workspace](/r/decision_f560803947c6) 中的消息阅读、历史定位和个人阅读状态。Home 内嵌聊天及其他采用同一 Chat Workspace 的宿主应沿用同一规则；[Home 对话与展示](/r/decision_b12782e7f490) 继续负责左右区域协作。本文聚焦导航控件，不改变消息执行、路由和权限模型。
 

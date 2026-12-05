@@ -1,5 +1,4 @@
-// @classic PortalScriptRuns
-export default (function (global) {
+export default window.PortalScriptRuns ??= (function (global) {
   "use strict";
 
   const esc = global.PortalUIPrimitives.escapeHtml;

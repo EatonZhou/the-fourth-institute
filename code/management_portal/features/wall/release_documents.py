@@ -1,10 +1,10 @@
 """Read-only compilation of an authorized WALL project's current Design index."""
 from __future__ import annotations
+from management_common.clock import utc_now
 
 from management_common.canonical_json import canonical_json
 import hashlib
 import json
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -78,7 +78,7 @@ def preview(record: dict[str, Any], actor: str) -> dict[str, Any]:
                 "spec": {"name": index.name, "sha256": _sha256(spec_bytes)}, "sources": entries}
     fingerprint = _sha256(canonical_json(identity, compact=False).encode("utf-8"))
     manifest = {**identity, "fingerprint": fingerprint,
-                "generated_at": datetime.now(timezone.utc).isoformat(),
+                "generated_at": utc_now().isoformat(),
                 "snapshot_policy": "各正文按实际读取字节记录版本与SHA256；跨资源非原子快照；索引前后必须一致。"}
     output = [f'# {record["title"]} 软件系统文档', "",
               "本文件由当前 SPEC 索引中的 Design 编排生成，仅供预览与下载。未执行 Release、提交代码或启动服务。",

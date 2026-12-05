@@ -134,7 +134,7 @@ def create_handoff(
         raise ValueError("Handoff 不能交接给来源节点自身")
     handoff_id = _item_id(payload.get("handoff_id"), "handoff")
     with lineage_aggregate.lineage_scope(lineage_id):
-        previous = lineage_aggregate.read_lineage(lineage_id, actor=actor)
+        previous = lineage_aggregate.read_lineage(lineage_id, actor=actor, include_runtime=True)
         lineage_aggregate.ensure_manager(previous, actor_id)
         nodes = {
             str(node.get("id") or ""): node
@@ -170,7 +170,7 @@ def create_handoff(
     )
 
     with lineage_aggregate.lineage_scope(lineage_id):
-        previous = lineage_aggregate.read_lineage(lineage_id, actor=actor)
+        previous = lineage_aggregate.read_lineage(lineage_id, actor=actor, include_runtime=True)
         lineage_aggregate.ensure_manager(previous, actor_id)
         current_nodes = {str(node.get("id") or "") for node in previous.get("nodes") or []}
         if source_resident_id not in current_nodes or target_resident_id not in current_nodes:
@@ -218,7 +218,7 @@ def create_handoff(
 
 def get_handoff(lineage_id: str, handoff_id: str, actor: str, *, full_view: bool = True) -> dict[str, Any]:
     actor_id = _safe_actor(actor)
-    lineage = lineage_aggregate.read_lineage(lineage_id, actor=actor_id)
+    lineage = lineage_aggregate.read_lineage(lineage_id, actor=actor_id, include_runtime=True)
     lineage_state._ensure_visible(lineage, actor_id)
     result = {"handoff": _handoff_edge(lineage, handoff_id)}
     if full_view:
@@ -232,7 +232,7 @@ def update_handoff(
     if 'items' not in changes:
         return _update_handoff(lineage_id, handoff_id, changes, actor, full_view=full_view)
     with _handoff_lease(lineage_id, handoff_id, actor):
-        current = lineage_aggregate.read_lineage(lineage_id, actor=actor)
+        current = lineage_aggregate.read_lineage(lineage_id, actor=actor, include_runtime=True)
         lineage_aggregate.ensure_manager(current, _safe_actor(actor))
         handoff = _handoff_edge(current, handoff_id)
         if handoff.get('status') in {'failed', 'preparing'}:
@@ -251,7 +251,7 @@ def _update_handoff(lineage_id, handoff_id, changes, actor, *, full_view=True):
         raise ValueError("交接关系只能修改 items、explanation、label：" + "、".join(unknown))
     items = None
     if "items" in changes:
-        current = lineage_aggregate.read_lineage(lineage_id, actor=actor_id)
+        current = lineage_aggregate.read_lineage(lineage_id, actor=actor_id, include_runtime=True)
         edge = _handoff_edge(current, handoff_id)
         target = next(
             (node for node in current.get("nodes") or [] if node.get("id") == edge.get("target")), {},
@@ -268,7 +268,7 @@ def _update_handoff(lineage_id, handoff_id, changes, actor, *, full_view=True):
             root_path=lineage_node_workspaces.root_path,
         )
     with lineage_aggregate.lineage_scope(lineage_id):
-        previous = lineage_aggregate.read_lineage(lineage_id, actor=actor)
+        previous = lineage_aggregate.read_lineage(lineage_id, actor=actor, include_runtime=True)
         lineage_aggregate.ensure_manager(previous, actor_id)
         lineage = _clone_json(previous)
         edge = _handoff_edge(lineage, handoff_id)
@@ -300,7 +300,7 @@ def delete_handoff(lineage_id: str, handoff_id: str, actor: str, *, full_view: b
 
     actor_id = _safe_actor(actor)
     with lineage_aggregate.lineage_scope(lineage_id):
-        previous = lineage_aggregate.read_lineage(lineage_id, actor=actor)
+        previous = lineage_aggregate.read_lineage(lineage_id, actor=actor, include_runtime=True)
         lineage_aggregate.ensure_manager(previous, actor_id)
         _handoff_edge(previous, handoff_id)
         lineage = _clone_json(previous)
@@ -322,7 +322,7 @@ def _set_handoff_failure(
 ) -> dict[str, Any]:
     with lineage_aggregate.lineage_scope(lineage_id):
         lineage_handoff_execution.assert_owned()
-        previous = lineage_aggregate.read_lineage(lineage_id, actor=actor)
+        previous = lineage_aggregate.read_lineage(lineage_id, actor=actor, include_runtime=True)
         lineage = _clone_json(previous)
         handoff = _handoff_edge(lineage, handoff_id)
         lineage_handoff_execution.fail_attempt(handoff, error, lineage_state._now_iso())
@@ -374,7 +374,7 @@ def _handoff_lease(lineage_id, handoff_id, actor=None):
                 # The delegated Creation and file-writing stack has exited.
                 # Session loss must not prevent this explicit end receipt.
                 with lineage_aggregate.lineage_scope(lineage_id):
-                    previous = lineage_aggregate.read_lineage(lineage_id, actor=actor)
+                    previous = lineage_aggregate.read_lineage(lineage_id, actor=actor, include_runtime=True)
                     lineage = _clone_json(previous)
                     edge = _handoff_edge(lineage, handoff_id)
                     receipt = lineage_handoff_execution.owner_receipt(edge)
@@ -387,7 +387,7 @@ def _handoff_lease(lineage_id, handoff_id, actor=None):
 
 def _claim_handoff_writer(lineage_id, handoff_id, actor):
     with lineage_aggregate.lineage_scope(lineage_id):
-        previous = lineage_aggregate.read_lineage(lineage_id, actor=actor)
+        previous = lineage_aggregate.read_lineage(lineage_id, actor=actor, include_runtime=True)
         lineage = _clone_json(previous)
         handoff = _handoff_edge(lineage, handoff_id)
         lineage_handoff_execution.claim_writer(handoff)
@@ -411,14 +411,14 @@ def _cleanup_failed_attempt(lineage_id, handoff, actor, error=''):
 def _execute_handoff(lineage_id: str, handoff_id: str, actor: str) -> dict[str, Any]:
     actor_id = _safe_actor(actor)
     target_handoff_id = _text(handoff_id, 80).lower()
-    current = lineage_aggregate.read_lineage(lineage_id, actor=actor)
+    current = lineage_aggregate.read_lineage(lineage_id, actor=actor, include_runtime=True)
     lineage_aggregate.ensure_manager(current, actor_id)
     prior = _handoff_edge(current, target_handoff_id)
     if prior.get('status') == 'failed':
         prior = _claim_handoff_writer(lineage_id, target_handoff_id, actor_id)
         _cleanup_failed_attempt(lineage_id, prior, actor_id)
     with lineage_aggregate.lineage_scope(lineage_id):
-        previous = lineage_aggregate.read_lineage(lineage_id, actor=actor)
+        previous = lineage_aggregate.read_lineage(lineage_id, actor=actor, include_runtime=True)
         lineage_aggregate.ensure_manager(previous, actor_id)
         handoff = _handoff_edge(previous, target_handoff_id)
         if handoff.get("status") == "ready":
@@ -463,7 +463,7 @@ def _execute_handoff(lineage_id: str, handoff_id: str, actor: str) -> dict[str, 
             )
             with lineage_aggregate.lineage_scope(lineage_id):
                 lineage_handoff_execution.assert_owned()
-                previous = lineage_aggregate.read_lineage(lineage_id, actor=actor)
+                previous = lineage_aggregate.read_lineage(lineage_id, actor=actor, include_runtime=True)
                 lineage = _clone_json(previous)
                 ready = _handoff_edge(lineage, target_handoff_id)
                 lineage_handoff_execution.complete_attempt(ready, prepared, lineage_state._now_iso())

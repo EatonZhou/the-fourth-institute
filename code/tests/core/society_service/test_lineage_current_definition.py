@@ -27,7 +27,7 @@ def test_deleted_component_and_wire_keep_ids_and_reject_late_writes(lineage):
     value['program']['components'] = [component]
     value['program']['wires'] = [{'id':'wire_001122334455','kind':'route','source':component['id'],'target':rid}]
     store.put_lineage_definition(lineage,value,{})
-    runtime = {'schema':'tfi.lineage-runtime-state.v1','lineage_id':lineage,'nodes':{component['id']:{'status':'idle'}},'edges':{'wire_001122334455':{'status':'ready'}}}
+    runtime = {'schema':'tfi.lineage-runtime-state','lineage_id':lineage,'nodes':{component['id']:{'status':'idle'}},'edges':{'wire_001122334455':{'status':'ready'}}}
     store.put_lineage_runtime(lineage,runtime)
     expected = store.lineage_snapshot(lineage)[1]
     removed = copy.deepcopy(value); removed['program']['components']=[];removed['program']['wires']=[]

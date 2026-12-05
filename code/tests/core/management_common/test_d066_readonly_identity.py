@@ -29,26 +29,24 @@ def installed_database():
     return db
 
 
-def test_cold_read_uses_installed_schema_without_pool_or_ddl(installed_database, monkeypatch):
+def test_cold_read_uses_installed_schema_without_ddl(installed_database, monkeypatch):
     db = installed_database
     cold = PostgresDatabase(db.dsn, schema=db.schema)
     monkeypatch.setattr(cold, 'install_schema', forbidden)
-    monkeypatch.setattr(cold, '_connection_pool', forbidden)
-    monkeypatch.setattr(cold, '_configure', forbidden)
     with cold.readonly_snapshot() as connection:
         assert isinstance(connection, PostgresConnection)
         assert connection.execute('SELECT current_schema()').fetchone()[0] == db.schema
         assert connection.execute('SHOW transaction_read_only').fetchone()[0] == 'on'
         assert connection.execute('SHOW transaction_isolation').fetchone()[0] == 'repeatable read'
         assert connection.execute('SELECT value FROM probe').fetchone()['value'] == 'committed'
-    assert connection.raw.closed
+    assert not connection.in_transaction
 
 
-def test_readonly_transaction_rejects_writes_and_closes(installed_database):
+def test_readonly_transaction_rejects_writes_and_returns_idle_session(installed_database):
     with pytest.raises(psycopg.errors.ReadOnlySqlTransaction):
         with installed_database.readonly_snapshot() as connection:
             connection.execute("UPDATE probe SET value='forbidden'")
-    assert connection.raw.closed
+    assert not connection.in_transaction
     with installed_database.read() as regular:
         assert regular.execute('SELECT value FROM probe').fetchone()[0] == 'committed'
 
@@ -84,7 +82,6 @@ def test_readonly_keeps_repeatable_snapshot_across_commits(installed_database):
 def test_missing_schema_fails_without_creating_it(monkeypatch):
     db = portal_database(schema='absent_' + uuid.uuid4().hex[:8])
     monkeypatch.setattr(db, 'install_schema', forbidden)
-    monkeypatch.setattr(db, '_connection_pool', forbidden)
     with pytest.raises(RuntimeError, match='schema.*not installed'):
         with db.readonly_snapshot():
             pytest.fail('missing schema must not yield a connection')
@@ -100,7 +97,7 @@ def identity_domain(monkeypatch):
 
 
 def account_document():
-    return {'schema': 'tfi.portal-access.v1', 'updated_at': '', 'users': {
+    return {'schema': 'tfi.portal-access', 'updated_at': '', 'users': {
         'alice': {'username': 'alice', 'display_name': '  Alice  ', 'email': '',
                   'status': 'active', 'session_version': 0, 'created_at': '2026-11-26T00:00:00+00:00',
                   'updated_at': '2026-11-26T00:00:00+00:00', 'updated_by': 'alice', 'category': 'member'}}}
@@ -121,7 +118,7 @@ def test_empty_installed_identity_uses_owner_empty_document(identity_domain, mon
     identity_domain.install()
     monkeypatch.setattr(identity_domain, 'install', forbidden)
     assert identity_store.IdentityState('access').readonly() == {
-        'schema': 'tfi.portal-access.v1', 'users': {}, 'updated_at': ''}
+        'schema': 'tfi.portal-access', 'users': {}, 'updated_at': ''}
 
 
 @pytest.mark.parametrize('missing', ['schema', 'table', 'column'])

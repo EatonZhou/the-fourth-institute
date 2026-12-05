@@ -34,7 +34,7 @@ def test_association_authenticated_http_write_failure_keeps_the_committed_value(
     """关联状态经认证 HTTP 写入失败时保留已提交值
 
     Signed synthetic auth and the actual Store keep the committed value when a write fails."""
-    from management_portal.web import portal_ui_state
+    from management_portal.identity import presentation_store as portal_ui_state
 
     owner = owner_http
     endpoint = "/api/ui-state/associations/put"
@@ -72,7 +72,7 @@ def test_association_store_factory_failure_reaches_transport_boundary(
     """关联存储创建失败返回安全 JSON 错误且恢复后可用
 
     Factory failures return safe JSON 500 without dispatch; recovery and input 400 remain intact."""
-    from management_portal.web import portal_ui_state
+    from management_portal.identity import presentation_store as portal_ui_state
 
     owner = owner_http
     namespace = "fixture.surface"

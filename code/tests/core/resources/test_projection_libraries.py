@@ -69,7 +69,7 @@ def test_library_read_fails_closed_on_corrupt_or_symlinked_bytes(tmp_path, monke
     target = tmp_path / relative
     target.parent.mkdir(parents=True)
     (tmp_path / "manifest.json").write_text(json.dumps({
-        "schema": "tfi.projection-libraries.v1", "libraries": {"portal-graph": catalog["portal-graph"]},
+        "schema": "tfi.projection-libraries", "libraries": {"portal-graph": catalog["portal-graph"]},
     }))
     monkeypatch.setattr(libraries, "_ROOT", tmp_path)
     target.write_bytes(b"tampered")

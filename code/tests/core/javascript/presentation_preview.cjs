@@ -1,4 +1,5 @@
 'use strict';
+const {fixtureScript} = require('../../support/native_fixture_modules.cjs');
 const { fixturePath, staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
 
 const assert = require('node:assert/strict');
@@ -19,7 +20,7 @@ w.PortalPreview = {
 let pdfOptions;
 w.PortalPdfPreview = { render: options => { pdfOptions = options; return { promise: Promise.resolve({}), cancel() {} }; } };
 for (const name of ['portal_preview_contract.js', 'portal_preview_renderers.js']) {
-  w.eval(fs.readFileSync(fixtureStaticPath(name), 'utf8'));
+  w.eval(fixtureScript(fixtureStaticPath(name)));
 }
 const contract = w.PortalPreviewContract;
 const slides = fixturePath('slides.PPTX');

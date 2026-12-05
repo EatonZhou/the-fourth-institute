@@ -82,7 +82,7 @@ def test_registration_candidate_uses_only_declared_storage_fields(future_creatio
 
 
 @pytest.mark.parametrize("entry", ["ordinary", "member", "fork", "personal", "project"])
-def test_registration_has_an_empty_independent_trace(future_creation_store, monkeypatch, entry):
+def test_first_execution_establishes_an_independent_trace(future_creation_store, monkeypatch, entry):
     """各种方式创建的 Resident 都有独立的空主 trace，重复检查不新建
 
     :design-point:"""
@@ -100,77 +100,15 @@ def test_registration_has_an_empty_independent_trace(future_creation_store, monk
     else:
         created = resident_domain.register_resident(payload, "sample_admin")
     resident_id = created["resident_id"]
-    before = assert_main_trace(resident_id)
-    assert get_agent_data_store().read_chat_messages(resident_id) == []
-    assert get_agent_data_store().trace_length(resident_id) == 0
     record = resident_catalog.get_catalog().get(resident_id)
+    store = get_agent_data_store()
+    # A Fork may materialize inherited history. A plain registration is lazy.
+    if entry != "fork":
+        assert not store.agent(resident_id)
+    resident_catalog.ensure_resident_agent(record)
+    before = assert_main_trace(resident_id)
     resident_catalog.ensure_resident_agent(record)
     assert assert_main_trace(resident_id)["trace_sequence_id"] == before["trace_sequence_id"]
-
-
-def test_agent_failure_keeps_registration_pending_then_retries_same_identity(future_creation_store, monkeypatch):
-    """创建 Agent 失败时 Resident 注册停在 resource_pending，确认注册时以同一 ID 补建
-
-    :design-point:"""
-    agent_data = get_agent_data_store()
-    ensure = agent_data.ensure_agent
-    attempts = []
-
-    def unavailable(agent_id, **kwargs):
-        attempts.append(agent_id)
-        raise OSError("Agent store unavailable")
-
-    monkeypatch.setattr(agent_data, "ensure_agent", unavailable)
-    with pytest.raises(CommittedProjectionError) as error:
-        resident_domain.register_resident(_new_session_payload("Retry same identity"), "sample_admin")
-    failure = error.value.failures[0]
-    resident_id = failure["resident_id"]
-    store = resident_catalog.get_catalog().state_store
-    assert store.resident_record(resident_id)["registration_state"] == "resource_pending"
-    assert agent_data.agent(resident_id) == {}
-    assert store.resident_resource_projection_pending(resident_id)
-    monkeypatch.setattr(agent_data, "ensure_agent", ensure)
-    recovered = resident_domain.confirm_resident_registration(resident_id, "sample_admin")
-    assert recovered["registration_state"] == "ready"
-    assert [row["resident_id"] for row in store.all_residents()] == [resident_id]
-    assert_main_trace(resident_id)
-
-
-
-
-def test_already_registered_personal_entry_repairs_a_missing_agent(future_creation_store):
-    """已注册的个人 AMA 缺少 Agent 时，再次进入会补建主 trace
-
-    :design-point:"""
-    created = principal_hierarchy_domain.ensure_personal_ama("newcomer", "newcomer")
-    agent_data = get_agent_data_store()
-    # Reproduce a legacy registered identity with no Agent, without changing registration state.
-    agent_data.database.write(lambda connection: connection.execute(
-        "DELETE FROM agents WHERE agent_id=%s", (created["resident_id"],),
-    ))
-    assert agent_data.agent(created["resident_id"]) == {}
-    recovered = principal_hierarchy_domain.ensure_personal_ama("newcomer", "newcomer")
-    assert recovered["resident_id"] == created["resident_id"]
-    assert recovered["created"] is False
-    assert_main_trace(created["resident_id"])
-
-
-def test_background_publication_cannot_mark_ready_when_agent_creation_fails(future_creation_store, monkeypatch):
-    """Agent 创建失败时后台资源发布不发布 Resident，也不标为就绪
-
-    :design-point:"""
-    record = resident_domain.register_resident(_new_session_payload("Worker failure"), "sample_admin")
-    store = resident_catalog.get_catalog().state_store
-    store.enqueue_resident_resource_projection(record["resident_id"], {**record, "registration_state": "resource_pending"})
-    claims = pub.claim_projection(store, resident_id=record["resident_id"])
-    published = []
-    monkeypatch.setattr(resident_catalog, "ensure_resident_agent", lambda *a, **k: (_ for _ in ()).throw(OSError("Agent offline")))
-    worker = ResidentResourcePublisher(store, SimpleNamespace(sync_resident_resource_bundles=lambda *a, **k: published.append(a)))
-    with pytest.raises(OSError, match="Agent offline"):
-        with pub.attempt_scope(claims[0]):
-            worker.publish(claims[0]["task_id"], claims[0]["payload"])
-    assert published == []
-    assert store.resident_resource_projection_pending(record["resident_id"])
 
 
 @pytest.mark.parametrize("entry", ["execution", "delivery"])

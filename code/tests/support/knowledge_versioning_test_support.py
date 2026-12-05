@@ -64,7 +64,7 @@ def version_case(tmp_path, monkeypatch):
         return {"text": text, "sha256": hashlib.sha256(text.encode()).hexdigest(),
                 "version": knowledge_source.knowledge_version_record(text)}
     body = "# Body after the damaged first write\n"
-    changes = [{"schema": "tfi.resource-content-change.v1", "change_id": cid,
+    changes = [{"schema": "tfi.resource-content-change", "change_id": cid,
                 "resource_id": KNOWLEDGE_ID, "address": KNOWLEDGE_ID, "path": str(primary),
                 "execution_id": "execution-original", "actor": ACTOR,
                 "before": snapshot(before), "after": snapshot(after)}
@@ -73,5 +73,4 @@ def version_case(tmp_path, monkeypatch):
         store.append("execution-original", ACTOR, change)
     service = ResourceService(index_provider=Mock(spec=ResourceIndex))
     knowledge.install_mutation_provider(service)
-    monkeypatch.setattr(service, "_notify_mutation", lambda **kwargs: None)
     return primary, original, damaged, store, service, changes

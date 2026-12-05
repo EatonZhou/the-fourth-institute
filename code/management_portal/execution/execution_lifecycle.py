@@ -225,7 +225,7 @@ def scheduler_transition(connection: Any, execution_id: str, event_type: str, at
         from .durable_tasks import enqueue_binding
         enqueue_binding(connection, execution_id, request, checkpoint)
     from .providers.default_efforts import record_in
-    record_in(connection, result)
+    record_in(connection, {**result, "provider": request["provider"]})
     if current["status"] in TERMINAL_STATUSES:
         if current["status"] != event_type:
             raise ValueError("Scheduler cannot replace a terminal Execution outcome")

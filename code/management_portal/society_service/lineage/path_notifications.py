@@ -29,6 +29,9 @@ def finished_items_in(connection, lineage_id, path_id, resident_steps, at):
                 "resident_ids": sorted(expected), "actor": lineage.get("leader_resident_id") or "",
                 "occurred_at": at,
             }
+    if pending:
+        from ..background_tasks import schedule_program
+        schedule_program(connection, lineage_id)
     return pending
 
 

@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-10-02'
 version:
-  number: 56
+  number: 57
   created_at: "2026-10-02T15:40:00Z"
   created_by:
     user: "ET"
     agent: "resident_86d81a32a7eb"
-  updated_at: "2026-12-05T13:47:54Z"
+  updated_at: "2026-12-05T19:21:56Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -20,7 +20,7 @@ links:
   source:
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/chatroom/backend.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/chatroom/static/portal_chatroom_view.js
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/lineage_workbench.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/lineage_workbench.mjs
   related:
   - decision_edc470e09f5a
   - decision_b1ab45c4b3ec
@@ -179,9 +179,9 @@ Chatroom 是 Society 页面左侧导航的一个面板，列出当前用户所�
 
 ### 进度显示在召唤消息下方
 
-- **Family 门面的转交不算任务完成（ET 10-15）。** Chatroom 继续以门面和原输入 ID 读取 `GetInputState`；由 Family 沿已记录的转交关系（包括嵌套 Family）返回实际成员的排队、启动、运行和终态。成员仍在工作时不关闭投递，也不生成“没有回复内容”的提示；真正完成后，用同一门面的 `GetMessage` 取回最终回复，仍引用原召唤消息。成员的输入、队列和活动事件沿转交关系唤醒原聊天室；终态即使没有浏览器打开也会补齐回复，重复通知只投影一次。普通 Resident 的原有行为保持一致。
+- **Family 门面的转交不算任务完成。** Chatroom 继续以门面和原输入 ID 读取 `GetInputState`；由 Family 沿已记录的转交关系（包括嵌套 Family）返回实际成员的排队、启动、运行和终态。成员仍在工作时不关闭投递，也不生成“没有回复内容”的提示；真正完成后，用同一门面的 `GetMessage` 取回最终回复，仍引用原召唤消息。成员的输入、队列和活动事件沿转交关系唤醒原聊天室；终态即使没有浏览器打开也会补齐回复，重复通知只投影一次。普通 Resident 的原有行为保持一致。
 
-- **每个还没回复的被召唤 Resident，在召唤它的消息下方显示进度（ET 10-07）。** 形式与 Family facade 请求下的进度相同（decision_44cf587c1721）：投递中显示“正在交给 X”；排队时显示“已交给 X · 排队中（前面还有 n 条）”；开始处理后先显示启动阶段（如“正在启动 Session”、等待 Worker/账号容量），运行中显示“X 运行中”和它处理这条消息的实时活动。中间输出不显示；回复带回后，进度随之消失。进度块没有撤回和停止按钮。
+- **每个还没回复的被召唤 Resident，在召唤它的消息下方显示进度。** 形式与 Family facade 请求下的进度相同（decision_44cf587c1721）：投递中显示“正在交给 X”；排队时显示“已交给 X · 排队中（前面还有 n 条）”；开始处理后先显示启动阶段（如“正在启动 Session”、等待 Worker/账号容量），运行中显示“X 运行中”和它处理这条消息的实时活动。中间输出不显示；回复带回后，进度随之消失。进度块没有撤回和停止按钮。
 - **进度来自 `GetChatroom` 的 `active_deliveries`。** 每个未完成的投递记录给出 Resident、触发消息和状态：还没投递出去的是 `delivering`；已投递的以发言者身份读取 `GetInputState`（`include_progress: true`），`queued` 带前面的条数 `ahead`，`running` 带 `work_state`、`work_phase` 和 `activities`；已到终态的不再列出，回复由读取消息时带回。读不到某个 Resident 的状态时只略去它。
 - **进度变化只唤醒聊天室视图。** 投递成功时，以及 SocietyService 发现 `business_ref` 指向聊天室的输入状态、队列位置、Resident 工作状态或活动发生变化时，发布聊天室投影通知（字段 `progress`），视图重新读取 `GetChatroom`。进度不是消息，不唤醒 Inbox。
 

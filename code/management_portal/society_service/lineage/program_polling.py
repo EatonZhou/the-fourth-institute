@@ -9,7 +9,6 @@ from typing import Any, Callable
 from management_common.service.shutdown import shutdown_requested
 
 from . import instruction_context as lineage_instruction_context, program_runtime as lineage_program_runtime
-from ..domain_ports import resource_port
 from .program_queries import _compiled_program
 from .values import _clone_json
 from .automation_identity import AUTOMATIC_EVENT_TYPES, AutomationConfigurationError
@@ -109,6 +108,7 @@ def poll_all_system_events(
     *,
     ports: ProgramPollingPorts,
     recovery_only: bool = False,
+    only_lineage: str = "",
 ) -> dict[str, Any]:
     """Recover persisted work first; new observations need explicit live authority."""
     checked = emitted = recovered = failed = blocked = 0
@@ -146,31 +146,7 @@ def poll_all_system_events(
             except errors as exc:
                 failure(lineage_id, exc)
 
-    # A stranded receipt can be the only work in a Lineage. In particular
-    # a held event has no authority to redispatch the original instruction.
-    from ..state_store import get_lineage_data_store
-    from ..graph import delivery_budget
-    from . import effect_script_journal, execution_authority
-    with get_lineage_data_store().database.read() as connection:
-        overdue = connection.execute("""
-            SELECT DISTINCT lineage_id, 'wire' AS kind FROM wire_delivery_receipts
-            WHERE status='reserved' AND reserved_at < now()-interval '1 day'
-            UNION ALL SELECT DISTINCT lineage_id, 'effect' FROM effect_work
-            WHERE coalesce(checkpoint_json->>'updated_at',checkpoint_json->>'started_at')::timestamptz
-                  < now()-interval '1 day'""").fetchall()
-    for row in overdue:
-        if shutdown_requested():
-            break
-        try:
-            if row["kind"] == "effect":
-                effect_script_journal.settle_stale_unknown_calls(row["lineage_id"])
-            else:
-                with execution_authority.execution_authority(row["lineage_id"]):
-                    delivery_budget.reconcile(row["lineage_id"])
-        except errors as exc:
-            failure(row["lineage_id"], exc)
-
-    for lineage_id in recovery_lineage_ids(include_observations=not recovery_only):
+    for lineage_id in ([only_lineage] if only_lineage else recovery_lineage_ids(include_observations=not recovery_only)):
         if shutdown_requested():
             stopped = True
             break
@@ -183,9 +159,7 @@ def poll_all_system_events(
             continue
         checked += 1
         try:
-            from .program_wire_queue import refresh_owner_recovery_holds
             path_notifications.drain_lineage(lineage_id)
-            refresh_owner_recovery_holds(lineage_id)
             runtime = lineage_program_runtime.read_runtime(lineage_id)
         except errors as exc:
             failure(lineage_id, exc)

@@ -629,8 +629,8 @@ def test_resident_session_projection_skips_lineage_lock_and_family_scan(
         lambda *_args, **_kwargs: pytest.fail("projection scanned family messages"),
     )
     monkeypatch.setattr(
-        resident_conversation_projection_domain,
-        "resident_conversation_messages",
+        resident_conversation_stream.ResidentConversationRepository,
+        "read_messages",
         lambda *_args, **_kwargs: pytest.fail("projection read the conversation"),
     )
 
@@ -639,7 +639,7 @@ def test_resident_session_projection_skips_lineage_lock_and_family_scan(
         "CASE-A",
     )
 
-    assert detail["schema"] == "tfi.resident-session-projection.v1"
+    assert detail["schema"] == "tfi.resident-session-projection"
     assert detail["resident_id"] == resident_record["resident_id"]
     assert "family_residents" not in detail
     assert "messages" not in detail
@@ -676,7 +676,7 @@ def test_lineage_node_metadata_does_not_build_chat_or_workspace_projection(
         "CASE-A",
     )
 
-    assert detail["schema"] == "tfi.lineage-node-metadata.v1"
+    assert detail["schema"] == "tfi.lineage-node-metadata"
     assert set(detail) == {
         "schema",
         "revision",

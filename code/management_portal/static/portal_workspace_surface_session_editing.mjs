@@ -1,4 +1,3 @@
-// @classic PortalWorkspaceSurfaceSessionEditing
 export default (() => {
   "use strict";
 

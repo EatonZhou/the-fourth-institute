@@ -601,7 +601,7 @@ def test_start_recommendation_completes_with_fallback_when_capability_closed(
 def test_latest_recommendation_restores_synchronous_fallback(monkeypatch) -> None:
     """最近一次推荐可恢复同步完成的目录检索回退结果"""
     fallback = {
-        "schema": "tfi.resident-discovery.recommendation.v2",
+        "schema": "tfi.resident-discovery.recommendation",
         "query": "继续已有工作",
         "summary": "推荐现有 Resident",
         "fallback": True,
@@ -636,7 +636,7 @@ def test_latest_recommendation_restores_synchronous_fallback(monkeypatch) -> Non
 )
 def test_large_directory_fallback_persists_complete_cards(monkeypatch, tmp_path, limit, query):
     """超长查询和大量候选的目录检索回退结果完整保存，且只对当前用户可见"""
-    from management_portal.web.portal_ui_state import PortalUIStateStore
+    from management_portal.identity.presentation_store import PortalUIStateStore
 
     candidates = [{
         "resident_id": f"resident_{index:012x}",

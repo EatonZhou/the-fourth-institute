@@ -24,7 +24,7 @@ def test_pool_diagnostics_are_numeric_and_never_export_connection_configuration(
     shared = SimpleNamespace(pool=pool, references=4)
     with monkeypatch.context() as scoped:
         scoped.setattr(postgres_database, '_POOL_REGISTRY', {
-            (postgres_database.os.getpid(), 'secret-dsn-must-not-escape', 'lineage', 0, 2, 30, False): shared})
+            (postgres_database.os.getpid(), 'secret-dsn-must-not-escape'): shared})
         result = postgres_database.pool_diagnostics()
     assert result['pool_count'] == 1
     assert result['pools'][0]['owners'] == 4

@@ -17,7 +17,6 @@ import PortalWorkspaceSurfaceSelectionInfo from "./portal_workspace_surface_sele
 import PortalWorkspaceSurfaceSelectionToolbar from "./portal_workspace_surface_selection_toolbar.mjs";
 import PortalWorkspaceSurfaceSelectionChat from "./portal_workspace_surface_selection_chat.mjs";
 import PortalWorkspaceSurfaceSelectionEvents from "./portal_workspace_surface_selection_events.mjs";
-// @classic
 export default (() => {
   "use strict";
 

@@ -12,7 +12,7 @@ import json
 from typing import Any, Mapping, Protocol, Sequence, TypeVar
 
 
-CONTEXT_SEED_SCHEMA = "tfi.provider-context-seed.v1"
+CONTEXT_SEED_SCHEMA = "tfi.provider-context-seed"
 
 
 from .turns import context_turn_starts as context_turn_starts, is_context_turn_input as is_context_turn_input, is_context_user_input as is_context_user_input

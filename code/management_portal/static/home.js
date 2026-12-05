@@ -321,15 +321,11 @@ async function loadGpuStatus({force = true, signal} = {}) {
   }
 }
 
-const STORAGE_REFRESH_INTERVAL_MS = 5 * 60 * 1000;
-
 function ensureDiskStatusRefresh() {
   if (diskStatusRefresh) return diskStatusRefresh;
-  const delay = () => diskStatusData?.refreshing ? 1000 : STORAGE_REFRESH_INTERVAL_MS;
   diskStatusRefresh = window.PortalRefreshCoordinator.create({
     key: () => `home-disk-status:${portalUsername || "anonymous"}`,
-    interval: delay,
-    initialDelay: delay,
+    ...window.PortalRefreshCoordinator.contentOptions("home_status", () => "disk"),
     pauseWhenHidden: true,
     fetch: ({ force, signal }) => window.PortalInstructionClient.execute("GetDeviceStatus", force ? { kind: "disk", refresh: true } : { kind: "disk" }, { signal }),
     apply: disk => {
@@ -359,7 +355,7 @@ function connectHomeShell({ context, signal }) {
   let devices = [];
   const capacity = window.PortalRefreshCoordinator.create({
     key: () => `home-local-disk-capacity:${portalUsername}`,
-    interval: () => devices.some(device => device.refreshing) ? 1000 : STORAGE_REFRESH_INTERVAL_MS,
+    ...window.PortalRefreshCoordinator.contentOptions("home_status", () => "disk"),
     pauseWhenHidden: true,
     fetch: ({ signal }) => window.PortalInstructionClient.execute("GetDeviceStatus", { kind: "local_disk_capacity" }, { signal }),
     apply: result => {
@@ -406,7 +402,11 @@ function connectAgentStatus({ context, signal }) {
 
 function connectSystemResources({ context, signal }) {
   context.currentUserReady.then(() => {
-    if (!signal.aborted) loadGpuStatus({force: false, signal});
+    if (signal.aborted) return;
+    const stop = window.PortalRefreshCoordinator.watchContent("home_status", () => "gpu",
+      () => loadGpuStatus({force: false, signal}));
+    signal.addEventListener("abort", stop, {once: true});
+    loadGpuStatus({force: false, signal});
   });
 }
 
@@ -419,7 +419,7 @@ function connectStorageResources({ context, signal }) {
     const node = document.querySelector("[data-home-drive]");
     driveStatusRefresh = window.PortalRefreshCoordinator.create({
       key: () => `home-drive:${portalUsername}`,
-      interval: STORAGE_REFRESH_INTERVAL_MS,
+      ...window.PortalRefreshCoordinator.contentOptions("home_status", () => "drive"),
       pauseWhenHidden: true,
       fetch: ({signal}) => window.PortalInstructionClient.execute("GetDeviceStatus", {kind: "drive_storage"}, {signal}),
       apply: report => { node.innerHTML = driveStorageHtml(report.devices?.[0]); },

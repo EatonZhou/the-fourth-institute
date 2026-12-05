@@ -1,5 +1,7 @@
 """Private external channel bindings, progress and message receipts."""
-from management_common.state.registry import Notification, StateDeclaration, Table
+from datetime import timedelta
+from management_common.tasks.kinds import TaskKind
+from management_common.state.registry import Notification, Reading, StateDeclaration, Table
 from .outbound_tasks import TELEGRAM, WEIXIN
 
 from .derived_rows import RULES
@@ -20,5 +22,10 @@ STATE = StateDeclaration(
         Notification("telepus.chat_state","telepus",maintained_by="wake_routes"),
         Notification("telepus.inputs","telepus",maintained_by="wake_routes"),
     ),
-    tasks=(TELEGRAM, WEIXIN),
+    reads=(Reading("telepus:watch:", "WatchMailbox cursor and snapshot digest"),),
+    tasks={
+        TELEGRAM: TaskKind("Web", timedelta(days=1), order_by=("chat_id",)),
+        WEIXIN: TaskKind("Web", timedelta(days=7), order_by=("chat_id",)),
+        "telepus.notification_retry": TaskKind("Web", timedelta(days=1)),
+    },
 )

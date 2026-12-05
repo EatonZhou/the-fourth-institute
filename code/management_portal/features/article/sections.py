@@ -74,7 +74,7 @@ def resolve_article_address(
     primary_file = article_tex._safe_relative_path(stripped_text(root_item.get("primary_file")))
     _, primary_path = contained_file_path(article_root, primary_file.split("/"))
     result: dict[str, Any] = {
-        "schema": "tfi.resource_resolution.v2",
+        "schema": "tfi.resource_resolution",
         "address": clean_address,
         "root_id": root_id,
         "resource_type": "article",

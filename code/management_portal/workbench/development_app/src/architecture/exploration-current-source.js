@@ -22,6 +22,9 @@ export function currentFeedbackEligible(bundle, target) {
 }
 
 export function evidenceStatus(bundle, evidence) {
-  const item = bundle.sourceReview?.evidence[evidence.id];
-  return item?.address === evidence.address ? item.status : 'unconfirmed';
+  const item = bundle.sourceReview?.evidence?.[evidence.id];
+  if (item && item.address === evidence.address) return item.status;
+  // For this exact model the matrix covers every code address present in the source tree.
+  if (bundle.sourceReview === review && evidence.kind === 'code') return 'removed';
+  return 'unconfirmed';
 }

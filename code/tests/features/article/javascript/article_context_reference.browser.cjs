@@ -17,8 +17,8 @@ const playwright = require(path.resolve(__dirname, "../../../../management_porta
 const routes = JSON.parse(fs.readFileSync(0, 'utf8')).routeScript;
 const modules = ['portal_state.js', 'portal_page_state.js', 'portal_text.js', 'portal_i18n.js',
   'portal_ui_primitives.js', 'portal_ui.js', 'portal_overlay.js', 'portal_resource_chips.js',
-  'portal_image_editor.js', 'portal_editor_open_service.js', 'portal_command_registry.js', 'portal_code_editor.js',
-  'portal_workbench_context.js', ...portalWorkbenchScripts(), ...portalWorkspaceSurfaceScripts(), 'portal_resident_service.js',
+  'portal_image_editor.js', 'portal_editor_open_service.js', 'portal_command_registry.js', 'portal_code_editor.mjs',
+  'portal_workbench_context.js', ...portalWorkbenchScripts(), ...portalWorkspaceSurfaceScripts(), 'portal_resident_service.mjs',
   'portal_resident_runtime_controller.js', 'resident_protocol.js', ...chatWorkspaceScripts(),
   'article_workspace_monaco.js', 'article_workspace_pdf.js', 'article_workspace_tools.js', 'article_workspace_layout.js', 'article_workspace_chat.js', 'article_workspace_events.js'];
 const html = fs.readFileSync(path.resolve(__dirname, "../../../../management_portal/features/article/templates/article_workspace.html"), 'utf8')

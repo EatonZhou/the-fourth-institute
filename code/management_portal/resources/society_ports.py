@@ -33,7 +33,6 @@ class SocietyResourcePorts:
     delete_project: Callable[[str, str], dict[str, Any]]
     rename_project: Callable[..., dict[str, Any]]
     describe_lineage_change_permissions: Callable[..., dict[str, Any]]
-    migrate_tool_selections: Callable[..., int]
 
 
 _ports: SocietyResourcePorts | None = None

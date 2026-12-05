@@ -212,13 +212,13 @@ def run_telegram_refresh_daemon(argv: list[str]) -> int:
 
 
 def success(command: str, payload: dict) -> int:
-    print(json.dumps({"schema": "tfi.resident_watchboard_run.v1", "command": command, "status": "success",
+    print(json.dumps({"schema": "tfi.resident_watchboard_run", "command": command, "status": "success",
                       "summary": payload}, ensure_ascii=False))
     return 0
 
 
 def failure(command: str, error: str) -> int:
-    print(json.dumps({"schema": "tfi.resident_watchboard_run.v1", "command": command, "status": "failed",
+    print(json.dumps({"schema": "tfi.resident_watchboard_run", "command": command, "status": "failed",
                       "errors": [error]}, ensure_ascii=False))
     return 2
 
@@ -242,7 +242,7 @@ def main(argv: list[str], *, status_path: Path | None = None) -> int:
         return run_telegram_refresh_daemon(rest)
     status = read_status(status_path)
     if command == "status":
-        status["schema"] = "tfi.resident_watchboard_status.v1"
+        status["schema"] = "tfi.resident_watchboard_status"
         status.setdefault("state", "idle")
         status["router_store_schema"] = router_store_schema()
         status["updated_at"] = now_iso()
@@ -255,7 +255,7 @@ def main(argv: list[str], *, status_path: Path | None = None) -> int:
         except Exception as exc:
             return failure(command, str(exc))
         if command != "router-status":
-            status.update({"schema": "tfi.resident_watchboard_status.v1", "state": "idle",
+            status.update({"schema": "tfi.resident_watchboard_status", "state": "idle",
                            "router": payload, "updated_at": now_iso()})
             if command == "run-once":
                 status["last_run_at"] = now_iso()

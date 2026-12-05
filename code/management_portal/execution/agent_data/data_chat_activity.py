@@ -78,27 +78,60 @@ def activity_rows(
     from the trace's last context reset: no grouping of all their messages
    .  The traces' projections must be current.
     """
-    scope = " AND activity.sequence_id = ANY(%s)" if sequence_ids is not None else ""
-    exclusions = " AND agent.agent_id <> ALL(%s)" if exclude_agent_ids else ""
-    # Times the caller knows beyond the messages raise a listed agent's
-    # activity, ordering and bounding pages in SQL; they list no agent.
-    known = (" LEFT JOIN unnest(%s::text[], %s::timestamptz[]) AS known(agent_id, at)"
-             " ON known.agent_id = agent.agent_id") if known_times else ""
-    latest = "GREATEST(MAX(activity.latest_at), MAX(known.at))" if known_times else "MAX(activity.latest_at)"
-    boundary = (
-        f" HAVING {latest} < %s OR ({latest} = %s AND agent.agent_id > %s)"
-    ) if after else ""
-    paging = " ORDER BY latest_at DESC, agent.agent_id ASC LIMIT %s" if limit is not None else ""
+    if limit is None and not (after or known_times or exclude_agent_ids):
+        scope = "AND p.sequence_key=ANY(ARRAY(SELECT sequence_key FROM sequences WHERE sequence_id=ANY(%s)))" if sequence_ids is not None else ""
+        return list(connection.execute(
+            "SELECT a.agent_id,p.latest_at FROM chat_actor_activity p JOIN agents a ON a.trace_sequence_key=p.sequence_key "
+            "WHERE p.actor=lower(%s) " + scope, [actor, *([list(sequence_ids)] if sequence_ids is not None else [])],
+        ).fetchall())
+
+    # Seek by time in the actor index. The public tie-breaker is agent_id;
+    # include the entire boundary tie before applying that order. An owner
+    # lookup stays local to the indexed scan, even for unowned sequences.
+    excluded = list(dict.fromkeys([*exclude_agent_ids, *(known_times or {})]))
+    clauses = ["p.actor=lower(%s)"]
+    args = [actor]
+    scope = "p.sequence_key=ANY(ARRAY(SELECT sequence_key FROM sequences WHERE sequence_id=ANY(%s)))"
+    if sequence_ids is not None:
+        clauses.append(scope)
+        args.append(list(sequence_ids))
+    if after:
+        clauses.append("p.latest_at<=%s AND (p.latest_at<%s OR a.agent_id>%s)")
+        args.extend((after[0], after[0], after[1]))
+    if excluded:
+        clauses.append("a.agent_id<>ALL(%s)")
+        args.append(excluded)
+    page = (
+        "SELECT a.agent_id,p.latest_at FROM chat_actor_activity p CROSS JOIN LATERAL "
+        "(SELECT agent_id FROM agents WHERE trace_sequence_key=p.sequence_key OFFSET 0) a "
+        "WHERE " + " AND ".join(clauses) + " ORDER BY p.latest_at DESC"
+    )
+    if limit is not None:
+        page += " FETCH FIRST %s ROWS WITH TIES"
+        args.append(limit)
+    extra = ""
+    if known_times:
+        # A newer outcome can move an old (but existing) activity onto this page.
+        extra = (
+            " UNION ALL SELECT * FROM (SELECT a.agent_id,greatest(k.at,p.latest_at) AS latest_at "
+            "FROM unnest(%s::text[],%s::timestamptz[]) k(id,at) JOIN agents a ON a.agent_id=k.id "
+            "JOIN chat_actor_activity p ON p.sequence_key=a.trace_sequence_key AND p.actor=lower(%s) "
+            "WHERE a.agent_id<>ALL(%s)"
+        )
+        args.extend((list(known_times), list(known_times.values()), actor, list(exclude_agent_ids)))
+        if sequence_ids is not None:
+            extra += " AND " + scope
+            args.append(list(sequence_ids))
+        extra += ") promoted"
+        if after:
+            extra += " WHERE latest_at<%s OR (latest_at=%s AND agent_id>%s)"
+            args.extend((after[0], after[0], after[1]))
+    ordering = " ORDER BY latest_at DESC,agent_id"
+    if limit is not None:
+        ordering += " LIMIT %s"
+        args.append(limit)
     return list(connection.execute(
-        f"SELECT agent.agent_id, {latest} AS latest_at FROM trace_actor_activity activity "
-        "JOIN agent_trace_ids agent ON agent.trace_sequence_id = activity.sequence_id" + known
-        + " WHERE activity.actor = lower(%s)" + scope + exclusions
-        + " GROUP BY agent.agent_id" + boundary + paging,
-        [*([list(known_times), list(known_times.values())] if known_times else []),
-         actor, *([list(sequence_ids)] if sequence_ids is not None else []),
-         *([list(exclude_agent_ids)] if exclude_agent_ids else []),
-         *([after[0], after[0], after[1]] if after else []),
-         *([limit] if limit is not None else [])],
+        "SELECT * FROM ((" + page + ")" + extra + ") ranked" + ordering, args,
     ).fetchall())
 
 

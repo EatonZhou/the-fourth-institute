@@ -219,26 +219,3 @@ def test_viewers_change_only_their_own_preferences_through_isa(family_chat, perm
     assert run('UpdateFamilyChatPreferences', {**args, 'actor':'chat-bob'}, actor='chat-alice').status != 'committed'
     permissions.deny('chat-alice', facade_id, '@viewer')
     assert run('UpdateFamilyChatPreferences', args, actor='chat-alice').status != 'committed'
-
-
-def test_old_exclude_merges_into_mute_and_can_be_cleared(family_chat):
-    """Legacy excludes survive as Mute; unmute clears both stored sources."""
-    from management_portal.society_service.family import chat_preferences as p
-    from management_portal.society_service.state_store import get_lineage_data_store
-    f, m = family_chat
-    db = get_lineage_data_store().database
-    p.change(f['resident_id'], ACTOR, m, 'mute', False)
-    from management_portal.society_service.family.chat_storage import migrate_mute_columns, read_snapshot
-    with db.transaction() as connection:
-        connection.execute("ALTER TABLE family_chat_preferences ADD excluded_member_ids text[] DEFAULT '{}'")
-        connection.execute("UPDATE family_chat_preferences SET excluded_member_ids=%s WHERE facade_id=%s", ([m], f['resident_id']))
-        connection.execute("ALTER TABLE family_chat_inputs RENAME COLUMN muted_member_ids TO excluded_member_ids")
-        connection.execute("""INSERT INTO family_chat_inputs(facade_id,message_id,excluded_member_ids,solo_member_id)
-            VALUES (%s,'frozen',%s,%s)""", (f['resident_id'], [m], m))
-        migrate_mute_columns(connection)
-        migrate_mute_columns(connection)
-        assert read_snapshot(connection, f['resident_id'], 'frozen') == {'muted_member_ids': [m], 'solo_member_id': m}
-    assert p.read(f, ACTOR) == {'muted_member_ids':[m], 'solo_member_id':''}
-    assert p.allowed(f, p.read(f, ACTOR)) == []
-    assert p.change(f['resident_id'], ACTOR, m, 'mute', False)['muted_member_ids'] == []
-    assert p.allowed(f, p.read(f, ACTOR)) == [m]

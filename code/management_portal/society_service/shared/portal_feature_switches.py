@@ -4,7 +4,7 @@ from __future__ import annotations
 from management_common.site.config import read_site_config
 from management_portal.society_service.graph import runtime as component_runtime
 
-SCHEMA = "tfi.portal-feature-binding.v1"
+SCHEMA = "tfi.portal-feature-binding"
 # Binding semantics only; distribution owns the catalog and default intent.
 _TARGETS = {
     "architecture_audit": ("development_projection", "architecture_audit_effect_id", "effect"),

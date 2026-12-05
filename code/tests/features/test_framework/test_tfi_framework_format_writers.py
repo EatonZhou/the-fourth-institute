@@ -29,13 +29,13 @@ def test_tfi_framework_format_writers_run_index_keeps_history(tmp_path):
     path = tmp_path / "runs.json"
     rows = [{"run_id": RUN_ID, "status": "failed", "summary": "original failure",
              "idempotency_key": "original-key", "created_by": "fixture-user"}]
-    path.write_text(json.dumps({"schema": f"tfi.test-run-index.v1", "runs": rows}))
+    path.write_text(json.dumps({"schema": f"tfi.test-run-index", "runs": rows}))
     original = path.read_bytes()
     records = RunRecords(path)
     assert records._read_index() == rows
     assert path.read_bytes() == original
     records._write_index(rows)
-    assert json.loads(path.read_bytes()) == {"schema": "tfi.test-run-index.v1", "runs": rows}
+    assert json.loads(path.read_bytes()) == {"schema": "tfi.test-run-index", "runs": rows}
 
 
 def test_tfi_framework_format_writers_deletion_receipt(tmp_path):
@@ -49,14 +49,14 @@ def test_tfi_framework_format_writers_deletion_receipt(tmp_path):
     with pytest.raises(PermissionError):
         coordinator.delete_reports([RUN_ID], "")
     assert coordinator.delete_reports([RUN_ID], "fixture-user") == {
-        "schema": "tfi.test-run-deletion.v1", "deleted_run_ids": [RUN_ID],
+        "schema": "tfi.test-run-deletion", "deleted_run_ids": [RUN_ID],
         "deleted_count": 1, "artifact_warnings": [],
     }
 
 
 @pytest.mark.parametrize("method,tag", [
-    ("query", "test-framework.v2"), ("query_workspace", "test-workspace-catalog.v1"),
-    ("query_case_ids", "test-catalog-query.v1"),
+    ("query", "test-framework"), ("query_workspace", "test-workspace-catalog"),
+    ("query_case_ids", "test-catalog-query"),
 ])
 def test_tfi_framework_format_writers_catalog_responses(method, tag):
     """目录查询输出 TFI 标签并保留用例身份及投影。"""
@@ -83,7 +83,7 @@ def test_tfi_framework_format_writers_plan_identity():
     request = {"select": {"case_ids": [CASE_ID]}, "implementation": {"fail_fast": True}}
     original = deepcopy(request)
     result = planner.preview(request)
-    assert result["schema"] == "tfi.test-run-plan.v2"
+    assert result["schema"] == "tfi.test-run-plan"
     identity = {"selection": request["select"], "implementation": request["implementation"],
                 "selected": [], "execution": {"mode": "batch", "groups": []}}
     expected = hashlib.sha256(json.dumps(identity, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:16]
@@ -100,7 +100,7 @@ def test_tfi_framework_format_writers_report_keeps_usage_and_budget():
               "groups": [], "plan": {"execution": {"mode": "parallel-modules", "max_parallel_modules": 3}}}
     original = deepcopy(record)
     result = tau_campaign.tau_report(record)
-    assert result["schema"] == "tfi.portal-tau-report.v2"
+    assert result["schema"] == "tfi.portal-tau-report"
     assert result["status"] == "reported" and result["campaign_id"] == RUN_ID
     assert result["summary"]["reported"] == 1
     assert result["summary"]["process"]["blocked"] == 1
@@ -129,10 +129,10 @@ def test_tfi_framework_format_writers_assignment_preserves_existing_slots(tmp_pa
     """临时映射读写使用 TFI，现有槽位读取不回写、不换身份。"""
     path = tmp_path / "tau-residents.json"
     mapping = TauResidentAssignments(path)
-    assert mapping._read() == {"schema": "tfi.portal-tau-residents.v1", "assignments": {}}
+    assert mapping._read() == {"schema": "tfi.portal-tau-residents", "assignments": {}}
     assert not path.exists()
     existing = {"slot_id": "fixed-slot", "resident_id": "resident_0123456789ab", "actor": "test-actor"}
-    path.write_text(json.dumps({"schema": f"tfi.portal-tau-residents.v1",
+    path.write_text(json.dumps({"schema": f"tfi.portal-tau-residents",
                                 "assignments": {"operations.test-framework": existing}}))
     original = path.read_bytes()
     assert mapping.assignment("operations.test-framework") == existing
@@ -142,7 +142,7 @@ def test_tfi_framework_format_writers_assignment_preserves_existing_slots(tmp_pa
         existing_bytes = path.read_bytes()
         assert mapping.assignment("operations.test-framework") == existing
         assert path.read_bytes() == existing_bytes
-    path.write_text(json.dumps({"schema": "tfi.portal-tau-residents.v1", "assignments": []}))
+    path.write_text(json.dumps({"schema": "tfi.portal-tau-residents", "assignments": []}))
     invalid_bytes = path.read_bytes()
     with pytest.raises(RuntimeError, match="结构无效"):
         mapping.assignment("operations.test-framework")
@@ -150,7 +150,7 @@ def test_tfi_framework_format_writers_assignment_preserves_existing_slots(tmp_pa
     path.write_bytes(original)
     added = mapping.assignment("operations.test-workbench")
     written = json.loads(path.read_text())
-    assert written["schema"] == "tfi.portal-tau-residents.v1"
+    assert written["schema"] == "tfi.portal-tau-residents"
     assert written["assignments"]["operations.test-framework"] == existing
     assert written["assignments"]["operations.test-workbench"] == added
     assert added["actor"] == "test-actor" and added["resident_id"] == ""
@@ -163,7 +163,7 @@ def test_tfi_framework_format_writers_catalog_files(tmp_path, monkeypatch):
     ids = {"tests/cases/test_fixture.py::test_fixture": CASE_ID}
     sync_catalog.apply({"case_ids": ids, "orphan_live": []}, root)
     path = root / "tests/cases/case_ids.json"
-    assert json.loads(path.read_text()) == {"schema": "tfi.test-case-ids.v1", "ids": ids}
+    assert json.loads(path.read_text()) == {"schema": "tfi.test-case-ids", "ids": ids}
     before = path.read_bytes()
     assert read_case_ids(root) == ids and path.read_bytes() == before
     case = {"id": CASE_ID, "title": "unchanged definition"}
@@ -171,7 +171,7 @@ def test_tfi_framework_format_writers_catalog_files(tmp_path, monkeypatch):
         projection=lambda: ([SimpleNamespace(public=lambda: dict(case))], [])))
     export = tmp_path / "catalog.json"
     assert sync_catalog.export(export, root) == 1
-    assert json.loads(export.read_text()) == {"schema": "tfi.test-catalog.v2", "cases": [case]}
+    assert json.loads(export.read_text()) == {"schema": "tfi.test-catalog", "cases": [case]}
 
 
 def test_tfi_framework_format_writers_live_descriptor(tmp_path, monkeypatch):
@@ -180,7 +180,7 @@ def test_tfi_framework_format_writers_live_descriptor(tmp_path, monkeypatch):
     case = SimpleNamespace(id=CASE_ID, title="fixture", live=live)
     monkeypatch.setattr(live_adapter.api, "service", lambda: SimpleNamespace(catalog=SimpleNamespace(get=lambda _: case)))
     result = live_adapter.demo_descriptor(CASE_ID)
-    assert result == {"schema": "tfi.portal-live-tour.v1", "case_id": CASE_ID, "title": "fixture",
+    assert result == {"schema": "tfi.portal-live-tour", "case_id": CASE_ID, "title": "fixture",
                       "revision": hashlib.sha256(json.dumps(live, ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:24],
                       "demo": live}
 
@@ -202,7 +202,7 @@ def test_tfi_framework_format_writers_checkpoint(tmp_path, safe, monkeypatch):
     original = deepcopy(handle)
     case_run.save_checkpoint(handle, safe=safe)
     path = tmp_path / "tau-invocation.json"
-    assert json.loads(path.read_text()) == {"schema": "tfi.tau-invocation-checkpoint.v1",
+    assert json.loads(path.read_text()) == {"schema": "tfi.tau-invocation-checkpoint",
                                            "handle": handle, "safe_to_cleanup": safe}
     assert runner_adapters.TauAdapter.cleanup_ready(run_dir=tmp_path) is safe
     assert checks == ([(handle['resident_id'], handle['message_id'])] if safe else [])
@@ -234,7 +234,7 @@ def test_tfi_framework_format_writers_cleanup_receipt(tmp_path, monkeypatch):
         assert not (tmp_path / "framework-helper-cleanup.json").exists()
     checkpoint.write_bytes(before)
     receipt = adapter.cleanup(run_dir=tmp_path, emit=lambda _: None)
-    assert receipt["schema"] == "tfi.portal-tau-helper-cleanup.v1"
+    assert receipt["schema"] == "tfi.portal-tau-helper-cleanup"
     assert receipt["complete"] and receipt["remaining_pids"] == receipt["terminated_pids"] == []
     assert json.loads((tmp_path / "framework-helper-cleanup.json").read_text()) == receipt
     assert checkpoint.read_bytes() == before

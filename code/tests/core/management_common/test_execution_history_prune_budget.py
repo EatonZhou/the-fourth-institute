@@ -24,7 +24,6 @@ def pruning():
         c.execute("""CREATE TABLE executions(
             execution_id TEXT PRIMARY KEY, status TEXT, acknowledged_at TIMESTAMPTZ,
             updated_at TIMESTAMPTZ, result_json JSONB NOT NULL DEFAULT '{}')""")
-        c.execute('CREATE TABLE execution_store_meta(key TEXT PRIMARY KEY,value TEXT)')
         c.execute('CREATE TABLE child(execution_id TEXT REFERENCES executions ON DELETE CASCADE)')
     statements, forgotten, notifications = [], [], []
 
@@ -58,7 +57,7 @@ def prune(queue):
 
 @pytest.mark.parametrize('count', [0, 1, 100])
 def test_terminal_batch_retains_boundaries_and_unrelated_metadata(pruning, count):
-    """维护只删除已锁定且达到保留期的终态，元数据和级联同事务清理。"""
+    """维护只删除已锁定且达到保留期的终态，关联子行在同一事务清理。"""
     db, queue, statements, forgotten, notifications = pruning
     ids = [f'old-{n}' for n in range(count)]
     protected = [('running', 'running', None, '2020-01-01'),
@@ -74,29 +73,25 @@ def test_terminal_batch_retains_boundaries_and_unrelated_metadata(pruning, count
         c.execute("""UPDATE executions SET result_json='{"session_binding":"pending"}'
                      WHERE execution_id='pending-binding'""")
         all_ids = ids + [p[0] for p in protected]
-        c.executemany('INSERT INTO execution_store_meta VALUES(%s,%s)',
-            [('self_started_usage:old','2020-01-01T00:00:00.000Z'), ('self_started_usage:new','2099-01-01T00:00:00.000Z'), ('other','value')])
         c.executemany('INSERT INTO child VALUES(%s)', [(identity,) for identity in all_ids])
     assert prune(queue) == count
     deletes = [sql for sql in statements if sql.startswith('DELETE')]
-    assert len(deletes) == (2 if count else 1)
+    assert len(deletes) == (1 if count else 0)
     assert set(forgotten) == set(ids)
     assert sorted(notifications) == sorted(ids)
     with db.read() as c:
         assert {r['execution_id'] for r in c.execute('SELECT execution_id FROM executions').fetchall()} == {p[0] for p in protected}
         assert len(c.execute('SELECT * FROM child').fetchall()) == len(protected)
-        remaining = {r['key'] for r in c.execute('SELECT key FROM execution_store_meta').fetchall()}
-        assert remaining == {'other', 'self_started_usage:new'}
 
 
-def test_failed_metadata_delete_rolls_back_execution_delete(pruning):
-    """元数据删除失败时执行行删除回滚，不能发布已清理通知。"""
+def test_failed_child_delete_rolls_back_execution_delete(pruning):
+    """子行删除失败时执行行删除回滚，不能发布已清理通知。"""
     db, queue, _, forgotten, notifications = pruning
     with db.connect() as c:
         c.execute("INSERT INTO executions VALUES('old','completed',NULL,'2020-01-01')")
-        c.execute("INSERT INTO execution_store_meta VALUES('self_started_usage:old','2020-01-01T00:00:00.000Z')")
+        c.execute("INSERT INTO child VALUES('old')")
         c.execute("CREATE FUNCTION refuse_delete() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'fixture refusal'; END $$")
-        c.execute('CREATE TRIGGER refuse_delete BEFORE DELETE ON execution_store_meta FOR EACH ROW EXECUTE FUNCTION refuse_delete()')
+        c.execute('CREATE TRIGGER refuse_delete BEFORE DELETE ON child FOR EACH ROW EXECUTE FUNCTION refuse_delete()')
     with pytest.raises(Exception, match='fixture refusal'):
         prune(queue)
     with db.read() as c:

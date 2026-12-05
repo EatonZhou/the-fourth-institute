@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fixture, independentFixture, withLessons } from './test_tfi_projection_format_compatibility_architecture_fixtures.mjs';
+import { fixture, independentFixture, withLessons } from './test_tfi_projection_format_architecture_fixtures.mjs';
 import { createExplorationLoader } from '../src/architecture/exploration-data.js';
 import { readLessonSources } from '../src/architecture/exploration-lessons.js';
 import { readCatalogAttachment } from '../src/architecture/instruction-catalog-binding.js';

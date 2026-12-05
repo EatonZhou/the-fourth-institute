@@ -16,6 +16,8 @@
 
 同账号主动额度查询只有一个权威 10 分钟准入口，手动、自动和强制刷新均经过它。已发出上游请求或无法确认是否发出的失败保留间隔；确认没有向额度上游发出请求的本地失败不占间隔。对话顺带获得的额度和缓存读取不占主动查询间隔，也不改主动查询成功时间；它们可以更新展示与审计事实，但不替代上述主动查询周期。
 
+后台轮询从已登记账号中排除停用账号和登录状态为 `login_expired` 的订阅账号。重新启用或重新登录后，下一轮依据最新状态安排观察。
+
 Antigravity 在用户手动刷新或已记录的原生额度窗口到达重置时间时查询额度。每个已知重置点至多触发一次已发出或发送状态未知的查询，多个已到期窗口可由一次账号查询覆盖。重启后按上次成功观测和持久化准入记录恢复待查重置点。缺少已知重置时间时等待手动刷新。优先复用已有进程和原生会话。每次主页刷新实际采用的账号内容均应追加到日志，保留来源、实际观察时间、缓存复用或失败状态。
 
 ### 完成判定
@@ -47,9 +49,11 @@ Home 页的账号面板、Resident 的会话设置、Scheduler（持久调度器
 - **Close 阈值**：值为零时停用；支持的指标有完整有效样本且严格低于正阈值时，Society 可关闭关联 Resident 的接单。
 - **binding 例外**：记录有权主体的放行或特定 Session 的 credits 授权，供接单观察者核验作用域。
 
+Scheduler 从 Resident 的 `quota_reserve_override_json` 读取持久放行。建立或切换会话期间，`credits_preparation_policy` 将临时放行限定在获准的账号和具体执行上。Resident 提交策略变更后唤醒等待中的调度器。
+
 ### 当前登记的执行账号
 
-账号来自 ExecutionService 的账号登记：PostgreSQL schema `execution_accounts` 的表 `registrations`，每行一个执行账号，记录 Provider、取得方式（订阅登录 `subscription_login`、引用模型 API 的 `api_profile`、Provider 已有服务身份 `service`）、路线、初始并发（省略时默认 10）和 Provider 专有配置；登记由 `RegisterProviderAccount` 等指令维护（decision_7956d7cb4bde）。模型 API 是在 Portal 登记的可直接调用的 HTTP 模型接口，`api_profile` 账号用 `config.api_id` 引用它。各 Provider 的账号适配器把登记行翻译成执行账号，ExecutionService 启动时合并成一份目录。账号 ID 必须全局唯一，重复时服务拒绝启动。
+账号来自 ExecutionService 的账号登记：PostgreSQL schema `execution_accounts` 的表 `registrations`，每行一个执行账号，记录 Provider、取得方式（订阅登录 `subscription_login`、引用模型 API 的 `api_profile`、Provider 已有服务身份 `service`）、路线、初始并发（省略时默认 10）和 Provider 专有配置；登记由 `RegisterProviderAccount` 等指令维护（[AI 执行账号登记与管理页：Provider、执行账号与模型 API](backend-registration.md)）。模型 API 是在 Portal 登记的可直接调用的 HTTP 模型接口，`api_profile` 账号用 `config.api_id` 引用它。各 Provider 的账号适配器把登记行翻译成执行账号，ExecutionService 启动时合并成一份目录。账号 ID 必须全局唯一，重复时服务拒绝启动。
 
 | Provider | 账号 | 容量键 | 保护方式 |
 | --- | --- | --- | --- |
@@ -120,7 +124,7 @@ Fork 初始化的付费确认由初始化自身持有。人类在正式 `RetryRe
 
 授权分两个不可互换的范围。准备阶段只授权本次候选binding、目标账号和唯一Execution；成功提升后，授权绑定到该Resident的binding、目标账号和真实Provider Session引用。读取放行状态时核对范围与 credits 观察；调度和运行不按此样本决定能否执行。后续重新开始、ClearContext、换账号、迁移、Fork或其他Resident不会继承；同一个Resident的稳定binding ID也不能代替具体Session身份。取消、准备失败及回滚不提升目标授权，临时候选例外按生命周期收尾。成功后的控制同步可重试，不能因此重复创建Session。
 
-历史确认已提交候选创建的，按原候选与条件提升回读实际 Session 后绑定授权；同一受理不重复创建。普通配置保存保持首条输入懒建语义，OpenIntake 放行与 Session scoped 确认独立。
+历史确认已提交候选创建的，按原候选与条件提升回读实际 Session 后绑定授权；同一受理不重复创建。普通配置保存保持首条输入懒建语义，SetIntakeOpen 打开接单与 Session scoped 确认独立。
 
 #### 额度与余额的读取
 
@@ -137,10 +141,10 @@ HTTP 账号观察（Kimi 原生服务与计费余额）使用可回收的独立�
 取消观察不生成登录、额度或 usage 成功/失败结论，不覆盖已持久保存的成功事实，也不从取消推断登录失效。已进入提交的数据库事务与原子文件写入依既有 owner 完成；关闭不绕过事务、不清空账本或缓存。线程 join 以资源回收完成为准，而非超时后宣称关闭；数据库提交、操作系统进程创建/回收本身发生故障时仍按原错误与恢复语义处理，不伪造关闭成功。
 
 - **额度窗口来自 Provider 自己的接口；主动查询规范由 AccountMonitor 统一拥有。** 按每个账号的主动查询成功时间安排 8 小时期限前 60 秒读取，或在读数之后窗口重置时读取，不再等待整点检查。打开 Home 和手动刷新也提出查询请求。同一账号已发送或发送状态未知的主动查询尝试至少间隔 600 秒，确认未发送的本地失败释放准入，force 不绕过；唯一间隔准入口是 `AccountMonitor.refresh_account`，每账号并发合并。对话携带额度、读取本地缓存不受该间隔限制，也不更新主动查询尝试及成功时间。15 秒监控唤醒不是主动查询频率。调度保护接受最多 8 小时读数，并且不跨越下一次重置。
-- **余额来自计费账号的接口。** 每个 ExecutionService 实例内，同一个计费账号每 60 秒最多读取一次，多条执行路线共用这次结果；读取失败才标为过期，不按读数年龄自行过期。余额采集同时更新展示用汇率快照；Web 只读取账号快照。原生余额接口、响应解析和币种规则集中在 `provider_balance_adapters.py`。
+- **余额来自计费账号的接口。** 每个 ExecutionService 实例内，同一个计费账号每 60 秒最多读取一次，多条执行路线共用这次结果；读取失败才标为过期，不按读数年龄自行过期。余额采集同时更新展示用汇率快照；Web 只读取账号快照。原生余额接口、响应解析和币种规则集中在 `management_portal/execution/providers/balance_adapters.py`。
 - **某个账号读取失败只影响它自己。** 失败时保留上一次读数并标为过期，状态为 `unavailable`，错误说明写入 `error`；其他账号继续正常更新。
 - **Kimi 订阅额度由原生 OAuth 服务提供。** ExecutionService 先确保账号原生服务可用，再读取 `auth` 和 `oauth/usage`，沿用原生账号的中国区或国际区配置，不启动模型回合、不访问其他账号或模型 API 余额。原生 `usedRatio` 转换为剩余百分比；5 小时、7 天及当前套餐提供的月度总额度、月度编程额度统一进入 `rate_limits`。缺少的可选窗口不伪造为 0 或 100%。额度保护使用已返回窗口的最小剩余比例，样本经统一监控设置为最多 8 小时且不跨越将来的重置时刻，沿用统一 Close 规则。HTTP 成功但原生结果为 `kind=error`、缺少可用窗口或比例格式错误均算读取失败；保留上次读数并标记过期，不能据此改判登录失效。账号登录状态仍只由原生 `auth` 观测决定。
-- **声明了原生历史用量能力的账号，另外读取每日 token 用量。** 目前 Codex 从 App Server 读取 `account/usage/read`。成功结果缓存 1800 秒，失败后至少 60 秒再试，结果保存在 PostgreSQL 的 `execution_account_usage` schema 中，服务重启后仍可读取。读取失败时保留上一次的每日用量并标为 `stale`（从未成功读到时为 `unavailable`），同时在 `error` 中记下失败类型和时间（`{code, at}`，`code` 是异常类名）；失败类型变化时服务日志记录一条去掉敏感内容的原因。Home 的用量统计据此点名用量没有更新的账号（decision_fc26f883773d）。没有这项能力的账号不参与，也不会被填成零用量。历史用量读取失败不阻断执行。
+- **声明了原生历史用量能力的账号，另外读取每日 token 用量。** 目前 Codex 从 App Server 读取 `account/usage/read`。成功结果缓存 1800 秒，失败后至少 60 秒再试，结果保存在 PostgreSQL 的 `execution_account_usage` schema 中，服务重启后仍可读取。读取失败时保留上一次的每日用量并标为 `stale`（从未成功读到时为 `unavailable`），同时在 `error` 中记下失败类型和时间（`{code, at}`，`code` 是异常类名）；失败类型变化时服务日志记录一条去掉敏感内容的原因。Home 的用量统计据此点名用量没有更新的账号（[Home Usage Attribution 的 token 统计](../usage/usage-attribution.md)）。没有这项能力的账号不参与，也不会被填成零用量。历史用量读取失败不阻断执行。
 
 #### 用量的账号身份
 
@@ -149,7 +153,7 @@ HTTP 账号观察（Kimi 原生服务与计费余额）使用可回收的独立�
 
 API 账号在账本中同时保留厂商 `provider` 与登记账号 `account_id`。
 
-小时账本、Home 用量图表和按账号筛选的口径见 decision_f1331d57be89。
+小时账本、Home 用量图表和按账号筛选的口径见 [Execution usage 的增量记账与归因边界](../usage/token-usage.md)。
 
 ### 组件怎样协作
 
@@ -178,10 +182,10 @@ Provider 原生接口 ──读取──> 账号适配器（每个 Provider 一�
 
 | RPC | 作用 |
 | --- | --- |
-| `accounts.list` | 返回 `tfi.execution-accounts.v1`，包含 `accounts`、余额展示所需的 `exchange_rates`、持续到读取结束的 `refreshing`、下一次强制读取前的 `refresh_retry_after_seconds`。可选 `force_refresh` 请求立即重新读取。 |
+| `accounts.list` | 返回 `tfi.execution-accounts`，包含 `accounts`、余额展示所需的 `exchange_rates`、持续到读取结束的 `refreshing`、下一次强制读取前的 `refresh_retry_after_seconds`。可选 `force_refresh` 请求立即重新读取。 |
 | `accounts.resolve` | 按 `provider`、`backend_route_id` 和运行选项解析出标准账号，返回 `account_id`、`provider`、`backend_route_id`、`capacity_key` 与布尔值 `quota_protection_enabled`（是否支持额度或余额保护）；别名在这里转换。 |
-| `accounts.usage` | 返回 `tfi.execution-account-usage.v1`：`accounts` 中每项包含 `account_id`、标准 `provider` 和 `usage`（`status`、`checked_at`，可用时还有 `daily_buckets[{date, tokens}]`，最近一次读取失败时还有 `error`）；`catalog` 列出全部已配置的执行账号和 API 账号，包括用量为零的账号。 |
-| `runtime.catalog` | 读取某个账号可用的模型、推理强度和服务等级，见 decision_425e428410e0。 |
+| `accounts.usage` | 返回 `tfi.execution-account-usage`：`accounts` 中每项包含 `account_id`、标准 `provider` 和 `usage`（`status`、`checked_at`，可用时还有 `daily_buckets[{date, tokens}]`，最近一次读取失败时还有 `error`）；`catalog` 列出全部已配置的执行账号和 API 账号，包括用量为零的账号。 |
+| `runtime.catalog` | 读取某个账号可用的模型、推理强度和服务等级，见 [Provider Adapter 的统一执行、事件与中断契约](../providers/adapter-contract.md)。 |
 | `scheduler.capacity.configure` | 保存账号调度设置。`actor`、`dispatch_interval_min_seconds`、`dispatch_interval_max_seconds` 必填。可选的 `max_concurrency` 须为 2 到 256 的整数。省略 `max_concurrency` 或 `close_threshold: {value, unit}` 时保留对应的当前值。 |
 | `scheduler.quota_overrides.configure` | 按 binding 同步 binding 例外，规则见下文。 |
 
@@ -206,7 +210,7 @@ Provider 原生接口 ──读取──> 账号适配器（每个 Provider 一�
 - ExecutionService 的组件、进程和传输：decision_25eb93d803a4。
 - Scheduler 的容量分区、领取顺序和租约：decision_8ac0b5a6c0e5。
 - Home 页用量统计与展示口径：[用量展示与归因](../usage/usage-attribution.md)。
-- Codex 新会话的默认账号、按项目的默认账号与故障切换：[Codex 账号路由](../routing/codex-account-routing.md)。
+- Codex 新会话的账号选择、已有会话的路由与故障切换：[Codex 账号路由](../routing/codex-account-routing.md)。
 - Resident 按账号批量打开或关闭接单：decision_2a3ff353165c。
 - 执行账号的数据库登记、页面内登录、Portal 管理的“AI Backend”分栏：[执行账号登记](backend-registration.md)。
 
@@ -214,7 +218,7 @@ Provider 原生接口 ──读取──> 账号适配器（每个 Provider 一�
 
 ### 同一 API 的多 Harness 展示
 
-保存模型 API 时，Execution 按声明协议自动补齐兼容路线（decision_7956d7cb4bde），已有路线优先复用。Home 的展示 owner 按 billing_account_id 把多条路线合为一个 API 行，使用一份余额；Society 的 API 节点详情跨这些路线汇总可见 Resident。执行账号目录、容量键、历史账本与逐路线调度设置不因此合并；订阅账号继续独立显示。Home 的 API 投影身份不可用作执行账号调度写入的目标。
+保存模型 API 时，Execution 按声明协议自动补齐兼容路线（[AI 执行账号登记与管理页：Provider、执行账号与模型 API](backend-registration.md)），已有路线优先复用。Home 的展示 owner 按 billing_account_id 把多条路线合为一个 API 行，使用一份余额；Society 的 API 节点详情跨这些路线汇总可见 Resident。执行账号目录、容量键、历史账本与逐路线调度设置不因此合并；订阅账号继续独立显示。Home 的 API 投影身份不可用作执行账号调度写入的目标。
 
 #### 接入测试等待原因
 
@@ -226,21 +230,19 @@ Provider 原生接口 ──读取──> 账号适配器（每个 Provider 一�
 
 新会话从已启用并符合运行器、账号种类和计费范围的账号中选择；订阅已确认登出或登录过期时排除。新鲜目录用于模型与推理强度兼容性，未知额度和陈旧余额不排除候选。Provider 的真实认证、模型和计费错误按实际调用返回。固定账号及有效会话维持原绑定。
 
-候选依次按当前账号、负载和稳定账号 ID 排序；负载按活动与排队数除以并发上限计算。Scheduler 继续执行并发与派发间隔。跨计费范围须有明确的后端顺序。
+候选依次按当前账号、负载和稳定账号 ID 排序；负载按活动与排队数除以并发上限计算。Scheduler 继续执行并发与派发间隔。切换计费范围需要显式配置允许的候选组合。
 
 余额查询是 API 的可选观察能力。已配置连接的成本归属和权限独立核对，普通启动不要求可测正余额。
 
 现有会话有效时保持实际绑定，不能因其他账号余额更大而迁移。出现真实 Provider 用量失败且启用故障切换时沿现有 RestartSession 幂等、等待在途工作、事务回滚流程保留有效上下文；自动路径使用 preserve，不能静默 compact、fresh 或重新投递结果不确定的业务。仅原有失败输入恢复规则可恢复已确认失败的输入。没有完整保留能力时保持原会话并报告等待原因。
 
-执行账号策略按有效的 backend_priority 读取有序账号种类，并结合 account_selection 和模型偏好选择路线。auto 新会话按有效顺序寻找首个符合启动与模型规则的种类，同类按当前绑定、负载和稳定账号 ID 选择；实际用量失败且开启故障切换时，先选同类型、支持当前模型的账号，再按生效的后端顺序回退。跨种类采用目标账号目录的默认模型并清除来源推理强度，保留上下文。未列入的种类不参与跨种类选择；API/服务账号需用户明确加入，API 种类包含计费身份，不隐式动用订阅附加付费 credits。省略 backend_priority 更新时保留原值；空数组保持参考账号同类范围，兼容已有配置。显式选择的后端、账号种类、模型与计费范围约束首次会话的候选账号。真实用量错误按执行者的显式策略及恢复账本办理。新建表单默认手动固定账号，用户可显式选择 auto；编辑已有设置时回显持久值，缺少策略的明确路线显示 fixed，刷新页面不把它改成 auto。未显式设置额度自动切换开关时，fixed 忽略排序且不自动迁移。账号观察与模型目录由执行服务提供，UI 不猜测模型兼容性或挑选实际路线。
-
-管理页说明账号种类的优先顺序和同类选择规则，旁置“默认帐号选择排序”按钮。卡片统一编辑自动/固定、种类上下排序、API/服务种类加入与移除及模型偏好；推荐顺序只包含订阅种类。保存前只改本地草稿，取消不写入，固定模式禁用排序，窄屏说明及按钮自然换行。手动切换账号建立固定账号选择意图，但保留独立的 auto_switch_on_quota 开关；修改策略不改写已有 native session 的身份。
+新会话按 Resident 选择的 Provider、模型、账号模式和计费范围解析账号。已有会话沿用绑定。自动切换先在同类别内按设定的账号顺序寻找支持当前模型且满足额度条件的账号。允许跨模型时，再依次检查显式配置的“账号类别 · 模型”组合。保存设置不会重绑当前会话。
 
 #### Resident 的额度自动切换开关
 
 来源与目标分别设阈值。总开关开启时，当前账号新鲜的剩余额度严格低于评估阈值（默认 3%），提醒 Steward 决定是否换号。同一次连续低额只提醒一次；有效读数恢复到阈值或以上后重新计次。目标账号必须有新鲜且严格高于候选阈值（默认 15%）的剩余额度。等于 3% 不触发默认提醒，等于 15% 不具备默认候选资格。已有接单开关、额度保留放行与实际失败记录各自沿用原语义。
 
-执行者可通过版本化设置保存真实用量错误的切换策略。真实 Provider 返回用量限制且原输入已确认为可恢复失败时，恢复 owner 读取执行者显式的切换设置、已试目标及幂等意图。按配置核对同类模型能力、负载、计费范围和允许的后端顺序，使用正式 RestartSession 并保留原输入与上下文边界。没有候选或迁移失败时保留原错误和人工处理入口。过期、未知、低读数及已受理的成功回执均不能启动这次恢复。
+执行者可通过版本化设置保存真实用量错误的切换策略。真实 Provider 返回用量限制且原输入已确认为可恢复失败时，恢复 owner 读取执行者显式的切换设置、已试目标及幂等意图。按配置核对同类模型能力、负载、计费范围和显式配置的候选组合，使用正式 RestartSession 并保留原输入与上下文边界。没有候选或迁移失败时保留原错误和人工处理入口。过期、未知、低读数及已受理的成功回执均不能启动这次恢复。
 
 手动选择沿用 Runtime Settings / Session 的管理权限与上下文能力。取消手选保留原消息和原会话；历史回执不触发新会话弹卡。
 
@@ -252,11 +254,11 @@ Provider 原生接口 ──读取──> 账号适配器（每个 Provider 一�
 
 `AccountMonitor.refresh_account` 是主动额度查询入口，唯一 600 秒判断在 `AccountObservationStore.claim` 的 PostgreSQL 原子写入中；已发送或发送状态未知的失败消耗尝试，确认未发送的本地失败释放准入；跨进程、Dev/Release 与重启共享。`execution_account_observations.read_state` 保存主动尝试、成功时间和脱敏读数。进程恢复后继续按原成功时间判断 8 小时/重置过期，不因重启自行查询。Claude 原生服务仅合并进行中的任务，不再另设 60/180 秒计时。
 
-订阅套餐资料是独立数据产品：由统一每日 RunScript 入口采集，经数据库按北京时间自然日准入并保存快照与 `subscription_observations` 历史；每小时账号监控不承担套餐定时采集，不调用模型、不作为 usage 成功或尝试、不改变 usage 的 10 分钟判断。Codex 使用 `account/read.planType`，Claude 使用 `auth status --json` 的 `planTier/subscriptionType`，Kimi 使用 `oauth/userinfo.userInfo.userLevel/userLevelName`；Antigravity 每日直接读取 ACP authenticate 响应中的 tier；页面展示仍只读已保存事实，保留原 observed_at。失败保留之前套餐并标 stale，日志不保存账号敏感字段。
+订阅套餐资料是独立数据产品：由统一每日 RunScript 入口采集，经数据库按北京时间自然日准入并在 `execution_account_observations.observations` 中保存套餐观察；每小时账号监控不承担套餐定时采集，不调用模型、不作为 usage 成功或尝试、不改变 usage 的 10 分钟判断。Codex 使用 `account/read.planType`，Claude 使用 `auth status --json` 的 `planTier/subscriptionType`，Kimi 使用 `oauth/userinfo.userInfo.userLevel/userLevelName`；Antigravity 每日直接读取 ACP authenticate 响应中的 tier；页面展示仍只读已保存事实，保留原 observed_at。失败保留之前套餐并标 stale，日志不保存账号敏感字段。
 
 Codex 刷新卡直接提取既有 `account/rateLimits/read.rateLimitResetCredits`，不增加原生查询；availableCount 为权威次数，credits=null 表示未提供明细，列表可能不完整。仅保留卡片 id、resetType、status、grantedAt、expiresAt、title、description。未提供次数保持未知，不推断为零。读取与展示均不兑换卡片。
 
-套餐资料成功后在同一北京时间自然日内复用，跨日允许再次采集，不使用滑动 24 小时间隔。失败保留旧资料、记录失败并释放本次套餐准入，允许下一次手动或每日统一入口重试；不通过每小时账号监控自动重试。采集只读身份/套餐接口或本地 ACP 快照，不查询 usage，不改 usage 准入时间。每日入口依次执行 tier、离线 usage 增量统计、reset 卡到期提醒，机制见 decision_f1331d57be89。
+套餐资料成功后在同一北京时间自然日内复用，跨日允许再次采集，不使用滑动 24 小时间隔。失败保留旧资料、记录失败并释放本次套餐准入，允许下一次手动或每日统一入口重试；不通过每小时账号监控自动重试。采集只读身份/套餐接口或本地 ACP 快照，不查询 usage，不改 usage 准入时间。每日入口依次执行 tier、离线 usage 增量统计、reset 卡到期提醒，机制见 [Execution usage 的增量记账与归因边界](../usage/token-usage.md)。
 
 Antigravity 查询会话复用遵守 ACP LoadSessionResponse：session/load 可返回空对象，不要求重发 sessionId 或模型目录；沿用请求中已持久保存的会话 ID。加载响应没有模型配置时保留旧目录，仍可执行已广告的 /usage，不把目录缺失误判成额度读取失败。回归假服务须模拟加载不返回 ID，并覆盖无目录响应。
 

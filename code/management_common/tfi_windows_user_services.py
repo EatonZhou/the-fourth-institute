@@ -4,9 +4,9 @@ Definition files belong to the installer. Process identity and stop requests
 belong to the instance. No password, elevation or global service is needed.
 """
 from __future__ import annotations
+from management_common.clock import utc_now
 
 import ctypes
-from datetime import datetime, timezone
 from contextlib import contextmanager
 from functools import lru_cache
 import json
@@ -523,7 +523,7 @@ def supervise(path, *, prepare_runtime, component_command, working_directory, st
     reason = "child_exit"
     def event(name, **details):
         print("@TFI_SERVICE " + json.dumps({
-            "time": datetime.now(timezone.utc).isoformat(), "component": value["component"],
+            "time": utc_now().isoformat(), "component": value["component"],
             "event": name, "supervisor_pid": os.getpid(), "child_pid": process.pid,
             **details,
         }), flush=True)

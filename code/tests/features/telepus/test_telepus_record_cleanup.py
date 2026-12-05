@@ -51,15 +51,16 @@ def test_restart_uses_durable_watch_boundary(reminder):
     r.box['items'] = [mention('baseline')]
     enable(r, mention=True)
     store = r.notices.router
-    key = 'notification-watch:' + ACTOR
+    from management_common.state import reads
+    key = r.notices.watch_key(ACTOR)
     with store.connect() as c:
-        before = c.execute('SELECT xmin::text FROM meta WHERE key=?', (key,)).fetchone()[0]
+        before = reads.read_keys(c.raw, ACTOR, [key])[key]["read_revision"]
     for _ in range(3):
         r.now[0] += 31
         r.notices.scan(ACTOR)
     with store.connect() as c:
-        assert c.execute('SELECT xmin::text FROM meta WHERE key=?', (key,)).fetchone()[0] == before
-    assert 'read_at' not in store.get_meta(key)
+        assert reads.read_keys(c.raw, ACTOR, [key])[key]["read_revision"] == before
+        assert reads.read_data(c.raw, ACTOR, key)["cursor"] == "cursor"
     restarted = Notifications(store, r.portal, clock=lambda: r.now[0])
     r.watch['keys'] = []
     r.calls.clear()

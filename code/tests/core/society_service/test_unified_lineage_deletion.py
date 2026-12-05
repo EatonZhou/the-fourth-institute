@@ -42,7 +42,6 @@ def deletion_store(
     from management_portal.society_service.resident import workspace_domain as resident_workspace_domain
     from management_portal.society_service.domain_ports import execution_port
     # Deleted Residents' quota overrides are forgotten in the Execution store.
-    monkeypatch.setattr(execution_port, "forget_binding_quota_overrides", lambda binding_ids: {"removed": 0})
     monkeypatch.setattr(
         resident_workspace_domain,
         "project_info_for_workspace",
@@ -59,7 +58,7 @@ def _resident_record(resident_id: str, folder: Path) -> dict:
         "backend": "codex",
         "registration_state": "ready",
         "lineage_id": LINEAGE_ID,
-        "folder_schema": "lineage-folder-v3",
+        "folder_schema": "lineage-folder",
         "workspace_path": str(folder),
         "owned_workspace_id": workspace_id,
         "owned_workspace": {"workspace_id": workspace_id, "path": str(workspace_path)},

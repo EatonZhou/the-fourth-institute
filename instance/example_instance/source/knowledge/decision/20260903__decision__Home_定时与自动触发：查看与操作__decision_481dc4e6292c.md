@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 36
+  number: 37
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T04:31:31Z"
+  updated_at: "2026-12-05T19:21:38Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_6199a7a36480"
 importance: 8
 metaness: 1
 ai_generated: false
@@ -92,7 +92,7 @@ Home 的 Agent Status 包含“定时与自动触发”面板（Scheduled & Trig
 | 页面操作 | 对应指令 | 效果 |
 | --- | --- | --- |
 | 暂停调度 / 恢复调度 | `SetComponentPaused(paused=true)` / `SetComponentPaused(paused=false)`，作用于该 Resident 或脚本 Effect 的触发事件源 | 暂停期间到期的触发被跳过；恢复后从下一次计划时间继续，不补发暂停期间的触发 |
-| 修改定时 | `UpdateComponent`，修改 `time.reached` 事件源的计划与随机偏移 | 从下一次计划开始按新时间触发 |
+| 修改定时 | `ApplyLineageChanges`，修改 `time.reached` 事件源的计划与随机偏移 | 从下一次计划开始按新时间触发 |
 | 运行一次 | `TriggerEvent`，作用于同一 Lineage 中连到该 Resident 或脚本 Effect 的手动事件源 | 立即投递一次任务，不改变后续计划 |
 | 取消当前运行 | Resident 使用 `CancelInput(resident_id, message_id)`；运行中的脚本使用 `CancelScriptRun(script_run_id)` | 停止所选运行，不影响后续计划；同一 Effect 的并行脚本分别提供取消入口 |
 | 修改模型 | `UpdateResidentSettings`，修改模型与推理强度 | 从下一轮工作开始生效；切换 Provider 或账号不在面板进行，需打开 Lineage 使用 `RestartSession` |
@@ -120,7 +120,7 @@ Home 的 Agent Status 包含“定时与自动触发”面板（Scheduled & Trig
 
 读取一个 Lineage 的组件运行状态时，同批事件源复用一次该 Lineage 的事件源运行事实读取，再分别生成视图；组件字段、排序与单组件过滤语义保持一致。循环组件的视图与暂停、恢复、重置等控制操作继续遵循各自的既有契约。
 
-Portal Web 的 `scheduled_triggered_monitor.py` 提供一个只读的汇总读取（`GET /api/agent-status/scheduled-triggered`），格式名 `tfi.scheduled_triggered_monitor.v1`，一次返回全部行。它按上表及脚本行规则调用各对象的读取指令并组合结果，每行以 `kind` 区分 Resident 与 Effect，分别提供 `resident_id` 或 `effect_id`；Effect 的页面行键由 Lineage ID 与 Effect ID 共同组成。每行附带读取时间、读取错误和所属 Lineage 的 Resident 总数（`lineage_resident_count`）。Home 使用面板 ID `scheduled-triggered`；页面中的状态、操作和样式统一使用 `scheduledTriggered` / `scheduled-triggered` 名称。Portal Web 按调用者缓存这份汇总 30 秒。首次读取在后台构建，HTTP 立即返回 `status=loading, loaded=false`，可见面板每五秒读取同一份构建结果。`refresh=1` 只使当前调用者的缓存过期，保留上次结果用于显示；已有缓存时，操作前发起的构建脱离当前缓存，不能覆盖操作后的新结果。首次冷构建仍由并发读取复用。返回旧结果时附 `refreshing=true`，页面每五秒普通读取直至当前构建完成，避免旧状态被当作刷新完成，也不反复使同一构建失效。后台构建保留请求的授权上下文，失败时显示读取错误，不能作为没有任务的空结果。
+Portal Web 的 `scheduled_triggered_monitor.py` 提供一个只读的汇总读取（`GET /api/agent-status/scheduled-triggered`），格式名 `tfi.scheduled_triggered_monitor`，一次返回全部行。它按上表及脚本行规则调用各对象的读取指令并组合结果，每行以 `kind` 区分 Resident 与 Effect，分别提供 `resident_id` 或 `effect_id`；Effect 的页面行键由 Lineage ID 与 Effect ID 共同组成。每行附带读取时间、读取错误和所属 Lineage 的 Resident 总数（`lineage_resident_count`）。Home 使用面板 ID `scheduled-triggered`；页面中的状态、操作和样式统一使用 `scheduledTriggered` / `scheduled-triggered` 名称。Portal Web 按调用者缓存这份汇总 30 秒。首次读取在后台构建，HTTP 立即返回 `status=loading, loaded=false`，可见面板每五秒读取同一份构建结果。`refresh=1` 只使当前调用者的缓存过期，保留上次结果用于显示；已有缓存时，操作前发起的构建脱离当前缓存，不能覆盖操作后的新结果。首次冷构建仍由并发读取复用。返回旧结果时附 `refreshing=true`，页面每五秒普通读取直至当前构建完成，避免旧状态被当作刷新完成，也不反复使同一构建失效。后台构建保留请求的授权上下文，失败时显示读取错误，不能作为没有任务的空结果。
 
 - **面板显示时才读取。** 面板首次显示时绕过汇总缓存请求当前状态；面板不可见时不请求。Agent Status 工具栏的刷新按钮在面板可见时也会重新请求汇总（不绕过缓存）。
 - **有工作进行中时每 5 秒跟进一次。** 读取结果中任一行有正在处理的消息，或工作状态为排队、运行、停止中，或最近一次 Trigger Path 仍在运行时，页面 5 秒后带 `refresh=1` 再读一次。连续快速跟进 120 次后改为每 30 秒读取，直到工作结束或面板隐藏。静默读取不显示加载占位，失败时保留已显示的行。

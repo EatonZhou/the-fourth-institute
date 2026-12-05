@@ -25,11 +25,18 @@ PROJECT = {"id": "Demo", "status": "active", "directory": {"owner_id": "Demo"}}
 
 
 @pytest.fixture
-def legacy():
+def legacy_rows():
     raw = {"schema_version": 1, "status_vocab": ["active"], "tag_vocab": TAGS, "projects": [PROJECT]}
     put_registry_document(project_registry.COLLECTION, project_registry.DOCUMENT_ID, raw)
     project_registry.reset_cache_for_tests()
     return copy.deepcopy(raw)
+
+
+@pytest.fixture
+def legacy(legacy_rows):
+    from scripts.migrate_project_tag_vocab import migrate
+    migrate(apply=True)
+    return legacy_rows
 
 
 @pytest.fixture
@@ -67,7 +74,8 @@ def test_legacy_list_migrates_once_preserving_content_version_and_metadata(legac
 
 
 @pytest.mark.parametrize("corruption", ["tags", "version", "identity"])
-def test_conflicting_existing_singleton_aborts_without_writes(legacy, corruption):
+def test_conflicting_existing_singleton_aborts_without_writes(legacy_rows, corruption):
+    from scripts.migrate_project_tag_vocab import migrate
     current = {"resource_id": IDENTIFIER, "tags": TAGS, "version": project_registry.tags_version(TAGS)}
     if corruption == "tags":
         current.update(tags=[], version=project_registry.tags_version([]))
@@ -79,7 +87,7 @@ def test_conflicting_existing_singleton_aborts_without_writes(legacy, corruption
     store = get_registry_store()
     before = store.snapshot(project_registry.COLLECTION)
     with pytest.raises(ResourceOperationError) as error:
-        project_registry.load()
+        migrate(apply=True)
     assert error.value.code == "instruction.conflict"
     assert store.snapshot(project_registry.COLLECTION) == before
 

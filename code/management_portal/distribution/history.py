@@ -1,17 +1,15 @@
 """Archive source control states and make copied history non-consumable."""
+from management_common.clock import utc_now
 from copy import deepcopy
-from datetime import datetime, timezone
 
-CLEAR_TABLES = {
-    "resident_execution_work", "resident_execution_release_work", "input_scopes",
-    "resident_delivery_work", "effect_work", "trigger_path_work",
-    "lineage_move_operations", "resident_creation_operations", "family_relays",
-    "family_relay_entries", "family_quota_reviews", "family_quota_migrations",
-    "resident_mailbox_progress", "lineage_resource_projection", "resident_mailbox",
-    "workspace_handoff_work", "summary_jobs",
-}
 PROGRAM_WORK = ("society", "lineage_program_work")
 
+
+
+def cleared_tables():
+    from management_common.state.registry import declarations
+    return {tuple(table.name.split(".")) for owner in declarations()
+            for table in owner.tables if table.name.startswith("society.") and table.export == "clear" and table.purpose == "runtime"}
 
 
 def verify_frozen(connection):
@@ -21,10 +19,13 @@ def verify_frozen(connection):
         "SELECT table_schema,table_name FROM information_schema.tables "
         "WHERE table_type='BASE TABLE' AND table_schema NOT IN ('pg_catalog','information_schema')"
     ).fetchall())
+    clear = cleared_tables()
+    # Owner schema installation materializes local readiness and snapshot counters.
+    clear -= {("society", "lineage_snapshot_versions")}
     violations = {}
     for schema, name in sorted(tables):
         predicate = None
-        if name in CLEAR_TABLES or (schema, name) == ("society", "resident_sessions"):
+        if (schema, name) in clear or (schema, name) == ("society", "resident_sessions"):
             predicate = "TRUE"
         elif name == "conversation_input_states":
             predicate = "state IN ('queued','running')"
@@ -57,22 +58,15 @@ def verify_frozen(connection):
 
 
 def freeze(tables):
+    clear = cleared_tables()
     tables = deepcopy(tables)
     archive = []
     counts = {}
-    frozen_at = datetime.now(timezone.utc)
+    frozen_at = utc_now()
     path_work = {row["trigger_path_id"]: row["checkpoint_json"]
                  for row in tables.get(("society", "trigger_path_work"), [])}
-    # Snapshots/session bindings are source provider control data, not chat
-    # history; the independent instance must establish new provider sessions.
-    for key in [('society', 'resident_sessions')]:
-        if key in tables:
-            for row in tables[key]:
-                archive.append({'source_schema': key[0], 'source_table': key[1], 'row': row})
-            counts['.'.join(key)] = len(tables[key])
-            tables[key] = []
     for (schema, name), rows in tables.items():
-        if name in CLEAR_TABLES:
+        if (schema, name) in clear:
             for row in rows:
                 archive.append({"source_schema": schema, "source_table": name, "row": row})
             counts[schema + "." + name] = len(rows)

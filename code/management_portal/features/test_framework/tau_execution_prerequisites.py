@@ -4,14 +4,12 @@ from __future__ import annotations
 import re
 import math
 
-from management_portal.hatg.contracts import RESULT_SCHEMA
-
 
 def _read(instruction, name, arguments):
     response = instruction(name, arguments)
     if not isinstance(response, dict):
         raise ValueError(f'{name} returned no result object')
-    if response.get('schema') == RESULT_SCHEMA:
+    if 'instruction' in response and 'status' in response:
         if response.get('instruction') != name or response.get('status') != 'committed':
             raise ValueError(f'Expected a committed receipt for {name}')
         response = response.get('result')

@@ -190,7 +190,8 @@ def test_waiting_clear_preserves_next_input_and_reuses_receipt(future_creation_s
         resident_domain.cancel_resident_session_restart(rid, "sample_admin", receipt["restart_id"])
     else:
         # Reconcile from durable state after the previous execution has settled.
-        resident_deferred_restart.reconcile([waiting])
+        resident_deferred_restart.run("test", {"resident_id": waiting["resident_id"],
+                                             "request_id": waiting["session_restart"]["deferred"]["request_id"]})
     after = resident_record_domain.find_resident(rid)
     assert after["intake_open"] is True
     assert after.get("backend_route_id") == record.get("backend_route_id")

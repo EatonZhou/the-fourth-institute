@@ -753,7 +753,7 @@ def test_generation_persists_the_current_workflow_receipt(store, resources, monk
     assert runtime.start_generation(request, "alice") == result
     assert len(calls) == 1 and calls[0][1] == "TriggerEvent"
     assert calls[0][2]["payload"] == {"studio_request": {
-        "schema": "tfi.projection-studio-request.v1", "job_id": result["id"],
+        "schema": "tfi.projection-studio-request", "job_id": result["id"],
         "workbench_id": APP, "resident_id": RESIDENT, "message_id": message_id,
     }}
     assert not {"run_id", "invocation_id"}.intersection(result)
@@ -1466,7 +1466,7 @@ def test_generation_queue_expiry_and_deletion(store, monkeypatch):
     from management_portal.features.registry import contributions
     from datetime import datetime, timezone
 
-    assert ('workbench', handlers.register) in contributions('business_tasks.handlers')
+    assert ('workbench', handlers.register) in contributions('business_tasks.handlers.Web')
     handlers.register()
     runtime = service.ProjectionService(store)
     job = dict(id='lost', status='submitting', workbench_id=APP, created_at='2020-01-01T00:00:00Z')

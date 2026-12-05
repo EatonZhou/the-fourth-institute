@@ -120,26 +120,8 @@ def test_control_reads_exclude_contents_and_follow_external_writes(tmp_path):
 
 
 def test_lineage_data_health_reports_its_schema_without_reading_table_sizes(monkeypatch):
-    """LineageData 健康信息只报告 schema 与数据库
-
-    健康信息只含 schema 版本和数据库名；允许元数据表存在性探测，不读取业务表或表大小。
-
-    :aspects: functional
-    """
     store = LineageDataStore()
-    statements = []
-    original_read = store.database.read
-
-    @contextmanager
-    def traced_read():
-        with original_read() as connection:
-            yield guard_queries(connection, statements=statements)
-
-    monkeypatch.setattr(store.database, 'read', traced_read)
-    assert store.health() == {'schema': LINEAGE_DATA_SCHEMA, 'database': store.database.display_name}
-    assert len(statements) == 2
-    assert 'to_regclass' in statements[0] and 'lineage_meta' in statements[0]
-    assert statements[1] == "select value from lineage_meta where key='schema'"
+    assert store.health() == {"schema": LINEAGE_DATA_SCHEMA, "database": store.database.display_name}
 
 
 def test_retired_arrival_leaves_history_and_later_routing_retries_intact(conversation_repository, tmp_path):

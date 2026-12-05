@@ -102,28 +102,27 @@ def _path_fingerprint(paths: Iterable[Path], *, recursive: bool = False) -> str:
     return digest.hexdigest()
 
 
-# Published v1 snapshots (1b14ceef1). These constants are compatibility
-# identifiers, never hashes of code in the running checkout.
-LEGACY_CORE_FINGERPRINT = "1393a02542633b8f0838ef18a2b07e5479d171206ea34261c94d0380439998e7"
-_LEGACY_PAPER = "9a055c245daa2053ac4e616554787f7ddc421fb890b41093b6cf3888b57e5804"
-_LEGACY_FEATURES = {
-    "paper": _LEGACY_PAPER,
-    "paper_review": _LEGACY_PAPER,
+# Stable salts used only to compute source fingerprints.
+CORE_FINGERPRINT_SALT = "1393a02542633b8f0838ef18a2b07e5479d171206ea34261c94d0380439998e7"
+_PAPER_FINGERPRINT_SALT = "9a055c245daa2053ac4e616554787f7ddc421fb890b41093b6cf3888b57e5804"
+_FEATURE_FINGERPRINT_SALTS = {
+    "paper": _PAPER_FINGERPRINT_SALT,
+    "paper_review": _PAPER_FINGERPRINT_SALT,
     "article": "c9241bcf3de61700882dd802ad36b26f9f61a2daad9b0d792c3ba27678acba34",
     "test": "03c0bbf6e64dd0e7adf8b090cf16dd82a4c04f62ecea9e120402b62c2df6893d",
 }
-_LEGACY_CORE_OWNERS = frozenset({
+_CORE_SALT_OWNERS = frozenset({
     "project", "project_knowledge", "skill", "knowledge_tags", "collaboration",
     "resource_registry", "device", "workbench", "saved_search", "mailbox_todo",
     "repo", "tool", "report",
 })
 
 
-def legacy_projection_fingerprint(adapter: object) -> str:
+def projection_fingerprint_salt(adapter: object) -> str:
     name = getattr(adapter, "name", None) or getattr(adapter, "resource_type", "")
-    if name in _LEGACY_CORE_OWNERS:
-        return LEGACY_CORE_FINGERPRINT
-    return _LEGACY_FEATURES.get(name, "")
+    if name in _CORE_SALT_OWNERS:
+        return CORE_FINGERPRINT_SALT
+    return _FEATURE_FINGERPRINT_SALTS.get(name, "")
 
 
 def _adapter_projection_code_fingerprint(adapter: object) -> str:
@@ -132,13 +131,6 @@ def _adapter_projection_code_fingerprint(adapter: object) -> str:
     kinds = sorted(getattr(adapter, "resource_types", ()))
     version = str(getattr(adapter, "projection_version", "1"))
     return canonical_json([name, kinds, version], ensure_ascii=True, compact=True)
-
-
-def projection_is_current(adapter: object, saved: str) -> bool:
-    if saved == _adapter_projection_code_fingerprint(adapter):
-        return True
-    return bool(saved and str(getattr(adapter, "projection_version", "1")) == "1"
-                and saved == legacy_projection_fingerprint(adapter))
 
 
 def _tree_paths(
@@ -230,8 +222,7 @@ class _PathsAdapter:
     ) -> str:
         source_fingerprint = _path_fingerprint(paths, recursive=recursive)
         digest = hashlib.sha256()
-        # Preserve the published encoding of the source stamp during migration.
-        digest.update(legacy_projection_fingerprint(self).encode("ascii"))
+        digest.update(projection_fingerprint_salt(self).encode("ascii"))
         digest.update(b"\0")
         digest.update(source_fingerprint.encode("ascii"))
         if self.registry_collections:

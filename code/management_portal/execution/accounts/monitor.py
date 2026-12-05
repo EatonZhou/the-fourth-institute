@@ -239,9 +239,11 @@ class AccountMonitor:
                 except Exception as error:
                     # Catalog exceptions may contain credentials or URLs. Keep
                     # the failure observable without retaining their raw text.
-                    logger.warning("Account catalog read failed for %s (%s): %s",
-                                   account.account_id, account.provider, type(error).__name__)
-                    catalog = {"fresh": False, "checked_at": time.time(), "models": []}
+                    error_kind = type(error).__name__
+                    if catalog.get("error_kind") != error_kind:
+                        logger.warning("Account catalog read failed for %s (%s): %s",
+                                       account.account_id, account.provider, error_kind)
+                    catalog = {"fresh": False, "checked_at": time.time(), "models": [], "error_kind": error_kind}
             sample["selection_catalog"] = catalog
             with self._lock:
                 self._samples[account.account_id] = sample
@@ -252,8 +254,6 @@ class AccountMonitor:
             unsent = isinstance(error, AccountReadNotSent)
             if unsent:
                 error = error.__cause__ or error
-            logger.warning('Account observation call failed for %s (%s)',
-                           account.account_id, type(error).__name__)
             if is_authentication_failure(error, provider=account.provider):
                 error_code, message = "provider_authentication_failed", "登录凭据失效，请重新登录"
                 if _subscription(account):
@@ -263,6 +263,9 @@ class AccountMonitor:
             else:
                 error_code, message = "account_read_unavailable", "账号用量暂不可读取"
             with self._lock:
+                previous = self._samples.get(account.account_id) or {}
+                if previous.get("error_code") != error_code:
+                    logger.warning("Account observation failed for %s (%s)", account.account_id, error_code)
                 self._samples[account.account_id] = self._failed_sample(account, {
                     "status": "unavailable", "error_code": error_code,
                     "error_kind": type(error).__name__, "quota_request_sent": False if unsent else None,
@@ -336,7 +339,7 @@ class AccountMonitor:
             sample = samples.get(account.account_id) or {"status": "loading"}
             backend, account_id = identities.normalize(account.provider, account.account_id)
             items.append({"account_id": account_id, "provider": backend, "usage": sample})
-        return {"schema": "tfi.execution-account-usage.v1", "accounts": items, "catalog": self.accounts.usage_catalog()}
+        return {"schema": "tfi.execution-account-usage", "accounts": items, "catalog": self.accounts.usage_catalog()}
 
     def request_refresh(self, *, manual_quota=False):
         with self._lock:
@@ -366,6 +369,15 @@ class AccountMonitor:
         freshness_deadline = good + READING_EXPIRES_SECONDS - READING_REFRESH_LEAD_SECONDS
         return min((freshness_deadline, *self._observed_resets(sample, good)))
 
+    def _observable_accounts(self):
+        from .registrations import disabled_account_ids
+
+        entries = self.accounts.accounts()
+        disabled = disabled_account_ids([account.account_id for account in entries])
+        states = self._login_store.login_states([a.account_id for a in entries if _subscription(a)])
+        return tuple(a for a in entries if a.account_id not in disabled
+                     and states.get(a.account_id) != "login_expired")
+
     def _real_read_due(self, account, now, *, requested):
         return requested or now >= self._read_deadline(account)
 
@@ -376,6 +388,8 @@ class AccountMonitor:
     def _run(self):
         # A slow account must not hold the next refresh of every other account.
         # Bound resource use and keep at most one pending observation per identity.
+        failed_observations = {}
+        poll_error = None
         try:
             with ThreadPoolExecutor(max_workers=32, thread_name_prefix="execution-accounts") as pool:
                 while not self.stopped.is_set():
@@ -393,12 +407,14 @@ class AccountMonitor:
                                     del self._inflight[account_id]
                                 try:
                                     future.result()
+                                    failed_observations.pop(account_id, None)
                                 except Exception as error:
-                                    if not self.stopped.is_set():
+                                    if not self.stopped.is_set() and failed_observations.get(account_id) != type(error):
+                                        failed_observations[account_id] = type(error)
                                         logger.warning("Account observation failed for %s (%s); retrying next poll",
                                                        account_id, type(error).__name__)
                         now = time.time()
-                        accounts = tuple(self.accounts.accounts())
+                        accounts = self._observable_accounts()
                         for account in accounts:
                             if self.stopped.is_set():
                                 break
@@ -417,8 +433,10 @@ class AccountMonitor:
                                         force=force and real, passive=not real)
                                     self._inflight[account.account_id].add_done_callback(
                                         partial(self._sample_ready, account.account_id, previous))
+                        poll_error = None
                     except Exception as error:
-                        if not self.stopped.is_set():
+                        if not self.stopped.is_set() and poll_error != type(error):
+                            poll_error = type(error)
                             # Directory/database outages are not empty account catalogs.
                             # Keep observations and retry; never log connection strings.
                             logger.warning("Account monitor poll failed (%s); retrying next poll", type(error).__name__)
@@ -497,7 +515,7 @@ class AccountMonitor:
             items[-1]["kind"] = account.kind
             if account.provider in AGENT_PROVIDERS:
                 items[-1]["migration_type"] = migration_type(items[-1])
-        return {"schema": "tfi.execution-accounts.v1", "accounts": items,
+        return {"schema": "tfi.execution-accounts", "accounts": items,
                 "exchange_rates": self.billing.exchange_rates_snapshot(),
                 "refreshing": refreshing or any(item.get("refreshing") for item in items),
                 "refresh_retry_after_seconds": int(retry_after + 0.999)}

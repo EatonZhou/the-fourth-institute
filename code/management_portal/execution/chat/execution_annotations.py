@@ -20,45 +20,52 @@ from ..usage.normalization import merge_normalized_usage, normalize_token_usage
 LOGGER = logging.getLogger(__name__)
 
 
-def annotate_messages(connection: Any, messages: Sequence[dict[str, Any]]) -> set[str]:
+def annotate_messages(connection: Any, messages: Sequence[dict[str, Any]]) -> dict[str, set[str]]:
     by_execution: dict[str, list[dict[str, Any]]] = {}
+    inputs: dict[tuple[str, str], list[dict[str, Any]]] = {}
     for message in messages:
         if message.get("execution_id"):
             by_execution.setdefault(str(message["execution_id"]), []).append(message)
-    inputs = {
-        (message["conversation_position"]["resident_id"], message["message_id"]): message
-        for message in messages if message.get("role") == "user"
-        and (message.get("conversation_position") or {}).get("resident_id")
-    }
-    executions = set(by_execution)
+        owner = (message.get("conversation_position") or {}).get("resident_id")
+        if owner and message.get("role") == "user":
+            inputs.setdefault((owner, message["message_id"]), []).append(message)
+    deps = {message["segment_id"]: set() for message in messages}
+    for execution, related in by_execution.items():
+        for message in related:
+            deps[message["segment_id"]].add(f"chat_execution:{execution}")
     if inputs:
         try:
             with connection.raw.transaction():
-                executions.update(_annotate_input_usage(connection, inputs))
+                for row in _annotate_input_usage(connection, inputs):
+                    for message in inputs[row["agent_id"], row["message_id"]]:
+                        deps[message["segment_id"]].add(f"chat_execution:{row['execution_id']}")
         except Exception:
             LOGGER.exception("Chat input usage unavailable")
-            for message in inputs.values():
-                message["execution_annotations_status"] = "unavailable"
+            for related in inputs.values():
+                for message in related:
+                    message["execution_annotations_status"] = "unavailable"
     if not by_execution:
-        return executions
+        return deps
     try:
         # Chat reads can join a snapshot or a business write transaction. A
         # nested transaction gives this optional SQL a savepoint: catching a
         # database error alone would poison all subsequent statements.
         with connection.raw.transaction():
-            _annotate_executions(connection, by_execution)
+            for ending in _annotate_executions(connection, by_execution):
+                for message in by_execution[ending["execution_id"]]:
+                    deps[message["segment_id"]].add(f"chat_route:{ending['provider_session_ref']}")
     except Exception:
         LOGGER.exception("Chat execution annotations unavailable")
         for related in by_execution.values():
             for message in related:
                 message["execution_annotations_status"] = "unavailable"
 
-    return executions
+    return deps
 
 
-def _annotate_executions(connection: Any, by_execution: dict[str, list[dict[str, Any]]]) -> None:
+def _annotate_executions(connection: Any, by_execution: dict[str, list[dict[str, Any]]]):
     endings = connection.execute(
-        "SELECT e.execution_id,e.usage_json,e.final_message_id AS message_id,e.provider,s.backend_route_id, "
+        "SELECT e.execution_id,e.usage_json,e.final_message_id AS message_id,e.provider_session_ref,e.provider,s.backend_route_id, "
         "e.execution_completion->'data' AS completion_details "
         "FROM executions e LEFT JOIN provider_sessions s USING(provider_session_ref) "
         f"WHERE e.execution_id=ANY(%s) AND e.final_message_id=ANY(%s) AND e.status IN {TERMINAL_STATUS_SQL}",
@@ -107,6 +114,8 @@ def _annotate_executions(connection: Any, by_execution: dict[str, list[dict[str,
                 projected_usage["input_variant"] = copy.deepcopy(variant)
             message.update(usage=projected_usage, generation_source=combined_source)
 
+    return endings
+
 
 def _annotate_input_usage(connection, inputs):
     """Show the current processing chain, including attempts with no Chat output."""
@@ -137,5 +146,6 @@ def _annotate_input_usage(connection, inputs):
             total = merge_normalized_usage(total, usage)
             current = row["predecessor"]
         if len(chain) > 1:
-            inputs[key]["input_execution_usage"] = {"total": total, "executions": chain[::-1]}
-    return {row["execution_id"] for row in rows}
+            for message in inputs[key]:
+                message["input_execution_usage"] = {"total": total, "executions": chain[::-1]}
+    return rows

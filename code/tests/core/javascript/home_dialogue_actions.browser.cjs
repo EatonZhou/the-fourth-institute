@@ -1,3 +1,4 @@
+const {scriptTag} = require('../../support/native_fixture_modules.cjs');
 'use strict';
 const { isStaticPath, staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
 
@@ -12,15 +13,14 @@ const installFeatureToolFixture = require("../../support/optional_feature_tool_f
 const {portalWorkbenchScripts}=require('./portal_workbench_scripts.cjs');
 const homeAction=require('./home_dialogue_controls.cjs');
 const root=path.resolve(__dirname,'../../../management_portal');
-const groups=JSON.parse(fs.readFileSync(path.join(root,'script_groups.json')));
 const modules=[...new Set(['portal_state.js','portal_page_state.js','portal_text.js','portal_translations.js','portal_i18n.js',
   'portal_ui_primitives.js','portal_ui.js','portal_overlay.js','portal_resource_routes.js','portal_resource_chips.js','portal_image_editor.js',
   'portal_editor_open_service.js','portal_command_registry.js','portal_workbench_context.js',...portalWorkbenchScripts(),
-  'portal_resident_service.js','resident_protocol.js','markdown.js',...chatWorkspaceScripts(),
-  'portal_document_statistics.js','portal_preview_contract.js','portal_preview_runtime.js','portal_pdf_preview.js','portal_preview_renderers.js',
-  ...groups['portal-workspace-surface'].map(s=>s.replace('/static/','')),'portal_agent_preview_source.js',
+  'portal_resident_service.mjs','resident_protocol.js','markdown.js',...chatWorkspaceScripts(),
+  'portal_document_statistics.mjs','portal_preview_contract.js','portal_preview_runtime.js','portal_pdf_preview.js','portal_preview_renderers.js',
+  'portal_workspace_surface.mjs','portal_agent_preview_source.js',
   'project_common.js','project_map_layout.js','project_map_drawer.js','project_map.js','home_map_view.js',
-  'lineage_workbench_preview_chat_links.js','home_dialogue_state.js','portal_file_preview.js','home_dialogue.js'])];
+  'lineage_workbench_preview_chat_links.mjs','home_dialogue_state.js','portal_file_preview.js','home_dialogue.js'])];
 const css=[...fs.readFileSync(path.resolve(__dirname, "../../../management_portal/web/templates/index.html"),'utf8').matchAll(/href="(\/static\/[^"?]+\.css)"/g)].map(m=>m[1]);
 const out=process.env.HOME_DIALOGUE_EVIDENCE||'/tmp/home-dialogue-actions';fs.mkdirSync(out,{recursive:true});
 const evidence={boundary:'real components; synthetic conversation/resource transport; no borrowed User or TAU session',checks:[],errors:[],requests:[]};
@@ -41,7 +41,7 @@ evidence.scope=contextOnly?'submission context and Preview script boundary':'mes
 function check(name,actual,expected){evidence.checks.push({name,actual,expected});assert.deepEqual(actual,expected,name);}
 const server=http.createServer((req,res)=>{
   const url=new URL(req.url,'http://fixture');
-  if(url.pathname==='/') {res.setHeader('Content-Type','text/html');return res.end('<!doctype html><meta charset="utf-8"><script>window.__PORTAL_FRONTEND__={modules:{report:\x22/static/home_report.js\x22,chatroom:\x22/static/portal_chatroom_view.js\x22}}</script><meta name="viewport" content="width=device-width,initial-scale=1">'+css.map(s=>`<link rel="stylesheet" href="${s}">`).join('')+'<style>body{margin:0}#root{height:calc(100dvh - 16px);margin:8px}</style>'+modules.map(s=>`<script src="/static/${s}"></script>`).join('')+'<main id="root" data-portal-workbench-panel="dialogue-display"></main>');}
+  if(url.pathname==='/') {res.setHeader('Content-Type','text/html');return res.end('<!doctype html><meta charset="utf-8"><script>window.__PORTAL_FRONTEND__={modules:{report:\x22/static/home_report.js\x22,chatroom:\x22/static/portal_chatroom_view.js\x22}}</script><meta name="viewport" content="width=device-width,initial-scale=1">'+css.map(s=>`<link rel="stylesheet" href="${s}">`).join('')+'<style>body{margin:0}#root{height:calc(100dvh - 16px);margin:8px}</style>'+modules.map(s=>scriptTag(s)).join('')+'<main id="root" data-portal-workbench-panel="dialogue-display"></main>');}
   if(url.pathname==='/static/portal_resource_routes.js'){res.setHeader('Content-Type','text/javascript');return res.end('window.PortalResourceRoutes={schema:"tfi.resource-portal-routes.v1",routes:[],text_resource_types:[],identity_parameters:[]};');}
   if (url.pathname === '/api/tools/execute' && req.method === 'POST') {
     let body = '';

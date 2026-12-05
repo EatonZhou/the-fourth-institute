@@ -23,7 +23,7 @@ from management_portal.execution.harness import reference_index
 from management_portal.execution.agent_data.data_store import AgentDataStore
 from management_portal.execution.agent_data.artifacts import put_artifact
 from management_portal.execution.harness.artifacts import HarnessArtifactStore
-from management_portal.execution.harness.retention import prune_artifacts
+from management_portal.execution.harness.retention import collect_artifacts
 from management_portal.execution.service_settings import RETENTION_DAYS, ExecutionSettings
 from tests.support.database_test_support import connect
 
@@ -46,7 +46,7 @@ def test_retention_keeps_referenced_and_recent_artifacts(tmp_path):
     with connect(data.database) as connection:
         put_artifact(connection, operation_id="recall", kind="artifact", agent_id="resident-test",
                       created_at="2026-10-12T00:00:00Z", data={"handle": handles["record"]})
-    assert prune_artifacts(data, root, retention=KEEP, now=now) == 1
+    assert collect_artifacts(data, root, retention=KEEP, now=now).removed == 1
     for name, handle in handles.items():
         assert artifacts._artifact_path(handle).exists() is (name != "orphan")
         assert (artifacts._scope_dir("session") / handle).exists() is (name != "orphan")
@@ -58,7 +58,7 @@ def test_retention_skips_database_when_no_artifact_has_expired(tmp_path):
     root = tmp_path / "harness-artifacts"
     artifacts = HarnessArtifactStore(root)
     artifacts.put(scope="session", value="recent")
-    assert prune_artifacts(object(), root, retention=KEEP) == 0
+    assert collect_artifacts(object(), root, retention=KEEP).removed == 0
 
 
 def test_artifact_reuse_renews_retention(tmp_path):
@@ -68,7 +68,7 @@ def test_artifact_reuse_renews_retention(tmp_path):
     old = time.time() - KEEP - 10
     os.utime(store._artifact_path(handle), (old, old))
     assert store.put(scope="session", value="same output").handle == handle
-    assert prune_artifacts(object(), tmp_path, retention=KEEP) == 0
+    assert collect_artifacts(object(), tmp_path, retention=KEEP).removed == 0
 
 
 @pytest.fixture
@@ -113,7 +113,7 @@ def test_retention_indexes_build_online_and_retry_cancelled_index(cold_agent_dat
     database = cold_agent_database
     data = SimpleNamespace(database=database)
     store, now, handles = _old_artifacts(tmp_path, "orphan", "old_payload", "old_operation")
-    assert prune_artifacts(data, tmp_path, retention=KEEP, now=now) == 0
+    assert collect_artifacts(data, tmp_path, retention=KEEP, now=now).removed == 0
 
     def build():
         reference_index.build_indexes(database)
@@ -140,7 +140,7 @@ def test_retention_indexes_build_online_and_retry_cancelled_index(cold_agent_dat
             with pytest.raises(psycopg.errors.QueryCanceled):
                 first.result(timeout=8)
         assert reference_index.index_states(observer) == {("payloads_harness_handles_gin", "payloads"): False}
-        assert prune_artifacts(data, tmp_path, retention=KEEP, now=now) == 0
+        assert collect_artifacts(data, tmp_path, retention=KEEP, now=now).removed == 0
 
         jobs.submit(build).result(timeout=8)
         observer.execute("DROP INDEX CONCURRENTLY payloads_harness_handles_gin")
@@ -169,7 +169,7 @@ def test_retention_indexes_build_online_and_retry_cancelled_index(cold_agent_dat
         plan_text = "\n".join(row["QUERY PLAN"] for row in plan)
         print(plan_text)
         assert all(name in plan_text for name, _, _ in reference_index.INDEXES)
-    assert prune_artifacts(data, tmp_path, retention=KEEP, now=now) == 1
+    assert collect_artifacts(data, tmp_path, retention=KEEP, now=now).removed == 1
     assert not store._artifact_path(handles["orphan"]).exists()
     assert all(store._artifact_path(handles[name]).is_file() for name in ("old_payload", "old_operation"))
 
@@ -194,7 +194,7 @@ def test_retention_rechecks_candidates_and_serializes_writes_through_unlink(tmp_
                 "INSERT INTO agent_artifacts(operation_id,kind,agent_id,created_at,extra) VALUES ('recent','artifact','agent',now(),%s)",
                 (Jsonb({"outputs": [handles["operation"], handles["embedded_operation"] + "0"]}),),
             )
-            assert prune_artifacts(data, tmp_path, retention=KEEP, now=now) == 0
+            assert collect_artifacts(data, tmp_path, retention=KEEP, now=now).removed == 0
         writer.execute("SET lock_timeout = '100ms'")
         unlink = Path.unlink
         attempted = []
@@ -217,7 +217,7 @@ def test_retention_rechecks_candidates_and_serializes_writes_through_unlink(tmp_
 
         monkeypatch.setattr(Path, "unlink", inspect_unlink)
         monkeypatch.setattr(HarnessArtifactStore, "expired_files", renew_after_discovery)
-        assert prune_artifacts(data, tmp_path, retention=KEEP, now=now) == 1
+        assert collect_artifacts(data, tmp_path, retention=KEEP, now=now).removed == 1
         assert attempted == [store._artifact_path(handles["orphan"])]
     # Historical references may be embedded in prose, binary values, or longer tokens.
     assert {name for name, handle in handles.items() if store._artifact_path(handle).exists()} == (handles.keys() - {"orphan"})
@@ -233,10 +233,10 @@ def test_cleanup_follows_the_administrator_retention_period(tmp_path, monkeypatc
     settings = ExecutionSettings()
     try:
         settings.update_retention({"harness_retention_days": 40})
-        harness_retention.maintain(AgentDataStore())
+        harness_retention.maintain(AgentDataStore(), set())
         assert artifacts._artifact_path(handle).exists()
         settings.update_retention({"harness_retention_days": 30})
-        harness_retention.maintain(AgentDataStore())
+        harness_retention.maintain(AgentDataStore(), set())
         assert not artifacts._artifact_path(handle).exists()
     finally:
         settings.update_retention({"harness_retention_days": RETENTION_DAYS["harness_retention_days"][2]})
@@ -249,10 +249,6 @@ def test_files_added_to_history_or_renewed_between_checks_survive(tmp_path, monk
     marker = store._scope_dir("session") / handles["orphan"]
     initial = {h: store._artifact_path(h).stat().st_size for h in handles.values()}
     kwargs = dict(retention=KEEP, now=now)
-    preview = harness_retention.collect_artifacts(data, tmp_path, **kwargs, apply=False)
-    assert (preview.candidates, preview.candidate_bytes, preview.removed, preview.stopped) == (
-        4, sum(initial.values()), 0, "complete",
-    )
     # Commit from an independent session after the negative lookup. A real
     # grant and recall through a different store must also renew the file.
     original = harness_retention.lookup_references
@@ -276,7 +272,7 @@ def test_files_added_to_history_or_renewed_between_checks_survive(tmp_path, monk
     monkeypatch.setattr(HarnessArtifactStore, "scope_markers", grant_after_scan)
 
     monkeypatch.setattr(harness_retention, "lookup_references", discover)
-    result = harness_retention.collect_artifacts(data, tmp_path, **kwargs, apply=True)
+    result = harness_retention.collect_artifacts(data, tmp_path, **kwargs)
     assert (result.candidates, result.referenced_at_recheck, result.renewed_or_gone) == (4, 1, 2)
     assert (result.removed, result.removed_bytes) == (1, initial[handles["orphan"]])
     assert not marker.exists() and not store._artifact_path(handles["orphan"]).exists()
@@ -289,11 +285,15 @@ def test_referenced_batch_needs_no_writer_fence(tmp_path):
     data = AgentDataStore()
     store, now, handles = _old_artifacts(tmp_path, "referenced")
     data.put_segment(segment_type="tool", content=handles["referenced"])
+    remembered = set()
     with reference_index.reference_session(data.database) as writer, writer.transaction():
         writer.execute("INSERT INTO payloads(payload_ref,byte_length,content_type,body,created_at) "
                        "VALUES ('concurrent',0,'raw','','now')")
-        result = harness_retention.collect_artifacts(data, tmp_path, retention=KEEP, now=now, apply=True)
+        result = collect_artifacts(data, tmp_path, retention=KEEP, now=now, known_references=remembered)
     assert (result.examined, result.referenced, result.candidates, result.stopped) == (1, 1, 0, "complete")
+    # A later maintenance pass needs no database session for the same files.
+    assert collect_artifacts(object(), tmp_path, retention=KEEP, now=now, known_references=remembered).examined == 0
+    assert collect_artifacts(data, tmp_path, retention=KEEP, now=now, known_references=set()).referenced == 1
     assert store.read(handles["referenced"])["content"] == "referenced"
 
 
@@ -310,7 +310,7 @@ def test_timed_out_final_reference_check_defers_unlink(tmp_path, monkeypatch):
         return result
 
     monkeypatch.setattr(harness_retention, "lookup_references", delay_recheck)
-    result = harness_retention.collect_artifacts(data, tmp_path, retention=KEEP, now=now, apply=True)
+    result = harness_retention.collect_artifacts(data, tmp_path, retention=KEEP, now=now)
     assert (result.candidates, result.removed, result.stopped) == (1, 0, "lookup_cancelled")
     assert store.read(handles["orphan"], scope="session")["content"] == "orphan"
 
@@ -358,10 +358,10 @@ def test_put_during_unlink_recreates_the_file_and_its_own_grant(tmp_path, monkey
     monkeypatch.setattr(storage, "lock_stream", observe_lock)
     monkeypatch.setattr(Path, "unlink", hold_unlink)
     with ThreadPoolExecutor(2) as jobs:
-        cleanup = jobs.submit(prune_artifacts, data, tmp_path, retention=KEEP, now=now)
+        cleanup = jobs.submit(collect_artifacts, data, tmp_path, retention=KEEP, now=now)
         assert unlink_started.wait(5)
         writer = jobs.submit(put_again)
-        assert cleanup.result(timeout=5) == 1
+        assert cleanup.result(timeout=5).removed == 1
         assert writer.result(timeout=5).handle == handle
     assert store.read(handle, scope="session")["content"] == "reuse"
     with pytest.raises(KeyError, match="not granted"):

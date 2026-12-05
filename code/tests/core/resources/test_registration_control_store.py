@@ -13,29 +13,22 @@ def test_raw_values_and_revisions_survive_explicit_offline_import(directory_owne
         (owner.KINDS[0], "repo:/private/path", 120, {"resource_type": "repo", "path": "/private/path", "future": [None, False, 0]}),
         (owner.KINDS[1], "receipt", 121, {"actor": "original", "future": {"opaque": "kept"}}),
     ]
-    import json
+    from psycopg.types.json import Jsonb
     with store.database.transaction() as c:
         for kind, key, revision, document in originals:
-            c.execute(f'INSERT INTO "{schema}".registry_documents VALUES (%s,%s,%s,%s::jsonb)', (kind,key,revision,json.dumps(document)))
-        assert owner.import_restored(c, schema) == 2
+            c.execute("INSERT INTO registration_control_records VALUES (%s,%s,%s,%s)",
+                      (kind, key, revision, Jsonb(document)))
+        assert owner.import_restored(c, schema) == 0
         assert owner.import_restored(c, schema) == 0
     for kind,key,revision,document in originals:
         assert store.get(kind,key) == document
         with store.database.readonly_snapshot() as c:
             assert c.execute(f'SELECT revision FROM "{schema}".{owner.TABLE} WHERE collection=%s AND document_id=%s',(kind,key)).fetchone()[0] == revision
-    with store.database.transaction() as c:
-        c.execute(f'INSERT INTO "{schema}".registry_documents VALUES (%s,%s,120,%s::jsonb)', (originals[0][0],originals[0][1],json.dumps({"future": [None,0,0]})))
-    with pytest.raises(ValueError, match="disagree"):
-        with store.database.transaction() as c:
-            owner.import_restored(c,schema)
-    assert store.get(originals[0][0],originals[0][1]) == originals[0][3]
-    with store.database.readonly_snapshot() as c:
-        assert c.execute(f'SELECT count(*) FROM "{schema}".registry_documents WHERE collection=%s',(owner.KINDS[0],)).fetchone()[0] == 1
 
 
 def test_private_controls_never_travel_as_selected_or_frozen_rows():
-    from management_portal.distribution.database import _private_runtime_fact
-    for kind in owner.KINDS:
-        assert _private_runtime_fact("resource_registry", "registry_documents", {"collection":kind})
-        assert _private_runtime_fact("resource_registry", owner.TABLE, {"collection":kind})
-    assert not _private_runtime_fact("resource_registry", "repo_records", {"collection":"repo"})
+    from management_portal.resources.state_inventory import STATE
+
+    policies = {table.name: table.export for table in STATE.tables}
+    assert policies["resource_registry." + owner.TABLE] == "clear"
+    assert policies["resource_registry.repo_records"] == "keep"

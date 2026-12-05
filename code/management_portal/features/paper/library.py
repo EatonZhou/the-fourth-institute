@@ -203,7 +203,8 @@ def list_library(params: dict | None = None, *, actor: str = "") -> dict:
     # counts/facets use metadata only. A keyword page needs no full catalog.
     papers = resource_index_papers(actor=actor) if not (keyword and (rows_only or matches_only)) else []
     candidates = resource_index_keyword_candidates(actor=actor, params=params, favorite_ids=selected) if keyword else papers
-    visible = _filter_papers(candidates, params)
+    # SQL has matched the complete keyword corpus, including analysis and summary text.
+    visible = _filter_papers(candidates, {**params, "q": ""} if keyword else params)
     if selected is not None:
         visible = [paper for paper in visible if paper.get("id") in selected]
     semantic_summary = semantic_view["summary"] if semantic_view else None

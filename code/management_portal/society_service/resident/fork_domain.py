@@ -1,5 +1,6 @@
 """Resident domain responsibilities: fork."""
 from __future__ import annotations
+from management_common.resource.lifecycle import record_allocation
 
 from . import domain_common as resident_domain_common, execution_provider as resident_execution_provider
 
@@ -85,6 +86,7 @@ def _fork_target_backend(source: Mapping[str, Any], provider: str = "") -> str:
 def _persist_derived_resident(
     record: dict[str, Any],
     resident: dict[str, Any],
+    *, agent_data_fork: dict | None = None,
 ) -> None:
     """Commit a newly generated Resident without a global lock.
 
@@ -168,9 +170,8 @@ def _persist_derived_resident(
             with creation.registration(connection):
                 workspace_dependencies.validate_creation_bindings(
                     creation, resident_payload['workspace_bindings'], connection=connection,
-                    legacy=creation.workspace_dependencies is None,
                 )
-                resident_record_domain.save_resident_record(resident_payload)
+                resident_record_domain.save_resident_record(resident_payload, agent_data_fork=agent_data_fork)
                 from .. import followup_tasks
                 pending = followup_tasks.branch_attachment.get()
                 if pending and pending[0] == resident_payload["lineage_id"] and pending[1] == record["resident_id"]:
@@ -178,15 +179,19 @@ def _persist_derived_resident(
                                          lineage_id=pending[0], source=pending[1], edge_id=pending[2], resident_id=target_resident_id,
                                          actor=resident_payload["created_by"])
                 intent.complete(connection)
-                if creation.lifecycle:
-                    from management_common.resource.lifecycle import current_lifecycle
-                    connection.execute(f'INSERT INTO "{creation.lifecycle.db.schema}".allocations(resource_id,scope_id) '
-                                       'VALUES (%s,%s) ON CONFLICT DO NOTHING',
-                                       (resident_payload['owned_workspace_id'], current_lifecycle()))
+                if creation.scope_id:
+                    record_allocation(resident_payload['owned_workspace_id'], scope_id=creation.scope_id, connection=connection)
 
     from management_portal.society_service.changes import resident_changed
 
     resident_changed(target_resident_id, scope="identity")
+
+
+def _persist_with_inherited_trace(source, resident, actor):
+    selection = resident.pop("_pending_agent_data_fork", None)
+    _persist_derived_resident(source, resident, agent_data_fork=selection)
+    if selection:
+        resident_session_backend_domain.materialize_agent_data_fork(resident["resident_id"], selection, actor)
 
 
 def _queue_derived_resident_session_creation(
@@ -203,11 +208,9 @@ def _queue_derived_resident_session_creation(
     resident["last_error"] = ""
     resident.pop("last_runtime_error", None)
     resident["updated_at"] = resident_domain_common.now_iso()
+    _persist_derived_resident(record, resident, agent_data_fork=agent_data_fork)
     if isinstance(agent_data_fork, dict):
-        # The database history is part of creating the identity, not Provider
-        # startup. This also makes a just-created branch a valid Fork source.
         resident_session_backend_domain.materialize_agent_data_fork(target_resident_id, agent_data_fork, actor)
-    _persist_derived_resident(record, resident)
     exact_record = resident_record_domain.find_resident(target_resident_id)
     if not exact_record:
         raise RuntimeError("new Resident was not persisted")
@@ -266,8 +269,7 @@ def _ensure_derived_resident_session(
     })
     from .default_backend import awaits_account_choice
     if awaits_account_choice(resident):
-        resident_session_backend_domain.materialize_pending_agent_data_fork(resident, actor)
-        _persist_derived_resident(record, resident)
+        _persist_with_inherited_trace(record, resident, actor)
         return resident
     if definition and not resident_backend.record_session_id(resident) and "create" in definition.operations:
         return _queue_derived_resident_session_creation(
@@ -279,8 +281,7 @@ def _ensure_derived_resident_session(
         raise ValueError(
             f"{definition.label} cannot create a fresh context-seeded session"
         )
-    resident_session_backend_domain.materialize_pending_agent_data_fork(resident, actor)
-    _persist_derived_resident(record, resident)
+    _persist_with_inherited_trace(record, resident, actor)
     return resident
 
 
@@ -371,9 +372,8 @@ def _create_resident_by_full_context_fork(
     )
     if defer_backend_start:
         _freeze_fork_child(child)
-        resident_session_backend_domain.materialize_pending_agent_data_fork(child, actor_id)
         child["updated_at"] = resident_domain_common.now_iso()
-        _persist_derived_resident(record, child)
+        _persist_with_inherited_trace(record, child, actor_id)
         return child
     return _ensure_derived_resident_session(
         record,
@@ -399,7 +399,7 @@ def _derived_resident_creation_result(
         "backend_binding": derived_resident_backend_binding(record, resident),
     }
     return {
-        "schema": "tfi.resident-creation-result.v1",
+        "schema": "tfi.resident-creation-result",
         "resident_id": created_resident_id,
         **selected_resident,
     }
@@ -494,6 +494,9 @@ def _fork_provider_context_snapshot(
     record: Mapping[str, Any], *, through_message_id: str = "", through_turn_id: str = "",
     recent_turns: int = 0, require_round_count: bool = False,
 ) -> dict[str, Any]:
+    from .catalog import ensure_resident_agent
+
+    ensure_resident_agent(record)
     return execution_port.agent_context_snapshot(resident_domain_common.record_resident_id(record),
         through_message_id=through_message_id, through_turn_id=through_turn_id,
         recent_turns=recent_turns, require_round_count=require_round_count, references_only=True)

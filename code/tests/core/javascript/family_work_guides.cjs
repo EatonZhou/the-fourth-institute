@@ -3,7 +3,7 @@ const { JSDOM } = require('jsdom');
 const { readHatgModule } = require('./hatg_modules.cjs');
 // The Function Block Menu's overview and its recipient and status rows, with
 // block membership and Family roles from the Function Block module.
-const SCRIPTS = ['lineage_element_fields.js', 'hatg_family_blocks.js', 'hatg_function_block_menu.js']
+const SCRIPTS = ['lineage_element_fields.mjs', 'hatg_family_blocks.js', 'hatg_function_block_menu.js']
   .map(name => readHatgModule(name));
 const tasks = {
   route: { role: 'router', title: '门面收到消息', guide: '判断原请求由哪个当前成员承接；按需读取成员职责，输出 route packet。', prompt: '为原请求选择成员。\n${facts}\n指南：${guide_path}（${guide_version}）' },

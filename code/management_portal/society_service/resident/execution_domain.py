@@ -270,10 +270,6 @@ def _finalize_applied_execution(
     record = resident_record_domain.find_resident(resident_id) or {}
     if not record:
         return False
-    if current_job.get('operation') == 'context_fork_create':
-        from .initialization_credits import finish
-        if not finish(record, current_job):
-            return False
     session_state = resident_record_domain.record_backend_session_state(record)
     with resident_record_domain.state_lock(resident_id):
         job = resident_execution_work.read(record)
@@ -298,18 +294,11 @@ def _finalize_applied_execution(
         now = resident_domain_common.now_iso()
         queue = resident_execution_work.waiting_input_queue(job)
         if queue:
-            next_job = resident_execution_work.pop_next_waiting(queue)
-            resident_execution_work.promote_queue_item(
-                job,
-                next_job,
-                queue,
-                now,
-                retain_continuation=True,
-            )
+            advanced = resident_execution_work.advance_waiting(job, queue, now, retain_continuation=True)
             record["session_state"] = session_state
             resident_execution_work.write(record, job)
             resident_record_domain.save_resident_record(record)
-            return True
+            return advanced
         resident_execution_work.clear(record)
         return False
 
@@ -360,7 +349,7 @@ def apply_cancelled_continuation(
     def same_execution_input(current):
         return (str(current.get("execution_id") or "") == expected_execution_id
                 and str(current.get("user_message_id") or "") == user_message_id)
-    started = not user_message_id or repository.agent_data.chat_message(resident_id, user_message_id) is not None
+    started = not user_message_id or repository.agent_data.chat_message_ordinal(resident_id, user_message_id) is not None
     if started:
         notice = authorized_notice or resident_input_queue_domain.resident_execution_stopped_event(
             # Submission identity is not evidence of a Stop request. Provider
@@ -803,18 +792,11 @@ def _finish_compaction(resident_id, continuation_id, current_job, *, compact_upd
         now = resident_domain_common.now_iso()
         queue = resident_execution_work.waiting_input_queue(job)
         if queue:
-            next_job = resident_execution_work.pop_next_waiting(queue)
-            resident_execution_work.promote_queue_item(
-                job,
-                next_job,
-                queue,
-                now,
-                retain_continuation=True,
-            )
+            advanced = resident_execution_work.advance_waiting(job, queue, now, retain_continuation=True)
             record["session_state"] = resident_record_domain.record_backend_session_state(record)
             resident_execution_work.write(record, job)
             resident_record_domain.save_resident_record(record)
-            return True
+            return advanced
         record["session_state"] = "active"
         record["last_error"] = ""
         record["updated_at"] = now
@@ -987,6 +969,14 @@ def _settle_failed_job(
             code=getattr(exc, "error_code", ""),
             details=getattr(exc, "error_details", None),
         )
+        if job.get("execution_id") != current_job.get("execution_id"):
+            return {}
+        if (runtime_error.get("code") == "provider_usage_limit" and not job.get("operation")
+                and not job.get("stop_requested_at") and not job.get("finished_at")):
+            from .quota_rejection import defer
+            failed_job = dict(job)
+            if defer(record, job, now):
+                return failed_job
         failed_usage = getattr(exc, "usage", None)
         resident_input_queue_domain.persist_failed_execution_message(
             resident_id,
@@ -1094,6 +1084,11 @@ def _prepare_resident_continuation(record: dict[str, Any]) -> tuple[str, str] | 
     from .deferred_restart import blocks_new_execution
     if resident_restart_handoff.pending(record, job) or blocks_new_execution(record, job):
         return None
+    if not job.get("execution_id") and job.get("queue") and record.get("intake_open") is not False:
+        job["intake_state"] = "open"
+        if resident_execution_work.advance_waiting(job, resident_execution_work.normalized_queue(job),
+                                                  resident_domain_common.now_iso()):
+            resident_execution_work.write(record, job)
     if not resident_execution_work.continuation_needed(record, job):
         if clear_stale_error:
             record["last_error"] = ""
@@ -1166,7 +1161,7 @@ def _resume_resident_execution_scoped(resident_id: str) -> dict[str, int | float
         if wait is not None:
             started["retry_at"] = control["finalization_retry"]["retry_at"]
         return started
-    if not resident_execution_work.continuation_needed(record, control) and not (
+    if not control.get("queue") and not resident_execution_work.continuation_needed(record, control) and not (
         resident_execution_work.is_active(control) and str(record.get("last_error") or "")
     ):
         return started
@@ -1196,12 +1191,6 @@ def resume_pending_resident_executions() -> dict[str, Any]:
     }
     jobs: list[tuple[str, str]] = []
     started["active"] = _active_resident_continuations()
-    from .deferred_restart import reconcile as reconcile_deferred_restarts
-    reconcile_deferred_restarts()
-    from .work_recovery import reconcile_failed_work
-    started["failed_work_recoveries"] = reconcile_failed_work()
-    from . import delivery_work as resident_delivery_work
-    resident_delivery_work.recover()
     residents = resident_execution_work.pending_records()
     execution_work_records = resident_execution_work.read_many(residents, content=False)
     candidates: list[tuple[tuple[str, str], dict[str, Any]]] = []
@@ -1237,7 +1226,10 @@ def resume_pending_resident_executions() -> dict[str, Any]:
                 if (execution_work.get('execution_id') and not resident_execution_work.is_active(execution_work)
                         and resident_execution_work.submitted_execution_id(execution_work) and not execution_work.get('execution_acknowledged')):
                     resident_input_queue_domain.acknowledge_execution(execution_work)
-                if resident_execution_work.continuation_needed(record_copy, execution_work):
+                # A Mailbox-only Resident has no execution row in the batch
+                # projection. Recheck its waiting inputs under the promotion lock.
+                mailbox_only = not execution_work.get("execution_id") and record.get("intake_open") is not False
+                if mailbox_only or resident_execution_work.continuation_needed(record_copy, execution_work):
                     candidates.append((_resident_continuation_order_key(execution_work), record_copy))
         except Exception as exc:
             started["errors"] += 1
@@ -1644,7 +1636,7 @@ def _portable_context_execution(
     )
     if snapshot["segments"]:
         prompt_job["fork_context_input"] = {
-            "schema": "tfi.provider-context-seed.v1",
+            "schema": "tfi.provider-context-seed",
             "segments": [{"segment_id": item["segment_id"], "provider_turn_id": item.get("provider_turn_id", "")}
                          for item in snapshot["segments"]],
             "prompt": prompt_job["actual_sent_prompt"],

@@ -11,7 +11,7 @@ const object = id => ({ ref: EVOLUTION_REF + '#L99', source: EVOLUTION_REF, kind
   status: 'proposed', observed_at: '2026-10-15T00:00:00Z' });
 
 async function fixture() {
-  const map = { schema: 'tfi.portal-architecture.v1', model_version: 2, modules: [
+  const map = { schema: 'tfi.portal-architecture', model_version: 2, modules: [
     module('interface', null, 'frontend'), module('web', null, 'entry'), module('worker'), module('storage', null, 'storage'),
     { ...module('worker.session', 'worker'), designs: [owned], instruction_owners: ['session'], deployed_in: ['worker'] },
     module('worker.sibling', 'worker'), module('session.detail', 'worker.session'), module('web.component', 'web'),
@@ -23,7 +23,7 @@ async function fixture() {
   const mapText = 'schema: ' + map.schema + '\nmodel_version: 2\nmodules:\n' + map.modules.map(m => '  - id: ' + m.id + '\n').join('') +
     'protocols:\n' + map.protocols.map(p => '  - id: ' + p.id + '\n').join('');
   const hash = await sha256(mapText);
-  const evolution = { schema: 'tfi.portal-evolution.v2', module_map: { ref: MAP_REF, schema: map.schema, model_version: 2, revision: hash },
+  const evolution = { schema: 'tfi.portal-evolution', module_map: { ref: MAP_REF, schema: map.schema, model_version: 2, revision: hash },
     directions: [
       { id: 'without-plan', title: 'Independent idea', description: 'A future experience', concept: 'Keep the narrative',
         modules: ['worker.session', 'web.component'], module_roles: { 'worker.session': 'Own the runtime', 'web.component': 'Expose it', storage: 'Not a declared member' }, plans: [] },

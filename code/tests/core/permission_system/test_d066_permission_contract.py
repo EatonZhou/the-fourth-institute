@@ -656,7 +656,6 @@ def _cold_domain_state():
 
 def _deny_cold_initializers(patch):
     from management_common.domain_database import DomainDatabase
-    from management_common.postgres.database import PostgresDatabase
     from management_portal.permission_system.access import portal_access_control; from management_portal.resources import project_registry
     from management_portal.permission_system import categories as category_owner
     from management_portal.society_service.shared.resource_index_store import IndexStore
@@ -670,7 +669,7 @@ def _deny_cold_initializers(patch):
     category_owner._ACCOUNTS = None
     reset_registry_store_for_tests()
     project_registry.reset_cache_for_tests()
-    for target, name in ((DomainDatabase, "install"), (PostgresDatabase, "_connection_pool"),
+    for target, name in ((DomainDatabase, "install"),
                           (RegistryStore, "install"), (IndexStore, "__init__"),
                           (ResourceService, "__init__"), (LineageDataStore, "__init__"),
                           (portal_access_control.PortalAccessStore, "_current"),

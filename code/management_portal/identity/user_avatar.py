@@ -5,7 +5,7 @@ from management_portal.identity.avatar_store import MAX_IMAGE_BYTES, MAX_JSON_BY
 
 __all__ = ["MAX_IMAGE_BYTES", "MAX_JSON_BYTES", "SPRITE_RARITIES", "UserAvatarSubjects", "get_user_avatar", "sprite", "user_avatar_store"]
 
-SCHEMA = 'tfi.user-avatar.v1'
+SCHEMA = 'tfi.user-avatar'
 
 
 class UserAvatarSubjects(AvatarSubjects):

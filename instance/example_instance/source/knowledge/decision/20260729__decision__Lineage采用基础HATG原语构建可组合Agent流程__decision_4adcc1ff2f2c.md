@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-07-29'
 version:
-  number: 213
+  number: 214
   created_at: "2026-07-29"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-12-05T13:47:48Z"
+  updated_at: "2026-12-05T19:21:26Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -18,14 +18,14 @@ metaness: 3
 ai_generated: false
 links:
   source:
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_resident_service.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_resident_service.mjs
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_workspace_menu.css
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_workspace_menu.js
   - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_resident_event_scope.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/effect_script.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/effect_script_journal.py
   - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_isa_audit_g4.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_hatg_loader.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_hatg_loader.mjs
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/lineage_graph.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/hatg/catalog/lineage_run.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/state_store.py
@@ -36,8 +36,8 @@ links:
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/primitives.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/primitive_definitions.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/lineage_primitive_definitions.json
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/lineage_primitive_inspector.js
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/lineage_invocation_inspector.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/lineage_primitive_inspector.mjs
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/lineage_invocation_inspector.mjs
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/program.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/program_runtime.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/program_wire_queue.py
@@ -52,11 +52,11 @@ links:
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/handoff_backend.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/message_contract.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/protocol.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/lineage_program.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/lineage_program.mjs
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/hatg_panel.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/hatg_panel.css
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/templates/hatg-panel.html
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/lineage_workbench.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/lineage_workbench.mjs
   - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_lineage_program_contracts.py
   - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_lineage_program_runtime_claims.py
   - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_lineage_generic_primitives.py
@@ -234,7 +234,7 @@ Effect 仍可用字符串简写固定提示词，也可省略它或留空；通�
 - 一个 Effect 可以在脚本中用 `for` 向多个目标逐个调用指令；这些调用共享一次认领和一个结果事件，中断后从未完成的调用继续。每个目标需要独立的认领、结果事件和重试时，用多个 Effect。
 - Event 连线可以设置目标 Resident 是否沿用长会话（decision_481dc4e6292c）：`config.context_policy: "session"` 让时间与文件事件触发的工作进入 Resident 的长会话。这个字段只接受这一个值，其他取值保存时被拒绝。每次投递都是 Resident 的一轮模型工作，连线没有选择执行方式的字段，带 `execution` 的配置保存时被拒绝。
 - **激活连线可显式设置 `include_envelope`。** 向 Resident 或由 Resident 执行的 Packet Operator 投递时，缺省只发送任务内容和显式映射的参数。设为 `true` 时再附上 Packet 信封。Effect 默认可以读取 `event` 和 `packet`，设为 `false` 时这两个脚本变量为空。
-- **Lineage Event 的 `identity` 使用精简编码。** `principal` 必填。不写内层 `schema`；当 `producer` 是 `service:portal` 时省略该项；当 `initiated_by` 与 `principal` 相同时也省略。读取端按这两个默认值还原完整操作身份，并兼容带显式版本和完整字段的旧记录。不同的发起人或生产方必须显式写出。触发路径的重复判定和恢复使用还原后的身份，继续核对原调用权限；整个 `identity` 缺失时不能以默认值补出授权主体。
+- **Lineage Event 的 `identity` 使用精简编码。** `principal` 必填。不写内层 `schema`；当 `producer` 是 `service:portal` 时省略该项；当 `initiated_by` 与 `principal` 相同时也省略。读取端按这两个默认值还原完整操作身份。不同的发起人或生产方必须显式写出。触发路径的重复判定和恢复使用还原后的身份，继续核对原调用权限；整个 `identity` 缺失时不能以默认值补出授权主体。
 - 引用连线（target、watch）不产生激活。
 
 ### 自动 Event 的运行身份
@@ -319,7 +319,7 @@ Effect 仍可用字符串简写固定提示词，也可省略它或留空；通�
 
 ### Packet、Message 与路由算子
 
-**Packet 是沿 Route 传递的统一信息包。** 结构为 `tfi.hatg-packet.v1`，包含 `key`、可选的 `message`、`events` 数组、`priority` 和 `parent_packet_ids`。包至少包含 Message 或一个 Event，可以同时包含两者。Message 包含文本 `text`、结构化对象 `data` 与附件 `content_parts`。运行器增加包 ID、产生者、产生连线和触发关联；转发保留身份，合并产生新包并记录父包。
+**Packet 是沿 Route 传递的统一信息包。** 结构为 `tfi.hatg-packet`，包含 `key`、可选的 `message`、`events` 数组、`priority` 和 `parent_packet_ids`。包至少包含 Message 或一个 Event，可以同时包含两者。Message 包含文本 `text`、结构化对象 `data` 与附件 `content_parts`。运行器增加包 ID、产生者、产生连线和触发关联；转发保留身份，合并产生新包并记录父包。
 
 **Resident 产生消息包，Event Source 产生事实包或混合包。** Resident 回复中的 `<packet>{"key":"result","message":{"text":"结果","data":{}},"priority":0}</packet>` 块分别成为消息包；普通回复作为一个消息包。Resident 不能通过该输出格式伪造 Event。Event Source 将已发生事实放入 `events`，手动触发的文本、结构化数据与附件同时进入 Message。Resident 完成等生命周期事实仍由对应 Event Source 观察和产生。
 
@@ -414,7 +414,7 @@ Function Block 实例展开时，脚本中的 `{{...}}` 模板（decision_5b5653
 | `变量=$(指令名 …)` | 调用一条指令，把结果对象保存到变量 |
 | `变量="文字"`、`变量:=JSON` | 保存文字或 JSON 值；变量名以小写字母或下划线开头，由 `a-z0-9_` 组成，最长 64 个字符 |
 | `$变量`、`${变量.字段}`、`${变量.列表.0}` | 读取变量、对象字段或列表元素。字段不存在时展开为空值；在双引号文字中，非文字的值展开为紧凑 JSON |
-| `${变量.字段:起点:长度}`、`${变量.字段:起点}` | 取值文字的一段，起点和长度是非负整数，按字符计数，与 bash 相同；非文字的值从它的紧凑 JSON 中截取。例如 `${r.request:0:200}` 取请求开头最多 200 字（ET 10-10） |
+| `${变量.字段:起点:长度}`、`${变量.字段:起点}` | 取值文字的一段，起点和长度是非负整数，按字符计数，与 bash 相同；非文字的值从它的紧凑 JSON 中截取。例如 `${r.request:0:200}` 取请求开头最多 200 字 |
 | `if 条件; then …; elif 条件; then …; else …; fi` | 条件分支 |
 | `for 名称 in 列表; do …; done` | 逐项处理一个列表值，或空格分隔的多个值 |
 | `[ 表达式 ]` | 测试：文字比较 `=`、`!=`，空值判断 `-z`、`-n`，整数比较 `-eq`、`-ne`、`-lt`、`-le`、`-gt`、`-ge`；多个测试用 `!`、`&&`、`\|\|` 组合 |
@@ -459,7 +459,7 @@ done
 - **投递消息后登记 Resident 步骤。** 显式 Effect 或 Resident Invoke 语法糖执行 DeliverMessage 返回 message_id 后，记录同一路径中的 Resident 投递步骤；输入被实际 Execution 接纳时建立关联。关联以来源路径中已登记的 Resident 与 message_id 为准，覆盖跨 Lineage 投递以及 Resident 移动前产生的路径，不根据 Resident 当前所在 Lineage 推断来源。Resident 自身调用指令不加入原路径。
 - **Effect 步骤保存调用结果。** 实际开始时保存步骤开始时间与恢复日志；结束时保存按实际顺序排列的调用摘要，包括指令执行 ID、行号、状态、时间、精简错误及关键结果 ID。完整请求与响应继续由各自领域保存。
 - **终态校验失败不会因重放变成成功。** 同一次激活重放复用已保存的失败事实；后来修正脚本或校验实现不改写既有 Effect 步骤的失败结果，也不重新派发已经终结的调用。
-- **先提交终态，再清理恢复依赖。** 同次激活再次到达复用已确认的长期 Effect 步骤终态，不重新执行指令。恢复 journal、`effect_recovery_cleanup` 持久队列、事务提交、独立清理 Worker 与比较后删除的完整合同见 decision_71aa039e3211；ISA 依赖释放见 decision_898b8911a2ff。清理继续使用各调用的原 caller 与同一激活键，Family 委托不能换用 system 身份。正式 output 保留，只清理 recovery 产物；产物归属与引用沿用本篇协议。
+- **先提交终态，再清理恢复依赖。** 同次激活再次到达复用已确认的长期 Effect 步骤终态，不重新执行指令。恢复记录、持久清理任务、事务提交、独立清理 Worker 与比较后删除的完整合同见 decision_71aa039e3211；ISA 依赖释放见 decision_898b8911a2ff。清理继续使用各调用的原 caller 与同一激活键，Family 委托不能换用 system 身份。正式 output 保留，只清理 recovery 产物；产物归属与引用沿用本篇协议。
 
 **保存与 `GetLineageDiagnostics` 使用同一脚本分析器。** 以下情况报告 error 级诊断；实际激活时，参数解析或指令内核校验失败会产生 `effect.failed`：
 - 脚本为空、有语法错误，或使用了不支持的写法；
@@ -473,7 +473,7 @@ done
 
 **配置接受 `script`、`endpoints` 与 `failure_recipients`。** `failure_recipients` 保存失败通知的 User 用户名清单，最多 20 位；新建时未指定清单，平台按创建操作的人类来源填入设立用户，Resident 代建时沿工作来源取得人类发起人。显式空数组关闭失败通知。已有 Effect 没有这个字段时处于“尚未配置”状态：失败时不通知任何人；保存脚本、端点或 Lineage 其他部分都保留这一状态，不把它改写成空数组，只有用户添加收件人或明确关闭时才写入清单。平台不为旧 Effect 推断设立用户，也不批量迁移。其他字段（例如旧格式的 `instruction`、`arguments`）保存时被拒绝。
 
-**收件人在“失败通知”编辑器中修改，单个 Effect 与多个 Effect 使用同一编辑器。** Effect 检查器显示“失败通知”摘要：每位收件人显示为一个标签，带头像（无上传头像时用首字母）、显示名称和用户名；摘要区分三种状态，互不合并：有清单时列出收件人；显式空数组写“已关闭 · 失败时不提醒任何人”；已有 Effect 没有清单写“尚未配置 · 当前不通知”（虚线框），不显示成已关闭，也不显示成会通知设立用户；只有模板草稿尚未指定清单时写“新建时通知设立它的用户”。检查器、概览、内部对象行、问题卡片和编辑器预览使用同一判断。不是当前有效 User 的收件人标为“已失效”。点“修改收件人…”打开编辑器。在搜索框按用户名或显示名称查找有效 User（`ListUsers status=active`），用方向键加回车或点击添加；用 × 或在空搜索框按退格移除。“只通知我”把清单换成当前用户；“关闭通知”移除全部收件人，并把所编辑的 Effect（包括尚未配置的）明确写为空数组。编辑尚未配置的 Effect 时，编辑器说明它当前不通知，并提示添加收件人或选择“关闭通知”。编辑器底部实时写出保存后的结果，例如“保存后，失败时提醒：ET、weihao”或“保存后关闭失败通知”。清单没有变化时不能保存；带着未保存的修改关闭编辑器时先确认。保存用一次 `ApplyLineageChanges` 只更新 `config.failure_recipients`，以打开编辑器时的定义版本做并发检查，与脚本、端点的保存相互独立：检查器中未保存的脚本草稿保留，之后照常保存，脚本保存不携带收件人。模板编辑器使用同一编辑器，确认后写入模板草稿，随模板一起保存。修改收件人与 Effect 的其他配置使用相同的权限，不重启或中断运行。收件人需是有效 User，投递时忽略已停用的用户。Effect 执行失败以及它启动的 RunScript 失败只使用这份清单，不追加项目或全局管理员；已有失败处理事件源时继续由它处理。清单为空、Effect 已删除，或旧 Effect 没有记录可核实的设立用户且未指定清单时不广播，用户可在检查器中指定收件人。
+**收件人在“失败通知”编辑器中修改，单个 Effect 与多个 Effect 使用同一编辑器。** Effect 检查器显示“失败通知”摘要：每位收件人显示为一个标签，带头像（无上传头像时用首字母）、显示名称和用户名；摘要区分三种状态，互不合并：有清单时列出收件人；显式空数组写“已关闭 · 失败时不提醒任何人”；已有 Effect 没有清单写“尚未配置 · 当前不通知”（虚线框），不显示成已关闭，也不显示成会通知设立用户；只有模板草稿尚未指定清单时写“新建时通知设立它的用户”。检查器、概览、内部对象行、问题卡片和编辑器预览使用同一判断。不是当前有效 User 的收件人标为“已失效”。点“修改收件人…”打开编辑器。在搜索框按用户名或显示名称查找有效 User（`ListUsers status=active`），用方向键加回车或点击添加；用 × 或在空搜索框按退格移除。“只通知我”把清单换成当前用户；“关闭通知”移除全部收件人，并把所编辑的 Effect（包括尚未配置的）明确写为空数组。编辑尚未配置的 Effect 时，编辑器说明它当前不通知，并提示添加收件人或选择“关闭通知”。编辑器底部实时写出保存后的结果，例如“保存后，失败时提醒：所选接收人”或“保存后关闭失败通知”。清单没有变化时不能保存；带着未保存的修改关闭编辑器时先确认。保存用一次 `ApplyLineageChanges` 只更新 `config.failure_recipients`，以打开编辑器时的定义版本做并发检查，与脚本、端点的保存相互独立：检查器中未保存的脚本草稿保留，之后照常保存，脚本保存不携带收件人。模板编辑器使用同一编辑器，确认后写入模板草稿，随模板一起保存。修改收件人与 Effect 的其他配置使用相同的权限，不重启或中断运行。收件人需是有效 User，投递时忽略已停用的用户。Effect 执行失败以及它启动的 RunScript 失败只使用这份清单，不追加项目或全局管理员；已有失败处理事件源时继续由它处理。清单为空、Effect 已删除，或旧 Effect 没有记录可核实的设立用户且未指定清单时不广播，用户可在检查器中指定收件人。
 
 
 **常见写法：**
@@ -522,7 +522,7 @@ done
   - 存储：候选 Fork 与其他边共用当前事实表，保存关系 ID、类型和两端对象；不额外生成边的创建、更新时间字段。删除 Resident 时移除其相关候选 Fork，保留的候选 Fork 必须可以正常重新保存。
 - Seed 的 Markdown 位于 Lineage 目录：`artifact_path` 相对于 Lineage 目录（Lineage Folder，见 decision_721c64f9bdcc），不在任何 Resident 的工作区中，所以删除写出它的探索者或候选 Fork 的来源后，Seed 和 Markdown 都保留。单击 Seed 打开它的卡片：预览这份文件，提供采纳、抛弃和设置；双击或卡片上的“设置”打开 Seed 设置（名称、类型、候选文件和候选 Fork）。画布上 Seed 显示文件的一级标题，每个 Seed 只画一次。
 - `PromoteSeed` 从候选 Fork 的来源 Resident Fork 出待命的 Resident，这条候选 Fork 随之变成从来源到新 Resident 的继承关系（标签“Seed 采纳”，关系 ID 不变），并返回候选 Markdown 的绝对路径；它本身不发送任务。没有候选 Fork 的 Seed 不能采纳，卡片提示“先建立候选 Fork 才能采纳”。页面采纳时随后用 `DeliverMessage` 把所选的行动目的、补充提示和候选路径作为第一条任务发给新 Resident；投递失败时如实提示，新 Resident 保持待命。
-- 放弃 Seed 时，用 `UpdateComponent` 把状态改为 `dismissed`，记录放弃时间、来源（owner 或 explorer）和可选理由，只改变这个组件的状态，Markdown 保留。探索者在自己的候选文件第一行写入抛弃标记时，它的下一轮工作结束后系统做同样的修改。
+- 放弃 Seed 时，用 `ApplyLineageChanges` 把状态改为 `dismissed`，记录放弃时间、来源（owner 或 explorer）和可选理由，只改变这个组件的状态，Markdown 保留。探索者在自己的候选文件第一行写入抛弃标记时，它的下一轮工作结束后系统做同样的修改。
 
 **Workspace Handoff：**
 - 只能在两个不同的 Resident 之间进行。
@@ -815,7 +815,7 @@ Graph State 是带 revision 的运行 cell，通过 HATG ISA 读取、写入或�
 
 **画布、ISA 与数据库使用同一方向。** 激活边从产生 Packet 的输出端口指向接收者的输入端口，使用实线。对象绑定从使用对象的一方指向被引用对象，使用虚线：`watch: Event.watch → object`；`target: Effect.<endpoint> → object`。绑定边不设置 `target_port`，被引用对象没有 Reference 或 Watched 入端口。传输边统一保存为 `route`，画布使用“输出”和分支名称。继承、吸收、交接、候选 Fork 保留各自的业务语义和创建操作。
 
-数据库的 `lineage_edges` 保存节点之间的关系。观察投递边或交接关系时，观察事件源仍在 `source_node_id`，被观察的关系由 `lineage_observation_targets.target_edge_id` 保存，`target_node_id` 留空。读取、编译、反向观察查询、草稿与模板使用相同语义；新写入不接受旧方向或 Reference 端口。v50 到 v51 的一次性事务迁移原位反转既有 Watch，移除绑定的目标端口，并迁移草稿、模板与匹配规则。关系 ID、Function Block 成员关系、事件消费进度、待投递记录和执行历史保持连续。Inspect 不属于当前关系集合。
+数据库的 `lineage_edges` 保存节点之间的关系。观察投递边或交接关系时，观察事件源仍在 `source_node_id`，被观察的关系由 `lineage_edges.target_edge_id` 保存，`target_node_id` 留空。读取、编译、反向观察查询、草稿与模板使用相同语义；新写入不接受旧方向或 Reference 端口。v50 到 v51 的一次性事务迁移原位反转既有 Watch，移除绑定的目标端口，并迁移草稿、模板与匹配规则。关系 ID、Function Block 成员关系、事件消费进度、待投递记录和执行历史保持连续。Inspect 不属于当前关系集合。
 
 Resident 的“输出”（`output`）端口固定在卡片右侧下半部，中部保留“＋”操作空间；端口控件与连线共用这一位置。
 
@@ -823,7 +823,7 @@ Resident 的“输出”（`output`）端口固定在卡片右侧下半部，中
 
 ### 程序结构与编译
 
-- **结构名为 `tfi.hatg-program.v2`。**
+- **结构名为 `tfi.hatg-program`。**
   - `components` 包含 `event_source`、`effect`、`filter`、`selector`、`reducer`、`loop` 和 `seed`。
   - Resident 是 Lineage 节点，在 Program 中作为可激活的参与者被引用。
   - `wires` 保存连线。Function Block 不在 program 中，保存在定义顶层的 `function_blocks`（decision_5b5653c3eaa5）。
@@ -892,9 +892,9 @@ flowchart LR
 
 观察 Resident 的事件源（`resident.*` 中除 `file.changed` 外的类型）可以同时 Watch 多个 Resident：任一 Resident 发生该事实就产生一个 Event，`subject` 是那个 Resident，下游提示词里的“事件主体”据此注明是谁。每个被观察的 Resident 各自维护观察基线，阈值类事件（队列积压、上下文占用、工作时长、接单状态）分别判断是否越过阈值，一个 Resident 持续偏高不会遮住或重复另一个 Resident 的事件；完成、失败、取消、开始与收到消息按各自的消息去重。增减被观察的 Resident 改变事件源的契约，所有被观察者重新建立基线；暂停后恢复时也逐个重新建立。检查器用 `watch_subject: {kind: "resident", ids: [...]}` 一次设定被观察的集合，画布上也可以直接增删 Watch 连线。`residents.all_finished` 仍表示同一个 Run 中指定 Resident 全部成功完成后产生一次；其他类型的事件源只观察一个对象。
 
-完成、失败与取消三类事件（`resident.work_finished`、`resident.work_failed`、`resident.work_cancelled`）还可以按范围观察一个集合，配置 `config.resident_scope`（ET 2026-10-05 确认）：`watched`（默认，观察 Watch 连线指定的 Resident）、`lineage`（本 Lineage 的全部 Resident）、`system`（Portal 的全部 Resident）。集合中任一 Resident 的一轮工作结束就产生一个 Event，`subject` 是做这项工作的 Resident；之后加入的成员自动包括在内，不需要为每个 Resident 连 Watch。按范围观察的事件源不接受 Watch 连线，检查器或 UpdateComponent 把范围改为 `lineage` / `system` 时同时删除原有的 Watch 连线。按范围观察时只报告做这项工作的 Resident，门面转交给成员的工作不再以门面名义重复报告。按范围观察的事件源不会因自己投递出去的工作再次触发：Program 的投递账本记录每次投递经过的连线，结束的工作若是经这个事件源的 Event 连线投递的（直接投递给 Resident，或经 Effect 的 `DeliverMessage` 投递），这次结束不产生 Event，避免自我循环。跨 Lineage 时，目录的反向观察索引同时列出 `system` 范围的事件源和以该 Resident 为成员的 `lineage` 范围事件源。设计目标是让 Lineage 能表达“集合中任一 Resident 完成工作就触发一次”的需求，防抖合并不在此列。
+完成、失败与取消三类事件（`resident.work_finished`、`resident.work_failed`、`resident.work_cancelled`）还可以按范围观察一个集合，配置 `config.resident_scope`：`watched`（默认，观察 Watch 连线指定的 Resident）、`lineage`（本 Lineage 的全部 Resident）、`system`（Portal 的全部 Resident）。集合中任一 Resident 的一轮工作结束就产生一个 Event，`subject` 是做这项工作的 Resident；之后加入的成员自动包括在内，不需要为每个 Resident 连 Watch。按范围观察的事件源不接受 Watch 连线，检查器或 ApplyLineageChanges 把范围改为 `lineage` / `system` 时同时删除原有的 Watch 连线。按范围观察时只报告做这项工作的 Resident，门面转交给成员的工作不再以门面名义重复报告。按范围观察的事件源不会因自己投递出去的工作再次触发：Program 的投递账本记录每次投递经过的连线，结束的工作若是经这个事件源的 Event 连线投递的（直接投递给 Resident，或经 Effect 的 `DeliverMessage` 投递），这次结束不产生 Event，避免自我循环。跨 Lineage 时，目录的反向观察索引同时列出 `system` 范围的事件源和以该 Resident 为成员的 `lineage` 范围事件源。设计目标是让 Lineage 能表达“集合中任一 Resident 完成工作就触发一次”的需求，防抖合并不在此列。
 
-需要在全新上下文中处理事件时，不在 Event 连线上加选项：Event 连到一个 Effect，脚本先用 `ListResidentStates` 确认目标空闲，再 `ClearContext` 清空它的上下文，然后 `DeliverMessage` 把任务交给它（ET 2026-10-05 确认）。`ClearContext` 要求调用者是目标的 Owner（Effect 以 Run 发起者身份调用），目标有排队或处理中的任务时会被拒绝，所以脚本在目标忙时 `exit` 跳过这次触发。时间与文件事件本来就在全新上下文中运行，不需要这个 Effect。
+需要在全新上下文中处理事件时，不在 Event 连线上加选项：Event 连到一个 Effect，脚本先用 `ListResidentStates` 确认目标空闲，再 `ClearContext` 清空它的上下文，然后 `DeliverMessage` 把任务交给它。`ClearContext` 要求调用者是目标的 Owner（Effect 以 Run 发起者身份调用），目标有排队或处理中的任务时会被拒绝，所以脚本在目标忙时 `exit` 跳过这次触发。时间与文件事件本来就在全新上下文中运行，不需要这个 Effect。
 
 每次产生的 Event 由运行时保存，带有 event_id、时间、来源、内容和因果关系；目录只定义公开结构。
 
@@ -926,9 +926,9 @@ flowchart LR
 
 **观察与恢复的身份边界。** 新建或重建的标量观察基线各有稳定身份，基线内的状态代数只在该身份内使用；重建不能复用历史 occurrence。已接收的观察事件以保存的事实和运行身份恢复，实时采样不得替换其 payload。若路径已经终结而观察确认尚未完成，只补齐观察确认，不重新调用业务 handler。旧基线的待确认 occurrence 在恢复确认前保持原 ID，确认后后续变化进入独立的基线身份。
 
-**实际流程。** trigger_path_steps 保存 Event、Effect、算子和 Resident 投递步骤；trigger_path_step_edges 保存实际推进关系。分叉各自记录。空投递、过滤、错误及仅执行 Effect 的路径均有记录。路径在 Resident 交付处截止，Resident 后续发消息和调用指令不延长它；后续新 Event 创建新路径。Effect 完成事件也建立自己的路径，起因指向相应 Effect 步骤。
+**实际流程。** trigger_path_steps 保存 Event、Effect、算子和 Resident 投递步骤；trigger_path_steps 的 source_step_id 和 wire_id 保存实际推进关系。分叉各自记录。空投递、过滤、错误及仅执行 Effect 的路径均有记录。路径在 Resident 交付处截止，Resident 后续发消息和调用指令不延长它；后续新 Event 创建新路径。Effect 完成事件也建立自己的路径，起因指向相应 Effect 步骤。
 
-**统一执行身份。** agent.executions 是 Resident 一次工作的唯一记录，agent.execution_inputs 保存接纳的输入。Mailbox 中仅等待的输入不预建 Execution。trigger_path_execution_links 由步骤指向已接纳输入的 Execution，允许多个路径关联同一次 Execution。Execution 不保存路径字段。准备、传输和进程恢复沿用同一个 execution_id；终态后的显式重新执行分配新 ID。
+**统一执行身份。** agent.executions 是 Resident 一次工作的唯一记录，agent.execution_inputs 保存接纳的输入。Mailbox 中仅等待的输入不预建 Execution。运行中的关联工作由 trigger_path_work 保存，允许多个路径关联同一次 Execution。Execution 不保存路径字段。准备、传输和进程恢复沿用同一个 execution_id；终态后的显式重新执行分配新 ID。
 
 **原输入的显式重试。** RequeueMessage 等原输入恢复入口完成原件、接收、成员与随行 info 校验后，若检查点指向已失败或按现有合同可恢复的已取消 Execution，保留其身份到新一轮预备。新 Execution 预留、primary/member 关联与 Agent 的 input_retry 不可变回执同事务提交；回执绑定原 Execution、新 Execution、Resident 与原主输入，校验同 actor、原 primary/member 身份及角色完整一致。原输入尚未预留 Execution 的合法 accepted orphan 不要求此回执。读关联时只按完整回执链识别新一轮独立重试，不把它追加到曾交付原 Execution 的历史 Trigger Path，不修改原路径、步骤、引用、失败或终态时间。一般终态路径仍不能增加 Execution；无回执、异 Resident、异 actor、错原输入、非允许终态或回执冲突一律拒绝。此规则不改变取消恢复的既有准入，也不自动复活任何取消任务；原输入恢复成功与报告等业务任务成功分别核验。
 
@@ -938,9 +938,9 @@ flowchart LR
 
 **失败通知。** 只有路径首次进入失败终态才安排通知。已暂停 Event 的历史对账只保留运行事实，不补发失败通知，不启动 Family 失败处理，也不恢复 Event。正常通知从实际输入回执或步骤读取原因，以失败发生日期去重，并注明发生时间、节点和 Trigger Path 标识；不得将旧失败呈现为当前刚发生的执行失败。
 
-**存储与恢复。** 运行推进与路径事实在同一事务提交。event_source_progress、component_work、resident_delivery_profiles、pending_event_deliveries、pending_expiry_notices 保存尚需处理的工作；resident_execution_work 保存当前准备与恢复游标，resident_execution_release_work 保存终态后的待清理工作。结算后删除临时行，路径、步骤、Execution 与轨迹继续保存。Workspace 交接与上下文吸收使用各自工作表。
+**存储与恢复。** 运行推进与路径事实在同一事务提交。lineage_program_work 的事件源、组件与连线集合 保存尚需处理的工作；resident_execution_work 保存当前准备与恢复游标，统一执行释放任务 保存终态后的待清理工作。结算后删除临时行，路径、步骤、Execution 与轨迹继续保存。Workspace 交接与上下文吸收使用各自工作表。
 
-**恢复候选来自工作记录。** ExecutionService 按 execution_runtime.executions 中的执行状态与租约恢复进程；SocietyService 不通过遍历所有 Resident 来猜测是否有执行。Resident 的提交前准备、结果投递与确认由 resident_execution_work 发现候选，已确认但尚有投影意图的工作仍保留；终态清理使用 resident_execution_release_work。延迟重启、失败输入重试与配额策略分别查询各自记录。失败重试只检查最新输入、到期复查时间与人工接单/恢复开关，仍由原责任方核定是否允许重试。
+**恢复候选来自工作记录。** ExecutionService 按 execution_runtime.executions 中的执行状态与租约恢复进程；SocietyService 不通过遍历所有 Resident 来猜测是否有执行。Resident 的提交前准备、结果投递与确认由 resident_execution_work 发现候选，已确认但尚有投影意图的工作仍保留；终态清理使用 统一执行释放任务。延迟重启、失败输入重试与配额策略分别查询各自记录。失败重试只检查最新输入、到期复查时间与人工接单/恢复开关，仍由原责任方核定是否允许重试。
 
 **后台恢复不遍历全部 Lineage 或 Resident。** 启动和定时租约接管时，通过工作表和 Event Source 索引加载有待处理投递、过期通知、Operator 工作、活跃 Trigger Path、待结算吸收关系或未暂停自动事件源的 Lineage；新建但尚无游标的定时源也参与初始化。正常通知和到期唤醒只处理指定对象。每 30 秒的兜底只查询待处理工作，不扫描全部图定义或 Resident 目录，也不重新观察所有自动事件源。Program 恢复与 Resident 恢复独立调度，避免一方耗时阻塞另一方的定向通知。协调器状态把两种稍后再看分开列出：`retry_lineage_ids` 是失败或投递重试等待中的 Lineage，`wake_lineage_ids` 是等定时或文件事件源到期的 Lineage；后者只出现在持有定时租约的实例上。
 
@@ -965,7 +965,7 @@ flowchart LR
 
 ### Graph State 的读写
 
-- 结构名为 `tfi.hatg-graph-state.v1`，revision 与图的 revision 分开。
+- 结构名为 `tfi.hatg-graph-state`，revision 与图的 revision 分开。
 - 更新返回前值、新值、`changed` 和 revision。
 - 带期望值的更新和删除用 `matched` 表示比较没有通过。正常的竞争不算系统异常。
 
@@ -980,7 +980,7 @@ flowchart LR
 
 | 投递状态或条件 | 保存的事实与处理 | 责任范围 |
 | --- | --- | --- |
-| 等待 | `pending_event_deliveries` 保留原 Event、身份、连线、cursor；同线 FIFO | `lineage_event_claims` 暂存，`lineage_program_wire_queue.claim_pending_event` 原子认领 |
+| 等待 | 连线待投递工作保留原 Event、身份、连线、cursor；同线 FIFO | `lineage_event_claims` 暂存，`lineage_program_wire_queue.claim_pending_event` 原子认领 |
 | 已认领 | dispatch token、开始时间、attempt_count；未失效的 lease 不重入，旧 token 不能结算新认领 | 同一 claim/finish 存储边界；当场与恢复都调用共同投递结算 |
 | 已投递或已确认不可重试失败 | 写 Trigger Path 终态并移除本次待投递项，不影响别的连线 | `lineage_event_delivery.settle_delivery` 判定，runtime 短事务保存 |
 | 失败待重试 | 保存同一错误说明与 retry_at；第一次失败也等 retry_delay，不能被紧接着的 backlog 立即再试 | 唯一结算方；到期判断由 claim 执行 |
@@ -1079,7 +1079,7 @@ Function Block 的展开、折叠是当前查看者的本地视图偏好，不�
 验证展开结果时检查实际画布范围内的成员与边界，不以 DOM 存在替代可见性，也不等待不会发生的指令提交。窄视窗下两层展开及再次折叠都应保留可操作入口。
 
 
-### 折叠模块的内部对象管理与问题确认（ET 10-15）
+### 折叠模块的内部对象管理与问题确认
 
 Function Block 与 Family 实例菜单提供“内部对象”和“问题”页，不需要展开模块。内部对象页按成员关系递归列出内部组件，按 Effect、Event、其他组件分组；每行显示名称、种类、稳定 ID 和状态标签。Effect 行直接显示失败通知收件人，点击即打开失败通知编辑器；Event 行带暂停或恢复按钮。“设置”在列表下方打开现有原语检查器，保存与普通检查器使用相同的权限、定义版本和草稿保护；不改变折叠状态或全局画布选择。概览页的“失败通知”汇总模块内 Effect 的收件人，状态与清单都相同的 Effect 合为一行并注明数量，尚未配置的 Effect 与明确关闭的 Effect 分属两行；“修改 N 个 Effect 的收件人…”对模块内全部 Effect 打开编辑器。问题页的 Effect 失败同样列出收件人，并可从那里修改。
 
@@ -1100,9 +1100,8 @@ Effect 的运行版本保存在 config.script / endpoints；待编写、待确�
 
 进入此流程后 script_review_required 为 true；同一 Effect 后续修改运行脚本必须再走候选与确认，不能删除标记或草稿绕过确认。既有未进入流程的直接脚本编辑保持兼容。候选字段不进入运行计划，不改变现行执行契约；失败通知收件人仍独立配置。含待确认草稿的模板不可发布商店；确认后可发布、安装并施加，模板和已施加实例仍各自独立。
 
-## 更新（2026-11-30）：原语收敛为端口与连线设置
+## 原语收敛为端口与连线设置
 
-这一节记录一项已确认的设计更新，依据是 decision_13725a7900f6 的“原语收敛与模板的施加对象”。本条目前文仍保留更新前的写法，凡是与本节冲突的地方，以本节为准；实现完成并验收后，再把前文整体改写为新写法。
 
 受影响的前文内容：
 - 基本概念与图对象表中，Filter、Selector、Reducer（合称“算子”）和 Loop 作为图对象的定义；图对象只剩 Resident、Event Source、Effect、Seed、Blackboard 和 Function Block 实例。
@@ -1114,7 +1113,7 @@ Effect 的运行版本保存在 config.script / endpoints；待编写、待确�
 
 触发来源是一串工作最初的外部触发。经触发线投递产生的输出，以及这次投递引起的执行事件，都沿用同一来源。“全部到齐才做”按触发来源把一组上游冻结成一个等待组：上游失败、被取消或没有选中这条输出时，记为空输入，只汇合一次。Blackboard 的 `attach` 连接保留，表示执行节点读写共享黑板，不属于监听线、触发线、作用线三种连线。
 
-### 端口与连线设置（新）
+### 端口与连线设置
 
 **图上的原语是 Event Source（事件）、Effect、Resident、Seed 和 Blackboard（黑板），连线有监听线、触发线和作用线三种。** 筛选、分支、合并和往复交互都由这些原语组合表达。其中的判断由执行节点完成：Effect 在脚本中判断，Resident 在本轮工作中判断。剩下的结构部分落在端口和连线的四项设置上：
 
@@ -1165,15 +1164,14 @@ Effect 的运行版本保存在 config.script / endpoints；待编写、待确�
 
 常用组合作为内置 Function Block 提供。
 
-### 运行时语法补充（v32 实现）
+### 端口与连线的执行语义
 
 - Effect 脚本用 `output <key>=<表达式>` 或 `output <key>:=<JSON>` 声明本次选中的输出端口；`=` 按脚本表达式解析值，`:=` 按 JSON 解析值。`<key>` 必须与触发线的 `source_port: "output:<key>"` 对应。一次 `output` 可列出多个不同端口；没有选中端口时不发送 Packet。
 - “全部到齐”的 Effect 一次激活通过 `arguments.packets` 读取按冻结连线顺序排列的 Packet 对象数组。Resident 的一条工作消息也包含这一组 Packet，合并内容来自各 Packet 的 Message，包的 `key`、数据和父包关系仍可逐项读取。
 - Resident 选择输出时，在最终回复中写一个或多个 `<packet>{JSON}</packet>` 块；每个 JSON 对象的 `key` 是所选出口名，`message` 是该 Packet 的消息，`data` 可携带数据。选择命名出口的连线时，回复必须能被完整解析，不能用普通文本代替；各 `key` 不重复，块数最多 24，包含 `events` 的 Packet 不接受。解析失败会使本次 Resident 输出失败，运行器不推测出口。
 
-## 更新（2026-12-02）：Effect 直接作为 `route` 触发线来源与流控判断节点外观标记
+## Effect 直接作为 `route` 触发线来源与流控判断节点外观标记
 
-本节补充 2026-11-30 更新节与“运行时语法补充（v32 实现）”的落地契约，实施任务见 plan_77bc20604d07。
 
 - **Effect 直接出线（`route` 触发线来源）**：`route` 触发线的 `source` 除 Resident 与 Event Source 外，同样允许 `effect` 组件，支持默认出口 `output` 与命名出口 `output:<key>`（`<key>` 命名规则与 Resident 一致）。Effect 脚本执行成功后，运行器按脚本中 `output` 语句产出的输出端口分发 Packet：
   - 连接到 `output` 的触发线在脚本产出有效输出时送出 Packet；未调用 `output` 或直接 `exit` 时不送出，下游等待它的 `all_arrived` 端口记为空输入。
@@ -1183,9 +1181,8 @@ Effect 的运行版本保存在 config.script / endpoints；待编写、待确�
 
 Effect 的默认 output 端口分发每项显式脚本产出，output:<key> 只投递该 key 的 Packet。指令调用的回执本身不会触发直接出线。未选中的汇合输入按空输入记录，多个输出与次数计数均沿用该次触发来源。ConfigureFlowControl 接受 lineage_id、node_id、mode、settings 和可选 title，并要求打开设置时的 revision。节点与可迁移的触发线在同一次提交中更新；已有类型专用绑定、被移除出口仍有连线或脚本待确认时，须先处理相应项。
 
-## 更新（2026-12-02 补充）：`route` 命名输入引脚与流控节点端口数量
+## `route` 命名输入引脚与流控节点端口数量
 
-本节补充同日更新节的运行时与作者态契约，实施任务见 plan_37518a92a511。
 
 - **`route` 触发线支持命名输入引脚 `invoke:<slot_key>`**：`route` 触发线的 `target_port` 除默认 `"invoke"` 外，允许带编号的输入引脚 `"invoke:<slot_key>"`（`<slot_key>` 遵循小写 Packet key 规则 `[a-z][a-z0-9_-]{0,63}`）。运行时将同一目标节点上的 `invoke` 与 `invoke:*` 统一作为该节点输入投递，Reducer 的 `all_arrived` 仍按冻结入线集合等待；既有 `target_port: "invoke"` 连线保持完全兼容并默认锚定到第 1 根输入引脚。
 - **`control_settings` 扩展端口数量字段**：`control_settings` 新增 `input_count`（1–16）与 `output_count`（1–16，与 `branches` 联动），供 Filter、Selector、Reducer 的梯形引脚节点持久化输入／输出引脚数并在画布上暴露对应数量的独立输入／输出端口。Loop 的计数器在运行时仍由回环触发线的 `max_traversals`、`traversal_group` 与退出线的 `limit_fallback_for` 承载，不新增黑盒组件类型。

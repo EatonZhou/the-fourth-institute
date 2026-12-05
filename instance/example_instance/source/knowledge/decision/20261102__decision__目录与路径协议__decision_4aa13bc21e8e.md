@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-11-02'
 version:
-  number: 54
+  number: 55
   created_at: "2026-11-02"
   created_by:
     user: ""
     agent: "resident_24014e2b9bf6"
-  updated_at: "2026-12-05T09:25:58Z"
+  updated_at: "2026-12-05T19:22:03Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -28,7 +28,7 @@ links:
   - decision_3ece26686464
   - decision_f48c2514bf33
   - decision_9ef033d79173
-  - decision_7956d7cb4bde
+  - docs/accounts/backend-registration.md
   - decision_c953eab654cd
   - decision_8273271b67b1
   - decision_6febe7bb57f9
@@ -137,7 +137,7 @@ Workspace 的未完成创建不能沿空依赖声明恢复：现行 Workspace �
 
 ### Resident 删除清单
 
-删除范围在对象创建、登记或归属变更时确定。调用 `DeleteResident` 时，系统按 Resident ID 读取已有归属与删除依赖，不通过遍历全站 Workspace、资源登记或逐对比较路径推断范围。工作量由目标实际拥有的对象和保留边界决定；无关对象增多不得增加逐项处理量。
+删除范围在对象创建、登记或归属变更时确定。删除 Resident 时，系统按 Resident ID 读取已有归属与删除依赖，不通过遍历全站 Workspace、资源登记或逐对比较路径推断范围。工作量由目标实际拥有的对象和保留边界决定；无关对象增多不得增加逐项处理量。
 
 | 对象类别 | 删除 Resident 时的处理 |
 |---|---|

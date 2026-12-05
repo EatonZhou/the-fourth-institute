@@ -28,11 +28,14 @@ class TraceEdits:
             c.execute("SELECT 1 FROM sequences WHERE sequence_id=%s FOR UPDATE", (sequence_id,))
             # A UI snapshot can arrive before the completed provider event.
             # Replace that projection position, never append the text twice.
-            notices = c.execute("""SELECT position.operation_id,position.ordinal,segment.segment_id
-                FROM positioned_operations position JOIN agent_artifacts operation USING(operation_id)
-                JOIN segments segment ON segment.segment_id=ANY(%s)
-                  AND segment.metadata_json#>>'{message,message_id}'=operation.metadata#>>'{message,message_id}'
-                WHERE position.sequence_id=%s AND position.source_kind='notice' AND operation.kind='notice'""", (requested,sequence_id)).fetchall()
+            notices = c.execute("""
+                SELECT p.operation_id,p.ordinal,s.segment_id FROM segments s
+                CROSS JOIN LATERAL (SELECT operation_id FROM agent_artifacts
+                    WHERE kind='notice' AND metadata#>>'{message,message_id}'=s.metadata_json#>>'{message,message_id}'
+                    OFFSET 0) n
+                JOIN operation_positions p ON p.operation_id=n.operation_id
+                WHERE s.segment_id=ANY(%s) AND p.sequence_key=(SELECT sequence_key_of(%s)) AND p.source_kind='notice'
+                """, (requested, sequence_id)).fetchall()
             result = append_segments(c, sequence_id, requested, actor_ref)
             for notice in notices:
                 c.execute("""UPDATE segments s SET chat_display=n.chat_display FROM agent_artifacts n
@@ -210,18 +213,40 @@ class TraceEdits:
                 return operation_id
             # Public cutoffs count content occurrences; operations and
             # many-to-one transformations can leave gaps in ordinals.
-            following = connection.execute(
-                "SELECT ordinal FROM sequence_segments WHERE sequence_id=%s ORDER BY ordinal OFFSET %s LIMIT 1",
-                (sequence_id, max(int(trace_position), 0)),
-            ).fetchone()
-            position = int(following["ordinal"]) if following else next_position(connection, sequence_id)
-            connection.execute("UPDATE sequence_segments SET ordinal=ordinal+1000000000 WHERE sequence_id=%s AND ordinal>=%s", (sequence_id, position))
-            connection.execute("UPDATE sequence_segments SET ordinal=ordinal-999999999 WHERE sequence_id=%s AND ordinal>1000000000", (sequence_id,))
-            connection.execute("UPDATE operation_positions SET ordinal=ordinal+1 WHERE sequence_key=sequence_key_of(%s) AND ordinal>=%s", (sequence_id, position))
+            chat_position_index.bring_current(connection, sequence_id)
+            end = next_position(connection, sequence_id)
+            offset = max(int(trace_position), 0)
+            following = None
+            if offset < end - 1:
+                following = connection.execute(
+                    "SELECT ordinal FROM sequence_member_keys WHERE sequence_key=(SELECT sequence_key_of(%s)) "
+                    "ORDER BY ordinal OFFSET %s LIMIT 1", (sequence_id, offset),
+                ).fetchone()
+            position = int(following["ordinal"]) if following else end
+            if following:
+                # Detach a shared Fork block once. Keep sparse ordinals and move
+                # only the suffix outside its old range while making the gap.
+                block = connection.execute("SELECT writable_sequence_block(%s) AS block", (sequence_id,)).fetchone()["block"]
+                connection.execute("UPDATE sequence_members SET ordinal=ordinal+%s WHERE block_key=%s AND ordinal>=%s",
+                                   (end, block, position))
+                connection.execute("UPDATE sequence_members SET ordinal=ordinal-%s+1 WHERE block_key=%s AND ordinal>%s",
+                                   (end, block, end))
+                connection.execute("UPDATE operation_positions SET ordinal=ordinal+1 "
+                                   "WHERE sequence_key=sequence_key_of(%s) AND ordinal>=%s", (sequence_id, position))
+                # Relative message order and reply anchors are unchanged.
+                connection.execute("UPDATE chat_message_positions SET ordinal=ordinal+1 "
+                                   "WHERE sequence_key=sequence_key_of(%s) AND ordinal>=%s", (sequence_id, position))
             put_operation(connection, operation_id=operation_id, kind="context_reset", agent_id=agent_id,
-                created_at=reset_at, data={"actor_ref": actor_ref})
+                          created_at=reset_at, data={"actor_ref": actor_ref})
             place_operation(connection, sequence_id, operation_id, position, actor_ref)
-            chat_position_index.refresh_sequence(connection, sequence_id)
+            floor = connection.execute(
+                "UPDATE sequences SET chat_floor=greatest(%s, chat_floor+1) WHERE sequence_id=%s RETURNING chat_floor",
+                (position, sequence_id),
+            ).fetchone()["chat_floor"]
+            if position == end:
+                connection.execute("DELETE FROM chat_actor_activity WHERE sequence_key=sequence_key_of(%s)", (sequence_id,))
+            elif floor == position:
+                chat_position_index.refresh_activity(connection, sequence_id)
             return operation_id
         return self.database.write(write)
 

@@ -24,7 +24,7 @@ TRANSACTION_INTERFACES = {
         'has_chat_occurrence', 'admitted_inputs', 'appended_input_sources',
     },
     'management_portal.resources.workspace.dependencies': {
-        'require_active_workspaces', 'recoverable_workspace_dependencies',
+        'require_active_workspaces',
     },
 }
 

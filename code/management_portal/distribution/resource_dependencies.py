@@ -6,14 +6,14 @@ from copy import deepcopy
 from .sanitize import RESOURCE_ID
 from .store import digest
 
-SCHEMA = 'tfi.release-resource-dependencies.v4'
+SCHEMA = 'tfi.release-resource-dependencies'
 
 
 def input_digest(snapshot):
     from .features import normalize_snapshot
     return digest({**{key: snapshot.get(key) for key in ('resource_types', 'document_indexes', 'lineages', 'projections')},
                    **{key: snapshot.get(key) for key in ('projects', 'manual_projects', 'resource_lineage_options')},
-                   'projects_selected': normalize_snapshot(snapshot)['projects_page'],
+                   'projects_selected': normalize_snapshot(snapshot)['feature_states'].get('projects', {}).get('included') is True,
                    'presentation_selection': presentation_selection(snapshot)})
 
 
@@ -42,7 +42,7 @@ def type_reasons(snapshot, additional_ids=()):
     for item in snapshot.get('resource_types', []):
         reasons.setdefault(item['type'], set()).add('resource_types.' + item['type'])
     from .features import normalize_snapshot
-    if normalize_snapshot(snapshot).get('projects_page'):
+    if normalize_snapshot(snapshot)['feature_states'].get('projects', {}).get('included') is True:
         reasons.setdefault('project', set()).add('feature_states.projects')
     for identity in snapshot.get('manual_projects', []):
         reasons.setdefault('project', set()).add('manual_projects:' + identity)

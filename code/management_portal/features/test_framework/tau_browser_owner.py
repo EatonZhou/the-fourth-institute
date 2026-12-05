@@ -155,7 +155,7 @@ def start_browser(evidence: Path, node: str, headless: str) -> dict:
                     return {**old, 'reused': True}
                 stop_browser(evidence, old['token'])
         token = uuid.uuid4().hex
-        lease = {'schema': 'tfi.tau-browser-lease.v1', 'token': token,
+        lease = {'schema': 'tfi.tau-browser-lease', 'token': token,
                  'tree_id': _tree_id(evidence, token), 'evidence_dir': str(evidence),
                  'python': sys.executable, 'state': 'starting'}
         # The Resident launcher and scheduler can use different temporary

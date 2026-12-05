@@ -15,7 +15,7 @@
 
 `candidates/release_features` 的 `resolution.resource_dependencies` 是类型到页面、
 发布投影、普通 Lineage 和所属 Project 的唯一依赖解析结果（schema
-`tfi.release-resource-dependencies.v1`）。它从资源 provider 所有权、原生
+`tfi.release-resource-dependencies`）。它从资源 provider 所有权、原生
 `resource_chat` target 和功能声明的 Workbench 已发布绑定读取关系，不创建绑定。
 `type_reasons` 与 `edges` 保留直接选型、SPEC/IMPROVE 条目及共享依赖的原因；
 `projections` 固定发布 revision 和 alias→Lineage，`lineages/projects` 按 ID 去重。
@@ -27,11 +27,10 @@
 manifest 同时记录这份解析结果。自动 Lineage 只带成员结构和基础 Workspace，历史、
 输出目录、额外绑定和默认启用不自动选择；显式手选的选项保持原值。移除某类型后，
 仍被其它类型、文档或手选范围要求的关系保留；不因依赖页面而复制全部业务实例。
-历史快照缺字段只在读取/导出时派生，新代码修复复用旧工程时保留其原解析记录。
+存量运行在停写窗口转换。转换保留依赖范围和受理时的快照摘要，重放时用该摘要核对原生成物。
 
 `targets` 操作返回唯一目标目录及给定快照的组合解析。新配置/运行保存
-`target_platforms`；旧运行保持原文，在 manifest/阶段中派生
-`legacy-effective-linux`。`management_common.distribution.targets` 统一 OS/架构
+`target_platforms`；缺省目标为 Linux。`management_common.distribution.targets` 统一 OS/架构
 识别、能力矩阵和无副作用前检。实现状态与实机验证分列；有能力缺口的选择
 可保存，生成时进入 `needs_configuration`。安装器消费工程声明的目标、架构和
 依赖约束，再自行探测实际二进制与依赖。Windows/macOS 当前为 incomplete/not_run。
@@ -45,9 +44,7 @@ development 工作台的发布面板及 `release_scope=packaging`。同面板的
 `/api/workbenches/release-assets/<id>/<revision>/<hash>/<file>`；只接受当前
 已发布修订的 packaging HTML 和非 HTML 依赖。普通工作台和未发布版本仍走
 原有授权。发布面板不装载普通 Resident 对话，运行提交由单一发布服务负责。
-首次读取新偏好容器时，仅从同 actor、当前已发布开发工作台的旧 preferences
-恢复 `panels.packaging`，保留草稿和旧 submission 原文。已有新容器（包括空对象）
-优先，迁移不改旧数据、不读取其它面板。
+页面按当前 actor 读取发行偏好。离线转换只更新草稿清单，保留已提交请求的原文、请求键和消息 ID。
 
 运行持久化位于 `distribution` 领域。请求通过既有 Resident input scope
 和确定性消息 ID 投递给 Family 门面。内部生成、安装及监督调用 `ReleaseStore.report`
@@ -66,7 +63,7 @@ run ID；已有成功工程不会被重写，也不修改源库、源文件或�
 失败重试用 `--attempt 2` 等生成兄弟目录，保留旧工程及失败证据。阶段记录包含
 新 manifest SHA256；同一已生成 attempt 的回执重试不重写产物，也不覆盖后续安装失败。
 
-manifest 使用 `tfi.release-engineering.v1`。代码、PostgreSQL SQL、数据区域目录
+manifest 使用 `tfi.release-engineering`。代码、PostgreSQL SQL、数据区域目录
 和安装入口均为工程相对路径；`inventory` 只排除工程根 manifest 本身，
 包含嵌套同名文件。
 
@@ -97,7 +94,7 @@ checkouts 只保留该根，清空远端和 SSH 路径并关闭 push。运行时
 允许原生文件读取，拒绝 Git 历史及写操作；不从源站 checkout 或远端回退。
 
 工程只用于创建新实例，不声明升级。已有实例按《Portal 实例协议》「代码更新」
-换代码、重启服务，数据库由服务启动时自己更新，不重新导入工程内容。
+切换代码。升级已有发行数据时，按下列维护顺序在切换前完成转换。
 代码修复（`rebuild_code_run`）为未完成的运行用新代码重建工程，复用同一次导出的
 已冻结数据与数据库，数据字节变化即拒绝。
 
@@ -110,8 +107,7 @@ checkouts 只保留该根，清空远端和 SSH 路径并关闭 push。运行时
 观察源通过原生恢复操作重建基线，不重放导出前的状态变化。Portal System 与
 显式功能开关管理的事件源继续遵守对应功能默认值；定时源保持暂停。
 该恢复只接受精确的发行冻结检查点 `{"paused":true}` 及原生启动规范化产生的
-同一空状态，不对候选检查点做丢弃字段的归一化。恢复在 v2 初始化账本登记；
-旧版 v1 的空完成记录不阻止补修，v1 已恢复的入口不会再次恢复，以保留后续暂停。
+同一空状态。恢复后由安装指令保存已恢复的入口和证据。维护脚本将旧账本的两种恢复范围分别转换为 selected_lineage_events 与 ordinary_lineage_events。再次安装时按已有回执保留本地暂停状态。
 重试和代码更新不会覆盖本站已经设置的暂停或游标。存量实例可在停止应用后使用
 安装器 `repair-lineage-events --instance <名称> --seed-manifest <原始seed manifest>`
 进行同一次性恢复；命令核对实例的 `seed_version`，临时只启动独立 PostgreSQL，
@@ -127,14 +123,7 @@ checkouts 只保留该根，清空远端和 SSH 路径并关闭 push。运行时
 ## 功能带出与安装默认状态（v53）
 
 新配置的 `feature_states={id:{included:boolean|null,default_enabled:boolean|null}}`
-是唯一功能状态来源；保存、另存与新 run 都保留同一结构。旧运行不回写，
-缺字段从旧选择派生，默认值分别注明已核实的原生初始化来源；不存在可核实规则
-时要求补全，不将缺值当作全部开启。新 map 优先于旧 categories/optional_features。
-缺 map 时 `projects_page`→`projects`、`test_view`→`test_view` 保留旧布尔选择，
-默认启用意图仍为 null 并注明原生初始化来源。已有 map 后这两个旧字段只由
-canonical included 投影，不能以旧 true 反向带回。模板选择和既有明确资源类型
-依赖统一由 `structural_requirements` 解析，候选与导出相同；依赖原因分别记录
-`society_templates.selected`、`resource_types.<type>`，不从展示名称猜能力。
+是唯一功能状态来源；保存、另存与新 run 都保留同一结构。独立安装从发布配置读取默认状态，同一安装的重复执行由安装指令回执识别。数据升级先运行发行状态维护脚本。快照转换保留原始选择摘要用于校验旧生成物，发布请求仍按受理时的输入摘要去重。
 
 `candidates` 的 `release_features` 接受 `{snapshot}`，返回
 `{schema,features:[{id,title,initial_default,default_source,adapter,code_requires,
@@ -183,3 +172,12 @@ connection 必须是安装器连接新实例数据库的 psycopg 连接，instan
 不可变 snapshot，再复用原 SQL/实际资源；新包再核数据逐字节不变，来源分别
 记录新代码 commit 与 data_origin 原包摘要。此模式不重新读取活动源数据库，
 不覆盖旧包，也不继承之前的安装/功能成功结论。
+
+## 已有发行数据的升级
+
+以下入口位于仓库的 `code/scripts/`。在目标库的隔离副本上演练，并使用集成窗口选定的 PostgreSQL service。每个实例使用自己的数据库角色。配置了数据库命名空间的实例对状态转换命令传入 `--namespace NAME`，审计命令传入实际物理 schema 名。
+
+1. 运行 `audit_release_type_tags.py --service TARGET --schema SCHEMA` 盘点结构化旧标记。可重复传入 `--schema` 或 `--file PATH`。
+2. 停止目标实例写入后，运行 `migrate_release_state.py --service TARGET` 查看转换计数。默认一次事务内运行两轮并回滚。加 `--apply` 提交，再运行预演应无变更。独立安装目标的安装回执按其实际数据库单独转换。
+3. 对属于应用的可变清单逐个运行 `migrate_release_manifest.py PATH` 预演，再加 `--apply` 原子替换。对于已封存且有摘要引用的产物，使用原件重放，从已核实的选择生成新包。
+4. 使用与盘点相同的参数和 `--expect-clear` 复核。核对原请求返回的运行 ID、原包快照摘要、首次安装及再次安装后的本地开关。

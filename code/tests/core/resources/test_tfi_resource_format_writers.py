@@ -63,7 +63,7 @@ def test_writer_live_retry_keeps_later_independent_edit_and_original_source(proj
             result = projection.service.sync_collaboration_resources([{'descriptor':incoming}], domain_identity='society-service')
             assert result['resources'][0]['descriptor']['title'] == 'independent edit'
         assert projection.registry.revisions(['lineage', 'domain_live_sources']) == before
-    item = {**item, 'schema': 'tfi.collaboration-descriptor.v2'}
+    item = {**item, 'schema': 'tfi.collaboration-descriptor'}
     with projection.registry.writer('lineage','domain_live_sources') as writer:
         writer.put('lineage', L, {**item, 'title':'independent edit', 'updated_at':T2})
         writer.put('domain_live_sources', L, item)
@@ -89,7 +89,7 @@ def test_writer_content_snapshot_keeps_historical_bytes_and_hash():
         changes.record_text_change(R,'/isolated/file','before','after',before_version={'number':1},after_version={'number':2})
     finally: changes._CAPTURE.reset(token)
     fresh = store.for_execution('isolated','actor')[-1]
-    assert fresh['schema'] == 'tfi.resource-content-change.v1'
+    assert fresh['schema'] == 'tfi.resource-content-change'
     assert fresh['before']['sha256'] == hashlib.sha256(b'before').hexdigest()
     assert fresh['after']['sha256'] == hashlib.sha256(b'after').hexdigest()
     assert store.for_changes(['historical'])[0]['change'] == old
@@ -103,7 +103,7 @@ def test_writer_identity_projection_keeps_encryption_and_digests():
            'two_factor_recovery_codes':[{'username':'isolated','digest':'exact digest'}]}
     before = copy.deepcopy(raw)
     current = decode('two_factor',copy.deepcopy(raw))
-    assert current['schema'] == 'tfi.portal-two-factor.v1'
+    assert current['schema'] == 'tfi.portal-two-factor'
     assert current['users']['isolated']['secret'] == {'nonce':'exact nonce','ciphertext':'exact ciphertext'}
     old = {**current,'schema':'archive.portal-two-factor.v1'}
     assert encode('two_factor',old) == encode('two_factor',current)
@@ -118,7 +118,7 @@ def test_writer_build_report_new_output_and_historical_json_no_rewrite():
     from management_portal.features.article import build_store as build
     build.save_report('article_0123456789ab',{'status':'ready','log':'original log','source_digest':'original digest'})
     fresh = build.report('article_0123456789ab')
-    assert fresh['schema'] == 'tfi.article-build.v1'
+    assert fresh['schema'] == 'tfi.article-build'
     old = {'schema':'archive.article-build.v1','source_digest':'original digest'}
     with build.database().transaction() as db:
         db.execute('UPDATE build_settings SET report_json=%s::jsonb WHERE report_json IS NOT NULL', (json.dumps(old),))
@@ -136,15 +136,15 @@ def test_writer_resource_response_contracts():
     from management_portal.resources.portal import portal_route_contract
     from management_portal.resources.workspace.store import WorkspaceStore
     change = ChangeNotification(ResourceChange(resource_id=R), ('resident',), ('resident',)).as_dict()
-    assert change['schema'] == 'tfi.resource_change_notification.v1'
+    assert change['schema'] == 'tfi.resource_change_notification'
     assert change['change']['resource_id'] == R
-    assert portal_route_contract()['schema'] == 'tfi.resource-portal-routes.v1'
+    assert portal_route_contract()['schema'] == 'tfi.resource-portal-routes'
     row = {'workspace_id':'workspace_0123456789ab','title':'same','summary':'','path':'/same',
            'origin':'created','owner_id':'workspace_0123456789ab','operation_id':'writer-fixture',
            'deleted_at':None,'created_at':T1,'updated_at':T1}
     before = copy.deepcopy(row)
     result = WorkspaceStore.descriptor(row)
-    assert result['schema'] == 'tfi.collaboration-descriptor.v2'
+    assert result['schema'] == 'tfi.collaboration-descriptor'
     assert result['attributes']['path'] == '/same' and row == before
 
 
@@ -183,11 +183,11 @@ def test_writer_registered_repo_article_device_and_ignores_keep_existing_rows(tm
         assert registry.get(kind,record['id'])['schema'] == f'tfi.{kind}.v1'
     auto.suppress_paths('repo',repo['id'],[checkout])
     ignore_id = auto._ignore_id('repo',str(checkout))
-    assert registry.get(auto.IGNORE_COLLECTION,ignore_id)['schema'] == 'tfi.resource-auto-ignores.v1'
-    assert device_store.get(device['id'])['schema'] == 'tfi.device.v1'
+    assert registry.get(auto.IGNORE_COLLECTION,ignore_id)['schema'] == 'tfi.resource-auto-ignores'
+    assert device_store.get(device['id'])['schema'] == 'tfi.device'
     device_before = device_store.snapshot()
     canonical_snapshot = _writer_registry_snapshot(registry)
-    assert devices.resolve_device_address(device['id'])['schema'] == 'tfi.resource_resolution.v2'
+    assert devices.resolve_device_address(device['id'])['schema'] == 'tfi.resource_resolution'
     assert _writer_registry_snapshot(registry) == canonical_snapshot
     assert device_store.snapshot() == device_before
     with registry.writer('repo','article',auto.IGNORE_COLLECTION) as writer:
@@ -201,9 +201,9 @@ def test_writer_registered_repo_article_device_and_ignores_keep_existing_rows(tm
         writer.put(device['id'], raw)
     device_before = device_store.snapshot()
     snapshot = _writer_registry_snapshot(registry)
-    assert repos.resolve_repo_address(repo['id'])['schema'] == 'tfi.resource_resolution.v2'
-    assert article_sections.resolve_article_address(article['id'])['schema'] == 'tfi.resource_resolution.v2'
-    assert devices.resolve_device_address(device['id'])['schema'] == 'tfi.resource_resolution.v2'
+    assert repos.resolve_repo_address(repo['id'])['schema'] == 'tfi.resource_resolution'
+    assert article_sections.resolve_article_address(article['id'])['schema'] == 'tfi.resource_resolution'
+    assert devices.resolve_device_address(device['id'])['schema'] == 'tfi.resource_resolution'
     assert str(checkout) in auto.suppressed_paths('repo')
     assert _writer_registry_snapshot(registry) == snapshot
     assert device_store.snapshot() == device_before
@@ -218,7 +218,7 @@ def test_writer_knowledge_graph_response_keeps_actor_boundary(monkeypatch):
     monkeypatch.setattr(knowledge_source, "get_resource_service", lambda:service)
     monkeypatch.setattr(knowledge_details, "get_resource_service", lambda:service)
     result = knowledge.build_knowledge_graph(actor="isolated-writer", refresh=True)
-    assert result["schema"] == "tfi.knowledge_graph.v1"
+    assert result["schema"] == "tfi.knowledge_graph"
     assert result["nodes"] == result["edges"] == []
     assert service.query.call_count == 1
     assert service.query.call_args.kwargs["actor"] == "isolated-writer"
@@ -263,7 +263,7 @@ def test_paper_writer_new_manifest_and_legacy_fingerprints(tmp_path, monkeypatch
              "doi": "10.0000/synthetic", "_identifiers": {"doi": "10.0000/synthetic"}}
     root = store.items_root / "2026" / "synthetic"
     manifest = store.write_manifest(paper, root)
-    assert manifest["schema"] == "tfi.paper.v1"
+    assert manifest["schema"] == "tfi.paper"
     assert store.read_manifest(root / "manifest.json") == manifest
     legacy = {**manifest, "schema": "archive.paper.v1"}
     legacy_path = root / "legacy.json"
@@ -302,7 +302,7 @@ def test_paper_writer_receipt_resume_keeps_confirmed_identity(namespace, monkeyp
     options = {"message_id": "msg_confirmed", "resident_id": old["resident_id"], "lineage_id": old["lineage_id"]}
     canonical = old
     projected = prw_projection.resume(receipt=canonical, **options)
-    assert projected["invocation"]["schema"] == "tfi.paper-resident-input.v1"
+    assert projected["invocation"]["schema"] == "tfi.paper-resident-input"
     assert projected["input_message_id"] == "msg_confirmed"
     assert projected["reply_message_ids"] == ["msg_reply"]
     assert projected["invocation"]["requested_message_id"] == "msg_requested"
@@ -310,7 +310,7 @@ def test_paper_writer_receipt_resume_keeps_confirmed_identity(namespace, monkeyp
     assert old == before
     with pytest.raises(prw_projection.PaperInputIdentityError, match="does not match"):
         prw_projection.resume(receipt=canonical, **{**options, "message_id": "msg_other"})
-    for bad in [f"{namespace}.paper-resident-input.v2", None, {}, " tfi.paper-resident-input.v1"]:
+    for bad in [f"{namespace}.paper-resident-input.v2", None, {}, " tfi.paper-resident-input"]:
         assert prw_projection.input_receipt({**old, "schema": bad})["input_message_id"] == "msg_confirmed"
     with pytest.raises(prw_projection.PaperInputIdentityError, match="cannot resume"):
         prw_projection.resume(receipt={**canonical, "input_message_id": ""}, **options)
@@ -324,13 +324,13 @@ def test_paper_writer_collection_contract_prompt_and_result(monkeypatch):
     with prw_collector.authenticated_request({"type": "user", "id": "writer-fixture"}):
         paper_collection_jobs.start_paper_collection({"direction": "existing library only", "max_papers": 1}, actor="writer-fixture")
     job = saved[0]
-    assert job["collector_contract"] == "tfi.paper.collector.v2"
+    assert job["collector_contract"] == "tfi.paper.collector"
     assert job["created_by"] == "writer-fixture"
     assert job["requested_message_id"].startswith("msg_")
     prompt = prw_collector._prompt(job)
-    assert '"schema":"tfi.paper.collector.result.v1"' in prompt
+    assert '"schema":"tfi.paper.collector.result"' in prompt
     assert "archive.paper.collector.result.v1" not in prompt
-    assert prw_collector.RESULT_SCHEMA == "tfi.paper.collector.result.v1"
+    assert prw_collector.RESULT_SCHEMA == "tfi.paper.collector.result"
     for namespace in ("archive", "tfi"):
         raw = json.dumps({"schema": f"{namespace}.paper.collector.result.v1", "job_id": job["job_id"],
                           "status": "completed", "papers": [], "error": ""})
@@ -390,10 +390,10 @@ def test_paper_writer_figure_prompt_commit_and_content_digest(tmp_path, monkeypa
     with db.read() as conn:
         assert tasks.read_task(conn, "paper-figure", task_id)["state"] == "succeeded"
     figure = json.loads(metadata.read_text())[0]
-    assert '"schema": "tfi.paper.figure-explanation.result.v1"' in prompts[0]
+    assert '"schema": "tfi.paper.figure-explanation.result"' in prompts[0]
     assert _prw_file_state(image_path) == original_image
     commit = figure["explanation_commit"]
-    assert commit["schema"] == "tfi.paper.figure-explanation.commit.v1"
+    assert commit["schema"] == "tfi.paper.figure-explanation.commit"
     assert commit["content_sha256"] == hashlib.sha256(content.encode()).hexdigest()
     assert figure["explanation"] == content
     assert commit["paper_id"] == paper["id"] and commit["figure_id"] == figure["figure_id"]
@@ -407,7 +407,7 @@ def test_repo_writer_new_encrypted_record_and_history_read_only(tmp_path, monkey
     cipher = Fernet(key.read_bytes())
     record_path = next(root.rglob("*.credential"))
     record = json.loads(cipher.decrypt(record_path.read_bytes()))
-    assert record["schema"] == "tfi.repo-git-credential.v1"
+    assert record["schema"] == "tfi.repo-git-credential"
     assert record["credential_id"] == metadata["credential_id"]
     assert "secret" not in metadata
     for namespace in ("archive", "tfi"):
@@ -422,7 +422,7 @@ def test_repo_writer_new_encrypted_record_and_history_read_only(tmp_path, monkey
             found = prw_credentials.find_credential("writer-fixture", {**context, "username": "fixture"}, root=root, key_path=key)
             listed = prw_credentials.list_credentials("writer-fixture", root=root, key_path=key)
             assert found == original
-            assert listed["schema"] == "tfi.repo-git-credentials.v1"
+            assert listed["schema"] == "tfi.repo-git-credentials"
             assert listed["credentials"][0]["credential_id"] == metadata["credential_id"]
             assert "secret" not in listed["credentials"][0]
             assert _prw_file_state(record_path) == before
@@ -448,7 +448,7 @@ def test_repo_writer_new_encrypted_record_and_history_read_only(tmp_path, monkey
                                                  secret="replacement-fixture", root=root, key_path=key)
     assert replacement["credential_id"] == metadata["credential_id"]
     assert replacement["created_at"] == metadata["created_at"]
-    assert json.loads(cipher.decrypt(record_path.read_bytes()))["schema"] == "tfi.repo-git-credential.v1"
+    assert json.loads(cipher.decrypt(record_path.read_bytes()))["schema"] == "tfi.repo-git-credential"
     assert len(list(root.rglob("*.credential"))) == 1
 
 
@@ -464,10 +464,10 @@ def test_repo_writer_responses_and_clean_retry(tmp_path, monkeypatch):
     monkeypatch.setattr(prw_workspace, "commit_repo_changes", _prw_forbid_write)
     monkeypatch.setattr(prw_workspace.resource_identity_backend, "load_repo_records", lambda: [])
     clean = prw_workspace.auto_commit_repo(repo_id, actor="writer-fixture")
-    assert clean["schema"] == "tfi.repo-auto-commit.v1"
+    assert clean["schema"] == "tfi.repo-auto-commit"
     assert not clean["committed"] and not clean["pushed"] and clean["outcome"] == "clean"
     assert prw_workspace.auto_commit_repo(repo_id, actor="writer-fixture") == clean
-    assert prw_descriptions.generate_repo_descriptions()["schema"] == "tfi.repo-descriptions.v1"
+    assert prw_descriptions.generate_repo_descriptions()["schema"] == "tfi.repo-descriptions"
     settings = prw_network.list_repo_credentials(repo_id, actor="writer-fixture",
                                                   credential_root=tmp_path / "empty", credential_key_path=tmp_path / "missing.key")
-    assert settings == {"schema": "tfi.repo-git-credential-settings.v1", "repo_id": repo_id, "remotes": [], "credentials": []}
+    assert settings == {"schema": "tfi.repo-git-credential-settings", "repo_id": repo_id, "remotes": [], "credentials": []}

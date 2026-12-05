@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-08-25'
 version:
-  number: 29
+  number: 30
   created_at: "2026-08-25"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-12-05T13:47:52Z"
+  updated_at: "2026-12-05T19:21:29Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -40,13 +40,12 @@ links:
   - decision_fb910c43ab07
   - decision_3fe3cca8fd95
   - decision_34158fdd4078
-  - decision_c904b005080d
   supersedes: []
   derived_from: []
 ---
 # 外部访问 Portal 的网络入口规范
 
-Portal 可以从 TFI Portal 主机所在的局域网访问，也可以经受控的公网入口访问。公网请求依次经过边界网关、加密隧道、主机 Nginx 和 Portal Router，最后到达主机上的某个 Portal 实例。本文说明请求经过哪些节点、每个节点负责什么、Router 怎样选择实例和转发请求，以及应用可以信任哪些网络信息。登录身份和业务权限由 Portal 应用检查，见 decision_3fe3cca8fd95。宿主机及其上托管进程向外访问公网与内网的出口边界见 decision_c904b005080d。
+Portal 可以从 TFI Portal 主机所在的局域网访问，也可以经受控的公网入口访问。公网请求依次经过边界网关、加密隧道、主机 Nginx 和 Portal Router，最后到达主机上的某个 Portal 实例。本文说明请求经过哪些节点、每个节点负责什么、Router 怎样选择实例和转发请求，以及应用可以信任哪些网络信息。登录身份和业务权限由 Portal 应用检查，见 decision_3fe3cca8fd95。
 
 ## 基本概念
 
@@ -138,7 +137,7 @@ Router 按下面的顺序为每个请求选择实例：
 
 ## 实例登记
 
-Router 从实例登记文件（由 `PORTAL_DEPLOYMENT_REGISTRY_PATH` 指定，本站两个 Router 都指向 `<实例根>/config/deployments.json`；未指定时为实例根下的 `deployments.json`；写出标签为 `tfi.portal-deployments.v1`；标签不作准入条件，读取依据实例记录的实际字段、身份与地址约束，读取不迁移原文件）读取可用实例。每个实例记录 ID、类型（`dev`、`release` 或 `exploration`）、显示名称、排序、是否启用和内部地址。文件修改后，Router 在下一次请求时读取新内容，不需要重启。
+Router 从实例登记文件（由 `PORTAL_DEPLOYMENT_REGISTRY_PATH` 指定，本站两个 Router 都指向 `<实例根>/config/deployments.json`；未指定时为实例根下的 `deployments.json`；标签不作准入条件，读取依据实例记录的实际字段、身份与地址约束，读取不迁移原文件）读取可用实例。每个实例记录 ID、类型（`dev`、`release` 或 `exploration`）、显示名称、排序、是否启用和内部地址。文件修改后，Router 在下一次请求时读取新内容，不需要重启。
 
 内部地址必须满足：
 
@@ -163,7 +162,7 @@ Router 从实例登记文件（由 `PORTAL_DEPLOYMENT_REGISTRY_PATH` 指定，�
 
 ## 站点网络设置
 
-监听范围与入口端口由当前实例的 `instance.json` 中 `network.bind`、`network.entry_port` 决定；允许网段通过站点配置读取。Portal 管理的“网络设置”页显示访问地址与访问范围，并提供出站代理的手动设置。保存代理不改变监听、端口、允许网段、Nginx、TLS、域名或防火墙。对于启用宿主机默认隧道出口的部署（如 dirty-base），出站默认不配置 HTTP/HTTPS 代理环境变量，宿主机出站与受控直连规则以 decision_c904b005080d 为准。
+监听范围与入口端口由当前实例的 `instance.json` 中 `network.bind`、`network.entry_port` 决定；允许网段通过站点配置读取。Portal 管理的“网络设置”页显示访问地址与访问范围，并提供出站代理的手动设置。保存代理不改变监听、端口、允许网段、Nginx、TLS、域名或防火墙。
 
 出站代理的唯一配置入口是 `management_common.portal.network`，文件为当前实例 实例根目录下的 `secrets/network.env`。文件权限为 0600，可能包含代理认证信息，不进入源码、诊断响应或普通日志。保存使用文件锁与同目录临时文件原子替换，保留其他配置项和注释；校验失败、版本冲突或替换失败时保留原文件。
 

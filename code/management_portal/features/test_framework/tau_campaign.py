@@ -1,8 +1,8 @@
 'TAU Campaign driver: runs one TAU Campaign inside its Test executor unit.\n\nThe executor unit (``management_portal.features.test_framework.executor``) is started by Portal Web but\nlives outside it, so publishing and restarting Web never interrupts a\nCampaign. Cases act on the explicitly selected instance as ``test-actor``; the unit\nis not sandboxed. One thread per module group runs its cases in order, at\nmost ``max_parallel_modules`` groups at a time.\n\nA unit that ends before its Campaign (host restart, killed process) leaves the\nrun with a dead executor. Web relaunches the unit; the new executor takes the\nrun over and continues every module after its last result, waiting on a case\nalready submitted to a Resident instead of sending it again.\n'
 from __future__ import annotations
+from management_common.clock import utc_now
 
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from datetime import datetime, timezone
 import json
 import time
 from pathlib import Path
@@ -53,7 +53,7 @@ def tau_report(record: dict[str, Any]) -> dict[str, Any]:
     } - {""}
     target = next(iter(deployments)) if len(deployments) == 1 else "mixed" if deployments else "not_recorded"
     return {
-        "schema": "tfi.portal-tau-report.v2",
+        "schema": "tfi.portal-tau-report",
         "campaign_id": record.get("run_id"),
         "status": record.get("status"),
         "started_at": record.get("started_at"),
@@ -498,7 +498,7 @@ class TauCampaignExecutor:
                     if group_record.get("current_case_id") == item["case_id"] else None
                 )
                 if not isinstance(case_started_at, (int, float)) or case_started_at <= 0:
-                    case_started_at = datetime.now(timezone.utc).timestamp()
+                    case_started_at = utc_now().timestamp()
                 self.records.update_group(run_id, group_id, {
                     "current_case_id": item["case_id"], "case_started_at_epoch": case_started_at,
                 })

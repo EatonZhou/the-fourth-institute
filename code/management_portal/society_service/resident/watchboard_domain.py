@@ -23,7 +23,7 @@ _WATCHBOARD_YAML_CACHE_MAX_ENTRIES = 64
 WATCHBOARD_TEXT_LIMIT = 120_000
 
 
-WATCHBOARD_VIEW_SCHEMA = "tfi.resident_watchboard.v1"
+WATCHBOARD_VIEW_SCHEMA = "tfi.resident_watchboard"
 
 
 def has_watchboard(record: dict[str, Any]) -> bool:
@@ -66,7 +66,7 @@ def default_watchboard_agent_manifest(record: dict[str, Any]) -> dict[str, Any]:
     title = str(record.get("title") or resident_id or "Resident Watchboard")
     script_root = str(_watchboard_root(record))
     return {
-        "schema": "tfi.resident_watchboard_script.v1",
+        "schema": "tfi.resident_watchboard_script",
         "id": resident_id,
         "title": title,
         "kind": "resident_watchboard_script",
@@ -160,18 +160,18 @@ def main(argv: list[str]) -> int:
     command = argv[1] if len(argv) > 1 else "status"
     status = read_status()
     if command == "status":
-        status["schema"] = "tfi.resident_watchboard_status.v1"
+        status["schema"] = "tfi.resident_watchboard_status"
         status.setdefault("state", "idle")
         status["updated_at"] = now_iso()
         write_status(status)
-        print(json.dumps({"schema": "tfi.resident_watchboard_run.v1", "command": command, "status": "success", "summary": status}, ensure_ascii=False))
+        print(json.dumps({"schema": "tfi.resident_watchboard_run", "command": command, "status": "success", "summary": status}, ensure_ascii=False))
         return 0
     if command == "run-once":
-        status.update({"schema": "tfi.resident_watchboard_status.v1", "state": "idle", "last_run_at": now_iso(), "updated_at": now_iso()})
+        status.update({"schema": "tfi.resident_watchboard_status", "state": "idle", "last_run_at": now_iso(), "updated_at": now_iso()})
         write_status(status)
-        print(json.dumps({"schema": "tfi.resident_watchboard_run.v1", "command": command, "status": "no_op", "summary": status}, ensure_ascii=False))
+        print(json.dumps({"schema": "tfi.resident_watchboard_run", "command": command, "status": "no_op", "summary": status}, ensure_ascii=False))
         return 0
-    print(json.dumps({"schema": "tfi.resident_watchboard_run.v1", "command": command, "status": "failed", "errors": ["unknown command"]}, ensure_ascii=False))
+    print(json.dumps({"schema": "tfi.resident_watchboard_run", "command": command, "status": "failed", "errors": ["unknown command"]}, ensure_ascii=False))
     return 2
 
 
@@ -417,6 +417,8 @@ def _watchboard_for_record(
         "can_edit_config": any(config["editable"] for config in configs),
     }
     status_rel = _watchboard_status_path(record, manifest)
+    from .watchboard_changes import observe
+    observe(record["resident_id"], _watchboard_resolve_rel(record, status_rel))
     status_file = _watchboard_text_file_payload(record, status_rel, False)
     status_payload: Any = {}
     status_error = status_file.get("error") or ""
@@ -591,6 +593,15 @@ def watchboard_capabilities(
                 permission_system.allows(actor_id, "UpdateWorkspaceFile", file) for file in plan["files"]
             )
     return {"installed": installed, "can_install": can_install, "can_remove": can_remove, "can_view": installed}
+
+
+def can_read_status(resident_id, actor):
+    from . import access as resident_access
+    try:
+        target = resident_record_domain.resolve_resident_runtime_target(resident_id, actor, require_visible=True)
+        return resident_access.has_resident_workspace_authority(target.record, canonical_actor_id(actor))
+    except (KeyError, PermissionError):
+        return False
 
 
 def get_resident_watchboard(

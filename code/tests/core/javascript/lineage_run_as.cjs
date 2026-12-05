@@ -75,7 +75,7 @@ w.PortalInstructionClient = { execute: async (name, args, controls) => {
   }
   throw new Error(`Unexpected ISA ${name}`);
 } };
-for (const name of ['portal_json.js', 'hatg_panel_features.js', 'hatg_panel_state.js', 'portal_society_service.js', 'lineage_program.js', 'lineage_element_fields.js', 'lineage_primitive_inspector.js']) vm.runInContext(vmScript(name), context, { filename: name });
+for (const name of ['portal_json.mjs', 'hatg_panel_features.js', 'hatg_panel_state.js', 'portal_society_service.js', 'lineage_program.mjs', 'lineage_element_fields.mjs', 'lineage_primitive_inspector.mjs']) vm.runInContext(vmScript(name), context, { filename: name });
 const sources = overrideHatgFunctions(hatgSources(), {
   renderLineageSurface: '() => { if (state.selectedProgramObjectId) renderProgramInspector(); }',
   renderNodeProviderFields: '() => {}',

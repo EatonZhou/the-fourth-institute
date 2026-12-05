@@ -1,4 +1,3 @@
-// @classic PortalLineageWorkbenchSidebarFavorites
 export default (() => {
   "use strict";
 

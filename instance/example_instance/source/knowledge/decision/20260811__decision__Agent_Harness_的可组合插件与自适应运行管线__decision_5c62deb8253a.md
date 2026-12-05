@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-08-11'
 version:
-  number: 48
+  number: 49
   created_at: "2026-08-11"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-12-05T13:47:48Z"
+  updated_at: "2026-12-05T19:21:27Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -54,14 +54,14 @@ links:
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/harness/retention.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/harness/reference_index.py
   related:
-  - decision_6c2f91a7d84e
-  - decision_91eb3626d323
+  - docs/accounts/model-api-registry.md
+  - docs/providers/session-binding.md
   - decision_25eb93d803a4
   - decision_d19b9909a674
   - decision_898b8911a2ff
-  - decision_425e428410e0
+  - docs/providers/adapter-contract.md
   - decision_b1ab45c4b3ec
-  - decision_3e8c2a7f91d4
+  - docs/providers/codex-app-server.md
   - decision_b3cf5f83de9b
   - decision_6ad0384e020d
   supersedes: []
@@ -73,12 +73,12 @@ Agent Harness 是包在一次模型生成外面的一组可选插件。Portal �
 
 **一个插件在某个 Provider 上能不能用，只看这个 Provider 的 Adapter 声明了哪些能力，不看它叫什么名字。** 五种 Provider（Codex、Claude Code、Kimi Code、DeepSeek Harness、OpenCode）都使用同一套自动策略；能力满足的插件按同样的信号启用，能力不满足的不启用，并在计划里记下缺的是哪项能力。
 
-本文说明 Harness 怎样配置、有哪些插件、每个插件需要什么能力、自动策略怎样选择插件、插件按什么顺序运行、出错时怎样处理，以及各插件的预算。Provider 自己的会话与事件协议见 decision_425e428410e0；执行的排队、取消、终态和恢复点见 decision_6ad0384e020d 与 decision_25eb93d803a4。
+本文说明 Harness 怎样配置、有哪些插件、每个插件需要什么能力、自动策略怎样选择插件、插件按什么顺序运行、出错时怎样处理，以及各插件的预算。Provider 自己的会话与事件协议见 docs/providers/adapter-contract.md；执行的排队、取消、终态和恢复点见 decision_6ad0384e020d 与 decision_25eb93d803a4。
 
 ## 先认识几个概念
 
 - **Provider** 是实际运行模型会话的系统：Codex App Server、Claude Code、Kimi Code、DeepSeek Harness（DSH）或 OpenCode。模型的一次生成称为一个 **turn**。
-- **Provider Adapter** 是 Portal 面向某一种 Provider 的翻译层，负责它的会话、turn、工具和中断协议（decision_425e428410e0）。
+- **Provider Adapter** 是 Portal 面向某一种 Provider 的翻译层，负责它的会话、turn、工具和中断协议（docs/providers/adapter-contract.md）。
 - **能力（capability）** 是 Adapter 能替 Harness 做到的一件事，例如“把 Portal 执行的工具提供给模型”“报告 Provider 自己的工具调用”。每个 Provider 在 Provider 目录（`AgentProvider`）里声明自己具备哪些能力；每个插件声明自己需要哪些能力。
 - **执行编排器（`ExecutionRuntime`）** 拥有一次执行的生命周期：何时调用 Provider、保存恢复点、响应取消、提交终态。
 - **Agent Harness** 是包围一次 Provider 调用的插件管线，源码中的协调器是 `AgentHarness`。Harness 不创建 Provider 会话，也不提交会话绑定、规范消息或执行终态。
@@ -145,7 +145,7 @@ Agent Harness 是包在一次模型生成外面的一组可选插件。Portal �
 | `subagent_events` | Adapter 用通用形状报告子 agent：`subagent/event`（子 agent 自己的每个条目）、`subagent/progress`（运行中的卡片）和 `subagentRun`（结果卡片） | 有 | 有 | 有 | 有 |
 | `subagent_stop` | Adapter 能停止模型启动的一个正在运行的子 agent，父 turn 继续：Execution 输入控制 `{"type": "subagent_stop", "tool_use_id": …}` 交给 Adapter，卡片随后以已停止结束；Chat 只在声明它的 Provider 上显示子 agent 卡片的“停止” | 有（中断子线程当前轮） | 有（CLI stop_task） | 有（取消会话任务） | 有（取消这次调用的子 agent） |
 
-能力按当前路线计算：例如 Claude 订阅路线支持图片，DeepSeek 路线不支持。插件声明所需能力，协调器只在满足声明时运行它。Provider 的输入、工具与压缩协议见 decision_425e428410e0；子 agent 事件及卡片见 decision_b1ab45c4b3ec。
+能力按当前路线计算：例如 Claude 订阅路线支持图片，DeepSeek 路线不支持。插件声明所需能力，协调器只在满足声明时运行它。Provider 的输入、工具与压缩协议见 docs/providers/adapter-contract.md；子 agent 事件及卡片见 decision_b1ab45c4b3ec。
 
 ## 实时上下文用量
 
@@ -315,7 +315,7 @@ Provider 结束，发布报告，异步记录策略效果
 - **`jev_decide` 工具把一份状态和一组问题交给外部 JEV 服务判定。** 问题类型为 `choice`（从选项中选一个）、`score`（按 2–10 级打分）或 `noul`（判断真假，返回为真的概率）；每次最多 128 个问题。JEV 只给判定结果，不生成文字。状态和问题会发送到外部 TypeSafe API。
 - **JEV 已在 AI Provider 登记中配置、并且密钥文件存在时才提供。** 否则本插件跳过，原因为 `jev_provider_unavailable`；Adapter 不具备 `portal_tools` 时原因为 `requires_portal_tools`。
 - **Codex 新会话发送完整的工具说明，续接的会话只保留工具入口。** 报告中的指标 `jev_tool_added` 表示本 turn 新挂载的数量，`tool_schema_exposed_this_turn` 表示本 turn 是否发送了说明。
-- JEV 服务的登记方式见 decision_6c2f91a7d84e。
+- JEV 服务的登记方式见 docs/accounts/model-api-registry.md。
 
 自动策略只处理 `turn` 操作。会话的创建、分叉、释放与显式压缩不会更新自动策略的轮次状态。
 
@@ -338,7 +338,7 @@ Provider 结束，发布报告，异步记录策略效果
 
 Provider 错误续跑由插件配置、Adapter 执行。用户可以关闭 `provider_error_continue`；开启时普通错误最多续跑一次，`max_continue_attempts` 固定为 1，发送前等待 3 秒，等待期间取消则停止。Resident 设置不保存 `max_continue_attempts` 或 `early_context_compaction.threshold_percent`；续跑次数由恢复实现固定为 1，手动提前压缩采用插件的固定比例。
 
-出口不可用、断线、压缩失败等底层恢复遵循 Adapter 的恢复预算与可恢复性判断，详见 decision_425e428410e0。取消优先，预算耗尽或不可恢复时提交真实终态。技术续跑沿用当前执行和 Provider 会话，不新增 Resident 用户消息；SocietyService 不再为同一次失败另提一个 `continue`。
+出口不可用、断线、压缩失败等底层恢复遵循 Adapter 的恢复预算与可恢复性判断，详见 docs/providers/adapter-contract.md。取消优先，预算耗尽或不可恢复时提交真实终态。技术续跑沿用当前执行和 Provider 会话，不新增 Resident 用户消息；SocietyService 不再为同一次失败另提一个 `continue`。
 
 恢复同一个 Provider turn 时，协调器按注册表的 `rewrites_model_input` 跳过 turn 前会改变输入的插件，并报告 `turn_recovery_in_progress`。观察、循环治理、Portal 工具批次处理和原生压缩配置继续运行。
 
@@ -351,9 +351,9 @@ Provider 错误续跑由插件配置、Adapter 执行。用户可以关闭 `prov
 | 能力声明 | Provider 目录（`AgentProvider`） |
 | Kimi Code 的 Portal 工具清单、调用便条和会话套接字（实例 `runtime/` 下的 `kimi-tools/`） | Kimi Adapter 与 `kimi_portal_tools.py` |
 | 执行生命周期、取消、恢复点、终态 | 执行编排器（decision_6ad0384e020d） |
-| Provider 会话、原生事件及其翻译、steering、中断与原生压缩位置 | Provider Adapter（decision_425e428410e0） |
+| Provider 会话、原生事件及其翻译、steering、中断与原生压缩位置 | Provider Adapter（docs/providers/adapter-contract.md） |
 | 规范执行记录 | AgentData（decision_b1ab45c4b3ec） |
-| 稳定的 Provider 会话绑定 | SessionManager（decision_91eb3626d323） |
+| 稳定的 Provider 会话绑定 | SessionManager（docs/providers/session-binding.md） |
 
 工具批次治理只覆盖 Portal 执行的工具。要改写 Provider 原生工具的结果，需要对应的 Adapter 先提供明确的协议；只用于展示的事件不能当作可以改写的工具结果。
 

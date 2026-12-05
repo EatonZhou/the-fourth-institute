@@ -1,9 +1,9 @@
 """Article review threads: source anchors and transactional, shared discussion state."""
 from __future__ import annotations
+from management_common.clock import utc_now
 from management_common.portal.database import portal_database_url
 from management_common.runtime_configuration import configuration
 
-from datetime import datetime, timezone
 from functools import lru_cache
 import json
 import uuid
@@ -77,7 +77,7 @@ def mutate(article_id, actor, payload):
     if not isinstance(payload, dict):
         raise ValueError('评论操作须为对象')
     action = payload.get('action')
-    now = datetime.now(timezone.utc).isoformat()
+    now = utc_now().isoformat()
     message = lambda: {'id': uuid.uuid4().hex, 'author': actor, 'text': _text(payload.get('text')), 'created_at': now}
     if action == 'create':
         thread = {'id': uuid.uuid4().hex, 'anchor': _anchor(article_id, payload),

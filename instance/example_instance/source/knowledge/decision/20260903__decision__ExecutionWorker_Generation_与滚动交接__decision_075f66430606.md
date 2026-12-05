@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 32
+  number: 33
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T04:31:27Z"
+  updated_at: "2026-12-05T19:21:37Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_6199a7a36480"
 importance: 8
 metaness: 2
 ai_generated: false
@@ -29,8 +29,8 @@ links:
   - decision_850e6248d680
   - decision_6ad0384e020d
   - decision_8ac0b5a6c0e5
-  - decision_3e8c2a7f91d4
-  - decision_425e428410e0
+  - docs/providers/codex-app-server.md
+  - docs/providers/adapter-contract.md
   supersedes: []
   derived_from: []
 ---
@@ -38,7 +38,7 @@ links:
 
 ExecutionWorker 是实际领取并运行模型执行的进程；WorkerManager 是管理 Worker 进程的父进程。部署新代码时，WorkerManager 先启动新一代 Worker 并确认它就绪，再把领取新工作的权利切换给它，然后让旧 Worker 把手里可以恢复的执行逐项交给新 Worker。Codex、Claude Code、Kimi Code、DSH 和 OpenCode 正在进行的一轮保持运行，新 Worker 用同一个 turn_id 接回。等待结果的业务调用方看到的一直是原来那次执行。
 
-本文负责 Worker 的代际（generation）、进程生命周期、计划内交接和故障兜底。Scheduler 的领取与租约规则见 decision_8ac0b5a6c0e5，交接用到的 RPC 与恢复点字段见 decision_6ad0384e020d，Codex 原生轮次的核对与续接见 decision_3e8c2a7f91d4。
+本文负责 Worker 的代际（generation）、进程生命周期、计划内交接和故障兜底。Scheduler 的领取与租约规则见 decision_8ac0b5a6c0e5，交接用到的 RPC 与恢复点字段见 decision_6ad0384e020d，Codex 原生轮次的核对与续接见 docs/providers/codex-app-server.md。
 
 ## 对象与状态
 
@@ -106,7 +106,7 @@ WorkerManager 是一个常驻循环，每 0.5 秒检查一次：有没有收到�
 
 每项执行退出后，旧 Worker 调用 `scheduler.requeue`，保留原请求和恢复点，释放原领取令牌。Scheduler 在释放事务中再次检查取消；已经有停止请求且 Provider 仍可能运行时，先进入待中断队列，由下一位 Worker 中断后收敛为 `cancelled`；没有 Provider 工作时直接取消。新 Worker 用新的令牌恢复同一个执行，旧 Worker 之后的写入都会被拒绝。
 
-Codex Adapter 先在同一个路由和 thread 上核对原来那一轮：仍在运行就通过 `resume_turn` 接回，已经完成就经既有实时投影入口补交真实结果，均不发送新输入。无法核对原轮次或工具交付时，Adapter 不发送继续输入，延期计入持久的无进展恢复预算。原生命令后来完成也不能证明结果已交给模型；连续三次无新工作后报告恢复耗尽，保留原执行和工具证据。Provider 接收新的一轮后，原交接标记被清除。跨代准备状态和 Goal 的处理见 decision_3e8c2a7f91d4。
+Codex Adapter 先在同一个路由和 thread 上核对原来那一轮：仍在运行就通过 `resume_turn` 接回，已经完成就经既有实时投影入口补交真实结果，均不发送新输入。无法核对原轮次或工具交付时，Adapter 不发送继续输入，延期计入持久的无进展恢复预算。原生命令后来完成也不能证明结果已交给模型；连续三次无新工作后报告恢复耗尽，保留原执行和工具证据。Provider 接收新的一轮后，原交接标记被清除。跨代准备状态和 Goal 的处理见 docs/providers/codex-app-server.md。
 
 Codex、Claude Code、Kimi Code、DSH 和 OpenCode 的交接不中断这一轮（Provider 目录 `handover_keeps_turn`）。这一轮由 Provider 自己的进程运行（Claude 守护进程、Kimi Code 服务、DSH bridge、OpenCode bridge），同一会话和 turn_id 的一轮可以换一个 Worker 继续：
 
@@ -173,9 +173,9 @@ Manager 已确认所拥有的全部进程树退出后，不因 Scheduler 暂不�
 
 ## 健康文件
 
-Worker 健康文件使用 `tfi.execution-worker-health.v1`，记录 Worker ID、构建版本、进程、能力、并发数、当前执行、是否正在退出、是否已被 Scheduler 退出（`stopped`）以及退出开始时间和期限。WorkerManager 只接受与启动预期一致的健康文件。
+Worker 健康文件使用 `tfi.execution-worker-health`，记录 Worker ID、构建版本、进程、能力、并发数、当前执行、是否正在退出、是否已被 Scheduler 退出（`stopped`）以及退出开始时间和期限。WorkerManager 只接受与启动预期一致的健康文件。
 
-WorkerManager 健康文件使用 `tfi.execution-worker-manager-health.v2`，记录 WorkerManager 自身的状态（`running`、`degraded` 或 `stopping`）、激活中和正在退出的 Worker 进程状态，以及启动失败的恢复情况（连续失败次数、最近错误、下次重试时间）；`explicit_restart_supported` 标明当前进程已安装显式重启处理器。子 Worker 成功注销后才删除它的健康文件；注销失败时保留现场以便排查。
+WorkerManager 健康文件使用 `tfi.execution-worker-manager-health`，记录 WorkerManager 自身的状态（`running`、`degraded` 或 `stopping`）、激活中和正在退出的 Worker 进程状态，以及启动失败的恢复情况（连续失败次数、最近错误、下次重试时间）；`explicit_restart_supported` 标明当前进程已安装显式重启处理器。子 Worker 成功注销后才删除它的健康文件；注销失败时保留现场以便排查。
 
 健康文件只说明进程状态，不保存执行结果，也不是队列的依据。Scheduler 用 Worker ID、领取令牌和租约判断写入资格；只有当前合法持有者可以开始、续租、上报事件、保存恢复点、记录用量和提交终态。
 

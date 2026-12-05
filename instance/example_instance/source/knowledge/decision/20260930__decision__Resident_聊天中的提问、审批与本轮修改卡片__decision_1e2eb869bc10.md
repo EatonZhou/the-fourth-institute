@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-30'
 version:
-  number: 40
+  number: 41
   created_at: "2026-09-30T11:45:00Z"
   created_by:
     user: "weihao"
     agent: "resident_57f585eb8ae9"
-  updated_at: "2026-12-05T13:47:46Z"
+  updated_at: "2026-12-05T19:21:55Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -18,7 +18,7 @@ metaness: 2
 ai_generated: false
 links:
   source:
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_chat_workspace.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_chat_workspace.mjs
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/providers/codex_app_server_client.py
   - /opt/tfi/the-fourth-institute-dev/code/management_common/provider/turn_artifacts.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/execution_domain.py
@@ -33,7 +33,7 @@ links:
   - decision_f560803947c6
   - decision_c524c775e0be
   - decision_8b2fa224616b
-  - decision_3e8c2a7f91d4
+  - docs/providers/codex-app-server.md
   - decision_edc470e09f5a
   supersedes: []
   derived_from:
@@ -70,14 +70,14 @@ Resident 工作时，除了用文字回复，还会遇到需要用户参与或�
 
 - **Resident 一条回复中的全部问题组成一个问题组。** Codex 回复中的 `agentMessage.questions`，或回复正文中的 `portal-question` 代码块，由统一的内容解析器转成这条消息唯一的 `async_questions` 部分，和消息其他内容一起保存。代码块可以写一个问题对象，也可以写问题对象数组；每个问题有 `title` 和字符串 `options`。一条回复中有多个代码块时，问题按出现顺序编号，合进同一组，问题组放在第一个代码块的位置。Resident 不需要调用 Portal 接口来发问。
 - **一组只接收一条回答消息。** 问题组的 `answer_message_id` 由 Resident 和来源消息推导，是这组唯一可用的回答消息 ID。回答消息带一个 `async_question_answer` 部分，写明来源消息和 `answers`（每个问题序号对应一个非空答案）。服务端要求答案恰好覆盖这组的每个问题，再生成发给 Resident 的正文：一题时写“关于你提出的问题「…」，我的回答是：…”，多题时按问题顺序编号列出。这条消息按普通输入进入 Resident 队列，只触发一轮工作；同一 ID 重试时不会覆盖已提交的不同答案。
-- **问题可以请用户交出权限，批准凭证在回答受理时启用。** Resident 的身份缺少用户持有的权限时，在问题对象中写 `credentials`：逐项给出 A 树节点 `a` 和资源 `resource_id`，`title` 说明用途。2026-10-24 weihao 确定：用户的操作都应能在对话中完成，不再让用户另去签发凭证。
+- **问题可以请用户交出权限，批准凭证在回答受理时启用。** Resident 的身份缺少用户持有的权限时，在问题对象中写 `credentials`：逐项给出 A 树节点 `a` 和资源 `resource_id`，`title` 说明用途。用户的操作都应能在对话中完成，不再让用户另去签发凭证。
   - **问题解析**：权限请求只接受精确、去重后的 `{a, resource_id}`。一个问题最多 20 项，即一条消息可交出的上限。格式不对的整段保持为普通文本，不会出现缺少精确权限的请求。这类问题的选项由服务端固定为“同意交出这些权限”和“不交出”，第一个表示同意（`management_common.async_questions.CREDENTIAL_APPROVE`）。
   - **卡片展示**：作答卡片列出每项 `a · resource_id`，显示实际提问成员的名称与 Resident ID，说明权限只交给该成员，并且只在其处理这条回答期间有效；不提供自由输入。
   - **准备与签发。** 浏览器以当前真实 User 身份、原会话目标、固定 `answer_message_id` 及完整答案调用 `PrepareResidentInput`。对每项批准权限调用 `CreateTemporaryCredential`，以回执中的 `credential_recipient_id`、`credential_message_id` 为准。凭证先为 `pending`。签发均成功后，仍以同一 User 身份和原准备参数调用 `DeliverMessage`。重试复用同一回答 ID，已释放时沿用原投递，省去签发。
   - **一致性检查。** 服务端从真实对话问题投影或既有可信转交关系定位原问题，校验完整答案、唯一回答 ID、未关闭状态和当前成员归属。在受理事务中，由持久问题和作答得出批准集合，逐项核对实际签发者、接收方、当前方案、有效期和用户当前能授出的权限。实际回执与权限表项均须与批准集合精确一致。
   - **Family 门面授权。** 用户向当前门面提交原问题 ID、唯一回答 ID 和答案。服务端沿持久、可信的转交关系逐层确定原提问成员。准备回执的获权接收方是该成员，投递目标仍是原门面。门面和中间成员不持有这些凭证；成员回答副本沿用原 User 作者和同一回答 ID。
   - **受理与启用。** 门面记录、成员受理、输入状态和整批批准凭证的启用同事务提交，提交后才唤醒执行。成员归属、投递偏好与额度照原规则检查。拒绝受理时回滚本次记录和启用，仍有效的 pending 项可供同意图重试，或由原发起人在原会话取消准备并回收。正式接受后，权限依最终成员输入完成、失败或取消而回收。
-- **问题组在回答前一直待回答，用户也可以关闭它。** 问题组的状态只由回答消息和回答位置决定，不另存状态：回答消息已经存在时为“已回答”；用户关闭了这组时为“已关闭”；否则为“待回答”。之后出现的消息都不会让它失效：Resident 同一轮后续的回复、其他 Resident 送来的汇报、用户自己改发的其他消息，以及之后新提出的问题组都一样。2026-10-12 weihao 确定这条规则：此前人发出的消息或新的问题组会结束旧问题组，一个协调者向他提出的四个问题在成员汇报到达 30 秒后失效，另一组五个问题被协调者随后提出的新一组取代，他都来不及回答。服务端接收回答时确认问题组存在于这个 Resident 的对话中、答案覆盖全部问题；同一问题组只接受一条回答消息，重复提交同一回答按原回答处理。聊天页用同一规则，从它显示的消息和回答状态推导卡片状态。
+- **问题组在回答前一直待回答，用户也可以关闭它。** 问题组的状态只由回答消息和回答位置决定，不另存状态：回答消息已经存在时为“已回答”；用户关闭了这组时为“已关闭”；否则为“待回答”。之后出现的消息都不会让它失效：Resident 同一轮后续的回复、其他 Resident 送来的汇报、用户自己改发的其他消息，以及之后新提出的问题组都一样。服务端接收回答时确认问题组存在于这个 Resident 的对话中、答案覆盖全部问题；同一问题组只接受一条回答消息，重复提交同一回答按原回答处理。聊天页用同一规则，从它显示的消息和回答状态推导卡片状态。
 - **“不再回答”关闭问题组，不通知 Resident。** 用户已经用普通文字回答过、或不打算回答时，在作答卡片或摘要上点“不再回答”。页面调用 `AnswerResidentRequest`，`message_id` 是提出问题的消息，`answers` 为 `{"action": "cancel"}`；对消息中的问题组，这条指令只接受这个关闭动作，权限与回答相同。服务端把问题组的回答消息 ID 记为输入状态 `cancelled`，错误码 `question_set_closed`（`management_common.async_questions.QUESTION_SET_CLOSED`），不写回答消息，也不排队任何输入，Resident 不会收到消息。已回答的问题组不能关闭；已关闭的问题组再提交回答时拒绝，提示“这组问题已关闭，不再回答”。聊天页从对话快照的输入状态中读出这个错误码，各个浏览器看到同样的状态。Family 门面上显示的成员问题组同样提供“不再回答”，作答卡片和待回答摘要均可关闭。请求仍提交给当前门面，服务端核对门面的回答权限，并沿已保存的转交记录定位原成员的问题组，在原成员对话记录关闭状态；刷新后的门面和原成员对话均显示“已关闭，不再回答”。不接受与当前门面无关的成员问题，关闭不向门面或成员发送回答、不排队输入，也不停止正在运行的任务。关闭失败保留问题并允许重试。关闭与同意授权相互独立，关闭不签发权限。
 - **提问后 Resident 结束这一轮，等待回答。** Portal 注入给 Resident 的提问说明要求把问题写在回复末尾、提问后结束本轮，不继续做依赖答案的工作。等待期间 Resident 处于空闲，Portal 不创建等待计时、催答或自动空答案；用户可以先发其他消息，Resident 按新消息继续；问题组仍然可以回答，回答到达时 Resident 再按回答继续。
 - **Family 门面中显示的成员问题，回答回到提问的成员。** 门面对话显示成员的回复时，回复中的问题组仍属于成员：回答消息 ID 由成员和来源消息推导，状态按成员自己的对话判断。门面把成员问题组的“已回答”标在显示出的问题组上；成员对话已被清空、找不到来源消息时标为“已失效”。聊天页按这个状态显示卡片。用户在门面中提交回答时，服务端在门面对话中找不到来源消息，就通过转交记录找到写这条回复的成员，用成员的问题组检查答案和状态；成员对话中已有其他回答时拒绝。通过检查的回答保存在门面对话中，并自动引用被回答的成员回复，Family Router 因此不经模型直接把它交回这个成员。带权限的回答在同一次受理中完成这条确定的转交链，与最终成员的批准凭证启用一并提交。转交给成员的副本沿用问题组的回答消息 ID，成员对话据此把问题组记为已回答，副本同时引用成员自己的那条回复。嵌套 Family 中每一层门面都按同样方式转交。

@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 18
+  number: 19
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-12-05T09:25:54Z"
+  updated_at: "2026-12-05T19:21:48Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -56,14 +56,14 @@ Project 的文件树里常常已经有 Git 仓库或论文稿件目录，但它�
 - **一轮核对**：后台任务的一次运行。它比较“Project 文件树里现在有什么”和“登记表里已经记了什么”，登记缺少的资源、注销失效的 Repo，并清理分错类的资源。所有登记和注销都通过 ResourceService 调用 Repo 或 Article 的领域实现完成，扫描器本身不写登记表。
 - **Article 目录**：Project 根目录本身或它的直接子目录中，名称为 `article`、`articles`、`artical`、`artical_arxiv`，或以 `article_`、`artical_` 开头的目录。这样的目录还必须包含一个 `.tex`、`.md` 或 `.markdown` 主稿件文件，才是有效的 Article；否则记为跳过项。
 - **Git 仓库**：Project 文件树中包含有效 `.git` 的目录。扫描时跳过 `node_modules`、`.venv`、`venv`、`build`、`dist`、`site-packages`、`__pycache__` 和各类缓存目录，不跟随符号链接。
-- **Repo 内容来源**：`tfi.repo.v1` 中省略 `source_kind` 或明确为 `git_checkout` 时，按 Git 工作副本判断；明确为 `exported_tree` 时，按非空、绝对路径 `canonical_checkout` 指定的导出源码根判断。未知或空的类型值拒绝，不自动推断为 Git 或导出源码。来源与能力的完整合同见 `decision_6476c69b33da`。
+- **Repo 内容来源**：`tfi.repo` 中省略 `source_kind` 或明确为 `git_checkout` 时，按 Git 工作副本判断；明确为 `exported_tree` 时，按非空、绝对路径 `canonical_checkout` 指定的导出源码根判断。未知或空的类型值拒绝，不自动推断为 Git 或导出源码。来源与能力的完整合同见 `decision_6476c69b33da`。
 - **忽略记录**：按资源类型保存的一组路径，表示“后台不要再自动登记这些路径”。忽略记录本身不删除目录；清除忽略只解除扫描过滤，不能解除待清理目录占位或已注销身份的删除记录。用户手动登记同样遵守目录责任方的路径可用性检查。
 
 ## 设计点
 
 ### 只扫描已登记 Project 的文件树
 
-- **扫描范围是 Project 登记表（PostgreSQL 资源登记表 `project_registry` 集合）中每个 Project 的根目录。** 其他目录即使位于 `/share` 下或包含 `.git`，也不会被自动登记。
+- **扫描范围是 Project 登记表（Project 登记记录）中每个 Project 的根目录。** 其他目录即使位于 `/share` 下或包含 `.git`，也不会被自动登记。
 - **每轮报告写明实际扫描了多少个 Project**（`project_count`）。没有可用的 Project 根目录时，本轮仍检查已登记 Repo 的内容来源，跳过新 Repo 和 Article 的目录发现。
 
 ### Article 按安装状态参与
@@ -117,7 +117,7 @@ Article 未安装时，不读取 Article 登记、不发现或登记稿件，也
 
 - **用户注销一个 Repo 或 Article 时，领域实现把它的全部路径写入忽略记录。** 后台以后不会把用户刚刚注销的目录重新登记回来。
 - **用户手动登记一个路径时，领域实现按正式流程清除该路径的忽略记录。** 清除忽略不能越过目录清理占位或复活已注销身份；是否可登记仍由目录责任方核验。
-- 忽略记录保存在 PostgreSQL 资源登记表的 `auto_registration_ignore` 集合，新写入的格式标识为 `tfi.resource-auto-ignores.v1`；已有忽略记录继续读取，不因标签更名而重写。当前命名与部署配置规则见 decision_15aab18c0ab3，每项包含资源类型、规范路径、被注销资源的统一 ID 和写入时间。
+- 忽略记录保存在 PostgreSQL 资源登记表的 `auto_registration_ignore` 集合，新写入的格式标识为 `tfi.resource-auto-ignores`；已有忽略记录继续读取，不因标签更名而重写。当前命名与部署配置规则见 decision_15aab18c0ab3，每项包含资源类型、规范路径、被注销资源的统一 ID 和写入时间。
 - **忽略记录只保护仍然存在的目录。** 每轮核对在有可用 Project 根目录时，先删除指向已不存在目录的忽略记录；之后在同一路径重新建立的目录按新目录处理。被删除的记录写入报告的 `pruned_suppressions`。
 
 ### 无效的 Git 标记会被报告

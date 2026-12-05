@@ -27,7 +27,7 @@
     nav_transfer: "application/x-tfi-portal-nav",
     template_transfer: "application/x-tfi-template",
     primitive_transfer: "application/x-tfi-hatg-primitive",
-    demo_frame_scope: "tfi.portal-demo-frame.v1",
+    demo_frame_scope: "tfi.portal-demo-frame",
   });
 
   const own = (object, key) => Object.prototype.hasOwnProperty.call(object, key);

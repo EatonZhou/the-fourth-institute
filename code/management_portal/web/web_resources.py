@@ -3,6 +3,7 @@ reference payloads of addresses, the existence check of page routes and the
 readable part of a knowledge graph.
 """
 from __future__ import annotations
+import logging
 
 import json
 import sys
@@ -90,7 +91,8 @@ def resource_reference_rows(addresses, actor):
             urls = dict.fromkeys(residents)
         except (KeyError, PermissionError, RuntimeError, ValueError):
             urls = {}
-        except Exception:
+        except Exception as error:
+            logging.getLogger(__name__).warning("resource_reference_rows failed (%s)", type(error).__name__)
             urls = dict.fromkeys(residents)
         for resident_id, url in urls.items():
             for row in residents[resident_id]:

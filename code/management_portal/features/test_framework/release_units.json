@@ -7,6 +7,16 @@
       "entries": [
         "test_native_entry.mjs"
       ]
+    },
+    "live-demo": {
+      "files": [
+        "scripts/build_live_demo.cjs",
+        "management_portal/features/test_framework/live_adapter.py",
+        "management_portal/features/test_framework/live_demo_bundle.js"
+      ],
+      "entries": [
+        "test_demo_components_page.mjs"
+      ]
     }
   }
 }

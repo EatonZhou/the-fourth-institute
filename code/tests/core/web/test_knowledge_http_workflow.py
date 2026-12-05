@@ -68,7 +68,7 @@ class _FixtureResourceIndex:
                 "source": {"adapter": "project_knowledge", "path": ""},
             })
         return {
-            "schema": "tfi.portal.resource_index.v2",
+            "schema": "tfi.portal.resource_index",
             "index_updated_at": "2026-07-22T22:00:00+08:00",
             "resources": resources,
         }
@@ -413,7 +413,7 @@ def test_knowledge_card_click_http_chain_accepts_public_records_without_file_id(
                 knowledge_backend,
                 "build_knowledge_graph",
                 return_value={
-                    "schema": "tfi.knowledge_graph.v1",
+                    "schema": "tfi.knowledge_graph",
                     "nodes": public_items,
                     "edges": [{
                         "source": root_id,
@@ -455,7 +455,7 @@ def test_knowledge_card_click_http_chain_accepts_public_records_without_file_id(
             assert "id" not in detail
             assert detail["text"].endswith("Root body\n")
             assert {node["kb_id"] for node in graph["nodes"]} == {root_id, related_id}
-            assert global_graph["schema"] == "tfi.knowledge_graph.v1"
+            assert global_graph["schema"] == "tfi.knowledge_graph"
             assert global_graph["edges"][0]["relation"] == "related"
             build_knowledge_graph.assert_called_once_with(refresh=False, actor="playwright")
             assert chat["kb_id"] == root_id

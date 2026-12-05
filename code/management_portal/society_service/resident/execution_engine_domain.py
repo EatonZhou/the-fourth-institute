@@ -793,6 +793,9 @@ def wait_for_resident_execution(
             resident_conversation_stream.get_repository().inputs.publish_execution_work(
                 resident_id, execution_id,
             )
+            from ..user_pending_questions import settle_native
+            repository = resident_conversation_stream.get_repository()
+            repository.state_store.database.write(lambda c: settle_native(c, resident_id, execution_id=execution_id))
             _project_resident_execution_snapshot(
                 resident_id,
 

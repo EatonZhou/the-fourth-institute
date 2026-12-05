@@ -33,14 +33,24 @@ def view(monkeypatch):
     monkeypatch.setattr(projection.resident_catalog, 'get_catalog', lambda: SimpleNamespace(
         get_identity_records=lambda ids: [records[rid] for rid in ids if rid in records]))
     monkeypatch.setattr(projection.resident_record_domain, 'resident_intake_state', lambda record: 'open')
-    monkeypatch.setattr(projection.family_facade, 'relay_links', lambda record: links.get(record['resident_id'], {}))
+    from management_portal.society_service.state_store import get_lineage_data_store
+    relays = get_lineage_data_store().family_relays
+    def unfinished(fid):
+        return {mid: link for mid, link in links.get(fid, {}).items()
+                if link['resident_id'] == 'inner' or projection._unfinished(states.get(
+                    (link['resident_id'], link['message_id']), {}))}
+    def selected(requests):
+        return {fid: {mid: links[fid][mid] for mid in mids if mid in links.get(fid, {})}
+                for fid, mids in requests.items()}
+    monkeypatch.setattr(relays, 'unfinished_links', unfinished)
+    monkeypatch.setattr(relays, 'links_for', selected)
     membership_batches = []
     def roster(rid):
         return ['worker'] if rid in {'facade', 'inner'} else []
     def rosters(connection, ids):
         membership_batches.append(set(ids))
-        return {rid: roster(rid) for rid in ids if roster(rid)}
-    monkeypatch.setattr(facade_members, 'read_many', rosters)
+        return {rid: ("family_" + rid, roster(rid)) for rid in ids if roster(rid)}
+    monkeypatch.setattr(facade_members, 'read_rosters', rosters)
     monkeypatch.setattr(facade_members, 'read', lambda connection, rid: roster(rid))
     monkeypatch.setattr(projection.family_task_receipts, 'task_targets', lambda lineage, fid, mids: [task for task in tasks
                         if task['facade'] == fid and task['facts']['message_id'] in mids])
@@ -104,7 +114,7 @@ def test_finished_history_does_not_load_group_or_reply_details(view, monkeypatch
     monkeypatch.setattr(mailbox, 'InputProjection', lambda *_: pytest.fail("quota read expanded group history"))
     result = view.read()
     assert result[0]['request_message_ids'] == ['current']
-    assert len(probes) == 501 and all(rid == 'worker' for rid, _ in probes)
+    assert probes == [('worker', 'unfinished')]
     assert view.membership_batches == [{'worker'}]
 
 
@@ -126,7 +136,7 @@ def test_finished_targets_use_batch_identity_without_workspace_hydration(view, m
         get_identity_records=identities))
     assert view.read()[0]['request_message_ids'] == ['current']
     assert full_reads == ['worker']
-    assert len(batches) == 1 and len(batches[0]) == 101
+    assert batches == [{'worker'}]
 
 
 def test_status_reads_do_not_hydrate_replies_or_work(input_delivery, monkeypatch):

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Command-line client of the Portal HATG ISA for Residents (decision_898b8911a2ff).
 
-Submits ``tfi.hatg-instruction.v2`` calls to the one instruction address
+Submits ``tfi.hatg-instruction`` calls to the one instruction address
 ``/api/instructions/execute`` with the bearer credential Portal issued to the
 Resident.  Each command carries one idempotency key; the client's own retries
 reuse it, so a retried mutation runs once.  Streaming instructions print one
@@ -42,7 +42,7 @@ from management_common.portal.paths import path as portal_path  # noqa: E402
 from management_common.product_environment import read_product_env  # noqa: E402
 
 
-SCHEMA = "tfi.hatg-instruction.v2"
+SCHEMA = "tfi.hatg-instruction"
 RESIDENT_ID_RE = re.compile(r"^resident_[0-9a-f]{12}$")
 
 

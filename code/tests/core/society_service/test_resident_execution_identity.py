@@ -151,6 +151,7 @@ def test_unconfigured_preparation_ends_while_temporarily_unavailable_account_can
     from management_portal.execution.accounts.accounts import DefaultAccountUnavailable
 
     job = preparation()
+    work.ensure_execution_id(job)
     work.write(resident_record, job)
 
     def unavailable(*_):
@@ -168,4 +169,10 @@ def test_unconfigured_preparation_ends_while_temporarily_unavailable_account_can
     domain.run_resident_execution(rid, continuation)
     final = get_agent_data_store().execution(job["execution_id"])
     assert final["status"] == "failed" and "尚未选择执行账号" in final["error"]
+    from management_portal.society_service.resident.conversation_stream import get_repository
+    repo = get_repository()
+    repo.publish_archived_input_state(rid, "msg_primary")
+    state = repo.input_state(rid, "msg_primary")
+    assert state["error"]["code"] == "execution_account_required"
+    assert state["error"]["details"]["retryable"] is False
     assert not work.read(resident_record).get("execution_id")

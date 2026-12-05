@@ -90,8 +90,7 @@ def promote_queue_after_failed_execution(
             error=runtime_error,
             updated_at=now,
         )
-    next_job = resident_execution_work.pop_next_waiting(queue)
-    resident_execution_work.promote_queue_item(job, next_job, queue, now)
+    resident_execution_work.advance_waiting(job, queue, now)
     job["previous_execution_failure"] = {
         "execution_id": failed_execution_id,
         "error": error_message[:1000],
@@ -467,41 +466,34 @@ def _publish_pending_turn_setting(resident_id, expected_execution_id, execution_
     return {"status": status}
 
 
-def sync_resident_quota_overrides(residents: list[dict[str, Any]] | None = None) -> bool:
-    if residents is None:
-        from . import catalog as resident_catalog, storage as resident_storage
-        catalog = resident_catalog.get_catalog()
-        with catalog.state_store.database.read() as connection:
-            ids = resident_storage.quota_override_resident_ids(connection)
-        residents = catalog.get_many(ids)
-    policies = [policy for record in residents if record
-                and (policy := resident_record_domain.resident_quota_override(record))]
-    try:
-        if policies:
-            execution_port.configure_binding_quota_overrides(policies)
-        return True
-    except Exception as error:
-        print(f"Resident quota override sync failed: {type(error).__name__}", file=sys.stderr)
-        return False
-
-
 def commit_resident_intake_state(
     record: dict[str, Any], next_state: str, *,
-    commit_configuration: bool = False, quota_close: bool = False,
+    commit_configuration: bool = False, quota_close: bool = False, rejection: bool = False,
 ) -> dict[str, Any]:
     now = resident_domain_common.now_iso()
     target_id = resident_domain_common.record_resident_id(record)
     repository = resident_conversation_stream.get_repository()
     current_state = repository.published_state(target_id)
     previous_state = "closed" if record.get("intake_open") is False else "open"
-    if next_state == resident_state.INTAKE_OPEN:
-        job = resident_execution_work.read_control(target_id).get("state") or {}
-        if resident_execution_work.is_active(job) and resident_execution_work.is_intake_held(job):
-            record["session_state"] = resident_record_domain.record_backend_session_state(record)
     record["updated_at"] = now
-    record["intake_transition_id"] = ("quota:" if quota_close else "") + secrets.token_hex(16)
+    record["intake_transition_id"] = ("quota:rejected:" if rejection else "quota:" if quota_close else "") + secrets.token_hex(16)
     record["intake_open"] = next_state == resident_state.INTAKE_OPEN
     resident_record_domain.save_resident_record(record, commit_configuration=commit_configuration, commit_intake=True)
+    if previous_state == "closed" and record["intake_open"]:
+        from .. import background_tasks as tasks
+        def wake_duties(c):
+            if c.execute("SELECT 1 FROM resident_mailbox WHERE resident_id=%s AND place='queue' LIMIT 1",
+                         (target_id,)).fetchone():
+                tasks.store.enqueue(c, kind=tasks.RESUME, task_id=record["intake_transition_id"],
+                                    subject=target_id, payload={"resident_id": target_id})
+            rows = c.execute(f"SELECT task_id FROM {tasks.table()} WHERE kind=%s AND state='queued' "
+                             "AND progress->>'waiting_for_steward'='true' AND subject IN (SELECT family_id "
+                             "FROM family_residents WHERE resident_id=%s AND role='steward') FOR UPDATE",
+                             (tasks.DUTY, target_id)).fetchall()
+            for row in rows:
+                tasks.store.record(c, tasks.DUTY, row["task_id"], values={"next_attempt_at": tasks.store.NOW},
+                                   merge={"progress": {"waiting_for_steward": False}})
+        repository.state_store.database.write(wake_duties)
     repository.set_state(target_id, {**current_state, "intake_state": next_state})
     return {
         "resident_id": target_id, "state_domain": resident_state.INTAKE_DOMAIN,
@@ -674,7 +666,7 @@ def inject_queued_input_into_active_turn(
             from .mailbox import MailboxConflict
             raise MailboxConflict("这条消息已暂存，请先恢复再注入")
         if not resident_execution_work.is_active(job):
-            raise ValueError("当前 Resident 没有活动 turn，不能插入")
+            return accepted_delivery(resident_id, message_id, injected=False, scheduled_next_turn=True, delivery_status="next_turn")
         if not resident_execution_provider.provider_for(record).capabilities.supports_active_turn_input:
             raise ValueError("该 Resident 的执行后端不能在运行中接收新消息；消息保留在队列中按顺序执行")
         if held or resident_execution_work.completion_applied(job) or job.get("stop_requested_at"):

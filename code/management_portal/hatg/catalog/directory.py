@@ -28,7 +28,7 @@ DECLARATIONS += tuple(D(
     description=description,
     parameters=(R('lineage_id', description='冻结创建请求所属的父 Lineage'),
                 R('resource_id', description='尚未完成创建的 Resident ID')) + ((
-                    P('originating_instruction_id', description='原始创建指令引用；owner 核验正常结束和同步初始化契约，不接受调用者证明'),
+                    P('originating_instruction_id', description='原始创建指令引用；清理由登记的写入者状态和目录所有权决定'),
                 ) if mutates else ()),
     result=(R('creation', 'object', '创建状态；取消和文件清理分别报告，可重试 pending cleanup'),),
 ) for name, mutates, description in (

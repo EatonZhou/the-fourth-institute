@@ -1,6 +1,6 @@
 # Portal Provider 上游软件资料
 
-下表按 Portal 实际接入的软件列出上游文档、源码和发行记录。排查升级时，先核对运行中进程的发行版和版本，再核对该版本提供的协议、权限与配置。Portal 的统一执行契约见知识库 `decision_425e428410e0`，安装与激活流程见 `decision_e587fe1c472e`。
+下表按 Portal 实际接入的软件列出上游文档、源码和发行记录。排查升级时，先核对运行中进程的发行版和版本，再核对该版本提供的协议、权限与配置。Portal 的统一执行契约见 [Provider Adapter 的统一执行、事件与中断契约](adapter-contract.md)，安装与激活流程见 [Provider 运行时的安装、依赖更新与 Codex App Server 部署](runtime-installation.md)。
 
 ## 软件简介
 
@@ -13,10 +13,10 @@
 | 软件 | 在 Portal 排查什么 | 上游资料 |
 | --- | --- | --- |
 | Antigravity | 注册表中的独立 ACP 服务端与 CLI 内置的 `agy acp` 有各自的发行入口。核对工具权限、ACP 握手和会话请求。 | [CLI 权限](https://antigravity.google/docs/cli-permissions) · [ACP 接入](https://antigravity.google/docs/ide/extensions/acp/) · [独立服务端分发清单](https://github.com/agentclientprotocol/registry/blob/main/antigravity-acp/agent.json) · [CLI 发行记录](https://github.com/google-antigravity/antigravity-cli/releases) |
-| Codex CLI / App Server | 核对线程、轮次、服务端审批请求和沙箱设置。Portal 的账号级会话接入见 `decision_3e8c2a7f91d4`。 | [App Server 协议](https://developers.openai.com/codex/app-server/) · [源码及版本记录](https://github.com/openai/codex/releases) |
-| Claude Code / Claude Agent SDK | 核对权限模式、工具审批回调和会话恢复。排查版本差异时分别记录 SDK 和实际启动的 CLI 版本。Portal 接入见 `decision_3948ce9b9443`。 | [Claude Code 权限](https://code.claude.com/docs/en/permissions) · [Agent SDK 工具权限](https://platform.claude.com/docs/en/agent-sdk/permissions) · [CLI 发行记录](https://github.com/anthropics/claude-code/releases) |
-| Kimi Code | Portal 安装的是 npm 包 `@moonshot-ai/kimi-code`。按安装版本核对会话服务、工具审批和配置；Portal 的 HTTP、WebSocket 与工具网关接入见 `decision_6b9e42f1c8a7`。 | [厂商仓库中的软件说明](https://github.com/MoonshotAI/kimi-code/tree/main/apps/kimi-code#readme) · [npm 版本记录](https://www.npmjs.com/package/@moonshot-ai/kimi-code?activeTab=versions) |
-| DeepSeek Harness | 安装时一并核对 `@deepseek-ai/dsh`、`@deepseek-ai/dsh-llm` 和后者声明的 Cordis 依赖。Portal 会话接入见 `decision_276105b5d67b`。 | [厂商源码与说明](https://github.com/deepseek-ai/deepseek-harness) · [CLI 版本](https://www.npmjs.com/package/@deepseek-ai/dsh?activeTab=versions) · [LLM 包版本](https://www.npmjs.com/package/@deepseek-ai/dsh-llm?activeTab=versions) |
+| Codex CLI / App Server | 核对线程、轮次、服务端审批请求和沙箱设置。Portal 的账号级会话接入见 [共享 Codex App Server 的会话与 turn 协议](codex-app-server.md)。 | [App Server 协议](https://developers.openai.com/codex/app-server/) · [源码及版本记录](https://github.com/openai/codex/releases) |
+| Claude Code / Claude Agent SDK | 核对权限模式、工具审批回调和会话恢复。排查版本差异时分别记录 SDK 和实际启动的 CLI 版本。Portal 接入见 [Claude Code Provider daemon 与 Session 接入](claude-code.md)。 | [Claude Code 权限](https://code.claude.com/docs/en/permissions) · [Agent SDK 工具权限](https://platform.claude.com/docs/en/agent-sdk/permissions) · [CLI 发行记录](https://github.com/anthropics/claude-code/releases) |
+| Kimi Code | Portal 安装的是 npm 包 `@moonshot-ai/kimi-code`。按安装版本核对会话服务、工具审批和配置；Portal 的 HTTP、WebSocket 与工具网关接入见 [Kimi Code Provider 的 Session 接入](kimi-code.md)。 | [厂商仓库中的软件说明](https://github.com/MoonshotAI/kimi-code/tree/main/apps/kimi-code#readme) · [npm 版本记录](https://www.npmjs.com/package/@moonshot-ai/kimi-code?activeTab=versions) |
+| DeepSeek Harness | 安装时一并核对 `@deepseek-ai/dsh`、`@deepseek-ai/dsh-llm` 和后者声明的 Cordis 依赖。Portal 会话接入见 [DeepSeek Harness Provider 的会话接入](deepseek-harness.md)。 | [厂商源码与说明](https://github.com/deepseek-ai/deepseek-harness) · [CLI 版本](https://www.npmjs.com/package/@deepseek-ai/dsh?activeTab=versions) · [LLM 包版本](https://www.npmjs.com/package/@deepseek-ai/dsh-llm?activeTab=versions) |
 | OpenCode | 核对每工具的 allow、ask、deny 设置，以及服务接口与客户端审批流程。 | [工具权限](https://opencode.ai/docs/permissions/) · [服务接口](https://opencode.ai/docs/server/) |
 
 ## Portal 当前使用的 Antigravity

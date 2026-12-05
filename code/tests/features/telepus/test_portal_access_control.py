@@ -107,7 +107,7 @@ def test_project_catalog_names_each_project_only_by_its_id_contracts(tmp_path, s
         assert 'memberships' not in updated
         assert store.recent_audit()[0]['target'] == 'engineer'
         persisted = store.state.read({})
-        assert persisted['schema'] == 'tfi.portal-access.v1'
+        assert persisted['schema'] == 'tfi.portal-access'
     with subtests.test(contract='test_credential_store_hashes_and_updates_atomically'), isolated_portal_case() as case_path:
         tmp_path = case_path
         store = PortalCredentialStore()

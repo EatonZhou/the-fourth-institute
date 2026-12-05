@@ -1,4 +1,3 @@
-// @classic PortalLineageWorkbenchSidebarAgentList
 export default (() => {
   "use strict";
 

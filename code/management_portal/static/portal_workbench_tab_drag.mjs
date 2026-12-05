@@ -1,4 +1,3 @@
-// @classic PortalWorkbenchTabDrag
 export default (function (global) {
   "use strict";
 

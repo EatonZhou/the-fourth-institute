@@ -1,11 +1,12 @@
 """Shared test fixtures for wall07 gap helper06."""
 
+from tests.support import lineage_graph_changes as graph_changes
 from pathlib import Path
 import json
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import pytest
-from management_portal.society_service import changes; from management_portal.society_service.lineage import domain as lineage_domain, lifecycle as lineage_lifecycle, program_edits as lineage_program_edits, reads as lineage_reads, state as lineage_state
+from management_portal.society_service import changes; from management_portal.society_service.lineage import domain as lineage_domain, lifecycle as lineage_lifecycle, reads as lineage_reads, state as lineage_state
 from management_portal.society_service.lineage import aggregate as lineage_aggregate
 from tests.support.society_service_test_support import install_resource_boundary
 from tests.support.effect_script_support import effect_config
@@ -67,7 +68,7 @@ def isolated_owner(tmp_path, monkeypatch):
 
 @pytest.fixture()
 def browser_owner_server(isolated_owner):
-    lineage_program_edits.create_lineage_program_component(LINEAGE, {**component("event_source"), "expected_revision": isolated_owner(LINEAGE)["revision"], "x": 30, "y": 40}, ACTOR)
+    graph_changes.create_component(LINEAGE, {**component("event_source"), "expected_revision": isolated_owner(LINEAGE)["revision"], "x": 30, "y": 40}, ACTOR)
     released = threading.Event()
     released.set()
     received = []
@@ -114,7 +115,7 @@ def browser_owner_server(isolated_owner):
             try:
                 if self.path == "/lineage/api/program/components/create":
                     assert request["kind"] in ("event_source", "seed")
-                    response = lineage_program_edits.create_lineage_program_component(LINEAGE, request, ACTOR)
+                    response = graph_changes.create_component(LINEAGE, request, ACTOR)
                 elif self.path == "/lineage/api/layout/positions":
                     assert released.wait(20), "Fixture layout gate was not released"
                     response = lineage_lifecycle.update_lineage_layout(LINEAGE, request, ACTOR)

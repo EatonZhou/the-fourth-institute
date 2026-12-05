@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-01'
 version:
-  number: 30
+  number: 31
   created_at: "2026-09-01"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-12-05T13:47:51Z"
+  updated_at: "2026-12-05T19:21:32Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -107,7 +107,7 @@ Playwright 浏览器测试和 TAU 实时用例负载高；整套界面测试与 
 
 ```bash
 cd <Dev工作树>/code && \
-  <Release工作树>/dependencies/<依赖哈希>/venv/bin/python -m pytest -q tests/cases/test_x.py -p no:cacheprovider
+  <Release工作树>/dependencies/<依赖哈希>/venv/bin/python -m pytest -q tests/core/execution/test_segment_ownership.py -p no:cacheprovider
 ```
 
 不需要另外准备测试数据库，也不需要清除 Shell 继承的 `PORTAL_DATABASE_URL`。
@@ -126,7 +126,7 @@ JavaScript 工具安装与可选 TAU 浏览器运行时不是验证通过证据�
 
 ### 实现来源与入口定位
 
-验证责任由实施者承担。`scripts/tfi_dev.py#publish` 负责提交与发布，`scripts/tfi_development_runtime.py#apply_request` 负责激活、健康检查和 receipt，`scripts/portal_services.py#restart` 负责按组件重启；`management_portal/features/wall/backend.py` 通过 `scripts/portal_release.py#require_released_commit` 核对完整 commit 是否进入 Release 历史。这些是发布阶段及发布回执的实现定位，按 `decision_08bb2d9141f9` 管理，不代表发布工具自动运行测试或把测试结果作为发布条件。
+验证责任由实施者承担。`scripts/tfi_dev.py#publish` 负责提交与发布，`scripts/tfi_development_runtime.py#apply_request` 负责激活、健康检查和 receipt，`scripts/portal_services.py#restart` 负责按组件重启；`management_portal/features/wall/backend.py` 通过 `management_common/portal_release.py#require_released_commit` 核对完整 commit 是否进入 Release 历史。这些是发布阶段及发布回执的实现定位，按 `decision_08bb2d9141f9` 管理，不代表发布工具自动运行测试或把测试结果作为发布条件。
 
 
 ## TAU 使用报告

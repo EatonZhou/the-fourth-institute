@@ -1,4 +1,3 @@
-// @classic PortalManagementPaths
 export default (function () {
   "use strict";
 

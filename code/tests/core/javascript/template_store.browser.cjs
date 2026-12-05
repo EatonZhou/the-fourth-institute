@@ -22,7 +22,7 @@ const {chromium} = require(path.resolve(__dirname, "../../../management_portal/f
         return response.result;
       };
       window.PortalInstructionClient={execute:(name,args)=>execute(name,args)};
-      await PortalHatgLoader.load();
+      await (await import('/static/portal_hatg_loader.mjs')).default.load();
       const { PortalHatgPanelBindings } = await import('/static/hatg_panel_bindings.js');
       const { LineageTemplates } = await import('/static/lineage_templates.js');
       window.LineageTemplateWorkshop = (await import('/static/template_workshop_entry.js')).LineageTemplateWorkshop;
@@ -119,6 +119,10 @@ const {chromium} = require(path.resolve(__dirname, "../../../management_portal/f
     await shot('local-conflict');
     await page.getByRole('button',{name:'另存新版副本（保留我的修改）',exact:true}).click();
     await page.waitForFunction(async()=>!(await execute('GetTemplate',{template_id:local.template_id})).template.store_status);
+    await page.waitForFunction(async () => {
+      const item = (await execute('ListTemplateStore', {})).items.find(row => row.store_id === storeItem.store_id);
+      return item?.installed_template_id && item.installed_template_id !== local.template_id && !item.has_update;
+    });
     await page.evaluate(()=>{window.PortalTemplateStore.open({request:(name,args)=>execute(name,args),onOpenWorkshop:resource=>opened.push(resource)});});
     await page.locator('[data-store-select]').click();
     await page.locator('[data-store-workshop]').click();

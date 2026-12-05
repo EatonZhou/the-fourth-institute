@@ -349,11 +349,6 @@ class ExecutionQueue:
             else unacknowledged_older_than_epoch
         )
         with self.changes.connect() as connection:
-            from ..unattributed_usage import SESSION_ACTIVITY_SECONDS
-            connection.execute(
-                "DELETE FROM execution_store_meta WHERE starts_with(key,'self_started_usage:') AND value < %s",
-                (stamp(time.time() - SESSION_ACTIVITY_SECONDS),),
-            )
             # Dev and Release prune side by side; each deletes the rows it locked.
             rows = connection.execute(
                 f"\n                SELECT execution_id FROM executions\n                WHERE status IN {TERMINAL_STATUS_SQL}\n                  AND result_json->>'session_binding' IS DISTINCT FROM 'pending'\n                  AND ((acknowledged_at IS NOT NULL AND updated_at < %s) OR updated_at < %s)\n                FOR UPDATE SKIP LOCKED\n                ",

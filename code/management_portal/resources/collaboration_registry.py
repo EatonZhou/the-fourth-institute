@@ -18,7 +18,7 @@ from management_common.resource.identity import ResourceTypeRegistry, get_resour
 from management_common.text_values import stripped_text
 
 
-COLLABORATION_DESCRIPTOR_SCHEMA = "tfi.collaboration-descriptor.v2"
+COLLABORATION_DESCRIPTOR_SCHEMA = "tfi.collaboration-descriptor"
 RESOURCE_TYPES = frozenset({"resident", "lineage", "workspace", "family"})
 
 

@@ -12,7 +12,7 @@ import re
 # Releases carry the Portal System Lineage under this ID; installers bind
 # deployment.system_workflow to it. Distribution modules share this one value.
 SYSTEM = 'lineage_ed619225d417'
-SCHEMA = 'tfi.release-feature-states.v1'
+SCHEMA = 'tfi.release-feature-states'
 SWITCH_KEYS = {'system:request-timing:enabled': 'model_request_timing'}
 
 
@@ -87,20 +87,11 @@ def normalize_snapshot(snapshot):
     from .native_switches import FIELD, minimal_site_config
     if FIELD in value:
         value[FIELD] = minimal_site_config(value[FIELD])
-    if 'feature_states' not in value:
-        old = value.get('optional_features') or {}
-        states = {k: {'included': v, 'default_enabled': None} for k,v in old.items()}
-        for field, identity in [('projects_page', 'projects'), ('test_view', 'test_view')]:
-            if field in value:
-                states[identity] = {'included': value[field], 'default_enabled': None}
-        for group, label, identity in [('tests','TAU 功能','tau'), ('tests','测试框架','test_framework'), ('tools','Telepus','telepus')]:
-            states[identity] = {'included': label in (value.get('categories') or {}).get(group, []), 'default_enabled': None}
-        for flow in (value.get('system_lineage') or {}).get('selected') or []:
-            identity = flow['id'] if isinstance(flow, dict) else flow
-            states['flow:' + identity] = {'included': True, 'default_enabled': None}
-        value['feature_states'] = states
-        value['feature_states_origin'] = 'legacy_selection_fields'
-    states = value['feature_states']
+    retired = {'optional_features', 'categories', 'projects_page', 'test_view',
+               'legacy_mandatory_content', 'feature_states_origin'}
+    if retired.intersection(value):
+        raise ValueError('Convert the saved release selection before using it with this package')
+    states = value.setdefault('feature_states', {})
     if not isinstance(states, dict):
         raise ValueError('feature_states must be an object')
     for identity, state in states.items():
@@ -109,9 +100,6 @@ def normalize_snapshot(snapshot):
         if any(state.get(key) is not None and type(state[key]) is not bool for key in ('included','default_enabled')):
             raise ValueError('Feature included/default_enabled must be boolean or null')
         states[identity] = {'included': state.get('included'), 'default_enabled': state.get('default_enabled')}
-    # Compatibility controls are projections, never a second source of truth.
-    value['projects_page'] = states.get('projects', {}).get('included') is True
-    value['test_view'] = states.get('test_view', {}).get('included') is True
     return value
 
 
@@ -136,7 +124,6 @@ def resolve_features(snapshot, *, source=None, required=(), dependencies=None):
                            mapping_readiness=mapping['readiness'], mapping_diagnostics=mapping['diagnostics'])
     normalized = normalize_snapshot(snapshot)
     requested = deepcopy(normalized['feature_states'])
-    legacy = normalized.get('feature_states_origin') == 'legacy_selection_fields'
     aliases = {'flow:' + flow: s['id'] for s in specs.values() for flow in s['system_flow_ids']}
     conflicts = []
     for identity in list(requested):
@@ -145,10 +132,8 @@ def resolve_features(snapshot, *, source=None, required=(), dependencies=None):
             continue
         value = requested.pop(identity)
         old = requested.get(canonical)
-        if old and old != value and not legacy:
+        if old and old != value:
             conflicts.append({'id': canonical, 'reason': 'Conflicting aliases for the same feature', 'alias': identity})
-        elif old and legacy:
-            value = {'included': old['included'] is True or value['included'] is True, 'default_enabled': old['default_enabled']}
         requested[canonical] = value
     code_reasons = structural_requirements(normalized)
     for projection in (dependencies or {}).get('projections', []):
@@ -244,7 +229,7 @@ def resolve_features(snapshot, *, source=None, required=(), dependencies=None):
                             'effective_enabled': state['effective_enabled'], 'missing_requirements': state['missing_requirements'],
                             **{key: deepcopy(spec[key]) for key in ('field','application','event_sources','workflow_binding',
                                 'binding','site_config','mapping_readiness','mapping_diagnostics','application_binding') if key in spec}})
-    return {'schema': SCHEMA, 'selection_origin': normalized.get('feature_states_origin', 'explicit'),
+    return {'schema': SCHEMA, 'selection_origin': 'explicit',
             'states': states, 'included_features': sorted(included), 'conflicts': conflicts,
             'valid': not conflicts, 'initialization': {'schema': SCHEMA, 'actions': actions},
             'catalog': declarations}
@@ -254,10 +239,6 @@ def selection_snapshot(snapshot, resolution):
     """Project the sole feature map into the existing data-selection vocabulary."""
     value = deepcopy(snapshot)
     included = set(resolution['included_features'])
-    value['projects_page'] = 'projects' in included
-    value['test_view'] = 'test_view' in included
-    value['optional_features'] = {key: key in included for key in (value.get('optional_features') or {})}
-    value['optional_features'].update({key: key in included for key in ['model_request_timing','telepus','tau','test_framework']})
     selected = []
     for spec in resolution['catalog']['features']:
         if spec['id'] in included:

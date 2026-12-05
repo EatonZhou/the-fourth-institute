@@ -17,6 +17,8 @@ def observation():
 
 
 @pytest.mark.parametrize("changes,expected", [
+    ({"used_up": True, "remaining": 0, "close_threshold": {"value": 0}}, "closed"),
+    ({"used_up": True, "credits_active": True}, "open"),
     ({"remaining": 2}, "open"), ({"remaining": 0.5}, "closed"), ({"remaining": None}, "open"),
     ({"status": "unknown"}, "open"), ({"complete": False}, "open"), ({"fresh": False}, "open"),
     ({"valid_until": 1}, "open"), ({"observed_at": 1}, "open"), ({"credits_active": True}, "open"),
@@ -125,13 +127,12 @@ def test_low_account_pages_skip_unrelated_open_residents_and_find_new_bindings(c
 
     monkeypatch.setattr(catalog_owner, "get_identity_records", lookup)
     monkeypatch.setattr(observer, "PAGE_SIZE", 2)
-    tick = observer.QuotaIntakeObserver()
-    tick()
+    after = observer.reconcile_quota_intake()
     assert pages == [[first, fourth]]
     register_session(catalog_owner.get(rebound), "later-session", backend_route_id="one")
-    tick()
+    after = observer.reconcile_quota_intake(after)
     assert pages[-1] == [last]
-    tick()
+    after = observer.reconcile_quota_intake(after)
     assert pages[-1] == [first, rebound]
     assert not catalog_owner.get(rebound)["intake_open"]
     assert catalog_owner.get(unrelated)["intake_open"]
@@ -161,7 +162,7 @@ def test_new_resident_is_closed_without_a_change_in_account_reading(catalog, mon
     account = observation()
     monkeypatch.setattr(observer.execution_port, "service", lambda: SimpleNamespace(accounts=lambda: {"accounts": [account]}))
     first = populate(1, routes=routes)[0]
-    tick = observer.QuotaIntakeObserver()
+    tick = observer.reconcile_quota_intake
     tick()
     get = resident_catalog.get_catalog().get
     assert not get(first)["intake_open"]
@@ -204,7 +205,20 @@ def test_steward_low_quota_episodes(catalog, monkeypatch):
 
     monkeypatch.setattr(observer.low_quota.maintenance, "send", deliver)
     configure(auto_switch_on_quota=False)
-    tick = observer.reconcile_quota_intake
+    delivered = set()
+    def tick():
+        from management_portal.society_service import background_tasks as tasks
+        observer.reconcile_quota_intake()
+        with owner.database.read() as c:
+            rows = c.execute(f"SELECT task_id,payload FROM {tasks.table()} WHERE kind=%s ORDER BY created_at",
+                             (tasks.LOW_QUOTA,)).fetchall()
+        for row in rows:
+            if row["task_id"] not in delivered:
+                try:
+                    observer.low_quota.deliver(row["task_id"], row["payload"])
+                except TimeoutError:
+                    continue
+                delivered.add(row["task_id"])
     tick()
     assert not sends
     configure(auto_switch_on_quota=True)

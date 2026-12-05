@@ -4,6 +4,7 @@ The identity owner creates the pending marker in its deletion transaction.
 Maintenance and the foreground share this worker; no paths or threads are owned
 here. Each feature owns its relation mutation and each effect is idempotent.
 """
+from management_common.tasks.kinds import cleanup_kind
 from management_common.tasks import store as task_store
 
 from hashlib import sha256
@@ -18,9 +19,9 @@ def _job(connection, project_id):
     row = deletions.get(connection,"project",project_id)
     if not row:
         return None, None
-    job = connection.execute(f"""SELECT * FROM {task_table()} WHERE task_id=%s AND kind IN
-        ('deletion-cleanup.society','deletion-cleanup.resource') AND payload->'project'->>'project_id'=%s""",
-        (row["cause"],project_id)).fetchone()
+    job = connection.execute(f"""SELECT * FROM {task_table()} WHERE task_id=%s AND kind=ANY(%s)
+        AND payload->'project'->>'project_id'=%s""",
+        (row["cause"], [cleanup_kind("SocietyService"), cleanup_kind("ResourceService")], project_id)).fetchone()
     return row, dict(job) if job else None
 
 
@@ -34,10 +35,7 @@ def freeze(connection, project_id, project, receipt, cause):
     if record["cause"]!=cause or record["deleted_by"]!=actor:
         raise ValueError("Project deletion generation changed")
     facts={key:value for key,value in receipt.items() if key!="effects"}
-    connection.execute(f"""UPDATE {deletions.table()} SET title=%s,deleted_at=%s,project_id=%s WHERE
-        kind='project' AND resource_id=%s AND cause=%s AND xmin=pg_current_xact_id()::xid""",
-        (project.get("title") or project_id,receipt["deleted_at"],project_id,project_id,cause))
-    changed=task_store.record(connection, "deletion-cleanup.society", cause, match=task_store.Match(actor=actor, admitted_here=True),
+    changed=task_store.record(connection, cleanup_kind("SocietyService"), cause, match=task_store.Match(actor=actor, admitted_here=True),
                               merge={"payload": {"project": facts, "effects": [name for name, _ in _effects()]}},
                               touch=False)
     if changed != 1:

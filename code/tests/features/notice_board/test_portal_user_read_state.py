@@ -101,7 +101,7 @@ def test_targeted_conversation_payload_exposes_the_canonical_resident_cursor(mon
     assert calls == ["cursor", "entries"]
 
 
-def test_targeted_conversation_payload_returns_an_authoritative_deleted_tombstone_contracts(monkeypatch, subtests, isolated_portal_case):
+def test_targeted_conversation_payload_reports_deleted_and_forbidden_access(monkeypatch, subtests, isolated_portal_case):
     """目标 Resident 已删除或无权访问时，会话负载返回对应墓碑且不读取条目"""
     with subtests.test(contract='test_targeted_conversation_payload_returns_an_authoritative_deleted_tombstone'), isolated_portal_case() as case_path:
         with monkeypatch.context() as monkeypatch:

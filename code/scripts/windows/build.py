@@ -61,7 +61,7 @@ def stage(repo, destination, archive, *, source_commit=None, source_dirty=None, 
     python_packages = bundle_python_dependencies(repo, destination,
         python_cache or repo / '.build/windows/python-cache')
     receipt = {
-        "schema": "tfi.windows-package.v1", "target": "windows/x86_64",
+        "schema": "tfi.windows-package", "target": "windows/x86_64",
         "native_verification": "not_run", "signed": False,
         "source_commit": source_commit if source_commit is not None else subprocess.check_output(
             ["git", "rev-parse", "HEAD"], cwd=repo, text=True).strip(),

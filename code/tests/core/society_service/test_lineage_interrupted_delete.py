@@ -11,7 +11,7 @@ from management_portal.society_service.lineage import aggregate as lineage_aggre
 LINEAGE = 'lineage_0123456789ab'
 
 
-def test_a_deletion_stopped_after_the_resource_tombstone_can_be_finished(monkeypatch):
+def test_a_deletion_stopped_after_the_resource_deletion_record_can_be_finished(monkeypatch):
     """资源侧已删除、定义还在的 Lineage 可以再次删除完成
 
     删除在资源记录标为删除之后、移除定义之前中断时，再次删除按仍在的定义继续完成，不因读不到资源而报找不到。

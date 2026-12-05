@@ -2,7 +2,7 @@
 
 Portal 同时接入了几种模型运行系统：Codex、Claude Code、Kimi Code、DeepSeek Harness、OpenCode、Antigravity，以及只做一次性生成的普通模型接口。它们各有自己的会话、事件和中断协议。**Provider Adapter**（适配器）是执行层中面向某一种模型服务供应方（Provider）的翻译层：它把 Portal 中立的执行请求翻译成这个 Provider 的原生调用，再把原生事件和结果翻译回来。执行编排器（ExecutionRuntime）、会话管理器（SessionManager）和持久调度器（Scheduler）因此不需要了解任何一种原生协议。
 
-本文定义 Adapter 收到什么、返回什么、怎样上报事件、怎样处理中断和恢复，以及哪些职责留在 Runtime、SessionManager 和 Scheduler。公共契约位于 `management_portal/execution/backend_contracts.py`，错误续接与出口等待位于 `provider_continuation.py`，原生 socket Provider 的公共基类位于 `native_socket_backend.py`，各 Provider 的 Backend 各占一个模块（`execution/` 下的 `codex_backend.py`、`claude_backend.py`、`dsh_backend.py`、`kimi_backend.py`、`antigravity_cli_backend.py`，以及 `management_portal/opencode_backend.py`），声明位于 `execution/provider_catalog.py`，`adapter` 字段写 Backend 的完整路径 `module.Class`。
+本文定义 Adapter 收到什么、返回什么、怎样上报事件、怎样处理中断和恢复，以及哪些职责留在 Runtime、SessionManager 和 Scheduler。公共契约位于 `management_portal/execution/backend_contracts.py`，错误续接与出口等待位于 `management_portal/execution/providers/continuation.py`，原生 socket Provider 的公共基类位于 `management_portal/execution/native/socket_backend.py`，各 Provider 的 Backend 各占一个模块（ `management_portal/execution/providers/codex/backend.py`、`management_portal/execution/providers/claude/backend.py`、`management_portal/execution/providers/dsh/dsh_backend.py`、`management_portal/execution/providers/kimi/backend.py`、`management_portal/execution/providers/antigravity/backend.py`，以及 `management_portal/execution/providers/opencode_backend.py`），声明位于 `management_portal/execution/providers/catalog.py`，`adapter` 字段写 Backend 的完整路径 `module.Class`。
 
 ## 从哪里调用 Provider
 
@@ -10,18 +10,18 @@ Portal 同时接入了几种模型运行系统：Codex、Claude Code、Kimi Code
 |---|---|---|
 | 让一个会话开始或继续对话 | `ExecutionService.submit(request)` | 使用 `service_type=agent_session`、`operation=turn`；需要连续对话时传持续会话的 `binding_id`。按同一个 `execution_id` 和调用身份观察状态、结果或请求取消。详见[执行请求与生命周期](/r/decision_6ad0384e020d)。 |
 | 一次性调用模型 API | 同一个 `submit` 入口 | 使用 `service_type=chat_completion`、`operation=generate` 和无状态会话。 |
-| 实现一种会话后端 | `Backend.execute(invocation, context) -> BackendResult` | 在 `execution/provider_catalog.py` 登记 Adapter 和可用操作。按下文的事件、中断和恢复约定返回结果；厂商的 CLI、socket 或 HTTP 协议由 Adapter 处理。 |
+| 实现一种会话后端 | `Backend.execute(invocation, context) -> BackendResult` | 在 `management_portal/execution/providers/catalog.py` 登记 Adapter 和可用操作。按下文的事件、中断和恢复约定返回结果；厂商的 CLI、socket 或 HTTP 协议由 Adapter 处理。 |
 | 查后端、账号和可用能力 | `ListProviders`、`ListProviderAccounts`、`GetProviderAccountSetup` | 分别查询 Provider、已登记账号及指定账号的准备状态与能力。[账号登记规范](../accounts/backend-registration.md)和[执行账号规范](../accounts/execution-accounts.md)给出管理接口。 |
 
-会话绑定记录本次对话归属的 Provider 和账号路由；注册表声明哪些操作可用。六种会话后端均支持直接发第一轮 `turn`；只有声明 `create` 的后端支持提前创建空会话。Fork、压缩等能力见下方兼容表。能在下次输入时加载会话历史，与能在连接中断后接管正在执行的同一轮，是两个独立的能力。[会话与账号绑定](/r/decision_91eb3626d323)
+会话绑定记录本次对话归属的 Provider 和账号路由；注册表声明哪些操作可用。六种会话后端均支持直接发第一轮 `turn`；只有声明 `create` 的后端支持提前创建空会话。Fork、压缩等能力见下方兼容表。能在下次输入时加载会话历史，与能在连接中断后接管正在执行的同一轮，是两个独立的能力。[会话与账号绑定](session-binding.md)
 
-账号与后台进程也有不同的管理范围。Codex 为每个账号运行独立的 App Server，可按账号启停；Claude Code 的账号分别使用自己的登录目录，会话由共享后台管理，重启该后台会影响它管理的账号。检查单个账号的可用性和出口时，需要该账号的观察结果。各 Provider 的部署和更新范围见[运行时规范](/r/decision_e587fe1c472e)。
+账号与后台进程也有不同的管理范围。Codex 为每个账号运行独立的 App Server，可按账号启停；Claude Code 的账号分别使用自己的登录目录，会话由共享后台管理，重启该后台会影响它管理的账号。检查单个账号的可用性和出口时，需要该账号的观察结果。各 Provider 的部署和更新范围见[运行时规范](runtime-installation.md)。
 
 ## 先认识几个概念
 
 - **持续会话（Agent Session）**：有持续 Provider 会话的多轮执行，操作包括新建、进行一轮对话、Fork、压缩和释放。
-- **一次性生成（Chat Completion）**：调用 LLM API Registry 中登记的普通模型接口，不保留会话（decision_6c2f91a7d84e）。
-- **Provider 声明**：`provider_catalog.py` 中每个持续会话 Provider 的一条 `AgentProvider` 记录，写明它支持哪些操作、哪些运行设置、是否接受账号路由、是否支持图片和运行中输入、启动指令怎样交付，以及使用哪个 Adapter、哪个账号适配器和哪个运行选项适配器。
+- **一次性生成（Chat Completion）**：调用 LLM API Registry 中登记的普通模型接口，不保留会话（[LLM API Registry 与直连 Model API Backend](../accounts/model-api-registry.md)）。
+- **Provider 声明**：`management_portal/execution/providers/catalog.py` 中每个持续会话 Provider 的一条 `AgentProvider` 记录，写明它支持哪些操作、哪些运行设置、是否接受账号路由、是否支持图片和运行中输入、启动指令怎样交付，以及使用哪个 Adapter、哪个账号适配器和哪个运行选项适配器。
 - **调用说明（BackendInvocation）**：Runtime 交给 Adapter 的一次调用描述，不可修改。
 - **回调环境（BackendContext）**：Adapter 运行期间使用的一组受控回调，用来上报事件、保存恢复状态和领取运行中输入。
 - **调用结果（BackendResult）**：Adapter 成功时的返回。
@@ -32,12 +32,12 @@ Portal 同时接入了几种模型运行系统：Codex、Claude Code、Kimi Code
 
 | Provider | Adapter | 支持的操作 | 说明 |
 |---|---|---|---|
-| `codex` | `CodexBackend` | `create`、`turn`、`fork`、`compact`、`release` | 通过该账号的 Codex App Server 调用（decision_3e8c2a7f91d4）；支持图片、运行中追加输入、原生评审和 Goal |
-| `claude` | `ClaudeBackend` | `turn`、`fork`、`compact`、`release` | 通过 Claude Code daemon 的 Unix socket 调用（decision_3948ce9b9443）；支持图片、运行中追加输入 |
-| `kimi` | `KimiBackend` | `create`、`turn`、`fork`、`compact`、`release` | 通过 Kimi Code Server 调用（decision_6b9e42f1c8a7）；按已登记账号路由调用，图片以文件路径引用交付；支持运行中追加输入 |
-| `dsh` | `DshBackend` | `turn`、`compact`、`release` | DeepSeek Harness，通过本地 socket 调用（decision_276105b5d67b）；支持运行中追加输入和子 agent；路线账号默认并发 10，与其他 Provider 相同 |
+| `codex` | `CodexBackend` | `create`、`turn`、`fork`、`compact`、`release` | 通过该账号的 Codex App Server 调用（[共享 Codex App Server 的会话与 turn 协议](codex-app-server.md)）；支持图片、运行中追加输入、原生评审和 Goal |
+| `claude` | `ClaudeBackend` | `turn`、`fork`、`compact`、`release` | 通过 Claude Code daemon 的 Unix socket 调用（[Claude Code Provider daemon 与 Session 接入](claude-code.md)）；支持图片、运行中追加输入 |
+| `kimi` | `KimiBackend` | `create`、`turn`、`fork`、`compact`、`release` | 通过 Kimi Code Server 调用（[Kimi Code Provider 的 Session 接入](kimi-code.md)）；按已登记账号路由调用，图片以文件路径引用交付；支持运行中追加输入 |
+| `dsh` | `DshBackend` | `turn`、`compact`、`release` | DeepSeek Harness，通过本地 socket 调用（[DeepSeek Harness Provider 的会话接入](deepseek-harness.md)）；支持运行中追加输入和子 agent；路线账号默认并发 10，与其他 Provider 相同 |
 | `opencode` | `OpenCodeBackend` | `turn`、`compact`、`release` | OpenCode（npm `opencode-ai`），见下文“OpenCode 的接入方式”；提供 OpenCode Zen 的免费模型（路由 `zen_free`），OpenRouter（路由 `openrouter`），以及绑定 Chat Completions 模型 API 的 API 账号路由；支持运行中追加输入和子 agent |
-| `antigravity` | `AntigravityCliBackend` | `create`、`turn`、`compact`、`release` | Google 官方 ACP 运行时与订阅账号；支持原生图片输入，普通文件沿用授权附件引用及读取工具；每轮恢复原生持久会话，Portal 工具经当次 loopback HTTP MCP 提供；不声明运行中无损交接（decision_44f8f67d7390） |
+| `antigravity` | `AntigravityCliBackend` | `create`、`turn`、`compact`、`release` | Google 官方 ACP 运行时与订阅账号；支持原生图片输入，普通文件沿用授权附件引用及读取工具；每轮恢复原生持久会话，Portal 工具经当次 loopback HTTP MCP 提供；不声明运行中无损交接（[Antigravity Provider 的 ACP 会话与订阅账号接入](antigravity.md)） |
 | Chat Completion | `ChatCompletionService` | `generate` | 调用登记的模型接口，一次性生成 |
 
 每个 Provider 只有表中这一个名称：ISA 指令的 `provider` 参数、Resident 的后端、执行请求、Provider 会话、用量记录和磁盘上的运行目录都用它；“Claude Code”“Kimi Code”“DeepSeek Harness”只是显示名称。
@@ -50,7 +50,7 @@ Portal 同时接入了几种模型运行系统：Codex、Claude Code、Kimi Code
 |---|---|
 | ExecutionRuntime | 会话准备、上下文附加策略、取消检查、AgentData 写入、调用 Adapter 和收尾 |
 | Provider Adapter | 原生调用、操作映射、事件翻译、中断、Provider 特有的恢复 |
-| SessionManager | 会话地址与 Provider 会话、路由的对应关系（decision_91eb3626d323） |
+| SessionManager | 会话地址与 Provider 会话、路由的对应关系（[SessionManager 与 Provider Binding](session-binding.md)） |
 | Scheduler 与 Worker | 领取资格、租约、运行中控制、调用 Runtime、提交终态 |
 | Agent Harness | 本轮的工具与上下文组合 |
 
@@ -160,28 +160,28 @@ Portal 的通用部分只通过 Provider 声明和它的能力认识一个 Provi
 
 | 内容 | 位置 | 说明 |
 |---|---|---|
-| 声明 | `provider_catalog.AGENT_PROVIDERS` 中的一条 `AgentProvider` | 名称、显示名、操作、运行设置、媒体、运行中输入、启动指令的交付方式、Harness 能力（decision_5c62deb8253a）、新 Resident 是否默认允许子 agent、上游服务（`upstream`）、会话是否固定启动时的 Portal 工具（`session_tools_fixed`）、Portal 系统指令所在的位置（`system_instructions_place`）、凭据与会话存储的位置（`credential_globs`，测试框架的隔离组据此遮蔽）、自己发起的轮次怎样计入用量（`self_started_usage`）、运行时怎样安装更新（`runtime_updater`，decision_e587fe1c472e） |
+| 声明 | `provider_catalog.AGENT_PROVIDERS` 中的一条 `AgentProvider` | 名称、显示名、操作、运行设置、媒体、运行中输入、启动指令的交付方式、Harness 能力（decision_5c62deb8253a）、新 Resident 是否默认允许子 agent、上游服务（`upstream`）、会话是否固定启动时的 Portal 工具（`session_tools_fixed`）、Portal 系统指令所在的位置（`system_instructions_place`）、凭据与会话存储的位置（`credential_globs`，测试框架的隔离组据此遮蔽）、自己发起的轮次怎样计入用量（`self_started_usage`）、运行时怎样安装更新（`runtime_updater`，[Provider 运行时的安装、依赖更新与 Codex App Server 部署](runtime-installation.md)） |
 | Adapter | `adapter` 指向的类 | 走原生 agent socket 的 Provider 继承 `NativeSocketBackend`，只需给出 `provider_id` 和客户端；这一轮的运行、Portal 工具、运行中输入、交接、错误续跑和“允许开启 sub agent”开关都由基类按声明处理。需要更多时覆盖对应钩子（`turn_options`、`compaction_options`、`observe_turn_usage`、`prepare_native_session` 等） |
 | 路由目录 | `catalog_module` 的 `routes()` 与 `catalog(route)` | 有了它，通用账号适配器 `ConfiguredAccounts` 就为每条路由生成执行账号；模型实时列出的 Provider 改用自己的账号适配器（`account_adapter`），Society 工作台和 HATG 面板在选中账号时通过通用接口 `/api/agent-workbench/agent-runtime-catalog?account_id=…` 读取它的目录 |
 | 运行选项适配器 | `options_adapter`，默认 `NativeOptions` | 有原生权限预设或特殊运行参数时提供 |
 | 上游 | `provider_egress.UPSTREAMS` | 登记上游的探测地址；未登记的上游不会让恢复等待（视为可达） |
-| 契约测试 | `tests/cases/capability_contracts.py` 的 `ADAPTER_TESTS` 与 `WITHHELD` | 声明的每项能力都要登记这个 Provider 的 Adapter 测试，否则目录测试失败。有几项测试要求所有 Provider 都具备某种能力（运行中输入、错误续跑、`compact` 操作、交接保留这一轮）；Provider 的 Design 有意不提供其中某项时，在 `WITHHELD` 写明 Design 和原因（例如 Antigravity，decision_44f8f67d7390），测试接受“声明了”或“登记为不提供”，两者不能同时成立 |
+| 契约测试 | `tests/core/execution/capability_contracts.py` 的 `ADAPTER_TESTS` 与 `WITHHELD` | 声明的每项能力都要登记这个 Provider 的 Adapter 测试，否则目录测试失败。有几项测试要求所有 Provider 都具备某种能力（运行中输入、错误续跑、`compact` 操作、交接保留这一轮）；Provider 的 Design 有意不提供其中某项时，在 `WITHHELD` 写明 Design 和原因（例如 Antigravity，[Antigravity Provider 的 ACP 会话与订阅账号接入](antigravity.md)），测试接受“声明了”或“登记为不提供”，两者不能同时成立 |
 
 Adapter 还要遵守三条由通用部分读取的约定：
 
-- **压缩要留下记录。** 声明了 `compact` 操作的 Provider，每次压缩（`/compact` 或 Provider 自己在上下文将满时压缩）都要在 `record_provider_compaction` 中调用 `record_native_compaction`，写明摘要、压缩时间和保留历史的起点。没有记录的压缩执行会被 Lineage 拒绝（“Compact execution produced no canonical Segment”）。`tests/cases/test_native_compaction.py` 检查每种会话型 Provider 都声明 `compact`（`WITHHELD` 登记为不提供的除外），并检查 Claude Code 与 DSH 的 Adapter 压缩后调用这个钩子。
-- **文件工具用统一的参数名上报。** 本轮修改的 diff 和工具卡片按固定名称读取工具调用：`edit` 带 `file_path`（或 `path`）、`old_string`、`new_string`、`replace_all`，`write` 带 `file_path`（或 `path`）、`content`、`mode`（`provider_turn_artifacts.py`）。原生名称不同时由 Adapter 改名，例如 OpenCode 的 `filePath`、`oldString`。
+- **压缩要留下记录。** 声明了 `compact` 操作的 Provider，每次压缩（`/compact` 或 Provider 自己在上下文将满时压缩）都要在 `record_provider_compaction` 中调用 `record_native_compaction`，写明摘要、压缩时间和保留历史的起点。没有记录的压缩执行会被 Lineage 拒绝（“Compact execution produced no canonical Segment”）。`tests/core/execution/test_native_compaction.py` 检查每种会话型 Provider 都声明 `compact`（`WITHHELD` 登记为不提供的除外），并检查 Claude Code 与 DSH 的 Adapter 压缩后调用这个钩子。
+- **文件工具用统一的参数名上报。** 本轮修改的 diff 和工具卡片按固定名称读取工具调用：`edit` 带 `file_path`（或 `path`）、`old_string`、`new_string`、`replace_all`，`write` 带 `file_path`（或 `path`）、`content`、`mode`（`management_common/provider/turn_artifacts.py`）。原生名称不同时由 Adapter 改名，例如 OpenCode 的 `filePath`、`oldString`。
 - **执行账号名是 `<provider>_<route>`。** 路由名会出现在账号列表里，应当在拼接后仍然好读，例如 OpenCode 的示例路由 `alpha` 得到账号 `opencode_alpha`。
 
 通用部分还提供 Adapter 直接使用的辅助函数，新 Provider 不需要自己再写一遍：自己启动本地 agent 进程的 Adapter 用 `resident_shell_environment.resident_process_environment` 得到进程环境（校验 Resident 身份，按授权加入 Portal 数据库地址），这个环境只交给进程，不写入任何文件；`ProviderRuntime` 子类用 `provider_updates` 的 `run_command`、`npm_version`、`pypi_version` 和 `linked_version`；压缩记录的替换历史用 `native_session_compaction.summary_history`。
 
-声明和 Adapter 的发布方式不同：`provider_catalog.py` 位于共享源码（`management_portal/execution`），Dev 与 Release 的服务池以及 Release Web 都从 Dev 树加载它；Adapter、路由目录和运行时模块位于各实例自己的树中，Release 要等发布后才有。新 Provider 的声明和它的模块应在同一次发布中上线。在此之前，通用账号适配器 `ConfiguredAccounts` 读不到这个 Provider 的路由目录时只让它不提供账号，其余 Provider 的账号照常可用。
+声明和 Adapter 的发布方式不同：`management_portal/execution/providers/catalog.py` 位于共享源码（`management_portal/execution`），Dev 与 Release 的服务池以及 Release Web 都从 Dev 树加载它；Adapter、路由目录和运行时模块位于各实例自己的树中，Release 要等发布后才有。新 Provider 的声明和它的模块应在同一次发布中上线。在此之前，通用账号适配器 `ConfiguredAccounts` 读不到这个 Provider 的路由目录时只让它不提供账号，其余 Provider 的账号照常可用。
 
-`tests/cases/test_provider_extension.py` 在新进程中只声明一个 Portal 不使用的 Provider（`tests/cases/hypothetical_provider.py`，一个 Qwen Code 式 agent）并检查通用部分都由声明接管：执行请求校验、账号与运行目录、Resident 注册与能力投影、Harness 规划、斜杠命令、提示词位置、会话工具、网络检查、运行时更新、ISA 参数、测试隔离和一轮对话。只提供模型接口的服务（例如 Groq、DashScope 上的 Qwen）不需要新的 agent Provider：它们登记在 LLM API Registry 中，作为 Model API Resident（`provider_api`）或一次性生成使用（decision_6c2f91a7d84e）。
+`tests/features/test_framework/test_provider_extension.py` 在新进程中只声明一个 Portal 不使用的 Provider（`tests/core/execution/hypothetical_provider.py`，一个 Qwen Code 式 agent）并检查通用部分都由声明接管：执行请求校验、账号与运行目录、Resident 注册与能力投影、Harness 规划、斜杠命令、提示词位置、会话工具、网络检查、运行时更新、ISA 参数、测试隔离和一轮对话。只提供模型接口的服务（例如 Groq、DashScope 上的 Qwen）不需要新的 agent Provider：它们登记在 LLM API Registry 中，作为 Model API Resident（`provider_api`）或一次性生成使用（[LLM API Registry 与直连 Model API Backend](../accounts/model-api-registry.md)）。
 
 ### OpenCode 的接入方式
 
-OpenCode 以本地 HTTP 服务（`opencode serve`）提供会话、事件流（SSE）和中断接口。`opencode_bridge.py` 是每个 Provider 会话一个的桥接进程：它启动并独占一个 `opencode serve`，在 Portal 的原生 agent socket 协议（`tfi.native-agent.v1`）上提供一轮对话、运行中输入、中断、压缩、用量读取和释放，并把 OpenCode 的事件翻译成通用的工具与子 agent 事件。Portal 工具通过桥接进程内的 MCP 服务提供给 OpenCode（OpenCode 给它们加上 `portal_` 前缀，桥接进程上报时去掉）。OpenCode 自己的权限询问一律允许，向用户提问一律拒绝，权限由 Portal 的执行请求决定。OpenCode 使用运行时自己的配置目录（`XDG_CONFIG_HOME` 指向运行时下的 `config`），数据和状态目录放在会话目录中，主机用户自己的 OpenCode 规则、agent 和插件不会进入 Portal 会话；会话目录（provider-state 区域的 `opencode/`）对测试框架的隔离组遮蔽。
+OpenCode 以本地 HTTP 服务（`opencode serve`）提供会话、事件流（SSE）和中断接口。`management_portal/execution/providers/opencode_bridge.py` 是每个 Provider 会话一个的桥接进程：它启动并独占一个 `opencode serve`，在 Portal 的原生 agent socket 协议（`tfi.native-agent`）上提供一轮对话、运行中输入、中断、压缩、用量读取和释放，并把 OpenCode 的事件翻译成通用的工具与子 agent 事件。Portal 工具通过桥接进程内的 MCP 服务提供给 OpenCode（OpenCode 给它们加上 `portal_` 前缀，桥接进程上报时去掉）。OpenCode 自己的权限询问一律允许，向用户提问一律拒绝，权限由 Portal 的执行请求决定。OpenCode 使用运行时自己的配置目录（`XDG_CONFIG_HOME` 指向运行时下的 `config`），数据和状态目录放在会话目录中，主机用户自己的 OpenCode 规则、agent 和插件不会进入 Portal 会话；会话目录（provider-state 区域的 `opencode/`）对测试框架的隔离组遮蔽。
 
 OpenCode 的 `system` 字段只作用于它所在的那条消息，所以声明为每轮都交付 Portal 系统指令；运行中追加的输入也带上这一轮的模型、系统指令和子 agent 开关，因为 OpenCode 从最新的一条用户消息读取它们。运行时由 `OpenCodeRuntime` 安装为代码目录 `dependencies/` 下的 `opencode-<版本>`，安装时把当时免费的模型写入 `models.json`；路由目录只提供这些模型。免费模型不需要账号；免费路由也没有计费账号（目录的 `provider_profile` 为空，执行账号没有 `billing_account_id`），所以 Home 账号面板不为它显示余额，调度也不对它启用额度保护。OpenCode Zen 说明免费期间可能使用请求数据改进模型，并且免费模型的上游会限流（HTTP 429 “Endpoint is unavailable”），失败后由通用的错误续跑重试一次。
 
@@ -191,7 +191,7 @@ OpenCode 的子 agent 在子会话中运行（`task` 调用的 `metadata.session
 
 ## 运行目录与能力描述
 
-ExecutionService 可以为某个执行账号返回运行目录 `tfi.agent-runtime-catalog.v1`：这个账号可用的模型、每个模型的推理强度与默认值、服务等级和输入类型，以及 `tfi.runtime-capabilities.v1` 能力描述。能力描述声明 `settings`（可调的运行设置）、`operations`、`permission_presets`、`permission_labels`、`default_permission_label` 和 `harness_features`。Codex 订阅账号的模型列表在选中账号时从它的 App Server 读取（`model/list`，隐藏的模型不列出，缓存 60 秒），Codex API 密钥账号使用所绑定模型 API 登记的模型；其他 Provider 使用本地声明的目录。目录不包含认证文件和账号路径；读取失败时不会用另一个账号的目录代替。
+ExecutionService 可以为某个执行账号返回运行目录 `tfi.agent-runtime-catalog`：这个账号可用的模型、每个模型的推理强度与默认值、服务等级和输入类型，以及 `tfi.runtime-capabilities` 能力描述。能力描述声明 `settings`（可调的运行设置）、`operations`、`permission_presets`、`permission_labels`、`default_permission_label` 和 `harness_features`。Codex 订阅账号的模型列表在选中账号时从它的 App Server 读取（`model/list`，隐藏的模型不列出，缓存 60 秒），Codex API 密钥账号使用所绑定模型 API 登记的模型；其他 Provider 使用本地声明的目录。目录不包含认证文件和账号路径；读取失败时不会用另一个账号的目录代替。
 
 | Provider | 权限预设 | 默认标签 |
 |---|---|---|
@@ -241,8 +241,8 @@ Provider 的流式事件先由 Adapter 翻译为 Portal 的规范事件，再经
 
 运行中追加输入和本轮设置更新先由 Scheduler 持久保存。Adapter 通过回调领取，发给 Provider，再报告投递成功或失败。除 Antigravity 外，各 Provider 的持续会话 `turn` 都接通了追加输入；本轮设置更新只有 Codex 支持，其他 Adapter 报告投递失败。
 
-- **Codex** 用 App Server 的 `turn/steer`（decision_3e8c2a7f91d4）。
-- **Claude Code、Kimi Code、DSH、OpenCode** 的一轮是一个阻塞调用。调用期间，`TurnInputPump`（`execution/turn_input_pump.py`）每 0.25 秒依次领取 Scheduler 的运行中输入和 Agent Harness 循环治理的提醒，交给 Adapter 的投递函数：Claude Code 是 daemon 的 `turn/steer`（decision_3948ce9b9443），DSH 是桥接插件的 `turn/steer`（decision_276105b5d67b），Kimi Code 是把输入排成新提示后并入正在运行的提示（decision_6b9e42f1c8a7）。Provider 在当前一步结束后读到这段输入，这一轮的回答包括对它的回应。
+- **Codex** 用 App Server 的 `turn/steer`（[共享 Codex App Server 的会话与 turn 协议](codex-app-server.md)）。
+- **Claude Code、Kimi Code、DSH、OpenCode** 的一轮是一个阻塞调用。调用期间，`TurnInputPump`（`management_portal/execution/turn_input_pump.py`）每 0.25 秒依次领取 Scheduler 的运行中输入和 Agent Harness 循环治理的提醒，交给 Adapter 的投递函数：Claude Code 是 daemon 的 `turn/steer`（[Claude Code Provider daemon 与 Session 接入](claude-code.md)），DSH 是桥接插件的 `turn/steer`（[DeepSeek Harness Provider 的会话接入](deepseek-harness.md)），Kimi Code 是把输入排成新提示后并入正在运行的提示（[Kimi Code Provider 的 Session 接入](kimi-code.md)）。Provider 在当前一步结束后读到这段输入，这一轮的回答包括对它的回应。
 - **投递失败时不丢输入。** 追加输入只接受文字。图片、用户提问的回答、本轮设置更新、预期轮次不匹配或 Provider 已在收尾时，报告投递失败。追加输入随后按 Resident 规则改为下一轮处理，循环治理提醒记为未发送。Worker 接回原 turn 后可以继续接收受该 Provider 支持的追加输入。
 
 ### 模型消息的条目身份
@@ -279,7 +279,7 @@ Provider 的流式事件先由 Adapter 翻译为 Portal 的规范事件，再经
 
 计划内 Worker 交接、用户取消、Provider 故障和失去领取资格分别保留各自原因。旧 Worker 完成持久准备后解除跟随并释放领取资格，新 Worker 恢复观察同一原生轮次。Runtime 保留原执行与恢复点，不把计划交接提交为失败或取消。
 
-Provider 目录的 `handover_keeps_turn` 声明适用于所有 turn Provider：旧 Worker 离开这一轮，新 Worker 以原 turn ID 接回。计划交接不发送新输入，也不消耗故障预算。真实中断和 Provider 故障进入错误恢复策略；为恢复发送的续接输入以 `recovery_input_sent` 记录。身份与 Goal 的处理见 decision_3e8c2a7f91d4，持久准备与释放见 decision_075f66430606。
+Provider 目录的 `handover_keeps_turn` 声明适用于所有 turn Provider：旧 Worker 离开这一轮，新 Worker 以原 turn ID 接回。计划交接不发送新输入，也不消耗故障预算。真实中断和 Provider 故障进入错误恢复策略；为恢复发送的续接输入以 `recovery_input_sent` 记录。身份与 Goal 的处理见 [共享 Codex App Server 的会话与 turn 协议](codex-app-server.md)，持久准备与释放见 decision_075f66430606。
 
 ## 恢复点与故障恢复
 
@@ -322,13 +322,13 @@ Adapter 只从当前轮次的 `item/completed` 事件判断有效进展：
 - **保存的数据很少。** `checkpoint.provider_recovery_state.recovery_budget` 只包含 `attempts`（已扣的次数）、`turn_id`（当前接收的轮次）和 `completed_item_ids`（这一轮已见的有效结果 ID），不保存提示词、模型正文或工具结果。
 - **清理临时恢复阶段时保留预算。** 健康工作期间只在内存中累计结果 ID，不为每个成功的工具结果额外保存；扣预算和清零时保存包含已见 ID 的快照。
 
-`execution/codex_recovery.py` 实现预算、进展判定和重放去重，`codex_turn_run.py` 在恢复路径中调用它。Codex 的错误续接使用公共 `provider_error_continuation` 处理等待、次数、取消和事件，再保存本次执行的恢复状态。定向测试验证重新领取后预算仍有效、真实进展清零、重放事件不清零、断线重连和取消；外部 Provider 使用测试替身。
+`management_portal/execution/providers/codex/recovery.py` 实现预算、进展判定和重放去重，`management_portal/execution/providers/codex/turn_run.py` 在恢复路径中调用它。Codex 的错误续接使用公共 `provider_error_continuation` 处理等待、次数、取消和事件，再保存本次执行的恢复状态。定向测试验证重新领取后预算仍有效、真实进展清零、重放事件不清零、断线重连和取消；外部 Provider 使用测试替身。
 
 ## Claude Code 的工具与账号
 
 Claude Adapter 使用 SessionManager 已经解析的路由；它与运行选项中的 profile 冲突时拒绝执行。成功的 `turn` 或 `fork` 把实际路由放进结果，由 SessionManager 提交。原生订阅与 DeepSeek 兼容 profile 的认证选择属于 Claude Code daemon 和它的 profile 目录，不进入 Scheduler 或 AgentData。
 
-Claude 可用的 Harness 工具通过 SDK 的 MCP 接口和 Unix socket 回调到 Worker；工具的处理函数、取消检查、授权和结果后处理都留在 Worker 中。本轮工具目录和 Resident 身份由 Adapter 传给 daemon。这条工具通道不用于交互审批或运行中追加输入；完整协议见 decision_3948ce9b9443。
+Claude 可用的 Harness 工具通过 SDK 的 MCP 接口和 Unix socket 回调到 Worker；工具的处理函数、取消检查、授权和结果后处理都留在 Worker 中。本轮工具目录和 Resident 身份由 Adapter 传给 daemon。这条工具通道不用于交互审批或运行中追加输入；完整协议见 [Claude Code Provider daemon 与 Session 接入](claude-code.md)。
 
 - **输入图片按路由能力交付。** 请求带图片时，Adapter 检查所选 profile 的目录是否声明支持图片；支持时把图片随本轮交给 daemon，不支持时这次执行失败。
 - **Claude Code 自己完成的上下文压缩会被记录下来。** Claude Code 在它的进程内压缩上下文。每一轮结束后，Adapter 读取这个会话的 transcript，发现 AgentData 还没有记录的最新一次压缩时，通过 `record_compaction` 把它记为 Provider 上下文的起点，压缩后原样保留的消息排在它之后。之后从某条消息 Fork 或重启时，就能从这次压缩开始带入上下文。读取失败只记日志，不影响已经完成的这一轮。

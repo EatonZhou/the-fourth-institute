@@ -54,7 +54,7 @@ READ_RESULT = (
 
 
 DECLARATIONS = (
-    _d('RunScript', ON_LINEAGE, '以配置的服务账号在主机上异步运行 Python、JavaScript 或 Bash 脚本。', (
+    _d('RunScript', ON_LINEAGE, '以配置的服务账号在主机上异步运行 Python、JavaScript 或 Bash 脚本。固定运维 Lineage 的 Colab 标准入口允许目标设备的协作者运行，其余脚本按所属 Lineage 判定。', (
         R('path', description='脚本文件的绝对路径'),
         P('lineage_id', description='所属 Lineage，也是权限判定的对象；Effect 内由激活确定，Resident 直接调用时默认使用其所在 Lineage；User 直接调用须填写'),
         P('runtime', description='解释器；省略时按扩展名判断：.py、.js/.cjs/.mjs、.sh/.bash', enum=('python', 'javascript', 'bash')),
@@ -65,7 +65,7 @@ DECLARATIONS = (
     ), (R('script_run_id', description='脚本运行 ID；重放或互斥键冲突时为已有的那次运行'),
         R('status', description='新运行为 running；互斥键冲突为 already_running；重放为已有运行的当前状态'),
         R('started_at', description='运行开始时间')), mutates=True),
-    _d('GetScriptRun', ON_LINEAGE, '读取脚本运行状态、输出字段与产物清单。', (
+    _d('GetScriptRun', ON_LINEAGE, '读取脚本运行状态、输出字段与产物清单。设备协作者也可查询本人通过标准入口启动的 Colab 运行。', (
         R('lineage_id', description='脚本运行所属的 Lineage'), R('script_run_id', description='RunScript 返回的运行 ID'),
     ), RUN_RECORD),
     _d('ListScriptRuns', ON_LINEAGE, '按 Lineage、Effect、状态或脚本文件查询脚本运行。', (

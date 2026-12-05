@@ -5,14 +5,14 @@ runtime settings client is used. The installer owns target validation,
 backup/restore, its transaction boundary and the no-active-work check.
 """
 
-from . import target_switches
+from management_portal.hatg import installation_receipts
+from management_portal.society_service.lineage import release_initialization as target_switches
 from contextlib import contextmanager
 import json
 from pathlib import Path
 
 from psycopg import sql
 from psycopg.rows import dict_row
-from psycopg.types.json import Jsonb
 
 
 class _TargetDatabase:
@@ -33,29 +33,6 @@ class _TargetDatabase:
                     cursor.execute('SELECT set_config(%s,%s,true)', ('search_path', old))
 
 
-def _lineage_timer_sources(cursor, results):
-    """Only ready, effectively open native time sources need the timer owner."""
-    sources = []
-    for action in results:
-        if (not action.get('effective_enabled') or action.get('missing_requirements')
-                or action['status'] not in {'applied', 'preserved_existing'}):
-            continue
-        for event in action.get('event_sources', []):
-            row = cursor.execute('SELECT c.config_json,p.payload AS checkpoint_json FROM society.lineage_components c '
-                                 "JOIN society.lineage_program_work p ON p.key=c.node_id AND p.collection='event_sources' AND p.secondary='' "
-                                 'WHERE c.node_id=%s AND p.lineage_id=%s',
-                                 (event['source_id'], event['lineage_id'])).fetchone()
-            if not row:
-                continue
-            config = json.loads(row['config_json']) if isinstance(row['config_json'], str) else row['config_json']
-            checkpoint = json.loads(row['checkpoint_json']) if isinstance(row['checkpoint_json'], str) else row['checkpoint_json']
-            if config.get('event_type') == 'time.reached' and not checkpoint.get('paused', False):
-                item = {'feature_id': action['id'], **event}
-                if item not in sources:
-                    sources.append(item)
-    return sources
-
-
 def restore_lineage_events(manifest, connection):
     """Open fresh ordinary-team admission once, retaining all local choices.
 
@@ -64,16 +41,10 @@ def restore_lineage_events(manifest, connection):
     This also serves the explicit repair command for older installations.
     """
     from .features import SYSTEM
-    from management_portal.society_service.graph.runtime import update_pause_checkpoint
-    from management_portal.society_service.lineage.program_runtime import _normalized_event_source
 
     if manifest.get('history_freeze', {}).get('event_sources_paused') is not True:
         return {'status': 'not_declared', 'event_sources': [], 'work_dispatched': False}
-    identity = 'ordinary_lineage_events.v2'
-    # SocietyService normalizes the imported checkpoint at its first start.
-    # Match that owner's exact empty state too, without discarding arbitrary
-    # local fields by normalizing the candidate itself.
-    frozen_states = ({'paused': True}, _normalized_event_source({'paused': True}))
+    identity = 'ordinary_lineage_events'
     actions = manifest.get('feature_resolution', {}).get('initialization', {}).get('actions', [])
     managed = {event['source_id'] for action in actions for event in action.get('event_sources', [])}
     managed.update(component['id'] for action in actions
@@ -82,36 +53,15 @@ def restore_lineage_events(manifest, connection):
     with connection.transaction():
         with connection.cursor(row_factory=dict_row) as cursor:
             cursor.execute("SELECT pg_advisory_xact_lock(hashtextextended('tfi.feature-initialization',0))")
-            cursor.execute('CREATE SCHEMA IF NOT EXISTS distribution_installation')
-            cursor.execute('CREATE TABLE IF NOT EXISTS distribution_installation.feature_initializations(id TEXT PRIMARY KEY,evidence JSONB NOT NULL)')
-            if cursor.execute('SELECT id FROM distribution_installation.feature_initializations WHERE id=%s', (identity,)).fetchone():
+            installation_receipts.install(cursor)
+            receipts = installation_receipts.completed(cursor)
+            if identity in receipts:
                 return {'status': 'preserved_existing', 'event_sources': [], 'work_dispatched': False}
-            previous = cursor.execute('SELECT evidence FROM distribution_installation.feature_initializations WHERE id=%s',
-                                      ('ordinary_lineage_events.v1',)).fetchone()
-            evidence = previous['evidence'] if previous else {}
-            evidence = json.loads(evidence) if isinstance(evidence, str) else evidence
+            evidence = receipts.get('selected_lineage_events', {})
             previously_restored = {(event['lineage_id'], event['source_id']) for event in evidence.get('event_sources', [])}
-            events = []
-            for row in cursor.execute(
-                    "SELECT n.lineage_id,n.node_id,c.config_json,p.payload AS checkpoint_json FROM society.lineage_nodes n "
-                    "JOIN society.lineage_components c ON c.node_id=n.node_id "
-                    "JOIN society.lineage_program_work p ON p.key=n.node_id AND p.lineage_id=n.lineage_id AND p.collection='event_sources' AND p.secondary='' "
-                    "WHERE n.node_type='event_source' AND n.lineage_id<>%s "
-                    "FOR UPDATE OF p", (SYSTEM,)).fetchall():
-                config = json.loads(row['config_json']) if isinstance(row['config_json'], str) else row['config_json']
-                checkpoint = json.loads(row['checkpoint_json']) if isinstance(row['checkpoint_json'], str) else row['checkpoint_json']
-                # v1 may have restored some sources successfully. Never undo
-                # a later local pause of those sources while repairing others.
-                if ((row['lineage_id'], row['node_id']) in previously_restored
-                        or row['node_id'] in managed or checkpoint not in frozen_states
-                        or not config.get('event_type') or config['event_type'] == 'time.reached'):
-                    continue
-                update_pause_checkpoint(checkpoint, 'event_source', False, config)
-                target_switches.write_checkpoint(cursor, row['lineage_id'], 'event_source', row['node_id'], checkpoint)
-                events.append({'lineage_id': row['lineage_id'], 'source_id': row['node_id']})
+            events = target_switches.restore_events(cursor, managed, previously_restored, SYSTEM)
             evidence = {'status': 'applied', 'event_sources': events, 'work_dispatched': False}
-            cursor.execute('INSERT INTO distribution_installation.feature_initializations(id,evidence) VALUES(%s,%s)',
-                           (identity, Jsonb(evidence)))
+            installation_receipts.commit(cursor, identity, evidence)
             return evidence
 
 
@@ -122,7 +72,7 @@ def initialize(manifest, connection, instance, *, site_config_path=None):
     and ``instance`` its validated manifest. Call after history freeze
     verification and before services. The example instance's content is used
     only at creation; code updates never re-run this. A repeated call on the
-    same database keeps defaults already recorded in its ledger.
+    same database keeps defaults already recorded in the installation receipts.
     """
     resolution = manifest.get('feature_resolution') or {}
     if not resolution:
@@ -144,14 +94,12 @@ def initialize(manifest, connection, instance, *, site_config_path=None):
     with connection.transaction():
         with connection.cursor(row_factory=dict_row) as c:
             c.execute("SELECT pg_advisory_xact_lock(hashtextextended('tfi.feature-initialization',0))")
-            ledger = c.execute("SELECT to_regclass('distribution_installation.feature_initializations') AS present").fetchone()['present']
-            applied = {r['id'] for r in c.execute('SELECT id FROM distribution_installation.feature_initializations')} if ledger else set()
+            installation_receipts.install(c)
+            applied = installation_receipts.completed(c)
             native_plans = {}
             for action in actions:
                 if action['adapter'] == 'native_component_switch':
                     native_plans[action['id']] = target_switches.plan(action, c, site, preserve=action['id'] in applied)
-            c.execute('CREATE SCHEMA IF NOT EXISTS distribution_installation')
-            c.execute('CREATE TABLE IF NOT EXISTS distribution_installation.feature_initializations(id TEXT PRIMARY KEY,evidence JSONB NOT NULL)')
             for action in actions:
                 identity, adapter = action['id'], action['adapter']
                 evidence = {**action, 'status': 'applied'}
@@ -162,8 +110,7 @@ def initialize(manifest, connection, instance, *, site_config_path=None):
                     if action['missing_requirements'] and evidence['status'] == 'applied':
                         evidence['status'] = 'needs_configuration'
                     if evidence['status'] != 'needs_configuration':
-                        c.execute('INSERT INTO distribution_installation.feature_initializations(id,evidence) VALUES(%s,%s) '
-                                  'ON CONFLICT(id) DO NOTHING', (identity, Jsonb(evidence)))
+                        installation_receipts.commit(c, identity, evidence)
                     results.append(evidence)
                     continue
                 if identity in applied:
@@ -178,31 +125,15 @@ def initialize(manifest, connection, instance, *, site_config_path=None):
                     owner = ExecutionSettings(_TargetDatabase(connection, 'execution_runtime'))
                     owner.update_unmanaged({action['field']: enabled})
                 elif adapter == 'application_admission':
-                    with _TargetDatabase(connection, 'society').transaction() as target:
-                        exists = target.execute("SELECT to_regclass('society.application_targets') AS present").fetchone()['present']
-                        old = target.execute('SELECT application FROM application_targets WHERE application=%s', (action['application'],)).fetchone() if exists else None
-                        if old:
-                            target.execute('UPDATE application_targets SET admission_paused=%s WHERE application=%s', (not enabled, action['application']))
-                        else:
-                            # A target row requires a real Resident/Lineage FK.
-                            # Keep the default in package configuration for its
-                            # first legitimate creation; never invent a target.
-                            evidence['status'] = 'needs_configuration'
+                    if not target_switches.initialize_admission(c, action['application'], enabled):
+                        evidence['status'] = 'needs_configuration'
                 elif adapter == 'telepus_services':
                     # A release cannot infer target service identities or import
                     # source systemd units. Leave native SetTelepusEnabled usable.
                     evidence['status'] = 'needs_configuration' if action['desired_enabled'] else 'disabled'
                 if action.get('event_sources') and evidence['status'] != 'preserved_existing':
                     for event in action['event_sources']:
-                        definition = c.execute('SELECT config_json FROM society.lineage_components WHERE node_id=%s', (event['source_id'],)).fetchone()
-                        if not definition:
-                            raise ValueError('Initialization references an absent event source')
-                        checkpoint = {'paused': True}
-                        if enabled:
-                            from management_portal.society_service.graph.runtime import _resume_event_source
-                            config = definition['config_json']
-                            _resume_event_source(checkpoint, json.loads(config) if isinstance(config,str) else config)
-                        target_switches.write_checkpoint(c, event['lineage_id'], 'event_source', event['source_id'], checkpoint)
+                        target_switches.initialize_event(c, event, enabled)
                 if action['missing_requirements'] and evidence['status'] == 'applied':
                     evidence['status'] = 'needs_configuration'
                 if action.get('workflow_binding') and evidence['status'] not in {'preserved_existing'}:
@@ -213,10 +144,10 @@ def initialize(manifest, connection, instance, *, site_config_path=None):
                         if key not in bindings:
                             bindings[key] = lineage_id
                             site_changed = True
-                c.execute('INSERT INTO distribution_installation.feature_initializations(id,evidence) VALUES(%s,%s)', (identity, Jsonb(evidence)))
+                installation_receipts.commit(c, identity, evidence)
                 results.append(evidence)
             ordinary_events = restore_lineage_events(manifest, connection)
-            timer_sources = _lineage_timer_sources(c, results)
+            timer_sources = target_switches.timer_sources(c, results)
             if site_changed:
                 site_path.parent.mkdir(parents=True, exist_ok=True)
                 site_path.write_text(json.dumps(site, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')

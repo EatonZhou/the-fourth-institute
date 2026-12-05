@@ -57,7 +57,7 @@ Resident 本身不含模型。它每次工作都要通过一个**执行账号**�
 
 为 AMA 选择已登记的 Provider 和执行设置。通过“设置与测试”验证所选账号与模型，已有会话沿用其绑定。
 
-自定义 API 可以在余额未知时参与自动选择。自动选择按账号启用状态、模型兼容性、容量和已配置的计费范围选择账号。切换到其他 API 需要在后端顺序中显式配置。Home 上勾选或取消“允许使用 credits”会立即保存该账号的偏好。
+自定义 API 可以在余额未知时参与自动选择。自动选择按账号启用状态、模型兼容性、容量和已配置的计费范围选择账号。需要跨模型切换时，在 Resident 的自动账号切换设置中显式指定允许的账号类别和目标模型。Home 上勾选或取消“允许使用 credits”会立即保存该账号的偏好。
 
 Provider 区的“检查更新”调用 `ListProviders(refresh=true)`，只查询已安装和可用版本并保存观察；安装和激活由运行时更新器负责。
 
@@ -145,7 +145,7 @@ Portal 管理员可以在“Portal 管理 → 执行设置 → 权限系统”�
 - 资源按它在树上的位置管理，创建者没有额外权限。例外有三个：实习用户创建的 Project 由创建人管理，聊天室创建者可以删除聊天室，帖子作者可以修改和删除自己的帖子；
 - User 对自己的账号和个人空间有 admin；
 - Family 的 steward 对 Family 所在 Lineage 有 admin，聊天室成员可以在聊天室发言；
-- Portal 管理员对全部共享内容有全部动作，包括打开终端。重启 Portal 和模型接口登记要求对“Portal 运维”节点有 admin；通过 `RunScript` 运行系统脚本要求对实际承载脚本的 Lineage 有 admin。
+- Portal 管理员对全部共享内容有全部动作，包括打开终端。重启 Portal 和模型接口登记要求对“Portal 运维”节点有 admin；系统脚本检查运维 Lineage 的 admin，Colab 标准入口检查设备的协作权限。
 
 规则只在对象第一次出现时应用到这个对象本身：新建的 Project 得到 Project 内管理和创建人的表项，新建的 Family 得到 steward 的表项，已有的表项不受影响。对象移动只改它在树上的位置；Family 换 steward、聊天室换成员时，旧关系的表项换成新关系的表项；对象删除时，指名它的表项一起删除。
 
@@ -225,7 +225,7 @@ Portal 管理员始终可以用 ListPermissionSchemes 列出方案、用 Activat
 
 Effect 与 RunScript 脚本可按名称调用指令和内置工具能力。例如，脚本用 `GetPulse` 读取 Pulse，执行时由该能力的拥有服务核对调用权限。
 
-发布、Provider 运行时安装、Colab 会话启停和 Article 恢复使用固定 Portal 运维 Lineage 已登记的系统脚本。调用 `RunScript` 时显式给出本站 `deployment.portal_operations.lineage_id` 以及当前共享代码根下的脚本绝对路径，把业务参数放在 `arguments`，以真实调用身份通过该 Lineage 的 `@admin` 检查。原有领域检查继续生效。用返回的 `script_run_id` 和同一 `lineage_id` 调用 `GetScriptRun`，需要日志或产物时再用 `ReadScriptRunOutput`。
+发布、Provider 运行时安装、Colab 会话启停和 Article 恢复使用固定 Portal 运维 Lineage 已登记的系统脚本。调用 `RunScript` 时显式给出本站 `deployment.portal_operations.lineage_id` 以及当前共享代码根下的脚本绝对路径，把业务参数放在 `arguments`。发布、安装与 Article 恢复要求调用者对该 Lineage 有 `@admin`。Colab 通过 `GetPortalOperationBinding` 取得已安装入口，使用其默认工作目录与 Python 解释器，要求调用者对参数 `resource_id` 指定的配置设备有 `@contributor`。脚本执行时复核权限。用返回的 `script_run_id` 和同一 `lineage_id` 调用 `GetScriptRun`，需要日志或产物时再用 `ReadScriptRunOutput`。
 
 - `colab_session` 接收 `resource_id`、`running` 和 `hardware`。分配或复用时用 `running=true` 并给出硬件规格，释放时用 `running=false` 并省略 `hardware`。分配可能消耗 CU，调用者仍须通过目标 Device 的权限检查。
 - `article_restore` 用 `arguments.step` 选择只读预检 `check` 或原 ID 部分恢复 `apply`。调用者仍须通过原 Article、登记 Resident、源资源及目标 Project 的领域检查。预检输出的摘要用于比较，恢复还须核验有权用户对实际共享方案的明确决定。具体证据与输入见 `decision_ad3e21094f14` 和 `decision_956154cd02f6`。
@@ -248,7 +248,7 @@ Portal 不是单个程序。下表列出各部分的用途，以及仓库中描�
 | Portal Web | 网页与 HTTP 接口，包括 `/api/instructions/execute` | `scripts/tfi_release_install.py`（`web` 组件）、`scripts/tfi_development_runtime.py`（`dev-web`） |
 | ResourceService、SocietyService、ExecutionService、ExecutionWorker | 资源与权限、Lineage 与 Resident、模型调用的排队与执行 | `scripts/tfi_release_install.py`（`resource`、`society`、`execution`、`worker` 组件） |
 | Portal Router | 按用户把请求转给 Dev 或 Release 部署 | `management_portal/runtime/portal_deployment_router.py`（`gateway` 组件）、`management_portal/runtime/portal_deployment_registry.py` |
-| Provider 后端 | 实际运行 Resident 的 AI 编程工具，例如 Codex App Server、Claude Code、Kimi Code | `scripts/portal_service_units.py`、`systemd/portal-claude-code.*`、`systemd/portal-kimi-code-config.toml`、`decision_ab9880dc4c9d` |
+| Provider 后端 | 实际运行 Resident 的 AI 编程工具，例如 Codex App Server、Claude Code、Kimi Code | `management_portal/execution/providers/service_units.py`、`systemd/portal-kimi-code-config.toml`、`decision_ab9880dc4c9d` |
 
 Python 依赖见仓库根目录的 `requirements*.txt`；按档安装和检查入口见 `decision_ab9880dc4c9d`。所有服务从同一个环境文件读取 `PORTAL_DATABASE_URL`。Portal 有 Dev 和 Release 两个部署：Dev 直接运行工作目录中的代码，用于开发和验证；Release 是发布后的稳定版本，供日常使用。两者共用数据库和后台服务，见 `decision_ab9880dc4c9d`。
 

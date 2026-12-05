@@ -5,13 +5,13 @@ from datetime import datetime, timezone
 from functools import partial
 
 
-def utc_now() -> datetime:
-    return datetime.now(timezone.utc)
+def utc_now(*, clock=None) -> datetime:
+    return (datetime if clock is None else clock).now(timezone.utc)
 
 
 def utc_now_iso(*, timespec: str = "seconds", zulu: bool = True, clock=None) -> str:
     """Render now with the precision and UTC suffix required by the record."""
-    instant = utc_now() if clock is None else clock.now(timezone.utc)
+    instant = utc_now() if clock is None else utc_now(clock=clock)
     value = instant.isoformat(timespec=timespec)
     return value.removesuffix("+00:00") + "Z" if zulu else value
 

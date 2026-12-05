@@ -32,7 +32,7 @@ def execution_cause(resident_id: str, message_id: str) -> dict[str, str]:
     from ..execution_client import agent_data
     execution = agent_data.latest_input_execution(resident_id, message_id)
     if not execution or execution["status"] not in TERMINAL:
-        raise ValueError("Resident completion requires its terminal Agent Execution")
+        raise MissingTerminalExecution("Resident completion requires its terminal Agent Execution")
     return {"kind": "execution", "id": execution["execution_id"]}
 
 
@@ -84,7 +84,11 @@ def accepted_input(lineage_id: str, event_id: str) -> dict[str, Any]:
     return located_record(row["input_json"]) if row else {}
 
 
-def resident_terminal_event(lineage_id: str, event, resident_id: str, message_id: str):
+class MissingTerminalExecution(ValueError):
+    """The terminal fact has no matching execution binding."""
+
+
+def resident_terminal_event(lineage_id: str, event, resident_id: str, message_id: str, execution_id: str = ""):
     """Bind a completion occurrence to its original terminal execution once.
 
     The source/message occurrence is stable across delivery retries. Its first
@@ -100,10 +104,10 @@ def resident_terminal_event(lineage_id: str, event, resident_id: str, message_id
     status = {"resident.work_finished": "completed", "resident.work_failed": "failed",
               "resident.work_cancelled": "cancelled"}[event.type]
     execution = agent_data.terminal_input_execution(
-        resident_id, message_id, status=status, observed_at=event.occurred_at,
+        resident_id, message_id, status=status, execution_id=execution_id,
     )
     if not execution:
-        raise ValueError("Resident completion requires its terminal Agent Execution")
+        raise MissingTerminalExecution("Resident completion requires its terminal Agent Execution")
     cause = {"kind": "execution", "id": execution["execution_id"]}
     inherited = trigger_context_for_resident_input(lineage_id, resident_id, message_id)
     return lineage_primitives.normalize_event({**event.to_dict(), "payload": {
@@ -382,7 +386,7 @@ def input_receipts(steps: Iterable[Mapping[str, Any]]) -> dict[str, dict[str, An
     """Read durable input receipts without requiring retained execution history."""
     from ..resident.conversation_stream import get_repository
     steps = list(steps)
-    states = get_repository().input_states_by_id([(s["node_id"], s["input_message_id"]) for s in steps]) if steps else {}
+    states = get_repository().input_statuses_by_id([(s["node_id"], s["input_message_id"]) for s in steps]) if steps else {}
     return {s["step_id"]: states.get((s["node_id"], s["input_message_id"]), {}) for s in steps}
 
 

@@ -49,7 +49,7 @@ def test_missing_scan_scope_is_explicit_error(tmp_path):
 def test_shared_warning_on_first_sample_and_recovery_at_five_percent():
     from management_portal.society_service.shared.capacity_alerts import advance, policy_with
     def snapshot(minute, percent):
-        return {'schema': 'tfi.runtime-capacity.v1', 'observed_at': f'2026-11-28T00:{minute}:00Z',
+        return {'schema': 'tfi.runtime-capacity', 'observed_at': f'2026-11-28T00:{minute}:00Z',
                 'database': {'status': 'unavailable'}, 'execution_queue': {'status': 'unavailable'},
                 'disks': {'status': 'ok', 'filesystems': [dict(key='device:1', path='volume', used_percent=30, free_bytes=1)],
                           'shared_dependencies': {'status': 'ok', 'devices': [dict(device=1, percent=percent, bytes=42,

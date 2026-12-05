@@ -25,13 +25,13 @@ def test_drag_updates_only_affected_function_block_boundaries():
 
 
 def test_workshop_loader_uses_rendered_lazy_graph(tmp_path):
-    from management_portal.web import http_static_files, script_groups
+    from management_portal.web import http_static_files
 
     # Keep the production shell and graph. The test opens the panel explicitly.
     shell = (http_static_files.ROOT / "web/templates/template_workshop.html").read_text()
     shell = shell.replace("/static/template_workshop_page.mjs", "/static/portal_template_workshop_loader.mjs")
     html = tmp_path / "workshop.html"
-    html.write_bytes(http_static_files._version_static_asset_urls(script_groups.expand_document(shell).encode()))
+    html.write_bytes(http_static_files._version_static_asset_urls(shell.encode()))
     _browser_case("template_workshop_module.browser.cjs", WORKSHOP_FIXTURE_HTML=str(html))
 
 

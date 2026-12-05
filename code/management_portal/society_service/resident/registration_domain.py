@@ -1,5 +1,6 @@
 """Resident domain responsibilities: registration."""
 from __future__ import annotations
+from management_common.resource.lifecycle import record_allocation
 
 from management_common.principal.principal_core import is_user_or_resident
 
@@ -380,29 +381,6 @@ def _new_resident_record(
     return record, workspace_path
 
 
-def require_synchronous_resident_creation(request, snapshot):
-    """Contract for legacy normal-unwind cancellation of plain allocations.
-
-    _stage_registration's initializer calls ensure_resident_workspace with a
-    private folder: only synchronous mkdir/open/write. Runtime settings stage in
-    memory before commit. No source initialization or pending fork is admissible.
-    Keep this contract aligned with that path if registration gains new effects.
-    """
-    payload = request.get('payload', {})
-    record = snapshot.get('record', {})
-    if (set(payload) != {'title', 'lineage_id', 'project_id', 'lineage_title', 'lineage_folder_path'}
-            or not payload.get('lineage_folder_path') or not payload.get('lineage_id')
-            or set(request) != {'payload', 'lineage_node', 'project_principal', 'personal_owner'}
-            or request.get('project_principal') or request.get('personal_owner')
-            or not isinstance(request.get('lineage_node'), dict)
-            or set(snapshot) - {'record', 'runtime_settings', 'normal_handler_completion', 'cancellation'}
-            or any(k in record for k in ('_pending_agent_data_fork', 'source_resident_id', 'fork_mode'))
-            or record.get('session_state') != 'pending_create'
-            or record.get('registration_state') != 'initializing'):
-        raise ValueError('Creation is outside the synchronous Resident initializer contract')
-    _refuse_supplied_session_ids(record)
-
-
 @contextmanager
 def _stage_registration(record, payload, workspace_path, runtime_settings, actor_id, intent):
     """Prepare recoverable folder, settings and Provider effects before locking the Lineage."""
@@ -462,7 +440,11 @@ def _stage_registration(record, payload, workspace_path, runtime_settings, actor
             )
             intent.snapshot.update(record=copy.deepcopy(record), context_prepared=True)
             intent.save()
-        resident_session_backend_domain.materialize_pending_agent_data_fork(record, actor_id)
+        # Publication consumes the frozen selection only after registration commits.
+        pending_fork = record.pop("_pending_agent_data_fork", None)
+        if pending_fork:
+            intent.snapshot["agent_data_fork"] = pending_fork
+            intent.save()
         yield creation, operations, preparation_id
 
 
@@ -512,7 +494,6 @@ def _commit_registration(
         from .workspace_storage import apply_binding_projection
         workspace_dependencies.validate_creation_bindings(
             creation, record["workspace_bindings"], connection=connection,
-            legacy=creation.workspace_dependencies is None,
         )
         workspaces = get_workspace_store()
         workspaces.cleanup.lock(connection)
@@ -538,7 +519,7 @@ def _commit_registration(
                 record["workspace_bindings"].append(binding)
         workspace_dependencies.require_active_workspaces(late_dependencies, connection=connection)
         apply_binding_projection(record)
-        resident_record_domain.save_resident_record(record)
+        resident_record_domain.save_resident_record(record, agent_data_fork=intent.snapshot.get("agent_data_fork"))
         if lineage_node and lineage_node.get("family_id"):
             from ..domain_ports import family_template_port
             family_template_port.join_new_resident(lineage_id, resident_id, actor_id, lineage_node["family_id"], initial_completion={})
@@ -565,13 +546,11 @@ def _commit_registration(
                 with creation.registration(connection):
                     intent.complete(connection)
                     if creation.scope_id:
-                        from management_common.resource.lifecycle import current_lifecycle
                         identities = [record['owned_workspace_id']]
                         if joins_canonical_lineage:
                             identities.append(lineage_id)
                         for identity in identities:
-                            connection.execute(f'INSERT INTO "{creation.lifecycle.db.schema}".allocations(resource_id,scope_id) '
-                                               'VALUES (%s,%s) ON CONFLICT DO NOTHING', (identity, current_lifecycle()))
+                            record_allocation(identity, scope_id=creation.scope_id, connection=connection)
     return registered_lineage
 
 

@@ -30,7 +30,7 @@ class ExecutionServiceUnavailable(OperationError):
         return {**super().failure_payload(), "message": "ExecutionService is unavailable"}
 
 
-class ExecutionResponseUnknown(RuntimeError):
+class ExecutionResponseUnknown(OperationError):
     """The connection accepted a request but its result was not observed."""
 
     error_code = "execution_rpc_response_unknown"
@@ -102,9 +102,12 @@ class ExecutionServiceClient:
                 raise ExecutionServiceUnavailable(str(exc), retryable=True, commit_state="not_committed") from exc
             raise ExecutionResponseUnknown(str(exc)) from exc
         except OperationError as exc:
+            from .accounts.types import AccountChoiceRequired
+            if exc.code == AccountChoiceRequired.code:
+                raise AccountChoiceRequired(str(exc)) from exc
             error = {"operation.not_found": KeyError, "operation.invalid": ValueError,
                      "operation.forbidden": PermissionError, "execution.claim_lost": ExecutionClaimOwnershipLost}.get(exc.code)
-            if error:
+            if error and exc.failure_payload()["commit_state"] == "not_committed":
                 raise error(str(exc)) from exc
             raise
 

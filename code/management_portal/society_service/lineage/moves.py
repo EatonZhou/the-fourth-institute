@@ -140,7 +140,7 @@ def move_lineage_subgraph(lineage_id: str, payload: dict[str, Any], actor: str) 
         identity_contract.validate_id(object_ids[0], "resident")
     target_id = str(payload.get("target_lineage_id") or "")
     if not target_id:
-        source = lineage_aggregate.read_lineage(lineage_id, actor=actor)
+        source = lineage_aggregate.read_lineage(lineage_id, actor=actor, include_runtime=True)
         lineage_aggregate.ensure_manager(source, actor)
         # Validate the selection before publishing a destination identity.
         if allow_empty_source:
@@ -157,7 +157,7 @@ def move_lineage_subgraph(lineage_id: str, payload: dict[str, Any], actor: str) 
         try:
             return move_lineage_subgraph(lineage_id, {**payload, "target_lineage_id": target_id}, actor)
         except Exception:
-            current_target = lineage_aggregate.read_lineage(target_id, actor=actor)
+            current_target = lineage_aggregate.read_lineage(target_id, actor=actor, include_runtime=True)
             if not current_target.get("nodes") and not (current_target.get("program") or {}).get("components"):
                 lineage_lifecycle.delete_lineage(target_id, actor)
             raise
@@ -173,7 +173,7 @@ def move_lineage_subgraph(lineage_id: str, payload: dict[str, Any], actor: str) 
     with lineage_aggregate.execution_authorities([lineage_id, target_id]), lineage_state._lineage_scopes(
         [lineage_id, target_id], operation="subgraph.move",
     ):
-        source, target = lineage_aggregate.read_lineage(lineage_id, actor=actor), lineage_aggregate.read_lineage(target_id, actor=actor)
+        source, target = lineage_aggregate.read_lineage(lineage_id, actor=actor, include_runtime=True), lineage_aggregate.read_lineage(target_id, actor=actor, include_runtime=True)
         lineage_aggregate.ensure_manager(source, actor)
         lineage_aggregate.ensure_manager(target, actor)
         plan = lineage_subgraph.plan(source, target, object_ids,
@@ -181,7 +181,9 @@ def move_lineage_subgraph(lineage_id: str, payload: dict[str, Any], actor: str) 
                                for record in resident_catalog.get_catalog().for_lineage(lineage_id)})
         lineage_placement.place_moved_objects(target, plan["target"], set(plan["moved_ids"]))
 
-        def commit_graphs(references):
+        operation_id = "lineage-move_" + secrets.token_hex(12)
+
+        def commit_graphs(references, operations):
             from ..graph import graph_storage
             store = resident_catalog.get_catalog().state_store
             store.database.write(lambda c: graph_storage.transfer(c, lineage_id, target_id, list(plan["moved_ids"])))
@@ -207,8 +209,9 @@ def move_lineage_subgraph(lineage_id: str, payload: dict[str, Any], actor: str) 
             ], updated_at=lineage_state._now_iso())
             lineage_state.invalidate_lineage_read_cache(target_id)
 
+            _record_move_operation(operation_id, lineage_id, target_id, plan, operations, actor)
+
         operations = resident_domain.move_resident_identities(lineage_id, target_id, plan["resident_ids"], actor, commit_graphs)
-        operation_id = _record_move_operation(lineage_id, target_id, plan, operations)
         return {key: value for key, value in plan.items() if key not in {"source", "target"}} | {
             "source_lineage_id": lineage_id, "target_lineage_id": target_id,
             "operations": operations, "workspace_pending": bool(operations),
@@ -217,23 +220,16 @@ def move_lineage_subgraph(lineage_id: str, payload: dict[str, Any], actor: str) 
 
 
 def _record_move_operation(
-    source_id: str, target_id: str, plan: dict[str, Any], operations: list[dict[str, Any]],
-) -> str:
-    """One trackable ID for a whole MoveLineageObjects batch, read by GetMoveOperation."""
+    operation_id, source_id, target_id, plan, operations, actor,
+):
+    from .. import move_receipts
+    from management_portal.hatg.kernel import current_instruction_id
 
-    operation_id = "lineage-move_" + secrets.token_hex(12)
-    with lineage_aggregate.lineage_catalog_store().state_store.lineage_move_operations.transaction(target_id, operation_id) as record:
-        record.update({
-            "operation_id": operation_id,
-            "source_lineage_id": source_id,
-            "target_lineage_id": target_id,
-            "object_ids": list(plan.get("moved_ids") or []),
-            "resident_operation_ids": [
-                str(item.get("operation_id") or "") for item in operations if isinstance(item, dict)
-            ],
-            "committed_at": lineage_state._now_iso(),
-        })
-    return operation_id
+    record = {"operation_id": operation_id, "source_lineage_id": source_id, "target_lineage_id": target_id,
+              "object_ids": list(plan["moved_ids"]), "resident_operation_ids": [op["operation_id"] for op in operations],
+              "committed_at": lineage_state._now_iso()}
+    with lineage_aggregate.lineage_catalog_store().state_store.database.transaction() as connection:
+        move_receipts.save(connection, record, actor=actor, instruction_id=current_instruction_id())
 
 
 def move_lineage_resident(lineage_id: str, payload: dict[str, Any], actor: str) -> dict[str, Any]:
@@ -242,10 +238,10 @@ def move_lineage_resident(lineage_id: str, payload: dict[str, Any], actor: str) 
     identity_contract.validate_id(resident_id, "resident")
     identity_contract.validate_id(target_id, "lineage")
     if target_id == lineage_id:
-        raise ValueError("MoveResident requires different source and target Lineages")
+        raise ValueError("MoveLineageObjects requires different source and target Lineages")
     baselines: list[dict[str, Any]] = []
     with lineage_state._lineage_scopes([lineage_id, target_id], operation="resident.move"):
-        source, target = lineage_aggregate.read_lineage(lineage_id, actor=actor), lineage_aggregate.read_lineage(target_id, actor=actor)
+        source, target = lineage_aggregate.read_lineage(lineage_id, actor=actor, include_runtime=True), lineage_aggregate.read_lineage(target_id, actor=actor, include_runtime=True)
         lineage_aggregate.ensure_manager(source, actor)
         lineage_aggregate.ensure_manager(target, actor)
         allow_empty_source = payload.get("allow_empty_source", False)
@@ -259,7 +255,7 @@ def move_lineage_resident(lineage_id: str, payload: dict[str, Any], actor: str) 
                 "allow_empty_source": allow_empty_source,
             })
             if family is not None:
-                current = lineage_aggregate.read_lineage(lineage_id, actor=actor)
+                current = lineage_aggregate.read_lineage(lineage_id, actor=actor, include_runtime=True)
                 baselines = lineage_state._execute_program_contract_cleanup(
                     lineage_id, _program_execution_contract_change(source, current),
                     previous_lineage=source, current_lineage=current,
@@ -296,8 +292,8 @@ def get_move_operation(operation_id: str, actor: str) -> dict[str, Any]:
     identity_contract.validate_id(source_id, "lineage")
     identity_contract.validate_id(target_id, "lineage")
     identity_contract.validate_id(resident_id, "resident")
-    lineage_state._ensure_visible(lineage_aggregate.read_lineage(source_id, actor=actor), actor)
-    lineage_state._ensure_visible(lineage_aggregate.read_lineage(target_id, actor=actor), actor)
+    lineage_state._ensure_visible(lineage_aggregate.read_lineage(source_id, actor=actor, include_runtime=True), actor)
+    lineage_state._ensure_visible(lineage_aggregate.read_lineage(target_id, actor=actor, include_runtime=True), actor)
     return {
         **resident_domain.observe_committed_resident_transfer(operation_id, resident_id),
         "source_lineage_id": source_id,
@@ -310,13 +306,15 @@ def _get_batch_move_operation(operation_id: str, actor: str) -> dict[str, Any]:
     """A batch is complete once every Resident it moved has finished its workspace move."""
 
     store = lineage_aggregate.lineage_catalog_store().state_store
-    target_id = store.lineage_move_operations.lineage_id(operation_id)
-    if not target_id:
+    from .. import move_receipts
+    with store.database.read() as connection:
+        record = move_receipts.read(connection, operation_id)
+    if not record:
         raise KeyError("迁移操作不存在或已被回收")
-    record = store.lineage_move_operations.get(target_id, operation_id) or {}
+    target_id = record["target_lineage_id"]
     source_id = str(record.get("source_lineage_id") or "")
-    lineage_state._ensure_visible(lineage_aggregate.read_lineage(source_id, actor=actor), actor)
-    lineage_state._ensure_visible(lineage_aggregate.read_lineage(target_id, actor=actor), actor)
+    lineage_state._ensure_visible(lineage_aggregate.read_lineage(source_id, actor=actor, include_runtime=True), actor)
+    lineage_state._ensure_visible(lineage_aggregate.read_lineage(target_id, actor=actor, include_runtime=True), actor)
     parts = [get_move_operation(item, actor) for item in record.get("resident_operation_ids") or [] if item]
     failed = next((part for part in parts if part.get("status") == "failed"), None)
     pending = next((part for part in parts if part.get("status") != "completed"), None)
@@ -343,7 +341,7 @@ def move_resident_membership(
     Resident scope. File transfer and external projections follow via outbox.
     """
     target_lineage_id = str(record["lineage_id"])
-    source, target = lineage_aggregate.read_lineage(source_lineage_id, actor=actor), lineage_aggregate.read_lineage(target_lineage_id, actor=actor)
+    source, target = lineage_aggregate.read_lineage(source_lineage_id, actor=actor, include_runtime=True), lineage_aggregate.read_lineage(target_lineage_id, actor=actor, include_runtime=True)
     lineage_aggregate.ensure_manager(source, actor)
     lineage_aggregate.ensure_manager(target, actor)
     plan = _resident_move_plan(source, record["resident_id"], allow_empty_source=allow_empty_source)

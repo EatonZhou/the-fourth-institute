@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 18
+  number: 19
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-12-05T13:47:45Z"
+  updated_at: "2026-12-05T19:21:49Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -153,7 +153,7 @@ WALL 使用 Portal 范围职责 `search.wall` 的 Resident。候选冻结、输�
 
 ## 数据位置
 
-任务和冻结输入的存储权威见 decision_eb066fbea4ed 的“状态归属”：当前分别为 `semantic_search.jobs` 和 `semantic_search.run_inputs`。WALL 的页面范围为 `wall`，保留上限为 300；因删除或容量淘汰而移除的搜索，其冻结输入同时清理。运行记录不成为新的墙面条目。
+任务和冻结输入的存储权威见 decision_eb066fbea4ed 的“状态归属”：当前分别为 `semantic_search.jobs` 和关联的任务输入。WALL 的页面范围为 `wall`，保留上限为 300；因删除或容量淘汰而移除的搜索，其冻结输入同时清理。运行记录不成为新的墙面条目。
 
 任务对外公开的字段：
 

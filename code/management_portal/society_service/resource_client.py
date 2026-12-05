@@ -12,7 +12,7 @@ from .resident.workspace_registration import ensure_workspaces, paths_from_rows,
 from ..identity import resource_ids as identity_contract
 
 
-COLLABORATION_DESCRIPTOR_SCHEMA = "tfi.collaboration-descriptor.v2"
+COLLABORATION_DESCRIPTOR_SCHEMA = "tfi.collaboration-descriptor"
 
 
 def resolve(address: str, *, actor: str = "") -> dict[str, Any]:

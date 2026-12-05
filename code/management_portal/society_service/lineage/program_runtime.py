@@ -10,12 +10,13 @@ Effect results (``lineage_program_effect_results``) and Resident inputs
 """
 
 from __future__ import annotations
+from management_common.clock import utc_now
 
 import re
 from ..resident.input_constraints import fresh_text_constraints
 from contextlib import contextmanager
 from copy import deepcopy
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import Any, Iterator
 
 from management_common.clock import utc_now_iso
@@ -23,7 +24,7 @@ from . import primitives as lineage_primitives; from .. import program_work_stor
 from ..state_store import get_lineage_data_store
 
 
-RUNTIME_SCHEMA = "tfi.hatg-program-runtime.v4"
+RUNTIME_SCHEMA = "tfi.hatg-program-runtime"
 MAX_EVENT_CURSORS = 256
 MAX_EVENT_FIRE_CURSORS = 256
 # An Event Source watching several Residents keeps one observation per Resident.
@@ -310,8 +311,6 @@ def _normalized_pending_event(wire_id: str, raw_pending: object) -> dict[str, An
     }
     if isinstance(raw_pending.get("invocation"), dict):
         pending["invocation"] = _normalize_pending_delivery(raw_pending["invocation"])
-    if raw_pending.get("owner_recovery_checked"):
-        pending["owner_recovery_checked"] = True
     pending["revision"] = max(0, int(raw_pending.get("revision") or 0))
     if "prompt_override" in raw_pending:
         pending["prompt_override"] = lineage_primitives.normalize_invocation_prompt(raw_pending["prompt_override"])
@@ -428,7 +427,7 @@ def _iso_now() -> str:
 def _utc_now() -> datetime:
     """The runtime clock: every Program runtime module reads the time here."""
 
-    return datetime.now(timezone.utc)
+    return utc_now(clock=datetime)
 
 
 def read_runtime(lineage_id: str) -> dict[str, Any]:

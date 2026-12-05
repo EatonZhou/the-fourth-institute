@@ -35,8 +35,10 @@ def test_workshop_draft_semantics():
                                    'workshop_template_menu.browser.cjs','workshop_family_current.browser.cjs','template_bindings.browser.cjs',
                                    'workshop_assistant_fixed.browser.cjs','workshop_interactions.browser.cjs','workshop_v29.browser.cjs','workshop_v29_reload.browser.cjs',
                                    'workshop_v30.browser.cjs','workshop_toolbar.browser.cjs'], ids=['editing', 'reload', 'placement', 'roles', 'views','template-menu','family-current','bindings','assistant-fixed','interactions','v29','v29-reload','v30','toolbar'])
-def test_workshop_browser_with_real_instructions(lineage, script):
-    from management_portal.web.script_groups import expand_document
+def test_workshop_browser_with_real_instructions(lineage, script, monkeypatch):
+    from management_portal.society_service.templates import marketplace
+    # Exercise the publisher and reader paths with ordinary template owners.
+    monkeypatch.setattr(marketplace, "is_admin", lambda actor: False)
     from management_portal.society_service import principal_hierarchy_domain; from management_portal.society_service.lineage import reads as lineage_reads
     without_personal = lineage_reads.list_lineages('sample_admin')
     assert not any(row['lineage_membership'] == 'personal' for row in without_personal['lineages'])
@@ -49,29 +51,25 @@ def test_workshop_browser_with_real_instructions(lineage, script):
         from management_portal.society_service.templates.registry import template_id
         family_id = template_id('family')
 
-    html = expand_document((ROOT / 'management_portal/web/templates/template_workshop.html').read_text())
+    html = (ROOT / 'management_portal/web/templates/template_workshop.html').read_text()
     fragment = (ROOT / 'management_portal/static/template_workshop_panel.html').read_text().replace('<div class="templateWorkshop">','<div class="templateWorkshop" id="templateWorkshop">',1)
     html = html.replace('<main id="workshopPage" class="workshopStandaloneHost"></main>',f'<main class="workshopStandaloneHost workshopPanelHost">{fragment}</main>')
     # This harness keeps production graph, editor, dialogs and Chat, while calls
     # use the isolated test stores instead of a signed-in production session.
     import re
     html = re.sub(r"<script\b[^>]*>.*?</script>", "", html, flags=re.S)
-    groups = json.loads((ROOT / 'management_portal/script_groups.json').read_text())
-    modules = list(dict.fromkeys(groups['portal-foundation'] + groups['portal-shell'] + [
-        '/static/portal_api.js', '/static/portal_command_registry.js', '/static/portal_workbench_context.js', '/static/portal_editor_open_service.js',
-        *groups['portal-workbench'], '/static/resident_protocol.js',
-        '/static/resident_projection.js', '/static/portal_resident_runtime_controller.js',
-        '/static/portal_resource_routes.js', '/static/portal_resource_chips.js',
-        '/static/vendor/monaco/vs/nls/lang/zh-cn.js', '/static/vendor/monaco/vs/loader.js',
-        '/static/portal_code_editor.js',
-        *groups['chat-workspace'], '/static/portal_hatg_loader.js',
-        '/static/portal_template_workshop_loader.js',
-        '/static/lineage_workbench_editors.js',
-        '/static/portal_resident_service.js',
-    ]))
+    from management_portal.web.page_bootstrap import inject_site_name
+    html = inject_site_name(html.encode()).decode()
+    modules = ["/static/template_workshop_shell.mjs", "/static/portal_hatg_loader.mjs",
+               "/static/portal_template_workshop_loader.mjs", "/static/lineage_workbench_editors.mjs"]
     # Expose the production module instances to the browser scenarios after native linking.
-    bootstrap = """<script>
+    bootstrap = """<script type="module">
     window.workshopFixtureReady = (async () => {
+      window.PortalHatgLoader = (await import("/static/portal_hatg_loader.mjs")).default;
+      window.PortalWorkbench = (await import("/static/portal_workbench.mjs")).default;
+      window.PortalTemplateWorkshopLoader = (await import("/static/portal_template_workshop_loader.mjs")).default;
+      window.PortalCodeEditor = (await import("/static/portal_code_editor.mjs")).default;
+      window.PortalLineageWorkbenchEditors = (await import("/static/lineage_workbench_editors.mjs")).default;
       await window.PortalHatgLoader.load();
       const entries = ['template_workshop_entry', 'lineage_template_graph', 'lineage_template_workshop_draft',
         'lineage_templates', 'lineage_templates_shelf', 'lineage_duty_workshop_model', 'template_workshop_surface',
@@ -81,7 +79,8 @@ def test_workshop_browser_with_real_instructions(lineage, script):
       window.PortalTemplateStore = (await import('/static/template_store.mjs')).default;
     })();
     </script>"""
-    html = html.replace('</head>', ''.join(f'<script src="{src}"></script>' for src in modules) + bootstrap + '</head>')
+    monaco = '<script defer src="/static/vendor/monaco/vs/nls/lang/zh-cn.js"></script><script defer src="/static/vendor/monaco/vs/loader.js"></script>'
+    html = html.replace('</head>', monaco + ''.join(f'<script type="module" src="{src}"></script>' for src in modules) + bootstrap + '</head>')
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *_args):

@@ -221,6 +221,7 @@ class TurnControls:
         worker_id: str,
         claim_token: str,
         timeout_seconds: float = 30.0,
+        held_control_ids: tuple[str, ...] = (),
     ) -> dict[str, Any]:
         """Block until worker control changes or its heartbeat is due."""
         deadline = time.monotonic() + max(0.1, float(timeout_seconds))
@@ -253,9 +254,10 @@ class TurnControls:
                             (execution_id,),
                         ).fetchall()
                 accepted = set(json_object(row["checkpoint_json"]).get("accepted_control_ids") or [])
+                excluded = accepted.union(held_control_ids)
                 turn_controls = [
                     _input_control_payload(control)
-                    for control in controls if control["control_id"] not in accepted
+                    for control in controls if control["control_id"] not in excluded
                 ] if not handover_requested else []
                 if turn_controls:
                     payload["turn_controls"] = turn_controls

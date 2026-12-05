@@ -21,7 +21,7 @@ from management_common.text_values import stripped_text
 from management_portal.permission_system.categories import CATEGORIES as USER_CATEGORIES, DEFAULT as USER_CATEGORY_DEFAULT
 
 
-ACCESS_SCHEMA = "tfi.portal-access.v1"
+ACCESS_SCHEMA = "tfi.portal-access"
 USER_STATUSES = frozenset({"active", "disabled"})
 USERNAME_RE = re.compile(r"[A-Za-z0-9_.@+-]{1,80}")
 EMAIL_RE = re.compile(r"[^\s@]{1,64}@[^\s@]{1,189}")

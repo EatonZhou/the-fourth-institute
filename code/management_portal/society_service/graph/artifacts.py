@@ -50,7 +50,7 @@ class ArtifactStore:
                 os.fsync(handle)
         finally:
             Path(temporary).unlink(missing_ok=True)
-        return {"schema": "tfi.effect-artifact.v1", "lineage_id": lineage_id,
+        return {"schema": "tfi.effect-artifact", "lineage_id": lineage_id,
                 "activation_key": activation_key, "purpose": purpose, "sha256": digest,
                 "size_bytes": len(data), "content_type": "application/json"}
 

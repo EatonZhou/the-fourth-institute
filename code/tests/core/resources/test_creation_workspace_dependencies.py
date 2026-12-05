@@ -74,6 +74,20 @@ def test_same_declaration_retry_and_actual_subset(workspace):
                 creation.assert_workspace_dependencies([WID, CHILD], connection=connection)
 
 
+@pytest.mark.parametrize('changed_kind', [False, True])
+def test_unfinished_retry_requires_original_target_and_kind(workspace, changed_kind):
+    prepare(workspace)
+    target = workspace.root / 'original'
+    with operation([WID]).prepare([(target, 'directory')]):
+        pass
+    replay_target = target if changed_kind else workspace.root / 'other'
+    replay_kind = 'file' if changed_kind else 'directory'
+    with pytest.raises(ValueError, match='original artifact'):
+        with operation([WID]).prepare([(replay_target, replay_kind)]):
+            pytest.fail('changed artifact was admitted')
+    assert not target.exists() and not replay_target.exists()
+
+
 def test_retired_dependency_rejected_before_claim_or_files(workspace):
     prepare(workspace)
     call(workspace).raise_for_error()
@@ -87,34 +101,6 @@ def test_retired_dependency_rejected_before_claim_or_files(workspace):
         assert creation_dependency_record(creation.key, connection=connection) is None
         assert not connection.execute(f'SELECT 1 FROM {creation.queue.reservations} '
                                       'WHERE operation_id=%s', (creation.key,)).fetchone()
-
-
-@pytest.mark.isolated_storage_shape
-def test_legacy_schema_reader_never_initializes_or_backfills(workspace):
-    prepare(workspace)
-    creation = operation()
-    with creation.prepare([(workspace.root / 'legacy', 'directory')]):
-        pass
-    with creation.db.transaction() as connection:
-        connection.execute(f'ALTER TABLE {creation.table} DROP COLUMN workspace_dependencies')
-        with pytest.raises(CreationDependencyUnknown, match='schema is unavailable'):
-            creation_dependency_record(creation.key, connection=connection)
-        assert pending_creation_workspace_dependency(WID, connection=connection) == 'unknown'
-        assert connection.execute('SELECT COUNT(*) FROM pg_attribute '
-            'WHERE attrelid=%s::regclass AND attname=%s AND NOT attisdropped',
-            (creation.table, 'workspace_dependencies')).fetchone()[0] == 0
-
-
-@pytest.mark.isolated_storage_shape
-def test_empty_installed_legacy_schema_proves_no_pending_operations_without_ddl(workspace):
-    prepare(workspace)
-    creation = operation()
-    with creation.db.transaction() as connection:
-        connection.execute(f'ALTER TABLE {creation.table} DROP COLUMN workspace_dependencies')
-        assert pending_creation_workspace_dependency(WID, connection=connection) == 'independent'
-        assert connection.execute('SELECT COUNT(*) FROM pg_attribute '
-            'WHERE attrelid=%s::regclass AND attname=%s AND NOT attisdropped',
-            (creation.table, 'workspace_dependencies')).fetchone()[0] == 0
 
 
 @pytest.mark.parametrize('document', [
@@ -184,7 +170,6 @@ def test_malformed_staging_correlation_is_unknown(workspace):
 
 def test_workspace_unknown_copy_cannot_resume_without_declaration(workspace):
     from management_portal.resources.workspace.creation_store import WorkspaceCreationStore
-    from management_portal.resources.workspace.dependencies import recoverable_workspace_dependencies
     prepare(workspace)
     store = WorkspaceCreationStore()
     arguments = dict(path=workspace.root / 'unknown-copy', actor='alice',
@@ -199,10 +184,10 @@ def test_workspace_unknown_copy_cannot_resume_without_declaration(workspace):
     with creation.db.read() as connection:
         before = creation_dependency_record(key, connection=connection)
     assert before['workspace_dependencies'] is None
-    with pytest.raises(ValueError, match='changed the proposed dependencies'):
+    with pytest.raises(ValueError, match='declaration changed'):
         store.materialize(**arguments,
             initialize=lambda *args: pytest.fail('unknown copy must not publish'),
-            workspace_dependencies=[WID], resolve_workspace_dependencies=recoverable_workspace_dependencies)
+            workspace_dependencies=[WID])
     with creation.db.read() as connection:
         assert creation_dependency_record(key, connection=connection) == before
     assert not arguments['path'].exists()
@@ -210,13 +195,11 @@ def test_workspace_unknown_copy_cannot_resume_without_declaration(workspace):
 
 def test_workspace_declared_copy_resumes_and_completed_retry_keeps_identity(workspace):
     from management_portal.resources.workspace.creation_store import WorkspaceCreationStore
-    from management_portal.resources.workspace.dependencies import recoverable_workspace_dependencies
     prepare(workspace)
     store = WorkspaceCreationStore()
     arguments = dict(path=workspace.root / 'declared-copy', actor='alice',
                      operation_id='declared-copy', contents={'source': WID},
-                     workspace_dependencies=[WID],
-                     resolve_workspace_dependencies=recoverable_workspace_dependencies)
+                     workspace_dependencies=[WID])
     def interrupted(stage, effects):
         raise RuntimeError('interrupted declared copy')
     with pytest.raises(RuntimeError, match='interrupted declared copy'):
@@ -238,7 +221,6 @@ def test_workspace_declared_copy_resumes_and_completed_retry_keeps_identity(work
 
 def test_completed_workspace_with_null_declaration_remains_idempotent(workspace):
     from management_portal.resources.workspace.creation_store import WorkspaceCreationStore
-    from management_portal.resources.workspace.dependencies import recoverable_workspace_dependencies
     prepare(workspace)
     store = WorkspaceCreationStore()
     arguments = dict(path=workspace.root / 'completed-copy', actor='alice',
@@ -251,24 +233,11 @@ def test_completed_workspace_with_null_declaration_remains_idempotent(workspace)
         before = creation_dependency_record(key, connection=connection)
     assert before['completed'] and before['workspace_dependencies'] is None
     again, _ = store.materialize(**arguments, workspace_dependencies=[WID],
-        resolve_workspace_dependencies=recoverable_workspace_dependencies,
         initialize=lambda *args: pytest.fail('completed original must not run again'))
     assert again == row
     with creation.db.read() as connection:
         assert creation_dependency_record(key, connection=connection) == before
     assert (arguments['path'] / 'copied.txt').read_text() == 'retained'
-
-
-@pytest.mark.parametrize('resolved', [None, []])
-def test_resolver_cannot_erase_new_request_dependencies(workspace, resolved):
-    from management_portal.resources.workspace.creation_store import WorkspaceCreationStore
-    prepare(workspace)
-    target = workspace.root / 'new-copy'
-    with pytest.raises(ValueError, match='changed the proposed dependencies'):
-        WorkspaceCreationStore().materialize(path=target, actor='alice', operation_id='new-copy',
-            contents={'source': WID}, initialize=lambda stage, effects: None,
-            workspace_dependencies=[WID], resolve_workspace_dependencies=lambda *a, **kw: resolved)
-    assert not target.exists()
 
 
 @pytest.mark.parametrize('label', [None, True, 999, 'arbitrary'])
@@ -292,3 +261,43 @@ def test_dependency_labels_do_not_change_reader_or_retry(workspace, label, ids):
         with retry.db.transaction() as connection:
             retry.assert_workspace_dependencies(ids, connection=connection)
             assert creation_dependency_record(retry.key, connection=connection)['workspace_dependencies'] == declaration
+
+
+@pytest.mark.isolated_storage_shape
+def test_offline_migration_upgrades_columns_and_retires_only_move_epoch(workspace):
+    from scripts.migrate_creation_workspace_dependencies import run
+    from management_common.portal.database import _database_schema
+
+    prepare(workspace)
+    creation = operation()
+    meta = f'"{_database_schema("society")}".lineage_meta'
+    with creation.db.transaction() as conn:
+        conn.execute(f'ALTER TABLE {creation.table} DROP COLUMN created_at, DROP COLUMN expiry_review, '
+                     'DROP COLUMN society_checkpoint, DROP COLUMN workspace_dependencies')
+        conn.execute(f"CREATE TABLE IF NOT EXISTS {meta}(key text PRIMARY KEY,value text NOT NULL)")
+        conn.execute(f"INSERT INTO {meta} VALUES ('workspace_binding_move_epoch','0'), ('keep-me','value')")
+    assert run(apply=False)['epoch_rows_removed'] == 1
+    with creation.db.read() as conn:
+        assert conn.execute(f"SELECT value FROM {meta} WHERE key='workspace_binding_move_epoch'").fetchone()[0] == '0'
+    assert run(apply=True)['epoch_rows_removed'] == 1
+    assert run(apply=True) == dict(resident_declarations=0, copy_declarations=0, epoch_rows_removed=0)
+    with creation.prepare([(workspace.root / 'after-upgrade', 'directory')]):
+        with creation.db.read() as conn:
+            row = conn.execute(f'SELECT * FROM {creation.table} WHERE operation_id=%s', (creation.key,)).fetchone()
+            assert row['created_at'] and row['expiry_review'] is None and row['society_checkpoint'] is None
+            assert conn.execute(f"SELECT value FROM {meta} WHERE key='keep-me'").fetchone()[0] == 'value'
+
+
+def test_offline_migration_requires_original_owner_evidence(workspace):
+    from scripts.migrate_creation_workspace_dependencies import run
+
+    prepare(workspace)
+    creation = operation()
+    with creation.prepare([(workspace.root / 'unmatched', 'directory')]):
+        pass
+    with pytest.raises(ValueError, match='No matching frozen Resident bindings'):
+        run(apply=True)
+    with creation.db.read() as conn:
+        row = creation_dependency_record(creation.key, connection=conn)
+        assert row['workspace_dependencies'] is None
+        assert not row['completed'] and not row['aborted']

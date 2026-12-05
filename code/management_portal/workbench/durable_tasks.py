@@ -1,7 +1,7 @@
 """Handlers for leased Workbench jobs. Only business identifiers enter the queue."""
+from management_common.tasks import runtime as task_runtime
 from datetime import timedelta
 
-from management_common.tasks import business_tasks
 from management_portal.resources.projection_release_store import TASK_KIND as RELEASE, enqueue_release
 
 from .generation_storage import GENERATION
@@ -50,8 +50,8 @@ def expire_release(task_id, payload, reason):
 
 
 def register():
-    business_tasks.register(GENERATION, run_generation, expire_generation)
-    business_tasks.register(RELEASE, run_release, expire_release)
+    task_runtime.register(GENERATION, run_generation, expire_generation)
+    task_runtime.register(RELEASE, run_release, expire_release)
 
 
 def migrate():

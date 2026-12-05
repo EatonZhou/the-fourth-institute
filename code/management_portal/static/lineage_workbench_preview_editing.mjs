@@ -1,5 +1,4 @@
 import PortalCodeEditor from "./portal_code_editor.mjs";
-// @classic PortalLineageWorkbenchPreviewEditing
 export default (() => {
   "use strict";
 

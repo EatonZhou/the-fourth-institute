@@ -195,7 +195,7 @@ def catalog(route: str = ROUTE) -> dict:
 
 def _catalog(route: str, label: str, billing: str, upstream: str, order: list[str], default: str,
              efforts: dict[str, list[str]], windows: dict[str, int]) -> dict:
-    return {"schema": "tfi.agent-runtime-catalog.v1", "backend": "opencode", "provider": "opencode",
+    return {"schema": "tfi.agent-runtime-catalog", "backend": "opencode", "provider": "opencode",
             "label": label, "backend_route_id": route, "provider_profile": billing, "upstream_provider": upstream,
             "models": order, "default_model": default, "efforts_by_model": efforts, "context_windows": windows,
             "runtime_settings": ["model", "reasoning_effort"], "settings_apply": "next_turn",

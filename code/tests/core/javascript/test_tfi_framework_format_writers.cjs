@@ -20,7 +20,7 @@ test('passive observation writer emits tfi and retains capture identity', async 
     assert.deepEqual(lines.map(row => row.kind), ['capture_started', 'capture_ended']);
     assert.equal(new Set(lines.map(row => row.capture_id)).size, 1);
     for (const row of lines) {
-      assert.equal(row.schema, 'tfi.tau-browser-observation.v1');
+      assert.equal(row.schema, 'tfi.tau-browser-observation');
       assert.equal(typeof row.observed_at_ms, 'number');
       assert.match(row.capture_id, /^[0-9a-f-]{36}$/);
     }
@@ -58,7 +58,7 @@ test('ISA producer preserves request payload and one idempotency key across retr
   // Each HTTP attempt has its own request ID; the ISA call and its idempotency key stay the same.
   calls.forEach((call, index) => {
     assert.equal(call.url, '/api/instructions/execute');
-    assert.deepEqual(call.options, { data: { schema: 'tfi.hatg-instruction.v2', instruction: 'GetInputState',
+    assert.deepEqual(call.options, { data: { schema: 'tfi.hatg-instruction', instruction: 'GetInputState',
       arguments: args, idempotency_key: 'original-key' }, timeout: 180000, headers: { Origin: 'http://fixture.invalid', 'X-Portal-Request-ID': `request-${index + 1}` } });
   });
   assert.equal(calls[0].options.data, calls[1].options.data);
@@ -82,6 +82,6 @@ test('ISA producer retains error and does not invent a missing key', async () =>
     assert.deepEqual(error.details, { unchanged: true });
     return true;
   });
-  assert.equal(data.schema, 'tfi.hatg-instruction.v2');
+  assert.equal(data.schema, 'tfi.hatg-instruction');
   assert.equal(Object.hasOwn(data, 'idempotency_key'), false);
 });

@@ -18,9 +18,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from ..scheduler.rows import compact_json, metadata_object
-
-_KEY_PREFIX = "provider_default_effort:"
+from management_common.portal.database import _database_schema
+from psycopg.types.json import Jsonb
 
 
 def mark_provider_default(usage: Mapping[str, Any], *, model: str) -> dict[str, Any]:
@@ -34,10 +33,6 @@ def mark_provider_default(usage: Mapping[str, Any], *, model: str) -> dict[str, 
         "effort": str(marked["reasoningEffort"]).strip(),
     }
     return marked
-
-
-def _route_key(route_id: str) -> str:
-    return _KEY_PREFIX + route_id
 
 
 def record(changes: Any, result: Mapping[str, Any]) -> bool:
@@ -59,31 +54,23 @@ def record_in(connection: Any, result: Mapping[str, Any]) -> bool:
     effort = str(observed.get("effort") or "").strip()
     if not model or not effort:
         return False
-    key = _route_key(route_id)
+    table = f'"{_database_schema("execution_accounts")}".registrations'
     return bool(connection.execute(
-        "INSERT INTO execution_store_meta(key,value) VALUES (%s,%s) "
-        "ON CONFLICT(key) DO UPDATE SET value=(execution_store_meta.value::jsonb || EXCLUDED.value::jsonb)::text "
-        "WHERE execution_store_meta.value::jsonb->>%s IS DISTINCT FROM %s",
-        (key, compact_json({model: effort}), model, effort),
+        f"UPDATE {table} SET observed_default_efforts = observed_default_efforts || %s "
+        "WHERE provider=%s AND route_id=%s AND observed_default_efforts->>%s IS DISTINCT FROM %s",
+        (Jsonb({model: effort}), result.get("provider"), route_id, model, effort),
     ).rowcount)
 
 
-def _observed(changes: Any, route_ids: list[str]) -> dict[str, dict[str, str]]:
-    keys = [_route_key(route_id) for route_id in dict.fromkeys(route_ids) if route_id]
-    if not keys:
+def _observed(changes, route_ids):
+    if not any(route_ids):
         return {}
     with changes.connect() as connection:
         rows = connection.execute(
-            "SELECT key, value FROM execution_store_meta WHERE key = ANY(%s)", (keys,),
+            f'SELECT provider, route_id, observed_default_efforts FROM "{_database_schema("execution_accounts")}".registrations '
+            'WHERE route_id=ANY(%s)', (route_ids,),
         ).fetchall()
-    return {
-        str(row["key"])[len(_KEY_PREFIX):]: {
-            str(model): str(effort)
-            for model, effort in metadata_object(row["value"]).items()
-            if isinstance(effort, str) and effort
-        }
-        for row in rows
-    }
+    return {(row["provider"], row["route_id"]): row["observed_default_efforts"] for row in rows}
 
 
 def _fill(catalog: dict[str, Any], observed: Mapping[str, str]) -> None:
@@ -101,14 +88,12 @@ def _fill(catalog: dict[str, Any], observed: Mapping[str, str]) -> None:
 def apply(changes: Any, catalog: dict[str, Any]) -> dict[str, Any]:
     """The runtime catalog, with the observed default efforts of its routes."""
 
-    routes = [catalog]
+    routes = [(catalog.get("provider") or catalog.get("backend"), catalog)]
     for backend in catalog.get("backends") or []:
-        if isinstance(backend, dict):
-            routes.extend(route for route in backend.get("routes") or [] if isinstance(route, dict))
-    route_ids = [str(route.get("backend_route_id") or "") for route in routes]
-    observed = _observed(changes, route_ids)
-    for route in routes:
-        efforts = observed.get(str(route.get("backend_route_id") or ""))
+        routes.extend((backend.get("backend"), route) for route in backend.get("routes") or [])
+    observed = _observed(changes, [route.get("backend_route_id") or "" for _, route in routes])
+    for provider, route in routes:
+        efforts = observed.get((provider, route.get("backend_route_id")))
         if efforts:
             _fill(route, efforts)
     return catalog

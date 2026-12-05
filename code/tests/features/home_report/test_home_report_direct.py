@@ -36,7 +36,7 @@ class HomeReportTests(unittest.TestCase):
     def test_unreadable_source_removes_workline(self):
         def read(name, args):
             if name == "GetLineage": return {"lineage": {"title": "A", "revision": 5}}
-            if name == "GetSharedState": return {"value": {"schema": "tfi.exploration-frontier.v1", "items": [
+            if name == "GetSharedState": return {"value": {"schema": "tfi.exploration-frontier", "items": [
                 {"id": "private", "title": "SECRET TITLE", "progress": "SECRET BODY", "sources": ["article_0123456789ab"]}]}}
             raise PermissionError("not readable")
         report = build_report({"kind": "lineage", "id": LINEAGE}, read=read)

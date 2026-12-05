@@ -2,19 +2,12 @@
 
 :module: execution.service
 """
-import threading
-from concurrent.futures import ThreadPoolExecutor
-
 import pytest
 
 from management_portal.execution.request_timing import observed_timing
-from management_portal.execution.service_settings import RETENTION_DAYS, ExecutionSettings
-from tests.support.database_test_support import connect
+from management_portal.execution.service_settings import ExecutionSettings
 
 TIMING = 'system:request-timing:enabled'
-DEFAULT_RETENTION = {name: default for name, (_minimum, _maximum, default) in RETENTION_DAYS.items()}
-# Settings these tests leave alone keep their defaults.
-UNTOUCHED = DEFAULT_RETENTION
 
 
 def test_reopen_settings_while_backup_holds_read_lock():
@@ -35,11 +28,7 @@ def test_reopen_settings_while_backup_holds_read_lock():
         backup.execute('LOCK TABLE service_settings IN ACCESS SHARE MODE')
         reopened = ExecutionSettings(database=BoundedDatabase())
         assert reopened.get()['model_request_timing_enabled'] is False
-        assert reopened.managed_workflow_keys() == {RECORDING}
-
-
-
-
+        assert reopened.managed_workflow_keys() == {TIMING}
 
 
 def test_harness_retention_is_validated_and_never_claims_a_workflow_key():
@@ -54,8 +43,6 @@ def test_harness_retention_is_validated_and_never_claims_a_workflow_key():
             settings.update_retention(invalid)
     assert ExecutionSettings().get()['harness_retention_days'] == 60
     assert settings.managed_workflow_keys() == set()
-
-
 
 
 def test_timing_projection_controls_persistence_without_changing_response():

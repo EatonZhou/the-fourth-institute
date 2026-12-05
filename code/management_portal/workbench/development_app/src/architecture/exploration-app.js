@@ -5,7 +5,7 @@ import { projectExplorationScope } from './exploration-model.js';
 import { createExplorationViewHost, instructionWorkbenchFactory } from './exploration-view-host.js';
 import { createExplorationSession } from './exploration-session.js';
 import { createExplorationFocus, readExplorationSemanticObject, readExecutionCapabilityFocus } from './exploration-focus.js';
-import { currentFeedbackEligible } from './exploration-current-source.js';
+import { currentFeedbackEligible, evidenceStatus } from './exploration-current-source.js';
 import { confirmFeedback } from '../shared/feedback.js';
 import { createExplorationGraph } from './exploration-graph.js';
 import { createInstructionWorkbench } from './instruction-workbench.js';
@@ -63,7 +63,7 @@ export async function mountExploration(root, context, { delivery, candidate = nu
       button(object.kind === 'protocol' ? '进入协议工作台' : '进入对象', () => session.navigate({kind: object.kind === 'protocol' ? 'protocol' : 'composition', objectId: id}), sourcePanel);
       for (const evidenceId of object.evidence_ids) {
         const evidence = bundle.model.evidence.find(item => item.id === evidenceId);
-        if (evidence) button(evidence.claim, () => readSource(evidenceId), sourcePanel);
+        if (evidence && evidenceStatus(bundle, evidence) !== 'removed') button(evidence.claim, () => readSource(evidenceId), sourcePanel);
       }
     },
     onEnter: route => session.navigate(route), onSource: id => readSource(id),
@@ -102,7 +102,8 @@ export async function mountExploration(root, context, { delivery, candidate = nu
     if (route.kind === 'composition' || route.kind === 'capability') {
       const projection = projectExecutionReading(projectExplorationScope(bundle.model, { rootId: route.objectId }), route.kind === 'capability' ? route.viewId : null);
       return { factory: createExplorationGraph, subject,
-        content: { ...projection, relatedObjectIds: projectDirectionHighlights(bundle.model, projection, direction), batchKey: bundle.batchKey } };
+        content: { ...projection, evidence: projection.evidence.filter(item => evidenceStatus(bundle, item) !== 'removed'),
+          relatedObjectIds: projectDirectionHighlights(bundle.model, projection, direction), batchKey: bundle.batchKey } };
     }
     if ((target?.catalog_id === 'hatg' && route.kind === 'protocol')
       || (route.mechanismId === 'web.m.isa-discovery-routing' && target?.mechanism_ids.includes(route.mechanismId))) {
@@ -134,7 +135,12 @@ export async function mountExploration(root, context, { delivery, candidate = nu
     activeDraft = null; draftEpoch++; context.sdk.cancelFeedback?.();
     sourcePanel.replaceChildren(); sourcePanel.hidden = false; sourcePanel.setAttribute('aria-label', '架构来源正文');
     button('关闭来源', () => { sourcePanel.hidden = true; }, sourcePanel);
-    sourcePanel.append(element('h2', source.claim || '架构来源'), element('p', source.ref));
+    sourcePanel.append(element('h2', source.claim || '架构来源'));
+    if (source.reviewStatus === 'removed') {
+      sourcePanel.append(element('p', '这条历史说明引用的源码文件已移除。'));
+      return;
+    }
+    sourcePanel.append(element('p', source.ref));
     if (source.reviewStatus) sourcePanel.append(element('p', source.reviewStatus === 'current'
       ? '已核实的当前来源；正文按本次访问读取。' : '历史或未确认的证据；保留原地址与摘录，不作为当前反馈依据。'));
     if (source.excerpt) sourcePanel.append(element('h3', '原记录摘录'), element('pre', source.excerpt));

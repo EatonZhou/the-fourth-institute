@@ -1,5 +1,4 @@
 import PortalDetailSurface from "./portal_detail_surface.mjs";
-// @classic PortalSettingsPanel
 export default (function () {
   "use strict";
 
@@ -195,7 +194,6 @@ export default (function () {
     const { loadAsset } = window.PortalUIPrimitives;
     await Promise.all([
       loadAsset("/static/portal_resident_menu.css").catch(() => {}),
-      loadAsset("/static/portal_detail_surface.js", {ready: () => PortalDetailSurface}),
     ]);
     const avatarModule = loadAsset("/static/portal_avatar_editor.js", { ready: () => window.PortalAvatarEditor });
     root.classList.add("userMenu");

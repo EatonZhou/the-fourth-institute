@@ -4,7 +4,6 @@ import PortalLineageWorkbenchSidebarSnapshot from "./lineage_workbench_sidebar_s
 import PortalLineageWorkbenchSidebarAgentList from "./lineage_workbench_sidebar_agent_list.mjs";
 import PortalLineageWorkbenchSidebarFavorites from "./lineage_workbench_sidebar_favorites.mjs";
 import PortalLineageWorkbenchSidebarReveal from "./lineage_workbench_sidebar_reveal.mjs";
-// @classic PortalLineageWorkbenchSidebar
 export default (() => {
   "use strict";
 

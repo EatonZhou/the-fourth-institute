@@ -127,7 +127,7 @@ python3 code/scripts/install_tfi_release retire --instance my_portal
 - **用 AI 协助注册后端**：如果不想手工在网页点点点，也可以直接让本机 Agent 通过 HATG ISA 或管理页完成配置，核心指令如下：
   - `ListProviders`（`include_runtime=false` 可快速读取接入目录；`refresh=true` 查询可用版本）
   - `RegisterProviderAccount`、`UpdateProviderAccountRegistration`、`DeleteProviderAccount`
-  - `OpenProviderAccountLogin`、`GetProviderAccountLogin`、`UpdateProviderAccountLogin`、`CancelProviderAccountLogin`
+  - `CreateProviderAccountLogin`、`GetProviderAccountLogin`、`UpdateProviderAccountLogin`、`CancelProviderAccountLogin`
   - `CreateModelApi`、`UpdateModelApi`、`ListModelApis`、`CheckModelApi`
   - `SetBackendUseScope` 调整账号或模型 API 的使用范围。
 - **目录与密钥边界**：

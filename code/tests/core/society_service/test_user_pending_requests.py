@@ -103,7 +103,7 @@ def test_pending_batches_queries_and_rechecks_permissions_next_call(resident_rec
     })
     projected.clear()
     assert len(_pending('CASE-A')) == 49
-    assert projected == [(resident, changed['message_id'])]
+    assert projected == []
 
 
 def test_pending_batches_identity_without_workspace_reads(resident_record, allowed, monkeypatch, record_property):
@@ -201,6 +201,23 @@ def _ask(repo, resident_id, input_author, *, text=CARD, origin_initiator=""):
     return repo.append_message(resident_id, asked)
 
 
+def _run_repair():
+    from management_common.tasks.attempts import attempt_scope
+    from management_portal.society_service import background_tasks as tasks
+    from management_portal.society_service.state_store import get_lineage_data_store
+
+    with get_lineage_data_store().database.transaction() as c:
+        queued = c.execute(f"SELECT task_id FROM {tasks.table()} WHERE kind=%s AND state='queued'",
+                           (tasks.REPAIR,)).fetchall()
+    assert queued
+    for row in queued:
+        with get_lineage_data_store().database.transaction() as c:
+            job = tasks.store.claim_one(c, "test-worker", tasks.REPAIR, row["task_id"],
+                                        owner_service="SocietyService", lease_seconds=90)
+        with attempt_scope(job):
+            tasks.repair(row["task_id"], job["payload"])
+
+
 def _answer(repo, resident_id, source):
     answer = {"message_id": question_answer_id(resident_id, source["message_id"]), "role": "user", "content_parts": [
         {"type": "text", "text": "定向"},
@@ -269,7 +286,7 @@ def test_repair_asks_the_user_who_merged_a_mailbox_input(resident_record, allowe
 
         patch.setattr(user_pending_questions, "rows_for", unavailable)
         repo.append_message(resident_id, asked)
-    user_pending_questions.maintain()
+    _run_repair()
     assert [item["source_message_id"] for item in _pending("CASE-A")] == [asked["message_id"]]
     assert _pending("someone-else") == []
 
@@ -373,8 +390,13 @@ def test_native_request_expires_with_its_turn(marked_round, allowed):
     """原生请求所在轮次结束后即失效，不再列出"""
     facade, repo, outer, inner, native, service, save = marked_round
     assert [item["source_message_id"] for item in _pending("CASE-A")] == [native["message_id"]]
-    save("userInputResponse", status="expired")
+    result = save("userInputResponse", status="expired")
+    repo.append_message(MEMBER, resident_input_queue_domain.build_message("agent", "", MEMBER, content_parts=[result]))
     assert _pending("CASE-A") == []
+    with repo.state_store.database.read() as c:
+        assert not c.execute("SELECT 1 FROM conversation_question_recipients WHERE "
+                             "source_resident_id=%s AND source_message_id=%s",
+                             (MEMBER, native["message_id"])).fetchone()
 
 
 def test_answer_native_request_with_persisted_execution(marked_round, allowed):
@@ -404,6 +426,10 @@ def test_cancelled_relay_drops_its_native_request(marked_round, allowed):
     repo.set_input_state(MEMBER, inner["message_id"], "cancelled")
     repo.set_input_state(facade["resident_id"], outer["message_id"], "cancelled")
     assert _pending("CASE-A") == []
+    with repo.state_store.database.read() as c:
+        assert not c.execute("SELECT 1 FROM conversation_question_recipients WHERE "
+                             "resident_id=%s AND source_message_id=%s",
+                             (facade["resident_id"], native["message_id"])).fetchone()
 
 
 def test_reading_at_the_facade_needs_conversation_and_answer_rights(marked_round, monkeypatch, allowed):
@@ -426,13 +452,13 @@ def test_an_unindexed_message_waits_for_housekeeping_without_read_repair(residen
     original = user_pending_questions.rows_for
     monkeypatch.setattr(user_pending_questions, "rows_for", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("x")))
     source = _ask(repo, resident_id, "CASE-A")
-    with pytest.raises(user_pending_questions.IndexNotReady) as refused:
+    with pytest.raises(user_pending_questions.PendingRepair) as refused:
         _pending("CASE-A")
     assert resident_id not in str(refused.value) and source["message_id"] not in str(refused.value)
     monkeypatch.setattr(user_pending_questions, "rows_for", original)
-    with pytest.raises(user_pending_questions.IndexNotReady):
+    with pytest.raises(user_pending_questions.PendingRepair):
         _pending('CASE-A')
-    user_pending_questions.maintain()
+    _run_repair()
     assert [item["source_message_id"] for item in _pending("CASE-A")] == [source["message_id"]]
     assert [item["source_message_id"] for item in _pending("CASE-A")] == [source["message_id"]]
 
@@ -446,68 +472,20 @@ def test_refresh_filters_finished_rows_without_writes(resident_record, monkeypat
     store = get_lineage_data_store()
     def count():
         with store.database.read() as connection:
-            return connection.execute('SELECT COUNT(*) AS n FROM user_pending_requests').fetchone()['n']
+            return connection.execute('SELECT COUNT(*) AS n FROM conversation_question_recipients').fetchone()['n']
     before = count()
-    assert before > 0
+    assert before == 0
     def forbidden(*args, **kwargs):
         raise AssertionError('refresh must not repair or write')
     with monkeypatch.context() as read:
         read.setattr(store.database, 'write', forbidden)
-        read.setattr(user_pending_questions, 'reindex', forbidden)
         assert _pending('CASE-A') == []
         assert _pending('CASE-A') == []
     assert count() == before
-    user_pending_questions.maintain()
-    assert count() == 0
 
 
-def test_cleanup_cursor_moves_past_waiting_questions(resident_record, allowed):
-    rid = resident_record['resident_id']
-    repo = resident_conversation_stream.get_repository()
-    sources = [_ask(repo, rid, 'CASE-A') for _ in range(3)]
-    sources.sort(key=lambda m: m['message_id'])
-    _answer(repo, rid, sources[-1])
-    for _ in range(4):
-        user_pending_questions.maintain(batch_size=1)
-    from management_portal.society_service.state_store import get_lineage_data_store
-    with get_lineage_data_store().database.read() as connection:
-        rows = connection.execute('SELECT source_message_id FROM user_pending_requests').fetchall()
-    assert {row['source_message_id'] for row in rows} == {m['message_id'] for m in sources[:-1]}
 
 
-def test_a_store_with_history_is_not_ready_until_backfilled(resident_record, monkeypatch, allowed):
-    """已有历史的库在回填前报未就绪；回填幂等，只登记仍在等待的问题"""
-    from management_portal.society_service.state_store import get_lineage_data_store
-
-    resident_id = resident_record["resident_id"]
-    repo = resident_conversation_stream.get_repository()
-    waiting = _ask(repo, resident_id, "CASE-A")
-    answered = _ask(repo, resident_id, "CASE-A")
-    _answer(repo, resident_id, answered)
-    store = get_lineage_data_store()
-    store.database.write(lambda connection: (
-        connection.execute("DELETE FROM user_pending_requests"),
-        connection.execute("DELETE FROM lineage_meta WHERE key=%s", (user_pending_questions.READY_KEY,)),
-    ))
-    try:
-        with pytest.raises(user_pending_questions.IndexNotReady) as refused:
-            _pending("CASE-A")
-        assert resident_id not in str(refused.value)  # Objects stay in the server log.
-        # One position per batch and no time left: each step indexes one batch, then resumes.
-        monkeypatch.setattr(user_pending_questions, "BACKFILL_BATCH_SIZE", 1)
-        steps = 1
-        while not user_pending_questions.backfill_step(time_budget_seconds=0):
-            steps += 1
-            assert steps < 200
-        assert steps > 1
-        with store.database.read() as connection:
-            indexed = connection.execute("SELECT source_message_id FROM user_pending_requests").fetchall()
-        assert [row["source_message_id"] for row in indexed] == [waiting["message_id"]]
-        assert [item["source_message_id"] for item in _pending("CASE-A")] == [waiting["message_id"]]
-        assert user_pending_questions.backfill_step() is True
-        assert [item["source_message_id"] for item in _pending("CASE-A")] == [waiting["message_id"]]
-    finally:
-        store.database.write(user_pending_questions.mark_ready)
 
 
 def test_named_recipient_users_are_asked(resident_record, allowed):
@@ -520,27 +498,161 @@ def test_named_recipient_users_are_asked(resident_record, allowed):
     assert [(row[0], row[3], row[5]) for row in rows] == [("case-b", resident_id, "question_set")]
 
 
-def test_backfill_thread_runs_to_ready_once(resident_record, monkeypatch, allowed):
-    """回填后台线程连续续批直到就绪，同一进程只起一个"""
+@pytest.mark.parametrize("ready", [True, False])
+def test_offline_cutover_preserves_only_open_slots_and_repeats(resident_record, allowed, ready):
+    """离线切换保留当前收件人，未完成过回填的库也保留全部待答卡。"""
+    from scripts.maintenance import questions as upgrade
+    from management_portal.society_service import user_pending_question_storage as storage
+
+    rid = resident_record["resident_id"]
+    repo = resident_conversation_stream.get_repository()
+    db = repo.state_store.database
+    with db.read() as c:
+        assert not upgrade.exists(c, "lineage_meta")
+        assert not upgrade.exists(c, "user_pending_requests")
+        assert upgrade.exists(c, storage.TABLE)
+    waiting, closed, answered = [_ask(repo, rid, "CASE-A") for _ in range(3)]
+    repo.close_question_set(rid, closed["message_id"], actor="CASE-A")
+    _answer(repo, rid, answered)
+    with db.transaction() as c, c.raw.transaction(force_rollback=True):
+        c.execute(f"DROP TABLE {storage.TABLE}")
+        c.execute("CREATE TABLE lineage_meta(key text PRIMARY KEY,value text NOT NULL)")
+        c.execute("CREATE TABLE user_pending_requests(user_id text,source_resident_id text,source_message_id text,resident_id text,created_at timestamptz DEFAULT now())")
+        if ready:
+            c.execute("INSERT INTO lineage_meta VALUES ('user_pending_requests','ready')")
+        for source in ([waiting, closed, answered] if ready else [closed]):
+            c.execute("INSERT INTO user_pending_requests(user_id,source_resident_id,source_message_id,resident_id) VALUES ('case-a',%s,%s,%s)",
+                      (rid, source["message_id"], rid))
+        assert upgrade.migrate_questions(c)["slots"] == 1
+        assert upgrade.migrate_questions(c) == {"already_current": True}
+        assert not upgrade.exists(c, "user_pending_requests")
+        listed = c.execute(f"SELECT user_id,resident_id,source_message_id FROM {storage.TABLE}").fetchall()
+        assert [(r["user_id"], r["resident_id"], r["source_message_id"]) for r in listed] == [
+            ("case-a", rid, waiting["message_id"])]
+
+
+def test_content_receipt_migration_preserves_replay_and_rejects_conflicts(resident_record):
+    """已有空载荷终态回执阻止重复投递，正常业务事实仍严格校验。"""
+    from scripts.maintenance import questions as upgrade
+    from management_portal.society_service import publication_tasks as pub
     from management_portal.society_service.state_store import get_lineage_data_store
 
-    resident_id = resident_record["resident_id"]
+    with get_lineage_data_store().database.transaction() as c:
+        kind = "society.followup"
+        rid = resident_record["resident_id"]
+        assert pub.stage(c, kind, "historical", {}, rid)
+        pub.store.record(c, kind, "historical", terminal="succeeded",
+                         merge={"result_ref": {"legacy_content_acknowledged": True, "notice_id": "keep"}})
+        assert upgrade.publication_receipts(c) == 1
+        assert upgrade.publication_receipts(c) == 0
+        assert not pub.stage(c, kind, "historical", {"new": 1}, rid)
+        assert pub.store.read_task(c, kind, "historical")["result_ref"] == {"notice_id": "keep"}
+        assert pub.stage(c, kind, "current", {"operation": "x"}, rid)
+        assert not pub.stage(c, kind, "current", {"operation": "x"}, rid)
+        with pytest.raises(ValueError, match="different business facts"):
+            pub.stage(c, kind, "current", {"operation": "y"}, rid)
+
+
+def test_tool_selection_conversion_preserves_operation_scope():
+    """同一工具的操作合并后仍保留原本的启用、必需和能力范围。"""
+    from scripts.maintenance.questions import convert_selections
+
+    rid = "tool_123456789abc"
+    def lookup(key):
+        assert key == "builtin:pulse"
+        return {"resource_id": rid, "capabilities": ["GetPulse", "PublishPulseItem"]}
+
+    raw = [{"ref": "application:pulse.read", "required": True},
+           {"ref": "application:pulse.publish", "required": True}]
+    expected = [{"ref": rid, "required": True, "capabilities": ["GetPulse", "PublishPulseItem"]}]
+    assert convert_selections(raw, lookup) == expected
+    assert convert_selections(expected, lookup) == expected
+    with pytest.raises(ValueError, match="different enabled/required"):
+        convert_selections([raw[0], {**raw[1], "required": False}], lookup)
+
+
+def test_drop_metadata_verifies_the_installed_move_fences(resident_record):
+    """咨询锁替代行锁后，两个绑定表的触发器都要匹配才允许删除旧表。"""
+    from scripts.maintenance import questions as upgrade
+    from management_portal.society_service import workspace_dependencies as fences
+    from management_portal.society_service.state_store import get_lineage_data_store
+
+    with get_lineage_data_store().database.transaction() as c, c.raw.transaction(force_rollback=True):
+        c.execute("CREATE TABLE lineage_meta(key text PRIMARY KEY,value text NOT NULL)")
+        c.execute("INSERT INTO lineage_meta VALUES ('schema','old')")
+        with pytest.raises(ValueError, match="advisory fence"), c.raw.transaction():
+            c.execute(f"DROP TRIGGER {fences._MOVE_FENCE} ON residents")
+            upgrade.drop_metadata(c)
+        c.execute("INSERT INTO lineage_meta VALUES ('unexpected','retain')")
+        with pytest.raises(ValueError, match="metadata keys"):
+            upgrade.drop_metadata(c)
+        c.execute("DELETE FROM lineage_meta WHERE key='unexpected'")
+        assert upgrade.drop_metadata(c) == 1
+        assert upgrade.drop_metadata(c) == 0
+        assert not upgrade.exists(c, "lineage_meta")
+
+
+def test_tool_cutover_previews_and_preserves_other_settings(resident_record, monkeypatch):
+    """预演与失败都回滚整批 Resident 设置，实际提交只替换旧工具引用。"""
+    from psycopg.types.json import Jsonb
+    from scripts.maintenance import questions as upgrade
+    from management_portal.society_service.state_store import get_lineage_data_store
+    rid = resident_record["resident_id"]
+    key = "tool_123456789abc"
+    old = "tool_987654321abc"
+    record = {"resource_id": old, "tool_key": "portal:pulse.read", "mount": {"type": "portal", "name": "GetPulse"}}
+    monkeypatch.setattr(upgrade, "list_tools", lambda: [record])
+    monkeypatch.setattr(upgrade, "get_tool_by_key", lambda k: {"resource_id": key, "capabilities": ["GetPulse"]})
+    with get_lineage_data_store().database.transaction() as c, c.raw.transaction(force_rollback=True):
+        settings = {"custom": {"keep": True}, "capability_config": {
+            "skills": [], "tools": [{"ref": old, "enabled": False}]}}
+        c.execute("UPDATE residents SET execution_settings_json=%s WHERE resident_id=%s", (Jsonb(settings), rid))
+        def read():
+            return c.execute("SELECT execution_settings_json FROM residents WHERE resident_id=%s", (rid,)).fetchone()[0]
+        assert upgrade.run("selections", check=True) == 1
+        assert read() == settings
+        assert upgrade.run("selections", check=False) == 1
+        settings["capability_config"]["tools"] = [{"ref": key, "enabled": False, "capabilities": ["GetPulse"]}]
+        assert read() == settings
+        assert upgrade.run("selections", check=False) == 0
+
+
+@pytest.mark.isolated_storage_shape
+def test_stopped_service_migration_entry_reads_local_owner_facts(resident_record, allowed):
+    """独立进程在停服窗口读取正式存储，预演完成后保留原模式。"""
+    import json
+    import subprocess
+    import sys
+    from management_common.runtime_configuration import configuration
+    from scripts.maintenance import questions as upgrade
+
     repo = resident_conversation_stream.get_repository()
-    waiting = _ask(repo, resident_id, "CASE-A")
-    store = get_lineage_data_store()
-    store.database.write(lambda connection: (
-        connection.execute("DELETE FROM user_pending_requests"),
-        connection.execute("DELETE FROM lineage_meta WHERE key=%s", (user_pending_questions.READY_KEY,)),
-    ))
+    rid = resident_record["resident_id"]
+    asked = _ask(repo, rid, "CASE-A")
+    db = repo.state_store.database
+    with db.transaction() as c:
+        c.execute("ALTER TABLE conversation_question_recipients RENAME TO saved_recipients")
+        c.execute("CREATE TABLE lineage_meta(key text PRIMARY KEY,value text NOT NULL)")
+        c.execute("INSERT INTO lineage_meta VALUES ('user_pending_requests','ready')")
+        c.execute("CREATE TABLE user_pending_requests AS SELECT user_id,source_resident_id,source_message_id,"
+                  "resident_id,created_at FROM saved_recipients WHERE source_message_id=%s", (asked["message_id"],))
     try:
-        monkeypatch.setattr(user_pending_questions, "BACKFILL_BATCH_SIZE", 1)
-        assert user_pending_questions.start_backfill(work_seconds=0, rest_seconds=0) is False
-        thread = user_pending_questions._BACKFILL_THREAD
-        assert user_pending_questions.start_backfill(work_seconds=0, rest_seconds=0) is False
-        assert user_pending_questions._BACKFILL_THREAD is thread
-        thread.join(timeout=60)
-        assert not thread.is_alive()
-        assert user_pending_questions.start_backfill() is True
-        assert [item["source_message_id"] for item in _pending("CASE-A")] == [waiting["message_id"]]
+        bootstrap = """
+import os, runpy, sys
+from dataclasses import replace
+from management_common.runtime_configuration import bind_configuration, configuration
+bind_configuration(replace(configuration(), database_url=os.environ['PORTAL_POSTGRES_TEST_DSN'],
+                           database_namespace=sys.argv.pop(1), notifications_enabled=False, watch_filesystem=False))
+runpy.run_module('scripts.maintenance.questions', run_name='__main__')
+"""
+        result = subprocess.run([sys.executable, "-c", bootstrap, configuration().database_namespace,
+                                 "questions", "--check"], capture_output=True, text=True, timeout=40)
+        assert result.returncode == 0, result.stderr
+        assert json.loads(result.stdout)["slots"] == 1
+        with db.read() as c:
+            assert upgrade.exists(c, "user_pending_requests")
+            assert not upgrade.exists(c, "conversation_question_recipients")
     finally:
-        store.database.write(user_pending_questions.mark_ready)
+        with db.transaction() as c:
+            c.execute("DROP TABLE user_pending_requests, lineage_meta")
+            c.execute("ALTER TABLE saved_recipients RENAME TO conversation_question_recipients")

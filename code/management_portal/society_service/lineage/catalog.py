@@ -1,4 +1,5 @@
 from __future__ import annotations
+from management_common.clock import utc_now
 
 import copy
 import threading
@@ -103,10 +104,10 @@ class LineageCatalog:
         clean_id = str(lineage_id or "").strip()
         if clean_id:
             from . import effect_script_journal as journal
-            from datetime import datetime, timezone
+            from datetime import datetime
             def remove() -> None:
                 journal.cancel_removed_effects(clean_id, None, reason="Lineage deleted",
-                    occurred_at=datetime.now(timezone.utc).isoformat())
+                    occurred_at=utc_now(clock=datetime).isoformat())
                 self.state_store.remove_lineage(clean_id, deleted_by=deleted_by)
             self.state_store.transaction(remove)
 

@@ -139,7 +139,7 @@ def test_workbench_update_publish_keeps_cas_and_permissions(resources, store, pe
     assert store.get(APP, "alice", published=True)["title"] == "Renamed"
 
 
-V2 = {"schema": "tfi.projection.v2", "sidebar": [{"id": "home", "title": "Home", "source": "package:main"}]}
+V2 = {"schema": "tfi.projection", "sidebar": [{"id": "home", "title": "Home", "source": "package:main"}]}
 APPLICATION = {"repo_id": "repo_0123456789ab", "directory": ".", "commit": "a" * 40, "entries": {"main": "page.html"}}
 
 

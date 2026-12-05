@@ -149,34 +149,6 @@ def test_scheme_and_entry_cas_rollback_and_revocation(database):
     assert snapshot(store)['user_authorizations'] == before['user_authorizations']
 
 
-def test_install_relaxes_user_authorizations_evidence_to_nullable_and_keeps_existing_rows(database):
-    store = Store(database)
-    store.install()
-    with store.transaction() as con:
-        store.record_user_authorization(
-            con, resident_id='resident_111111111111', message_id='legacy_msg',
-            a='UpdateUser', resource_id='profile', authorization_id='legacy_auth', credential_id='entry_legacy',
-            issuer='author', source_digest='legacy_digest', evidence='legacy evidence',
-            source_resident_id='resident_111111111111', bound_input_message_id='legacy_msg',
-            execution_id='exec_legacy', lifetime_seconds=None,
-        )
-        store.execute(con, "ALTER TABLE {s}.user_authorizations ALTER COLUMN evidence SET NOT NULL")
-    store.install()
-    with store.transaction() as con:
-        store.record_user_authorization(
-            con, resident_id='resident_111111111111', message_id='new_msg',
-            a='UpdateUser', resource_id='profile', authorization_id='new_auth', credential_id='entry_new',
-            issuer='resident_222222222222', source_digest='new_digest', evidence=None,
-            source_resident_id='resident_111111111111', bound_input_message_id='new_msg',
-            execution_id='exec_new', lifetime_seconds=None,
-        )
-        legacy = store.user_authorizations(con, 'resident_111111111111', 'legacy_msg')
-        created = store.user_authorizations(con, 'resident_111111111111', 'new_msg')
-    assert legacy[0]['evidence'] == 'legacy evidence'
-    assert created[0]['evidence'] is None
-    assert created[0]['issuer'] == 'resident_222222222222'
-
-
 @pytest.mark.parametrize('mode', ['permit', 'deny', 'disabled', 'task', 'duration', 'expired'])
 def test_existing_profile_grants_are_never_expanded_or_resurrected(database, mode):
     import time
@@ -207,3 +179,21 @@ def test_existing_profile_grants_are_never_expanded_or_resurrected(database, mod
     PARPermissions(store).current()
     assert not engine.decide('resident', [('UpdateUser', 'profile')])[0].allowed
     assert not snapshot(store)['scheme_entries']
+
+
+def test_offline_shape_migration_is_idempotent(database):
+    from scripts.migrate_permission_snapshot_shape import migrate
+
+    store = Store(database)
+    store.install()
+    with store.transaction() as con:
+        store.execute(con, "ALTER TABLE {s}.user_authorizations ALTER COLUMN evidence SET NOT NULL")
+        store.execute(con, "ALTER TABLE {s}.state DROP COLUMN path_version")
+    with database.readonly_snapshot() as con:
+        assert len(migrate(con, database.schema, apply=False)["changes"]) == 2
+    with store.transaction() as con:
+        assert len(migrate(con, database.schema, apply=True)["changes"]) == 2
+    with store.transaction() as con:
+        assert not migrate(con, database.schema, apply=True)["changes"]
+        snapshot = store.snapshot("reader", [], active=True)
+        assert snapshot.scheme_id == "default" and snapshot.version == 0

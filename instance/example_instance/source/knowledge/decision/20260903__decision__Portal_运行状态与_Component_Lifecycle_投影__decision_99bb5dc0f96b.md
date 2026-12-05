@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 17
+  number: 18
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T04:31:37Z"
+  updated_at: "2026-12-05T19:21:47Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_6199a7a36480"
 importance: 9
 metaness: 2
 ai_generated: true
@@ -69,14 +69,14 @@ Portal 启动、后台服务重启、发布激活或数据库暂时无法读取�
 
 ## 基本概念
 
-- **数据库结构标记**（schema marker）是 AgentData 的 `agent_store_meta` 表中 `key = 'schema'` 对应的描述标签。AgentData 存储负责实际数据库表结构的校验。
-- **运行状态**：用户路由器接口 `/__portal_router/status` 的返回内容，schema 为 `tfi.portal-runtime-status.v1`。它直接读取数据库，可在 Portal Web 不可用时回答。
+- **数据库结构标记**由 ExecutionService 的 AgentData 接口返回，供路由器诊断。
+- **运行状态**：用户路由器接口 `/__portal_router/status` 的返回内容，schema 为 `tfi.portal-runtime-status`。它直接读取数据库，可在 Portal Web 不可用时回答。
 - **实时健康**：Portal Web 处理状态请求时调用服务健康检查得到的结果。组件状态接口调用 SocietyService 与 ResourceService 的客户端检查，各自最多等待 2.25 秒。
-- **组件状态接口**：`GET /lineage/api/service-status` 和 `GET /resource/api/service-status`，schema 为 `tfi.portal-component-status.v1`。它们只由实时健康得出，交给页面的恢复组件使用。
+- **组件状态接口**：`GET /lineage/api/service-status` 和 `GET /resource/api/service-status`，schema 为 `tfi.portal-component-status`。它们只由实时健康得出，交给页面的恢复组件使用。
 - **构建标识**：环境变量 `PORTAL_BUILD_ID` 的值，进程启动时读取一次；未设置时为 `development`。它用于显示和诊断；组件是否加载了新代码，以重启后的健康检查为准。
 - **实例安装根目录**：已安装实例的根目录，下文的 `config/`、`runtime/` 都相对于它。
 - **激活 receipt**：一次发布激活的结果文件 `runtime/tfi-pair-publish-<id>-result.json`，由配对运行时 `scripts/tfi_development_runtime.py` 写出；`runtime/development-activation.json` 保存最近一次成功激活的结果。
-- **Worker 健康文件**：`runtime/worker-health.json`（路径由 `PORTAL_EXECUTION_WORKER_HEALTH_PATH` 指定），schema 为 `tfi.execution-worker-manager-health.v2`，由 Worker Manager 写出。
+- **Worker 健康文件**：`runtime/worker-health.json`（路径由 `PORTAL_EXECUTION_WORKER_HEALTH_PATH` 指定），schema 为 `tfi.execution-worker-manager-health`，由 Worker Manager 写出。
 - **`terminal` 与 `retryable`**：状态中的两个布尔字段。`terminal` 为真表示页面应停止自动恢复；`retryable` 为真表示稍后再读取可能得到不同结果。页面按这两个字段决定恢复策略。
 
 ## 设计点
@@ -111,11 +111,7 @@ Portal 启动、后台服务重启、发布激活或数据库暂时无法读取�
 
 ### 读取方式
 
-诊断标签的期望值默认取 `AGENT_DATA_SCHEMA`。共享数据库层先查询 AgentData 元数据表是否存在，有表时执行以下只读查询。
-
-```sql
-SELECT value FROM agent_store_meta WHERE key = 'schema'
-```
+路由器通过 ExecutionService 读取 AgentData 的结构标记。
 
 共享数据库层在进程第一次使用时建立连接池（最多等待 15 秒），并确保对应 schema 存在。连接失败、等待超时或查询错误归为数据库探测失败。
 

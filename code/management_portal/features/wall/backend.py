@@ -20,14 +20,16 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import urlencode
 
-from management_common.tasks import business_tasks; from ...society_service.resident import handoff as resident_handoff
+from management_common.tasks import business_tasks, runtime as task_runtime
+from ...society_service.resident import handoff as resident_handoff
 from ...society_service.errors import SocietyServiceBusy, SocietyServiceUnavailable
 from ...permission_system.access.portal_access_control import get_portal_access_store
 from ...runtime.shared_state import atomic_replace_text, exclusive_file_lock
 from .workflows import PROJECT_ACTIONS
 from ...resources.project_deletion_effects import exclusive as project_lifecycle_lock
 from management_common.state import reads as reading_state
-from .store import WallState, project_lock
+from . import schedules as schedule_tasks
+from .store import ProjectBusy, WallState, project_lock
 from . import cleanup_tasks
 from .documents import KINDS, POINT_FORMAT_HINT, RESOURCE_ID, Source, apply_importance, digest, importance, index_sources, inside, parse_points, source_diagnostics, index_file, frontmatter, point_markdown, public_point, read_source, read_resource_source_with_version, replace_point, write_source, metadata_comment, source_version, document_markdown, remove_index_reference, update_frontmatter, has_point_annotations
 from management_common.knowledge.metadata import validate_metaness
@@ -40,10 +42,6 @@ WALL_LOCK_ROOT = portal_path("runtime") / "locks" / "wall"
 SCAN_TTL = 60
 _CACHE: dict[tuple[str, str], dict[str, Any]] = {}
 _CACHE_LOCK = threading.RLock()
-_RUNTIME_LOCK = threading.Lock()
-_RUNTIME_STARTED = False
-_RUNTIME_STOP: threading.Event | None = None
-_RUNTIME_THREAD: threading.Thread | None = None
 
 
 def _default_project() -> dict[str, Any]:
@@ -241,6 +239,7 @@ def _release_registration(record, actor, *, orphan):
     try:
         release(record, actor, _read_state(), blocks=None)
         with _state_store().transaction() as connection:
+            schedule_tasks.cancel(connection, key)
             _change(remove)
             reading_state.forget_conversation(connection, "wall:" + key)
             from .fixture_lifecycle import record_removal
@@ -1257,6 +1256,8 @@ def _run_active_job(job: dict[str, Any]) -> None:
             return
         result = _result(str(response.get("message") or ""))
         _finish(record, job, result)
+    except ProjectBusy:
+        return  # The same task observes its completed input again on its next attempt.
     except Exception as exc:
         latest = _read_state()["jobs"].get(job_id, {})
         receipt = failure_payload(exc)
@@ -1307,8 +1308,9 @@ def _expire_cleanup(task_id, payload, reason):
 
 
 def register_handlers():
-    business_tasks.register(cleanup_tasks.KIND, _run_cleanup, _expire_cleanup, on_cancel=_run_cleanup)
-    business_tasks.register(JOB_KIND, _run_job, _expire_job)
+    task_runtime.register(cleanup_tasks.KIND, _run_cleanup, _expire_cleanup, on_cancel=_run_cleanup)
+    task_runtime.register(schedule_tasks.KIND, _run_schedule, _expire_schedule)
+    task_runtime.register(JOB_KIND, _run_job, _expire_job)
 
 
 def automation(payload: dict[str, Any], actor: str) -> dict[str, Any]:
@@ -1336,13 +1338,21 @@ def automation(payload: dict[str, Any], actor: str) -> dict[str, Any]:
                             "backend_route_id": value["backend_route_id"]}
     def save(data):
         record = data["projects"][key]
+        before = schedule_tasks.plans(record)
         record["automation"] = {**value, "last_run": record.get("automation", {}).get("last_run", 0)}
         for name, config in configured.items():
             previous = record.setdefault("schedules", {}).get(name, {})
             record["schedules"][name] = {**config, "last_run": previous.get("last_run", 0)}
+        after = schedule_tasks.plans(record)
+        for name in ("analyse", *configured):
+            if after[name] != before.get(name):
+                schedule_tasks.cancel(conn, key, name)
+                schedule_tasks.enqueue(conn, key, name, after[name])
         return record
-    saved = _change(save)
-    start_runtime()
+
+    with project_lock(key), _state_store().transaction() as conn:
+        project(key, actor, write=True)
+        saved = _change(save)
     _notify_board(key, "project")
     return {"automation": saved["automation"], "schedules": saved.get("schedules", {})}
 
@@ -1447,93 +1457,44 @@ def release_test_fixtures(root: Path, manifest: dict[str, Any], actor: str, *, t
     return {'projects': removed_projects, 'items': len(removed_items)}, errors
 
 
-def _tick() -> float | None:
-    data = _state_store().read_maintenance(now=time.time())
-    next_due = None
-    for key, record in data["projects"].items():
-        if record.get('deleting'):
-            continue
-        plans = {"analyse": record.get("automation", {}), **record.get("schedules", {})}
-        for name, auto in plans.items():
-            if not auto.get("enabled") or not auto.get("actor"):
-                continue
-            due = auto.get("last_run", 0) + auto.get("interval_minutes", 60) * 60
-            if due > time.time():
-                next_due = due if next_due is None else min(next_due, due)
-                continue
-            following = time.time() + auto.get("interval_minutes", 60) * 60
-            next_due = following if next_due is None else min(next_due, following)
-            if _state_store().claim_schedule(key, name, now=time.time()):
-                _notify_board(key, "project")
-                try:
-                    action({"project": key, "action": name, "backend_route_id": auto.get("backend_route_id", "")}, auto["actor"])
-                except Exception as exc:
-                    LOG.warning("WALL scheduled %s %s: %s", name, key, exc)
+def _run_schedule(task_id, payload, *, expired=False):
+    from management_common.tasks import store as tasks
 
-    return next_due
-
-
-def _wait_for_schedules(stop):
-    from management_common.portal.database import _database_schema, portal_database_url
-    from management_common.postgres_notifications import listen, notifications
-    from management_common.state.notifications import CHANNEL
-
-    prefix = f"{_database_schema('portal_wall')}:wall_schedule:"
-    with listen(portal_database_url(), CHANNEL, connect_timeout=3) as subscription:
-        # LISTEN is active before reading deadlines. A commit during the read
-        # remains queued even if the next plan is hours away.
-        while not stop.is_set():
-            due = _tick()
-            while not stop.is_set():
-                wait = 5 if due is None else min(5, due - time.time())
-                if wait <= 0:
-                    break
-                with notifications(subscription, timeout=wait, stop_after=256) as events:
-                    if any(event.payload.startswith(prefix) for event in events):
-                        break
-
-
-def start_runtime() -> None:
-    global _RUNTIME_STARTED, _RUNTIME_STOP, _RUNTIME_THREAD
-    # Keep one maintenance thread per Web process. WALL owns durable job state;
-    # the deployment label does not disable this process-local lifecycle hook.
-    with _RUNTIME_LOCK:
-        if _RUNTIME_STARTED:
+    key, name = payload["project"], payload["action"]
+    with project_lock(key), _state_store().transaction() as conn:
+        attempt = tasks.current_attempt()
+        if attempt and not tasks.lock_attempt(conn, attempt, state=attempt["state"],
+                                              unexpired=not expired, uncancelled=True):
             return
-        stop = threading.Event()
-        def loop():
-            while not stop.is_set():
+        task = tasks.read_task(conn, schedule_tasks.KIND, task_id)
+        if not task or task["state"] not in tasks.OPEN_STATES:
+            return
+        row = conn.execute("SELECT automation,schedules,deleting FROM wall_projects WHERE id=%s",
+                           (key,)).fetchone()
+        plan = schedule_tasks.plans(dict(row)).get(name) if row and not row["deleting"] else None
+        if plan and plan.get("enabled") and plan.get("actor") == task["actor"]:
+            if not expired:
+                delay = plan.get("last_run", 0) + plan.get("interval_minutes", 60) * 60 - time.time()
+                if delay > 0:
+                    return delay
                 try:
-                    _wait_for_schedules(stop)
-                except Exception:
-                    LOG.exception("WALL schedule subscription failed")
-                    try:
-                        _tick()
-                    except Exception:
-                        LOG.exception("WALL schedule reconciliation failed")
-                    stop.wait(5)
-        thread = threading.Thread(target=loop, daemon=True, name="wall-maintenance")
-        thread.start()
-        # Publish ownership only after successful startup. Failed admission
-        # must leave both the next start and an intervening stop retryable.
-        _RUNTIME_STARTED, _RUNTIME_STOP, _RUNTIME_THREAD = True, stop, thread
+                    _action({"project": key, "action": name,
+                             "backend_route_id": plan.get("backend_route_id", "")}, task["actor"])
+                except (ValueError, PermissionError) as exc:
+                    LOG.warning("WALL scheduled %s %s: %s", name, key, exc)
+                plan["last_run"] = time.time()
+                column = "automation" if name == "analyse" else "schedules"
+                from psycopg.types.json import Jsonb
+                conn.execute(f"UPDATE wall_projects SET {column}=%s WHERE id=%s",
+                             (Jsonb(row[column]), key))
+                _notify_board(key, "project")
+            schedule_tasks.enqueue(conn, key, name, plan)
+        tasks.record(conn, schedule_tasks.KIND, task_id, terminal="failed" if expired else "succeeded",
+                     values={"last_error": "Schedule deadline elapsed"} if expired else None)
 
 
-def stop_runtime() -> None:
-    global _RUNTIME_STARTED, _RUNTIME_STOP, _RUNTIME_THREAD
-    with _RUNTIME_LOCK:
-        if _RUNTIME_STOP:
-            _RUNTIME_STOP.set()
-        thread = _RUNTIME_THREAD
-        _RUNTIME_STARTED, _RUNTIME_STOP, _RUNTIME_THREAD = False, None, None
-    if thread:
-        thread.join(timeout=6)
-
-
-def web_lifespan():
-    """Run WALL maintenance while Web runs (``web.lifespan``)."""
-    start_runtime()
-    return stop_runtime
+def _expire_schedule(task_id, payload, reason):
+    _run_schedule(task_id, payload, expired=True)
 
 
 def source_document(key: str, address: str, actor: str) -> dict[str, Any]:

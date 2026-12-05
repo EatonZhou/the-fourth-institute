@@ -13,10 +13,10 @@ to the Conversation from the Execution's events.  Both build it from the
 event, which carries the message's identity and time.
 """
 from __future__ import annotations
+from management_common.clock import utc_now
 
 import secrets
 from collections.abc import Mapping
-from datetime import datetime, timezone
 from typing import Any
 
 from management_common.message_identity import derived_message_identity
@@ -33,7 +33,7 @@ def stamp_recovery_input(execution_id: str, details: Mapping[str, Any]) -> dict[
     stamped.setdefault("message_id", derived_message_identity(
         "harness-recovery-input", execution_id or "unknown", secrets.token_hex(8),
     ))
-    stamped.setdefault("created_at", datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z"))
+    stamped.setdefault("created_at", utc_now().isoformat(timespec="milliseconds").replace("+00:00", "Z"))
     return stamped
 
 

@@ -50,7 +50,8 @@ def test_hold_resume_persists_original_envelope_order_and_public_revision(team):
     assert [item["user_message_id"] for item in _read(resident_id)["queue"]] == [e["user_message_id"] for e in entries[1:]]
 
 
-def test_held_queue_is_skipped_after_failure_and_all_held_waits_without_admission(team):
+def test_held_queue_is_skipped_after_failure_and_all_held_waits_without_admission(team, monkeypatch):
+    _open_without_worker(team, monkeypatch)
     resident_id, entries = _queue(team, 3)
     first, last = (e["user_message_id"] for e in entries[1:])
     assert _hold(team, resident_id, first).status == "committed"
@@ -59,18 +60,21 @@ def test_held_queue_is_skipped_after_failure_and_all_held_waits_without_admissio
     assert inputs.promote_queue_after_failed_execution(job, resident_id, "2026-11-16T09:00:01Z", "failed", {})
     assert job["user_message_id"] == last
     assert [i["user_message_id"] for i in job["queue"]] == [first]
+    work.write(records.find_resident(resident_id), job)
     job["failure_message_persisted_at"] = "2026-11-16T09:00:02Z"
     assert inputs.promote_queue_after_failed_execution(job, resident_id, "2026-11-16T09:00:03Z", "failed", {})
     work.write(records.find_resident(resident_id), job)
     persisted = _read(resident_id)
-    assert persisted["user_message_id"] == first
-    assert work.is_execution_held(persisted)
+    assert not persisted.get("execution_id")
+    assert persisted["queue"][0]["user_message_id"] == first
+    assert work.is_mailbox_held(persisted["queue"][0])
     assert not persisted.get("intake_admitted_at")
     assert not work.continuation_needed(records.find_resident(resident_id), persisted)
+    protocol.change_resident_state(resident_id, ACTOR, state_domain="intake", transition="close")
     assert _hold(team, resident_id, first, False).status == "committed"
     assert not work.is_mailbox_held(_read(resident_id))
     # Resuming one message must not override the Resident's separate closed gate.
-    assert work.is_intake_held(_read(resident_id))
+    assert not _read(resident_id).get("execution_id")
 
 
 def test_hold_refuses_admitted_head_and_unknown_message(team):
@@ -148,9 +152,9 @@ def test_open_intake_normal_completion_skips_held_then_new_delivery_skips_held_h
     assert admitted["user_message_id"] == human_id
     assert admitted["intake_admitted_at"]
     assert [i["user_message_id"] for i in admitted["queue"]] == [held_id]
-    assert _finish_current(resident_id)
+    assert not _finish_current(resident_id)
     held_head = _read(resident_id)
-    assert held_head["user_message_id"] == held_id and work.is_execution_held(held_head)
+    assert not held_head.get("execution_id") and held_head["queue"][0]["user_message_id"] == held_id
     assert not work.continuation_needed(records.find_resident(resident_id), held_head)
     # Ordinary actual intake owner receives the next human input, keeping its
     # canonical envelope and original ID, while the Agent's held input waits.
@@ -200,7 +204,7 @@ def test_all_held_head_reorders_merges_splits_and_cancels_as_waiting_input(team,
     a, b, c = (e["user_message_id"] for e in entries[1:])
     for mid in (a, b, c):
         assert _hold(team, resident_id, mid).status == "committed"
-    assert _finish_current(resident_id)
+    assert not _finish_current(resident_id)
     moved = instruction(team, "MoveMailboxItems", {"resident_id": resident_id, "message_id": a, "after_message_id": c})
     assert moved.status == "committed", moved.error
     pending = instruction(team, "GetMailbox", {"resident_id": resident_id}).result["pending"]
@@ -209,8 +213,8 @@ def test_all_held_head_reorders_merges_splits_and_cancels_as_waiting_input(team,
     merged = instruction(team, "MergeMailboxItems", {"resident_id": resident_id, "message_ids": [b, c]})
     assert merged.status == "committed", merged.error
     group_id = merged.result["group_message_id"]
-    assert _read(resident_id)["user_message_id"] == group_id
-    assert work.is_mailbox_held(_read(resident_id))
+    assert _read(resident_id)["queue"][0]["user_message_id"] == group_id
+    assert work.is_mailbox_held(_read(resident_id)["queue"][0])
     queue = instruction(team, "GetConversation", {"resident_id": resident_id}).result["queue"]["items"]
     assert [item["message_id"] for item in queue] == [group_id, a]
     assert queue[0]["held"] is True
@@ -222,8 +226,8 @@ def test_all_held_head_reorders_merges_splits_and_cancels_as_waiting_input(team,
     assert split.status == "committed", split.error
     assert [i["message_id"] for i in instruction(team, "GetMailbox", {"resident_id": resident_id}).result["pending"]] == [b, c, a]
     assert instruction(team, "CancelInput", {"resident_id": resident_id, "message_id": b}).status == "committed"
-    assert _read(resident_id)["user_message_id"] == c
-    assert work.is_execution_held(_read(resident_id))
+    assert _read(resident_id)["queue"][0]["user_message_id"] == c
+    assert not _read(resident_id).get("execution_id")
 
 
 @pytest.mark.parametrize("nested", [False, True], ids=["jsonb-direct", "jsonb-nested"])
@@ -265,7 +269,7 @@ def test_real_runner_finishes_human_followup_and_stops_before_held_agent_input(r
     executions.run_resident_execution(resident_id, first["continuation_id"])
     assert sent == ["message_first_turn", waiting[1]]
     held = work.read(resident_record)
-    assert held["user_message_id"] == waiting[0] and work.is_execution_held(held)
+    assert not held.get("execution_id") and held["queue"][0]["user_message_id"] == waiting[0]
     assert not held.get("intake_admitted_at")
     assert not work.continuation_needed(resident_record, held)
 
@@ -273,3 +277,36 @@ def test_real_runner_finishes_human_followup_and_stops_before_held_agent_input(r
 # Import the formal isolated-PG Family fixture; no production Family or route
 # is created or invoked by these tests.
 from tests.support.family_mailbox_projection_test_support import grouped_family  # noqa: E402,F401
+
+
+def test_stale_queue_write_rolls_back_and_keeps_tail(team):
+    rid, entries = _queue(team, 3)
+    stale = _read(rid)
+    stale["queue"].pop()
+    with pytest.raises(ValueError, match="Unfinished Resident input"):
+        work.write(records.find_resident(rid), stale)
+    assert [i["user_message_id"] for i in _read(rid)["queue"]] == [e["user_message_id"] for e in entries[1:]]
+
+
+def test_usage_rejection_retains_original_envelope_and_manual_close(team, monkeypatch):
+    from management_portal.society_service import background_tasks as tasks
+    from management_portal.society_service.resident import quota_rejection, execution_storage
+    from management_portal.society_service.state_store import get_lineage_data_store
+
+    _open_without_worker(team, monkeypatch)
+    rid, _ = _queue(team, 2)
+    record = records.find_resident(rid)
+    before = _read(rid)
+    with records.state_lock(rid):
+        assert quota_rejection.defer(record, before, "2026-12-05T12:10:00Z")
+    after = _read(rid)
+    assert not after.get("execution_id")
+    original = execution_storage.queue_input(before)
+    assert after["queue"] == [{**original, "retry_of_execution_id": before["execution_id"]}, *before["queue"]]
+    assert resident_conversation_stream.get_repository().input_state(rid, before["user_message_id"])["state"] == "queued"
+    with get_lineage_data_store().database.read() as c:
+        task = tasks.store.read_task(c, tasks.QUOTA_REJECTION, before["execution_id"])
+    assert task["payload"]["message_id"] == before["user_message_id"]
+    protocol.change_resident_state(rid, ACTOR, state_domain="intake", transition="close")
+    assert quota_rejection.recover(task["task_id"], task["payload"]) is None
+    assert not records.find_resident(rid)["intake_open"]

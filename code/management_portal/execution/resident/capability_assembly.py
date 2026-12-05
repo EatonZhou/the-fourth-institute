@@ -200,7 +200,7 @@ def prepare(invocation: Any, context: Any) -> Any:
                              "observation": "found", "delivery": "not_sent", "application": application})
         guarded.append(_guard(tool, context))
     frozen_config = {**config, "tools": [item for item in config.get("tools", []) if not is_mcp(item["ref"])]}
-    snapshot = {"schema": "tfi.resident-assembly.v1", "resident_id": resident_id,
+    snapshot = {"schema": "tfi.resident-assembly", "resident_id": resident_id,
                 "execution_id": request.execution_id, "provider": request.provider,
                 "backend_session_id": str(invocation.session.backend_session_id or ""),
                 "backend_route_id": str(invocation.session.backend_route_id or ""),

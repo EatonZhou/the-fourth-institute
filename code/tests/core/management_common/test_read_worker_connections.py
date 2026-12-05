@@ -13,25 +13,27 @@ import pytest
 from management_common.portal.database import portal_database
 
 
-def test_projection_and_service_pool_lifetimes_do_not_alias(monkeypatch):
-    """投影读连接池与服务连接池互不共用，关闭投影池不影响服务池"""
-    configure_runtime(society_read_worker=False)
+@pytest.fixture(autouse=True)
+def isolated_read_process_endpoint():
+    from psycopg.conninfo import make_conninfo
+    from management_common.portal.database import portal_database_url
+    configure_runtime(database_url=make_conninfo(portal_database_url(), application_name="reader_process"))
+
+
+def test_closing_one_owner_preserves_other_domains():
     service = portal_database(schema="reader_lifetime", max_size=2)
-    configure_runtime(society_read_worker=str('1').lower() not in {'0', 'false', 'no', 'off', ''})
-    projection = portal_database(schema="reader_lifetime", max_size=2)
+    other = portal_database(schema="another_owner", max_size=1)
     try:
-        with service.read() as service_connection:
-            assert service_connection.execute("SELECT 1").fetchone()[0] == 1
-        with projection.read() as projection_connection:
-            assert service._pool is not projection._pool
-            assert service_connection.raw is not projection_connection.raw
-        projection.close()
-        assert projection_connection.raw.closed
-        with service.read() as c:
-            assert c.execute("SELECT 2").fetchone()[0] == 2
+        with service.read() as connection:
+            pid = connection.execute("SELECT pg_backend_pid()").fetchone()[0]
+        with other.read() as connection:
+            assert connection.execute("SELECT pg_backend_pid()").fetchone()[0] == pid
+        other.close()
+        with service.read() as connection:
+            assert connection.execute("SELECT pg_backend_pid()").fetchone()[0] == pid
     finally:
         service.close()
-        projection.close()
+        other.close()
 
 
 def test_frequent_projection_reads_share_bounded_pool_across_domains(monkeypatch):

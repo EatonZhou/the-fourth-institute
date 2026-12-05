@@ -183,7 +183,7 @@ def test_web_lifespan_registers_durable_work_on_every_start(monkeypatch):
     monkeypatch.setattr(runtime.Scanner, "start", lambda scanner: started.append(set(scanner.handlers)))
     monkeypatch.setattr(runtime.Scanner, "stop", lambda scanner: None)
     for _ in range(2):
-        stop = runtime.web_lifespan(portal_features.contributions("business_tasks.handlers"))
+        stop = runtime.service_lifespan("Web", portal_features.contributions("business_tasks.handlers.Web"))
         stop()
 
     expected = {"paper-summary", "paper-assets", "paper-deep-read", "paper-exp", "paper-review",

@@ -247,15 +247,6 @@ def _materialize_queued_agent_data_fork(
     )
 
 
-def materialize_pending_agent_data_fork(
-    resident: dict[str, Any],
-    actor: str,
-) -> None:
-    spec = resident.pop("_pending_agent_data_fork", None)
-    if isinstance(spec, Mapping):
-        materialize_agent_data_fork(resident_domain_common.record_resident_id(resident), spec, actor)
-
-
 def create_exact_resident_session(
     record: dict[str, Any],
     job: dict[str, Any],

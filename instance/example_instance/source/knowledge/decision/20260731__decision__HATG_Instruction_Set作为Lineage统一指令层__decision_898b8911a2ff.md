@@ -12,10 +12,10 @@ links:
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/hatg/contracts.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/serve_management_portal.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_society_service.js
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_resident_service.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_resident_service.mjs
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/hatg_panel.js
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_chat_workspace.js
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/workbench_studio.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_chat_workspace.mjs
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/workbench_studio.mjs
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/primitive_definitions.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/primitives.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/handoff_backend.py
@@ -55,12 +55,12 @@ links:
   derived_from:
   - thinking_ca8f397a47de
 version:
-  number: 141
+  number: 142
   created_at: "2026-07-31"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-12-05T09:26:05Z"
+  updated_at: "2026-12-05T19:21:26Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -175,7 +175,7 @@ Resident 调用指令时，入口自动带上幂等键：模型发出的工具�
 
 ```json
 {
-  "schema": "tfi.hatg-instruction.v2",
+  "schema": "tfi.hatg-instruction",
   "instruction": "ForkResident",
   "arguments": {"source_resident_id": "resident_1a2b3c4d5e6f", "title": "方案 B"},
   "idempotency_key": "fork-plan-b-20260928"
@@ -184,7 +184,7 @@ Resident 调用指令时，入口自动带上幂等键：模型发出的工具�
 
 | 字段 | 规则 |
 | --- | --- |
-| `schema` | 可省略；显式指定时必须精确等于 `tfi.hatg-instruction.v2`。其他名称或版本均拒绝；参数、授权和幂等语义保持不变。 |
+| `schema` | 可省略；显式指定时必须精确等于 `tfi.hatg-instruction`。其他名称或版本均拒绝；参数、授权和幂等语义保持不变。 |
 | `instruction` | 指令名，使用 UpperCamelCase，只含英文字母和数字，长度 2–80。未登记的名称直接失败。 |
 | `arguments` | 业务参数对象。要操作的对象一律用统一 ID 写在参数中，例如 `resident_id`、`lineage_id` 或资源地址。未声明的参数会被拒绝。可选参数显式写成 `null` 时视为没有提供，幂等指纹也按省略处理；类型为 `any` 的参数保留 `null` 作为业务值。 |
 | `idempotency_key` | 可选，最长 240 字符。提供时，恢复窗口内同一调用者用同一个键重复提交同一条指令，不重复执行原操作；执行记录已到期回收的旧键被拒绝，调用者须先核对业务结果再决定是否以新键提交。不提供时，每次提交都会执行，重试同一调用会再执行一次。Resident 通过 Harness 工具或命令行调用时，入口自动补上幂等键（见“调用入口”）。只读指令忽略此字段。 |
@@ -196,7 +196,7 @@ Lineage 运行中产生的指令（例如 Effect 生成的指令）属于哪一�
 
 ## 返回格式
 
-新返回结果使用 `tfi.hatg-instruction-result.v2`；读取只接受该精确格式（decision_463fd3e76150），回执字段或执行语义保持不变：
+新返回结果使用 `tfi.hatg-instruction-result`；读取只接受该精确格式（decision_463fd3e76150），回执字段或执行语义保持不变：
 
 | 字段 | 含义 |
 | --- | --- |
@@ -204,7 +204,7 @@ Lineage 运行中产生的指令（例如 Effect 生成的指令）属于哪一�
 | `instruction` | 执行的指令名。 |
 | `status` | `committed` 表示已执行完成，`failed` 表示失败。 |
 | `replayed` | 为 `true` 时表示本次命中了已经完成的同一请求，操作没有重复执行。 |
-| `result` | 成功时的结果对象，内容由各指令说明。重复请求返回原操作产生的对象引用：登记时保存的对象 ID，以及该指令声明中标为重放保留的结果字段；调用者通过对应的读取指令取得对象的最新展示内容，重放结果不保证与首次响应逐字段相同（weihao 2026-11-27）。 |
+| `result` | 成功时的结果对象，内容由各指令说明。重复请求返回原操作产生的对象引用：登记时保存的对象 ID，以及该指令声明中标为重放保留的结果字段；调用者通过对应的读取指令取得对象的最新展示内容，重放结果不保证与首次响应逐字段相同。 |
 | `error` | 失败时的错误对象。 |
 
 错误对象包含 `code`（机器可读的错误码）、`message`（可显示的说明）、`retryable`（能否用同一调用重试）、`commit_state`（`committed`、`not_committed` 或 `unknown`，说明领域修改是否已经提交）和 `details`（结构化细节）。常用错误码如下：
@@ -417,7 +417,7 @@ Lineage 运行中产生的指令（例如 Effect 生成的指令）属于哪一�
 ## 重试、幂等与并发
 
 - **传输失败、超时或拥有服务暂时不可用时，带幂等键的调用保留原键重试。** 浏览器对进行中、投影待完成和 `instruction.owner_unavailable` 使用有限退避重试，保持参数和幂等键不变；取消操作立即停止等待，超出次数后保留原错误。 恢复窗口内得到的是已登记结果、进行中状态或等待恢复的结果；窗口记录已回收的旧键被明确拒绝，不能因响应丢失就换键盲目重做。不带幂等键的调用重试会再执行一次。
-- **瞬时失败不占用幂等键。** 失败的 `retryable` 为 `true` 且 `commit_state` 为 `not_committed`（例如 `lineage.busy`、`instruction.owner_unavailable`）时，内核不把它保存为这个键的终态结果，而是释放这次请求的登记；调用者用同一个键、同样的内容重新提交，会重新执行，不会被重放为失败（weihao 2026-11-27）。终态失败（参数错误、权限不足、对象不存在、已提交后的失败等）仍作为该键的结果保存并重放。
+- **瞬时失败不占用幂等键。** 失败的 `retryable` 为 `true` 且 `commit_state` 为 `not_committed`（例如 `lineage.busy`、`instruction.owner_unavailable`）时，内核不把它保存为这个键的终态结果，而是释放这次请求的登记；调用者用同一个键、同样的内容重新提交，会重新执行，不会被重放为失败。终态失败（参数错误、权限不足、对象不存在、已提交后的失败等）仍作为该键的结果保存并重放。
 - **版本冲突后重新读取再决定。** 只有调用者提供了 `expected_version` 才会出现版本冲突。调用者读取对象的当前内容，按新内容重新决定修改；使用幂等键时为新的修改换一个新键，旧键搭配新参数会被判为冲突。
 - **权限、参数和业务规则拒绝不自动重试。** 调用者修正原因后作为新请求提交。
 - **按服务归属保存指令记录。** Society、Resource、Execution 和 Web 各自读写 `instruction_receipts.instruction_executions` 的所属分区。每个服务独立处理幂等键、执行锁、恢复和清理。发行档案携带分区定义，运行记录和防重摘要留在源实例。

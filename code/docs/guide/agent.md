@@ -15,7 +15,6 @@
 | 已经登录、正在调用指令 | `ListInstructions` 的结果带 `guide` 字段，即本文地址 |
 | 有命令行客户端 | `python3 portal_user.py --url <Portal 地址> guide` 打印本文，不需要凭据 |
 
-> **版本说明。** 本文描述的指引入口、Mailbox 条目中的 `latest_message_id` 与 `input_message_id`、领取邀请响应中的 `personal_ama`、邀请预览端点，以及 `portal_user.py` 的 `guide`、`list`、`schema`、`watch` 子命令和 `join --expires-in-days`，需要 2026-10-13 之后发布的 Portal 版本。更早的 Portal 没有这些入口；其余指令和调用规则不受影响。2026-10-18 起读取自己的 Mailbox 用 `GetMailbox`（`user_id` 为你的用户名），原来单独列出 Mailbox 的指令已经并入它；`GetUser` 的 `username` 改为必填，读取自己时也要写明用户名。用户分类示例：一般用户依默认规则访问；实习用户仅获得显式项目表项；管理员由本站明确配置。
 >
 > `GetUser`、`GetMailbox` 等日常指令的结果不带指引地址。长期运行、不再调用 `ListInstructions` 的客户端，请自己记下 `<Portal 地址>/guide/agent.md`。本文没有版本号，但这个地址的响应带 `ETag` 头，内容一变它就变：记下上次读到的 `ETag`，在 Portal 升级后或调用出现意外错误时带上 `If-None-Match: <上次的 ETag>` 重新请求：指引没有变化时返回 304 且不带正文，有变化时返回 200 和新的全文。
 
@@ -139,7 +138,7 @@ Content-Type: application/json
 
 ```json
 {
-  "schema": "tfi.hatg-instruction-result.v2",
+  "schema": "tfi.hatg-instruction-result",
   "instruction_id": "inst_web_...",
   "instruction": "GetUser",
   "status": "committed",

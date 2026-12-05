@@ -1,14 +1,14 @@
+const {scriptTag} = require('../../support/native_fixture_modules.cjs');
 // Exercise host integration with real DocumentSession and Preview; only transport
 // and independently owned adapters are fixtures. Live auth is a separate check.
 const {chromium} = require("../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright");
 const homeAction = require('./home_dialogue_controls.cjs');
 const fs = require('node:fs'), path = require('node:path'), http = require('node:http'), assert = require('node:assert/strict');
 const root = path.resolve(__dirname, '../../../management_portal');
-const groups = JSON.parse(fs.readFileSync(path.join(root,'script_groups.json')));
 const homeHtml = require('./home_document_fixture.cjs')();
 const scripts = ['portal_state.js','portal_page_state.js','portal_text.js','portal_translations.js','portal_i18n.js','portal_ui_primitives.js',
-  'portal_document_statistics.js','portal_preview_contract.js','portal_preview_runtime.js','portal_pdf_preview.js','portal_preview_renderers.js',
-  ...groups['portal-workspace-surface'].map(x=>x.replace(/^\/static\//,'')),
+  'portal_document_statistics.mjs','portal_preview_contract.js','portal_preview_runtime.js','portal_pdf_preview.js','portal_preview_renderers.js',
+  'portal_workspace_surface.mjs',
   'portal_agent_preview_source.js','markdown.js','portal_display_protocol.js','home_dialogue_state.js','portal_file_preview.js','home_dialogue.js'];
 const server = http.createServer((req,res) => {
   const pathname = new URL(req.url,'http://localhost').pathname;
@@ -19,7 +19,7 @@ const server = http.createServer((req,res) => {
     res.setHeader('Content-Type','text/javascript');
     return res.end('export const create = options => window.createFixtureReport(options);');
   }
-  if(pathname === '/') {res.setHeader('Content-Type','text/html'); return res.end('<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/static/portal_design_system.css"><link rel="stylesheet" href="/static/home_dialogue.css"><style>body{margin:0}#root{height:800px}</style>' + scripts.map(s=>`<script src="/static/${s}"></script>`).join('')+'<div id="root"></div>');}
+  if(pathname === '/') {res.setHeader('Content-Type','text/html'); return res.end('<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/static/portal_design_system.css"><link rel="stylesheet" href="/static/home_dialogue.css"><style>body{margin:0}#root{height:800px}</style>' + scripts.map(s=>scriptTag(s)).join('')+'<div id="root"></div>');}
   const core = path.join(root,pathname);
   const file = core.startsWith(root + '/static/') && [
     core, ...['notice_board','pulse','home_report'].map(key => path.join(root,'features',key,pathname)),

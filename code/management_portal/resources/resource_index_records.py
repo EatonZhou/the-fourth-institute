@@ -4,6 +4,8 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+
+from management_common.clock import utc_now_iso as _now_iso
 from pathlib import Path
 from typing import Any, Iterable
 from urllib.parse import quote
@@ -19,10 +21,6 @@ RESOURCE_IDENTITY = get_resource_type_registry()
 
 def _utc_iso(moment: datetime) -> str:
     return moment.astimezone(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
-
-
-def _now_iso() -> str:
-    return _utc_iso(datetime.now(timezone.utc))
 
 
 def _timestamp_iso(value: object) -> str:

@@ -17,7 +17,6 @@ from management_common.location_records import located_record
 
 TABLES = {
     "effect_work": ("activation_key", "checkpoint_json"),
-    "lineage_move_operations": ("operation_id", "operation_json"),
     "resident_creation_operations": ("creation_key", "operation_json"),
     "resident_mailbox_progress": ("resident_id", "progress_json"),
     "lineage_shared_state": (None, "cells_json"),

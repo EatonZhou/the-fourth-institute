@@ -7,9 +7,10 @@ scripts/application_target.py. The Test workbench also exposes TAU's admission
 pause through this same fence; it cannot change the target Lineage.
 """
 from __future__ import annotations
+from management_common.clock import utc_now
 from contextlib import contextmanager
-from datetime import datetime, timezone
 import re
+from management_common.distribution.features import initial_admission_paused
 from management_common.database.time import iso_time
 from management_common.operation.errors import OperationError
 from management_common.portal.database import portal_database
@@ -41,7 +42,7 @@ def _view(connection, application, field, row) -> dict:
     value['updated_at'] = iso_time(value['updated_at']) or ''
     value['target_available'] = _available(connection, field, value['target_id'])
     value['admission_state'] = 'paused' if value['admission_paused'] else 'open' if value['target_available'] else 'unconfigured'
-    return {'schema': 'tfi.application-target.v1', 'application': application, 'supports_admission_pause': supports_admission_pause(application), **value}
+    return {'schema': 'tfi.application-target', 'application': application, 'supports_admission_pause': supports_admission_pause(application), **value}
 
 def get(application: str) -> dict:
     field = target_field(application)
@@ -79,7 +80,7 @@ def update(application: str, changes: dict, actor: str, *, expected_revision: in
         if target_changed or not value['admission_paused']:
             if not _available(connection, field, value['target_id'], lock=True):
                 raise KeyError('Application target does not exist or is deleted')
-        connection.execute(f'INSERT INTO application_targets (application,{field},revision,admission_paused,reason,updated_by,updated_at) VALUES (%s,%s,%s,%s,%s,%s,%s) ON CONFLICT (application) DO UPDATE SET {field}=EXCLUDED.{field},revision=EXCLUDED.revision,admission_paused=EXCLUDED.admission_paused,reason=EXCLUDED.reason,updated_by=EXCLUDED.updated_by,updated_at=EXCLUDED.updated_at', (application, value['target_id'], revision + 1, value['admission_paused'], value['reason'], actor, datetime.now(timezone.utc)))
+        connection.execute(f'INSERT INTO application_targets (application,{field},revision,admission_paused,reason,updated_by,updated_at) VALUES (%s,%s,%s,%s,%s,%s,%s) ON CONFLICT (application) DO UPDATE SET {field}=EXCLUDED.{field},revision=EXCLUDED.revision,admission_paused=EXCLUDED.admission_paused,reason=EXCLUDED.reason,updated_by=EXCLUDED.updated_by,updated_at=EXCLUDED.updated_at', (application, value['target_id'], revision + 1, value['admission_paused'], value['reason'], actor, utc_now()))
         return _view(connection, application, field, _row(connection, application, field))
 
 @contextmanager

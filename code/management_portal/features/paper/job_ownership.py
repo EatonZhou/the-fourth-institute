@@ -78,8 +78,6 @@ def stage_turn(stage, *, actor, on_receipt=None, **options):
     from .projection import turn, resume, input_receipt, confirm_input, InputConfirmationPending
     from ...society_service.workflow.lineage_workflows import WorkflowFailed, WorkflowPending
     record = dict(metadata().get("stages", {}).get(stage) or {})
-    if not record and metadata().get("legacy_unconfirmed"):
-        raise InputConfirmationPending("Legacy task has no confirmed stage locator; no input resubmitted")
     if record.get("result"):
         return record["result"]
     def save(**patch):

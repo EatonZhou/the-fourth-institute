@@ -52,7 +52,7 @@ function chat(t, handlers = {}, options = {}) {
   w.eval(routeScript);
   for (const name of ["portal_state.js", "portal_page_state.js", "portal_text.js", "portal_ui_primitives.js", "portal_ui.js",
     "portal_overlay.js", "portal_resource_chips.js", "portal_image_editor.js", "portal_editor_open_service.js",
-    "portal_command_registry.js", "portal_workbench_context.js", ...portalWorkbenchScripts(), "portal_resident_service.js",
+    "portal_command_registry.js", "portal_workbench_context.js", ...portalWorkbenchScripts(), "portal_resident_service.mjs",
     "resident_protocol.js", ...chatWorkspaceScripts()]) w.eval(source(name) + `\n//# sourceURL=${name}`);
   const panel = w.PortalChatWorkspace.panelPackage.create({ root: w.document.getElementById("fixture"), id: "assistant",
     autoLoad: false, target: { resident_id: FACADE, lineage_id: LINEAGE }, onError: error => errors.push(String(error)), ...options });
@@ -183,7 +183,7 @@ function inbox(t) {
     return { items: [], next_cursor: "" };
   } };
   for (const name of ["portal_state.js", "portal_text.js", "portal_ui_primitives.js", "portal_refresh_coordinator.js",
-    "resident_protocol.js", "portal_conversation_store.js", "portal_mailbox_todos.js", "portal_agent_inbox.js"]) {
+    "resident_protocol.js", "portal_conversation_store.js", "portal_mailbox_todos.mjs", "portal_agent_inbox.mjs"]) {
     w.eval(source(name) + `\n//# sourceURL=${name}`);
   }
   t.after(async () => {

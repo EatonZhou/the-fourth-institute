@@ -1,6 +1,7 @@
 """Durable Family duties. Each deadline belongs to one input and disappears with it."""
 
 from __future__ import annotations
+from management_common.clock import utc_now
 
 from datetime import datetime, timedelta, timezone
 from .. import background_tasks as tasks
@@ -12,7 +13,7 @@ KEY_FIELDS = ("family_id", "resident_id", "message_id", "kind")
 def install(c):
     c.execute("""CREATE TABLE IF NOT EXISTS family_low_quota_notices (
         family_id text NOT NULL, resident_id text NOT NULL, account_id text NOT NULL,
-        notice_id text NOT NULL, brief text NOT NULL, delivered boolean NOT NULL DEFAULT false,
+        notice_id text NOT NULL, brief text NOT NULL,
         PRIMARY KEY(family_id,resident_id,account_id),
         FOREIGN KEY(family_id,resident_id) REFERENCES family_residents ON DELETE CASCADE)""")
     install_membership_cleanup(c)
@@ -92,7 +93,7 @@ def enqueue(c, fid, rid, mid, kind, seconds=0, *, review=False, roles=None, froz
 
 
 def live_notice(slot):
-    if not slot or slot["deadline_at"] <= datetime.now(timezone.utc):
+    if not slot or slot["deadline_at"] <= utc_now():
         return None
     return slot["payload"]
 

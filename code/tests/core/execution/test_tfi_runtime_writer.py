@@ -1,0 +1,120 @@
+"""Runtime inputs accept canonical formats; rejected history remains unchanged.
+
+:design: decision_15aab18c0ab3
+:importance: P1
+
+:module: operations.runtime
+"""
+from pathlib import Path
+from types import SimpleNamespace
+from copy import deepcopy
+from dataclasses import replace
+
+import pytest
+
+from management_common.json_columns import json_value
+from management_portal.runtime import runtime_status
+from management_portal.execution.agent_data.data_store import AgentDataStore, get_agent_data_store
+from management_portal.execution.context.seed import context_seed
+from management_portal.execution.contracts import ExecutionRequest
+from management_portal.execution.scheduler.service import Scheduler
+from management_portal.execution.service_rpc import agent_data_schema_marker
+
+
+def test_runtime_status_reports_code_schema(monkeypatch):
+    from management_common.agent_data_schema import AGENT_DATA_SCHEMA
+    store = AgentDataStore()
+    monkeypatch.setattr(runtime_status, "exchange",
+                        lambda *_args, **_kwargs: agent_data_schema_marker(SimpleNamespace(agent_data=store), {}))
+    result = runtime_status.portal_runtime_status()
+    assert result["agent_data"] == {"expected_schema": AGENT_DATA_SCHEMA, "actual_schema": AGENT_DATA_SCHEMA}
+    assert result["ready"] and result["ok"]
+
+
+def execution_receipts(store, column):
+    assert column in ("execution_submission", "input_accepted")
+    with store.database.read() as connection:
+        return [dict(row) for row in connection.execute(
+            f"SELECT execution_id,{column}->'data' AS data_json,xmin::text AS row_version "
+            f"FROM executions WHERE {column} IS NOT NULL ORDER BY execution_id",
+        ).fetchall()]
+
+
+def test_default_request_is_new_but_alias_retry_keeps_legacy_submission_receipt():
+    """旧请求被拒绝且不创建回执，规范请求幂等重试保留原始身份。"""
+    store = get_agent_data_store()
+    queue = Scheduler(dispatch_interval_min_seconds=0, dispatch_interval_max_seconds=0)
+    current = ExecutionRequest.new(actor='test', agent_id='resident_aaaaaaaaaaaa',
+        service_type='agent_session', provider='codex', operation='turn', prompt='fixture',
+        metadata={'fork_context_input': {'schema': 'tfi.provider-context-seed', 'segments': []},
+                  'opaque': {'schema': 'archive.user-data.v1'}})
+    assert current.schema == 'tfi.execution-request'
+    current = replace(current, schema='another-request-label')
+    assert ExecutionRequest.from_payload(current.to_payload()) == current
+    queue.submit(current)
+    assert 'schema' not in json_value(execution_receipts(store, 'execution_submission')[0]['data_json'])
+    before = execution_receipts(store, 'execution_submission')
+    def prepare(_):
+        pytest.fail('existing execution cannot be prepared again')
+    assert queue.submit(current, prepare=prepare)['execution_id'] == current.execution_id
+    assert execution_receipts(store, 'execution_submission') == before
+    assert queue.snapshot(current.execution_id)['request'] == current.to_payload()
+    changed = deepcopy(current.metadata)
+    changed['opaque']['schema'] = 'tfi.user-data.v1'
+    with pytest.raises(ValueError, match='different request'):
+        queue.submit(replace(current, metadata=changed), prepare=prepare)
+
+
+def test_context_seed_default_changes_without_rewriting_explicit_legacy_seed():
+    """缺省上下文采用规范格式，显式标签被保留且输入不被重写。"""
+    seed = {'segments': [], 'prompt': 'frozen', 'opaque': {'schema': 'archive.user.v1'}}
+    request = ExecutionRequest.new(actor='test', prompt='fixture', service_type='agent_session',
+        provider='codex', operation='turn', metadata={'fork_context_input': seed})
+    assert context_seed(request)['schema'] == 'tfi.provider-context-seed'
+    assert request.metadata['fork_context_input'] == seed
+    old = {**seed, 'schema': 'archive.provider-context-seed.v1', 'portable_prompt': ''}
+    request = replace(request, metadata={'fork_context_input': old})
+    assert context_seed(request)['schema'] == old['schema']
+    assert request.metadata['fork_context_input'] == old
+
+
+def test_acceptance_receipt_new_tag_and_historical_reentry_preserve_original_fact():
+    """后续输入保留同一 Session 的首次接收证据。"""
+    store = AgentDataStore()
+    ref = store.ensure_provider_session(provider='codex', backend_route_id='fixture',
+        backend_session_id='thread-fixture', agent_id='resident_fixture', actor_ref='test')['provider_session_ref']
+    store.bind_provider_session('fixture:binding', ref)
+    def accept(execution, turn):
+        store.begin_execution(execution_id=execution, agent_id='resident_fixture', actor_ref='test',
+            provider='codex', started_at='2026-10-19T00:00:00Z')
+        store.bind_execution_provider_session(execution, provider_session_ref=ref)
+        store.record_input_acceptance(execution, agent_id='resident_fixture', provider_turn_id=turn)
+    accept('execution-first', 'turn-first')
+    assert 'schema' not in json_value(execution_receipts(store, 'input_accepted')[0]['data_json'])
+    store.database.write(lambda c: c.execute(
+        "UPDATE executions SET input_accepted=jsonb_set(input_accepted,'{data,schema}',to_jsonb(%s::text)) "
+        "WHERE input_accepted IS NOT NULL", ('archive.session-input-acceptance.v1',),
+    ))
+    before = execution_receipts(store, 'input_accepted')
+    accept('execution-later', 'turn-later')
+    assert store.binding_has_accepted_input('fixture:binding', agent_id='resident_fixture')
+    assert execution_receipts(store, 'input_accepted') == before
+
+
+def test_transformation_reentry_keeps_historical_positions_and_receipt():
+    """转换重试保留首次记录的来源位置。"""
+    store = AgentDataStore()
+    store.put_segment(segment_id='segment_source', segment_type='input', content='fixture',
+        content_type='text/plain', created_by_actor_ref='test')
+    store.append_agent_segments('resident_fixture', ['segment_source'], actor_ref='test')
+    def transform():
+        return store.transform_agent_segments('resident_fixture', ['segment_source'],
+            segment_id='segment_result', content='reduced fixture', actor_ref='test',
+            operation_id='operation-fixture', operation_type='agent_harness.transform')
+    assert transform() == 'segment_result'
+    before = store.context_evidence_snapshot('resident_fixture')['transformations']
+    assert len(before) == 1
+    positions = store.sequence_segment_ids(store.trace_sequence_id('resident_fixture'))
+    assert transform() == 'segment_result'
+    assert store.context_evidence_snapshot('resident_fixture')['transformations'] == before
+    assert store.sequence_segment_ids(store.trace_sequence_id('resident_fixture')) == positions

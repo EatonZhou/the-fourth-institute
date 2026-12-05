@@ -7,7 +7,7 @@ const path = require('node:path');
 const { chromium } = require("../../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright");
 const root = path.resolve(__dirname, "../../../..");
 const { portalWorkspaceSurfaceScripts } = require("../../../core/javascript/portal_workspace_surface_scripts.cjs");
-const workbenchScripts = JSON.parse(fs.readFileSync(path.resolve(__dirname, "../../../../management_portal/script_groups.json"), 'utf8'))['portal-workbench'].map(s => s.replace('/static/', ''));
+const workbenchScripts = ['portal_workbench.mjs'];
 const source = name => fs.readFileSync(fixtureStaticPath(name), 'utf8');
 const id = 'article_123456789abc', other = 'article_abcdef123456', knowledge = 'concept_123456789abc';
 const title = '面向低批量 MoE 推理的多芯粒系统设计';
@@ -81,11 +81,11 @@ const html = fs.readFileSync(path.resolve(__dirname, "../../../../management_por
         ], text_resource_types: ['concept'], navigation_resource_types: ['article'], identity_parameters: []};
       });
       for (const name of ['portal_state.js', 'portal_page_state.js', 'portal_text.js', 'portal_api.js', 'portal_instruction_client.js', 'portal_ui_primitives.js', 'portal_overlay.js',
-        'portal_code_editor.js', 'portal_command_registry.js', 'portal_workbench_context.js', 'portal_editor_open_service.js',
+        'portal_code_editor.mjs', 'portal_command_registry.js', 'portal_workbench_context.js', 'portal_editor_open_service.js',
         ...workbenchScripts, ...portalWorkspaceSurfaceScripts(),
-        'portal_preview_contract.js', 'portal_resource_chips.js', 'portal_resource_header.js', 'portal_resource_favorites.js',
+        'portal_preview_contract.js', 'portal_resource_chips.js', 'portal_resource_header.js', 'portal_resource_favorites.mjs',
         'article_workspace_catalog.js', 'article_workspace_popovers.js', 'article_workspace_tools.js', 'article_workspace_layout.js',
-        'article_workspace_events.js']) await page.addScriptTag({content: source(name)});
+        'article_workspace_events.js']) await page.addScriptTag(name.endsWith('.mjs') ? {type:'module', url:'/static/'+name} : {content:source(name)});
       await page.evaluate(async ({id}) => {
         const $ = name => document.getElementById(name), noop = () => {};
         const deps = module => Object.fromEntries(module.dependencies.map(k => [k, noop]));

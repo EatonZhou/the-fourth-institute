@@ -54,38 +54,17 @@ def install(connection, lineage_schema: str) -> None:
     """Install alongside the Lineage schema, without adding any privileges."""
     schema = _view_schema(lineage_schema)
     connection.execute(sql.SQL("CREATE SCHEMA IF NOT EXISTS {}").format(sql.Identifier(schema)))
-    connection.execute(sql.SQL("DROP VIEW IF EXISTS {}").format(
-        sql.Identifier(schema, "structure_facade_members")))
-    connection.execute(sql.SQL("DROP TABLE IF EXISTS {}").format(
-        sql.Identifier(lineage_schema, "facade_members")))
     views = {**_GRAPH_COLUMNS, **{
         _structure_view(table, columns): columns for table, columns in STRUCTURE_COLUMNS.items()
     }}
     sources = {_structure_view(table, columns): table for table, columns in STRUCTURE_COLUMNS.items()}
     for view, columns in views.items():
         projection = sql.SQL(", ").join(map(sql.Identifier, columns))
-        if view == "families":
-            old = connection.execute("""
-                SELECT attname FROM pg_attribute
-                WHERE attrelid=to_regclass(%s) AND attnum>0 AND NOT attisdropped
-                ORDER BY attnum""", (sql.Identifier(schema, view).as_string(),)).fetchall()
-            names = [row["attname"] for row in old]
-            retired = {"auto_migrate": sql.SQL("NULL::boolean AS auto_migrate"),
-                       "auto_migrate_priority": sql.SQL("NULL::text[] AS auto_migrate_priority")}
-            if retired.keys() & set(names):
-                projection = sql.SQL(", ").join(retired[name] if name in retired else sql.Identifier(name)
-                    for name in dict.fromkeys([*names, *columns]))
         select = sql.SQL("SELECT {} FROM {}").format(
             projection,
             sql.Identifier(lineage_schema, sources.get(view, view)),
         )
         _install_view(connection, schema, view, select)
-    if connection.execute("""SELECT 1 FROM information_schema.columns
-            WHERE table_schema=%s AND table_name='families'
-            AND column_name IN ('auto_migrate','auto_migrate_priority') LIMIT 1""", (lineage_schema,)).fetchone():
-        connection.execute(sql.SQL("ALTER TABLE {} DROP COLUMN IF EXISTS auto_migrate, "
-                                   "DROP COLUMN IF EXISTS auto_migrate_priority").format(
-            sql.Identifier(lineage_schema, "families")))
     _install_view(connection, schema, "resident_creation_operations", sql.SQL("""
         SELECT lineage_id, creation_key, jsonb_build_object('resident_id', operation_json->>'resident_id') AS operation_json
         FROM {} WHERE starts_with(creation_key, 'personal-phone-assistant:')

@@ -1,6 +1,5 @@
 import "./portal_api.js";
 import PortalWorkbench from "./portal_workbench.mjs";
-// @classic
 export default (() => {
   "use strict";
   if (window.PortalDevelopmentWorkspace) return window.PortalDevelopmentWorkspace;

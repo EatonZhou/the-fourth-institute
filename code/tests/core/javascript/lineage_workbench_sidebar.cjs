@@ -12,7 +12,7 @@ const LINEAGE = 'lineage_aaaaaaaaaaaa', FAMILY = 'family_444444444444';
 
 test('both lists show Which Resident and the assistant facade, follow its title and drop it when unreachable', async t => {
   const assistant = { title: '我的私人助手', available: true, denied: false, resident_id: FACADE };
-  const page = startWorkbenchPage({
+  const page = await startWorkbenchPage({
     answers: {
       '/api/me': { username: 'fixture' },
 
@@ -82,7 +82,7 @@ test('a Project row keeps only its star and menu; opening and adding a Lineage l
     title: `Project ${digit}`, lineages: [], ...fields });
   const CHILD = { lineage_id: 'lineage_777777777777', project_id: 'project_333333333333', title: 'Child', resident_id: 'resident_777777777777',
     leader_resident_id: 'resident_777777777777', lineage_node_ids: ['resident_777777777777'] };
-  const page = startWorkbenchPage({ instructions: {GetActiveAgentOverview: () => ({ running_runs: [{lineage_id: CHILD.lineage_id, status:'running'}],account_groups:[] }), GetResidentSidebar: () => ({ ready: true, residents: [], lineages: [CHILD], principal_hierarchy: { user_residents: [], projects: [
+  const page = await startWorkbenchPage({ instructions: {GetActiveAgentOverview: () => ({ running_runs: [{lineage_id: CHILD.lineage_id, status:'running'}],account_groups:[] }), GetResidentSidebar: () => ({ ready: true, residents: [], lineages: [CHILD], principal_hierarchy: { user_residents: [], projects: [
       project('3', { accessible: true, resident_id: 'resident_555555555555', lineages: [CHILD] }),
     ] } })}, answers: {
     '/api/me': { username: 'fixture' },
@@ -127,7 +127,7 @@ test('a Project without its conversation is not shown as denied, and only a reac
   // Each Project has its own Lineage, so the default non-empty filter lists it.
   const project = (digit, fields) => ({ project_id: `project_${digit.repeat(12)}`, lineage_id: `lineage_${digit.repeat(12)}`,
     title: `Project ${digit}`, lineages: [], ...fields });
-  const page = startWorkbenchPage({ instructions: {GetResidentSidebar: () => ({ ready: true, residents: [], lineages: [], principal_hierarchy: { user_residents: [], projects: [
+  const page = await startWorkbenchPage({ instructions: {GetResidentSidebar: () => ({ ready: true, residents: [], lineages: [], principal_hierarchy: { user_residents: [], projects: [
       project('1', { accessible: false, can_initialize: true, resident_id: '' }),
       project('2', { accessible: false, can_initialize: false, project_readable: false }),
       project('3', { accessible: true, resident_id: 'resident_555555555555' }),

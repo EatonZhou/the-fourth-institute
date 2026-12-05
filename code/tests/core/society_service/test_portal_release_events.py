@@ -133,7 +133,7 @@ def test_publication_policy_changes_fence_delivery_without_resetting_progress():
 
 @pytest.fixture
 def validation_lineage(primitive_store, monkeypatch):
-    from management_common.provider import validation_timeouts as timeouts
+    from management_portal.society_service import validation_timeouts as timeouts
     support.install_registered_lineage_members(monkeypatch)
     current = support.create_lineage_with_resident_members({
         'title': 'provider acceptance', 'nodes': [_worker(WORK_A)],
@@ -148,7 +148,7 @@ def test_validation_deadline_survives_worker_loss_and_late_completion(validation
     import subprocess
     import sys
 
-    from management_common.provider import validation_timeouts as timeouts
+    from management_portal.society_service import validation_timeouts as timeouts
     from management_portal.society_service import changes
 
     lineage = validation_lineage
@@ -171,7 +171,7 @@ def test_validation_deadline_survives_worker_loss_and_late_completion(validation
     # Pause a separate worker after it records its stage, and let a second one exit abruptly.
     from tests.support.runtime_configuration_support import child_database_environment
     env = child_database_environment()
-    worker = "\nimport os, signal, sys\nfrom tests.support.runtime_configuration_support import bind_child_database\nbind_child_database()\nfrom management_common.provider.validation_timeouts import set_validation_stage\nset_validation_stage(sys.argv[1], 'candidate')\nprint('ready', flush=True)\nif sys.argv[2] == 'paused':\n    os.kill(os.getpid(), signal.SIGSTOP)\nos._exit(17)\n"
+    worker = "\nimport os, signal, sys\nfrom tests.support.runtime_configuration_support import bind_child_database\nbind_child_database()\nfrom management_portal.society_service.validation_timeouts import set_validation_stage\nset_validation_stage(sys.argv[1], 'candidate')\nprint('ready', flush=True)\nif sys.argv[2] == 'paused':\n    os.kill(os.getpid(), signal.SIGSTOP)\nos._exit(17)\n"
     paused = subprocess.Popen([sys.executable, '-c', worker, attempts['paused'], 'paused'],
                               stdout=subprocess.PIPE, text=True, env=env)
     try:
@@ -214,7 +214,7 @@ def test_validation_deadline_survives_worker_loss_and_late_completion(validation
 
 def test_external_scheduler_recovers_and_fires_registered_deadline(validation_lineage, monkeypatch):
     from threading import Event
-    from management_common.provider import validation_timeouts as timeouts
+    from management_portal.society_service import validation_timeouts as timeouts
     from management_portal.society_service import changes
     from management_common.tasks.runtime import Scanner
     from management_portal.society_service.coordinator import LineageCoordinator

@@ -1,4 +1,3 @@
-// @classic PortalChatWorkspaceQuestionCards
 export default (() => {
   // The questions a Resident asks in the Chat: asynchronous question groups
   // and their answers saved per conversation, native approval and MCP cards,
@@ -881,13 +880,7 @@ export default (() => {
             this.turnEditors.set(root, null);
             try {
               if (!window.PortalCodeEditor) {
-                window.portalTurnEditorLoading ||= new Promise((resolve, reject) => {
-                  const script = document.createElement("script");
-                  script.src = "/static/portal_code_editor.js";
-                  script.charset = "utf-8";
-                  script.onload = resolve; script.onerror = reject; document.head.append(script);
-                });
-                await window.portalTurnEditorLoading;
+                await import("/static/portal_code_editor.mjs");
               }
               if (!root.isConnected) return;
               files = window.PortalCodeEditor.splitDiffFiles(part.diff);

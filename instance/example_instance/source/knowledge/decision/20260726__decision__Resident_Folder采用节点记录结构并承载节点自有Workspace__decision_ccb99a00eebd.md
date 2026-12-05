@@ -4,21 +4,21 @@ type: decision
 project: AI员工
 created_at: '2026-07-26'
 version:
-  number: 24
+  number: 25
   created_at: "2026-07-26"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T04:31:40Z"
+  updated_at: "2026-12-05T19:21:25Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_6199a7a36480"
 importance: 9
 metaness: 2
 ai_generated: false
 links:
   source:
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/lineage_workbench.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/lineage_workbench.mjs
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/http_agent_workbench.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/runtime_domain.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/record_domain.py
@@ -29,8 +29,8 @@ links:
   - /opt/tfi/the-fourth-institute-dev/code/tests/core/execution/test_portal_resident_rule_injection.py
   related:
   - decision_0571f3741e23
-  - decision_5bf5bfbd52cb
-  - decision_c47a13e8b962
+  - docs/providers/resident-fork.md
+  - docs/routing/session-account-switch.md
   - decision_c616d197abbb
   - decision_741b04821171
   - decision_8838269736d3
@@ -85,7 +85,7 @@ Resident 是 Portal 中能长期存在、持续工作的 AI 节点。每个 Resi
 
 ### 每个 Resident 有独立目录
 
-- **Resident 在数据库中创建之后才建立目录。** 两个 Resident 不共享目录；Fork 出的 Resident 也有新目录（decision_5bf5bfbd52cb）。
+- **Resident 在数据库中创建之后才建立目录。** 两个 Resident 不共享目录；Fork 出的 Resident 也有新目录（docs/providers/resident-fork.md）。
 - **删除和迁移按 Resident ID 定位目录。** 服务使用准确的 `resident_id` 和已经校验过的权限找到目录，不按标题或相似路径猜测。删除 Resident 时，按创建或交接时登记的 owner 取清单：自有 Workspace 随身份注销，使用但不拥有的 Workspace 仅解绑；是否还有使用者不决定删除范围。独立资源及其他 owner 的目录通过已登记保护边界保留，不在删除时遍历全站目录判断。具体生命周期见 decision_8838269736d3 和 decision_4aa13bc21e8e「Resident 删除清单」。迁到另一个 Lineage 时目录随 Resident 搬到新 Lineage Folder 下。
 - **独立登记资源保留自己的生命周期。** 删除 Resident 或 Lineage 身份时，Article、Repo、Paper、知识条目和 Report 保留稳定 ID、历史署名、全部登记根和内容；位于节点目录内时保留必要父目录。身份的撤权和自有 Workspace 注销继续执行，其他主体对保留资源的访问仍按当前权限核验。调用方使用目录 owner 返回的保留路径与清理根，避免旧 owner 保留记录再次删除内容；显式 Project 或资源删除仍按 decision_4aa13bc21e8e 级联。
 

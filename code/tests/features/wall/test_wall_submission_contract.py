@@ -119,9 +119,9 @@ def test_cold_handler_checks_original_input_then_expires_once(wall_project, monk
     from management_portal.features.registry import contributions
 
     registered = {}
-    monkeypatch.setattr(wall.business_tasks, "register",
-                        lambda kind, run, expire: registered.update({kind: (run, expire)}), raising=False)
-    dict(contributions("business_tasks.handlers"))["wall"]()
+    monkeypatch.setattr(wall.task_runtime, "register",
+                        lambda kind, run, expire, **options: registered.update({kind: (run, expire)}), raising=False)
+    dict(contributions("business_tasks.handlers.Web"))["wall"]()
     run, expire = registered["wall-job"]
     job = wall.action({"action": "analyse"}, "owner")["job"]
     wall._patch_job(job["id"], status="running", resident_id=BINDING["resident_id"], message_id="msg_original")

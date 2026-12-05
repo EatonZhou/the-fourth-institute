@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 28
+  number: 29
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-12-03T17:37:36Z"
+  updated_at: "2026-12-05T19:21:41Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_6199a7a36480"
 importance: 9
 metaness: 3
 ai_generated: false
@@ -28,13 +28,13 @@ links:
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/session/manager.py
   - /opt/tfi/the-fourth-institute-dev/code/tests/core/execution/test_execution_context.py
   related:
-  - decision_6c2f91a7d84e
-  - decision_6b9e42f1c8a7
-  - decision_3948ce9b9443
-  - decision_3e8c2a7f91d4
+  - docs/accounts/model-api-registry.md
+  - docs/providers/kimi-code.md
+  - docs/providers/claude-code.md
+  - docs/providers/codex-app-server.md
   - decision_b1ab45c4b3ec
-  - decision_91eb3626d323
-  - decision_c47a13e8b962
+  - docs/providers/session-binding.md
+  - docs/routing/session-account-switch.md
   - decision_5c62deb8253a
   - decision_6ad0384e020d
   supersedes: []
@@ -68,7 +68,7 @@ Resident 的身份文件是 Resident Folder 内的小写 `resident.md`，由 Por
 - **附加 Skill**：本次任务需要额外遵守的 Skill。系统指令只列出它们 `SKILL.md` 的路径并要求“行动前完整读取”，不把正文放进指令，模型在任务真正用到时自己去读。
 - **生成（物化）**：服务端读取真实的规则文件、去掉重复内容、拼成完整正文的过程。统一入口是 `portal_system_instructions(...)`。
 - **指纹（fingerprint）**：完整正文的 SHA-256 摘要，用来识别发送的是哪个版本。
-- **附加次数**：SessionManager 为每个会话记录的注入次数（`context_injection_count`）：一轮带了任何部分，就算一次注入。同时记录最近一次的指纹，以及最近一次注入的时间（`context_injected_at`），这个时间取这一轮开始运行之前（decision_91eb3626d323）。
+- **附加次数**：SessionManager 为每个会话记录的注入次数（`context_injection_count`）：一轮带了任何部分，就算一次注入。同时记录最近一次的指纹，以及最近一次注入的时间（`context_injected_at`），这个时间取这一轮开始运行之前（docs/providers/session-binding.md）。
 - **检查点中的 `context_attached`**：ExecutionService 在一次执行的恢复检查点中记录“系统指令已经交给 Provider”，续跑时据此不再发送（decision_6ad0384e020d）。
 
 ## 设计点
@@ -172,7 +172,7 @@ Resident 的运行设置 `prompt_injection` 决定它的每一轮带哪些 Porta
 
 **规则与权限的边界：** 关闭运行身份和授权上下文只是不再告诉模型这些信息，服务端仍按当前 Resident 检查权限。
 
-**这些设置在下一轮生效，不中断当前工作。** 2026-10-09 起取代旧的布尔设置 `include_initial_instructions`：没有任何 Resident 打开过它，关闭时等同于原来的“只在会话第一次发送”。
+**这些设置在下一轮生效，不中断当前工作。** 没有任何 Resident 打开过它，关闭时等同于原来的“只在会话第一次发送”。
 
 ### 其他规则
 - 业务调用方的隔离输入按调用方写的原文发送，不加运行身份，也不在消息前加 resident.md。
@@ -184,17 +184,17 @@ Resident 的运行设置 `prompt_injection` 决定它的每一轮带哪些 Porta
 
 没有 Provider 会自己读取它：Codex 关闭了原生项目文档（`project_doc_max_bytes = 0`），其他 Provider 读取的文件名也不同。所以不论工作目录在哪里，都由 Portal 发送。
 
-**Fork 出的 Resident 在第一轮收到自己的启动指令。** Fork 的种子跳过来源会话的启动指令片段（它写的是来源 Resident），子 Resident 开始自己的 Provider 会话，第一轮和普通新会话一样附加所有到期的部分（decision_5bf5bfbd52cb）。来源曾经压缩过时，压缩结果里继承的那份启动内容仍然保留。工作区和会话记录只提供业务上下文，不用来推断角色、Skill 或权限。
+**Fork 出的 Resident 在第一轮收到自己的启动指令。** Fork 的种子跳过来源会话的启动指令片段（它写的是来源 Resident），子 Resident 开始自己的 Provider 会话，第一轮和普通新会话一样附加所有到期的部分（docs/providers/resident-fork.md）。来源曾经压缩过时，压缩结果里继承的那份启动内容仍然保留。工作区和会话记录只提供业务上下文，不用来推断角色、Skill 或权限。
 
 ## 各 Provider 把系统指令放在哪里
 
 | Provider | 放置位置 |
 | --- | --- |
-| Codex | 新 thread 把所有系统位置的部分放入开发者指令（developer instructions）；已有 thread 把本轮到期的系统部分放在用户消息前；首轮 + 压缩后策略的系统部分因跨压缩保留而不重复发送（decision_3e8c2a7f91d4） |
-| Claude Code | **每轮都把所有未关闭的系统位置部分追加在 Claude Code 自带的系统提示（SDK preset `claude_code`）之后，不论时机。** Claude Code 的系统提示是 CLI 进程启动时的配置，不保存在会话记录里；恢复会话的进程没收到系统提示，就以空系统提示运行（SDK 把缺省翻译成 `--system-prompt ""`）。所以不论附加策略，适配器每轮都发送这个会话的系统指令（provider catalog `system_context_every_turn`），守护进程每次启动都带 preset，没有正文时只带 preset，从不使用空系统提示。正文不变时运行签名不变，第二轮起复用同一个进程，缓存前缀保持稳定（decision_3948ce9b9443）。有 every_turn 部分时每轮记录附加次数和对应 trace；每次进程启动实际使用的系统提示见 Claude Code CLI 会话 JSONL 附件 `prompt_snapshot`。 |
-| DSH | 每轮发送所有未关闭的系统部分作为完整系统提示（decision_276105b5d67b） |
-| Kimi Code | 新 session 写入 session 的系统提示，第一条用户输入不再重复；已有 session 需要发送时，把正文与用户输入组合后提交（decision_6b9e42f1c8a7） |
-| Chat Completion | 需要发送时作为第一条 system 消息，本次运行的业务系统提示随后，业务消息最后（decision_6c2f91a7d84e） |
+| Codex | 新 thread 把所有系统位置的部分放入开发者指令（developer instructions）；已有 thread 把本轮到期的系统部分放在用户消息前；首轮 + 压缩后策略的系统部分因跨压缩保留而不重复发送（docs/providers/codex-app-server.md） |
+| Claude Code | **每轮都把所有未关闭的系统位置部分追加在 Claude Code 自带的系统提示（SDK preset `claude_code`）之后，不论时机。** Claude Code 的系统提示是 CLI 进程启动时的配置，不保存在会话记录里；恢复会话的进程没收到系统提示，就以空系统提示运行（SDK 把缺省翻译成 `--system-prompt ""`）。所以不论附加策略，适配器每轮都发送这个会话的系统指令（provider catalog `system_context_every_turn`），守护进程每次启动都带 preset，没有正文时只带 preset，从不使用空系统提示。正文不变时运行签名不变，第二轮起复用同一个进程，缓存前缀保持稳定（docs/providers/claude-code.md）。有 every_turn 部分时每轮记录附加次数和对应 trace；每次进程启动实际使用的系统提示见 Claude Code CLI 会话 JSONL 附件 `prompt_snapshot`。 |
+| DSH | 每轮发送所有未关闭的系统部分作为完整系统提示（docs/providers/deepseek-harness.md） |
+| Kimi Code | 新 session 写入 session 的系统提示，第一条用户输入不再重复；已有 session 需要发送时，把正文与用户输入组合后提交（docs/providers/kimi-code.md） |
+| Chat Completion | 需要发送时作为第一条 system 消息，本次运行的业务系统提示随后，业务消息最后（docs/accounts/model-api-registry.md） |
 
 这些规则只决定正文放在哪里；Provider 的会话、工具、事件和失败处理由各自的适配器负责。
 

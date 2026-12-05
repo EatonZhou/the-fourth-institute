@@ -35,7 +35,7 @@ def bind_paper(owners, monkeypatch):
     return native
 
 
-def seed_legacy(owners, scope):
+def seed_legacy(owners, scope, *, migrate=True):
     """Install pre-upgrade data through isolated owners, never a production API."""
     from management_portal.hatg import isa_client
     from management_portal.workbench.service import get_service
@@ -48,4 +48,8 @@ def seed_legacy(owners, scope):
     store.publish(app['workbench_id'], ACTOR, updated['revision'])
     from management_portal.permission_system.facts import collect_portal_facts
     owners.permissions.instance.sync(collect_portal_facts(owners.resource))
+    if migrate:
+        from scripts.migrate_paper_history import migrate_conversations
+        with store.database.transaction() as conn:
+            migrate_conversations(conn, app['workbench_id'], updated['revision'], 1)
     return {'resident_id': target['resident_id'], 'lineage_id': owners.lineage_id}

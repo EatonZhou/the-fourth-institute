@@ -115,6 +115,7 @@ def runtime(tmp_path, monkeypatch):
     state_store.put_resident_record(RESIDENT, configured, commit_configuration=True)
     resident = state_store.resident_record(RESIDENT)
     catalogue.get.side_effect = lambda selected, **kwargs: copy.deepcopy(resident)
+    catalogue.get_admission.side_effect = state_store.resident_record
     repository = ResidentConversationRepository(state_store, AgentDataStore())
     monkeypatch.setattr(resident_input_scope, "get_lineage_data_store", lambda: state_store)
     monkeypatch.setattr(resident_input_scope, "get_portal_access_store", lambda: access)

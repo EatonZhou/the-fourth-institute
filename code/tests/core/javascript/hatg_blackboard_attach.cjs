@@ -10,7 +10,7 @@ function load(...files) {
   };
   window.window = window;
   const context = vm.createContext(window);
-  for (const file of ['portal_json.js', ...files]) vm.runInContext(vmScript(file), context, { filename: file });
+  for (const file of ['portal_json.mjs', ...files]) vm.runInContext(vmScript(file), context, { filename: file });
   return context;
 }
 
@@ -22,14 +22,14 @@ const resident = { id: 'resident_aaaaaaaaaaaa', primitive_kind: 'agent' };
 const effect = { id: 'effect_aaaaaaaaaaaa', primitive_kind: 'effect', config: {} };
 
 test('the board offers one attach handle and the Resident has none', () => {
-  const program = load('lineage_program.js').PortalLineageProgram;
+  const program = load('lineage_program.mjs').PortalLineageProgram;
   const boardPorts = program.portsForNode(board);
   assert.deepEqual(plain(boardPorts.map(port => [port.port_id, port.type, port.direction])), [['members', 'attach', 'out']]);
   assert.ok(!program.portsForNode(resident).some(port => port.type === 'attach'));
 });
 
 test('dragging the board handle onto a Resident builds a Resident -> board attach wire', () => {
-  const program = load('lineage_program.js').PortalLineageProgram;
+  const program = load('lineage_program.mjs').PortalLineageProgram;
   const handle = program.portsForNode(board)[0];
   const [target] = program.connectionTargets(handle, resident);
   assert.equal(target.node_id, resident.id);
@@ -47,7 +47,7 @@ test('dragging the board handle onto a Resident builds a Resident -> board attac
 });
 
 test('an attach wire is projected with its access as the label', () => {
-  const program = load('lineage_program.js').PortalLineageProgram;
+  const program = load('lineage_program.mjs').PortalLineageProgram;
   const graph = program.projectGraph({
     components: [board],
     wires: [{ id: 'wire_aaaaaaaaaaaa', kind: 'attach', source: resident.id, target: board.id, config: { access: 'write' } }],
@@ -58,7 +58,7 @@ test('an attach wire is projected with its access as the label', () => {
 });
 
 test('the graph keeps the board handle as a drawable out port', () => {
-  const context = load('lineage_program.js', 'lineage_graph_ports.js');
+  const context = load('lineage_program.mjs', 'lineage_graph_ports.js');
   const program = context.PortalLineageProgram;
   const dependencies = Object.fromEntries(context.PortalHatgGraphPorts.dependencies.map(name => [name, undefined]));
   const nodeMap = new Map([[board.id, board]]);

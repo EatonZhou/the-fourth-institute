@@ -9,7 +9,6 @@ from typing import Any, Mapping
 from management_common.actor_identity import canonical_actor_id
 
 from management_common.state.notifications import GenerationCache, generations
-from ..read_snapshot import display_read
 from .. import facade_members
 from ..resident import record_domain as resident_record_domain
 from ..state_store import get_lineage_data_store
@@ -49,7 +48,7 @@ def _rosters(ids):
         with database.read() as connection:
             return facade_members.read_rosters(connection, ids)
 
-    if not display_read(database):
+    if database._current_connection() is not None:
         values = load()
     else:
         schema = database.schema
@@ -134,7 +133,7 @@ def family_roles(family_id, *, for_display=False):
     def load():
         with database.read() as connection:
             return family_storage.roles_of(connection, family_id)
-    if database._current_connection() is not None or not (for_display or display_read(database)):
+    if database._current_connection() is not None:
         return load()
     key = f"{database.schema}:family:{family_id}"
     roles = _display_rosters.read((database.dsn, database.schema, family_id), (key,), load,

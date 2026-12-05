@@ -92,13 +92,12 @@ def test_cancellation_notification_bypasses_busy_coordination_and_lifecycle_lane
             reconcile_lineage=lambda _lineage_id: {},
             housekeeping=lambda: calls.append("housekeeping"),
             housekeeping_seconds=60,
-            recovery_seconds=0.05,
         )
         coordinator.start()
         try:
             deadline = time.monotonic() + 1
             while (
-                calls.count("resume_all") < 2
+                len(calls) < 3
                 and time.monotonic() < deadline
             ):
                 time.sleep(0.01)
@@ -106,10 +105,10 @@ def test_cancellation_notification_bypasses_busy_coordination_and_lifecycle_lane
         finally:
             coordinator.stop()
 
-        assert calls.count("resume_all") >= 2
+        assert calls.count("resume_all") == 1
         assert calls.count("reconcile_all") == 1
         assert calls.count("housekeeping") == 1
-        assert snapshot["recovery_count"] >= 2
+        assert snapshot["recovery_count"] == 1
         assert snapshot["reconcile_count"] == 1
         assert snapshot["thread_alive"] is True
     with subtests.test(contract='test_housekeeping_cannot_clear_a_coordinator_failure'), isolated_portal_case() as case_path:

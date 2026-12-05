@@ -284,7 +284,7 @@ def test_page_search_finds_replayed_member_reply_in_facade_history(grouped_famil
     monkeypatch.setattr(asgi, '_same_origin', lambda _: True)
 
     def execute(name, args):
-        body = json.dumps({'schema': 'tfi.hatg-instruction.v2', 'instruction': name, 'arguments': args}).encode()
+        body = json.dumps({'schema': 'tfi.hatg-instruction', 'instruction': name, 'arguments': args}).encode()
         async def receive():
             return {'type': 'http.request', 'body': body, 'more_body': False}
         scope = {'type': 'http', 'method': 'POST', 'path': '/api/instructions/execute',

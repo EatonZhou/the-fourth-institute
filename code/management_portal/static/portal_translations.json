@@ -5119,9 +5119,9 @@
     "en": "CreateReply",
     "zh-CN": "CreateReply"
   },
-  "CreateWire 不能覆盖已有 wire": {
-    "en": "CreateWire cannot overwrite an existing wire",
-    "zh-CN": "CreateWire 不能覆盖已有 wire"
+  "ApplyLineageChanges 创建连线不能覆盖已有连线": {
+    "en": "ApplyLineageChanges cannot overwrite an existing wire when creating a wire",
+    "zh-CN": "ApplyLineageChanges 创建连线不能覆盖已有连线"
   },
   "Creating an embedded Model API Resident needs provider_id and model": {
     "en": "Creating an embedded Model API Resident needs provider_id and model",
@@ -8951,9 +8951,9 @@
     "en": "This is the personal assistant's default AMA and cannot leave the private Lineage. Nothing was changed.",
     "zh-CN": "这是个人助手的默认 AMA，不能迁出私人 Lineage。没有做任何修改"
   },
-  "MoveResident requires different source and target Lineages": {
-    "en": "MoveResident requires different source and target Lineages",
-    "zh-CN": "MoveResident 需要不同的源和目标 Lineage"
+  "MoveLineageObjects requires different source and target Lineages": {
+    "en": "MoveLineageObjects requires different source and target Lineages",
+    "zh-CN": "MoveLineageObjects 需要不同的源和目标 Lineage"
   },
   "Mutation Deduplication & Retry": {
     "en": "Mutation Deduplication & Retry",
@@ -13131,9 +13131,9 @@
     "en": "UpdateProject",
     "zh-CN": "UpdateProject"
   },
-  "UpdateWire 需要 wire_id": {
-    "en": "UpdateWire requires wire_id",
-    "zh-CN": "UpdateWire 需要 wire_id"
+  "ApplyLineageChanges 更新连线需要连线 ID": {
+    "en": "ApplyLineageChanges needs the wire ID to update a wire",
+    "zh-CN": "ApplyLineageChanges 更新连线需要连线 ID"
   },
   "Updated {p20}": {
     "en": "Updated {p20}",

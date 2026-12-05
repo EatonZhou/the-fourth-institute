@@ -1,6 +1,6 @@
 # Portal 开发投影应用工程
 
-发行依赖由本目录的 `release-dependencies.json` 声明（`tfi.projection-release-dependencies.v1`），与 application 协议分开。`code_repository` 对应应用的登记仓库。架构与协议使用作者交付的当前所需文件清单，逐项固定精确 Workspace 地址、SHA256 和字节数，包含当前入口及其必要资料；架构不通过通用 JSON 递归展开。生产者覆盖更新当前资料，不保存历史架构、提交快照或旧模型；重建及运行副本镜像完成后，按实际新字节更新发行清单。目录附件沿根描述符读取实际地址与摘要，不能从 opaque 文件名推导摘要。来源按需读取当前代码与 Design，不携带旧提交源码。阶段进展在发行副本中初始化为空，不再通过 `json_roots` 展开源站报告索引。只提供合法的空索引、空补充表及必要格式契约；源站报告、详情和历史证据不进入发行包，选中汇报 Workspace 全部成果也不能绕过此规则。
+发行依赖由本目录的 `release-dependencies.json` 声明（`tfi.projection-release-dependencies`），与 application 协议分开。`code_repository` 对应应用的登记仓库。架构与协议使用作者交付的当前所需文件清单，逐项固定精确 Workspace 地址、SHA256 和字节数，包含当前入口及其必要资料；架构不通过通用 JSON 递归展开。生产者覆盖更新当前资料，不保存历史架构、提交快照或旧模型；重建及运行副本镜像完成后，按实际新字节更新发行清单。目录附件沿根描述符读取实际地址与摘要，不能从 opaque 文件名推导摘要。来源按需读取当前代码与 Design，不携带旧提交源码。阶段进展在发行副本中初始化为空，不再通过 `json_roots` 展开源站报告索引。只提供合法的空索引、空补充表及必要格式契约；源站报告、详情和历史证据不进入发行包，选中汇报 Workspace 全部成果也不能绕过此规则。
 
 阶段进展直接读取汇报成员的 `workspace_f9ff5e8a76df/file/reports/stage-index.json`，源站 Dev 与 Release 共用该数据源；独立发行安装将同一资源身份映射到本站工作区，从零开始积累。新报告直接写正式 TFI 格式，报告与来源就绪后原子更新索引；没有转换、同步或二次发布步骤。源站既有报告地址、成果 ID、行锚和反馈身份保持不变，打包不删除源站记录。前端直接校验实际报告与补充表的引用、哈希及精确格式；始终观察固定索引，每次加载后替换新增报告的订阅集合，失败保留 SDK 原订阅，隐藏暂停、显示补读。空初始化属于新发行数据，升级保留本站已经积累的进展。Portal 正常打包发行模块和安装器只在执行打包、安装时使用，与本站汇报更新分离。
 
@@ -20,7 +20,7 @@ Plan 依赖的结构化入口为当前 `architecture/evolution.yaml`：架构关
 
 ## 打包发布
 
-资源关联区域默认折叠，点击标题展开；候选刷新保留当前展开状态。该区域消费 `release_features.resolution.resource_dependencies`（`tfi.release-resource-dependencies.v1/v2`），展示服务端核实的类型支持、页面、发布投影修订/绑定、Lineage、Project、关联依据及缺口。前端不维护类型到团队的映射，不将自动对象写入手动选择，撤销来源后按新结果更新。自动 Lineage 默认不带经历、自有成果和额外绑定；已显式选择的 Lineage 展示其独立范围，修改沿 Society 原有入口完成。候选刷新中、失败、缺字段均明确显示待核实，不继续展示旧关联为当前事实。缺口允许保存配置，但阻止页面发起发布；命名保存/新 run 的关联冻结及修订校验由发行服务处理，旧 run 不改写。草稿比较忽略只读 `resource_dependencies`，其余选择仍严格比较；新主动运行仅以 config_id 和配置修订消费服务端冻结快照，保留完整快照用于本地回执。旧未决请求保持原 snapshot 传输，不改变幂等重试正文。这是页面接线，不代表实际生成或安装验证已完成。
+资源关联区域默认折叠，点击标题展开；候选刷新保留当前展开状态。该区域消费 `release_features.resolution.resource_dependencies`（`tfi.release-resource-dependencies`），展示服务端核实的类型支持、页面、发布投影修订/绑定、Lineage、Project、关联依据及缺口。前端不维护类型到团队的映射，不将自动对象写入手动选择，撤销来源后按新结果更新。自动 Lineage 默认不带经历、自有成果和额外绑定；已显式选择的 Lineage 展示其独立范围，修改沿 Society 原有入口完成。候选刷新中、失败、缺字段均明确显示待核实，不继续展示旧关联为当前事实。缺口允许保存配置，但阻止页面发起发布；命名保存/新 run 的关联冻结及修订校验由发行服务处理，旧 run 不改写。草稿比较忽略只读 `resource_dependencies`，其余选择仍严格比较；新主动运行仅以 config_id 和配置修订消费服务端冻结快照，保留完整快照用于本地回执。旧未决请求保持原 snapshot 传输，不改变幂等重试正文。这是页面接线，不代表实际生成或安装验证已完成。
 
 
 清单编辑时自动保存到当前用户的分栏状态，显示保存中、已保存或失败。写入串行处理，防止较早的输入覆盖较新的草稿或请求回执；手动保存和提交会等保存完成。未完成或失败的状态写入由宿主在刷新前提示，失败时保留页面内容供重试。
@@ -37,9 +37,7 @@ Portal 基础代码随发行完整保留，页面不展示固定模块枚举。L
 
 资源实例范围、Society、投影和总体补充说明都支持自然语言；测试、文档、工具归入附带内容。文字原样保存并进入任务，执行团队负责查询理解，不将文字当成已解析的 ID。
 
-可选功能区域包含 WALL 定时任务和模型请求时间记录；这些候选已对照 `portal_management.js` 的实际执行设置核实，定义于 `optional-features.js`。TAU 与 Telepus 的原有控件也放在此区域，仍分别使用 `categories.tests` 和 `categories.tools` 的原字段，不生成重复选择。资源类型能力与 Projects 页面仍在原有专用区域选择；基础代码和权限支持不作为可取消项。
-
-清单 `optional_features` 保存新增能力的稳定标识与布尔值；null/缺项表示未设置，true 表示手动带出，false 表示未手动带出（被依赖时仍自动包含），旧草稿不会被解释成全部带出或全部排除。未知旧标识可见保留待核对。选择自动保存，Dev/Release 共享，完全不调用源站点运行设置写接口。新任务要求发行副本的页面、导航、菜单、设置、按钮、安装提示及请求与前后端/测试/文档使用同一发行范围。已带出但运行时关闭可保留启用入口。这里仅实现清单与任务表达，没有执行实际代码裁剪或 UI 导出；历史 submission 保持原文和身份。
+可选功能由发行服务的功能目录提供。清单用 `feature_states` 保存各功能的带出意图和默认开启意图，`attachments` 保存文档、测试用例等附带内容。发布服务在冻结配置前解析实际依赖，页面显示解析结果。
 
 同一可选功能区域中的 Portal System 列表通过 `packaging_system` 绑定调用 `GetLineage`，使用返回的 Function Block、未分组 Resident 和组件；显示真实成员、内部连线与跨范围连线，不按名称虚构流程。其模型请求计时 Function Block 经真实 ID 核实，与上方计时设置共用选择。清单 `system_lineage` 保存已核实 Project、定义修订、所选流程结构和原文说明；null 选择表示未设置，空列表表示明确不带其他可选流程。`lineage_ed619225d417` 及实际所属 Project 默认加入依赖，撤销手动选择不能漏掉它，经历和 Workspace 范围仍独立编辑。源定义读取失败或已选对象消失时保留选择并阻止新提交；定义版本或结构变化要求重新核对。执行任务按所选功能整理必要共享结构及跨范围连线，不能把默认 Lineage 等同全带内部流程；其他 Lineage 继续保留全部 Resident。
 
@@ -76,7 +74,7 @@ SPEC.md、IMPROVE.md 分别独立选择，替代附带文档中的“规范索�
 
 `packaging` 入口实现 decision_15aab18c0ab3 的清单与团队接入。在开发工作区左侧栏点击“打包发布”打开独立页面（`/development?view=packaging`），与开发投影、WALL、Test 同级。页面按用户保存到现有投影 state，Dev 与 Release 共用。先选择可读 Project，再按项目选择 Lineage，搜索和翻页携带 project_id；选项目不自动选其他数据。Residents、Family 等必要结构随所选 Lineage。`packaging` 绑定指向既有开源版本团队门面，页面原生 Chat 带上已保存清单。
 
-清单 selection_version=3 保存资源类型与实例、手动 Project/Lineage 选择、投影及全部依赖、经历和各区原文。旧草稿逐项核实 Lineage 归属；旧 Projects 选项转为 projects_page。按用户当前要求，移除“旧清单待核对内容”区域：legacy_selections 及废弃的业务／投影／团队数据分组选项不再保留到当前清单和新请求，也不按显示名猜测为新选择。当前自然语言与补充说明继续保存。提交前重新核实类型、实例、归属与投影绑定；绑定变化须重新核对。已投递的 saved.submission 原文、key、message_id 不变。页面不实现或扩大数据库导出工具。
+清单 selection_version=3 保存资源类型与实例、手动 Project/Lineage 选择、投影及全部依赖、经历和各区原文。旧草稿逐项核实 Lineage 归属；离线转换将旧 Projects 选项写入 feature_states.projects.included。按用户当前要求，移除“旧清单待核对内容”区域：legacy_selections 及废弃的业务／投影／团队数据分组选项不再保留到当前清单和新请求，也不按显示名猜测为新选择。当前自然语言与补充说明继续保存。提交前重新核实类型、实例、归属与投影绑定；绑定变化须重新核对。已投递的 saved.submission 原文、key、message_id 不变。页面不实现或扩大数据库导出工具。
 
 Workspace 基础支持固定包含，通用类型区不提供独立选择。每个已选 Lineage（包括投影依赖带入的 Lineage）展开“工作区与文件”，统一作用于全部 Resident。`lineages[].workspace` 保存 `own_outputs`（null/true/false：未设置/带出/不带自有成果）、`extra_bindings`（unset/exclude/all/partial：未设置/不带额外绑定/全部内容/部分内容）、`extra_scope` 部分范围原文和 `exclusions` 排除说明原文。初始未设置，不推断全带；切换范围选项保留文字，部分范围仅在 partial 时应用。`history` 独立控制上下文与经历。投影重新核实关联时保留已选 Lineage 的文件设置。
 
@@ -187,7 +185,7 @@ Portal System 读取使用已有投影绑定机制。安装时设置 `bindings.p
 
 ### 目标平台选择
 
-目标目录来自发布服务 targets({snapshot,features})，页面不维护能力矩阵。target_platforms 为非空多选，未知或未实现目标仍可保存；实现状态与验证状态分别呈现。新草稿初选 Linux；旧配置缺字段时以 legacy-linux 标明编辑来源，不改旧 run 快照。命名保存/加载/另存以及新运行快照保留目标，manifest 的 selected_targets/support_matrix 与平台验证证据取服务端事实，勾选不表示可安装或通过验证。
+目标目录来自发布服务 targets({snapshot,features})，页面不维护能力矩阵。target_platforms 为非空多选，未知或未实现目标仍可保存；实现状态与验证状态分别呈现。新草稿初选 Linux；旧配置缺字段时以 default 标明编辑来源，不改旧 run 快照。命名保存/加载/另存以及新运行快照保留目标，manifest 的 selected_targets/support_matrix 与平台验证证据取服务端事实，勾选不表示可安装或通过验证。
 
 运行平台证据保留完整原记录（OS/架构、工程摘要、时间与证据引用），platform_results 按记录的平台及 scenario/operation 分别显示新装与升级验证；未记录不推断通过，Linux 新装结果不代替升级或其他平台。
 

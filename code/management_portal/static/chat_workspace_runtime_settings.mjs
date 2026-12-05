@@ -1,5 +1,4 @@
 import "./portal_ui_primitives.js";
-// @classic PortalChatWorkspaceRuntimeSettings
 export default (() => {
   // The Resident runtime panel (account and parameters on one page), shown in
   // a dialog or in place, and the shared parameter editor also used by

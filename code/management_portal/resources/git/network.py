@@ -544,7 +544,7 @@ def list_repo_credentials(
         key_path=credential_key_path,
     )
     return {
-        "schema": "tfi.repo-git-credential-settings.v1",
+        "schema": "tfi.repo-git-credential-settings",
         "repo_id": repo_id,
         "remotes": remote_contexts,
         "credentials": credentials["credentials"],

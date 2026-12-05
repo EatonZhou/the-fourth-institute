@@ -22,7 +22,6 @@ def surface_jobs(request, tmp_path, monkeypatch):
 def make_surface_jobs(surface, tmp_path, monkeypatch):
     getter = lambda search_id: semantic_search_jobs.search_by_id(surface, search_id)
     setter = lambda search_id, patch, **kwargs: semantic_search_jobs.set_search(surface, search_id, patch, **kwargs)
-    monkeypatch.setattr(semantic_search_jobs, 'publish_local_projection_change', Mock())
     monkeypatch.setattr(semantic_search_jobs, 'start_task', lambda job: job)
     # The WALL project check reads WALL itself; the fixture project stands for an open one.
     monkeypatch.setattr(semantic_search_jobs, '_project',

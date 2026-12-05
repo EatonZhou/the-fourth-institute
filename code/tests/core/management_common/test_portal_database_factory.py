@@ -110,6 +110,8 @@ def test_read_worker_reuses_one_bounded_pool_across_domains(monkeypatch):
 
     configure_runtime(society_read_worker=str('1').lower() not in {'0', 'false', 'no', 'off', ''})
     configure_runtime(postgres_pool_max_idle_seconds=float('1'))
+    from psycopg.conninfo import make_conninfo
+    configure_runtime(database_url=make_conninfo(portal_database_url(), application_name="cold_reader"))
     databases = [portal_database(schema=f"projection_idle_{i}") for i in range(5)]
     try:
         for database in databases:
@@ -180,7 +182,10 @@ def test_default_pool_reclaims_a_connection_burst_without_capping_concurrency(mo
 
     configure_runtime(society_read_worker=False)
     configure_runtime(postgres_pool_max_idle_seconds=1.0)
-    database = portal_database(schema="pool_burst", max_size=8)
+    from psycopg.conninfo import make_conninfo
+    # Pool idle policy is selected at process startup, before any domain checkout.
+    dsn = make_conninfo(portal_database_url(), application_name="burst_idle")
+    database = PostgresDatabase(dsn, schema="pool_burst", max_size=8)
     barrier = threading.Barrier(8, timeout=10)
 
     def query():
@@ -283,30 +288,35 @@ def test_ephemeral_pool_owners_release_their_reference(monkeypatch):
     import gc
     from management_common.postgres.database import pool_diagnostics
 
-    owner = portal_database(schema="ephemeral")
+    from psycopg.conninfo import make_conninfo
+    dsn = make_conninfo(portal_database_url(), application_name="test_pool_lifetime")
+    owner = PostgresDatabase(dsn, schema="ephemeral")
     def references():
-        return [p["owners"] for p in pool_diagnostics()["pools"] if p["schema"] == owner.schema]
+        return sum(p["owners"] for p in pool_diagnostics()["pools"])
+
+    gc.collect()
+    initial = references()
 
     with owner.read() as c:
         pid = c.execute("SELECT pg_backend_pid()").fetchone()[0]
     for _ in range(3):
-        with portal_database(schema="ephemeral").read() as c:
+        with PostgresDatabase(dsn, schema="ephemeral").read() as c:
             assert c.execute("SELECT pg_backend_pid()").fetchone()[0] == pid
     gc.collect()
-    assert references() == [1]
+    assert references() == initial + 1
     owner.close()
-    assert references() == []
-    with portal_database(schema="ephemeral").read() as c:
+    assert references() == initial
+    with PostgresDatabase(dsn, schema="ephemeral").read() as c:
         assert c.execute("SELECT 1").fetchone()[0] == 1
     gc.collect()
-    assert references() == []
+    assert references() == initial
 
     # A new psycopg worker may drop the last reference to an unrelated owner
     # before Thread.start() has returned to the thread constructing its pool.
     import threading
     from management_common.postgres import database
 
-    pending = [portal_database(schema="retiring_pool")]
+    pending = [PostgresDatabase(dsn, schema="retiring_pool")]
     with pending[0].read() as c:
         assert c.execute("SELECT 1").fetchone()[0] == 1
     psycopg, rows, make_pool = database._postgres_modules()
@@ -318,7 +328,7 @@ def test_ephemeral_pool_owners_release_their_reference(monkeypatch):
         return make_pool(**kwargs)
 
     monkeypatch.setattr(database, "_postgres_modules", lambda: (psycopg, rows, start_pool))
-    with portal_database(schema="starting_pool").read() as c:
+    with PostgresDatabase(make_conninfo(dsn, application_name="starting"), schema="starting_pool").read() as c:
         assert c.execute("SELECT 1").fetchone()[0] == 1
 
 def test_reads_use_autocommit_and_inherit_write_transactions():

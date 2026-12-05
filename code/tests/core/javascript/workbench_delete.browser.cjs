@@ -72,7 +72,7 @@ async function scenario(browser, {write = unavailable, checks = [], cancel = fal
           ? Promise.reject(new DOMException('Request timed out','TimeoutError')) : fetch(url, options);
       }
     }, {cancel, simulatePending:write?.code === 'instruction.projection_pending', timeout:write === 'timeout'});
-    for (const script of ['portal_api.js','portal_instruction_client.js','workbench_studio.js']) {
+    for (const script of ['portal_api.js','portal_instruction_client.js','workbench_studio.mjs']) {
       await page.addScriptTag({path:path.join(staticRoot,script)});
     }
     await page.locator('details').filter({has:page.locator('#delete')}).locator('summary').click();

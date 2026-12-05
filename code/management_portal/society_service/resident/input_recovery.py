@@ -81,10 +81,10 @@ def _accepted_checkpoint(record: Mapping[str, Any], message_id: str) -> dict[str
     return {"message_id": message_id, "kind": "group" if ids else "request", "item": item, "infos": []}
 
 
-def _validate_recovery_item(record: Mapping[str, Any], item: Mapping[str, Any], job: Mapping[str, Any]) -> None:
+def _validate_recovery_item(record: Mapping[str, Any], item: Mapping[str, Any], job: Mapping[str, Any], *, repository=None) -> None:
     """Validate every exact local envelope before changing any message or queue."""
     from . import input_scope as resident_input_scope
-    repository = resident_conversation_stream.get_repository()
+    repository = repository or resident_conversation_stream.get_repository()
     resident_id = resident_lineage.resident_id(record)
     root_id = str(item.get("user_message_id") or "")
     seen: set[str] = set()
@@ -145,7 +145,7 @@ def _failed_predecessor(repository, resident_id, message_id, execution_id):
 
 
 def _validate_recovery_infos(
-    record: Mapping[str, Any], entry: Mapping[str, Any], job: Mapping[str, Any],
+    record: Mapping[str, Any], entry: Mapping[str, Any], job: Mapping[str, Any], *, repository=None,
 ) -> list[dict[str, Any]]:
     """Validate all carried infos before reopening anything, under the retry locks/transaction."""
     from management_common.database.time import instant
@@ -156,7 +156,7 @@ def _validate_recovery_infos(
     resident_id = resident_lineage.resident_id(record)
     root_id = str(entry.get("message_id") or "")
     execution_id = str(entry.get("execution_id") or "")
-    repository = resident_conversation_stream.get_repository()
+    repository = repository or resident_conversation_stream.get_repository()
     if not execution_id:
         # Accepted inputs may not have reached reservation. An existing round
         # cannot use a lost checkpoint reference to bypass its info-set check.
@@ -184,7 +184,7 @@ def _validate_recovery_infos(
             or set(ids) != {mid for mid, value in inputs.items() if value["role"] == "info"}):
         raise MailboxConflict("恢复检查点的 info 与原 Resident/Execution 附带身份不一致")
     store = get_lineage_data_store()
-    states = repository.input_states_by_id([(resident_id, mid) for mid in ids])
+    states = repository.input_statuses_by_id([(resident_id, mid) for mid in ids])
     receipts = store.terminal_input_receipts([(resident_id, mid) for mid in ids])
     fields = resident_conversation_records.immutable_message_fields
     for info, message_id in zip(infos, ids):
@@ -231,7 +231,7 @@ def _prepare_requeued_input(record, job, item, waiting, now):
     from . import backend as resident_backend, record_domain as resident_record_domain
 
     job[resident_state.INTAKE_FIELD] = resident_record_domain.resident_intake_state(record)
-    resident_execution_work.promote_queue_item(job, item, waiting, now)
+    resident_execution_work.advance_waiting(job, [item, *waiting], now)
     resident_execution_work.write(record, job)
     record['session_state'] = resident_record_domain.record_backend_session_state(record)
     record['last_error'] = ''
@@ -279,16 +279,8 @@ def requeue(
             if (active and job.get("user_message_id") == message_id) or any(
                 item.get("user_message_id") == message_id for item in resident_execution_work.normalized_queue(job)
             ):
-                # Older closed-intake recovery stored only a waiting list.
-                # There is no head for opening intake to dispatch. Repair its
-                # existing first preparation without reopening, reordering or
-                # accepting any of the messages again. Never replace a real
-                # Execution or a session-control operation.
-                waiting = resident_execution_work.normalized_queue(job)
-                if not resident_execution_work.execution_id(job) and not job.get('operation') and waiting:
-                    _prepare_requeued_input(record, job, waiting[0], waiting[1:], now)
-                    record['updated_at'] = now
-                    resident_record_domain.save_resident_record(record)
+                if not active and record.get("intake_open") is not False:
+                    resident_execution_work.write(record, job)
                 return resident_input_queue_domain.resident_operation_result(target.resident_id, message_id=message_id, message_ids=[message_id])
             raise MailboxConflict("这条消息已在等待或正在处理")
         entry = next((item for item in resident_input_checkpoints.checkpoints(record) if item.get("message_id") == message_id), None)

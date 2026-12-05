@@ -1,6 +1,5 @@
 import PortalChatWorkspaceMessageContent from "./chat_workspace_message_content.mjs";
 import "./portal_ui_primitives.js";
-// @classic PortalChatWorkspaceComposer
 export default (() => {
   // The message input: its text with the attachment and reference tokens inside
   // it, caret and selection, IME composition, paste and drop, the attachment tray,

@@ -8,10 +8,11 @@ from the session transcript and counts them in the Resident's hourly usage,
 not in any turn's usage.
 
 A request counts here only when it lies outside every Execution of its session
-and no Execution reported it.  ``execution_store_meta`` keeps, per session, the
+and no Execution reported it.  The Provider session row keeps, per session, the
 time up to which the transcript was counted.
 """
 from __future__ import annotations
+from management_common.clock import utc_now
 
 import logging
 from datetime import datetime, timedelta, timezone
@@ -59,7 +60,7 @@ def _claude_config_dirs(scheduler: Any, route_id: str, binding_ids: list[str]) -
 def record_self_started_claude_usage(agent_data: Any, scheduler: Any, *, now: datetime | None = None) -> int:
     """Count the requests of Claude Code's own turns since the last pass; returns how many."""
 
-    moment = now or datetime.now(timezone.utc)
+    moment = now or utc_now()
     horizon_ms = epoch_ms(_iso(moment - timedelta(seconds=HORIZON_SECONDS)))
     settled_ms = epoch_ms(_iso(moment - timedelta(seconds=SETTLE_SECONDS)))
     counted = 0
@@ -67,46 +68,45 @@ def record_self_started_claude_usage(agent_data: Any, scheduler: Any, *, now: da
     routes = agent_data.active_provider_sessions("claude", active_since=active_since)
     if not routes:
         return 0
-    prefix = "self_started_usage:claude:"
-    watermarks = scheduler.usage_watermarks([prefix + route["backend_session_id"] for route in routes])
+    def session_key(route):
+        return ("claude", route["backend_route_id"], route["backend_session_id"])
+
+    watermarks = scheduler.usage_watermarks([session_key(route) for route in routes])
     changed = {}
     for route in routes:
         session_id = route["backend_session_id"]
         try:
-            since = max(epoch_ms(watermarks.get(prefix + session_id, "")), horizon_ms, epoch_ms(route["created_at"]))
+            since = max(epoch_ms(watermarks.get(session_key(route), "")), horizon_ms, epoch_ms(route["created_at"]))
             if since >= settled_ms:
                 continue
             directories = _claude_config_dirs(scheduler, route["backend_route_id"], route["binding_ids"])
             path = next((found for directory in directories
                          if (found := claude_transcript_path(directory, session_id)) is not None), None)
             if path is not None and path.stat().st_mtime_ns > since * 1_000_000:
-                changed[(session_id, route["backend_route_id"], tuple(route["binding_ids"]))] = path
+                changed[session_key(route)] = (route, path)
         except Exception:
             LOGGER.warning("Cannot inspect Claude transcript %s", session_id, exc_info=True)
     if not changed:
         return 0
-    sessions = agent_data.provider_session_executions(
-        "claude", active_since=active_since, session_ids=sorted({key[0] for key in changed}),
-    )
+    windows_by_session = scheduler.usage.session_windows(changed, active_since=active_since)
     unfinished_by_resident = scheduler.earliest_unfinished_executions()
-    for session in sessions:
+    for key, (session, path) in changed.items():
+        history = windows_by_session.get(key)
+        if not history:
+            continue
         session_id = session["backend_session_id"]
-        resident_id = session["agent_id"].split(":")[-1]
-        key = prefix + session_id
+        resident_id = history["agent_id"].split(":")[-1]
         try:
             expected = watermarks.get(key, "")
             # A forked session's transcript starts with copies of its parent's
             # entries, timed before Portal recorded the fork.
             since_ms = max(epoch_ms(expected), horizon_ms, epoch_ms(session["created_at"]))
-            windows = [(epoch_ms(start), epoch_ms(end) if end else None) for start, end in session["executions"]]
+            windows = [(epoch_ms(start), epoch_ms(end) if end else None) for start, end in history["executions"]]
             unfinished = unfinished_by_resident.get(resident_id)
             # Requests after an unfinished Execution was accepted are its own.
             cutoff_ms = min([settled_ms, *(start for start, end in windows if end is None),
                              *([epoch_ms(unfinished)] if unfinished else [])])
             if cutoff_ms <= since_ms:
-                continue
-            path = changed.get((session_id, session["backend_route_id"], tuple(session["binding_ids"])))
-            if path is None:
                 continue
             read_from = datetime.fromtimestamp(since_ms / 1000, timezone.utc) - timedelta(seconds=READ_OVERLAP_SECONDS)
             observed = read_claude_turn_usage(path, since=_iso(read_from))

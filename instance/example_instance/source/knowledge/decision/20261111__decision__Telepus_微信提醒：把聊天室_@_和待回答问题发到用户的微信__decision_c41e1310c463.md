@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-11-11'
 version:
-  number: 35
+  number: 36
   created_at: "2026-11-11"
   created_by:
     user: ""
     agent: "resident_a3dc51f3859d"
-  updated_at: "2026-11-30T04:31:39Z"
+  updated_at: "2026-12-05T19:22:04Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_6199a7a36480"
 importance: 5
 ai_generated: true
 links:
@@ -194,7 +194,7 @@ Telepus 已经会把个人助手门面回复里的问题组作为问答卡片发
    - 原生批准请求：`AnswerResidentRequest`，`action` 为 `accept` 或 `decline`。
    - 消息问题组：`DeliverMessage` 发给提问的 Resident，携带问题组回答（`async_question_answer`）、原问题的 `source_message_id` 和正式的 `answer_message_id`。
    - 含权限请求的问题组：同意就要把用户的权限交给 Resident。微信提醒列不全要交出哪些权限，所以这类问题组不在微信里回答，提醒写“这个问题要授权，请回 Portal 回答”，引用回复只回同样的提示。
-5. **回执。** 正式入口只确认异步受理、尚未确认答案入库时，提示等待确认，不宣称已回答；网络中断造成结果未知时请用户回 Portal 核对，避免重复提交。成功后回 `✅ 已回答 **<Resident 名>**`，附上解析出的答案摘要，便于用户核对；失败时说明原因（问题已处理、无权回答、格式不对、网络错误），不转发到别处。格式不对时，回执末尾加一句“如果这段话是想转给对方，引用这条消息回复‘转给他’即可”：用户引用这条回执，或直接引用自己那段原文发消息时，Telepus 把原问题标题和用户原文作为引用块放在消息前面，按普通引用路由交给个人助手门面（decision_e1f177f05e4c“引用”）。原问题和原文保存在桥接库的 `weixin_messages` 表（每个聊天最多 500 条，保存 7 天），按回执和原文的本地消息 ID 与消息时间关联，服务重启后仍能找回；不写进审计或日志。
+5. **回执。** 正式入口只确认异步受理、尚未确认答案入库时，提示等待确认，不宣称已回答；网络中断造成结果未知时请用户回 Portal 核对，避免重复提交。成功后回 `✅ 已回答 **<Resident 名>**`，附上解析出的答案摘要，便于用户核对；失败时说明原因（问题已处理、无权回答、格式不对、网络错误），不转发到别处。格式不对时，回执末尾加一句“如果这段话是想转给对方，引用这条消息回复‘转给他’即可”：用户引用这条回执，或直接引用自己那段原文发消息时，Telepus 把原问题标题和用户原文作为引用块放在消息前面，按普通引用路由交给个人助手门面（decision_e1f177f05e4c“引用”）。原问题和原文保存在桥接库的 `platform_message_ids` 表（每个聊天最多 500 条，保存 7 天），按回执和原文的本地消息 ID 与消息时间关联，服务重启后仍能找回；不写进审计或日志。
 
 答案正文只在提交请求里出现，日志、审计和桥接库都不保存。
 
@@ -232,7 +232,7 @@ Telepus 以绑定的用户本人身份、带微信渠道来源调用 `WatchMailb
 
 - `question_answer.py` 处理问题提醒引用：先完整读取用户 Mailbox 复核收件关系，再读取原生请求或消息问题组。消息问题组通过 `GetMessage`、`GetInputState` 检查正式回答位，沿网页的 `DeliverMessage` 提交 `async_question_answer`；原生问题和批准沿 `AnswerResidentRequest`。权限问题组返回 Portal 提示，不申请或签发凭证。`weixin_adapter._private_receipt` 在内存中发送答案摘要和解析错误，避免进入持久外发队列；发送异常只保留安全错误类别。`test_telepus_question_answers.py` 覆盖解析、幂等、状态竞态、读取与发送失败，以及完整回答流程经过真实 kernel 默认权限时本人通过、另一用户在读取复核被拒绝。
 
-- [`notifications.py`](https://github.com/EatonZhou/the-fourth-institute/blob/main/code/management_portal/telepus/notifications.py)：负责偏好、持久基线、监听游标、提醒键、发送复核与分批合并。验证入口为 `tests/features/telepus/test_telepus_notifications.py`，覆盖真实 ISA kernel 与默认 `account_self` 权限，以及模拟 Mailbox/iLink 的生命周期；界面验证为 `tests/features/telepus/javascript/telepus_weixin_binding.cjs`。
+- [`notifications.py`](https://github.com/EatonZhou/the-fourth-institute/blob/main/code/management_portal/features/telepus/notifications.py)：负责偏好、持久基线、监听游标、提醒键、发送复核与分批合并。验证入口为 `tests/features/telepus/test_telepus_notifications.py`，覆盖真实 ISA kernel 与默认 `account_self` 权限，以及模拟 Mailbox/iLink 的生命周期；界面验证为 `tests/features/telepus/javascript/telepus_weixin_binding.cjs`。
 - `refresh_service.NotificationScheduler` 为每位开启提醒的用户运行一个常驻长等待线程，不受固定线程池数量限制，独立于普通回复刷新。每次 WatchMailbox 最长等待 25 秒；接近 30 秒完整读取期限时缩短等待。断线沿持久游标与退避恢复，不重建基线。完整 Mailbox 网络读取在用户发送锁之外进行；取得锁后再核对绑定、开关、去重并提交扫描结果。发现待发记录后，直接使用同进程微信适配器，在既有跨进程用户锁下刷新持久队列。
 - `weixin_adapter` 负责入队与额度：额度充足且一批不超过三项时逐条发出，否则最多五项汇总；只有成功发出的那组来源记为已发，失败的余项沿原队列重试。接收引用时优先查提醒的微信服务端 ID，再查同用户的文本指纹；汇总引用只返回说明。
 - `mention_reply.py` 通过用户 ISA 客户端分页读取原消息、提取作者和摘录，并调用 `CreateChatroomMessage` 携带原消息 `quote`，幂等键来自绑定和微信输入 ID。`chatroom_reply` 仅记聊天室、结果与安全原因。回归入口 `tests/core/hatg/test_telepus_mention_reply.py` 使用合成 Mailbox、Chatroom 和 iLink，覆盖失败、歧义、分页、重试、权限及正文不进入日志/桥接库。

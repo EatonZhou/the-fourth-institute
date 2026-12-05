@@ -17,6 +17,7 @@ def sources():
 # Changes to these sources also affect individual record/roster dependencies.
 RECORD_HINTS = {
     "lineages": (("lineage", "lineage_id"), ("home_scheduled", "lineage_id")),
+    "conversation_input_states": (("input_status", "resident_id"),),
     "residents": (("resident", "resident_id"),),
     "lineage_nodes": (("resident", "node_id"),),
     "families": (("family", "family_id"),),
@@ -36,7 +37,7 @@ def declarations():
 def with_snapshot_sources(owner):
     """Shared source tables have one trigger even when several readers subscribe."""
     rules = (*declarations(),
-             Notification("society.resident_sessions", "resident", "resident_id",
+             Notification("society.resident_sessions", "resident_session", "resident_id",
                           resident_storage.columns(resident_storage.DOMAIN_TABLES["resident_sessions"])),
              Notification("society.resident_workspace_bindings", "resident", "resident_id", ("workspace_id", "purpose")))
     by_subject = {(rule.table, rule.domain): rule for rule in (*owner.notifications, *rules)}

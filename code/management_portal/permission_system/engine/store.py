@@ -115,12 +115,12 @@ CREATE INDEX IF NOT EXISTS scheme_entries_message ON {s}.scheme_entries (message
 CREATE TABLE IF NOT EXISTS {s}.state (
     singleton BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (singleton),
     version BIGINT NOT NULL,
+    path_version BIGINT NOT NULL DEFAULT 0,
     scheme_id TEXT NOT NULL DEFAULT 'default',
     selected_by TEXT,
-    selected_at TIMESTAMPTZ
+    selected_at TIMESTAMPTZ,
+    enforcement_enabled BOOLEAN NOT NULL DEFAULT TRUE
 );
-ALTER TABLE {s}.state ADD COLUMN IF NOT EXISTS enforcement_enabled BOOLEAN NOT NULL DEFAULT TRUE;
-ALTER TABLE {s}.state ADD COLUMN IF NOT EXISTS path_version BIGINT NOT NULL DEFAULT 0;
 CREATE OR REPLACE FUNCTION {s}.notify_permission_state() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
     PERFORM pg_notify('tfi_changes',TG_TABLE_SCHEMA || ':permission:*');
@@ -300,15 +300,6 @@ class Store:
         tables = {**_table_ddl(_DDL), **dict(self._shared.extra)}
         with self.database.install_schema() as connection:
             connection.executescript(self.sql("".join(tables.values())))
-            nullable = connection.execute(
-                "SELECT a.attnotnull FROM pg_attribute a "
-                "JOIN pg_class c ON c.oid = a.attrelid "
-                "JOIN pg_namespace n ON n.oid = c.relnamespace "
-                "WHERE n.nspname = %s AND c.relname = 'user_authorizations' AND a.attname = 'evidence'",
-                (self.schema,),
-            ).fetchone()
-            if nullable is not None and nullable["attnotnull"]:
-                connection.execute(self.sql("ALTER TABLE {s}.user_authorizations ALTER COLUMN evidence DROP NOT NULL"))
 
     @contextmanager
     def transaction(self, connection=None) -> Iterator[Any]:
@@ -376,11 +367,12 @@ class Store:
         with self.read() as connection:
             row = self.execute(
                 connection,
-                "WITH chosen AS (SELECT CASE WHEN %s THEN coalesce((SELECT scheme_id FROM {s}.state), %s)"
-                "   ELSE %s END AS scheme_id)"
+                "WITH chosen AS MATERIALIZED (SELECT CASE WHEN %s THEN coalesce(state.scheme_id, %s)"
+                " ELSE %s END AS scheme_id, coalesce(state.version, 0) AS version"
+                " FROM (VALUES (true)) AS singleton(id) LEFT JOIN {s}.state ON state.singleton = singleton.id)"
                 " SELECT chosen.scheme_id,"
                 " coalesce((SELECT version FROM {s}.schemes s WHERE s.scheme_id = chosen.scheme_id), 0) AS scheme_version,"
-                " coalesce((SELECT version FROM {s}.state), 0) AS version,"
+                " chosen.version,"
                 " (SELECT path FROM {s}.scheme_nodes n WHERE n.scheme_id = chosen.scheme_id AND tree = 'P' AND id = %s) AS principal,"
                 " (SELECT coalesce(json_object_agg(id, path), '{}'::json) FROM {s}.scheme_nodes n"
                 "   WHERE n.scheme_id = chosen.scheme_id AND tree = 'R' AND id = ANY(%s)) AS resources"
@@ -763,12 +755,11 @@ class ReadOnlyStore(Store):
         if connection is not None:
             yield connection
             return
-        import psycopg
-        from management_common.postgres.database import PostgresConnection, _portal_row_factory
+        from management_common.postgres.database import PostgresConnection, _portal_row_factory, pooled_connection
 
         # The same rows as every Portal connection: the store reads columns
         # by name and by position (count, table listings).
-        with psycopg.connect(self.database.dsn, row_factory=_portal_row_factory) as raw:
+        with pooled_connection(self.database.dsn, row_factory=_portal_row_factory) as raw:
             raw.execute("SET TRANSACTION READ ONLY")
             yield PostgresConnection(raw)
 

@@ -6,8 +6,8 @@ from typing import Any, Mapping
 from ...identity import resource_ids as identity_contract; from . import state_domains as lineage_state_domains
 
 
-LINEAGE_DEFINITION_SCHEMA = "lineage-folder-v3"
-PROGRAM_SCHEMA = "tfi.hatg-program.v2"
+LINEAGE_DEFINITION_SCHEMA = "lineage-folder"
+PROGRAM_SCHEMA = "tfi.hatg-program"
 EDGE_FAMILIES = {
     "inheritance": "context", "absorption": "context",
     "handoff": "workspace",

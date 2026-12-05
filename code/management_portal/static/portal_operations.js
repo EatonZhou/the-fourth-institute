@@ -1,5 +1,6 @@
 export async function startOperation(operation, args, execute, signal) {
-  const binding = await execute("GetPortalOperationBinding", {operation});
+  const binding = await execute("GetPortalOperationBinding", operation === "colab_session"
+    ? {operation, resource_id: args.resource_id} : {operation});
   if (signal?.aborted) throw signal.reason;
   const run = await execute("RunScript", {
     lineage_id: binding.lineage_id,

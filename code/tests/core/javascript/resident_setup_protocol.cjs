@@ -1,4 +1,5 @@
 'use strict';
+const {fixtureScript} = require('../../support/native_fixture_modules.cjs');
 const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
 
 // Real runtime dialog with isolated provider reads and mutation boundary.
@@ -11,8 +12,8 @@ const dom = new JSDOM('<body></body>', {url: 'https://fixture.invalid', pretendT
 const w = dom.window;
 w.CSS = {escape: s => s};
 w.matchMedia = () => ({matches: false, addEventListener() {}, removeEventListener() {}});
-for (const name of ['portal_text', 'portal_state', 'portal_translations', 'portal_i18n', 'portal_ui_primitives', 'portal_overlay', 'portal_ui', 'portal_model_api_settings', 'chat_workspace_runtime_settings']) {
-  w.eval(fs.readFileSync(fixtureStaticPath(name + '.js'), 'utf8'));
+for (const name of ['portal_text', 'portal_state', 'portal_translations', 'portal_i18n', 'portal_ui_primitives', 'portal_overlay', 'portal_ui', 'portal_model_api_settings']) {
+  w.eval(fixtureScript(fixtureStaticPath(name + '.js')));
 }
 const catalog = {models: ['m', 'm2'], default_model: 'm', efforts_by_model: {}, service_tiers_by_model: {}, runtime_capabilities: {settings: ['model', 'permission_preset'], permission_presets: ['restricted', 'full-access'],
   permission_labels: {restricted: 'Restricted', 'full-access': 'Full Access'}, default_permission_preset: 'full-access'}};
@@ -22,7 +23,7 @@ w.PortalResidentService = {runtimeAccounts: async () => ({accounts: []}), runtim
   observeSessionRestart: (_id, fn) => {observe = fn; return () => {};}, refreshSessionRestart: async () => ({}),
   retrySessionRestart: async () => ({status: 'accepted', restart_id: 'same'})};
 w.PortalUI.toast = message => errors.push(String(message));
-const api = w.PortalChatWorkspaceRuntimeSettings;
+const api = w.eval(fixtureScript(fixtureStaticPath('chat_workspace_runtime_settings.mjs')) + '\nfixtureModule.default');
 const contextOptions = [
   {id: 'preserve', label: '完整上下文', enabled: true, description: '保留完整有效上下文和工具过程'},
 ];

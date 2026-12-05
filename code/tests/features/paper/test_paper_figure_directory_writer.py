@@ -11,13 +11,13 @@ from management_common.directory import dependencies as deps
 from management_common.directory.paths import cleanup_location
 from management_common.directory.retention import RetentionStore
 from management_portal.features.paper import figures as paper_figures
-from management_portal.resources.directory.identity_lifecycle import migrate_dependencies
+from management_portal.resources.directory.identity_lifecycle import rebuild_dependencies
 
 
 def prepared_generation(tmp_path):
     store = RetentionStore()
     with store.database.transaction() as connection:
-        migrate_dependencies(connection, identities=[])
+        rebuild_dependencies(connection, identities=[])
     paper = {'id': 'paper_000000000083', '_store_root': str(tmp_path)}
     generation = tmp_path / 'figures' / 'extracted' / 'run-current'
     generation.mkdir(parents=True)

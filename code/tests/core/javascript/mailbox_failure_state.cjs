@@ -1,3 +1,4 @@
+const {fixtureScript} = require('../../support/native_fixture_modules.cjs');
 const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -55,9 +56,11 @@ function mailbox(t) {
     PortalUI: { toast: (...args) => toasts.push(args), formatDateTime: () => '10/15' },
   });
   for (const file of ['portal_state','portal_text','portal_translations','portal_i18n','portal_ui_primitives','portal_overlay',
-    'resident_protocol','portal_refresh_coordinator','portal_mailbox_todos','portal_conversation_store','portal_agent_inbox']) {
-    window.eval(fs.readFileSync(fixtureStaticPath(file+'.js'),'utf8'));
+    'resident_protocol','portal_refresh_coordinator','portal_conversation_store']) {
+    window.eval(fixtureScript(fixtureStaticPath(file+'.js')));
   }
+  window.PortalMailboxTodos = window.eval(fixtureScript(fixtureStaticPath('portal_mailbox_todos.mjs')) + '\nfixtureModule.default');
+  window.PortalAgentInbox = window.eval(fixtureScript(fixtureStaticPath('portal_agent_inbox.mjs')) + '\nfixtureModule.default');
   window.PortalResidentProtocol = { ...window.PortalResidentProtocol,
       stateSnapshot: () => residentSnapshot,
       acquireStates: () => ({ load: async () => {}, destroy() {} }),

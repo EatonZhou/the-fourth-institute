@@ -4,21 +4,21 @@ type: decision
 project: AI员工
 created_at: '2026-09-30'
 version:
-  number: 69
+  number: 70
   created_at: "2026-09-30T11:40:00Z"
   created_by:
     user: "weihao"
     agent: "resident_57f585eb8ae9"
-  updated_at: "2026-11-30T04:31:36Z"
+  updated_at: "2026-12-05T19:21:56Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_6199a7a36480"
 importance: 8
 metaness: 2
 ai_generated: false
 links:
   source:
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_chat_workspace.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_chat_workspace.mjs
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_lineage_catalogs.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/resident/runtime_settings.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/providers/codex/runtime_settings.py
@@ -35,18 +35,18 @@ links:
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/isa/residents.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/hatg/catalog/resident.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_resident_runtime_controller.js
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_resident_service.js
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_resident_menu.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_resident_service.mjs
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_resident_menu.mjs
   - /opt/tfi/the-fourth-institute-dev/code/tests/core/javascript/resident_runtime_controller.cjs
   related:
-  - decision_ccbb1cac24aa
+  - docs/routing/resident-capability-config.md
   - decision_f560803947c6
   - decision_d19b9909a674
-  - decision_c47a13e8b962
-  - decision_5bf5bfbd52cb
-  - decision_3dd52c0692c1
-  - decision_3948ce9b9443
-  - decision_6b9e42f1c8a7
+  - docs/routing/session-account-switch.md
+  - docs/providers/resident-fork.md
+  - docs/routing/codex-account-routing.md
+  - docs/providers/claude-code.md
+  - docs/providers/kimi-code.md
   supersedes: []
   derived_from:
   - decision_f560803947c6
@@ -57,15 +57,15 @@ links:
 
 汇报主动性和质量通过 `GetResidentSettings` 读取、`UpdateResidentReporting` 修改，由 Society 拥有独立的 `reporting` 策略和 `reporting_revision`，不属于模型或 Harness 参数；运行设置通过 `UpdateResidentSettings` 修改，使用独立的 `settings_revision`。
 
-统一规范入口为 decision_ccbb1cac24aa。本篇细化配置字段、能力目录、并发保存与生效时机；会话切换见 decision_c47a13e8b962，上下文装配见 decision_c616d197abbb，聊天区域见 decision_f560803947c6。保存参数、保存能力配置、切换账号和显式重新开始会话分别提交，不把它们混成一次保存。
+统一规范入口为 docs/routing/resident-capability-config.md。本篇细化配置字段、能力目录、并发保存与生效时机；会话切换见 docs/routing/session-account-switch.md，上下文装配见 decision_c616d197abbb，聊天区域见 decision_f560803947c6。保存参数、保存能力配置、切换账号和显式重新开始会话分别提交，不把它们混成一次保存。
 
 ## 四入口共享 Resident 运行流程
 
 Family 门面 Chat 下拉、Family 门面 Menu/settings、普通 Resident Menu/settings、Resident Chat 输入框底部都通过同一 ResidentRuntimeController 操作运行设置、迁移与重启。Family 两处继续共用成员状态视图；目标为用户选中的成员 resident_id，不以门面身份代替成员。入口只负责挂载、目标、焦点与刷新适配。
 
-调用与责任路径为：四视图 → interface.conversation 的 `portal_resident_runtime_controller.js` → interface.shell 的 `portal_resident_service.js` → 既有 Society ISA / 已鉴权目录读取。控制器按 resident_id 共用设置、目录、权限和刷新状态，统一差量保存与弹窗生命周期；Service 是浏览器 ISA/HTTP 与重启 receipt 的唯一责任方。通用 Workspace action、Harness 与 Prompt 保持既有职责。
+调用与责任路径为：四视图 → interface.conversation 的 `portal_resident_runtime_controller.js` → interface.shell 的 `portal_resident_service.mjs` → 既有 Society ISA / 已鉴权目录读取。控制器按 resident_id 共用设置、目录、权限和刷新状态，统一差量保存与弹窗生命周期；Service 是浏览器 ISA/HTTP 与重启 receipt 的唯一责任方。通用 Workspace action、Harness 与 Prompt 保持既有职责。
 
-- 四入口共用当前 Resident 的权限、设置版本、Provider/账号与能力目录，显示同一张单页运行设置面板：上部选择账号，下部编辑运行参数（形式见 decision_ccbb1cac24aa）。Resident Menu 的 Settings 页内嵌该面板，其他入口在弹窗中打开它。保存参数与切换账号独立核验权限；只有编辑权限时面板不显示账号选择，只有切换权限时不显示参数区。
+- 四入口共用当前 Resident 的权限、设置版本、Provider/账号与能力目录，显示同一张单页运行设置面板：上部选择账号，下部编辑运行参数（形式见 docs/routing/resident-capability-config.md）。Resident Menu 的 Settings 页内嵌该面板，其他入口在弹窗中打开它。保存参数与切换账号独立核验权限；只有编辑权限时面板不显示账号选择，只有切换权限时不显示参数区。
 - 参数区显示目标支持的 Model、Mode、Effort、Speed、Permissions 及 API 参数。工具选择（所有工具都以 `tool` 资源的 ID 引用，decision_68ec875f4384）在目标 Resident 菜单的独立「工具」分栏中编辑；个人用户菜单不提供此入口。工具分栏固定绑定当前 Resident，无需再次搜索或选择目标，读取和保存均携带该 Resident ID。Tools（内置工具按能力、MCP 按整个服务器选择）与 Skills 的期望配置仍通过 `UpdateResidentSettings` 的 capability_config 管理，Prompt 注入沿用设置中的 Prompt 注入入口。
 - 工具分栏按当前用户对该 Resident 的权限显示可编辑或只读状态，修改后显式保存。切换分栏、切换 Resident 或关闭菜单前确认放弃未保存修改；保存期间阻止离开。离开销毁编辑器，过期的异步读取不得覆盖新 Resident 的内容。配置保存不授予资源权限，也不表示旧 Session 已完成工具装配。工具分栏的 `application.observations` 来自获准读取的实际运行设置目标最近已受理输入的 Execution 装配记录，只返回当前选中且启用的工具的 `ref`、`observation`、`reason`。没有装配记录、记录已回收或运行服务暂不可读时不报告就绪；不返回凭据或后端错误原文。
 - “保存”只提交相对已读取版本的实际变化，携带 settings_revision 作为 expected_revision；从适用的下一轮生效，不换账号、不创建会话、不发起模型整理。冲突时保留用户编辑并重新读取，由调用方合并，不能覆盖较新设置。
@@ -80,7 +80,7 @@ Family 门面 Chat 下拉、Family 门面 Menu/settings、普通 Resident Menu/s
 
 ### 重启客户端观察
 
-四入口的控制器通过共享客户端 `PortalResidentService` 调用 `RestartSession`（会话重启的规则见 decision_c47a13e8b962）。请求带有幂等键，发出前在当前标签页的 `sessionStorage` 中保存一条待确认记录。
+四入口的控制器通过共享客户端 `PortalResidentService` 调用 `RestartSession`（会话重启的规则见 docs/routing/session-account-switch.md）。请求带有幂等键，发出前在当前标签页的 `sessionStorage` 中保存一条待确认记录。
 
 - **响应丢失时先查询，不重复提交。** 超时、断线或 408 都可能发生在服务端已经接受请求之后。客户端读取这个 Resident 的重启状态，只有其中的 `request_id` 等于原幂等键时才采用它；还不能确认时保留原请求，提示“受理结果待确认，正在查询；请勿提交其他迁移。”，每 1.5 秒查询一次，也不接受新的重启请求。用户重试时使用同一个幂等键。403、404 等确定的拒绝直接显示错误。
 - **跟踪已接受的重启直到结束。** 状态为 `accepted` 或 `cancelling` 时每 1.5 秒查询同一次重启；`completed`、`failed` 和 `cancelled` 是服务端给出的最终结果。
@@ -152,7 +152,7 @@ hatg_instruction 的参数定义与执行处理由正式 ISA 接口拥有；Mark
 
 ### 唯一设置来源与 Harness 边界
 
-- **PostgreSQL 当前设置 owner 是唯一可写来源。** execution_settings_json 保存执行、capability_config 与 Prompt 配置；harness_config_json 保存 Harness 结构，统一通过 resident_execution_configuration 管理。GetResidentSettings、UpdateResidentSettings、页面、斜杠命令、Fork 和执行使用同一来源。
+- **PostgreSQL 当前设置 owner 是唯一可写来源。** execution_settings_json 保存执行、capability_config 与 Prompt 配置；harness_config_json 保存 Harness 结构，统一通过 residents 管理。GetResidentSettings、UpdateResidentSettings、页面、斜杠命令、Fork 和执行使用同一来源。
 - **版本校验覆盖完整配置。** GetResidentSettings 返回 settings_revision；UpdateResidentSettings 接收 expected_revision，过期提交拒绝并要求重新读取合并。旧调用省略该参数仅作兼容，新界面保存必须携带已读版本；不能以普通 Resident 状态保存绕过配置 CAS。
 - **执行与 Harness 字段受约束。** execution_settings 包含模型、推理强度、速度、权限预设、协作模式、子 Agent、业务指令、Prompt 注入策略及 capability_config；harness_config 保存 agent_harness 的模式、功能开关、参数与时机。未知字段和未登记功能在写入时拒绝。
 - **Provider 身份与配置一起提交。** backend 选择 Provider，backend_route_id 指向稳定账号或已登记模型 API；当前配置不保存独立可写的 Provider 副本。换账号走明确的切换操作，包括 Model API 路线切换，不能借参数保存静默替换执行账号。
@@ -162,7 +162,7 @@ hatg_instruction 的参数定义与执行处理由正式 ISA 接口拥有；Mark
 
 ### 摘要与弹窗
 
-四入口共用读取、并发保存与状态刷新，账号与运行参数在同一页展示。会话候选遵守 decision_c47a13e8b962，准备中的值不能冒充当前已生效配置；没有原生会话时配置仍可保存，首条真实输入才触发模型执行。
+四入口共用读取、并发保存与状态刷新，账号与运行参数在同一页展示。会话候选遵守 docs/routing/session-account-switch.md，准备中的值不能冒充当前已生效配置；没有原生会话时配置仍可保存，首条真实输入才触发模型执行。
 
 弹窗的关闭按钮、取消、Escape 与点击卡片外区域均可退出并恢复页面交互；关闭页面不取消已受理的操作。保存或切换完成后弹窗关闭；内嵌面板以当前生效值重新显示，“还原”放弃未保存的修改。面板不显示绑定诊断。
 
@@ -171,9 +171,9 @@ hatg_instruction 的参数定义与执行处理由正式 ISA 接口拥有；Mark
 - **Family 成员表每行只有一个运行设置入口。** 统一按钮内保留 Backend／账号和推理强度／Fast 两行信息，只显示一个下拉提示；鼠标与键盘使用同一个入口，关闭后焦点返回该成员按钮。Chat 弹层与 Family Menu 共用成员表，读取、差量保存、权限分流、错误重试及迁移中禁用均采用“四入口共享 Resident 运行流程”，目标始终是所选成员。
 - **弹窗只显示能力描述声明的设置项。** 当前模型没有服务等级候选时隐藏 Speed；Provider 没有声明协作模式时既不显示也不接受它。
 - **斜杠命令菜单由 Provider 的声明推出。** `AgentProvider.native_commands` 按声明决定菜单里有哪些原生命令：`/model`、`/fast`、`/permissions`、`/plan` 分别要求能力描述的 `runtime_settings` 含 `model`、`service_tier`、`permissions`、`collaboration_mode`；`/compact` 要求 `operations` 含 `compact`；`/goal` 要求 `native_goals`；`/status` 总是提供。按当前声明，Codex 提供全部七条，Claude Code 与 Kimi Code 提供 `/status`、`/model`、`/permissions`、`/compact`，DSH 提供 `/status`、`/model`、`/compact`。用户仍然输入了没有声明的命令时，Portal 回复“该 Provider 没有这条命令”，不把它当作提示词交给模型。此前菜单按 Provider 名称写死，Claude Code、Kimi Code 和 DSH 也会显示无法执行的 `/fast`、`/goal`、`/permissions`。
-- **`/status` 列出 Provider、设置和 token 统计。** 每个 Provider 都先列出 Provider 名称。Codex 接着列出模型、推理强度、Fast 和权限；Claude Code、Kimi Code 和 DSH 接着列出路线（接受路线的 Provider）、模型、推理强度（运行设置含 `reasoning_effort` 的 Provider）和权限（运行设置含 `permissions` 的 Provider，显示该 Provider 的权限名称）。两者都在后面附上与 `/portal-tokens` 相同的 token 统计（上一轮用量，即这次执行计入的全部请求之和，decision_f1331d57be89）。
-- **`/permissions` 查看或切换 Provider 自己的权限预设。** 不带参数时，回复当前权限名称和可选预设（例如 Claude Code 的 `restricted`（Restricted）、`full-access`（Full Access），Kimi Code 的 `manual`（Manual）、`full-access`（Full Access））；`/permissions <预设>` 由能管理该会话权限的用户切换，与 Runtime Settings 弹窗中的 Permissions 写入同一个设置，后续 turn 生效。Codex 的 `/permissions` 另外提供它自己的三种预设。2026-10-11 之前，Claude Code 和 Kimi Code 的 `/permissions` 只回复“由 Resident owner 关系管理”，既不显示真实预设，也不能切换。
-- **菜单只来自会话合同。** Chat 输入框只列 `composer.slash_commands` 中的命令，前端不再内置命令清单；给出空列表的会话（Family 门面）和没有给出列表的 Chat（Resident 以外的 Chat、聊天室）不显示菜单。`/portal-help` 按当前 Provider 的声明列出“当前会话命令”和 Portal 私有命令，标题不写 Provider 名称（weihao 2026-10-16）；未知命令的回复列出当前会话支持的命令。Model API Resident 没有 Provider 声明的命令，只有 Portal 私有命令。
+- **`/status` 列出 Provider、设置和 token 统计。** 每个 Provider 都先列出 Provider 名称。Codex 接着列出模型、推理强度、Fast 和权限；Claude Code、Kimi Code 和 DSH 接着列出路线（接受路线的 Provider）、模型、推理强度（运行设置含 `reasoning_effort` 的 Provider）和权限（运行设置含 `permissions` 的 Provider，显示该 Provider 的权限名称）。两者都在后面附上与 `/portal-tokens` 相同的 token 统计（上一轮用量，即这次执行计入的全部请求之和，docs/usage/token-usage.md）。
+- **`/permissions` 查看或切换 Provider 自己的权限预设。** 不带参数时，回复当前权限名称和可选预设（例如 Claude Code 的 `restricted`（Restricted）、`full-access`（Full Access），Kimi Code 的 `manual`（Manual）、`full-access`（Full Access））；`/permissions <预设>` 由能管理该会话权限的用户切换，与 Runtime Settings 弹窗中的 Permissions 写入同一个设置，后续 turn 生效。Codex 的 `/permissions` 另外提供它自己的三种预设。
+- **菜单只来自会话合同。** Chat 输入框只列 `composer.slash_commands` 中的命令，前端不再内置命令清单；给出空列表的会话（Family 门面）和没有给出列表的 Chat（Resident 以外的 Chat、聊天室）不显示菜单。`/portal-help` 按当前 Provider 的声明列出“当前会话命令”和 Portal 私有命令，标题不写 Provider 名称；未知命令的回复列出当前会话支持的命令。Model API Resident 没有 Provider 声明的命令，只有 Portal 私有命令。
 - **Fast 只表示是否使用加速服务等级。** 页面显示 `Fast on` 或 `Fast off`，不显示 `1x`、`2x` 之类的倍率：实际速度和额度消耗随模型、账号和计费方式变化，Portal 没有可靠的统一倍率。
 - **能力描述声明了 Full Access，用户就可以选择它。** Portal 不另按管理员或 owner 身份限制；Resident 实际能读写的文件和资源仍受 Portal 授权检查约束。
 
@@ -208,7 +208,7 @@ hatg_instruction 的参数定义与执行处理由正式 ISA 接口拥有；Mark
 SocietyService Resident 设置 owner：鉴权、能力校验与归一
         │
         ▼
-PostgreSQL resident_execution_configuration
+PostgreSQL residents
         ├─ execution_settings_json：模型、调用策略、Prompt 与 capability_config
         ├─ harness_config_json：Harness 结构
         └─ reporting_json：Society 汇报策略，独立于 Execution 参数
@@ -253,7 +253,7 @@ Codex 开始新一轮时，Provider 适配器把协作模式、模型和推理�
 
 ## 汇报主动性、质量与可信请求标准提示
 
-`GetResidentSettings` 在结果顶层返回 `reporting`；`UpdateResidentReporting` 接收完整对象 `{initiative, quality}` 与可选的 `expected_revision`（已读的 `reporting_revision`）。`UpdateResidentSettings.changes` 不接受 `reporting`。主动性 `off|low|medium|high` 与质量 `low|medium|high` 独立设置。普通 Resident 未配置时使用 off/medium；所有 User 的真实个人 AMA 门面未配置时使用 medium/high。AMA 默认由 canonical personal owner、实际 Lineage leader/成员及 Family 门面关系只读计算，创建、GetResidentSettings、effective 与实际注入共用同一入口，不按标题或消息文本推断，不批量回填 NULL；显式保存的值保持不变。Society 保存 `resident_execution_configuration.reporting_json`，汇报版本校验覆盖策略及是否已配置，运行参数使用独立版本，二者互不影响。非法值和未知字段拒绝；显式保存默认值同样记录为配置。页面保存冲突时保留草稿，回读最新值，由用户选择采用最新内容或按新版本重试，不静默覆盖。
+`GetResidentSettings` 在结果顶层返回 `reporting`；`UpdateResidentReporting` 接收完整对象 `{initiative, quality}` 与可选的 `expected_revision`（已读的 `reporting_revision`）。`UpdateResidentSettings.changes` 不接受 `reporting`。主动性 `off|low|medium|high` 与质量 `low|medium|high` 独立设置。普通 Resident 未配置时使用 off/medium；所有 User 的真实个人 AMA 门面未配置时使用 medium/high。AMA 默认由 canonical personal owner、实际 Lineage leader/成员及 Family 门面关系只读计算，创建、GetResidentSettings、effective 与实际注入共用同一入口，不按标题或消息文本推断，不批量回填 NULL；显式保存的值保持不变。Society 保存 `residents.reporting_json`，汇报版本校验覆盖策略及是否已配置，运行参数使用独立版本，二者互不影响。非法值和未知字段拒绝；显式保存默认值同样记录为配置。页面保存冲突时保留草稿，回读最新值，由用户选择采用最新内容或按新版本重试，不静默覆盖。
 
 Family 门面拥有自身汇报策略。调用者只需门面 viewer/contributor 即可读取或保存该策略；Router 模型参数另按原有权限核验，不因策略授权而泄露。没有 Router 读取权限时返回可读的 reporting，并明确运行设置与 Prompt 注入观察 unavailable。`reporting_effective` 保存来源 Resident、resident/family_facade 来源类型、known/unknown、configured 与 next_input 生效说明，默认不能冒充显式配置。
 
@@ -301,7 +301,7 @@ blocked 或已到期轮次可由原请求者显式 --resume REVIEW_ID 以同一�
 
 ### 固定解释成果的跨主体质量读取
 
-ReviewService 用精确 manifest 地址与 SHA256 建立服务端 package-bindings 索引。关联依据是已认证 Resident 自己提交的固定解释包及持久审查记录（requested_by 与 author 相同），不按当前读者、目录 owner_id、名称或前端自报作者重建身份。显式提交需要原成果写权，绑定不授予源权限；不同作者不能覆盖同一固定包关联。历史索引通过 scripts/index_explanation_reviews.py 显式维护，只读取已有审查元数据，不回读私有成果；无可靠关联或作者冲突不推断，正常 GET 不扫描审查库、不写索引。
+ReviewService 用精确 manifest 地址与 SHA256 建立服务端 package-bindings 索引。关联依据是已认证 Resident 自己提交的固定解释包及持久审查记录（requested_by 与 author 相同），不按当前读者、目录 owner_id、名称或前端自报作者重建身份。显式提交需要原成果写权，绑定不授予源权限；不同作者不能覆盖同一固定包关联。正常读取只查询已建立的关联。缺少可靠关联或作者冲突时，读取保留未关联状态。
 
 GET reviews?address&sha256 按当前 actor 重新核验固定成果及依赖读取权限，再沿该绑定和续审关系返回同一质量结论。合法成果读者得到最小 id/status/digest/round/updated_at/feedback/error，以及 capabilities.can_cancel/can_resume/can_retry/can_read_evidence。新送检在向检查者明确反馈受众后记录 feedback_audience=artifact_readers，只有此类轮次的 feedback/error 才向合法成果读者展示；没有该标记的历史反馈保持只向原请求者可见，维护索引不改变历史受众。反馈受众合同在新轮创建时固定，并以独立版本化通知幂等键送达；旧失败请求重试保留原合同与通知键，即使重放原回执也不升级受众，显式新轮才可采用新合同。feedback 是供成果读者理解质量与修改要求的具体结论，检查者不得在其中展开私有证据或路径；源资产清单、检查者身份、requested_by、handoff 和证据不随公共质量投影返回。原请求者可取得自己的 evidence 交接映射；其他读者不因此获得证据或固定审查副本权限，按 id 读完整审查、export 和文件入口保持原鉴权。取消、续审和重试能力只属于相应原请求者，前端据 capabilities 显示，不由 status 或整体忙碌状态猜测。
 

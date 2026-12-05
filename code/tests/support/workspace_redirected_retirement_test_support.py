@@ -1,7 +1,7 @@
 """Shared test fixtures for workspace redirected retirement."""
 
 import pytest
-from management_portal.resources.directory.identity_lifecycle import migrate_dependencies
+from management_portal.resources.directory.identity_lifecycle import rebuild_dependencies
 from management_portal.society_service.state_store import get_lineage_data_store
 from tests.support.workspace_unregistration_test_support import resource_workspace
 from tests.support.workspace_rename_test_support import WID
@@ -27,4 +27,4 @@ def prepare(workspace):
     # the readonly classifier itself must never initialize missing storage.
     Creation('resident_eeeeeeeeeeee', actor='alice', payload={}, operation_id='install-only')
     with workspace.store.database.transaction() as connection:
-        migrate_dependencies(connection, identities=[])
+        rebuild_dependencies(connection, identities=[])

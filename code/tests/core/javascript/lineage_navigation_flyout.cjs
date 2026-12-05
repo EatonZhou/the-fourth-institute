@@ -13,7 +13,7 @@ const ANSWERS = {
 };
 
 test('requesting Preview restores hidden and collapsed panels and selects an inactive Preview tab', async t => {
-  const page = startWorkbenchPage({answers: ANSWERS});
+  const page = await startWorkbenchPage({answers: ANSWERS});
   t.after(page.close);
   const layout = page.parts.PortalLineageWorkbenchLayout;
   await page.until(() => layout.dependencies.state.loadAllComplete);
@@ -49,7 +49,7 @@ test('requesting Preview restores hidden and collapsed panels and selects an ina
 });
 
 test('the navigation slides out on rail hover and the pin docks it', async t => {
-  const page = startWorkbenchPage({ instructions: {GetResidentSidebar: () => ({ ready: true, residents: [], lineages: [], principal_hierarchy: { user_residents: [], projects: [
+  const page = await startWorkbenchPage({ instructions: {GetResidentSidebar: () => ({ ready: true, residents: [], lineages: [], principal_hierarchy: { user_residents: [], projects: [
     { project_id: 'alpha', title: 'Alpha', lineage_id: 'lineage_aaaaaaaaaaaa', lineages: [] },
   ] } })}, answers: ANSWERS, hover: true });
   t.after(page.close);

@@ -14,7 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 
 from management_portal.execution.agent_data.data_store import get_agent_data_store
-from management_portal.society_service.lineage import graph_edits as lineage_graph_edits, lifecycle as lineage_lifecycle, moves as lineage_moves, resident_nodes as lineage_resident_nodes; from management_portal.society_service.resident import backend as resident_backend, lifecycle_domain as resident_lifecycle_domain, lifecycle_steps_domain as resident_lifecycle_steps_domain
+from management_portal.society_service.lineage import graph_edits as lineage_graph_edits, lifecycle as lineage_lifecycle, moves as lineage_moves, resident_nodes as lineage_resident_nodes; from management_portal.society_service.resident import backend as resident_backend, lifecycle_steps_domain as resident_lifecycle_steps_domain
 from management_portal.society_service.resident import record_domain as resident_record_domain
 from management_portal.society_service.lineage import aggregate as lineage_aggregate
 from tests.support.isa_test_support import ACTOR, ok
@@ -132,24 +132,19 @@ def test_move_rejects_invalid_membership(teams, reason):
     unchanged(teams, before)
 
 
-def test_same_filesystem_move_does_not_wait_for_running_turn(teams, monkeypatch):
-    """同文件系统先移动目录再提交登记，不等待运行中的 turn 自然结束。"""
+def test_move_reports_pending_dependencies_when_execution_cannot_be_settled(teams):
+    """执行服务无法确认运行中的任务时，目录迁移保留待处理依赖。"""
     source, target, member = teams
     resident_id = member["resident_id"]
-    monkeypatch.setattr(resident_lifecycle_domain, "resident_has_pending_work", lambda identity: identity == resident_id)
-    running = {"value": True}
-    monkeypatch.setattr(resident_lifecycle_domain, "resident_turn_running", lambda identity: running["value"])
-    original = resident_record_domain.resident_folder_path(resident_record_domain.find_resident(resident_id))
-    result = execute(request(teams)).raise_for_error()
-    assert resident_id in {node["id"] for node in graph(target)["nodes"]}
-    operations = resident_record_domain.lifecycle_operations()
-    assert not original.exists()
-    assert operations.run(result["operations"][0]["operation_id"], resident_lifecycle_steps_domain.apply_resident_lifecycle_step) == resident_id
-    assert running['value'] is True
-    assert ok('GetMoveOperation', {'operation_id': result['operations'][0]['operation_id']})['terminal'] is True
-    assert not original.exists()
-    moved = resident_record_domain.find_resident(resident_id)
-    assert resident_record_domain.resident_folder_path(moved).exists()
+    from management_portal.society_service.resident import execution_work
+    record = resident_record_domain.find_resident(resident_id)
+    execution_work.write(record, {"execution_id": "execution-moving", "actor": ACTOR,
+                                 "status": "running", "submitted_at": "2026-10-14T00:00:00Z"})
+    result = execute(request(teams))
+    assert result.status == "failed"
+    assert result.error["details"]["reason"] == "directory.move_dependencies_pending"
+    assert result.error["details"]["operation_id"]
+    assert execution_work.read(record)["execution_id"] == "execution-moving"
 
 
 @pytest.mark.parametrize("side", ["source", "target"])

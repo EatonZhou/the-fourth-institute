@@ -8,6 +8,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
+from tests.support.resident_quota_policy import put_quota_policy
 
 from management_portal.execution.accounts import monitor as account_monitor
 from management_portal.execution.agent_data.data_store import AgentDataStore
@@ -85,7 +86,7 @@ def test_restart_cannot_grant_session_credits(monkeypatch, isolated_portal_case,
             assert (record, work) == original and not saved and not operations
 
 
-def test_scheduler_preparation_consent_is_exact_account_and_execution(scheduler):
+def test_scheduler_preparation_consent_is_exact_account_and_execution(scheduler, put_quota_policy):
     account = scheduler.accounts.get("one").account_id
     scheduler.update_account_quota(account, paid_quota())
     scheduler.update_account_quota("two", paid_quota())
@@ -94,8 +95,8 @@ def test_scheduler_preparation_consent_is_exact_account_and_execution(scheduler)
     other = submit(scheduler, binding_id=binding)
     intended = submit(scheduler, binding_id=binding, operation="create")
     from management_portal.execution.accounts.session_credits import override_allows
-    scheduler.configure_binding_quota_overrides([{"binding_id": binding, "enabled": True, "revision": 1,
-        "credits_scope": {"account_id": account, "operation_id": "paid-create", "execution_id": intended.execution_id}}])
+    put_quota_policy({"binding_id": binding, "enabled": True, "revision": 1,
+        "credits_scope": {"account_id": account, "operation_id": "paid-create", "execution_id": intended.execution_id}})
     with scheduler.changes.connect() as connection:
         _, policies = scheduler.quota.quota_states(connection, {"codex:one", "codex:two"}, {binding}, now=time.time())
     assert not override_allows(policies, binding, scheduler.accounts.get("two").account_id, intended.execution_id)
@@ -106,15 +107,15 @@ def test_scheduler_preparation_consent_is_exact_account_and_execution(scheduler)
     assert claim(scheduler)["execution"]["execution_id"] == wrong.execution_id
 
 
-def test_scheduler_session_consent_is_not_inherited_on_rebind_reset_or_fork(scheduler):
+def test_scheduler_session_consent_is_not_inherited_on_rebind_reset_or_fork(scheduler, put_quota_policy):
     account = scheduler.accounts.get("one").account_id
     scheduler.update_account_quota(account, paid_quota())
-    binding = "resident:paid-session"
+    binding = "resident:resident_010101010101"
     store = AgentDataStore()
     _bind(store, binding, "codex", "paid-thread", backend_route_id="one")
     ref = store.provider_binding(binding)["provider_session_ref"]
-    scheduler.configure_binding_quota_overrides([{"binding_id": binding, "enabled": True, "revision": 1,
-        "credits_scope": {"account_id": account, "operation_id": "paid-create", "provider_session_ref": ref}}])
+    put_quota_policy({"binding_id": binding, "enabled": True, "revision": 1,
+        "credits_scope": {"account_id": account, "operation_id": "paid-create", "provider_session_ref": ref}})
     states = scheduler.binding_quota_states({binding: account, "resident:fork-child": account})
     assert all(state["state"] == "open" for state in states.values())
     assert states[binding]["override_enabled"]
@@ -127,14 +128,14 @@ def test_scheduler_session_consent_is_not_inherited_on_rebind_reset_or_fork(sche
     assert scheduler.binding_quota_states({binding: account})[binding]["override_enabled"] is False
 
 
-def test_credit_exhaustion_and_failed_refresh_close_scoped_override(scheduler):
+def test_credit_exhaustion_and_failed_refresh_close_scoped_override(scheduler, put_quota_policy):
     account = scheduler.accounts.get("one").account_id
     scheduler.update_account_quota(account, paid_quota())
-    binding = "resident:credit-reading"
+    binding = "resident:resident_020202020202"
     store = AgentDataStore(); _bind(store, binding, "codex", "credit-thread", backend_route_id="one")
-    scheduler.configure_binding_quota_overrides([{"binding_id": binding, "enabled": True, "revision": 1,
+    put_quota_policy({"binding_id": binding, "enabled": True, "revision": 1,
         "credits_scope": {"account_id": account, "operation_id": "paid-create",
-                          "provider_session_ref": store.provider_binding(binding)["provider_session_ref"]}}])
+                          "provider_session_ref": store.provider_binding(binding)["provider_session_ref"]}})
     assert scheduler.binding_quota_states({binding: account})[binding]["override_enabled"] is True
     scheduler.update_account_quota(account, paid_quota(balance=0))
     assert scheduler.binding_quota_states({binding: account})[binding]["override_enabled"] is False
@@ -186,12 +187,12 @@ def test_family_cannot_copy_session_consent_and_supervision_uses_scheduler(monke
         assert resident_session_credits.override_enabled(facade) is allowed
 
 
-def test_paid_execution_still_stops_when_credits_run_out(scheduler):
+def test_paid_execution_still_stops_when_credits_run_out(scheduler, put_quota_policy):
     account = scheduler.accounts.get("one").account_id
     scheduler.update_account_quota(account, paid_quota())
     request = submit(scheduler, binding_id="session-restart:paid-running", operation="create")
-    scheduler.configure_binding_quota_overrides([{"binding_id": request.session.binding_id, "enabled": True, "revision": 1,
-        "credits_scope": {"account_id": account, "operation_id": "paid-create", "execution_id": request.execution_id}}])
+    put_quota_policy({"binding_id": request.session.binding_id, "enabled": True, "revision": 1,
+        "credits_scope": {"account_id": account, "operation_id": "paid-create", "execution_id": request.execution_id}})
     assert claim(scheduler)["execution"]["execution_id"] == request.execution_id
     assert not scheduler.snapshot(request.execution_id)["scheduler"]["cancel_requested"]
     scheduler.update_account_quota(account, paid_quota(balance=0))
@@ -199,13 +200,12 @@ def test_paid_execution_still_stops_when_credits_run_out(scheduler):
     assert not scheduler.snapshot(request.execution_id)["scheduler"]["cancel_requested"]
 
 
-def test_completed_legacy_restart_finishes_when_consent_sync_is_pending(monkeypatch):
+def test_completed_restart_finishes_without_another_submission(monkeypatch):
     from management_portal.society_service.resident import input_queue_domain as resident_input_queue_domain, record_domain as resident_record_domain
 
     state = {"restart_id": "legacy-paid", "status": "completed", "credits_authorization": {"account_id": "one"}}
     step = {"resident_id": "resident_aaaaaaaaaaaa", "state": state, "prepared_binding_id": "session-restart:old"}
     monkeypatch.setattr(resident_record_domain, "find_resident", lambda _: {"session_restart": state})
-    monkeypatch.setattr(resident_input_queue_domain, "sync_resident_quota_overrides", lambda _: False)
     monkeypatch.setattr(execution_port, "service", lambda: pytest.fail("completed session must not be submitted again"))
     discarded = []
     monkeypatch.setattr(resident_backend, "discard_prepared_session", discarded.append)

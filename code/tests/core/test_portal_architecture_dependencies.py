@@ -51,14 +51,14 @@ def test_recognizes_dynamic_providers_deferred_names_worker_paths_scripts_and_co
     files = {
         'management_portal/resources/providers/__init__.py': 'Plugin(f"{__name__}.indexed")',
         'management_portal/society_service/wiring.py': '''
-            deferred('.resident.tool_selection_migration', 'migrate')
+            deferred('.resident.tool_defaults', 'migrate')
             worker = root / 'resources' / 'resource_source_changes.py'
             subprocess.Popen([sys.executable, worker])
         ''',
         'scripts/recover.py': 'from management_portal.features.article import restore_commit',
         'management_portal/resources/providers/indexed.py': '',
         'management_portal/resources/resource_source_changes.py': '',
-        'management_portal/society_service/resident/tool_selection_migration.py': '',
+        'management_portal/society_service/resident/tool_defaults.py': '',
         'management_portal/features/article/restore_commit.py': '',
         'management_portal/resources/cli.py': '',
         'pyproject.toml': '[project.scripts]\nrestore = "management_portal.resources.cli:main"',

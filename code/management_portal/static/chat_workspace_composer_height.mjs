@@ -1,4 +1,3 @@
-// @classic PortalChatWorkspaceComposerHeight
 export default (() => {
   // One Workspace's composer height. The reader drags the splitter above the
   // composer, or moves it with the arrow keys, Home and End; when the move

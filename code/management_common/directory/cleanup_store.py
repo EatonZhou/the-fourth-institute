@@ -4,6 +4,8 @@ Enqueue with the owner's transaction. Reservations survive crashes and block
 reuse until cleanup commits. The initiating service executes its own durable tasks.
 """
 from __future__ import annotations
+from management_common.tasks.schema import OPEN_STATES
+from management_common.tasks.schema import ACTIVE
 
 from management_common.tasks.schema import task_table
 from contextlib import nullcontext
@@ -16,11 +18,11 @@ from ..portal.database import _database_schema, portal_database, portal_database
 from ..database.time import decode_times
 from ..runtime_configuration import configuration
 from ..tasks import store as tasks
-from ..tasks.kinds import SERVICES, declaration
+from ..tasks.kinds import SERVICES, cleanup_kind, declaration
 
 
-_COMPONENTS = tuple(SERVICES.values())
-KINDS = tuple('directory-cleanup.' + component for component in _COMPONENTS)
+DIRECTORY_KINDS = {component: cleanup_kind(service, directory=True) for service, component in SERVICES.items()}
+KINDS = tuple(DIRECTORY_KINDS.values())
 _KIND_SQL = ','.join(repr(kind) for kind in KINDS)
 
 
@@ -29,7 +31,7 @@ def current_kind():
     if component == 'dev-web':
         component = 'web'
     # Offline maintenance acts on the directory owner's behalf.
-    return 'directory-cleanup.' + (component if component in _COMPONENTS else 'resource')
+    return DIRECTORY_KINDS.get(component, DIRECTORY_KINDS['resource'])
 
 
 class _RegistrationPathLocks:
@@ -170,7 +172,7 @@ class DirectoryCleanupStore:
             own = connection.execute(f'SELECT cleanup_id,completed_at,state FROM {self.rows} '
                 'WHERE owner_id=%s ORDER BY created_at,cleanup_id LIMIT %s', (owner_id, limit + 1)).fetchall()
             pending = connection.execute(f'SELECT location FROM {self.rows} '
-                "WHERE state IN ('queued','running','expiring') ORDER BY created_at,cleanup_id LIMIT %s", (limit + 1,)).fetchall()
+                f"WHERE state IN {ACTIVE} ORDER BY created_at,cleanup_id LIMIT %s", (limit + 1,)).fetchall()
             reservations = connection.execute(f'SELECT location FROM {self.reservations} '
                 'ORDER BY operation_id,location LIMIT %s', (limit + 1,)).fetchall()
         truncated = any(len(rows) > limit for rows in (own, pending, reservations))
@@ -242,11 +244,11 @@ class DirectoryCleanupStore:
             if deps.available(conn):
                 candidates = deps.overlaps(conn, target, comparison=DirectoryComparison(), kinds=['cleanup'])
                 rows = conn.execute(f'SELECT cleanup_id,location FROM {self.rows} '
-                    "WHERE state IN ('queued','running','expiring') AND cleanup_id=ANY(%s::text[])",
+                    f"WHERE state IN {ACTIVE} AND cleanup_id=ANY(%s::text[])",
                     ([row['object_id'] for row in candidates],)).fetchall()
             else:
                 rows = conn.execute(f'SELECT cleanup_id,location FROM {self.rows} '
-                                    "WHERE state IN ('queued','running','expiring') ORDER BY created_at,cleanup_id").fetchall()
+                                    f"WHERE state IN {ACTIVE} ORDER BY created_at,cleanup_id").fetchall()
         comparison = DirectoryComparison()
         return [row['cleanup_id'] for row in rows
                 if (comparison.overlaps(target, cleanup_path(row['location'])) if include_descendants
@@ -315,7 +317,7 @@ class DirectoryCleanupStore:
         from . import dependencies as deps
         if deps.installed(connection):
             row = connection.execute(f'SELECT owner_id,location,state FROM {self.rows} WHERE cleanup_id=%s', (cleanup_id,)).fetchone()
-            entries = [] if not row or row['state'] not in ('queued','running','expiring') else [('', row['owner_id'], cleanup_path(row['location']), 'claim')]
+            entries = [] if not row or row['state'] not in OPEN_STATES else [('', row['owner_id'], cleanup_path(row['location']), 'claim')]
             deps.replace(connection, 'cleanup', cleanup_id, entries)
 
     def release(self, operation_id, *, connection):
@@ -333,7 +335,7 @@ class DirectoryCleanupStore:
         row = connection.execute(f'SELECT * FROM {self.rows} WHERE operation_id=%s AND location=%s',
                                  (operation_id, location)).fetchone()
         if row:
-            if allocation_identity and row['state'] in ('queued','running','expiring'):
+            if allocation_identity and row['state'] in OPEN_STATES:
                 previous = tasks.read_task(connection, row['kind'], row['cleanup_id'])['payload']
                 if previous.get('allocation_identity') != allocation_identity:
                     raise ValueError('Cleanup allocation identity changed')
@@ -358,7 +360,7 @@ class DirectoryCleanupStore:
         self.refresh_cleanup(row['cleanup_id'], connection=connection)
 
     def status(self, *, owner_id=None, cleanup_id=None, connection=None, unfinished=False):
-        unfinished_filter = "state IN ('queued','running','expiring') AND" if unfinished else ''
+        unfinished_filter = f"state IN {ACTIVE} AND" if unfinished else ''
         with nullcontext(connection) if connection is not None else self.database.read() as conn:
             rows = conn.execute(f'SELECT * FROM {self.rows} WHERE {unfinished_filter} '
                                 '(%s::text IS NULL OR owner_id=%s) AND (%s::text IS NULL OR cleanup_id=%s) '

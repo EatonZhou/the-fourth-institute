@@ -4,6 +4,7 @@ A report is a presentation snapshot, not a task status or a second fact store.
 Every source records the ISA read used to reopen it with the current principal.
 """
 from __future__ import annotations
+from management_common.clock import utc_now
 
 from management_common.feature_contributions import contribution
 
@@ -11,7 +12,6 @@ from management_common.canonical_json import canonical_json_digest as digest
 import re
 import time
 from collections import Counter
-from datetime import datetime, timezone
 from typing import Callable
 
 from management_portal.hatg.contracts import InstructionContext
@@ -280,14 +280,14 @@ def build_report(target: dict, *, actor: str = "", read: Callable | None = None)
             ids = {row['id'] for row in visible}
             source['snapshot'] = {'scope':'authorized_report_projection','rows':visible,
                                   'relations':[edge for edge in relations if edge['from'] in ids and edge['to'] in ids]}
-    report = {"schema": "tfi.home-report.v1", "target": target, "title": title, "goal": goal,
+    report = {"schema": "tfi.home-report", "target": target, "title": title, "goal": goal,
               "rows": rows, "relations": relations, "counts": dict(Counter(r["status"] for r in rows)),
               "sources": list(reader.sources.values()), "warnings": list(dict.fromkeys(reader.warnings)),
               "empty": not rows}
     from management_portal.features.home_report.reasoning import build_reasoning
     report["reasoning"] = build_reasoning(report)
     report["version"] = digest(report)
-    report["checked_at"] = datetime.now(timezone.utc).isoformat()
+    report["checked_at"] = utc_now().isoformat()
     report["read_seconds"] = round(time.monotonic() - started, 3)
     return report
 

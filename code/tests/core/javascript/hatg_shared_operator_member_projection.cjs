@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const vm = require('node:vm');
 
 const context = {window: {PortalI18n: {t: value => value}}, structuredClone};
-for (const file of ['portal_json.js', 'lineage_program.js']) vm.runInNewContext(vmScript(file), context);
+for (const file of ['portal_json.mjs', 'lineage_program.mjs']) vm.runInNewContext(vmScript(file), context);
 const program = context.window.PortalLineageProgram;
 const leader = {id: 'resident_aaaaaaaaaaaa', title: 'Ordinary Leader'};
 const dedicated = {id: 'resident_bbbbbbbbbbbb', operator_executor: {component_id: 'reducer_cccccccccccc'}};

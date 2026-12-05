@@ -39,7 +39,7 @@ def _policy_projection(record: dict) -> dict:
 
 
 def _application(resident_id: str, application: dict) -> dict:
-    return {**application, "schema": "tfi.resident-application.v1",
+    return {**application, "schema": "tfi.resident-application",
             "items": [*application.get("items", []), {
                 "path": "reporting", "status": "next_turn", "delivery": "unknown",
                 "reason": "configured_for_future_input_without_delivery_observation",

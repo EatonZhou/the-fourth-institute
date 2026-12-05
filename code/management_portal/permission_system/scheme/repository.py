@@ -46,6 +46,9 @@ class SchemeConflict(ValueError):
 def source_digest(document: Any) -> str:
     """The digest a copy compares its source on: the rules without their scheme ID and title (§5.11)."""
     material = {key: value for key, value in dict(document).items() if key not in ("scheme_id", "title")}
+    if material.get("schema") == "tfi.permission-scheme":
+        # Historical merge bases have already committed to this digest preimage.
+        material["schema"] = "tfi.permission-scheme.v2"
     return canonical_json_digest(material, compact=False)[:16]
 
 

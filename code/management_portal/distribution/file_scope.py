@@ -111,7 +111,7 @@ class FileScope:
         return False
 
     def report(self):
-        return {'schema': 'tfi.file-scope.v1', 'symlinks': 'materialize only selected or explicitly resolved targets',
+        return {'schema': 'tfi.file-scope', 'symlinks': 'materialize only selected or explicitly resolved targets',
                 'decisions': [self.decisions[key] for key in sorted(self.decisions)]}
 
 

@@ -1,9 +1,8 @@
 """Paper and Knowledge directory ownership, revisions and historical imports."""
 import pytest
 
-from management_common.directory.dependencies import prepare_write
 from management_portal.resources import content_directories as owner
-from management_portal.resources.registry_store import RegistryStore, get_registry_store
+from management_portal.resources.registry_store import get_registry_store
 from tests.support.directory_fixture_support import directory_owners  # noqa: F401
 
 pytestmark = pytest.mark.isolated_storage_shape
@@ -45,39 +44,12 @@ def test_shapes_batch_revision_noop_rollback_and_delete(directory_owners):
     with store.writer('paper') as writer:
         writer.put('paper', '0', inputs[0])
     assert store.get('paper', '0') == {}
-    with store.database.readonly_snapshot() as connection:
-        assert connection.execute(
-            "SELECT count(*) FROM registry_documents WHERE collection=ANY(%s)", (list(owner.KINDS),)
-        ).fetchone()[0] == 0
-
-
-def test_untransferred_registration_remains_visible_to_installer(directory_owners):
-    store = get_registry_store()
-    with store.database.transaction() as connection:
-        prepare_write(connection)
-        connection.execute("""
-            INSERT INTO registry_documents(collection, document_id, revision, document_json)
-            VALUES ('knowledge','archive',12,'{"directory": true}')
-        """)
-    with pytest.raises(RuntimeError, match="directory owner transfer"):
-        RegistryStore().install()
-    with store.database.transaction() as connection:
-        assert owner.import_restored(connection, store.database.schema) == 1
-    RegistryStore().install()
-    assert store.get('knowledge', 'archive') == {'directory': True}
 
 
 def test_installed_knowledge_primary_preserves_registration_and_paper_shape(directory_owners):
     store = get_registry_store()
     with store.writer('knowledge') as writer:
         writer.put('knowledge', 'installed', {'directories': []})
-    before = saved(store)
-    with store.database.transaction() as connection:
-        connection.execute("""ALTER TABLE content_directory_records DROP CONSTRAINT content_directory_shape,
-            ADD CHECK(document_json - ARRAY['id','directories','directory']::text[] = '{}'::jsonb)""")
-    RegistryStore().install()
-    RegistryStore().install()
-    assert saved(store) == before
     document = {'directories': [], 'primary_file': 'notes.md'}
     owner.validate({'directories': []})
     with pytest.raises(ValueError):
@@ -89,3 +61,21 @@ def test_installed_knowledge_primary_preserves_registration_and_paper_shape(dire
         writer.put('paper', 'wrong-owner', document)
     with pytest.raises(ValueError), store.writer('knowledge') as writer:
         writer.put('knowledge', 'invalid', {'primary_file': ['notes.md']})
+
+
+def test_offline_shape_change_checks_and_preserves_existing_rows(directory_owners):
+    from scripts.migrate_content_directory_shape import migrate
+    store = get_registry_store()
+    with store.writer('knowledge') as writer:
+        writer.put('knowledge', 'historical', {'directories': []})
+    before = saved(store)
+    with store.database.transaction() as conn:
+        conn.execute("""ALTER TABLE content_directory_records DROP CONSTRAINT content_directory_shape,
+            ADD CONSTRAINT content_directory_records_document_json_check1
+            CHECK(document_json - ARRAY['id','directories','directory']::text[] = '{}'::jsonb)""")
+    with store.database.readonly_snapshot() as conn:
+        assert migrate(conn, store.database.schema, apply=False)['pending']
+    with store.database.transaction() as conn:
+        assert not migrate(conn, store.database.schema, apply=True)['pending']
+        assert not migrate(conn, store.database.schema, apply=True)['pending']
+    assert saved(store) == before

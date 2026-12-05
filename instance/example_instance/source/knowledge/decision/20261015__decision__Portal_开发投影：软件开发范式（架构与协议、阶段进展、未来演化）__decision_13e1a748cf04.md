@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-10-15'
 version:
-  number: 40
+  number: 41
   created_at: "2026-10-15"
   created_by:
     user: "weihao"
     agent: "resident_e8b66d1ae69d"
-  updated_at: "2026-12-03T19:13:33Z"
+  updated_at: "2026-12-05T19:21:58Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -185,7 +185,7 @@ Design 文档本身不是模块，也不是协议，它描述某个模块或协�
 
 模块地图由架构成员按自己对 Portal 架构的理解设计，像架构师画架构图一样决定层次和取舍，不从 Design 列表或目录结构机械生成。
 
-当前地图写出 `tfi.portal-architecture.v1`，数组与 ID 地址结构保持不变，以 `model_version: 2` 标记运行单元模型。读取器按模块、协议和 Design 主归属字段核对地图，标签可省略；当前地图覆盖更新，不另建历史地图副本或提交索引。`system` 与 `external_actors` 说明系统边界；`modules` 用 `level` 区分运行单元、组件和外部系统，`parent` 表达真实的组成归属，可以继续指向内部组件，`layer` 提供布局提示。共享库可用 `deployed_in` 说明实际嵌入哪些进程，不把共享库假设为独立服务。部署位置不能穷尽职责分解，跨运行单元的能力视图通过明确关联组织现有对象，不改变真实归属。模块关系、协议和机制事实由同一架构权威维护，视图选择不建立另一套事实。流程放在 `scenarios`，必须区分规范演示与实际执行记录。
+当前地图写出 `tfi.portal-architecture`，数组与 ID 地址结构保持不变，以 `model_version: 2` 标记运行单元模型。读取器按模块、协议和 Design 主归属字段核对地图，标签可省略；当前地图覆盖更新，不另建历史地图副本或提交索引。`system` 与 `external_actors` 说明系统边界；`modules` 用 `level` 区分运行单元、组件和外部系统，`parent` 表达真实的组成归属，可以继续指向内部组件，`layer` 提供布局提示。共享库可用 `deployed_in` 说明实际嵌入哪些进程，不把共享库假设为独立服务。部署位置不能穷尽职责分解，跨运行单元的能力视图通过明确关联组织现有对象，不改变真实归属。模块关系、协议和机制事实由同一架构权威维护，视图选择不建立另一套事实。流程放在 `scenarios`，必须区分规范演示与实际执行记录。
 
 `features` 是地图的功能维度：发行包可以摘掉的每个功能（`management_portal/features/registry.py` 的功能声明，decision_15aab18c0ab3）列出一次，写功能键、标题和承载它代码的模块。功能横跨模块，例如 Paper 的页面接口在 Web、业务流程在领域工作流、资源提供者在资源类型；这一段只说明功能落在哪些模块，不改变模块的组成归属。
 
@@ -200,6 +200,8 @@ Design 文档本身不是模块，也不是协议，它描述某个模块或协�
 按批次生成的阶段汇报，写这一阶段做成了什么、效果如何、在哪里体验，组织方式由汇报成员决定。汇报按时间累积，不进入仓库。
 
 ### 自动核对
+
+发布核对使用发布提交的模块入口、代码与公开文档，并记录各份权威 Design 的读取版本。正文中的指令、工具、表和代码引用分别对照指令目录、功能声明、数据库目录及仓库文件。模块入口必须能定位到文件。进程监视数、到期任务等待、投递与归属检查按本次观察的实际状态统计。线上提示、共享 Skill 和 Resident 说明在执行主机核对，对外只报告检查类别和数量。检查无法读取的部分单列，集成复验须同时核对覆盖范围与偏离数。
 
 每次发布后由 Lineage Effect 运行确定性脚本（RunScript）核对，不使用模型：
 
@@ -232,7 +234,7 @@ Portal 管理中的架构检查开关控制本站配置的 RunScript Effect。�
 
 发行时，`installation_mapping` 以显式站点配置、所选普通 Lineage ID 和实际定义行核对目标。缺配置、未选择的 Lineage 或缺组件返回 `needs_configuration`；重复组件、错误归属或类型返回 `conflict`。仅带出架构代码不证明检查流程已安装或默认关闭。返回 `ready` 只证明唯一映射，启用默认值、代码选择与 manifest 由发行模块统一维护（decision_15aab18c0ab3）。
 
-管理端使用 `component_runtime.views/set_paused` 读取和修改 Effect 的 `paused`。真值属于 `component_work.checkpoint_json`，既有 Effect 准入和恢复逻辑在执行及指令间检查它；暂停保留原激活和恢复记录，不建立另一套工作状态。目标安装器在目标定义就绪后使用同一原生状态语义初始化，升级保留本站映射与当前暂停值。开关映射接口提供合同与诊断，不直接连接目标库、执行安装或启动流程。
+管理端使用 `component_runtime.views/set_paused` 读取和修改 Effect 的 `paused`。真值属于 `lineage_program_work 的 component_states 集合`，既有 Effect 准入和恢复逻辑在执行及指令间检查它；暂停保留原激活和恢复记录，不建立另一套工作状态。目标安装器在目标定义就绪后使用同一原生状态语义初始化，升级保留本站映射与当前暂停值。开关映射接口提供合同与诊断，不直接连接目标库、执行安装或启动流程。
 
 ### 发布完成事件 `portal.release_published`
 

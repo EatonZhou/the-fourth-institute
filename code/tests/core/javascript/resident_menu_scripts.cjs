@@ -1,22 +1,44 @@
-const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
-// Use the native menu entry to identify the parts required by classic fixtures.
 const fs = require('node:fs');
+const {staticPath} = require('../../support/frontend_fixture_paths.cjs');
+const {moduleFiles} = require('../../support/native_fixture_modules.cjs');
+const path = require('node:path');
 
-function menuParts(name, found = new Set()) {
-  if (found.has(name)) return found;
-  const source = fs.readFileSync(fixtureStaticPath(name + '.mjs'), 'utf8');
-  for (const [, child] of source.matchAll(/^import .* from ["']\.\/(portal_resident_menu_[a-z_]+)\.mjs["'];/gm)) {
-    menuParts(child, found);
+const exportsForFixture = {
+  chat_workspace_family_status: 'PortalChatWorkspaceFamilyStatus',
+  chat_workspace_harness_panel: 'PortalChatWorkspaceHarnessPanel',
+  chat_workspace_runtime_settings: 'PortalChatWorkspaceRuntimeSettings',
+  lineage_element_fields: 'PortalLineageElementFields',
+  lineage_program: 'PortalLineageProgram',
+  portal_detail_surface: 'PortalDetailSurface',
+  portal_json: 'PortalJSON',
+  portal_resident_avatar: 'PortalResidentAvatar',
+  portal_resident_menu: 'PortalResidentMenu',
+};
+
+const routed = new WeakSet();
+async function loadMenuScript(page, name) {
+  const binding = exportsForFixture[name];
+  if (!binding) return page.addScriptTag({path: staticPath(name + '.js')});
+  const origin = new URL(page.url()).origin;
+  const base = origin === 'null' ? 'http://menu.fixture.invalid' : origin;
+  if (!routed.has(page)) {
+    await page.route(base + '/static/**/*.mjs', route => route.fulfill({
+      path: staticPath(new URL(route.request().url()).pathname),
+      contentType: 'text/javascript',
+      headers: {'Access-Control-Allow-Origin': '*'},
+    }));
+    routed.add(page);
   }
-  found.add(name);
-  return found;
+  await page.evaluate(async ({url, binding}) => {
+    window[binding] = (await import(url)).default;
+  }, {url: base + '/static/' + name + '.mjs', binding});
 }
-const RESIDENT_MENU_SCRIPTS = Object.freeze([...menuParts('portal_resident_menu')]);
 
-// The Menu's sources joined in load order, for cases that read a function
-// from whichever script declares it.
 function residentMenuSource() {
-  return RESIDENT_MENU_SCRIPTS.map(name => fs.readFileSync(fixtureStaticPath(`${name}.js`), 'utf8')).join('\n');
+  const root = path.dirname(staticPath('portal_resident_menu.mjs'));
+  return moduleFiles(root, 'portal_resident_menu.mjs')
+    .filter(file => file.startsWith('portal_resident_menu'))
+    .map(file => fs.readFileSync(path.join(root, file), 'utf8')).join('\n');
 }
 
-module.exports = { RESIDENT_MENU_SCRIPTS, residentMenuSource };
+module.exports = {loadMenuScript, residentMenuSource};

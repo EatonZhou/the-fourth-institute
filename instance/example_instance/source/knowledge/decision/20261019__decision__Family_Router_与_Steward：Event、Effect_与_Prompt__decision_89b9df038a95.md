@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-10-19'
 version:
-  number: 43
+  number: 44
   created_at: "2026-10-19"
   created_by:
     user: ""
     agent: "resident_4b1da6140cf2"
-  updated_at: "2026-12-01T13:28:37Z"
+  updated_at: "2026-12-05T19:22:00Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_6199a7a36480"
 importance: 8
 ai_generated: false
 links:
@@ -193,7 +193,7 @@ Lineage：<lineage_id>；Family：<Function Block ID>；门面：<facade>
 
 ### 场景指南与完整任务模板
 
-下列默认值取自 `family_tasks.TASKS`。2026-10-19 核对本 Family（`family_a3b5869f6c68`）运行图时，十个 prompt 均匹配默认值；九个 Steward guide 匹配默认值，Router guide 有实例差异，另列在 P-route 下。其他 Family 以自己的运行图配置为准。
+下列默认值取自 `family_tasks.TASKS`。其他 Family 以自己的运行图配置为准。
 
 #### P-route · 门面收到消息
 

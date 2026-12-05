@@ -68,7 +68,7 @@ def read_lineage_state(lineage_id: str) -> dict[str, Any]:
     return lineage_state_domains.merge_validated_runtime_state(payload, runtime_state)
 
 
-def read_lineage(lineage_id: str, *, actor: str, include_runtime: bool = True) -> dict[str, Any]:
+def read_lineage(lineage_id: str, *, actor: str, include_runtime: bool = False) -> dict[str, Any]:
     if lineage_deletion_record(lineage_id):
         raise LineageConflictError("Lineage deletion is in progress")
     if include_runtime:
@@ -76,6 +76,8 @@ def read_lineage(lineage_id: str, *, actor: str, include_runtime: bool = True) -
     else:
         try:
             payload = lineage_catalog_store().get(lineage_id)
+            for field in lineage_state_domains.OPTIONAL_DEFINITION_COLLECTION_FIELDS:
+                payload.setdefault(field, [])
         except KeyError:
             raise KeyError("Lineage not found") from None
     payload = business_fact_views.canonical_view(

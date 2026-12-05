@@ -9,7 +9,7 @@ SOCIETY_FACT_METHODS = {
     "resource.society.workspace_ancestors": "workspace_ancestors",
     "resource.society.registered_projects": "registered_projects",
     "resource.society.project_deletion_receipt": "project_deletion_receipt",
-    "resource.society.creation_workspace_dependencies": "creation_workspace_dependencies",
+    "resource.society.active_workspace_dependencies": "active_workspace_dependencies",
     "resource.society.resident_creation_status": "resident_creation_status",
     "resource.society.lineage_creator": "lineage_creator",
 }
@@ -53,13 +53,10 @@ class SocietyFacts:
         from .project_deletion_effects import receipt_for_actor
         return receipt_for_actor(project_id,deleted_by)
 
-    def creation_workspace_dependencies(self, resource_id, *, creator, operation_id, payload, workspace_ids, scope_id):
-        from .workspace.dependencies import recoverable_workspace_dependencies
+    def active_workspace_dependencies(self, workspace_ids):
+        from .workspace.dependencies import active_workspace_dependencies
 
-        return recoverable_workspace_dependencies(
-            resource_id, actor=creator, operation_id=operation_id, payload=payload,
-            workspace_ids=_ids(workspace_ids), scope_id=scope_id,
-        )
+        return active_workspace_dependencies(_ids(workspace_ids))
 
     def resident_creation_status(self, resource_id):
         from .creation import get_resource_creation, resource_creation_status

@@ -100,12 +100,6 @@ def get(path: str, query: dict, actor: str):
 
 
 def post(path: str, payload: dict, actor: str):
-    if path in {'/api/workbenches/personal-conversations/export', '/api/workbenches/personal-conversations/detach'}:
-        hook = "workbench.personal_export" if path.endswith("/export") else "workbench.personal_detach"
-        handle_conversation = contribution(hook)
-        if handle_conversation is None:
-            raise ProjectionError("projection.route", "工作台接口不存在", 404)
-        return handle_conversation(payload, actor)
     if path == "/api/workbenches/release":
         if payload.get("panel") != "packaging":
             raise ValueError("Release operations belong to the packaging panel")

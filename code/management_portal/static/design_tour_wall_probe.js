@@ -102,7 +102,7 @@
       if (url.pathname === "/api/agent-conversations") return json({ schema: "tfi.portal.agent-conversation-index.v1", entries: [], unread_count: 0, content_signature: "isolated-empty" });
       if (url.pathname === "/api/users") return json([{ id: "wall-live-probe", name: translate("隔离验收"), type: "human" }]);
       if (url.pathname === "/__portal_router/preference") return json({ mode: "dev" });
-      if (url.pathname === "/lineage/api/service-status") return json({ schema: "tfi.portal-component-status.v1", component: "lineage", state: "ready", ready: true });
+      if (url.pathname === "/lineage/api/service-status") return json({ schema: "tfi.portal-component-status", component: "lineage", state: "ready", ready: true });
       return json({ resources: [], searches: [], workbenches: [], residents: [], lineages: [], items: [], skills: [], agents: [] });
     };
     window.XMLHttpRequest = class { open() { throw new Error("隔离WALL禁止XHR旁路"); } };

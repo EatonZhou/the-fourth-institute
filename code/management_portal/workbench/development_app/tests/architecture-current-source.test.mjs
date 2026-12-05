@@ -1,4 +1,6 @@
 import test from 'node:test';
+import { statSync } from 'node:fs';
+import { createExplorationLoader } from '../src/architecture/exploration-data.js';
 import assert from 'node:assert/strict';
 import review from '../src/architecture/exploration-source-review.js';
 import { reviewedSources, currentFeedbackEligible, evidenceStatus } from '../src/architecture/exploration-current-source.js';
@@ -40,4 +42,33 @@ test('an authenticated visitor read is renewed; missing source and permission er
   assert.equal(calls.length,3);assert(calls.every(x=>x.ref===review.map&&x.format==='text'));
   code=null;
   assert.equal(await readExplorationSemanticObject(bundle,canonical,resources,()=>false),null);
+});
+
+test('reviewed evidence addresses resolve to files in the package source revision', () => {
+  const root = new URL('../../../../../', import.meta.url);
+  for (const entry of Object.values(review.evidence)) {
+    const match = /^repo_[0-9a-f]{12}\/file\/(code\/.+)$/.exec(entry.address);
+    assert.ok(match, entry.address);
+    assert.ok(statSync(new URL(match[1], root)).isFile(), entry.address);
+  }
+});
+
+test('retired code yields only the claim from the authorized model, scoped to that model', async () => {
+  const record = { id:'resources.evidence.db-factory', kind:'code', claim:'资源数据库工厂',
+    address:'repo_2ef1aca76139/file/code/management_common/portal_database.py', excerpt:'旧源码' };
+  const audited = {...bundle, status:'available', requiredRefs:['fixture:model'], model:{ evidence:[record] }};
+  const reads = [], checks = [];
+  let allowed = true;
+  const loader = createExplorationLoader({ resources:{
+    resolve:async ref => { checks.push(ref); return { readable:allowed, error:{code:'permission_denied'} }; },
+    read:async ref => { reads.push(ref); return {readable:true, data:'来自调用者的读取'}; },
+  } });
+  assert.deepEqual(await loader.source(audited,record.id), {claim:record.claim, reviewStatus:'removed'});
+  assert.deepEqual(checks,['fixture:model']);
+  allowed = false;
+  await assert.rejects(loader.source(audited,record.id), {code:'permission_denied'});
+  assert.deepEqual(reads,[]);
+  const unknown = await loader.source({...audited,sourceReview:null},record.id);
+  assert.equal(unknown.reviewStatus,'unconfirmed');
+  assert.deepEqual(reads,[record.address]);
 });

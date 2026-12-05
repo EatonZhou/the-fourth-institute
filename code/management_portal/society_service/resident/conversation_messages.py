@@ -517,7 +517,7 @@ class ConversationMessages:
             "steps": trace_steps(page.get("segments") or [], offset=int(page.get("offset") or 0)),
         }
 
-    def announce_message_changed(self, resident_id: object, message_id: object) -> None:
+    def announce_message_changed(self, resident_id: object, message_id: object, *, closed_slot: str = "") -> None:
         """Tell readers a message's derived state changed (a question answered or closed); its body stays."""
 
         stream_id = required_resident_id(resident_id)
@@ -525,10 +525,13 @@ class ConversationMessages:
         if public is None:
             return
         with self.events.protocol_scope(stream_id, transactional=True):
-            self.state_store.database.write(lambda connection: self.events.record_event(
-                connection, stream_id, MESSAGE_UPDATED, {"message": message_header(public)},
-                subject_id=str(public["message_id"]),
-            ))
+            def write(connection):
+                if closed_slot:
+                    from ..user_pending_question_storage import close_slot
+                    close_slot(connection, stream_id, closed_slot, native=True)
+                self.events.record_event(connection, stream_id, MESSAGE_UPDATED,
+                                         {"message": message_header(public)}, subject_id=str(message_id))
+            self.state_store.database.write(write)
 
     def update_message(
         self,
@@ -559,7 +562,7 @@ class ConversationMessages:
             asked = resident_domain_port.prepare_pending_questions(stream_id, public, self)
 
             def write(connection: Any) -> Any:
-                asked.write(connection)
+                asked.write(connection, replace=True)
                 return self.events.record_event(
                     connection,
                     stream_id,

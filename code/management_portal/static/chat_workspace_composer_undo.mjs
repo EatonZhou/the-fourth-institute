@@ -1,6 +1,5 @@
 import PortalChatWorkspaceComposer from "./chat_workspace_composer.mjs";
 import PortalChatWorkspaceRefs from "./chat_workspace_refs.mjs";
-// @classic PortalChatWorkspaceComposerUndo
 export default (() => {
   // One Workspace's composer undo. Ctrl/⌘+Z takes back what the Workspace put
   // in itself: pasted text and inserted attachments, newest first, the last

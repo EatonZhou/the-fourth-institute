@@ -12,11 +12,11 @@ from management_portal.execution.providers import provider_transport_diagnostics
 
 def test_capacity_new_state_does_not_relabel_existing_state():
     """容量状态按内容读取、不改输入；推进保留既有序列与发件箱。"""
-    sample = {'schema': 'tfi.runtime-capacity.v1', 'observed_at': '2026-01-01T00:00:00Z',
+    sample = {'schema': 'tfi.runtime-capacity', 'observed_at': '2026-01-01T00:00:00Z',
               **{key: {'status': 'unavailable'} for key in ('database', 'disks', 'execution_queue')}}
     kwargs = dict(lineage_id='lineage_test', recipients=[], policy=capacity_alerts.policy_with())
     fresh = capacity_alerts.advance(None, sample, **kwargs)
-    assert fresh['schema'] == 'tfi.capacity-alerts.v1'
+    assert fresh['schema'] == 'tfi.capacity-alerts'
     old = {**fresh, 'schema': 'archive.capacity-alerts.v1'}
     original = copy.deepcopy(old)
     saved = capacity_alerts.advance(old, sample, **kwargs)
@@ -39,7 +39,7 @@ def test_transport_new_observation_and_legacy_sanitization_keep_privacy():
     observation.enter('reading_response_body')
     observation.body_received(b'{"answer":"private"}')
     observation.finish(None, observed.append)
-    assert observed[0]['schema'] == 'tfi.provider-transport.v1'
+    assert observed[0]['schema'] == 'tfi.provider-transport'
     assert observed[0]['outcome'] == 'completed'
     legacy = {**observed[0], 'schema': 'archive.provider-transport.v1',
               'authorization': 'private', 'response': {**observed[0]['response'], 'body': 'private'}}
@@ -47,10 +47,10 @@ def test_transport_new_observation_and_legacy_sanitization_keep_privacy():
     legacy_sanitized = transport.sanitize_transport_observation(legacy)
     assert legacy_sanitized is not None
     assert 'private' not in json.dumps(legacy_sanitized)
-    current = {**legacy, 'schema': 'tfi.provider-transport.v1'}
+    current = {**legacy, 'schema': 'tfi.provider-transport'}
     current_original = copy.deepcopy(current)
     sanitized = transport.sanitize_transport_observation(current)
-    assert sanitized['schema'] == 'tfi.provider-transport.v1'
+    assert sanitized['schema'] == 'tfi.provider-transport'
     assert 'private' not in json.dumps(sanitized)
     assert legacy == original
     assert current == current_original

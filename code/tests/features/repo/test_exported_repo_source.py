@@ -32,7 +32,7 @@ def _source(tmp_path: Path, **overrides):
     (root / "architecture" / "modules.yaml").write_text("modules: []\n")
     (root / "README.txt").write_text("Exported source documentation\n")
     record = {
-        "schema": "tfi.repo.v1", "id": "repo_0123456789ab", "type": "repo",
+        "schema": "tfi.repo", "id": "repo_0123456789ab", "type": "repo",
         "name": "Example", "status": "active", "source_kind": "exported_tree",
         "canonical_checkout": str(root), "checkouts": [{"path": str(root)}],
         "project_ids": [], "remotes": [],

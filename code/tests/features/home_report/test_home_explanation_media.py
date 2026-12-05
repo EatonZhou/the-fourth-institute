@@ -193,15 +193,6 @@ def test_cross_instance_slot_cap_and_abandoned_job_retry(setup):
     finally:
         os.close(first)
         os.close(second)
-    ctx = media.context(**ref, actor='reader')
-    media._save(ctx, 'reader', {'status': 'generating', 'job_id': 'abandoned'})
-    from management_portal.features.home_report.media_migration import explanation_media
-    assert media.status(**ref, actor='reader')['status'] == 'generating'
-    assert explanation_media(media, **ref, actor='reader', quality='medium')
-    assert explanation_media(media, **ref, actor='reader', quality='medium', apply=True)
-    assert not explanation_media(media, **ref, actor='reader', quality='medium')
-    media.start(**ref, actor='reader')
-    assert done(media, ref)['status'] == 'ready'
 
 
 @pytest.mark.parametrize('edit', [

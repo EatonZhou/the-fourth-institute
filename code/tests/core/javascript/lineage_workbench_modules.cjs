@@ -12,44 +12,19 @@ const { createModulePart } = require('./module_parts.cjs');
 const PORTAL = path.resolve(__dirname, '../../../management_portal');
 const STATIC = path.join(PORTAL, 'static');
 const read = file => fs.readFileSync(fixtureStaticPath(file), 'utf8');
-function moduleName(file) {
-  const native = fixtureStaticPath(file.replace(/\.js$/, '.mjs'));
-  return fs.existsSync(native) && fs.readFileSync(native, 'utf8').match(/^\/\/ @classic (\w+)$/m)?.[1];
-}
-const nativeFiles = JSON.parse(fs.readFileSync(path.join(PORTAL, 'script_groups.json'), 'utf8'))['lineage-workbench']
-  .map(source => path.basename(source));
-
-function modulePartFiles(file, visited = new Set()) {
-  const source = read(file.replace(/\.js$/, '.mjs'));
-  const peers = [...source.matchAll(/^import [A-Za-z_$][\w$]* from "\.\/([a-z_]+)\.mjs";$/gm)]
-    .map(match => match[1] + '.js');
-  const files = [];
-  for (const peer of peers) {
-    if (visited.has(peer)) continue;
-    visited.add(peer);
-    files.push(...modulePartFiles(peer, visited), peer);
-  }
-  return files;
-}
-
+const {moduleFiles, fixtureScript} = require('../../support/native_fixture_modules.cjs');
+const entry = 'lineage_workbench.mjs';
 function workbenchModuleFiles() {
-  return nativeFiles.filter(file => file !== 'lineage_workbench.js');
+  return moduleFiles(STATIC, entry).filter(file => file !== entry);
 }
-
-// The workbench and its module scripts, by file name.
 function workbenchSources() {
-  return Object.fromEntries(['lineage_workbench.js', ...workbenchModuleFiles()].map(file => [file, read(file)]));
+  return Object.fromEntries([...workbenchModuleFiles(), entry].map(file => [file, read(file)]));
 }
-
-// Run a module script, after the part scripts it creates its parts from, with
-// `window` as their global object and return what the module script registers.
 function loadWorkbenchModule(file, window = {}) {
-  const name = moduleName(file);
-  const context = vm.createContext({ window });
-  for (const script of [...modulePartFiles(file), file]) vm.runInContext(read(script), context, { filename: script });
-  return window[name];
+  const context = vm.createContext({window});
+  vm.runInContext(fixtureScript(fixtureStaticPath(file)), context);
+  return context.fixtureModule.default;
 }
-
 function createWorkbenchModule(module, factory, replaced = {}) {
   return createModulePart('workbench', module, factory, replaced);
 }
@@ -79,35 +54,14 @@ function findWorkbenchFunction(name, sources = workbenchSources()) {
 // factory (and that of each part a module script creates) is wrapped, so
 // `parts[global]` holds what the part was passed and what it returned.
 // hover: true makes the page a mouse device ((hover: hover) and (pointer: fine) match).
-function startWorkbenchPage({ answers = {}, instructions = {}, url = 'https://portal.fixture.invalid/lineage', hover = false, chatroomModule } = {}) {
+async function startWorkbenchPage({ answers = {}, instructions = {}, url = 'https://portal.fixture.invalid/lineage', hover = false, chatroomModule } = {}) {
   const { JSDOM, VirtualConsole } = require('jsdom');
   const { execFileSync } = require('node:child_process');
   const python = code => execFileSync(process.env.TFI_TEST_PYTHON || 'python3', ['-c', code],
     { cwd: path.dirname(PORTAL), encoding: 'utf8' });
-  // lineage.html as the server sends it, with its script groups expanded.
-  let html = python('import sys; from management_portal.web import script_groups; '
-    + 'sys.stdout.write(script_groups.expand_document(open("management_portal/web/templates/lineage.html", encoding="utf-8").read()))');
-  // JSDOM has no HTML module-script execution. Legacy DOM-only suites
-  // exercise the classic files generated from the same entry closure.
-  const loaded = new Set();
-  const scripts = [];
-  function visit(file) {
-    if (loaded.has(file)) return;
-    loaded.add(file);
-    if (file.endsWith('.mjs')) {
-      const source = read(file);
-      const { babelParse } = require('./babel_parse.cjs');
-      for (const node of babelParse(source, file).program.body) {
-        if (node.type === 'ImportDeclaration') visit(path.posix.join(path.posix.dirname(file), node.source.value));
-      }
-      if (!/^\/\/ @classic\b/m.test(source)) return;
-      file = file.replace(/\.mjs$/, '.js');
-      if (loaded.has(file)) return;
-      loaded.add(file);
-    }
-    scripts.push(file);
-  }
-  for (const [, file] of html.matchAll(/<script\b[^>]*\bsrc="\/static\/([^"]+)"/g)) visit(file);
+  const html = fs.readFileSync(path.join(PORTAL, "web/templates/lineage.html"), "utf8");
+  const scripts = [...html.matchAll(/<script\b([^>]*?)src="\/static\/([^"]+)"([^>]*)>/g)]
+    .map(([, before, file, after]) => ({file, module: (before + after).includes('type="module"')}));
   const errors = [], requests = [];
   const log = new VirtualConsole();
   log.on('jsdomError', error => errors.push(String(error?.message || error)));
@@ -159,13 +113,31 @@ function startWorkbenchPage({ answers = {}, instructions = {}, url = 'https://po
   const chatroomUrl = '/static/portal_chatroom_view.js';
   w.__PORTAL_FRONTEND__ = {modules: {chatroom: chatroomUrl}};
   const modules = new Map();
+  const names = new Map();
+  for (const file of workbenchModuleFiles().concat(entry).filter(file => file.endsWith('.mjs'))) {
+    const {babelParse} = require('./babel_parse.cjs');
+    for (const node of babelParse(read(file), file).program.body) {
+      const binding = node.type === 'ImportDeclaration' && node.specifiers.find(item => item.type === 'ImportDefaultSpecifier');
+      if (binding && binding.local.name.startsWith('PortalLineage')) names.set(path.basename(node.source.value), binding.local.name);
+    }
+  }
+  function sourceFor(file) {
+    if (file === '/static/portal_resource_routes.js') return routes;
+    const source = read(file);
+    const name = names.get(path.basename(file));
+    if (!name) return source;
+    const {babelParse} = require('./babel_parse.cjs');
+    const node = babelParse(source, file).program.body.find(item => item.type === 'ExportDefaultDeclaration').declaration;
+    return source.slice(0,node.start) + 'window.capturePart(' + JSON.stringify(name) + ','
+      + source.slice(node.start,node.end) + ')' + source.slice(node.end);
+  }
   function moduleFor(specifier, parent) {
     const url = new URL(specifier, parent?.identifier || w.location.href);
     const file = url.pathname;
     if (modules.has(file)) return modules.get(file);
     const module = file === chatroomUrl && chatroomModule
       ? new vm.SyntheticModule(['mount'], function () { this.setExport('mount', chatroomModule.mount); }, {context})
-      : new vm.SourceTextModule(file === '/static/portal_resource_routes.js' ? routes : read(file), {context, identifier: url.href, importModuleDynamically: importModule});
+      : new vm.SourceTextModule(sourceFor(file), {context, identifier: url.href, importModuleDynamically: importModule});
     modules.set(file, module);
     return module;
   }
@@ -179,26 +151,21 @@ function startWorkbenchPage({ answers = {}, instructions = {}, url = 'https://po
     })());
     return loads.get(module);
   }
-  const partFiles = new Set(workbenchModuleFiles());
   const parts = {};
-  for (const file of scripts) {
-    if (file.startsWith('vendor/')) continue;
-    try {
-      vm.runInContext(file === 'portal_resource_routes.js' ? routes : read(file), context,
-        {filename: file, importModuleDynamically: importModule});
-    }
-    catch (error) { throw new Error(`Loading ${file}`, { cause: error }); }
-    if (!partFiles.has(file)) continue;
-    const name = moduleName(file);
-    if (!name) continue;
-    const module = w[name];
+  w.capturePart = (name, module) => {
     const factory = Object.keys(module).find(key => key.startsWith('create') && typeof module[key] === 'function');
-    if (!factory) continue;
-    w[name] = Object.freeze({ ...module, [factory]: dependencies => {
+    if (!factory) return module;
+    return Object.freeze({...module, [factory]: dependencies => {
       const exports = module[factory](dependencies);
-      parts[name] = { dependencies, exports };
+      parts[name] = {dependencies, exports};
       return exports;
-    } });
+    }});
+  };
+  for (const {file, module} of scripts) {
+    if (file.startsWith('vendor/')) continue;
+    if (module) await importModule('/static/' + file);
+    else vm.runInContext(file === 'portal_resource_routes.js' ? routes : read(file), context,
+      {filename: file, importModuleDynamically: importModule});
   }
   async function until(predicate, timeout = 8000) {
     const end = Date.now() + timeout;

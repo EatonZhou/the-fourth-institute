@@ -8,7 +8,7 @@ const { startWorkbenchPage } = require('./lineage_workbench_modules.cjs');
 const A = 'resident_aaaaaaaaaaaa', B = 'resident_bbbbbbbbbbbb', LINEAGE = 'lineage_cccccccccccc';
 
 test('recent Residents appear newest first and dismiss one at a time', async t => {
-  const page = startWorkbenchPage({ answers: {
+  const page = await startWorkbenchPage({ answers: {
     '/api/me': { username: 'fixture' },
   }, instructions: {
     GetResidentSidebar: () => ({ ready: true, principal_hierarchy: { projects: [], user_residents: [] },
@@ -56,7 +56,7 @@ test('old ID-only shortcuts restore names without navigation or changing command
     [A]: { resident_id: A, title: 'vla', lineage_id: LINEAGE },
     [B]: { resident_id: B, title: '机箱', lineage_id: LINEAGE },
   };
-  const page = startWorkbenchPage({
+  const page = await startWorkbenchPage({
     answers: { '/api/me': { username: 'fixture' } },
     instructions: { GetResident: ({ resident_id }) => ({ resident: residents[resident_id] }) },
   });

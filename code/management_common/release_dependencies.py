@@ -1,5 +1,5 @@
 """Runtime dependency contract shared by engineering and installation."""
-SCHEMA = 'tfi.release-runtime-dependencies.v1'
+SCHEMA = 'tfi.release-runtime-dependencies'
 STARTUP_PROFILES = ('core',)
 FEATURE_PROFILES = {'article': 'article', 'test_framework': 'test', 'tau': 'tau'}
 

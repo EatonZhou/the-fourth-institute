@@ -20,7 +20,7 @@ RESIDENT = "resident_111111111111"
 def test_reply_packet_decodes_complete_json_even_without_final_closing_tag(closing_tag):
     """回复末尾的 packet 只要 JSON 完整，缺少结束标签也能解析"""
     # A complete final JSON object is sufficient; the closing tag is optional at EOF.
-    value = {"key": "route", "schema": "tfi.hatg-packet.v1",
+    value = {"key": "route", "schema": "tfi.hatg-packet",
              "message": {"text": "负责 Router", "data": {"target": RESIDENT, "confidence": 99, "scope": "in"}},
              "events": [], "parent_packet_ids": []}
     result = packets.parse_reply_packets("<packet>" + json.dumps(value) + closing_tag)

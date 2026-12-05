@@ -12,7 +12,7 @@ _TREE = "哪一棵树：P（主体）、A（动作）或 R（资源）"
 _EFFECT = "permit（允许，默认）或 deny（拒绝）"
 _DISABLED = "true 时这一行留在表中但不参与判定"
 
-_RULES = ("方案规则文档（tfi.permission-scheme.v2）：scheme_id、title、description、trees"
+_RULES = ("方案规则文档（tfi.permission-scheme）：scheme_id、title、description、trees"
           "（规则节点用 each 指定对象类型，under 指定放在哪类相关对象之下，otherwise 指定没有该关系时放在哪个分类节点）、entries"
           "（节点规则含 id、effect、p、a、r、title；关系规则把 p 换成 relation）、instructions（A 元素到分类：a 指定 A 树分类节点，固定槽另可用 r 指定 R 树分类节点；"
           "A 元素与它判定的对象由指令声明的判定槽给出，见词汇 instructions[].elements）")

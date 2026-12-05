@@ -52,7 +52,7 @@ class AvatarSubjects:
         return {"kind": "upload", "version": version, "url": "/api/account/avatar/image?" + query}
 
 
-SCOPE_SCHEMA = "tfi.scope-avatar.v1"
+SCOPE_SCHEMA = "tfi.scope-avatar"
 SCOPE_KINDS = ("lineage", "project")
 
 

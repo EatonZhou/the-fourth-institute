@@ -1,9 +1,10 @@
 'use strict';
+const {fixtureScript} = require('../../support/native_fixture_modules.cjs');
 const assert = require('node:assert/strict'), fs = require('node:fs'), vm = require('node:vm'), path = require('node:path');
 const root = path.resolve(__dirname, '../../../management_portal/static');
 const {restartParameters} = JSON.parse(fs.readFileSync(0, 'utf8'));
 const events = {}, window = {addEventListener: (name, fn) => {events[name] = fn;}, PortalI18n: {t: x => x}, PortalUIPrimitives: {randomUUID: () => 'request-key'}};
-vm.runInNewContext(fs.readFileSync(path.join(root, 'portal_resident_service.js'), 'utf8'), {window, URLSearchParams, setTimeout, clearTimeout});
+vm.runInNewContext(fixtureScript(path.join(root, 'portal_resident_service.mjs')), {window, URLSearchParams, setTimeout, clearTimeout});
 const mutations = [];
 const service = window.PortalResidentService.createClient({api: {get: async () => ({})}, execute: async (name, args, controls) => {
   if (name === 'RestartSession') {

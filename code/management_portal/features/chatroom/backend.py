@@ -14,6 +14,8 @@ the Chatroom as its message, either when SocietyService reports the input's
 terminal or when its durable delivery task runs.
 """
 from __future__ import annotations
+from management_common.tasks import runtime as task_runtime
+from management_common.clock import utc_now
 
 import logging
 import re
@@ -21,7 +23,7 @@ import secrets
 from collections.abc import Callable, Iterable, Mapping
 from contextlib import contextmanager, nullcontext
 from copy import deepcopy
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import Any
 from urllib.parse import urlencode
 
@@ -31,7 +33,6 @@ from management_common.actor_identity import canonical_actor_id, same_actor
 from management_common.message_identity import derived_message_identity
 from management_common.postgres.database import atomic_transaction
 
-from management_common.tasks import business_tasks
 from ...hatg.contracts import InstructionError
 from .store import INBOX_KEY_PREFIX, SCHEMA, ChatroomState
 from management_common.state.reads import VersionConflict
@@ -1340,7 +1341,7 @@ def _settled(delivery: Mapping[str, Any]) -> bool:
         created = datetime.fromisoformat(str(delivery.get("created_at") or "").replace("Z", "+00:00"))
     except ValueError:
         return True
-    return (datetime.now(timezone.utc) - created).total_seconds() >= QUEUED_RETRY_AFTER_SECONDS
+    return (utc_now() - created).total_seconds() >= QUEUED_RETRY_AFTER_SECONDS
 
 
 def expire_delivery(task_id, payload, reason):
@@ -1377,7 +1378,7 @@ def run_delivery(task_id, payload):
 
 
 def register_handlers():
-    business_tasks.register(chatroom_store.DELIVERY_TASK, run_delivery, expire_delivery)
+    task_runtime.register(chatroom_store.DELIVERY_TASK, run_delivery, expire_delivery)
 
 
 def handle_resident_progress(*, business_ref: object, resident_id: object, message_id: object) -> dict[str, Any]:

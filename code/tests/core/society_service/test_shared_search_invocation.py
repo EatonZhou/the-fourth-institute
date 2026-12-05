@@ -120,8 +120,8 @@ def test_formal_owner_links_service_creator_generation_execution_and_agent_data(
     first = invoke()
     other = invoke(job("bob"), prompt="private-B")
     request = runtime.executions.requests[first["message_id"]]
-    from management_portal.execution.contracts import EXECUTION_SCHEMA_VERSION
-    assert request.schema_version == EXECUTION_SCHEMA_VERSION
+    from management_portal.execution.contracts import EXECUTION_SCHEMA
+    assert request.schema == EXECUTION_SCHEMA
     assert request.session.mode == "stateless" and not request.session.binding_id
     assert not request.session.context_source_binding_id and not request.cwd
     assert request.agent_id == RESIDENT and first["message_id"] != other["message_id"]

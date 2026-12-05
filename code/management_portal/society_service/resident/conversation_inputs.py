@@ -6,6 +6,7 @@ import threading
 from collections import OrderedDict
 from collections.abc import Mapping, Sequence
 from datetime import datetime, timedelta
+from itertools import groupby
 from typing import Any
 
 from management_common.async_questions import question_set
@@ -35,6 +36,8 @@ class ConversationInputs:
         self.events = events
         self.messages = messages
         self._question_slots = OrderedDict()
+        from management_common.state.notifications import GenerationCache
+        self.status_cache = GenerationCache(max_entries=128)
         self._slot_lock = threading.Lock()
 
     def completed_input_cursor(self, resident_id: str, message_id: str) -> int | None:
@@ -147,6 +150,8 @@ class ConversationInputs:
                 slot = question_set(message)["answer_message_id"]
 
                 def write(connection):
+                    from ..user_pending_question_storage import close_message
+                    close_message(connection, stream_id, message["message_id"])
                     self.events.record_event(connection, stream_id, MESSAGE_UPDATED,
                                              {"message": message_header(message), "question_card_closed": True,
                                               "closed_by": str(actor or "")}, subject_id=slot)
@@ -159,6 +164,9 @@ class ConversationInputs:
         self.events.record_event(connection, resident_id, INPUT_STATE_CHANGED,
                                  {"input_state": value, **metadata}, subject_id=message_id)
         trigger_paths.input_state_changed_in(connection, resident_id, message_id, value["state"], value["updated_at"])
+        if value["state"] == "failed":
+            from .recovery_tasks import ensure
+            ensure(connection, resident_id, message_id)
 
     def set_input_state(
         self,
@@ -227,6 +235,8 @@ class ConversationInputs:
                 (stream_id, target, clean_state, compact_json(value.get("error", {})), value["updated_at"]),
             )
             if clean_state in TERMINAL_INPUT_STATES:
+                from ..user_pending_questions import settle_native
+                settle_native(connection, stream_id, input_id=target, cancelled=clean_state == "cancelled")
                 # Usage is read from the now-settled Execution. The selected
                 # reply may already have streamed before continuation ended;
                 # publish its header again so live readers rehydrate the footer.
@@ -400,9 +410,8 @@ class ConversationInputs:
             resident_id: [str(value["message_id"]) for value in values if value.get("state") in TERMINAL_INPUT_STATES]
             for resident_id, values in values_by_resident.items()
         }
-        replies = self.agent_data.chat_final_replies_many(
-            {resident_id: ids for resident_id, ids in finished.items() if ids},
-        )
+        finished = {resident_id: ids for resident_id, ids in finished.items() if ids}
+        replies = self.agent_data.chat_final_replies_many(finished) if finished else {}
         for resident_id, values in values_by_resident.items():
             for value in values:
                 value["reply_message_ids"] = final_reply(
@@ -508,6 +517,16 @@ class ConversationInputs:
         requested = list(dict.fromkeys(requests))
         if not requested:
             return {}
+        from management_common.state.notifications import generations
+        from copy import deepcopy
+        db = self.state_store.database
+        if db._current_connection() is not None:
+            return self._input_statuses(requested)
+        keys = tuple(f"{db.schema}:input_status:{rid}" for rid in sorted({r for r, _ in requested}))
+        return deepcopy(self.status_cache.read(tuple(requested), keys, lambda: self._input_statuses(requested),
+                                               clock=generations(db.dsn)))
+
+    def _input_statuses(self, requested):
         with self.state_store.database.read() as connection:
             rows = connection.execute(
                 "SELECT state.resident_id,state.message_id,state.state,state.error_json,state.updated_at "
@@ -641,27 +660,62 @@ class ConversationInputs:
         requested = {key: value for key, value in requested.items() if value}
         if not requested:
             return {}
-        pairs = [
-            (resident_id, message_id)
-            for resident_id, message_ids in requested.items()
-            for message_id in message_ids
-        ]
-        # One join over the requested pairs: a user's Mailbox asks for tens of
-        # thousands, and chunks of OR-ed pairs cost a planned statement each.
-        with self.state_store.database.read() as connection:
-            rows = connection.execute(
-                "SELECT stored.* FROM unnest(%s::text[], %s::text[]) AS requested(resident_id, message_id) "
-                "JOIN conversation_input_states stored USING (resident_id, message_id)",
-                ([resident_id for resident_id, _ in pairs], [message_id for _, message_id in pairs]),
+        window = 8
+        large = {rid: set(ids) for rid, ids in requested.items() if len(ids) > window}
+        if not large:
+            with self.state_store.database.read() as connection:
+                candidates = self._terminal_states(connection, requested)
+            return self._latest_notifiable(candidates)
+        with self.state_store.database.snapshot() as connection:
+            candidates = {}
+            # Probe the newest states, not the newest submitted inputs. An
+            # old request completed late must win over an earlier outcome.
+            recent = connection.execute(
+                "SELECT r.id,q.* FROM unnest(%s::text[]) r(id) CROSS JOIN unnest(%s::text[]) t(state) "
+                "CROSS JOIN LATERAL (SELECT s.* FROM conversation_input_states s WHERE s.resident_id=r.id "
+                "AND s.state=t.state ORDER BY s.updated_at DESC LIMIT %s) q "
+                "ORDER BY r.id,q.state,q.updated_at DESC",
+                (list(large), sorted(TERMINAL_INPUT_STATES), window + 1),
             ).fetchall()
-        values_by_resident: dict[str, list[dict[str, Any]]] = {}
+            truncated = {}
+            for (rid, _), group in groupby(recent, key=lambda row: (row["resident_id"], row["state"])):
+                rows = list(group)
+                if len(rows) > window:
+                    # The existing projection orders ISO timestamps and ID.
+                    # Keep the whole boundary second for the wider read.
+                    floor = rows[-1]["updated_at"].replace(microsecond=0)
+                    truncated[rid] = max(floor, truncated.get(rid, floor))
+                candidates.setdefault(rid, []).extend(row for row in rows if row["message_id"] in large[rid])
+            candidates = {rid: [input_state_value(row) for row in rows if rid not in truncated
+                                or row["updated_at"].replace(microsecond=0) > truncated[rid]]
+                          for rid, rows in candidates.items()}
+            small = {rid: ids for rid, ids in requested.items() if rid not in large}
+            candidates.update(self._terminal_states(connection, small))
+            checked = {rid: {row["message_id"] for row in candidates.get(rid, [])} for rid in truncated}
+            result = self._latest_notifiable(candidates)
+            remaining = {rid: [mid for mid in requested[rid] if mid not in checked[rid]]
+                         for rid in truncated if rid not in result}
+            if remaining:
+                result.update(self._latest_notifiable(self._terminal_states(connection, remaining)))
+            return result
+
+    @staticmethod
+    def _terminal_states(connection, requested):
+        pairs = [(rid, mid) for rid, ids in requested.items() for mid in ids]
+        if not pairs:
+            return {}
+        rows = connection.execute(
+            "SELECT stored.* FROM unnest(%s::text[], %s::text[]) AS requested(resident_id, message_id) "
+            "JOIN conversation_input_states stored USING (resident_id, message_id) WHERE state=ANY(%s)",
+            (*map(list, zip(*pairs)), sorted(TERMINAL_INPUT_STATES)),
+        ).fetchall()
+        values = {}
         for row in rows:
-            values_by_resident.setdefault(str(row["resident_id"]), []).append(input_state_value(row))
-        values_by_resident = {
-            resident_id: [value for value in values if value["state"] in TERMINAL_INPUT_STATES]
-            for resident_id, values in values_by_resident.items()
-        }
-        values_by_resident = {resident_id: values for resident_id, values in values_by_resident.items() if values}
+            values.setdefault(row["resident_id"], []).append(input_state_value(row))
+        return values
+
+    def _latest_notifiable(self, values_by_resident):
+        values_by_resident = {rid: values for rid, values in values_by_resident.items() if values}
         # Start at the newest candidate. If it is only a control receipt, widen
         # the bounded window so long stretches of receipts do not cause one
         # database round trip per historical input. Stop each Resident at its

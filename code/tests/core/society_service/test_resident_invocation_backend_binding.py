@@ -8,7 +8,7 @@ from unittest.mock import Mock
 import pytest
 
 from management_portal.hatg import isa_client; from management_portal.society_service.resident import handoff as resident_handoff
-from management_portal.web.portal_ui_state import PortalUIStateStore
+from management_portal.identity.presentation_store import PortalUIStateStore
 
 
 class _ResidentDomain:
@@ -184,7 +184,8 @@ def test_invocation_retries_update_while_lifecycle_finalizes(monkeypatch):
         },
     ])
     monkeypatch.setattr(resident_handoff, "_bind_working_directory", bind_workspace)
-    monkeypatch.setattr(resident_handoff.time, "sleep", Mock())
+    monkeypatch.setattr(resident_handoff, "get_notification_hub",
+                        lambda: Mock(sequence=0, wait=Mock(return_value=([object()], 1))))
     record = {
         "resident_id": "resident_123456789abc",
         "lineage_id": "lineage_123456789abc",

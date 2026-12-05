@@ -181,7 +181,7 @@ def initialize_installed_dependencies(connection, *, check_budget=lambda: None):
     Resource owns its current directory records; Society supplies its canonical
     identity records. Normal lifecycle reads never invoke this installation.
     """
-    from management_portal.resources.directory.identity_lifecycle import migrate_dependencies
-    from management_portal.society_service.directory_owner import migrate_identity_directories
-    return migrate_dependencies(connection, identity_source=migrate_identity_directories,
+    from management_portal.resources.directory.identity_lifecycle import rebuild_dependencies
+    from management_portal.society_service.directory_owner import rebuild_identity_directories
+    return rebuild_dependencies(connection, identity_source=rebuild_identity_directories,
                                 check_budget=check_budget)

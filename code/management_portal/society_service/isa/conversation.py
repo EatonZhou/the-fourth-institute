@@ -167,7 +167,8 @@ def deliver_message(inv: Invocation) -> dict[str, Any]:
     resident_id = inv.argument("resident_id")
     message = {**message, "message_id": _message_id(inv, message, resident_id)}
     business_ref = inv.argument("business_ref") or ""
-    with resident_prepared_inputs.release(
+    from management_portal.hatg.owner_outcomes import delivery_target
+    with delivery_target(resident_id, message["message_id"]), resident_prepared_inputs.release(
         resident_id, inv.caller, message, activation_policy=inv.argument("activation_policy") or "enqueue_and_trigger",
         context_policy=inv.argument("context_policy"), execution_constraints=inv.argument("execution_constraints"),
         business_ref=business_ref,
@@ -193,7 +194,23 @@ def recover_prepared_delivery(inv: Invocation):
         context_policy=inv.argument("context_policy"), execution_constraints=inv.argument("execution_constraints"),
         business_ref=inv.argument("business_ref") or "",
     )
-    return prepared_inputs.released_receipt(intent)
+    receipt = prepared_inputs.released_receipt(intent)
+    if receipt is not None:
+        return receipt
+    if (inv.argument("execution_constraints") or inv.argument("context_policy")
+            or set(message) - {"message_id", "role", "content_parts"}):
+        return None
+    repo = conversation_stream.get_repository()
+    key = (resident_id, message_id)
+    if key not in repo.input_statuses_by_id([key]):
+        return None
+    actual = repo.message(*key) or {}
+    if (actual.get("role") != "user" or actual.get("author_id") != inv.caller
+            or actual.get("content_parts") != message.get("content_parts")
+            or repo.message_business_ref(*key) != (inv.argument("business_ref") or "")):
+        return None
+    return {"resident_id": resident_id, "message_id": message_id}
+
 
 
 def reassign_request(inv: Invocation) -> dict[str, Any]:

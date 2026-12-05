@@ -10,7 +10,7 @@ import pytest
 
 from management_portal.web import knowledge_item_chat_backend as knowledge
 from management_portal.society_service.resident import handoff as invocation; from management_portal.web.views import resident_workspace_adapter as workspace
-from management_portal.web.portal_ui_state import PortalUIStateStore
+from management_portal.identity.presentation_store import PortalUIStateStore
 
 
 def test_shared_discussions_reuse_per_user_identity_and_never_create_a_lineage(monkeypatch, isolated_portal_case):

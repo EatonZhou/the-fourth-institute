@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-01'
 version:
-  number: 51
+  number: 52
   created_at: "2026-09-01"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-12-05T13:47:49Z"
+  updated_at: "2026-12-05T19:21:35Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -76,7 +76,7 @@ Portal 中有一类工作不需要人在对话里逐次发起：知识库巡检�
 独立任务仍携带系统规则、固定职责、身份、权限和本次输入，但不复用 Provider session、不装配历史或 Fork seed、不带入或消费共享暂存消息。其结果保留正常回执与审计，不改写共享会话的绑定和上下文用量。重放和恢复使用原 input 与 Execution；普通连续对话及未声明该策略的手动入口保持原语义。
 
 - **定时与自动触发的工作默认在新的上下文中运行。** 由 `time.reached` 或 `file.changed` 启动的工作不进入 Resident 当前的模型会话：每次运行使用空白会话，不读取也不改变 Resident 自己的对话上下文。连线配置 `context_policy="session"` 时改为在 Resident 当前会话中运行。Lineage 在投递之前记录这次投递的执行方式，Resident 开始工作时按它执行。
-- **暂停调度就是暂停事件源。** `SetComponentPaused`（`paused: true`）暂停事件源后，到期的触发直接跳过；以 `paused: false` 恢复后从下一次计划时间继续，暂停期间的触发不补发。修改计划或随机偏移使用 `UpdateComponent`；永久停止时删除事件源或它到 Resident 的连线。
+- **暂停调度就是暂停事件源。** `SetComponentPaused`（`paused: true`）暂停事件源后，到期的触发直接跳过；以 `paused: false` 恢复后从下一次计划时间继续，暂停期间的触发不补发。修改计划或随机偏移使用 `ApplyLineageChanges`；永久停止时删除事件源或它到 Resident 的连线。
 - **停止正在进行的工作与暂停调度是两件事。** `CancelInput` 按消息 ID 停止 Resident 对应的工作；`SetIntakeOpen`（`open: false`）关闭 Resident 的接单开关，之后到达的任务排队等待、不执行，直到以 `open: true` 重新打开（decision_2a3ff353165c）。
 - **模型选择就是 Resident 的运行设置。** 更换模型或推理强度使用 `UpdateResidentSettings`，更换 Provider 或账号使用 `RestartSession`（decision_d19b9909a674）；新设置从下一轮工作开始生效。
 - **运行状态分三处读取。** Resident 是否在工作、正在处理哪条输入、还有哪些任务在等待，由 Resident 状态与队列给出（decision_2a3ff353165c）；每次事件或独立 Effect 激活触发了谁、是否完成，由 Trigger Path 及其步骤、Execution 关联给出（decision_68215b3a825b）；事件源自己保存已触发次数、下一次计划时间和最近一次投递的摘要，由 `GetComponentRuntime` 读取。
@@ -118,15 +118,13 @@ Codex 额度快照与周报告没有生产消费者，System 中不保留该自�
 | `colab_session` | 分配或释放设备的共享 Colab 会话 | `resource_id`、`running`、`hardware`（启动时必填） | decision_ad3e21094f14、decision_d397f2d99f89 |
 | `article_restore` | 已注销 Article 的原 ID 部分恢复 | `step`（`check` 或 `apply`）及恢复证据与目标参数 | decision_ad3e21094f14 |
 
-**绑定。** 站点配置 `deployment.portal_operations.lineage_id` 指向一条固定的 Portal 运维 Lineage。一个实例只绑定一条：安装或切换时由 `scripts/portal_operations.py --lineage-id <Lineage ID>` 写入，已绑定另一条时拒绝；未配置时页面入口返回 503，脚本拒绝启动。这条 Lineage 提供 `RunScript` 的权限判定对象和运行记录归属，不需要 Function Block 或 Event。
+**绑定。** 站点配置 `deployment.portal_operations.lineage_id` 指向一条固定的 Portal 运维 Lineage。一个实例只绑定一条：安装或切换时由 `scripts/portal_operations.py --lineage-id <Lineage ID>` 写入，已绑定另一条时拒绝；未配置时页面入口返回 503，脚本拒绝启动。这条 Lineage 保存运维运行记录，并作为发布、运行时安装和 Article 恢复的权限对象，不需要 Function Block 或 Event。
 
-**入口。** 页面先读取 `GET /api/portal-operations?operation=<操作>`：服务端按当前登录者对该 Lineage 检查 `RunScript`，通过后返回 `lineage_id`、脚本 `path` 与 `runtime`，未知操作返回 404。页面以原调用者身份提交 `RunScript`（`arguments` 为脚本参数），再用 `GetScriptRun` 约每 1.5 秒读取状态与输出；成功才展示结果，失败展示 `outputs.error`（或错误码）与 `script_run_id`。Resident 与命令行同样直接调用 `RunScript`，参数与权限相同。
+**入口。** 页面先读取 `GET /api/portal-operations?operation=<操作>`：服务端按操作声明检查当前登录者。Colab 接受目标设备 `resource_id`，省略时取本站配置的 Colab 设备，通过后返回 `lineage_id`、脚本 `path` 与 `runtime`，未知操作返回 404。页面以原调用者身份提交 `RunScript`（`arguments` 为脚本参数），再用 `GetScriptRun` 约每 1.5 秒读取状态与输出；成功才展示结果，失败展示 `outputs.error`（或错误码）与 `script_run_id`。Resident 与命令行同样直接调用 `RunScript`，参数与权限相同。
 
 **脚本自检。** 脚本启动先核对自己的运行记录：所属 Lineage 是绑定的那一条、状态为 `running`、`path` 是该操作的脚本、`arguments` 是对象、`caller_id` 是真实 User 或 Resident；输入文件必须与运行 ID 对应。任何一项不符即拒绝。脚本使用运行记录里的 `caller_id` 作为调用者，不采用参数中自称的身份。
 
-**权限。** `RunScript` 要求调用者对绑定的 Lineage 有 `@admin`（decision_8b510cbd9c58）；系统脚本不增加第二套名单。领域约束由脚本以同一调用者身份保证：`colab_session` 以调用者身份读取并确认目标是已登记的设备，会话变更要求调用者对该设备有 `@contributor`；`article_restore` 把调用者交给恢复预检与提交逻辑，逐项核验 Article 或原 Resident 的 `@admin`、源 `@viewer` 和目标 Project 的 `@contributor`。“Portal 运维”权限节点只用于 `RestartPortal` 与模型接口管理，与系统脚本无关。
-
-**权限变化。** 启停 Colab 会话原先只要求对设备有 `@contributor`，发布原先要求对“Portal 运维”有 `@admin`；两者现在都要求对绑定 Lineage 有 `@admin`，Colab 另须满足设备 `@contributor`。绑定 Lineage 若属于某个 Project，该 Project 的 admin（包括其 Resident）也满足 `@admin`，这与 `RunScript` 对所有 Lineage 的既有边界相同。
+**权限。** 发布、安装 Provider 运行时和恢复 Article 要求调用者对绑定的 Lineage 有 `@admin`。设备协作者可在该 Lineage 运行本站安装的 Colab Python 脚本，使用默认工作目录和空命令行参数。调用者可凭现有设备协作权限读取自己这次运行的状态和输出。领域约束由脚本以同一调用者身份保证：`colab_session` 以调用者身份读取并确认目标是已登记的设备，会话变更要求调用者对该设备有 `@contributor`；`article_restore` 把调用者交给恢复预检与提交逻辑，逐项核验 Article 或原 Resident 的 `@admin`、源 `@viewer` 和目标 Project 的 `@contributor`。“Portal 运维”权限节点只用于 `RestartPortal` 与模型接口管理，与系统脚本无关。
 
 **Project 的策略脚本。** `research_map_digest` 是 Project 层 Lineage 每日整理的策略脚本，在该 Project 的 Lineage 中经 `RunScript` 运行，只调用现有的 ISA 读取、消息与共享状态指令，不经上述绑定（decision_9d15ae2053c4）。
 
@@ -139,7 +137,7 @@ Portal System 中的“运行容量预警”Function Block 用每五分钟一次
 - **数据库与执行队列分别按各自阈值通知。** 数据库使用率 80% 预警、90% 紧急、降至 70% 及以下恢复。预警和恢复均需相邻有效观察持续至少五分钟，达到紧急阈值即时通知。执行队列达到 20 项预警、50 项紧急，超限需持续至少十五分钟，降至 5 项及以下持续五分钟后恢复。
 - **观察中断不能被当作健康恢复。** 来源读取失败时保留其既有容量告警并中断待确认计时，连续五分钟不可读取产生该来源的采集异常通知；恢复读取持续五分钟后解除采集异常。两次有效观察相隔超过十五分钟时重新计时，重复或倒序快照不累加时长。
 - **告警状态与待发通知在 Lineage 共享状态中持久保存。** 单元 `runtime_capacity_alerts` 保存最新快照、阈值、各指标当前级别与候选状态、通知序号和待发列表。先以比较并交换写入状态与待发通知，再调用 `CreateNotification`，最后确认已发送。通知使用稳定 ID；请求结果丢失或进程重启后重发同一 ID，Mailbox 中仍只有一条。并行读写冲突重新读取，不覆盖较新的观察。
-- **其余容量告警的接收人和阈值由 Effect 的 RunScript arguments 明确配置。** 初始接收人为 weihao，阈值采用上述默认值；调整配置不创建第二套功能开关。定时 Event 控制自动检查，手动 Event 保留即时检查入口；Effect 关闭后两种入口均不再运行。RunScript 使用同一独占键避免同时启动，运行记录包含实际采样与通知结果。
+- **其余容量告警的接收人和阈值由 Effect 的 RunScript arguments 明确配置。** 接收人由站点指定，阈值采用上述默认值；调整配置不创建第二套功能开关。定时 Event 控制自动检查，手动 Event 保留即时检查入口；Effect 关闭后两种入口均不再运行。RunScript 使用同一独占键避免同时启动，运行记录包含实际采样与通知结果。
 - **失败保留可恢复的事实。** 某个容量源不可读不阻断其他来源；共享状态或通知调用失败使脚本失败，沿既有脚本失败处理流程通知管理员，下一轮从待发列表继续。既有告警不因临时缺失指标、通知失败或暂停流程而宣告恢复。
 
 ## 一次定时工作怎样完成

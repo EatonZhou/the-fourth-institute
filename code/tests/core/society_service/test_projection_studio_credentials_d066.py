@@ -59,10 +59,7 @@ def test_generated_script_is_candidate_schema_valid_and_migration_is_whole_ast(f
     assert analysis.instructions == ["PrepareResidentInput", "CreateTemporaryCredential", "DeliverMessage"]
     for options in ({}, {"activation_policy": "enqueue_and_trigger"}):
         old = scripts.deliver_message_script(prompt, lend_temporary_credentials=True, **options)
-        assert subject.migrate_studio_script(old) == replacement
-        assert subject.migrate_studio_script("# installed\n" + old + "\n") == replacement
         assert subject.is_studio_script(old)
-    assert subject.migrate_studio_script(replacement) == replacement
     assert subject.is_studio_script(replacement)
 
 
@@ -85,7 +82,6 @@ def test_near_stock_custom_scripts_are_preserved(edit):
     source = scripts.deliver_message_script(studio.FLOWS["generate"][1],
                                            lend_temporary_credentials=True, activation_policy="enqueue_and_trigger")
     source = edit(source)
-    assert subject.migrate_studio_script(source) == source
     assert not subject.is_studio_script(source)
 
 
@@ -316,7 +312,7 @@ def test_studio_installs_owned_scripts_in_real_graph_and_preserves_custom(future
     target = installed["generate"]["effect_id"]
     current = subject.studio_script(studio.FLOWS["generate"][1])
     lines = current.splitlines()
-    lines.insert(1, 'if [ "${request.schema}" != "tfi.projection-studio-request.v1" ]; then fail "缺少投影任务绑定"; fi')
+    lines.insert(1, 'if [ "${request.schema}" != "tfi.projection-studio-request" ]; then fail "缺少投影任务绑定"; fi')
     guarded = "\n".join(lines)
     operation = {"op": "update", "kind": "component", "id": target}
     ok("ApplyLineageChanges", {"lineage_id": lineage_id, "operations": [

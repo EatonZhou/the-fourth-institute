@@ -13,7 +13,7 @@ from .persistence import (  # noqa: F401  (the rows of the templates domain are 
 from .registry import now
 
 
-def install_builtins(declarations, *, migration_report=None):
+def install_builtins(declarations):
     """Install publisher-supplied recipes, their restore sources and ledger atomically.
 
     Schema installation belongs to ``persistence.database().install()``. The
@@ -38,11 +38,6 @@ def install_builtins(declarations, *, migration_report=None):
         identities.add(template_id)
 
     with database().transaction("templates") as connection:
-        if "family" in sources and "duties" in sources["family"]["body"]:
-            from .embed_migration import migrate
-            changes = migrate(connection)
-            if migration_report is not None:
-                migration_report.update(changes)
         rows = {row["template_id"]: row for row in read_rows(connection, "templates")}
         published = {row["builtin_key"]: row for row in read_rows(connection, "builtin_template_sources")}
         published_ids = {row["template_id"]: key for key, row in published.items()}

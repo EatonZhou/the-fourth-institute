@@ -64,7 +64,7 @@ def load_article_build_report(
     report = article_build_store.report(article_id)
     if report is None:
         report = {
-            "schema": "tfi.article-build.v1",
+            "schema": "tfi.article-build",
             "id": article_id,
             "status": "idle",
             "diagnostics": [],
@@ -101,7 +101,7 @@ def _save_article_build_report(
         ),
     }
     payload = {
-        "schema": "tfi.article-build.v1",
+        "schema": "tfi.article-build",
         "id": article_id,
         **report,
         "counts": counts,

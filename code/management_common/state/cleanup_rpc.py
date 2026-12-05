@@ -1,4 +1,5 @@
 """Dispatch frozen deletion steps to the service that owns their data."""
+from management_common.tasks.kinds import cleanup_kind
 
 import json
 
@@ -58,7 +59,7 @@ def receive(service, caller, *, cause, kind, attempt, step):
             or job["state"] != "running"
             or job["attempts"] != attempt
             or SERVICE_ACTORS.get(job["owner_service"]) != caller
-            or kind != "deletion-cleanup." + deletions.SERVICES[job["owner_service"]]
+            or kind != cleanup_kind(job["owner_service"])
             or step not in job["payload"]["steps"]
             or job["payload"]["routes"].get(step) != service
             or not store.owned_attempt(conn, job)

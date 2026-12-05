@@ -19,7 +19,7 @@ function fixture() {
     PortalI18n: { t: s => s }, PortalUI: { prompt: async () => 'Outer' },
   });
   context.window = context;
-  for (const file of ['portal_json.js', 'hatg_panel_features.js', 'lineage_program.js', 'lineage_element_fields.js', 'hatg_workspace_projection.js']) {
+  for (const file of ['portal_json.mjs', 'hatg_panel_features.js', 'lineage_program.mjs', 'lineage_element_fields.mjs', 'hatg_workspace_projection.js']) {
     vm.runInContext(readHatgModule(file), context);
   }
   // Lookups, block membership, folding and the selection itself come from the

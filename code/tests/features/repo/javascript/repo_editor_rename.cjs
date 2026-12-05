@@ -1,3 +1,4 @@
+const {fixtureScript} = require('../../../support/native_fixture_modules.cjs');
 const { staticPath: fixtureStaticPath } = require("../../../support/frontend_fixture_paths.cjs");
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -9,7 +10,7 @@ function browserWindow(language='zh-CN') {
   const document = {readyState:'loading', documentElement:{lang:language}, addEventListener:()=>{}};
   const context = vm.createContext({window, document, navigator:{languages:[language]}, localStorage:{getItem:()=>null}, console});
   for (const file of ['portal_text.js','portal_i18n.js','repo_workspace_dialogs.js']) {
-    vm.runInContext(fs.readFileSync(fixtureStaticPath(file), 'utf8'), context);
+    vm.runInContext(fixtureScript(fixtureStaticPath(file)), context);
   }
   return window;
 }

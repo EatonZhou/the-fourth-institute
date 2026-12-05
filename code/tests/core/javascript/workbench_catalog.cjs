@@ -51,7 +51,7 @@ const TEAMS = {
       window.PortalPageState = { create: () => ({ read: () => ({}), write: patch => f.writes.push(patch), destroy() {} }) };
       window.PortalIdentity = { username: () => 'fixture' };
     });
-    await page.addScriptTag({ path: path.join(root, 'static', 'portal_workbench_catalog.js') });
+    await page.addScriptTag({ path: path.join(root, 'static', 'portal_workbench_catalog.mjs') });
     await page.addStyleTag({ path: path.join(root, 'static', 'portal_workbench_catalog.css') });
     const mount = (workbenches, extra = {}) => page.evaluate(({ workbenches, extra }) => {
       window.directory?.destroy();
@@ -176,7 +176,7 @@ const TEAMS = {
         return new Promise((resolve, reject) => pendingLists.push({ resolve, reject }));
       } };
     });
-    await page.addScriptTag({ path: path.join(root, 'static', 'workbench_studio.js') });
+    await page.addScriptTag({ path: path.join(root, 'static', 'workbench_studio.mjs') });
     const catalog = page.locator('#projectionContent');
     const finish = (index, rows) => page.evaluate(([i, workbenches]) =>
       pendingLists[i].resolve({ workbenches, favorites: [] }), [index, rows]);
@@ -224,7 +224,7 @@ const TEAMS = {
       window.PortalUI = { toast() {}, formatDateTime: value => new Date(value).toISOString().slice(0, 10) };
       window.PortalPageState = { create: () => ({ read: () => ({}), write() {}, destroy() {} }) };
     });
-    await english.addScriptTag({ path: path.join(root, 'static', 'portal_workbench_catalog.js') });
+    await english.addScriptTag({ path: path.join(root, 'static', 'portal_workbench_catalog.mjs') });
     const chinese = () => english.evaluate(() => {
       const found = [];
       const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);

@@ -19,7 +19,7 @@ def object_resources(monkeypatch, tmp_path):
 
 def _definition(*, nodes: list[dict[str, object]]) -> dict[str, object]:
     return {
-        "schema": "lineage-folder-v3",
+        "schema": "lineage-folder",
         "schema_version": 1,
         "lineage_id": LINEAGE_ID,
         "lineage_membership": "formal",
@@ -54,7 +54,7 @@ def _store(
         LINEAGE_ID,
         _definition(nodes=[]),
         {
-            "schema": "tfi.lineage-runtime-state.v1",
+            "schema": "tfi.lineage-runtime-state",
             "lineage_id": LINEAGE_ID,
             "runtime_revision": 0,
         },

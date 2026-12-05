@@ -107,7 +107,7 @@ def build_reasoning(report):
         beats.append({'speech': '所有可达对象已逐跳展开。每个对象只访问一次，循环不会重复计数。'})
         steps[3]['beats'] = beats
         steps[3]['speech'] = ''.join(b['speech'] for b in beats)
-    return {'available':True, 'schema':'tfi.home-report-reasoning.v1', 'mode':mode,
+    return {'available':True, 'schema':'tfi.home-report-reasoning', 'mode':mode,
             'question':'恢复一个假设禁用的起点后，结构可达范围如何变化？' if mode == 'dependency' else '现有关系足以判断依赖影响吗？',
             'nodes':nodes, 'edges':edges, 'seed':seed, 'before':before, 'after':after,
             'unconnected':unconnected, 'assumption':assumption, 'limit':limit, 'rule':rule,

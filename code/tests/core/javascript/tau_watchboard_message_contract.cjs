@@ -45,7 +45,7 @@ const routeScript=execFileSync(process.env.TAU_PYTHON||'python3',['-c','from man
    window.PortalInstructionClient={execute:(instruction,args)=>fetch('/api/instructions/execute',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({instruction,arguments:args})}).then(r=>r.json()).then(r=>r.result)};
   });
   await page.addScriptTag({content:routeScript});
-  for(const name of ['portal_state.js','portal_page_state.js','portal_text.js','portal_ui_primitives.js','portal_ui.js','portal_overlay.js','portal_resource_chips.js','portal_image_editor.js','portal_editor_open_service.js','portal_command_registry.js','portal_workbench_context.js',...portalWorkbenchScripts(path.join(code,'management_portal/static')),'portal_resident_service.js','resident_protocol.js',...chatWorkspaceScripts(path.join(code,'management_portal/static'))])
+  for(const name of ['portal_state.js','portal_page_state.js','portal_text.js','portal_ui_primitives.js','portal_ui.js','portal_overlay.js','portal_resource_chips.js','portal_image_editor.js','portal_editor_open_service.js','portal_command_registry.js','portal_workbench_context.js',...portalWorkbenchScripts(path.join(code,'management_portal/static')),'portal_resident_service.mjs','resident_protocol.js',...chatWorkspaceScripts(path.join(code,'management_portal/static'))])
    await page.addScriptTag({path:fixtureStaticPath(name)});
   for(const name of PORTAL_COMPONENTS_STYLES)await page.addStyleTag({path:fixtureStaticPath(name+'.css')});
   await page.addStyleTag({content:'#fixture{width:320px;height:800px}.chatMessages{height:450px;overflow:auto}'});

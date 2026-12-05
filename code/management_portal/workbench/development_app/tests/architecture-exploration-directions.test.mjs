@@ -8,7 +8,7 @@ import { EVOLUTION_REF } from '../src/architecture/model.js';
 const module = (id, parent_id) => ({ id, parent_id, kind: 'module' });
 function setup() {
   const objects = [module('web', null), module('web.projections', 'web'), module('interface', null), module('interface.workbenches', 'interface')];
-  const evolution = { schema: 'tfi.portal-evolution.v2', module_map: { revision: 'a'.repeat(64), model_version: 2 },
+  const evolution = { schema: 'tfi.portal-evolution', module_map: { revision: 'a'.repeat(64), model_version: 2 },
     directions: [{ id: 'future', title: 'Future', modules: ['web.projections', 'interface.workbenches'], plans: [] }] };
   const semantic = { ref: EVOLUTION_REF + '#L10', kind: 'direction:future', status: 'proposed', source: EVOLUTION_REF, observed_at: '2026-10-15T15:00:00Z' };
   const text = JSON.stringify(evolution), pin = { address: 'fixture:fixed-evolution', sha256: createHash('sha256').update(text).digest('hex'), size: Buffer.byteLength(text) };

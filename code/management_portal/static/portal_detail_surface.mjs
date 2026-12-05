@@ -1,5 +1,4 @@
-// @classic PortalDetailSurface
-export default (function (global) {
+export default window.PortalDetailSurface ??= (function (global) {
   "use strict";
 
 

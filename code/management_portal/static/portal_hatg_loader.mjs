@@ -1,5 +1,4 @@
 import PortalWorkbench from "./portal_workbench.mjs";
-// @classic PortalHatgLoader
 export default (function () {
   "use strict";
 

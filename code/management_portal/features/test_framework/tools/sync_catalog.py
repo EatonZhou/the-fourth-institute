@@ -1,4 +1,4 @@
-'Check the Test Catalog that is built from the test sources.\n\nUsage: python -m management_portal.features.test_framework.tools.sync_catalog [--apply] [--export PATH]\n\nThe catalog comes from the code (management_portal/features/test_framework/catalog_source.py), so a new,\nrenamed or moved test needs no registration.  This tool reports\n- docstring fields the catalog rejects and sources it cannot parse;\n- case_ids.json entries whose test is gone, and those that only follow a test\n  moved to another file of its directory;\n- live_cases.json definitions whose test is gone;\n- tests whose title has no Chinese text (no docstring title, so the catalog\n  shows the function name);\n- design-point bindings whose WALL point no longer exists in its design\n  document.  WALL derives a point ID from the point\'s label, so rewording the\n  label drops the binding unless the point carries an explicit\n  `<!-- wall: {"key": ...} -->` key.  Bindings whose document cannot be read\n  here are counted as unchecked.\n\n--pin-derived records derived pytest IDs and preserves existing pins.\nThe last two are reported only and do not change the exit status.\n\n--apply writes the moved entrypoints into case_ids.json and drops the entries\nand Live definitions of removed tests.  --export writes the whole catalog as\none tfi.test-catalog.v2 document, for example as evidence of what\na run selected from.  Exits 1 while a catalog error remains.\n'
+'Check the Test Catalog that is built from the test sources.\n\nUsage: python -m management_portal.features.test_framework.tools.sync_catalog [--apply] [--export PATH]\n\nThe catalog comes from the code (management_portal/features/test_framework/catalog_source.py), so a new,\nrenamed or moved test needs no registration.  This tool reports\n- docstring fields the catalog rejects and sources it cannot parse;\n- case_ids.json entries whose test is gone, and those that only follow a test\n  moved to another file of its directory;\n- live_cases.json definitions whose test is gone;\n- tests whose title has no Chinese text (no docstring title, so the catalog\n  shows the function name);\n- design-point bindings whose WALL point no longer exists in its design\n  document.  WALL derives a point ID from the point\'s label, so rewording the\n  label drops the binding unless the point carries an explicit\n  `<!-- wall: {"key": ...} -->` key.  Bindings whose document cannot be read\n  here are counted as unchecked.\n\n--pin-derived records derived pytest IDs and preserves existing pins.\nThe last two are reported only and do not change the exit status.\n\n--apply writes the moved entrypoints into case_ids.json and drops the entries\nand Live definitions of removed tests.  --export writes the whole catalog as\none tfi.test-catalog document, for example as evidence of what\na run selected from.  Exits 1 while a catalog error remains.\n'
 from __future__ import annotations
 
 from management_common.feature_contributions import contribution
@@ -74,7 +74,7 @@ def _design_points(source: str, root: Path, projects_root: Path) -> set[str] | N
 def apply(result: dict[str, Any], root: Path = ROOT) -> None:
     path = case_ids_path(root)
     with catalog_write_lock(path):
-        atomic_catalog_write(path, {"schema": "tfi.test-case-ids.v1", "ids": dict(sorted(result["case_ids"].items()))})
+        atomic_catalog_write(path, {"schema": "tfi.test-case-ids", "ids": dict(sorted(result["case_ids"].items()))})
     if result["orphan_live"]:
         live = dict(result["live"])
         live["implementations"] = {entry: value for entry, value in live["implementations"].items()
@@ -99,13 +99,13 @@ def pin_derived(root: Path = ROOT) -> int:
                     updated.setdefault(entry, case["id"])
         added = len(updated) - len(pins)
         if added:
-            atomic_catalog_write(path, {"schema": "tfi.test-case-ids.v1", "ids": dict(sorted(updated.items()))})
+            atomic_catalog_write(path, {"schema": "tfi.test-case-ids", "ids": dict(sorted(updated.items()))})
         return added
 
 
 def export(path: Path, root: Path = ROOT) -> int:
     cases, _errors = CatalogRepository(root=root, verify_sources=False).projection()
-    path.write_text(json.dumps({"schema": "tfi.test-catalog.v2", "cases": [case.public() for case in cases]},
+    path.write_text(json.dumps({"schema": "tfi.test-catalog", "cases": [case.public() for case in cases]},
                                ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return len(cases)
 

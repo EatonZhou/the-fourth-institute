@@ -7,13 +7,13 @@ import {newRunRequest} from '../src/packaging/release-runs.js';
 test('platform intent is explicit, deduplicated, and unknown targets survive',()=>{
  assert.deepEqual(platformSelection({target_platforms:['linux','windows','windows','future']}),{target_platforms:['linux','windows','future'],target_platforms_source:'explicit'});
  assert.deepEqual(platformSelection({}),{target_platforms:['linux'],target_platforms_source:'default'});
- assert.equal(platformSelection({version:'old'}).target_platforms_source,'legacy-linux');
+ assert.equal(platformSelection({version:'old'}).target_platforms_source,'default');
  assert.deepEqual(platformSelection({target_platforms:[]}).target_platforms,[]);
 });
 test('draft migration never rewrites historical snapshots; new request and run retain targets',()=>{
  const prior={version:'v1',source:'Dev',destination:'/tmp/out'},submission={text:'old original',key:'old-key',message_id:'msg_old'};
  const frozen=structuredClone({prior,submission});
- const migrated=normalizeChecklist(prior,{validate:false});assert.equal(migrated.target_platforms_source,'legacy-linux');
+ const migrated=normalizeChecklist(prior,{validate:false});assert.equal(migrated.target_platforms_source,'default');
  assert.deepEqual({prior,submission},frozen);
  const checklist=normalizeChecklist({...prior,target_platforms:['windows','macos']});
  assert.deepEqual(checklist.target_platforms,['windows','macos']);

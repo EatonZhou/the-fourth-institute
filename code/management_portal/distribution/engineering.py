@@ -1,7 +1,6 @@
 """Deterministic engineering writer, consuming a resolved selection snapshot."""
 from __future__ import annotations
 
-import ast
 import gzip
 import hashlib
 import json
@@ -17,7 +16,7 @@ from .store import digest
 from management_common.release_dependencies import declaration as runtime_dependencies
 from management_common.test_source_paths import tests_root
 
-SCHEMA = "tfi.release-engineering.v1"
+SCHEMA = "tfi.release-engineering"
 
 
 def relative(value):
@@ -155,56 +154,6 @@ def feature_slice(code, enabled):
             shutil.rmtree(tests)
 
 
-def execution_feature_slice(code, enabled):
-    """Shared execution code must not enable omitted recording capabilities."""
-    path = code / 'management_portal/execution/service_settings.py'
-    if not path.exists():
-        return
-    if 'model_request_timing' in enabled:
-        return
-    tree = ast.parse(path.read_text())
-    owner = next(node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == 'ExecutionSettings')
-    methods = {node.name: node for node in owner.body if isinstance(node, ast.FunctionDef)}
-    installer_sql = [
-        node for node in ast.walk(methods['install_tables'])
-        if isinstance(node, ast.Constant) and isinstance(node.value, str)
-        and 'INSERT INTO service_settings(singleton, provider_timing_proxy_enabled)' in node.value
-        and 'VALUES (1, TRUE)' in node.value
-    ]
-    if len(installer_sql) != 1:
-        raise ValueError('Execution timing default changed; review distribution adapter')
-    installer_sql[0].value = installer_sql[0].value.replace('VALUES (1, TRUE)', 'VALUES (1, FALSE)')
-    for node in ast.walk(methods['get']):
-        if isinstance(node, ast.Dict):
-            for index, key in enumerate(node.keys):
-                if isinstance(key, ast.Constant) and key.value == 'model_request_timing_enabled':
-                    node.values[index] = ast.Constant(False)
-    methods['model_request_timing_enabled'].body = ast.parse('return False').body
-    methods['_set'].body[0:0] = ast.parse(
-        "if enabled and client_key == 'system:request-timing:enabled':\n"
-        "    raise ValueError('Feature not included in this distribution: model_request_timing')"
-    ).body
-    path.write_text(ast.unparse(ast.fix_missing_locations(tree)) + '\n', encoding='utf-8')
-
-
-def initialize_default_adapters(code):
-    """Adapt only the copy's native new-target default; preserve update semantics."""
-    path = code / 'management_portal/society_service/application_target_configuration.py'
-    if not path.exists():
-        return
-    tree = ast.parse(path.read_text())
-    for node in ast.walk(tree):
-        if not isinstance(node, ast.Dict):
-            continue
-        keys = [k.value if isinstance(k, ast.Constant) else None for k in node.keys]
-        if 'target_id' not in keys or 'admission_paused' not in keys:
-            continue
-        index = keys.index('admission_paused')
-        if isinstance(node.values[index], ast.Constant) and node.values[index].value is False:
-            node.values[index] = ast.parse("__import__('management_common.distribution.features', fromlist=['initial_admission_paused']).initial_admission_paused(application)", mode='eval').body
-    path.write_text(ast.unparse(ast.fix_missing_locations(tree)) + '\n', encoding='utf-8')
-
-
 def generate(*, source_root, destination, snapshot, resolved, database_sql, source_identity=None, run_id="", supervisor_resident_id=""):
     """Write a fresh isolated directory. Never overwrite source or an earlier run."""
     source_root = Path(source_root).resolve(strict=True)
@@ -244,8 +193,6 @@ def generate(*, source_root, destination, snapshot, resolved, database_sql, sour
             if not (code / name).is_file():
                 raise ValueError("Required legal document missing: " + name)
         feature_slice(code, set(resolved.get("features", [])))
-        execution_feature_slice(code, resolved.get('features', []))
-        initialize_default_adapters(code)
         (code / "config").mkdir(exist_ok=True)
         # Presentation is independent of the anonymous principal's valid machine
         # identity. No User account or authorization record is created.

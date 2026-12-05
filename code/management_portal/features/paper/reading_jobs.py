@@ -500,7 +500,7 @@ def _deep_read_analysis_document(
 ) -> str:
     header = (
         "---\n"
-        "schema: tfi.paper_analysis.v1\n"
+        "schema: tfi.paper_analysis\n"
         f"paper_id: {paper.get('id') or ''}\n"
         f"generated_at: {_now()}\n"
         + "".join(f"{key}: {json.dumps(value, ensure_ascii=False)}\n" for key, value in _analysis_model_metadata(usage).items())
@@ -634,7 +634,7 @@ def _write_exp_markdown(paper: dict, content: str, usage: dict, *, actor: str = 
 def _exp_markdown_document(paper, content, usage, *, actor="", generated_at=None):
     header = (
         "---\n"
-        "schema: tfi.paper_exp.v1\n"
+        "schema: tfi.paper_exp\n"
         f"paper_id: {paper.get('id') or ''}\n"
         f"generated_by: {actor or ''}\n"
         f"generated_at: {_now() if generated_at is None else generated_at}\n"

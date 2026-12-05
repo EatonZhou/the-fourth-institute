@@ -16,10 +16,6 @@ from management_portal.society_service.resident import conversation_event_relay 
 from management_portal.society_service.resident.conversation_stream import ResidentConversationRepository
 from management_portal.society_service.resident.conversation_event_relay import ResidentConversationEventRelay
 from management_portal.society_service.resident.storage import RESIDENT_RECORD_SCHEMA
-from management_portal.society_service.state_store import (
-    LINEAGE_DATA_SCHEMA,
-    LineageDataStore,
-)
 from management_portal.society_service.resident import conversation_records as resident_conversation_records
 
 
@@ -171,24 +167,6 @@ def test_append_is_ordered_and_idempotent_contracts(tmp_path, subtests, isolated
         assert snapshot["state"]["work_state"] == "running"
         assert snapshot["activities"] == [activity]
         assert [event["cursor"] for event in events["events"]] == [2, 3]
-    with subtests.test(contract='test_stale_lineage_marker_does_not_gate_startup_or_rewrite_data'), isolated_portal_case() as case_path:
-        tmp_path = case_path
-        repository = _repository(tmp_path)
-        def install_stale_schema(connection) -> None:
-            connection.execute(
-                "UPDATE lineage_meta SET value = %s WHERE key = 'schema'",
-                ("tfi.lineage-data.v4",),
-            )
-
-        repository.state_store.database.write(install_stale_schema)
-        try:
-            LineageDataStore()
-            with repository.state_store.database.read() as connection:
-                assert connection.execute("SELECT value FROM lineage_meta WHERE key='schema'").fetchone()["value"] == "tfi.lineage-data.v4"
-        finally:
-            repository.state_store.database.write(lambda connection: connection.execute(
-                "UPDATE lineage_meta SET value = %s WHERE key = 'schema'", (LINEAGE_DATA_SCHEMA,),
-            ))
 
 
 def test_each_instance_relays_events_from_the_shared_durable_log(
@@ -384,12 +362,25 @@ def test_event_relay_bounds_seen_keys_while_draining_batches(conversation_reposi
 
 
 def test_each_instance_relays_live_activity_without_an_event_record(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch,
 ) -> None:
     """每个实例的转发器都实时推送活动且不留事件记录
 
     另一个写入方更新活动后，两个 Relay 都经 LISTEN 收到并发布 live 事件，Conversation cursor 不变。
     """
+    from queue import Queue
+    from management_portal.society_service.resident import conversation_event_relay as relay_module
+
+    listening = Queue()
+    subscribe = relay_module.run_subscription
+
+    def observed_subscription(dsn, channel, consume, **options):
+        def connected(connection):
+            listening.put(threading.get_ident())
+            return consume(connection)
+        return subscribe(dsn, channel, connected, **options)
+
+    monkeypatch.setattr(relay_module, "run_subscription", observed_subscription)
     repository = _repository(tmp_path)
     repository.append_message(
         RESIDENT,
@@ -398,10 +389,12 @@ def test_each_instance_relays_live_activity_without_an_event_record(
 
     class Publisher:
         def __init__(self) -> None:
+            self.delivered = threading.Event()
             self.items: list[tuple[str, dict[str, Any]]] = []
 
         def publish(self, subject: str, payload: dict[str, Any]) -> None:
             self.items.append((subject, payload))
+            self.delivered.set()
 
     publishers = [Publisher(), Publisher()]
     relays = [
@@ -411,11 +404,7 @@ def test_each_instance_relays_live_activity_without_an_event_record(
     for relay in relays:
         relay.start()
     try:
-        for _attempt in range(200):
-            if all(relay.health()["live_running"] for relay in relays):
-                break
-            threading.Event().wait(0.01)
-        threading.Event().wait(0.2)  # LISTEN is in place once the thread waits.
+        assert len({listening.get(timeout=10) for relay in relays}) == len(relays)
         activity = {
             "activity_id": "activity:command", "resident_id": RESIDENT,
             "message_id": "message_existing", "kind": "command", "status": "running",
@@ -425,11 +414,8 @@ def test_each_instance_relays_live_activity_without_an_event_record(
         ResidentConversationRepository(repository.state_store, repository.agent_data).set_activities(
             RESIDENT, [activity],
         )
-        for _attempt in range(300):
-            if all(publisher.items for publisher in publishers):
-                break
-            threading.Event().wait(0.01)
         for publisher in publishers:
+            assert publisher.delivered.wait(10)
             assert len(publisher.items) == 1
             subject, payload = publisher.items[0]
             assert subject == f"portal.resident.changed.{RESIDENT}.conversation"
@@ -664,7 +650,7 @@ def test_terminal_input_ignores_late_conflicting_state(tmp_path, subtests, isola
 def test_large_notification_omits_only_inline_payload() -> None:
     """超大通知仅省略内联载荷并保留游标"""
     event = {
-        "schema": "tfi.resident-messages-state.v1",
+        "schema": "tfi.resident-messages-state",
         "resident_id": RESIDENT,
         "cursor": 4,
         "event_type": resident_conversation_records.MESSAGE_APPENDED,

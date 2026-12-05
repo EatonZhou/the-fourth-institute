@@ -1,3 +1,4 @@
+const {fixtureScript} = require('../../support/native_fixture_modules.cjs');
 const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -23,7 +24,7 @@ async function check(name) {
     const item=[...timers].find(([,v])=>v.delay===delay); assert.ok(item,`missing ${delay} timer`);
     timers.delete(item[0]);item[1].fn();await tick();
   };
-  const load=file=>w.eval(fs.readFileSync(fixtureStaticPath(file),'utf8'));
+  const load=file=>w.eval(fixtureScript(fixtureStaticPath(file)));
   try {
     if (name.startsWith('paper-')) {
       load('paper_registration.js');

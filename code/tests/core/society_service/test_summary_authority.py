@@ -10,17 +10,11 @@ A = 'resident_000000000001'
 def store():
     result = ResidentContextStore()
     result.install()
-    yield result
-    with result.database.transaction() as c:
-        c.execute('ALTER TABLE work_summaries DROP COLUMN IF EXISTS summary_json')
+    return result
 
 
 def write(store, rid=A):
     return store.write_work_summary(rid, rid, {'current_focus': 'retain actual facts'}, ['input'], {}, temporal=True)
-
-
-def legacy_column(connection):
-    connection.execute("ALTER TABLE work_summaries ADD COLUMN summary_json JSONB NOT NULL DEFAULT '{}'::jsonb")
 
 
 def test_layer_only_projection_and_coverage(store):
@@ -53,30 +47,23 @@ def test_runtime_purge_removes_layers(store):
             assert not c.execute(f'SELECT 1 FROM {table} WHERE resident_id=%s', (A,)).fetchone()
 
 
-def test_runtime_old_schema_requires_maintenance_and_does_not_alter(store):
-    with store.transaction() as c:
-        legacy_column(c)
-    with pytest.raises(ValueError, match='explicit owner maintenance'):
-        ResidentContextStore(database=store.database).install()
-    with store.database.read() as c:
-        assert c.execute("SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='work_summaries' AND column_name='summary_json'").fetchone()
-
-
 def test_seed_tables_match_live_owner_contract(store):
     import os
     from pathlib import Path
     from tests.fixtures.distribution_contract import sql_text
     seed = Path(os.environ['STEP6_SEED_SQL']).read_text() if os.environ.get('STEP6_SEED_SQL') else sql_text()
     with store.transaction() as c:
-        for table in ('resident_context.work_summaries', 'resident_context.residents', 'society.resident_execution_configuration'):
+        for table in ('resident_context.work_summaries', 'resident_context.residents', 'society.residents'):
+            assert 'CREATE TABLE ' + table + ' (' in seed, table
             start = seed.index('CREATE TABLE ' + table + ' (')
             end = seed.index('\n);', start) + 3
-            name = 'seed_' + table.split('.')[1]
+            name = 'seed_' + table.replace('.', '_')
             c.execute(seed[start:end].replace('CREATE TABLE '+table, 'CREATE TEMP TABLE '+name))
             columns = {r['attname'] for r in c.execute('SELECT attname FROM pg_attribute WHERE attrelid=to_regclass(%s) AND attnum>0 AND NOT attisdropped', (name,))}
             if table.startswith('resident_context'):
-                assert 'summary_json' not in columns and 'summary_text' not in columns
+                assert columns.isdisjoint({'summary_json', 'summary_text', 'last_checked_at'})
             else:
                 assert 'reporting_json' in columns
-                c.execute(f"INSERT INTO {name}(resident_id,reporting_json) VALUES ('probe',%s)", ('{\"initiative\":\"high\",\"quality\":\"medium\"}',))
-                assert json_value(c.execute(f'SELECT reporting_json FROM {name}').fetchone()['reporting_json'])['initiative'] == 'high'
+                actual = c.execute(f"SELECT (jsonb_populate_record(NULL::{name}, %s::jsonb)).reporting_json",
+                                   ('{"reporting_json":{"initiative":"high","quality":"medium"}}',)).fetchone()
+                assert json_value(actual['reporting_json'])['initiative'] == 'high'

@@ -61,7 +61,7 @@
     const loadAsset = window.PortalUIPrimitives.loadAsset;
     assets ||= Promise.all([
       loadAsset("/static/portal_resident_avatar.css"),
-      loadAsset("/static/portal_resident_avatar.js", {ready: () => window.PortalResidentAvatar}),
+      import("/static/portal_resident_avatar.mjs"),
     ]).catch(error => { assets = null; throw error; });
     return assets;
   }

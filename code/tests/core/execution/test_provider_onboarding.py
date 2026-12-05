@@ -321,7 +321,7 @@ def test_check_failure_explains_recorded_transport_without_exposing_secrets(chec
     snapshot, account = check_snapshot
     account.update(provider="provider_api", kind="api_profile")
     snapshot["result"]["error_details"] = {"provider_transport": {
-        "schema": "tfi.provider-transport.v1", "phase": "opening_response", "outcome": "failed",
+        "schema": "tfi.provider-transport", "phase": "opening_response", "outcome": "failed",
         "error_kind": kind, "response": {"http_status": http_status},
         "headers": {"Authorization": "private synthetic credential"}}}
     result = setup.check_result(invoke(account_id="existing", execution_id="execution_test"))["check"]
@@ -409,7 +409,7 @@ def test_failed_check_log_keeps_diagnostics_and_transport_but_excludes_credentia
     snapshot["request"]["prompt"] = "private prompt not for the diagnostic log"
     snapshot["result"]["output"] = {"response": {"secret": "raw-response-secret"}}
     snapshot["result"]["error_details"] = {"secret": "arbitrary-error-detail", "provider_transport": {
-        "schema": "tfi.provider-transport.v1", "phase": "opening_response", "outcome": "failed",
+        "schema": "tfi.provider-transport", "phase": "opening_response", "outcome": "failed",
         "error_kind": "http_error", "response": {"http_status": 401}, "durations_ms": {"total": 1234}}}
     report = setup.check_result(invoke(account_id="existing", execution_id="execution_test"))["check"]["log"]
     detail = json.loads(report)

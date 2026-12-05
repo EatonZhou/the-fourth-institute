@@ -2,11 +2,24 @@
 from dataclasses import dataclass
 from typing import Any, Protocol
 
+from management_common.operation.errors import OperationError
 from management_common.account_concurrency import DEFAULT_ACCOUNT_CONCURRENCY
 
 
 class DefaultAccountUnavailable(ValueError):
     """No eligible automatic account is currently available for a valid provider."""
+
+
+class AccountChoiceRequired(OperationError, DefaultAccountUnavailable):
+    """The account must be selected before the input can run."""
+
+    error_code = code = "execution_account_required"
+    error_details = {"retryable": False}
+    http_status = 400
+    commit_state = "not_committed"
+
+    def __init__(self, message: str):
+        super().__init__(message, details=self.error_details)
 
 
 class AccountLoginRequired(ValueError):

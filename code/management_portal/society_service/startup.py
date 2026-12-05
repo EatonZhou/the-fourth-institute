@@ -1,5 +1,6 @@
 """Install Society storage before any workers or listeners start."""
-from management_common.portal import release_events as portal_release_events; from management_common.provider import validation_timeouts as provider_validation_timeouts
+from management_common.portal import release_events as portal_release_events
+from management_portal.society_service import validation_timeouts as provider_validation_timeouts
 from management_common.portal.database import portal_database
 
 from .creation_intents import initialize_society_creation_schema
@@ -20,7 +21,7 @@ def register_business_tasks():
     lifecycle.register_handlers()
     resource_projection.register_handlers()
     creation_intents.register_handlers()
-    from management_common.tasks.business_tasks import register
+    from management_common.tasks.runtime import register
     from .lineage import release_events
     register(provider_validation_timeouts.TASK_KIND, provider_validation_timeouts.wait_for_deadline,
              release_events.expire_provider_validation)

@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 47
+  number: 48
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-12-01T11:36:53Z"
+  updated_at: "2026-12-05T19:21:44Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -18,9 +18,9 @@ metaness: 3
 ai_generated: false
 links:
   source:
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_workbench.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_workbench.mjs
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_workbench_context.js
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/lineage_workbench.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/lineage_workbench.mjs
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_detail_workbench.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_workbench.css
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_command_registry.js
@@ -107,7 +107,7 @@ Portal Workbench 是 Portal 复杂页面中的可编排工作区。用户在 Age
 
 固定能力由共享 Workbench 负责。布局命令与控制器入口共同检查当前工作台及其祖先的固定状态，页面无需声明独立分支。持久化字段 `layoutLocked` 记录本工作台的用户偏好，`isLayoutLocked()` 返回包含祖先约束的有效状态，`setLayoutLocked(boolean)` 和命令 `workbench.toggle-layout-lock` 提供统一入口。切换只修改布局外观与控件状态并通知尺寸变化，不重建布局树、不重新挂载 Panel runtime；隐藏的编辑标签同时退出键盘交互。内容区始终占据布局的最后一行；常驻标题、悬浮标题、多标签组和移动端共用这一规则，标题隐藏后不保留空行。
 
-共享契约由两组 Node 用例验证，它们直接运行生产代码 `static/portal_workbench.js`：`tests/core/test_workbench_state_lifecycle.py` 核对面板隐藏后重开时恢复方向、顺序和原分栏比例；`tests/core/test_workbench_visibility_state.py` 在 jsdom 中运行完整控制器和渲染，核对折叠约束下的选择、聚焦和显示请求被拒绝。`tests/features/article/javascript/article_favorites.browser.cjs` 在真实 Chromium 中验证 Article 独立收藏/Git 与文件树/搜索组的切换、跨零宽折叠组调宽、刷新恢复及重新展开后的调整对象；`workbench_collapse_to_rail.cjs` 核对横纵分栏连续折叠组的键盘调整与原比例保留。
+共享契约由两组 Node 用例验证，它们直接运行生产代码 `static/portal_workbench.mjs`：`tests/core/test_workbench_state_lifecycle.py` 核对面板隐藏后重开时恢复方向、顺序和原分栏比例；`tests/core/test_workbench_visibility_state.py` 在 jsdom 中运行完整控制器和渲染，核对折叠约束下的选择、聚焦和显示请求被拒绝。`tests/features/article/javascript/article_favorites.browser.cjs` 在真实 Chromium 中验证 Article 独立收藏/Git 与文件树/搜索组的切换、跨零宽折叠组调宽、刷新恢复及重新展开后的调整对象；`workbench_collapse_to_rail.cjs` 核对横纵分栏连续折叠组的键盘调整与原比例保留。
 
 ### 桌面、移动端与活动轨
 
@@ -210,9 +210,9 @@ Society 页面取消离开时保持现有工作台；从浏览器的后退/前�
 
 页面宿主负责判断整个页面是否结束，Panel 与 Workbench 只在各自实例被明确销毁时释放。`beforeunload` 仍可能被取消，因此不触发工作台销毁；`pagehide` 的 `persisted` 为真表示页面进入浏览器缓存，只保存状态并保留实例；为假才释放工作台、页面监听器与刷新协调器。缓存恢复沿用原实例，避免可见页面保留外壳却失去内容与命令。
 
-Society Workbench 的初始状态由 `lineage_workbench_state.js` 创建；`lineage_workbench_controller.js` 创建唯一的页面持久化控制器并封装 `PortalPageState`。`lineage_workbench.js` 负责业务加载、渲染和 Panel 编排，不再声明大型状态字面量或直接操作底层页面存储。
+Society Workbench 的初始状态由 `lineage_workbench_state.mjs` 创建；`lineage_workbench_controller.mjs` 创建唯一的页面持久化控制器并封装 `PortalPageState`。`lineage_workbench.mjs` 负责业务加载、渲染和 Panel 编排，不再声明大型状态字面量或直接操作底层页面存储。
 
-HATG Panel 的初始状态由 `hatg_panel_state.js` 创建；监听分组和 page-state 读写由与 Society Workbench 共用的 `lineage_workbench_controller.js` 提供：Workbench 创建控制器时使用自己命名空间的页面状态，HATG Panel 创建控制器时传入 Workbench 提供的持久化控制器，经组件适配器读取和保存草稿；它不拥有 Society 页面存储。控制器模块由承载 HATG 的页面（`lineage.html`）直接加载，HATG 的其余模块由 `portal_hatg_loader.js` 在 HATG Panel 首次显示时按顺序载入（decision_ce44377c3257“HATG Panel 的加载”）；状态与控制器模块都先于对应主文件就绪，缺失依赖时立即失败。运行时不保留旧状态定义、旧变量名或双写兼容路径。
+HATG Panel 的初始状态由 `hatg_panel_state.js` 创建；监听分组和 page-state 读写由与 Society Workbench 共用的 `lineage_workbench_controller.mjs` 提供：Workbench 创建控制器时使用自己命名空间的页面状态，HATG Panel 创建控制器时传入 Workbench 提供的持久化控制器，经组件适配器读取和保存草稿；它不拥有 Society 页面存储。控制器模块由承载 HATG 的页面（`lineage.html`）直接加载，HATG 的其余模块由 `portal_hatg_loader.mjs` 在 HATG Panel 首次显示时按顺序载入（decision_ce44377c3257“HATG Panel 的加载”）；状态与控制器模块都先于对应主文件就绪，缺失依赖时立即失败。运行时不保留旧状态定义、旧变量名或双写兼容路径。
 
 
 ### 安装隔离与失效绑定

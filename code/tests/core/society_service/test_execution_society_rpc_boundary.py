@@ -97,7 +97,7 @@ def test_signed_lookup_bypasses_a_saturated_society_read_pool(tmp_path, monkeypa
             read = Mock(side_effect=AssertionError("an unassociated input cannot read execution data"))
             execution = SimpleNamespace(agent_data=SimpleNamespace(input_diagnostics=read))
             assert execution_input_diagnostics(execution, identity) == {
-                "schema": "tfi.execution-input-diagnostics.v1", **expected,
+                "schema": "tfi.execution-input-diagnostics", **expected,
             }
             with pytest.raises(PermissionError):
                 execution_input_diagnostics(execution, {**identity, "actor": "other_reader"})
@@ -131,7 +131,7 @@ def test_lookup_transport_failure_never_reads_execution(tmp_path, monkeypatch, f
     execution = SimpleNamespace(agent_data=Mock(), scheduler=Mock())
     assert execution_input_diagnostics(execution, {
         "actor": "reader", "resident_id": "resident_target", "message_id": "input",
-    }) == {"schema": "tfi.execution-input-diagnostics.v1", "available": False, "reason": reason}
+    }) == {"schema": "tfi.execution-input-diagnostics", "available": False, "reason": reason}
     assert connect.call_args.kwargs["restart_wait"] == 0
     assert execution.agent_data.mock_calls == execution.scheduler.mock_calls == []
 

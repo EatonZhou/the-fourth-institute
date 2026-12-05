@@ -10,6 +10,7 @@ from dataclasses import replace
 from unittest.mock import Mock
 
 import pytest
+from tests.support.resident_quota_policy import put_quota_policy
 
 from management_portal.execution.accounts import registration_store
 from management_portal.execution.accounts import registrations as account_registrations
@@ -52,17 +53,17 @@ def test_projection_reads_one_catalog_and_only_selected_disable_flags(scheduler,
     assert rows == []  # Disabled unselected account and its config never cross the query.
 
 
-def test_projection_reloads_quota_override_disable_and_catalog_between_calls(scheduler, monkeypatch):
+def test_projection_reloads_quota_override_disable_and_catalog_between_calls(scheduler, monkeypatch, put_quota_policy):
     binding = "resident:resident_000000000001"
     bindings = {binding: "codex_one"}
     scheduler.update_account_quota("one", sample(100))
     assert scheduler.binding_quota_states(bindings)[binding]["used_up"]
-    scheduler.configure_binding_quota_overrides([{"binding_id": binding, "revision": 1, "enabled": True}])
+    put_quota_policy({"binding_id": binding, "revision": 1, "enabled": True})
     assert scheduler.binding_quota_states(bindings)[binding]["override_enabled"] is True
     account_registrations.update_registration("codex_one", {"enabled": False}, 1, "alice")
     assert scheduler.binding_quota_states(bindings)[binding]["reason"] == "account_disabled"
     account_registrations.update_registration("codex_one", {"enabled": True}, 2, "alice")
-    scheduler.configure_binding_quota_overrides([{"binding_id": binding, "revision": 2, "enabled": False}])
+    put_quota_policy({"binding_id": binding, "revision": 2, "enabled": False})
     scheduler.update_account_quota("one", sample(10))
     assert scheduler.binding_quota_states(bindings)[binding]["state"] == "open"
     accounts = scheduler.accounts.accounts()

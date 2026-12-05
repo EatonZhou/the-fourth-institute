@@ -7,7 +7,7 @@ const { createHarness, plain } = require('./workbench_visibility_state.cjs');
 
 function setup() {
   const baseline = process.env.WORKBENCH_DRAG_BASELINE_DIR;
-  const h = createHarness({ sourceTransform: (name, source) => baseline && ['portal_workbench.js', 'portal_workbench_tab_drag.js'].includes(name)
+  const h = createHarness({ sourceTransform: (name, source) => baseline && ['portal_workbench.mjs', 'portal_workbench_tab_drag.mjs'].includes(name)
     ? fs.readFileSync(path.join(baseline, name), 'utf8') : source }), w = h.window;
   h.root.innerHTML = '<section id="nested"></section>';
   w.PortalWorkbench.registerPanelPackage({

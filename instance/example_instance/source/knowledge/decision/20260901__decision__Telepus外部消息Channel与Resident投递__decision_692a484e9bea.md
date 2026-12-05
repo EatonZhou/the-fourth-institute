@@ -38,15 +38,15 @@ links:
   supersedes: []
   derived_from: []
 version:
-  number: 37
+  number: 38
   created_at: "2026-09-01"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T04:31:34Z"
+  updated_at: "2026-12-05T19:21:33Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_6199a7a36480"
 metaness: 2
 ---
 # Telepus 外部消息、联系人映射与 Resident 投递
@@ -242,7 +242,7 @@ Resident 信息通过 `GetResident` 读取，对话通过 `GetConversation` 读�
 
 桥接库保存路由、发送回执、去重和用户回答所需的业务记录。轮询次数、扫描耗时与发送分段计时属于瞬时诊断，不为每次观察追加数据库记录；微信提醒的具体边界见 decision_c41e1310c463。
 
-按钮回调载荷只在 `expires_at` 之前可用。`telepus-portal-refresh` 每分钟通过 RouterStore 回收已过期的 `callback_tokens`，每批最多 500 条，使用固定排序、行锁和独立事务；与读取端相同，严格早于当前时间才过期。维护失败保留错误类别，下一周期再试，不阻断回复刷新。尚未过期的按钮、已发送附件回执、消息对应、授权及防重记录不随此维护删除。清理历史诊断时只选择已明确退役的诊断事件类型，不将业务审计整表清空。
+回调按有效期检查，附件回执按保留期限释放。维护失败后可以重试。
 
 ## 故障与恢复
 

@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 28
+  number: 29
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-12-02T16:10:48Z"
+  updated_at: "2026-12-05T19:21:37Z"
   updated_by:
     user: ""
-    agent: "resident_5ef30d311db9"
+    agent: "resident_6199a7a36480"
 importance: 10
 metaness: 2
 ai_generated: false
@@ -26,9 +26,9 @@ links:
   - /opt/tfi/the-fourth-institute-dev/code/tests/core/execution/test_execution_scheduler.py
   - /opt/tfi/the-fourth-institute-dev/code/tests/core/execution/test_execution_token_usage.py
   related:
-  - decision_f1331d57be89
+  - docs/usage/token-usage.md
   - decision_25eb93d803a4
-  - decision_d40f59f5508f
+  - docs/accounts/execution-accounts.md
   - decision_6ad0384e020d
   - decision_850e6248d680
   - decision_4dea0db1f45a
@@ -40,7 +40,7 @@ links:
 
 Execution Scheduler 是 ExecutionService（统一执行模型请求的后台服务，见 decision_25eb93d803a4）内部的持久调度器。调用方提交一次模型执行后，Scheduler 决定它什么时候可以开始、由哪个执行工作进程（Worker）来运行，并在 Worker 失联时决定这次执行是重新排队、取消还是失败。Portal 的开发部署（Dev）和发布部署（Release）各有一个 ExecutionService 进程，但它们共用同一个 Scheduler 数据库，所以两边看到的是同一份队列、同一份账号容量和同一份公平记录。
 
-本文解释 Scheduler 的队列、容量、公平、租约、恢复和持久状态。请求字段和每个远程调用方法见 decision_6ad0384e020d；执行账号的额度保护和调度设置见 decision_d40f59f5508f；Worker 的代际替换见 decision_075f66430606。
+本文解释 Scheduler 的队列、容量、公平、租约、恢复和持久状态。请求字段和每个远程调用方法见 decision_6ad0384e020d；执行账号的额度保护和调度设置见 docs/accounts/execution-accounts.md；Worker 的代际替换见 decision_075f66430606。
 
 ## 先认识几个概念
 
@@ -229,11 +229,11 @@ Worker 等待控制时，Scheduler 只把控制交给当前持有者。处于 `d
 
 调用方确认终态后，请求正文与恢复点被清空，执行结果继续保留。维护循环清理已确认且超过 24 小时的终态记录，以及超过 7 天的未确认终态记录；查询、确认和提交终态不触发全表清理。
 
-增量用量和最终用量也在 Scheduler 事务中去重和汇总。小时账本的归因、持续保留和查询范围见 decision_f1331d57be89。AgentData 保存单次执行的最终用量，Scheduler 保存运营查询需要的小时汇总，两者用 `execution_id` 对齐。
+增量用量和最终用量也在 Scheduler 事务中去重和汇总。小时账本的归因、持续保留和查询范围见 docs/usage/token-usage.md。AgentData 保存单次执行的最终用量，Scheduler 保存运营查询需要的小时汇总，两者用 `execution_id` 对齐。
 
 ## 持久结构与版本
 
-Scheduler 协议版本是 `tfi.execution-scheduler.v10`，数据库结构版本是 `19`（`management_portal/execution/scheduler/service.py` 的 `EXECUTION_STORE_SCHEMA_VERSION`）。启动时，Scheduler 为全新的空数据库创建该版本的全部表，或者严格核对已有数据库的表、列、索引和版本号；只接受当前版本，结构不符时拒绝启动。
+Scheduler 协议版本是 `tfi.execution-scheduler`，数据库结构版本是 `19`（`management_portal/execution/scheduler/service.py` 的 `EXECUTION_STORE_SCHEMA_VERSION`）。启动时，Scheduler 为全新的空数据库创建该版本的全部表，或者严格核对已有数据库的表、列、索引和版本号；只接受当前版本，结构不符时拒绝启动。
 
 这个持久边界让 Dev、Release、Worker 各代和服务进程可以各自重启。Scheduler 只负责准入、运行所有权、恢复控制和运营账本；它不保证 Provider 的外部动作天然只执行一次，也不保存完整的会话内容。
 

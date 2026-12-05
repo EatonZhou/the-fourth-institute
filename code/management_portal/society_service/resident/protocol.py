@@ -1,11 +1,11 @@
 from __future__ import annotations
+from management_common.clock import utc_now
 
 from .delivery_context import CONTEXT_TEXT_FIELD, INSTRUCTION_SKILLS_FIELD, WORKING_DIRECTORY_FIELD
 from .delivery_context import ResidentDeliveryContext
 import copy
 
 from collections.abc import Callable, Iterable, Mapping
-from datetime import datetime, timezone
 from functools import cache
 from itertools import islice
 from typing import Any
@@ -179,7 +179,7 @@ def respond_resident_user_input(resident_id: str, actor: str, payload: dict[str,
     if status != "pending":
         # The request's status lives in its Execution; while the turn goes on
         # only activity changes, so announce the request message itself.
-        repository.announce_message_changed(resident_id, message["message_id"])
+        repository.announce_message_changed(resident_id, message["message_id"], closed_slot=request["result_segment_id"])
     return {"status": status, **({"error": receipt["error"]} if receipt.get("error") else {})}
 
 
@@ -750,8 +750,8 @@ def get_resident_activity_snapshot(
         if state["active"]
     ]
     return {
-        "schema": "tfi.resident-activity-snapshot.v2",
-        "captured_at": datetime.now(timezone.utc).isoformat().replace(
+        "schema": "tfi.resident-activity-snapshot",
+        "captured_at": utc_now().isoformat().replace(
             "+00:00", "Z"
         ),
         "resident_ids": sorted(residents),
@@ -1437,7 +1437,7 @@ def list_failed_message_references(
     requested_actor = canonical_actor_id(requested_by)
     repository = resident_conversation_stream.get_repository()
     references: list[dict[str, Any]] = []
-    for state in repository.input_states(target_id, states=("failed",)):
+    for state in repository.input_statuses(target_id, states=("failed",)):
         message_id = str(state.get("message_id") or "")
         user_message = _repository_message(repository, target_id, message_id)
         request_actor = canonical_actor_id(

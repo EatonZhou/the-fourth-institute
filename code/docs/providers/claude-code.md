@@ -2,7 +2,7 @@
 
 Resident 可以选择 Claude Code 作为 Provider，在连续的多轮对话中使用 Claude 或 DeepSeek 模型工作。Portal 主机上运行一个常驻的 Claude Code 守护进程（daemon），它通过 Claude Agent SDK 创建和保持模型会话；ExecutionService 通过 Unix socket 请求它运行一轮对话、派生会话、停止工作或读取账号额度。Portal 自己保存会话归属、规范消息和执行终态，守护进程只负责模型会话本身。
 
-本 Design 说明两种 Claude 账号路线、守护进程的协议、一轮对话怎样运行、权限与工具、会话压缩的记录、Fork 与回收、中断与错误，以及账号额度的读取。统一执行生命周期见 decision_6ad0384e020d；系统指令的生成与附加见 decision_ef1d6c925955；守护进程运行时的安装与升级见 decision_e587fe1c472e。
+本 Design 说明两种 Claude 账号路线、守护进程的协议、一轮对话怎样运行、权限与工具、会话压缩的记录、Fork 与回收、中断与错误，以及账号额度的读取。统一执行生命周期见 decision_6ad0384e020d；系统指令的生成与附加见 decision_ef1d6c925955；守护进程运行时的安装与升级见 [Provider 运行时的安装、依赖更新与 Codex App Server 部署](runtime-installation.md)。
 
 ## 基本概念
 
@@ -12,11 +12,11 @@ Resident 可以选择 Claude Code 作为 Provider，在连续的多轮对话中�
 - **运行签名**：决定句柄能否复用的一组设置：工作目录、账号配置目录、账号路线、模型、推理强度、是否 owner、权限预设、系统提示、附加目录、本轮工具列表、Resident 身份环境变量和是否允许子 agent。
 - **session key**：Portal 用来找到句柄的稳定键；**原生 session ID**：SDK 会话自己的 ID。
 - **transcript**：Claude Code 把会话记录写在账号配置目录 `projects/` 下的 JSONL 文件。守护进程重启后可以据此恢复或派生会话。
-- **会话记录（binding）**：Portal 保存的会话归属（decision_91eb3626d323）。守护进程可以释放句柄，但会话记录和 transcript 不随之删除。
+- **会话记录（binding）**：Portal 保存的会话归属（[SessionManager 与 Provider Binding](session-binding.md)）。守护进程可以释放句柄，但会话记录和 transcript 不随之删除。
 
 ## 两种账号路线
 
-Claude Code 的账号路线是 Provider 为 `claude` 的执行账号（decision_d40f59f5508f），路线 ID 同时是执行账号 ID 和 `backend_route_id`。订阅路线的模型目录写在执行账号登记中；API 路线通过登记的 `config.api_id` 绑定 LLM API Registry 中支持 Anthropic Messages 协议的模型 API（decision_6c2f91a7d84e），地址、密钥、认证方式、附加请求头和模型目录都来自这个模型 API。本机的两条路线如下。
+Claude Code 的账号路线是 Provider 为 `claude` 的执行账号（[ExecutionService 执行账号：目录、额度观察、接单阈值与调度设置](../accounts/execution-accounts.md)），路线 ID 同时是执行账号 ID 和 `backend_route_id`。订阅路线的模型目录写在执行账号登记中；API 路线通过登记的 `config.api_id` 绑定 LLM API Registry 中支持 Anthropic Messages 协议的模型 API（[LLM API Registry 与直连 Model API Backend](../accounts/model-api-registry.md)），地址、密钥、认证方式、附加请求头和模型目录都来自这个模型 API。本机的两条路线如下。
 
 | | 订阅路线（`claude_example`） | DeepSeek 兼容路线（`example_api`） |
 | --- | --- | --- |
@@ -95,7 +95,7 @@ ExecutionService 保存规范消息、会话记录和执行终态，并记录新
 
 **事件与最终回复。** SDK 的初始化消息和 Result 原样保留；Bash 工具调用转换为命令事件，其他工具调用和结果转换为通用条目。助手文本先暂存：之后出现工具调用时，之前的文本作为过程说明（commentary）发出，使用稳定的 turn、消息与块 ID；成功的 Result 到达后，最终文本合并成唯一一条 `final_answer`，随后发出 turn 完成。最终文本优先取 Result 的文本，没有时取最后一个工具之后还没发出的助手文本。统一的 AgentData 和对话展示都使用这同一条最终回复。Result 缺失、标记为错误或被取消时，暂存的文本作为过程说明保留，不生成成功的最终回复。发送事件失败只影响观察，不会中断 query。子 agent 的消息按 `parent_tool_use_id` 对应父调用，转换为 `subagent/event`，驱动独立的子 agent 步骤与进度卡片。思考条目统一使用 `reasoning` 类型。
 
-**用量。** 成功 Result 中的原生用量经统一执行链路记账。Anthropic 的普通输入、缓存写入和缓存读取分别报告，规范输入数包含三者，缓存命中只计缓存读取；统计规则见 decision_f1331d57be89。
+**用量。** 成功 Result 中的原生用量经统一执行链路记账。Anthropic 的普通输入、缓存写入和缓存读取分别报告，规范输入数包含三者，缓存命中只计缓存读取；统计规则见 [Execution usage 的增量记账与归因边界](../usage/token-usage.md)。
 
 ## 图片输入
 
@@ -159,14 +159,14 @@ Claude Code 在上下文过长时会在自己的进程内压缩会话：transcri
 - **账号状态。** Home 通过 `account/usage` 读取订阅路线的额度与可用性；失败时保留旧样本并显示读取错误。
 - **额度读取。** `ClaudeAccountUsage` 负责额度：它用固定参数运行 `claude --print /usage --output-format json`，关闭工具、MCP、hooks 和 transcript 保存，只接受订阅窗口数据和零费用的本地命令结果，异常输出按失败处理。主动查询遵循执行账号统一的 10 分钟准入间隔；同一账号合并进行中的查询。失败时保留已有样本并记录错误；不同账号互相隔离。
 - **运行中的额度事件。** 正常一轮收到的 RateLimitEvent 也会更新支持的窗口、状态、比例和重置时间；事件不带比例时不影响执行，也不清除或延长同一窗口的命令行查询结果。样本超过 300 秒或到达重置时间即视为过期。守护进程重启后，Home 读取额度可以直接发起命令行查询，不需要先调用模型。
-- **Home 的展示。** Home 显示登录可用性和额度；比例未知时显示为空，不推算订阅额度。展示规则见 decision_4dea0db1f45a。小时用量按 Provider 和确切的 Resident 归因，与订阅剩余额度是两回事。
+- **Home 的展示。** Home 显示登录可用性和额度；比例未知时显示为空，不推算订阅额度。展示规则见 [ExecutionService 执行账号：目录、额度观察、接单阈值与调度设置](../accounts/execution-accounts.md)。小时用量按 Provider 和确切的 Resident 归因，与订阅剩余额度是两回事。
 
 ## 部署与升级
 
-`scripts/install_claude_code_backend` 把守护进程代码安装到 Provider 运行时根下的 `claude-app-server-<版本>`（Provider 运行包属于代码层依赖，放在代码目录的 `dependencies/` 下）的不可变副本，并更新当前链接与服务配置。修改 Dev 源码后，需要安装新的 app-server 版本并在没有运行中轮次时重启服务。守护进程用 `claude-agent-sdk-current` 虚拟环境中的 Python 运行（`python -m management_portal.claude_code_daemon`），SDK 版本的安装、切换与回退见 decision_e587fe1c472e。切换只在没有进行中的 Claude 执行、且守护进程报告没有运行中的轮次时进行；切换后核对 `health` 中的版本、能力和实际账号状态。执行完成后的检查点与 PostgreSQL 提交遵循统一的执行恢复规则，守护进程不维护第二份 Portal 历史。
+`scripts/install_claude_code_backend` 把守护进程代码安装到 Provider 运行时根下的 `claude-app-server-<版本>`（Provider 运行包属于代码层依赖，放在代码目录的 `dependencies/` 下）的不可变副本，并更新当前链接与服务配置。修改 Dev 源码后，需要安装新的 app-server 版本并在没有运行中轮次时重启服务。守护进程用 `claude-agent-sdk-current` 虚拟环境中的 Python 运行（`python -m management_portal.claude_code_daemon`），SDK 版本的安装、切换与回退见 [Provider 运行时的安装、依赖更新与 Codex App Server 部署](runtime-installation.md)。切换只在没有进行中的 Claude 执行、且守护进程报告没有运行中的轮次时进行；切换后核对 `health` 中的版本、能力和实际账号状态。执行完成后的检查点与 PostgreSQL 提交遵循统一的执行恢复规则，守护进程不维护第二份 Portal 历史。
 
 Model API 表结构或随包复制的 `model_api_store`、`ai_provider_registry`、数据库访问模块发生变化时，也必须递增 app-server 版本并重新安装不可变副本。Portal Web 和 ExecutionWorker 发布不会替换已安装的 Claude 包。切换前同时核对调度器没有运行中的 Claude Execution、daemon 的 `active=0`；切换后须确认 `provider_ready=true`、`provider_error` 为空及 app-server 版本，不能只以 systemd active 判断完成。
 
 ## 相关实现与测试
 
-实现在 `management_portal/claude_code_daemon.py`（守护进程）、`management_portal/claude_code_client.py` 与 `management_portal/native_agent_transport.py`（客户端与逐行协议）、`management_portal/claude_provider_catalog.py`（路线与模型目录）、`management_portal/claude_tool_bridge.py`（Portal 工具）、`management_portal/claude_input_media.py`（图片）、`management_portal/claude_account_usage.py`（额度）、`management_portal/execution/claude_transcript_compaction.py`（读取压缩）和 `management_portal/execution/claude_backend.py` 的 `ClaudeBackend`（继承 `native_socket_backend.py` 的 `NativeSocketBackend`）。主要测试是 `tests/cases/test_claude_code_daemon.py`、`tests/cases/test_claude_compaction_projection.py`、`tests/cases/test_fork_runtime_inheritance.py` 与 `tests/cases/test_execution_provider_activity.py`。SDK 字段参见 https://github.com/anthropics/claude-agent-sdk-python/blob/main/src/claude_agent_sdk/types.py 。
+实现在 `management_portal/execution/providers/claude_code_daemon.py`（守护进程）、`management_portal/execution/providers/claude_code_client.py` 与 `management_portal/execution/native/transport.py`（客户端与逐行协议）、`management_portal/execution/providers/claude_provider_catalog.py`（路线与模型目录）、`management_portal/execution/providers/claude_tool_bridge.py`（Portal 工具）、`management_portal/execution/providers/claude_input_media.py`（图片）、`management_portal/execution/providers/claude_account_usage.py`（额度）、`management_portal/execution/providers/claude/transcript_compaction.py`（读取压缩）和 `management_portal/execution/providers/claude/backend.py` 的 `ClaudeBackend`（继承 `management_portal/execution/native/socket_backend.py` 的 `NativeSocketBackend`）。主要测试是 `tests/core/execution/test_claude_code_daemon.py`、`tests/core/execution/test_claude_compaction_projection.py`、`tests/core/execution/test_fork_runtime_inheritance.py` 与 `tests/core/execution/test_execution_provider_activity.py`。SDK 字段参见 https://github.com/anthropics/claude-agent-sdk-python/blob/main/src/claude_agent_sdk/types.py 。

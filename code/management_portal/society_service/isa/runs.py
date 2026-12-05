@@ -25,6 +25,8 @@ def _emit(inv: Invocation, **extra: Any) -> dict[str, Any]:
     for name in ("prompt", "content_parts"):
         if inv.argument(name) is not None:
             payload[name] = inv.argument(name)
+    if inv.context.paper_summary_request:
+        payload["_paper_summary_request"] = (*inv.context.paper_summary_request, inv.idempotency_key)
     payload.update({key: value for key, value in extra.items() if value is not None})
     return domain().emit_program_manual_event(inv.argument("lineage_id"), payload, inv.caller)
 

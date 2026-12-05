@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-22'
 version:
-  number: 59
+  number: 60
   created_at: "2026-09-22"
   created_by:
     user: ""
     agent: "resident_7d35b0a2ea1e"
-  updated_at: "2026-12-05T13:47:47Z"
+  updated_at: "2026-12-05T19:21:52Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -18,7 +18,7 @@ ai_generated: true
 links:
   source:
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_project_creation.js
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/lineage_workbench.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/lineage_workbench.mjs
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/principal_navigation.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/state_store.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/principal_hierarchy_domain.py
@@ -51,7 +51,7 @@ Portal 中能被授权、能在消息和记录上署名的主体称为 **Princip
 
 - **Lineage**：一组 Resident 及其协作关系组成的对象，包含成员、Leader、组件、连线和设置（decision_6fc653d55c79）。页面上显示 Lineage 的画布称为 HATG。每个 Resident 只属于一个 Lineage。
 - **Leader**：Lineage 中负责协调的那个 Resident，记录在 Lineage 的 `leader_resident_id` 中。
-- **Lineage 的组织层级 `principal_hierarchy`**：读取接口依据所属 Project、`project_lineage_entries` 和个人 Lineage 关系派生的视图，包含 `level` 和 `scope_id` 两项，不另存一份 JSON。`level` 取以下值之一：
+- **Lineage 的组织层级 `principal_hierarchy`**：读取接口依据所属 Project、`lineages.is_project_entry` 和个人 Lineage 关系派生的视图，包含 `level` 和 `scope_id` 两项，不另存一份 JSON。`level` 取以下值之一：
   - `lineage`：普通 Lineage，`scope_id` 是所属 Project ID；
   - `project`：Project 层 Lineage，负责协调整个 Project，`scope_id` 是 Project ID；
   - `user`：User 层 Lineage，用于个人承载，`scope_id` 为这个个人 Lineage 的 ID。普通正式 Lineage 不允许单独改成 User 层。
@@ -153,7 +153,7 @@ Project、Lineage 和顶部的 Resident 入口都使用 Portal Workbench 的共�
 | 结构引用维护 | `society_service/state_store.py` | 在成员或 Leader 变化的同一事务中重算 Project 层 Lineage 的节点，检查离任 Leader 是否仍被引用 |
 | 画布投影 | `society_service/lineage_view_projection.py` | 读取 Lineage 时按当前用户权限处理结构引用节点 |
 | 导航树 | `static/principal_navigation.js` | 把导航数据整理成 Project 分组，并应用搜索和筛选 |
-| Lineages 面板 | `static/lineage_workbench.js`、`static/portal_navigation.js` | 渲染 Resident 入口卡片与 Project/Lineage 导航行，处理展开、打开、收藏与筛选 |
+| Lineages 面板 | `static/lineage_workbench.mjs`、`static/portal_navigation.js` | 渲染 Resident 入口卡片与 Project/Lineage 导航行，处理展开、打开、收藏与筛选 |
 | 新建 Project 对话框 | `static/portal_project_creation.js` | 收集表单并提交 `CreateProject` |
 
 ### 数据怎样到达导航

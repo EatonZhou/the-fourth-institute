@@ -10,7 +10,8 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
+from management_common.clock import utc_now as current_instant
 from typing import Any
 
 from management_common.backoff import delay_at
@@ -41,9 +42,6 @@ CONVERSATION_REASONS = {"context_cursor_advanced", "conversation_messages_change
 
 @dataclass(frozen=True)
 class Settings:
-    catalog_sync_seconds: float = 300.0
-    reconcile_seconds: float = 30.0
-    reconcile_batch_size: int = 8
     debounce_seconds: float = 120.0
     full_rebuild_incrementals: int = 20
     full_rebuild_max_age_days: int = 30
@@ -83,21 +81,7 @@ class ResidentContext:
         inactive = self.store.inactive_resident_ids()
         removed = self.source.removed_resident_ids(inactive) if inactive else set()
         purged = self.store.purge(sorted(removed))
-        return {"schema": "tfi.resident-context.catalog-sync.v1", **result, "purged": purged}
-
-    def reconcile(self, *, limit: int | None = None) -> dict[str, Any]:
-        resident_ids = self.store.residents_due_for_check(limit or self.settings.reconcile_batch_size)
-        changed = errors = 0
-        for resident_id in resident_ids:
-            try:
-                changed += self._reconcile_one(resident_id)
-            except Exception:  # noqa: BLE001 - one Resident's failure never blocks the rest
-                errors += 1
-        self.store.mark_checked(resident_ids)
-        return {
-            "schema": "tfi.resident-context.reconcile.v1",
-            "checked": len(resident_ids), "changed": changed, "errors": errors,
-        }
+        return {"schema": "tfi.resident-context.catalog-sync", **result, "purged": purged}
 
     def _global_summary_managed(self, resident_id: str) -> bool:
         current = self.store.resident(resident_id) or {}
@@ -107,20 +91,18 @@ class ResidentContext:
             return resident_id in self.source.global_summary_resident_ids([resident_id])
         return True
 
-    def _reconcile_one(self, resident_id: str) -> int:
+    def check_resident(self, resident_id: str) -> int:
+        current = self.store.resident(resident_id) or {}
+        if not current.get("active") or not current.get("discovery_visible"):
+            return 0
         if not self._global_summary_managed(resident_id):
             self.store.discard_summary_job(resident_id)
             return 0
         snapshot = self.source.conversation_snapshot(resident_id)
-        current = self.store.resident(resident_id) or {}
         messages = list(snapshot.get("messages") or [])
         current_fingerprint = message_fingerprint(messages)
-        current_ids = [message_id(item) for item in messages if message_id(item)]
         stored_fingerprint = str(current.get("message_fingerprint") or "")
         generation = int(current.get("generation") or 0)
-        if generation and not stored_fingerprint and current_ids == [str(v) for v in current.get("message_ids") or []]:
-            self.store.set_message_fingerprint_baseline(resident_id, current_fingerprint)
-            stored_fingerprint = current_fingerprint
         job = self.store.summary_job(resident_id) or {}
         status = str(job.get("status") or "")
         revive = False
@@ -343,7 +325,7 @@ class ResidentContext:
         documents = self._discovery_documents(resident_ids)
         results = self._ranked_search(actor_id, clean_query, documents, requested)
         return {
-            "schema": "tfi.resident-discovery.search.v1",
+            "schema": "tfi.resident-discovery.search",
             "query": clean_query,
             "actor": actor_id,
             "results": results,
@@ -389,7 +371,7 @@ class ResidentContext:
             if len(selected) >= bound:
                 break
         return {
-            "schema": "tfi.resident-discovery.routing-candidates.v1",
+            "schema": "tfi.resident-discovery.routing-candidates",
             "query": clean_query,
             "actor": actor_id,
             "results": selected,
@@ -434,7 +416,7 @@ class ResidentContext:
         else:
             visible.sort(key=lambda item: (str(item.get("title") or "").casefold(), str(item.get("resident_id") or "")))
         return {
-            "schema": "tfi.resident-directory.search.v1",
+            "schema": "tfi.resident-directory.search",
             "query": str(query or "").strip()[:300],
             "results": [public_candidate(item) for item in visible[:requested]],
             "result_count": min(len(visible), requested),
@@ -446,7 +428,7 @@ class ResidentContext:
         visible = self.source.authorized_resident_ids(str(actor or "").strip(), requested)
         documents = {item["resident_id"]: item for item in self.store.documents([rid for rid in requested if rid in visible])}
         return {
-            "schema": "tfi.resident-context.snapshots.v1",
+            "schema": "tfi.resident-context.snapshots",
             "residents": [public_candidate(documents[rid]) for rid in requested if rid in documents],
         }
 
@@ -460,7 +442,7 @@ class ResidentContext:
         if not self._global_summary_managed(resident_id):
             raise ValueError("Family 摘要由成员本人或门面的 Steward 维护，无需请求全局重建")
         self.store.enqueue(resident_id, mode="full", reason=f"manual:{reason}"[:300], available_at=utc_now(), actor=actor)
-        return {"schema": "tfi.resident-context.rebuild-requested.v1", "resident_id": resident_id, "queued": True}
+        return {"schema": "tfi.resident-context.rebuild-requested", "resident_id": resident_id, "queued": True}
 
     def _hybrid_candidates(self, query: str, documents: list[dict[str, Any]], *, limit: int) -> list[dict[str, Any]]:
         candidates = lexical_candidates(query, documents, limit=limit)
@@ -588,7 +570,7 @@ def _older_than(value: str, *, days: int) -> bool:
         parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
     except ValueError:
         return True
-    return parsed <= datetime.now(timezone.utc) - timedelta(days=max(1, int(days)))
+    return parsed <= current_instant() - timedelta(days=max(1, int(days)))
 
 
 _SHARED: ResidentContext | None = None

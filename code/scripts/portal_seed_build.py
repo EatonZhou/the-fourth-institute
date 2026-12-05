@@ -20,12 +20,12 @@ def has_source(repo, reference):
 
 @contextmanager
 def prepared_seed(repo, reference):
+    tracked = subprocess.check_output(['git', 'ls-tree', '-r', reference, '--', OUTPUT], cwd=repo)
+    if tracked:
+        raise ValueError('Generated public seed must not be committed')
     if not has_source(repo, reference):
         yield None
         return
-    tracked = subprocess.check_output(['git', 'ls-tree', '-r', reference, '--', OUTPUT], cwd=repo)
-    if tracked:
-        raise ValueError('Generated public seed must not be committed alongside source fixtures')
     with tempfile.TemporaryDirectory(prefix='tfi-seed-') as temporary:
         root = Path(temporary)
         extract_snapshot(repo, reference, root, ['code', SOURCE], regular_files_only=True)

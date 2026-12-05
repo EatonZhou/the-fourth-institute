@@ -19,7 +19,7 @@ PREPARATION = frozenset({
     "effective_message", "actual_sent_prompt", "prompt_cwd", "context_refs", "input_media",
     "enqueued_at", "additional_skills", "runtime_context", "allow_subagents",
     "agent_data_fork", "compact_session_id", "initialization_recovery", "initial_compaction_operation_id",
-    "credits_authorization", "credits_preparation_policy",
+    "credits_authorization",
     "compact_scope_label", "fork_context_input", "business_ref", "mailbox_members",
     "prompt_builder_version", "prompt_built_at",
     "authorization_prompt", "filesystem_scope",
@@ -42,7 +42,7 @@ DERIVED = frozenset({"schema", "schema_version", "resident_id", "lineage_id", "b
 IDENTITY = frozenset({"execution_id", "user_message_id", "execution_event_cursor"})
 EXECUTION_PREPARATION = frozenset({"execution_request", "execution_continuation",
                               "authorization_prompt", "filesystem_scope", "fork_context_input",
-                              "credits_authorization", "credits_preparation_policy"})
+                              "credits_authorization"})
 QUEUE_INPUT_FIELDS = (PREPARATION - EXECUTION_PREPARATION) | frozenset({
     "user_message_id", "actor", "activation_policy", "operation", "message", "mailbox_held",
 })
@@ -142,8 +142,8 @@ def read(connection, resident_ids, *, content=True, ordering=False):
         value = unpack(row, content=content)
         if ordering:
             value.update({key: row[key] for key in ("enqueued_at", "prompt_built_at") if row[key]})
-        value.update(schema='tfi.resident-execution.v1', schema_version=1, resident_id=row['resident_id'],
-                     lineage_id=row['lineage_id'] or '', backend=row['backend'] or '', folder_schema='lineage-folder-v3',
+        value.update(schema='tfi.resident-execution', schema_version=1, resident_id=row['resident_id'],
+                     lineage_id=row['lineage_id'] or '', backend=row['backend'] or '', folder_schema='lineage-folder',
                      intake_state='closed' if row['intake_open'] is False else 'open')
         result[row['resident_id']] = (int(row['revision']), value)
     return result

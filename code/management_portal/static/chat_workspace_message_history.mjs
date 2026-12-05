@@ -1,4 +1,3 @@
-// @classic PortalChatWorkspaceMessageHistory
 export default (() => {
   // One Workspace's way back through its conversation. The load-earlier button
   // asks the host for the page before; the Fork card reads the compaction the

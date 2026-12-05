@@ -72,26 +72,21 @@
         return watchboard;
       }
 
-      const WATCHBOARD_ACTIVE_POLL_MS = 2000;
-      const WATCHBOARD_INITIAL_LOAD_ATTEMPTS = 3;
       let watchboardDestroyed = false;
+      let releaseResident;
       let watchboardRefreshOwner = "";
-      let watchboardLoadFailures = 0;
       let watchboardLoadError = "";
       const watchboardRefresh = window.PortalRefreshCoordinator.create({
         key: selectedResidentId,
-        initialDelay: WATCHBOARD_ACTIVE_POLL_MS,
-        interval: WATCHBOARD_ACTIVE_POLL_MS,
-        shouldRefresh: () => watchboardActiveRun(watchboardPayload(state.detail))
-          || (!loadedWatchboard && watchboardLoadFailures < WATCHBOARD_INITIAL_LOAD_ATTEMPTS),
+        ...window.PortalRefreshCoordinator.contentOptions("watchboard", selectedResidentId),
+        interval: false,
+        repairInterval: false,
         fetch: ({ key }) => residentService.watchboard(key),
         apply: payload => {
-          watchboardLoadFailures = 0;
           watchboardLoadError = "";
           if (mergeWatchboardResponse(payload)) renderWatchboard(state.detail);
         },
         onError: error => {
-          watchboardLoadFailures += 1;
           watchboardLoadError = portalUi.errorMessage(window.PortalI18n.t("加载 Watchboard"), error);
           renderWatchboard(state.detail);
         },
@@ -103,16 +98,15 @@
         const changed = nextOwner !== watchboardRefreshOwner;
         watchboardRefreshOwner = nextOwner;
         if (changed) {
+          releaseResident?.();
+          releaseResident = nextOwner ? window.PortalEvents?.watchResident(nextOwner) : null;
           watchboardEdge?.close();
           watchboardApplications.reset();
           closeWatchboardModal();
-          watchboardLoadFailures = 0;
           watchboardLoadError = "";
         }
         if (nextOwner) {
           watchboardRefresh.start();
-          // Initial/open loads are required even while the extension is idle;
-          // only subsequent periodic polling depends on an active command.
           if (changed) watchboardRefresh.invalidate({ delay: 0 });
         } else {
           watchboardRefresh.stop();
@@ -129,6 +123,7 @@
       function destroyWatchboard() {
         if (watchboardDestroyed) return;
         watchboardDestroyed = true;
+        releaseResident?.();
         watchboardEdge?.destroy();
         watchboardEdge = null;
         watchboardRefresh.destroy();
@@ -620,7 +615,6 @@
       function refreshWatchboard() {
         const residentId = setWatchboardRefreshOwner(selectedResidentId());
         if (watchboardDestroyed || !residentId) return Promise.resolve(null);
-        watchboardLoadFailures = 0;
         watchboardLoadError = "";
         renderWatchboard(state.detail);
         if (watchboardRefresh.isRefreshing()) watchboardRefresh.invalidate();

@@ -1,17 +1,18 @@
 """Chat reads: the messages of an Agent's trace, from its message projection."""
 from __future__ import annotations
 
-from copy import deepcopy
 import json
-
+from collections import OrderedDict
 from collections.abc import Iterable, Sequence
+from copy import deepcopy
+from threading import Lock
 from typing import Any
 
 from management_common.state.notifications import GenerationCache, generations
 from management_common.location_records import located_record
 
 from .data_messages import chat_role
-from .data_segments import existing_segment_ids, read_segments
+from .data_segments import read_segments
 from .sequence_storage import member_positions_sql
 from .record_values import in_batches
 from .data_traces import PROVIDER_TURN_SQL, trace_id
@@ -43,16 +44,22 @@ def _shown_position(table: str, sequence_column: str) -> str:
     )
 
 
+SHOWN_KEY_POSITION = _shown_position("chat_message_positions", "sequence_key")
 SHOWN_POSITION = _shown_position("chat_positions", "sequence_id")
 # A projected message's metadata, read from its Segment or its notice.
-POSITION_METADATA = (
-    "CASE WHEN position.source_kind='segment' "
-    "THEN (SELECT metadata_json FROM segments WHERE segment_id=position.source_id) "
-    "ELSE (SELECT metadata FROM agent_artifact_records WHERE operation_id=position.source_id) END"
-)
+def _position_metadata(source_id: str) -> str:
+    return (
+        "CASE WHEN position.source_kind='segment' "
+        f"THEN (SELECT metadata_json FROM segments WHERE segment_id={source_id}) "
+        f"ELSE (SELECT metadata FROM agent_artifact_records WHERE operation_id={source_id}) END"
+    )
+
+
+POSITION_METADATA = _position_metadata("position.source_id")
+KEY_POSITION_METADATA = _position_metadata("position_id(position.source_key)")
 # The row Chat reads build a message from (``ChatReads.messages_from_rows``).
 _POSITION_ROW = (
-    "position.sequence_id AS decoration_sequence, position.ordinal, position.source_id AS segment_id, position.segment_type, position.created_at, "
+    "position.ordinal, position.source_id AS segment_id, position.segment_type, position.created_at, "
     f"position.actor_ref AS created_by_actor_ref, {POSITION_METADATA} AS metadata_json"
 )
 
@@ -60,7 +67,7 @@ _POSITION_ROW = (
 CHAT_COUNT_SQL = (
     "SELECT COUNT(*) AS count FROM chat_message_positions position "
     "WHERE position.sequence_key=sequence_key_of(%s) AND position.ordinal<=%s "
-    f"AND {_shown_position('chat_message_positions', 'sequence_key')}"
+    f"AND {SHOWN_KEY_POSITION}"
 )
 
 
@@ -102,7 +109,7 @@ def chat_rows(
 
     if not sequence_id:
         return []
-    clauses = ["position.sequence_id=%s", "position.ordinal>%s"]
+    clauses = ["position.sequence_key=(SELECT sequence_key_of(%s))", "position.ordinal>%s"]
     parameters: list[Any] = [sequence_id, int(after)]
     if before is not None:
         clauses.append("position.ordinal<%s")
@@ -112,13 +119,14 @@ def chat_rows(
     if sender:
         clauses.append("lower(position.actor_ref)=lower(%s)")
         parameters.append(sender)
-        clauses.append(TYPED_BY_USER.format(metadata=POSITION_METADATA))
-    clauses.append(SHOWN_POSITION)
+        clauses.append(TYPED_BY_USER.format(metadata=KEY_POSITION_METADATA))
+    clauses.append(SHOWN_KEY_POSITION)
     limit_clause = "LIMIT %s" if limit else ""
     if limit:
         parameters.append(int(limit))
     return list(connection.execute(
-        f"SELECT {_POSITION_ROW} FROM (SELECT * FROM chat_positions position "
+        f"SELECT {_POSITION_ROW} FROM (SELECT position_id(position.source_key) AS source_id,"
+        " position.* FROM chat_message_positions position "
         f"WHERE {' AND '.join(clauses)} ORDER BY position.ordinal DESC {limit_clause}) position "
         "ORDER BY position.ordinal",
         parameters,
@@ -160,9 +168,8 @@ def _shown_member(connection: Any, sequence_id: str, message_id: str) -> Any | N
 
 
 def message_contents(connection: Any, identities: Sequence[str]) -> dict[str, Any]:
-    real_ids = existing_segment_ids(connection, identities)
-    contents = {item["segment_id"]: item["content"] for item in read_segments(connection, list(real_ids))}
-    remaining = [item for item in identities if item not in real_ids]
+    contents = {item["segment_id"]: item["content"] for item in read_segments(connection, identities, allow_missing=True)}
+    remaining = [item for item in identities if item not in contents]
     if remaining:
         for row in connection.execute("SELECT operation_id,COALESCE(content,to_jsonb(''::text)) AS content FROM agent_artifacts WHERE kind='notice' AND operation_id=ANY(%s)", (remaining,)).fetchall():
             contents[str(row["operation_id"])] = row["content"]
@@ -334,7 +341,8 @@ class ChatReads:
     def __init__(self, database: Any) -> None:
         self.database = database
         self._trace_cache = GenerationCache()
-        self._decoration_cache = GenerationCache(max_entries=256)
+        self._decoration_cache = OrderedDict()
+        self._decoration_lock = Lock()
 
     def message_agent_ids(self, message_id: str) -> list[str]:
         """Candidate Chats for an exact identity, never proof of visibility.
@@ -449,42 +457,47 @@ class ChatReads:
             contents = message_contents(connection, [row["segment_id"] for row in rows])
             contents = _chat_input_contents(connection, metadata, contents)
             messages = [chat_payload(row["segment_id"], row["metadata_json"], contents[row["segment_id"]]) for row in rows]
-            if transactional or len(rows) > 128:
+            if transactional:
                 return self.decorate_messages(connection, messages)
-            traces = {row["decoration_sequence"] for row in rows if "decoration_sequence" in row.keys()}
-            return self._cached_decorations(connection, messages, traces)
+            return self._cached_decorations(connection, messages)
 
-    def _cached_decorations(self, connection, messages, traces):
-        # Bodies and attachment data stay with the caller. Only these message
-        # fields participate in placement or execution annotation.
+    def _cached_decorations(self, connection, messages):
+        clock = generations(self.database.dsn)
+        schema = self.database.schema
+        # Watch whole domains only during discovery. Each saved value depends
+        # on its own message, occurrence, work attempts and provider route.
+        guard = clock.snapshot(*(f"{schema}:{domain}:*" for domain in (
+            "chat_display", "chat_position", "chat_input", "chat_execution", "trace", "chat_route")))
+        if guard is None:
+            return self.decorate_messages(connection, messages)
         fields = ("segment_id", "message_id", "role", "execution_id", "recipients",
                   "usage", "generation_source", "conversation_position")
-        seeds = [{field: m[field] for field in fields if field in m} for m in messages]
-        key = json.dumps(seeds, sort_keys=True, separators=(",", ":"))
-        schema = self.database.schema
-        deps = {f"{schema}:sequence:{trace}" for trace in traces}
-        deps.update((f"{schema}:trace:*", f"{schema}:chat_route:*"))
-        for seed in seeds:
-            deps.add(f"{schema}:chat_display:{seed['segment_id']}")
-            deps.add(f"{schema}:chat_position:{seed.get('message_id', '')}")
-            deps.add(f"{schema}:chat_input:{seed.get('message_id', '')}")
-
-        def load():
-            projected = deepcopy(seeds)
-            executions = self._apply_decorations(connection, projected)
-            if (any(m.get("execution_annotations_status") == "unavailable" for m in projected)
-                    or len(json.dumps(projected, ensure_ascii=False)) > 65536):
-                raise _UncachedDecorations(projected)
-            return projected, tuple(deps | {f"{schema}:chat_execution:{e}" for e in executions})
-
-        try:
-            overlays, _ = self._decoration_cache.read_dynamic(
-                (tuple(sorted(traces)), key), (*deps, f"{schema}:chat_execution:*"), load,
-                lambda result: result[1], clock=generations(self.database.dsn))
-        except _UncachedDecorations as exc:
-            overlays = exc.args[0]
-        for message, overlay in zip(messages, overlays):
-            message.update(deepcopy(overlay))
+        seeds = [{k: m[k] for k in fields if k in m} for m in messages]
+        keys = [json.dumps(seed, sort_keys=True, separators=(",", ":")) for seed in seeds]
+        overlays = {}
+        with self._decoration_lock:
+            for key in keys:
+                saved = self._decoration_cache.get(key)
+                if saved is not None and clock.current(saved[0]):
+                    overlays[key] = saved[1]
+                    self._decoration_cache.move_to_end(key)
+        missing = {key: deepcopy(seed) for key, seed in zip(keys, seeds) if key not in overlays}
+        if missing:
+            dependencies = self._apply_decorations(connection, list(missing.values()))
+            for key, overlay in missing.items():
+                sid, mid = overlay["segment_id"], overlay["message_id"]
+                deps = dependencies[sid] | {f"chat_display:{sid}", f"chat_position:{mid}", f"chat_input:{mid}"}
+                token = clock.snapshot(*(f"{schema}:{dep}" for dep in deps))
+                if (token and clock.current(guard) and overlay.get("execution_annotations_status") != "unavailable"
+                        and len(json.dumps(overlay, ensure_ascii=False)) <= 8192):
+                    with self._decoration_lock:
+                        self._decoration_cache[key] = token, overlay
+                        self._decoration_cache.move_to_end(key)
+                        if len(self._decoration_cache) > 2048:
+                            self._decoration_cache.popitem(last=False)
+            overlays.update(missing)
+        for message, key in zip(messages, keys):
+            message.update(deepcopy(overlays[key]))
         return messages
 
     def decorate_messages(self, connection: Any, messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -495,23 +508,31 @@ class ChatReads:
     @staticmethod
     def _apply_decorations(connection, messages):
         from ..chat.execution_annotations import annotate_messages
-        from ..chat.reply_placement import message_contexts, reply_placements
+        from ..chat.reply_placement import message_placements
 
         identities = [message["segment_id"] for message in messages]
-        contexts = message_contexts(connection, identities, [m.get("message_id", "") for m in messages])
-        reply_segments = [m["segment_id"] for m in messages if m.get("role") == "agent" and m.get("execution_id")]
-        placement = reply_placements(connection, reply_segments) if reply_segments else {}
+        placements = {row["segment_id"]: row for row in message_placements(
+            connection, identities, [m.get("message_id", "") for m in messages])}
         extras = {row["segment_id"]: located_record(row["chat_display"]) for row in connection.execute(
             "SELECT segment_id,chat_display FROM segments WHERE segment_id=ANY(%s) AND chat_display IS NOT NULL "
             "UNION ALL SELECT operation_id,chat_display FROM agent_artifacts "
             "WHERE operation_id=ANY(%s) AND chat_display IS NOT NULL", (identities, identities),
         )}
         for message in messages:
-            message.update(contexts.get(message["segment_id"], {}))
-            message.update(extras.get(message["segment_id"], {}))
-            if message["segment_id"] in placement and not message.get("recipients"):
-                message["display_reply_to_message_id"] = placement[message["segment_id"]]
-        return annotate_messages(connection, messages)
+            sid = message["segment_id"]
+            row = placements.get(sid)
+            if row:
+                message["conversation_position"] = {"resident_id": row["agent_id"], "ordinal": int(row["ordinal"])}
+                if row["context_request"]:
+                    message["conversation_context"] = {"request_message_id": row["context_request"]}
+            message.update(extras.get(sid, {}))
+            if (row and row["display_request"] and row["agent_id"] == row["author_agent"]
+                    and message.get("role") == "agent" and message.get("execution_id") and not message.get("recipients")):
+                message["display_reply_to_message_id"] = row["display_request"]
+        deps = annotate_messages(connection, messages)
+        for sid, row in placements.items():
+            deps[sid].add(f"trace:{row['agent_id']}")
+        return deps
 
     def displayed_chat_message_ids(self, agent_id: str) -> list[str]:
         """The messages a clear now would end, oldest first, without their bodies."""
@@ -571,10 +592,10 @@ class ChatReads:
                 "WITH requested AS (SELECT * FROM unnest(%s::text[], %s::bigint[]) "
                 "AS wanted(sequence_id, floor)) "
                 f"SELECT requested.sequence_id, {_POSITION_ROW} "
-                "FROM requested CROSS JOIN LATERAL ("
-                "SELECT * FROM chat_positions position "
-                "WHERE position.sequence_id=requested.sequence_id "
-                f"AND position.ordinal>requested.floor AND {SHOWN_POSITION} "
+                "FROM requested JOIN sequences s USING(sequence_id) CROSS JOIN LATERAL ("
+                "SELECT position_id(position.source_key) AS source_id,position.* FROM chat_message_positions position "
+                "WHERE position.sequence_key=s.sequence_key "
+                f"AND position.ordinal>requested.floor AND {SHOWN_KEY_POSITION} "
                 + ("ORDER BY position.ordinal DESC LIMIT %s" if newest else "OFFSET 0")
                 + ") position ORDER BY requested.sequence_id, position.ordinal",
                 (list(traces.values()), [floors.get(trace, 0) for trace in traces.values()],
@@ -722,10 +743,22 @@ class ChatReads:
     def chat_message_ordinal(self, agent_id: str, message_id: str) -> int | None:
         """Trace position of one message in the Agent's Chat; None when it is not there."""
 
+        position = self.chat_message_position(agent_id, message_id)
+        return position["ordinal"] if position else None
+
+    def chat_message_position(self, agent_id: str, message_id: str) -> dict | None:
         trace = self._chat_trace(agent_id)
+        if not trace:
+            return None
         with self.database.read() as connection:
-            row = _shown_member(connection, trace, message_id)
-        return int(row["ordinal"]) if row is not None else None
+            row = connection.execute(
+                "SELECT position.ordinal,position_id(position.source_key) AS segment_id FROM sequences s "
+                "JOIN chat_message_positions position USING(sequence_key) WHERE s.sequence_id=%s "
+                "AND position.message_id=%s AND position.ordinal>s.chat_floor "
+                f"AND {SHOWN_KEY_POSITION} ORDER BY position.ordinal DESC LIMIT 1",
+                (trace, str(message_id or "").strip()),
+            ).fetchone()
+        return dict(row) if row else None
 
     def trace_message_ordinals(self, requests: Sequence[tuple[str, str]]) -> dict[tuple[str, str], int]:
         """Positions of selected messages, including retained history before a reset.
@@ -833,13 +866,6 @@ class ChatReads:
 
         return {message: value for (_, message), value in
                 self.trace_chat_messages_many([(agent_id, identity) for identity in message_ids]).items()}
-
-    def question_candidate_page(self, after, *, limit, markers):
-        with self.database.read() as connection:
-            rows = connection.execute(_QUESTION_CANDIDATES, (
-                *after, limit, [marker.encode() for marker in markers],
-            )).fetchall()
-        return [dict(row) for row in rows]
 
     def trace_chat_messages_many(self, requests: Sequence[tuple[str, str]]) -> dict[tuple[str, str], dict[str, Any]]:
         """Selected trace occurrences across holders, with payload projection shared by each batch."""

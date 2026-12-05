@@ -9,12 +9,12 @@ from typing import Any
 
 from management_common.database.time import instant
 
-from ..accounts.quota import normalize_quota_override, quota_state, validate_threshold
+from ..accounts.quota import quota_state, validate_threshold
 from ..contracts import BINDING_RE, execution_timestamp
 from .capacity import SchedulerCapacity, capacity_dispatch_state
 from .changes import SchedulerChanges
 from .quota import SchedulerQuota
-from .rows import compact_json, metadata_object
+from .rows import compact_json
 from ..accounts.session_credits import override_allows
 
 
@@ -65,54 +65,6 @@ class SchedulerSettings:
                                'used_up': bool(quota.get('used_up')), 'sample_fresh': bool(quota.get('fresh')),
                                'observed_at': quota.get('observed_at'), 'sampled_at': now}
         return result
-
-    def configure_binding_quota_overrides(self, policies: list[dict[str, Any]]) -> dict[str, Any]:
-        if not isinstance(policies, list):
-            raise ValueError("quota policies must be a list")
-        normalized = {}
-        for policy in policies:
-            policy = normalize_quota_override(policy)
-            binding_id = policy["binding_id"]
-            if binding_id in normalized:
-                raise ValueError("quota policy requires a unique valid binding_id")
-            normalized[binding_id] = policy
-        updated = 0
-        with self.changes.connect() as connection:
-            for binding_id, policy in normalized.items():
-                key = f"quota_override:{binding_id}"
-                row = connection.execute('SELECT value FROM execution_store_meta WHERE key=%s FOR UPDATE', (key,)).fetchone()
-                previous = metadata_object(row["value"]) if row else {}
-                previous_revision = int(previous.get("revision") or 0)
-                if previous_revision > policy["revision"]:
-                    continue
-                if previous_revision == policy["revision"]:
-                    if previous != policy:
-                        raise ValueError("quota policy revision conflict")
-                    continue
-                connection.execute(
-                    'INSERT INTO execution_store_meta(key, value) VALUES (%s, %s) ON CONFLICT(key) DO UPDATE SET value=excluded.value',
-                    (key, compact_json(policy)),
-                )
-                updated += 1
-            connection.commit()
-        if updated:
-            self.changes.notify("execution", "control")
-        return {"updated": updated}
-
-    def forget_binding_quota_overrides(self, binding_ids: list[str]) -> dict[str, Any]:
-        """Drop the overrides of bindings whose Agent was deleted."""
-
-        if not isinstance(binding_ids, list) or not all(
-            isinstance(binding_id, str) and BINDING_RE.fullmatch(binding_id) for binding_id in binding_ids
-        ):
-            raise ValueError("quota override bindings must be valid binding_ids")
-        with self.changes.connect() as connection:
-            removed = connection.execute(
-                'DELETE FROM execution_store_meta WHERE key = ANY(%s)',
-                ([f"quota_override:{binding_id}" for binding_id in binding_ids],),
-            ).rowcount
-            connection.commit()
-        return {"removed": removed}
 
     def update_account_quota(self, account_id: str, sample: dict[str, Any]) -> None:
         capacity_key = self.accounts.get(account_id).capacity_key

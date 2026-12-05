@@ -36,7 +36,7 @@ def normalize_targets(value):
 
 
 def target_catalog():
-    return {'schema': 'tfi.distribution-targets.v1', 'default_targets': ['linux'],
+    return {'schema': 'tfi.distribution-targets', 'default_targets': ['linux'],
             'targets': [{'id': name, 'label': {'linux':'Linux','windows':'Windows','macos':'macOS'}[name],
                          'implementation': 'implemented',
                          'verification': 'not_run',
@@ -44,9 +44,15 @@ def target_catalog():
             'capabilities': list(_BASE)}
 
 
+def target_origin(snapshot):
+    if 'target_platforms' not in snapshot or (snapshot.get('target_platforms_source') == 'default'
+                                             and snapshot.get('target_platforms') == ['linux']):
+        return 'default'
+    return 'explicit'
+
+
 def resolve_targets(snapshot, features=()):
-    legacy = 'target_platforms' not in snapshot
-    targets = ['linux'] if legacy else normalize_targets(snapshot['target_platforms'])
+    targets = normalize_targets(snapshot.get('target_platforms', ['linux']))
     rows = []
     for target in targets:
         for feature in sorted(set(features) | {'portal_core'}):
@@ -60,7 +66,7 @@ def resolve_targets(snapshot, features=()):
                              'reason': reason, 'os_version': None, 'architecture': None,
                              'engineering_sha256': None, 'verified_at': None, 'evidence': []})
     gaps = [row for row in rows if row['implementation'] != 'implemented']
-    return {'selected_targets': targets, 'target_resolution': 'legacy-effective-linux' if legacy else 'explicit',
+    return {'selected_targets': targets, 'target_resolution': target_origin(snapshot),
             'support_matrix': rows, 'capability_gaps': gaps, 'installable': not gaps,
             'architecture_constraints': {target: ['x86_64', 'aarch64'] if target in TARGETS else [] for target in targets},
             'dependency_requirements': [{'platform': target, 'names': ['Python', 'PostgreSQL', 'NATS'],

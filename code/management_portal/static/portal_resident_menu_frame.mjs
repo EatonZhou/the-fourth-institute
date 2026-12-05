@@ -1,5 +1,4 @@
 import PortalDetailSurface from "./portal_detail_surface.mjs";
-// @classic PortalResidentMenuFrame
 export default (() => {
   function create() {
     const host = document.createElement("div");

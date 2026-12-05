@@ -86,7 +86,7 @@ Fork 创建新的 Resident 身份和独立 trace，冻结所选上下文；需�
 - **来源名称链接到 Fork 位置。** 调用者能看到来源时，卡片中的来源名称是链接，打开来源的 Chat 并定位到 Fork 时最后一条继承的消息；消息 Fork 由上下文来源的名称定位到所选的用户消息。卡片不为此另设按钮：继承的消息已经显示在卡片下方，跳转只用于查看来源在 Fork 之后的对话。看不到来源时，卡片只显示来源 ID，不提供链接。
 <!-- wall: {"key": "2118689397d263ea"} -->
 - **来源与新 Resident 在浏览器中各自保存消息和订阅。** 两者收到同一消息 ID 的事件时正文互不覆盖；发给另一个 Resident 的操作回执被拒绝；关闭新 Resident 的订阅不影响来源的订阅。
-- **卡片的事实来自对话快照。** `GetConversation` 为 Fork 出的 Resident 返回 `inheritance`（decision_2fe6fd5367fb）：来源与方式来自 `resident_derivations`；继承范围来自 AgentData 在创建时写下的 forked 回执，即子轨迹的前 N 个片段；压缩正文只在 `include_inherited_context=true` 时读取。
+- **卡片的事实来自对话快照。** `GetConversation` 为 Fork 出的 Resident 返回 `inheritance`（decision_2fe6fd5367fb）：来源与方式来自 `society.residents` 的 Fork 来源列；继承范围来自 AgentData 在创建时写下的 forked 回执，即子轨迹的前 N 个片段；压缩正文只在 `include_inherited_context=true` 时读取。
 
 ### 启动指令
 
@@ -99,7 +99,7 @@ Fork 创建新的 Resident 身份和独立 trace，冻结所选上下文；需�
 
 | 信息 | 保存位置与用途 |
 | --- | --- |
-| 来自哪里 | `resident_derivations`：source_resident_id、context_source_resident_id、forked_from_at、fork_mode；recent 另保存整数 recent_rounds，消息 Fork 另保存 source_message_id。 |
+| 来自哪里 | `society.residents` 的 Fork 来源列：source_resident_id、context_source_resident_id、forked_from_at、fork_mode；recent 另保存整数 recent_rounds，消息 Fork 另保存 source_message_id。 |
 | 继承了什么 | 目标 Agent 的 trace 中有序 Segment 引用。内容原作者保持不变；没有第二份 Resident 初始化材料表。 |
 | 原始会话、轮次和消息时间 | AgentData 的消息、执行与 Provider 会话事实。来源表不重复存这些数据，也不保存 Codex 专用来源字段。 |
 | 首轮历史是否送达 | 当前目标 Provider 会话中本 Agent 的输入接收记录，以及 Provider 导入记录。Lineage 不保存对应镜像标记。 |

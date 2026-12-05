@@ -91,7 +91,7 @@ def _execute_hatg(
     """Run one HATG ISA instruction and return its result object."""
 
     call: dict[str, Any] = {
-        "schema": "tfi.hatg-instruction.v2",
+        "schema": "tfi.hatg-instruction",
         "instruction": instruction,
         "arguments": arguments,
     }

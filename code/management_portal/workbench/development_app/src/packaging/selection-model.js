@@ -10,13 +10,8 @@ export const rawText = value => typeof value === 'string' ? value : '';
 export const resolvedType = result => result?.target?.resource_type || result?.resource?.resource_type;
 
 export function migrateSelection(value={}) {
-  const {legacy_selections:_discarded,...current}=value;
-  const categories=Object.fromEntries(Object.entries(value.categories||{}).filter(([key])=>!['business','projections','data'].includes(key)));
-  const oldTests=categories.tests||[];
-  if(categories.tests)categories.tests=unique(oldTests.filter(v=>v!=='Test Workbench').map(v=>v==='公开版本测试用例'?'测试用例':v));
-  return expandSelection({...current,categories,selection_version:3,
-    test_view:value.test_view===true,
-    pending_test_view:value.pending_test_view===true||oldTests.includes('Test Workbench'),
+  return expandSelection({...value,selection_version:3,
+    pending_test_view:value.pending_test_view===true,
     manual_projects:unique(Array.isArray(value.manual_projects)?value.manual_projects:(value.projects||[]).map(v=>v.id)),
     manual_lineages:unique(Array.isArray(value.manual_lineages)?value.manual_lineages:(value.lineages||[]).map(v=>v.id)),
     excluded_device_selections:[...new Map([...(value.excluded_device_selections||[]),...(value.resource_types||[]).filter(v=>v.type==='device'&&((v.instances||[]).length||v.description))].map(v=>[JSON.stringify(v),structuredClone(v)])).values()],
@@ -24,7 +19,6 @@ export function migrateSelection(value={}) {
     resource_types:(value.resource_types||[]).filter(v=>v.type!=='workspace'&&v.manual!==false).map(v=>v.type==='device'?{...v,instances:[],description:'',ownership:{}}:v).map(v=>({type:v.type,instances:unique(v.instances||[]),description:rawText(v.description),
       ownership:Object.fromEntries((v.instances||[]).filter(id=>v.ownership?.[id]).map(id=>[id,v.ownership[id]]))})),
     projections:value.projections||[],
-    projects_page:Object.hasOwn(value,'projects_page')?value.projects_page===true:(value.categories?.business||[]).includes('Projects'),
     society_description:rawText(value.society_description),projection_description:rawText(value.projection_description),
     issues:value.issues||[],
   });

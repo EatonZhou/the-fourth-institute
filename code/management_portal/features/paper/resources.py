@@ -63,7 +63,7 @@ def scan_and_clean_paper_ids(
             f"{len(collisions)} collision(s)"
         )
     return {
-        "schema": "tfi.paper_identity_scan.v1",
+        "schema": "tfi.paper_identity_scan",
         "apply": bool(apply),
         "paper_root": str(store.root),
         "paper_count": paper_count,
@@ -120,7 +120,7 @@ def resolve_paper_address(
     ).resolve(strict=False)
     record = _paper_resource_record(paper)
     result: dict[str, Any] = {
-        "schema": "tfi.resource_resolution.v2",
+        "schema": "tfi.resource_resolution",
         "address": clean_address,
         "root_id": root_id,
         "resource_type": "paper",
@@ -162,7 +162,7 @@ def delete_paper(payload: dict, actor: str) -> dict:
         kinds = ("review_jobs", "reviews", "notes", "deep_read_jobs", "exp_jobs")
         with paper_state_store.locked(*kinds):
             for kind in kinds:
-                paper_state_store.delete_paper(kind, paper_id)
+                paper_state_store.delete_paper(kind, paper_id, actor=actor)
     # The package's review files are owned by the pending cleanup.
     if paper.get("_store_root"):
         _announce_review_changes(Path(paper["_store_root"]) / "reviews")

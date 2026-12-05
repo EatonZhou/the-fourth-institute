@@ -52,7 +52,7 @@ links:
   - decision_1b2bdf5c33d6
   - decision_898b8911a2ff
   - decision_5c62deb8253a
-  - decision_425e428410e0
+  - docs/providers/adapter-contract.md
   - decision_741b04821171
   - decision_4348ed990621
   - decision_96a887d83e8a
@@ -66,15 +66,15 @@ links:
   - thinking_ca8f397a47de
   - thinking_ab37a18be710
 version:
-  number: 47
+  number: 48
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T04:31:31Z"
+  updated_at: "2026-12-05T19:21:46Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_6199a7a36480"
 metaness: 3
 ---
 # Portal 系统架构
@@ -148,7 +148,7 @@ ResourceService  SocietyService       ExecutionService ──→ ExecutionWorker
 | **ResourceService** | 为人和 Agent 提供统一的资源访问：查找、读取、登记、修改资源，执行资源动作；在进程内运行权限系统，维护权限实例并处理权限指令（decision_b6e74d78f7b6、decision_b820faf42218） |
 | **SocietyService** | 管理 Resident、对话、Lineage 定义与运行：投递消息、触发事件、执行动作组件、记录运行（decision_1b2bdf5c33d6） |
 | **ExecutionService** | 调度模型任务：排队、按账号额度和并发派发、记录用量（decision_25eb93d803a4） |
-| **ExecutionWorker** | 领取任务并实际运行模型会话，处理中断和恢复；Harness 在模型调用周围组合插件，Provider 适配层把统一调用翻译成具体 Provider 的协议（decision_425e428410e0） |
+| **ExecutionWorker** | 领取任务并实际运行模型会话，处理中断和恢复；Harness 在模型调用周围组合插件，Provider 适配层把统一调用翻译成具体 Provider 的协议（docs/providers/adapter-contract.md） |
 | **PostgreSQL** | 独立的 PostgreSQL 服务，Dev 与 Release 共用；各领域只修改自己拥有的数据分区（decision_86aed2f0e8c7） |
 | **NATS** | 服务提交修改后发送变化通知的消息通道（decision_abaedeefca6f） |
 
@@ -184,7 +184,7 @@ ResourceService 在监听前安装其运行所需的存储。组合层注入 Soc
 
 产品模块依赖实际职责所属的公共运行库，不导入 `scripts`。脚本只处理命令行参数与进程入口，再调用同一 owner；服务控制、实例控制作业和 Provider 更新作业也遵守此边界。macOS 与 Windows 打包共用源文件、种子和依赖载荷的组装与验证逻辑，各平台入口只处理其原生安装格式、签名及平台验收。
 
-`tests/cases/test_core_layers.py` 守护这条规则：模块顶部和函数内的 import、`importlib.import_module`、代码解析的模块路径（Provider 适配器、Society RPC Operation 的实现、路由器的内核构造）都计入。仍然向上的导入逐条登记在它的 `ALLOWED` 中并写明原因，修掉后一起删除；除此之外，核心各层之间没有跨两个包的导入环。SocietyService 内部模块的先后由 `test_society_service_layers.py` 规定。
+`tests/core/test_architecture_layering.py` 守护这条规则：模块顶部和函数内的 import、`importlib.import_module`、代码解析的模块路径（Provider 适配器、Society RPC Operation 的实现、路由器的内核构造）都计入。仍然向上的导入逐条登记在它的 `ALLOWED` 中并写明原因，修掉后一起删除；除此之外，核心各层之间没有跨两个包的导入环。SocietyService 内部模块的先后由 `test_society_service_layers.py` 规定。
 
 ## 协议没有版本，旧数据直接改写
 

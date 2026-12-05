@@ -1,4 +1,5 @@
 'use strict';
+const {fixtureScript} = require('../../support/native_fixture_modules.cjs');
 const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
 
 const assert = require('node:assert/strict');
@@ -17,7 +18,11 @@ function fixture() {
   w.setInterval = fn => { intervals.set(++id, fn); return id; };
   w.clearInterval = id => intervals.delete(id);
   w.PortalI18n = {t: s => s, markup: s => s, html: (parts, ...values) => parts.reduce((s, p, i) => s + p + (values[i] ?? ''), '')};
-  const load = name => w.eval(fs.readFileSync(fixtureStaticPath(name), 'utf8').replaceAll('export ', ''));
+  const load = name => {
+    const source = fixtureScript(fixtureStaticPath(name));
+    if (name.endsWith('.mjs')) return w.eval(source + '\nfixtureModule.default');
+    w.eval(source.replace(/^export /gm, ''));
+  };
   return {w, dom, timers, intervals, load, root: w.document.querySelector('main'),
     tick: async () => { const entry = timers.entries().next().value; if (entry) { timers.delete(entry[0]); entry[1](); await settle(); } },
     visible: async value => { hidden = !value; w.document.dispatchEvent(new w.Event('visibilitychange')); await settle(); }};
@@ -67,7 +72,7 @@ async function todos() {
   w.EventSource = class {};
   w.PortalEvents = {isConnected: () => true};
   h.load('portal_refresh_coordinator.js');
-  h.load('portal_mailbox_todos.js');
+  w.PortalMailboxTodos = h.load('portal_mailbox_todos.mjs');
   let view = w.PortalMailboxTodos.create(h.root);
   const pulse = async () => {
     w.dispatchEvent(new w.CustomEvent('portal:change', {detail: {

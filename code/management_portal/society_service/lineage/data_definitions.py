@@ -206,6 +206,7 @@ class LineageDefinitions:
         self.project_graphs = project_graphs
         from management_common.state.notifications import GenerationCache
         self.definition_cache = GenerationCache(max_entries=64)
+        self.access_cache = GenerationCache(max_entries=128)
         self.snapshot_cache = GenerationCache(max_entries=64)
 
     def lineage_listing_records(self) -> list[dict[str, Any]]:
@@ -300,7 +301,18 @@ class LineageDefinitions:
 
     @request_cached
     def lineage_access_records(self, lineage_ids: Iterable[str] | None = None) -> list[dict[str, Any]]:
-        with self.database.read() as connection:
+        from management_common.state.notifications import generations
+
+        ids = tuple(dict.fromkeys(lineage_ids)) if lineage_ids is not None else None
+        if self.database._current_connection() is not None:
+            return self._access_records(ids)
+        prefix = f"{self.database.schema}:snapshot:"
+        keys = (prefix + "*",) if ids is None else tuple(prefix + rid for rid in ids)
+        return deepcopy(self.access_cache.read(ids, keys, lambda: self._access_records(ids),
+                                               clock=generations(self.database.dsn)))
+
+    def _access_records(self, lineage_ids):
+        with self.database.read_transaction() as connection:
             records = lineage_metadata_storage.read_many(connection, list(lineage_ids) if lineage_ids is not None else None)
             ids = [row['lineage_id'] for row in records]
             members = defaultdict(list)
@@ -493,6 +505,9 @@ def terminal_observers(connection, resident_id, event_type):
         FROM lineage_nodes n JOIN lineage_components c ON c.node_id=n.node_id
         JOIN lineages l ON l.lineage_id=n.lineage_id
         WHERE n.node_type='event_source'
+          AND NOT EXISTS (SELECT 1 FROM lineage_program_work w
+              WHERE w.lineage_id=n.lineage_id AND w.collection='event_sources' AND w.key=n.node_id
+                AND w.payload->>'paused'='true')
           AND lower(c.config_json->>'event_type')=%s
           AND (c.config_json->>'resident_scope'='system'
             OR EXISTS (SELECT 1 FROM lineage_edges e WHERE e.lineage_id=n.lineage_id

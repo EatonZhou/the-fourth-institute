@@ -52,6 +52,7 @@ def test_tex_download_integrity_failure_cannot_activate_tools(tmp_path, monkeypa
 
 def test_article_doctor_rejects_missing_float_barrier_package(monkeypatch):
     from scripts import article_dependencies as article
+    monkeypatch.setattr(article, 'tinytex_bin_dirs', lambda *args: ['/private/bin'])
     monkeypatch.setattr(article.shutil, 'which', lambda name, **_: '/private/bin/' + name)
     available = False
 

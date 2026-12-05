@@ -166,7 +166,7 @@ export function createExecutionSimulation(input) {
           : scenario.path.slice(0, count).filter(id => id === 'invoke').length}});
   }
   function viewState() {
-    return {schema: 'tfi.execution-workbench-state.v1', batchKey: content.batchKey,
+    return {schema: 'tfi.execution-workbench-state', batchKey: content.batchKey,
       mechanismId: mechanism.id, adapter: mechanism.adapter, caseId, prefix: cases.get(caseId).path.slice(0, count)};
   }
   return {

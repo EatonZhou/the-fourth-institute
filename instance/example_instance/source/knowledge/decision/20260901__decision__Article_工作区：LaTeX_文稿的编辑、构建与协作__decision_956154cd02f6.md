@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-01'
 version:
-  number: 71
+  number: 72
   created_at: "2026-09-01"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-12-05T09:26:07Z"
+  updated_at: "2026-12-05T19:21:30Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -65,9 +65,9 @@ Article 工作区是 Portal 中编写论文源码的页面，入口为 `/resourc
 - **源码根**：Article 当前使用的文稿目录。文件树、搜索、构建和文件修改都只在这个目录内进行。
 - **变体（variant）**：同一篇文稿的另一个目录，例如投稿版和 arXiv 版。一个 Article 可以保留多个变体，登记中明确记录当前使用哪一个作为源码根。
 - **主文稿**：构建时交给 LaTeX 编译的 `.tex` 文件。它必须是包含 `\documentclass` 的完整文档，只被其他文件引用的片段不能作为主文稿。
-- **Article 登记**：PostgreSQL 资源登记表 `article` 集合中每个 Article 一条记录，记录 Article ID、所属 Project、源码根、变体和主文稿。构建设置和最近一次构建报告由独立的 Article 构建存储持久化，分别保存在 `build_settings` 与 `build_reports` 表中；登记、构建设置和报告由各自存储入口维护。
+- **Article 登记**：Article 专用登记记录中每个 Article 一条记录，记录 Article ID、所属 Project、源码根、变体和主文稿。构建设置和最近一次构建报告由独立的 Article 构建存储持久化，分别保存在 `build_settings` 的设置列和报告列中；登记、构建设置和报告由各自存储入口维护。
 - **构建缓存**：默认位于实例 `cache/` 下的 `article_builds/`只读取规范环境键，每个 Article 一个独立目录。编译产生的辅助文件、日志和 PDF 都写在这里，不写进源码目录；缓存可以随时删除，下次编译重建。
-- **构建报告**：一次构建的持久记录，格式为 `tfi.article-build.v1`，内容包括构建前检查的结果、编译器退出码、诊断信息、本次是否成功，以及上一次成功的 PDF 是否仍可用。
+- **构建报告**：一次构建的持久记录，格式为 `tfi.article-build`，内容包括构建前检查的结果、编译器退出码、诊断信息、本次是否成功，以及上一次成功的 PDF 是否仍可用。
 - **诊断**：构建或语言检查给出的一条问题，带有严重程度和类别。
 - **SyncTeX**：LaTeX 编译时生成的源码与 PDF 位置对照表。从源码的行和列找到 PDF 中的页和坐标称为正向定位，反过来称为反向定位。
 - **TexLab**：为 LaTeX 提供补全、悬停说明、跳转定义、符号列表和诊断的语言服务进程。编辑器通过 LSP（Language Server Protocol，语言服务协议）与它通信。
@@ -197,7 +197,7 @@ Article 按登记 Project 的当前权限方案放置。预检展示项目祖先
 
 LaTeX 命令、进程执行、日志解析和增量判断由共享构建器持有；其实现位于 `management_common/latex/build.py` 及同层的工具链、源码识别、预检和诊断模块，不读取资源登记、权限或报告数据库。每个资源适配器持有独立的 `BuildRuntime`，活动构建与停止请求不跨适配器共享。Article 的 Project 关联与身份字段由 Article 适配器补入预检，独立预检和编译报告中的预检保持一致；Article 适配负责文稿身份、设置、主文件和报告位置，Repo 适配可以提供隔离源码副本及独立输出缓存。二者不互相登记资源，Article 的停止、草稿模式、诊断与 SyncTeX 合同保持在 Article 适配内。BibTeX 在所选主文件目录解析相对引用，辅助输出限定到本次构建目录，不因父目录参考文献放宽全局写权限。
 
-1. **设置。** 设置面板保存以下选项，格式为 `tfi.article-build-settings.v3`，不支持的取值会被拒绝：
+1. **设置。** 设置面板保存以下选项，格式为 `tfi.article-build-settings`，不支持的取值会被拒绝：
    - 编译器：`pdflatex`、`xelatex` 或 `lualatex`；
    - 主文稿（必须是包含 `\documentclass` 的 `.tex` 文件）；
    - 是否使用项目自己的 `.latexmkrc`、是否允许 shell escape；

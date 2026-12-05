@@ -4,7 +4,6 @@ from __future__ import annotations
 import hashlib
 
 from . import backend as resident_backend, execution_work as resident_execution_work, record_domain as resident_record_domain, session_credits as resident_session_credits
-from ..domain_ports import execution_port
 
 
 def identity(job):
@@ -55,7 +54,7 @@ def synchronize(resident_id, execution_id):
         binding, target_execution = _preparation_target(record, job)
         previous = (resident_record_domain.resident_quota_override(record)
                     if binding == resident_backend.execution_binding_id(record)
-                    else job.get('credits_preparation_policy') or {})
+                    else record.get('credits_preparation_policy') or {})
         scope = {'account_id': authorization['account_id'], 'operation_id': authorization['operation_id'],
                  'execution_id': target_execution}
         policy = previous if previous.get('credits_scope') == scope and previous.get('enabled') else {
@@ -64,12 +63,9 @@ def synchronize(resident_id, execution_id):
         }
         if binding == resident_backend.execution_binding_id(record):
             record['quota_reserve_override'] = policy
-            resident_record_domain.save_resident_record(record, commit_configuration=True)
         else:
-            job['credits_preparation_policy'] = policy
-            resident_execution_work.write(record, job)
-    # No native/model operation occurs while the Resident lock is held.
-    execution_port.configure_binding_quota_overrides([policy])
+            record['credits_preparation_policy'] = policy
+        resident_record_domain.save_resident_record(record, commit_configuration=True)
 
 
 def promote(record, job):
@@ -81,16 +77,4 @@ def promote(record, job):
         raise ValueError('credits 确认不属于已完成的初始化')
     binding = resident_backend.session_record(record)
     resident_session_credits.promote(record, authorization, binding.get('provider_session_ref'))
-
-
-def finish(record, job):
-    """Publish committed consent and release this initialization’s temporary binding."""
-    if not job.get('credits_authorization'):
-        return True
-    from . import input_queue_domain as resident_input_queue_domain
-    resident_input_queue_domain.sync_resident_quota_overrides([record])
-    candidate = (job.get('credits_preparation_policy') or {}).get('binding_id')
-    if candidate:
-        execution_port.forget_binding_quota_overrides([candidate])
-
-    return True
+    record.pop('credits_preparation_policy', None)

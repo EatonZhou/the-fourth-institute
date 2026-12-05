@@ -33,7 +33,6 @@ def future_creation_store(
     monkeypatch.setattr(lineage_aggregate, "DATA_ROOT", lineage_root)
     lineage_folders(monkeypatch, lineage_root / "lineages", projects=lineage_root / "projects")
     # Deleted Residents' quota overrides are forgotten in the Execution store.
-    monkeypatch.setattr(execution_port, "forget_binding_quota_overrides", lambda binding_ids: {"removed": 0})
     install_resource_boundary(monkeypatch, synthetic_residents=False)
     # A Resident created in a Project defaults to the Project directory as its workspace.
     project_root = tmp_path / "project_test"

@@ -83,7 +83,6 @@ def install_change_triggers(connection: Any) -> None:
         "capacity_dispatch_state",
         "capacity_settings",
         "execution_input_controls",
-        "execution_store_meta",
     ):
         trigger = f"{table}_scheduler_change"
         # Startup used to drop and recreate each trigger.  Dropping

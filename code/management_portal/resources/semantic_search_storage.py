@@ -1,6 +1,6 @@
 """Saved search results and the projection of their current task generation."""
 
-from datetime import datetime, timezone
+from management_common.clock import utc_now
 
 from psycopg.types.json import Jsonb
 from management_common.tasks.schema import task_table as table
@@ -135,7 +135,7 @@ def save(connection, record):
     ):
         raise SearchRunSuperseded("search task lease expired")
     if not existing:
-        created = instant(record.get("created_at")) or datetime.now(timezone.utc)
+        created = instant(record.get("created_at")) or utc_now()
         payload = {
             "search_id": search,
             "surface": record["surface"],

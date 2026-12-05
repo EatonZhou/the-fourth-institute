@@ -14,7 +14,7 @@ MESSAGE_PAIR_READS = frozenset({
 })
 
 CHAT_READS = MESSAGE_PAIR_READS | {
-    "read_chat_messages", "chat_replies", "latest_chat_message", "chat_message", "chat_message_ordinal",
+    "read_chat_messages", "chat_replies", "latest_chat_message", "chat_message", "chat_message_ordinal", "chat_message_position",
     "read_chat_messages_many", "read_chat_messages_through_turn", "read_chat_message_page",
     "read_input_history", "chat_actor_activity", "chat_actor_activity_page",
     "chat_activity_page_token", "chat_activity_page_boundary", "chat_conversation_summaries",
@@ -26,7 +26,7 @@ CHAT_READS = MESSAGE_PAIR_READS | {
     "message_agent_ids_many", "subagent_id", "trace_sequence_id", "agent", "read_sequence",
     "input_history_predecessor", "trace_length", "execution", "retained_history_page",
     "retained_tool_evidence", "latest_input_execution", "terminal_input_execution",
-    "recent_input_executions", "question_candidate_page", "undelivered_interrupted_outputs",
+    "recent_input_executions", "undelivered_interrupted_outputs",
 }
 
 COMMANDS = frozenset({

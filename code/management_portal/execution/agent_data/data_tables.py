@@ -232,4 +232,7 @@ def initialize_agent_data(connection: Any) -> None:
     from management_common.state import changes
 
     changes.install(connection)
-    changes.install_sources(connection, changes.STATE, "agent", connection.execute("SELECT current_schema()").fetchone()[0])
+    from management_common.feature_contributions import state_declarations
+    schema = connection.execute("SELECT current_schema()").fetchone()[0]
+    for declaration in (changes.STATE, *state_declarations()):
+        changes.install_sources(connection, declaration, "agent", schema)

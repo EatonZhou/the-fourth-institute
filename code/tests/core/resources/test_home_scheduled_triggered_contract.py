@@ -76,7 +76,7 @@ def _monitor(case_name: str) -> dict:
                         title="脚本维护", script_paths=["/jobs/维护.py"],
                         last_run={"status": "succeeded", "path": "/jobs/维护.py", "started_at": "2026-09-29T00:00:00Z"})
     return {
-        "schema": "tfi.scheduled_triggered_monitor.v1",
+        "schema": "tfi.scheduled_triggered_monitor",
         "status": "error" if case_name == "lineage_errors_visible_with_valid_neighbor" else "ok",
         "loaded": True,
         "items": [resident],

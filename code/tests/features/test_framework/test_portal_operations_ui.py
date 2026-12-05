@@ -4,6 +4,7 @@
 """
 
 import os
+import pytest
 from pathlib import Path
 
 from management_portal.features.test_framework import slots
@@ -128,7 +129,8 @@ def test_portal_operations_ui():
         lease.release()
 
 
-def test_colab_device_uses_configured_run_script():
+@pytest.mark.parametrize("device_access", [True, False])
+def test_colab_device_uses_configured_run_script(device_access):
     import re
 
     from playwright.sync_api import expect, sync_playwright
@@ -182,8 +184,10 @@ def test_colab_device_uses_configured_run_script():
                   return {resource_id: "device_fixture", resource_type: "device", attributes};
                 if (name === "ResolveResource" && args.address === "device_fixture")
                   return {target: {device_id: "device_fixture"}, resource: attributes};
-                if (name === "GetPortalOperationBinding" && args.operation === "colab_session")
+                if (name === "GetPortalOperationBinding" && args.operation === "colab_session" && args.resource_id === "device_fixture") {
+                  if (!window.deviceAccess) throw Error("permission denied");
                   return {lineage_id: "lineage_ops", path: "/fixture/colab_session.py", runtime: "python"};
+                }
                 if (name === "GetDeviceStatus") return {devices: []};
                 if (name === "RunScript") return {script_run_id: "script_run_fixture", status: "running"};
                 if (name === "GetScriptRun") {
@@ -193,6 +197,7 @@ def test_colab_device_uses_configured_run_script():
                 throw Error(name);
               }};
             }""")
+            page.evaluate("allowed => { window.deviceAccess = allowed; }", device_access)
             page_errors = []
             page.on("pageerror", lambda error: page_errors.append(str(error)))
             page.add_script_tag(url="http://portal.test/static/resource_catalog.js")
@@ -201,6 +206,12 @@ def test_colab_device_uses_configured_run_script():
             page.wait_for_function("calls.length || document.querySelector('[data-colab-session]')")
             assert not page_errors, page_errors
             colab = page.locator("[data-colab-session]")
+            if not device_access:
+                page.wait_for_function("calls.some(call => call.name === 'GetPortalOperationBinding')")
+                expect(page.get_by_role("link", name="Colab CLI 使用文档")).to_be_visible()
+                expect(colab).to_have_count(0)
+                assert page.evaluate("calls.every(call => call.name !== 'RunScript')")
+                return
             colab.get_by_role("combobox", name="硬件").select_option("A100")
             colab.get_by_role("button", name="启动会话").click()
             expect(colab.get_by_role("status")).to_have_text("会话已启动")

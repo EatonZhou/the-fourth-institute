@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-01'
 version:
-  number: 53
+  number: 54
   created_at: "2026-09-01"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-12-05T05:12:50Z"
+  updated_at: "2026-12-05T19:21:34Z"
   updated_by:
     user: ""
-    agent: "resident_e8b66d1ae69d"
+    agent: "resident_6199a7a36480"
 importance: 7
 metaness: 2
 ai_generated: false
@@ -27,8 +27,8 @@ links:
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/home.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/views/resident_recommendation_backend.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/views/resident_discovery_client.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_resident_discovery_service.js
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/lineage_workbench.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_resident_discovery_service.mjs
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/lineage_workbench.mjs
   - /opt/tfi/the-fourth-institute-dev/code/tests/core/web/test_resident_recommendation_backend.py
   - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_resident_discovery_internal_contract.py
   - /opt/tfi/the-fourth-institute-dev/code/tests/core/web/test_resident_discovery_portal.py
@@ -40,7 +40,7 @@ links:
   - decision_0f57656a2acd
   - decision_34158fdd4078
   - decision_b1ab45c4b3ec
-  - decision_5bf5bfbd52cb
+  - docs/providers/resident-fork.md
   - decision_15f7df737ed5
   - decision_3e07c6d35cac
   - decision_d19b9909a674
@@ -88,7 +88,7 @@ Portal 中有大量长期存在的 Resident，每个都带着自己的对话历�
 
 - **每个推荐的 Resident 显示为一张卡片。** 卡片包含 Resident 名称、所属 Lineage 名称或 ID、推荐理由和可信度，并同时提供“打开”和“Fork”两个按钮；模型建议的那个按钮带“（推荐）”字样和强调样式，用户仍然可以选另一个。
 - **模型单独建议 Fork 时，另显示一张 Fork 建议卡片。** 卡片说明来源 Resident、来源 Lineage、理由和建议的新名称，并提供“Fork（推荐）”按钮。
-- **“打开”直接进入该 Resident 的对话；“Fork”打开正式的 Fork 表单。** 用户可以在 Fork 表单中检查名称和上下文方式后再创建（decision_5bf5bfbd52cb）。候选在推荐之后被删除或权限变化时，打开和 Fork 的正式入口会重新检查权限并报告失败。
+- **“打开”直接进入该 Resident 的对话；“Fork”打开正式的 Fork 表单。** 用户可以在 Fork 表单中检查名称和上下文方式后再创建（docs/providers/resident-fork.md）。候选在推荐之后被删除或权限变化时，打开和 Fork 的正式入口会重新检查权限并报告失败。
 - **推荐 Resident 不能接单时，结果来自目录检索。** 消息区以“目录检索回退”标明，说明这些结果按目录匹配给出，没有经过模型分析；刷新后仍保持这一标记。
 - **按钮使用统一的紧凑样式。** 查询提交、结果动作和 Fork 建议的按钮文字与正文同一大小；推荐状态用颜色、边框和背景区分，较长的动作名称在窄窗口中自然换行。
 
@@ -130,7 +130,7 @@ Portal 中有大量长期存在的 Resident，每个都带着自己的对话历�
 ### 推荐怎样判断
 
 - **推荐 Resident 按以下要求作答：** 用户明确指定数量时遵守本次上限；没有指定时尽量给出 3–5 个相关 Resident 的排序清单。不用无关 Resident 凑数；区分“要找的目标”和“提到的证据来源”；主要职责比话题相近更重要，辅助专长不等于职责；上下文合适时选 `open`，适合作为起点但任务是独立分支时选 `fork`；每个推荐单独给出可信度 `high`、`medium` 或 `low`；没有合适候选时返回空列表并在 summary 中说明原因。
-- **回复必须是一个 JSON 对象。** 回复可以是纯 JSON，也可以放在 Markdown 代码块中。系统把它整理成 `tfi.resident-discovery.recommendation.v2` 格式，字段为 `summary`、`recommendations`、`fork_advice`，以及标明来源的 `fallback`、`fallback_reason` 和 `recommendation_source`。
+- **回复必须是一个 JSON 对象。** 回复可以是纯 JSON，也可以放在 Markdown 代码块中。系统把它整理成 `tfi.resident-discovery.recommendation` 格式，字段为 `summary`、`recommendations`、`fork_advice`，以及标明来源的 `fallback`、`fallback_reason` 和 `recommendation_source`。
 - **整理规则保证结果只指向候选中的 Resident：**
   - 推荐项的 Resident ID 必须在候选快照中，重复的只保留第一项，项数不超过 `limit`；
   - 理由最多 800 字符，summary 最多 1000 字符；
@@ -214,7 +214,7 @@ Portal 通过 `ResidentDiscoveryClient` 调用 SocietyService 的 `resident` 领
 
 默认候选只包含独立 Resident 和最外层 Family 门面；Family 成员、Router、Steward 与内层门面不进入外部默认候选。目录保留内部记录，供授权的显式摘要读取使用。候选可见性与全局写作责任分开：所有 Family 成员和门面都不进入全局摘要队列。归属在认领、证据读取、提交及重建请求时重新核对，旧全局认领不能覆盖已归 Family 管理的摘要。
 
-Family 成员用 GetResidentSummaries（include_maintenance）读取版本与漏写轮次、用 UpdateResidentWorkSummary 自写累计摘要；Steward 用 `UpdateResidentSummaryConsolidation` 归纳阶段与长期层，按需用 `UpdateFacadeSummary` 写门面摘要并保存成员内容、名单和职责的 source_versions。正文统一保存在 work_summary_layers，work_summaries 只保存内容版本、作者、时间和汇总来源，work_summary_rounds 单独保存输入覆盖；省略 summary 的无新增确认不增加版本或改变作者。GetResidentSummaries、搜索及路由读取同一时间层的当前投影，不再持久保存合成正文或按内部/外部选择两份摘要。待归纳输入按身份保存，轮次数量只在读取时计算；运行读取不从旧计数补推覆盖。全局摘要职责只为独立 Resident 运行下述证据与认领流程；它的模型设置不变。Family 工作流见 decision_44cf587c1721。
+Family 成员用 GetResidentSummaries（include_maintenance）读取版本与漏写轮次、用 UpdateResidentWorkSummary 自写累计摘要；Steward 用 `UpdateResidentSummaryConsolidation` 归纳阶段与长期层，按需用 `UpdateFacadeSummary` 写门面摘要并保存成员内容、名单和职责的 source_versions。正文统一保存在 work_summaries.layers，同一行保存内容版本、作者、时间和汇总来源，work_summary_rounds 单独保存输入覆盖；省略 summary 的无新增确认不增加版本或改变作者。GetResidentSummaries、搜索及路由读取同一时间层的当前投影，不再持久保存合成正文或按内部/外部选择两份摘要。待归纳输入按身份保存，轮次数量只在读取时计算；运行读取不从旧计数补推覆盖。全局摘要职责只为独立 Resident 运行下述证据与认领流程；它的模型设置不变。Family 工作流见 decision_44cf587c1721。
 
 
 独立 Resident 的全局摘要维护分两步完成，机械部分和写作部分由不同的执行者负责。
@@ -230,7 +230,7 @@ Family 成员用 GetResidentSummaries（include_maintenance）读取版本与漏
 
 目录同步只为真正变化的投影生成新行版本。身份元数据、active、discovery_visible及global_summary_managed在同一UPSERT中比较并更新；全部相同的再次刷新不执行物理UPDATE。可见性或重新激活即使元数据指纹未变也须生效，不能用指纹相等提前跳过这些字段；元数据及全局摘要归属变化继续按原规则排摘要任务，Family归属取消全局摘要任务。调度检查时间、租约和真实新事实仍由各自流程按需要记录。
 
-每份全局认领有 30 分钟租约，到期未提交的退回队列。放弃或失败稍后重试，连续 6 次失败后搁置，直到该 Resident 的对话再次变化。认领记录其依据的摘要内容版本；提交时若该版本已变，拒绝旧结果并重新排队。写作运行的 Provider、模型、推理强度和账号等证据元数据保存在 snapshots，累计正文保存在 work_summary_layers，实际作者与内容修订保存在 work_summaries；换写作模型仍通过承担者运行设置或更换承担者完成。
+每份全局认领有 30 分钟租约，到期未提交的退回队列。放弃或失败稍后重试，连续 6 次失败后搁置，直到该 Resident 的对话再次变化。认领记录其依据的摘要内容版本；提交时若该版本已变，拒绝旧结果并重新排队。写作运行的 Provider、模型、推理强度和账号等证据元数据保存在 snapshots，累计正文保存在 work_summaries.layers，实际作者与内容修订保存在 work_summaries；换写作模型仍通过承担者运行设置或更换承担者完成。
 
 ### 权限
 
@@ -254,7 +254,7 @@ Family 成员用 GetResidentSummaries（include_maintenance）读取版本与漏
 - Which Resident 在五层组织与导航中的位置：decision_3e07c6d35cac。
 - 推荐与摘要承担者分别登记在应用配置表 `application_targets` 的 `resident_discovery`、`resident_summary` 两行中。
 - 投递消息与等待回复的共享适配层：decision_725dedbe89b2；可追踪的 Event → Effect 派发：decision_4adcc1ff2f2c。
-- Fork 的上下文方式与来源证明：decision_5bf5bfbd52cb。
+- Fork 的上下文方式与来源证明：docs/providers/resident-fork.md。
 - 共享 Chat Workspace：decision_f560803947c6。
 
 ### 共享摘要的职责范围

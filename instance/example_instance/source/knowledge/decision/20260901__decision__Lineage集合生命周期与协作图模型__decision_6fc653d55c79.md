@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-01'
 version:
-  number: 63
+  number: 64
   created_at: "2026-09-01"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-12-05T09:26:02Z"
+  updated_at: "2026-12-05T19:21:31Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -44,7 +44,7 @@ links:
   related:
   - decision_ae422b92c6f3
   - decision_d19b9909a674
-  - decision_5bf5bfbd52cb
+  - docs/providers/resident-fork.md
   - decision_1b2bdf5c33d6
   - decision_5b5653c3eaa5
   - decision_4637ca4a69e2
@@ -54,7 +54,7 @@ links:
   - decision_898b8911a2ff
   - decision_71aa039e3211
   - decision_d918ebebc062
-  - decision_c47a13e8b962
+  - docs/routing/session-account-switch.md
   - decision_3e07c6d35cac
   supersedes: []
   derived_from: []
@@ -66,7 +66,7 @@ Portal 让多个长期存在的 Agent 身份围绕一项工作组成协作集合
 相关规范：
 - HATG 的对象、端口、连线和运行语义见 decision_4adcc1ff2f2c。
 - SocietyService 的进程、锁和恢复见 decision_1b2bdf5c33d6。
-- Fork 的上下文继承方式见 decision_5bf5bfbd52cb。
+- Fork 的上下文继承方式见 docs/providers/resident-fork.md。
 - Project 层 Lineage 和组织导航见 decision_3e07c6d35cac。
 - 相关指令的参数见 decision_4637ca4a69e2（Lineage 定义）、decision_d19b9909a674（Resident）和 decision_6591e7793116（组织与分工）。
 
@@ -110,7 +110,7 @@ HATG 页面的画布把 Resident 和 Program 组件都画成卡片。Resident �
 
 **每个成员都有 HATG 节点。** 不存在"属于 Lineage 但不在图上"的成员。没有连线、没有放进 Function Block、来自 Fork 或属于个人用途的 Resident 都照常显示。页面的筛选和折叠只影响显示，不改变成员集合或权限。
 
-**创建身份和确定归属是同一个操作。** 创建 Resident 或 Fork 时，归属随身份一起提交，提交后立刻出现在该 Lineage 的 HATG 中。普通登记准备身份、成员关系、工作区和运行设置，不因此派发模型业务。Fork 的上下文、原生会话准备及首轮压缩有独立初始化前置，不能一概推迟到第一条业务消息；具体合同见 decision_5bf5bfbd52cb。
+**创建身份和确定归属是同一个操作。** 创建 Resident 或 Fork 时，归属随身份一起提交，提交后立刻出现在该 Lineage 的 HATG 中。普通登记准备身份、成员关系、工作区和运行设置，不因此派发模型业务。Fork 的上下文、原生会话准备及首轮压缩有独立初始化前置，不能一概推迟到第一条业务消息；具体合同见 docs/providers/resident-fork.md。
 
 **离开 Lineage 只有两条路：迁移或删除。**
 - 迁移：用 `MoveLineageObjects` 迁到别的 Lineage，保留身份。
@@ -125,7 +125,7 @@ HATG 页面的画布把 Resident 和 Program 组件都画成卡片。Resident �
 
 **有未结束任务时不能换 Project。** Lineage 还有排队、运行或正在停止的任务时，修改 Project 被拒绝。这样可以避免任务用到的工作区、Resource 和权限在中途变化。换 Project 后，Lineage 目录会搬到目标 Project 的 `agents/` 下。
 
-**Project 层 Lineage 使用同一种 Lineage。** 它通过 `project_lineage_entries` 登记为 Project 入口，接口派生 `principal_hierarchy.level=project`，并在图中引用同 Project 各子 Lineage 的 leader。这些引用复用原 `resident_id`，不复制身份，也不改变被引用 Resident 的归属，因此在上层图里删除引用不会删除下层 Resident。详见 decision_3e07c6d35cac。
+**Project 层 Lineage 使用同一种 Lineage。** 它通过 `lineages.is_project_entry` 登记为 Project 入口，接口派生 `principal_hierarchy.level=project`，并在图中引用同 Project 各子 Lineage 的 leader。这些引用复用原 `resident_id`，不复制身份，也不改变被引用 Resident 的归属，因此在上层图里删除引用不会删除下层 Resident。详见 decision_3e07c6d35cac。
 
 ### 权限与 Leader
 
@@ -236,7 +236,7 @@ leader 运行前读取当前成员、Program、Graph State 和待协调事实的
 
 ### Fork 的起步上下文
 
-Fork 固定来源 Resident 的有效上下文窗口，并为新身份准备独立的上下文与会话。模式选择、完整轮次边界、初始化状态、失败恢复与幂等入口以 decision_5bf5bfbd52cb 为唯一权威。成员关系提交不代表初始化已完成；初始化未就绪时保留原输入排队，不改写用户选择或回退为完整上下文投递。
+Fork 固定来源 Resident 的有效上下文窗口，并为新身份准备独立的上下文与会话。模式选择、完整轮次边界、初始化状态、失败恢复与幂等入口以 docs/providers/resident-fork.md 为唯一权威。成员关系提交不代表初始化已完成；初始化未就绪时保留原输入排队，不改写用户选择或回退为完整上下文投递。
 
 三种来源记录分开保存，互相不能推断：
 - 继承边：图上的关系；
@@ -308,7 +308,7 @@ Family 成员迁出时离开它的 Family，规则见 decision_44cf587c1721 的�
 - 画布删除；
 - `ApplyLineageChanges` 的删除 Resident 操作；
 - `ApplyLineageChanges` 中的 Resident 删除；
-- 调用 `DeleteResident` 的 Effect。
+- 通过图编辑删除普通 Resident 的 Effect。
 
 删除时，服务删除 residents 中的身份行，在统一删除记录中记录原身份、删除时间与操作者，并移除有效成员关系、模型会话、图中引用和自有工作区。删除提交失败时，删除状态和图保持原样。页面保留直接删除确认，不提供恢复入口；确认说明对话与运行轨迹保留。正常列表、调度与消息投递排除已删除身份，按 ID 的历史读取继续检查权限。
 

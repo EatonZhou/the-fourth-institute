@@ -63,7 +63,7 @@ def wire_request(
     if normalized_operation not in {"create", "update", "upsert"}:
         raise ValueError("未知的 Program wire 保存操作")
     if normalized_operation == "update" and not requested_id:
-        raise ValueError("UpdateWire 需要 wire_id")
+        raise ValueError("ApplyLineageChanges 更新连线需要连线 ID")
     return requested, requested_id, normalized_operation
 
 
@@ -293,7 +293,7 @@ def save_wire(
         None,
     )
     if normalized_operation == "create" and existing:
-        raise ValueError("CreateWire 不能覆盖已有 wire")
+        raise ValueError("ApplyLineageChanges 创建连线不能覆盖已有连线")
     if normalized_operation == "update" and not existing:
         raise KeyError("program wire not found")
     existing_client_key = str(

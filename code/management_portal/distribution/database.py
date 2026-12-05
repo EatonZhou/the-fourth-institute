@@ -18,7 +18,7 @@ from copy import deepcopy
 from dataclasses import dataclass
 from pathlib import Path
 
-import psycopg
+from management_common.postgres.database import pooled_connection
 from psycopg import sql
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
@@ -690,6 +690,6 @@ def _archive_pre_data(ddl):
 
 @contextmanager
 def read_snapshot():
-    with psycopg.connect(portal_database_url(), row_factory=dict_row) as connection:
+    with pooled_connection(portal_database_url(), row_factory=dict_row) as connection:
         connection.execute("BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
         yield DatabaseSnapshot(connection)

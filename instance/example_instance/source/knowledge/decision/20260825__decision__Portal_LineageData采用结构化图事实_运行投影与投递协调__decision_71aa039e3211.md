@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-08-25'
 version:
-  number: 85
+  number: 86
   created_at: "2026-08-25"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-12-05T13:47:51Z"
+  updated_at: "2026-12-05T19:21:28Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -136,7 +136,7 @@ Family 个人设置中，family_chat_preferences 分开保存 muted_member_ids�
 | lineage_program_work | 按 Lineage、集合及对象键保存事件源游标、算子状态、投递档案、待送事件及到期通知。 |
 | workspace_handoff_work | 以 kind 区分 Workspace 交接和上下文吸收进度。 |
 | `effect_work` | Effect 的未完成执行检查点 |
-| lineage_move_operations / resident_creation_operations | 当前跨 Lineage 移动与 Resident 创建工作。 |
+| resident_creation_operations | Resident 创建工作。跨 Lineage 批次的图提交回执与各 Resident 的迁移任务在统一任务中关联。 |
 | `family_relay_entries` | 按门面、消息和记录类别保存 Family 转交及恢复事实。 |
 | `resident_mailbox_progress` | Mailbox 消费与输入组装进度；消息仍只在 Mailbox |
 | `lineage_shared_state` | 显式共享状态单元 |
@@ -149,7 +149,7 @@ Program 工作状态按对象加锁和读取。每个事件源、连线、算子
 
 Program 工作对象在写入时规范化。事务仅处理触及的对象，校验 ID，去重并截断游标列表，将计数限制为非负整数，并按限额整理待投递内容。整组与单对象查询直接读取已存字段。连线恢复继续使用持久的 `owner_recovery_checked` 标记。
 
-SocietyService 启动时恢复待办、执行协调与日常维护，并在配置启用时同步模板。启动与读取均不依据规范化规则编号扫描、重建或回写 Program 工作对象。发现实际结构不符合领域契约时，先记录受影响对象和具体字段；确需维护时单独处理。图修订、写入锁和并发条件继续由原 owner 校验。2026-10-19 上线时的核验覆盖当时 33 个有运行数据的非个人 Lineage。
+SocietyService 启动时恢复待办、执行协调与日常维护，并在配置启用时同步模板。启动与读取均不依据规范化规则编号扫描、重建或回写 Program 工作对象。发现实际结构不符合领域契约时，先记录受影响对象和具体字段；确需维护时单独处理。图修订、写入锁和并发条件继续由原 owner 校验。
 
 ### Resident
 
@@ -240,7 +240,7 @@ Resident 对话流在一个事务中提交状态、输入状态和新事件；�
 
 当前活动作为界面观察值更新，读取者经公共变化通知重读活动快照。活动不写永久 conversation_events，也不推进对话游标。WatchConversationEvents 和游标补读只返回已记录事件。
 
-LineageData 保存事件的外层结构（类型、所指对象、时间和内容）与对话状态。完整的消息正文和模型对话记录归 AgentData 保存：事件记录发生了什么和先后顺序，模型内容正文以当前 trace 为准，纯 UI 通知归运行记录。转发器和游标补读在送出事件前，按消息 ID 一次批量通过聊天服务取当前的内容消息或运行通知填进事件，结束的输入同时填上最终回复；trace 中已经没有的消息，事件不带内容、标 `payload_omitted`，读取方改读快照（ET 10-07）。
+LineageData 保存事件的外层结构（类型、所指对象、时间和内容）与对话状态。完整的消息正文和模型对话记录归 AgentData 保存：事件记录发生了什么和先后顺序，模型内容正文以当前 trace 为准，纯 UI 通知归运行记录。转发器和游标补读在送出事件前，按消息 ID 一次批量通过聊天服务取当前的内容消息或运行通知填进事件，结束的输入同时填上最终回复；trace 中已经没有的消息，事件不带内容、标 `payload_omitted`，读取方改读快照。
 
 ## Resident 投影任务的领取、确认与重试
 

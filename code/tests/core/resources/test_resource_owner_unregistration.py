@@ -17,7 +17,7 @@ from management_portal.resources.providers import collaboration
 
 
 class OwnerUnregistration(unittest.TestCase):
-    def test_collaboration_owner_can_confirm_tombstone_on_another_rpc_thread(self):
+    def test_collaboration_owner_can_confirm_deletion_record_on_another_rpc_thread(self):
         for kind in ('resident', 'lineage'):
             with self.subTest(kind=kind):
                 rid = kind + '_111111111111'

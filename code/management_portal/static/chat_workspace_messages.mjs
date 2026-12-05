@@ -1,4 +1,3 @@
-// @classic PortalChatWorkspaceMessages
 export default (() => {
   // One message in the list: its role and identity, the author header and avatar,
   // the references and attachments it carries, its action menu, the quote and copy
@@ -267,10 +266,8 @@ export default (() => {
       if (!messageAvatarLoad) {
         const { loadAsset } = window.PortalUIPrimitives;
         void loadAsset("/static/portal_resident_avatar.css").catch(() => {});
-        // An older copy of the avatar module (loaded by another part of the page)
-        // lacks what Chat calls, so Chat loads the current one over it.
-        messageAvatarLoad = loadAsset("/static/portal_resident_avatar.js", { ready: () => window.PortalResidentAvatar })
-          .then(() => loadAsset("/static/portal_user_avatar.js", { ready: () => window.PortalUserAvatar?.messageAvatarHtml }))
+        messageAvatarLoad = import("/static/portal_resident_avatar.mjs")
+          .then(() => import("/static/portal_user_avatar.mjs"))
           .catch(error => { messageAvatarLoad = null; throw error; });
       }
       messageAvatarLoad.then(() => window.PortalUserAvatar.bind(root)).catch(() => {});

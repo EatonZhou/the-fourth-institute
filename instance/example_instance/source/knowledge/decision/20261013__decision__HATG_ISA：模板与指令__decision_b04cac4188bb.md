@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-10-13'
 version:
-  number: 82
+  number: 83
   created_at: "2026-10-13"
   created_by:
     user: ""
     agent: "resident_e8fc8c899f00"
-  updated_at: "2026-12-05T09:26:10Z"
+  updated_at: "2026-12-05T19:21:57Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -21,7 +21,7 @@ links:
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/templates/__init__.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/lineage_templates.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/lineage_template_graph.js
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/template_store.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/template_store.mjs
   related:
   - decision_898b8911a2ff
   - decision_5b5653c3eaa5
@@ -214,7 +214,7 @@ Effect DSL 内的替换使用脚本专用转义器。在带引号的脚本文本
 
 `templates` 是独立 DomainDatabase 域。`templates` 表按 `template_id` 保存模板正文、参数、元数据与版本审计，`targets`、`parameters`、`body` 使用 JSON 字段，并可由 `installed_from_store_id`、`installed_store_version`、`installed_store_hash` 记录个人副本的安装来源与安装时的内容哈希。`template_store_items` 表按 `store_id`（格式 `store-<12位小写十六进制>`，不占用统一资源类型前缀）保存发布快照、源模板 `source_template_id`、发布者 `publisher`、上架版本 `version`、版本说明 `release_note`、内容哈希 `content_hash`、版本历史元信息 `versions` 与上架标记 `active`。`GetTemplate` 与 `ListTemplates` 返回模板时附带 `published_store`（该模板对应的商店条目摘要）与 `store_status`（安装来源、已装版本、最新版本、是否有更新 `has_update`、本地内容哈希是否已偏离安装版本 `locally_modified`）。两张表都不保存 Lineage 中的已施加实例，Function Block 归属和图元素仍由 Lineage 存储负责。
 
-`installed_builtins` 表保存 `builtin_key` 与安装时间，区分“从未安装”和“安装后主动删除”。新版本带来的新 builtin_key 首次出现时自动安装；已经安装后被删除的模板不会因服务重启或刷新重新出现。
+`builtin_template_sources` 表保存 `builtin_key` 与安装时间，区分“从未安装”和“安装后主动删除”。新版本带来的新 builtin_key 首次出现时自动安装；已经安装后被删除的模板不会因服务重启或刷新重新出现。
 
 内置 ID 根据 builtin_key 稳定生成：`template_` 加上 `SHA256("builtin-template:" + builtin_key)` 的前 12 位小写十六进制字符。`builtin_source` 记录上次安装或刷新所依据内容的哈希。当前存储内容仍与该哈希一致时，代码中的更新可以刷新条目并递增版本；内容已被用户改过时保留用户内容。哈希覆盖模板内容字段，不把审计字段当作用户编辑。
 
@@ -504,7 +504,7 @@ Family 配方 role_templates 按角色键引用同一模板 ID；新组装解析
 
 Router／Steward 接口保持原协议：target 仅本层直属成员或本 Family Steward，嵌套 Family 经门面；输出 target／confidence／scope／continue_previous 或 disposition:notice。忙碌不等于缺口；缺口由 Steward 复核后调用 RelayRequest、失败未转交的请求用 RequeueMessage 重开、必要改派 ReassignRequest 与完成归档 ResolveRelayedRequest 各保留原意义与理由。低置信复核可能已转交，不能重复 relay。原请求、角色任务、成员副本 ID 不混用；取消不复活，重复重试保持原 ID，冻结唯一上一轮、缺失 null 与按需 GetRelayContext 均不变。角色名称不授予权限，不开启 Router／Steward 逐轮摘要任务。
 
-### 工坊模板上下文、外部绑定与唯一 Family（2026-11-26）
+### 工坊模板上下文、外部绑定与唯一 Family
 
 工坊相机沿用 Portal 控制器，提供放大、缩小、比例、100%、适配、平移和滚轮。相机、悬停摘要、菜单、职责局部图和展开属于组件视图，不改变正文、dirty、内容历史或 revision；节点持久位置仍为编辑。各面板草稿和相机独立，空白新稿保持空白。
 
@@ -526,7 +526,7 @@ Steward 的 organization 仅接 Family 初始化与名册变化。门面告知�
 
 角色和组织配方图的拖动、展开与相机属于每个面板、每个编辑资源的持久视图状态；重绘、选中、Menu、隐藏恢复及整页刷新保持位置，不进入模板正文、dirty 或 Undo。结构／职责模板的节点位置写入 body.layout，是可撤销的正文编辑。“整理”复用 HATG 分层布局：结构模板产生一步正文历史，配方图重置视图位置。适配保留约 60% 的可读下限；较大结构以主链为中心并可平移浏览。绑定在外侧，同名事件按来源区分；按钮缩放以可用视口中心为锚点。工具箱拖入组合整体避让已有节点。
 
-工坊图标聚焦已有工坊；只有“新建模板”明确新开空白稿。列表／JSON 切换不把未填写的默认字段写入正文；实际编辑、无效草稿和助手新修改仍受保护。原语条仅在结构图视图出现。空白无内容的新稿不启用 Save；填写内容后沿既有校验及保存边界操作。标题保持在顶栏，信息卡不移动标题控件；时间参数使用 time 类型，数字参数引用保持为引用。菜单、检查器、工具提示、商店详情和助手入口遵循组件边界及 Portal 主题，窄屏保存可达。
+工坊图标聚焦已有工坊；只有“新建模板”明确新开空白稿。列表／JSON 切换不把未填写的默认字段写入正文；实际编辑、无效草稿和助手新修改仍受保护。工具栏在各视图常驻，结构图编辑提供原语与流控分栏。空白无内容的新稿不启用 Save；填写内容后沿既有校验及保存边界操作。标题保持在顶栏，信息卡不移动标题控件；时间参数使用 time 类型，数字参数引用保持为引用。菜单、检查器、工具提示、商店详情和助手入口遵循组件边界及 Portal 主题，窄屏保存可达。
 
 商店下架权限为发布者或对公共内容有 @admin 的调用者；不能用“非发布者”推断“无管理员权限”。方案若授予全员公共内容管理权，一般用户同样具有该操作；收窄方案中没有对应权限者不显示下架。发布者显示公开名称，ID 继续作为协议归属；搜索无匹配与空分组分别提示，分组显示数量，详情区标注版本说明／模板说明并显示当前选中卡片。
 
@@ -542,9 +542,8 @@ Steward 的 organization 仅接 Family 初始化与名册变化。门面告知�
 
 从角色或 Family 打开的职责使用源模板编辑器。另存并替换引用逐级更新当前路径；内置或他人模板复制为个人可编辑模板。删除存在引用的源模板须确认引用方 ID，已有 Function Block 保留。商店角色快照内含职责快照；安装在一个事务内改写为个人职责 ID，同一商店职责及版本的已有安装会复用。角色预览可直接安装整组，再编辑个人副本。
 
-## 更新（2026-11-30）：模板只作用于普通 Resident、原语条与视图按钮
+## 模板只作用于普通 Resident、原语条与视图按钮
 
-这一节记录已确认的设计更新，依据是 decision_13725a7900f6 的“原语收敛与模板的施加对象”。本条目前文仍保留更新前的写法，凡是与本节冲突的地方，以本节为准；实现完成并验收后，再把前文整体改写为新写法。
 
 **模板只作用于普通 Resident。** 结构模板的角色来源只保留 `from: target`（施加时选择的目标 Resident）和 `from: new`（新建 Resident）。施加到哪个 Resident 由施加的人决定，Lineage Leader 不进入模板契约。受影响的前文内容：
 - “structure”一节中的 `from: lineage_leader` 与 `from: fork`。
@@ -553,12 +552,11 @@ Steward 的 organization 仅接 Family 初始化与名册变化。门面告知�
 - 内置模板表中的 Leader Pulse：改为“定期检查进展”（progress_check），这是一项职责模板，作用于施加时选择的目标 Resident，按 interval_seconds 投递 prompt，可以施加到任何 Resident，包括担任 Leader 的 Resident。
 - `targets` 的自动计算：有 `from: target` 角色时为 resident，否则为 canvas。
 
-**原语条与检查器。** 工坊原语条只有一组：Resident、Event、Effect、Seed、黑板。Resident 按钮展开后选择“新建 Resident”或“目标 Resident（留空，施加时绑定）”，检查器中可以切换来源；拖放默认新建。循环、Filter、Selector、Reducer 不再作为组件加入。检查器在执行节点上编辑输入端口“任一到达／全部到齐才做”和输出端口“全部送出／由节点挑选”，在触发线上编辑阀门条件、次数上限（按每次触发来源计数）及达到上限后的去向。内置“循环评审”在评审选择“完成”输出，或回流线达到次数上限时结束循环。运行时规则见 decision_4adcc1ff2f2c 的同日更新。
+**原语条与检查器。** 工坊工具栏分为原语和流控。原语包括 Resident、Event、Effect、Seed、黑板。Resident 按钮展开后选择“新建 Resident”或“目标 Resident（留空，施加时绑定）”，检查器中可以切换来源；拖放默认新建。循环、Filter、Selector、Reducer 不再作为组件加入。检查器在执行节点上编辑输入端口“任一到达／全部到齐才做”和输出端口“全部送出／由节点挑选”，在触发线上编辑阀门条件、次数上限（按每次触发来源计数）及达到上限后的去向。内置“循环评审”在评审选择“完成”输出，或回流线达到次数上限时结束循环。运行时规则见 decision_4adcc1ff2f2c 的端口与连线契约。
 
 **视图按钮。** 工坊顶栏的视图切换是一个按钮，固定显示“视图”（英文界面为 View）；展开后列出图、列表、JSON，并高亮当前视图。切换视图不算作修改。
-## 更新（2026-12-01）：职责存回角色、统一模板信息卡、交办与 Seed
+## 职责存回角色、统一模板信息卡、交办与 Seed
 
-本节记录已确认的设计更新，依据为 decision_13725a7900f6 同日更新节。与前文“职责模板引用与单条 HATG 视图的实现契约”、模板目录分组及探索模块冲突时，以本节为准；ET 同意后再整体改写前文。
 
 **角色的职责存在角色里。** 角色模板的 `duties[]` 保存每条职责的完整内容（一句话描述、结构、指南记忆、触发提示词、参数、绑定空位），组织模板同样保存自己持有的组织职责；组织仍按 ID 引用角色。Router、Steward、Family 的职责不在工具箱“职责”栏单独出现，原周期组织回顾也并回 Steward。打开角色里的一条职责时，顶部提供“保存为独立职责”（在信息卡里叫“固定到工具箱”）：复制出一份归调用者所有的职责模板，出现在“职责”栏，并记录它来自哪个角色的哪条职责；之后两边各自修改，互不同步。职责之间的元素引用与交接、组织参数下传、单条职责 HATG 视图和路径导航保持不变，依赖方与被依赖方都在同一角色或组织之内解析。运行中的 Family 不重建，同样输入下运行正文不变。
 
@@ -573,9 +571,8 @@ Save、Save As、发布仍在顶栏。信息卡里的修改与图、Menu、JSON 
 
 角色和组织在 `body.duties` 中按顺序保存 `{key, title, parameters, body}`。施加的职责实例在 `duty.parameters.source` 记录持有模板 ID、版本和 `duty_key`。固定生成的个人结构模板在 `body.source_duty` 记录这三个字段。组织仍以 `role_templates` 引用角色。Seed 检查器从已连接的候选来源 Resident 生成候选，调用 `GenerateSeedCandidates(lineage_id, seed_id, preset, count, task)`，其中 `preset` 为 `idea` 或 `plan`，数量为 1 到 12。
 
-## 更新（2026-12-02）：工坊流控栏、全界面工具栏、黑板与判断节点样式、图例与交办弹卡
+## 工坊流控栏、全界面工具栏、黑板与判断节点样式、图例与交办弹卡
 
-本节记录已确认的设计更新，依据 decision_13725a7900f6 同日更新节，落地任务见 plan_77bc20604d07。与前文“原语条只有一组”“原语条仅在结构图视图出现”“Agent Loop 在组织分组”“选中交办切换整页编辑器”冲突时，以本节为准；整体改写前文前保留原文。
 
 1. **工具栏常驻与“流控”分栏**：工坊顶部工具栏分为“原语”（Resident、Event、Effect、Seed、黑板）与“流控”（Filter、Selector、Reducer、Loop）两栏，在职责、角色、组织及列表／JSON 视图下均常驻显示。本人可编辑副本在结构图及角色／组织内嵌职责单图中可直接插入，在角色／组织总览图中拖入或点击可基于该节点新建内嵌职责或组织职责；内置或他人只读模板点击／拖入提示先 Save As；非图视图下按钮置灰并提示切回图视图。内置 `agent_loop`（循环评审）从左栏“组织”目录移出，已施加的既有 Function Block 继续正常运行。
 2. **流控判断节点契约**：流控栏拖入的元素不新增运行时组件类型，底层仍为标准 `roles`（Resident）或 `components(kind="effect")`（Effect），附加轻量外观标记 `control_kind`（`filter`、`selector`、`reducer`、`loop`）与对应的端口／连线预设（Filter 多入单出 `output:pass`、Selector 命名多分支、Reducer 多入 `all_arrived` 单出、Loop `output:continue` 带 `max_traversals` 与 `output:done` 回退）。画布以紧凑小判断节点渲染；双击弹出设置面板，可切换 Resident（语义）与 Effect（程序），自动提供默认过滤／选路／汇聚／循环提示词或脚本并展示真实节点 ID（模板内为 key，施加后为 `resident_*` 或 `effect_*`），供用户或工坊助手直接修改。
@@ -585,22 +582,20 @@ Save、Save As、发布仍在顶栏。信息卡里的修改与图、Menu、JSON 
 
 交办卡片拥有独立的草稿与未保存确认。用户按 Escape 或改选模板时可以取消关闭并继续编辑，画布保留当前相机、选择及撤销历史。在列表和 JSON 视图中，原语、流控两组共九项均显示为禁用。可编辑副本中新增的内嵌职责有独立的职责 key，施加时为其中声明的新建角色分配真实 Resident ID。
 
-## 更新（2026-12-02 补充）：流控节点梯形带引脚契约与 Loop 环形组合
+## 流控节点梯形带引脚契约与 Loop 环形组合
 
-本节补充同日更新节，依据 decision_13725a7900f6 同日补充节，落地任务见 plan_37518a92a511。与上一节中“四个流控均为单节点矩形判断卡”冲突时，以本节为准。
 
-1. **梯形带引脚呈现与可配置输入／输出数**：Filter、Selector、Reducer 在工坊与 HATG 共用 SVG 梯形主体与左右水平伸出的可见引脚线（Filter／Reducer 默认 2 进 1 出左宽右窄，Selector 默认 1 进 2 出左窄右宽）。`control_settings` 新增受控整数字段 `input_count`（1–16）与 `output_count`（1–16，与 `branches` 联动），双击流控设置面板可直接修改输入／输出数量与分支名，被裁引脚存在连线时阻止缩减。
+1. **梯形带引脚呈现与可配置输入／输出数**：Filter、Selector、Reducer 在工坊与 HATG 共用 SVG 梯形主体与左右水平伸出的可见引脚线（Filter／Reducer 默认 2 进 1 出左宽右窄，Selector 默认 1 进 2 出左窄右宽）。`control_settings` 新增受控整数字段 `input_count`（1–16）与 `output_count`（1–16，与 `branches` 联动），流控设置面板可直接修改输入／输出数量与分支名，被裁引脚存在连线时阻止缩减。
 2. **Loop 四要素闭合环形组合**：顶部「流控」栏保留 Loop 快捷入口；点击或拖入时一次性插入由 Target 节点（`from: "target"`）、执行节点（`from: "new"`）、梯形判断节点（1 进 2 出：`continue`／`done`）及下方回环线上常驻可视化计数器（`max_traversals`／`traversal_group`，`done` 为 `limit_fallback_for`）构成的完整闭合环，支持一步 Undo 与多实例 key 自动去重。既有已保存的单节点 `control_kind: "loop"` 继续兼容展示与编辑。
 
 Loop 的工坊插入与 HATG 施加共用同一份结构声明。工坊插入可一步撤销，HATG 施加时把目标空位绑定到所选 Resident，并以本次新建的执行 Resident ID 作为默认次数分组。未连出的 done 是可接线出口；后续从它创建的触发线自动带上同组回退配置。
 
-## 更新（2026-12-03）：紧凑流控梯形与单击流控专属检查器
+## 紧凑流控梯形与单击流控专属检查器
 
-本节补充 2026-12-02 补充节，依据 decision_13725a7900f6 同日更新节，落地任务见 plan_c8004cbbb591。
 
 1. **流控梯形紧凑化**：Filter、Selector、Reducer 及 Loop 判断节点总宽收窄至约 88–94px（梯形主体约 56–62px，基础高约 34–38px），移除梯形内部图标及「程序／语义」「⋈ 程序」副字，仅居中显示小号单行短名称与左右可见引脚短线。
 2. **单击直达流控检查器与去文字化**：单击带 `control_kind` 的节点直接打开流控专属检查器卡片（不再要求双击才能切执行方式或调端口数），顶部以 `Effect | Resident` 分段按钮切换实例化方式，中段用带实时微型梯形示意图的步进器配置输入／输出数量，并预填默认用途说明而非留空。流控与通用原语检查器（Effect、Event、Seed、黑板等）移除大段教学说明文字，仅保留简洁标签、视觉控件、动态状态徽章与错误反馈。
 
 可选的 control_settings.description 保存流控用途，旧节点打开时按流控类型预填。control_settings.confirm_by 记录候选脚本的确认人偏好。编辑已有 Effect 的脚本时，保存设置生成候选脚本，运行版本在确认后替换。模式转换沿用 ConfigureFlowControl 的权限、版本和连线检查。
 
-2026-12-04 补充：Filter、Selector、Reducer 的输入／输出引脚统一采用自动编号 `in_1..in_N`（`invoke:in_N`）与 `out_1..out_M`（`output:out_M`），默认脚本与提示词同步改用 `out_1`、`out_2` 等默认出口名；Loop 判断节点继续固定为 `continue` 与 `done`。流控检查器卡片移除手工填写分支名的输入框，仅保留输入／输出数量步进器与端口编号提示。自定义出口名仍可在 Effect 脚本、Resident 提示词或 JSON 中直接书写，运行时校验与既有旧节点保持完全兼容，已连线引脚在缩减数量时仍受保护。
+Filter、Selector、Reducer 的输入／输出引脚统一采用自动编号 `in_1..in_N`（`invoke:in_N`）与 `out_1..out_M`（`output:out_M`），默认脚本与提示词同步改用 `out_1`、`out_2` 等默认出口名；Loop 判断节点继续固定为 `continue` 与 `done`。流控检查器卡片移除手工填写分支名的输入框，仅保留输入／输出数量步进器与端口编号提示。自定义出口名仍可在 Effect 脚本、Resident 提示词或 JSON 中直接书写，运行时校验与既有旧节点保持完全兼容，已连线引脚在缩减数量时仍受保护。

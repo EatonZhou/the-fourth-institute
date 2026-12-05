@@ -165,7 +165,7 @@ def test_fork_replaces_owned_identity_once_and_inherits_only_extras(tmp_path,mon
     """fork 时自有 Workspace 只替换一次为新 ID，只继承额外绑定"""
     folder=tmp_path/LID
     parent='resident_222222222222'
-    record=dict(resident_id=RID,lineage_id=LID,folder_schema='lineage-folder-v3',workspace_path=str(folder),
+    record=dict(resident_id=RID,lineage_id=LID,folder_schema='lineage-folder',workspace_path=str(folder),
         owned_workspace_id=OWNED,owned_workspace=dict(workspace_id=OWNED,path=str(folder/'residents'/parent/'workspace')),
         workspace_bindings=[dict(workspace_id=EXTRA,path=str(tmp_path/'code'),purpose='code')],workspace_paths=[])
     monkeypatch.setattr(resident_record_domain,'_new_workspace_id',lambda:'workspace_444444444444')

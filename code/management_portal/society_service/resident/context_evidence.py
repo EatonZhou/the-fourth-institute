@@ -185,10 +185,21 @@ def project_context_evidence(snapshot: dict[str, Any], *, resident_id: str = "")
         key = tuple((segment["segment_id"], segment.get("provider_turn_id", ""))
                     for segment in item["segments"])
         projection = content.get("projection")
-        key = (key, projection)
+        start = content.get("window_start_segment_id")
+        key = (key, start, projection, content.get("checkpoint_segment_id"), content.get("checkpoint_item_offset"),
+               content.get("window_evidence"))
         if key not in summaries:
-            history = response_items(item["segments"]) if response_items else None
-            if history is not None and projection == "archived_tool_outputs_v1":
+            references = item["segments"]
+            if start:
+                index = next((i for i, ref in enumerate(references) if ref["segment_id"] == start), None)
+                references = references[index:] if index is not None else None
+            if content.get("window_evidence") == "unavailable":
+                history = None
+            elif "checkpoint" in item:
+                history = item["checkpoint"][content["checkpoint_item_offset"]:]
+            else:
+                history = response_items(references) if response_items and references is not None else None
+            if history is not None and projection == "archived_tool_outputs":
                 from management_portal.execution.providers.codex.overflow_compaction import archived_tool_outputs
                 history = archived_tool_outputs(history)
             summaries[key] = _native_summary(history) if history is not None else None
@@ -198,8 +209,10 @@ def project_context_evidence(snapshot: dict[str, Any], *, resident_id: str = "")
             "history_sha256": content["history_sha256"], "segment_count": len(item["segments"]),
             "references": _references(item["segments"]), "references_truncated": len(item["segments"]) > 1000,
             "matches_recorded_digest": summary is not None and summary["sha256"] == content["history_sha256"],
-            "history": summary, **({"projection": projection} if projection else {})})
-    return {"schema": "tfi.resident-context-evidence.v1",
+            "history": summary, "window_start_segment_id": start,
+            **({"window_evidence": content["window_evidence"]} if content.get("window_evidence") else {}),
+            **({"projection": projection} if projection else {})})
+    return {"schema": "tfi.resident-context-evidence",
             "trace": {"segment_count": sum(snapshot["trace_counts"].values()),
                       "segment_types": snapshot["trace_counts"], "positions": _trace_positions(snapshot)},
             "transformations": _transformations(snapshot),

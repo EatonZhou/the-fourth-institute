@@ -1,4 +1,3 @@
-// @classic PortalManagementAccounts
 export default (function () {
   "use strict";
 

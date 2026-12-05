@@ -244,13 +244,15 @@ class NatsNotificationPublisher:
         if client is not None:
             try:
                 await client.drain()
-            except Exception:
+            except Exception as error:
+                LOGGER.warning("_run_async failed (%s)", type(error).__name__)
                 await client.close_transport()
 
 
 class NatsNotificationListener:
-    def __init__(self, hub: NotificationHub, *, component: str = "portal-gateway") -> None:
+    def __init__(self, hub: NotificationHub, *, component: str = "portal-gateway", subject: str = "portal.>") -> None:
         self.hub = hub
+        self.subject = subject
         self.component = component
         self._thread: threading.Thread | None = None
         self._stop = threading.Event()
@@ -323,7 +325,7 @@ class NatsNotificationListener:
                     with self._lock:
                         self._received += 1
 
-                await client.subscribe("portal.>", cb=receive)
+                await client.subscribe(self.subject, cb=receive)
                 with self._lock:
                     self._connected = True
                     self._last_error = ""

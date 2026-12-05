@@ -88,7 +88,7 @@ def sync_collaboration_resources(
     )
 
     return {
-        "schema": "tfi.collaboration-sync-result.v1",
+        "schema": "tfi.collaboration-sync-result",
         "resources": results,
     }
 

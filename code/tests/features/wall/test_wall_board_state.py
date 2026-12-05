@@ -1,4 +1,4 @@
-"""WALL schedules, reading state and cleanup."""
+"""WALL reading state and cleanup."""
 import psycopg
 import pytest
 from psycopg.rows import dict_row
@@ -10,9 +10,7 @@ from management_portal.features.wall import cleanup_tasks, store
 from tests.support.feature_storage_installation_support import configured, runtime  # noqa: F401
 
 
-def test_schedule_notification_after_commit_and_actor_scoped_board(configured, monkeypatch):
-    from management_common.postgres_notifications import listen, notifications
-    from management_common.state.notifications import CHANNEL
+def test_actor_scoped_board(configured):
     from management_portal.features.wall import backend
 
     store.install()
@@ -22,17 +20,7 @@ def test_schedule_notification_after_commit_and_actor_scoped_board(configured, m
         c.execute(f"CREATE SCHEMA {ui}")
         c.execute(f"SET LOCAL search_path={ui}")
         c.execute(reads.DDL)
-    calls = []
-    monkeypatch.setattr(backend, "action", lambda request, actor: calls.append((request, actor)))
-    with listen(configured.database_url, CHANNEL) as sub:
-        with psycopg.connect(configured.database_url) as writer:
-            writer.execute(f"""INSERT INTO {wall}.wall_projects(id,automation)
-                           VALUES('p','{{"enabled":true,"actor":"Alice","interval_minutes":10}}')""")
-        with notifications(sub, timeout=3) as events:
-            assert any(n.payload.startswith(wall + ":wall_schedule:p") for n in events)
-    assert backend._tick() > backend.time.time()
-    backend._tick()
-    assert len(calls) == 1 and calls[0][1] == "Alice"
+        c.execute(f"INSERT INTO {wall}.wall_projects(id) VALUES('p')")
     points = [{"id": "a", "content": "one"}, {"id": "b", "content": "two"}]
     baseline = backend._reading("p", "Alice", points)
     with store.database().transaction() as c:

@@ -8,7 +8,7 @@ from management_portal.identity.avatar_store import SPRITE_RARITIES, AvatarSubje
 
 __all__ = ["SPRITE_RARITIES", "ResidentAvatarSubjects", "get_avatar", "get_existing_avatar", "resident_avatar_store"]
 
-SCHEMA = "tfi.resident-avatar.v1"
+SCHEMA = "tfi.resident-avatar"
 
 
 def _draw_sprite() -> int:

@@ -24,6 +24,7 @@ from typing import Any, Callable, Iterable
 
 from .map_history import delta, replay
 from management_common.domain_database import DomainDatabase
+from management_common.state import deletions
 from management_common.clock import utc_now_iso
 
 STANCES = ("candidate", "focus", "explore", "watch", "concluded", "dropped")
@@ -42,8 +43,7 @@ CREATE TABLE IF NOT EXISTS maps (project_id TEXT PRIMARY KEY, revision BIGINT NO
  layout JSONB NOT NULL, layout_revision BIGINT NOT NULL, updated_at TIMESTAMPTZ NOT NULL, updated_by TEXT NOT NULL, lineage_id TEXT, installed_at TIMESTAMPTZ, installed_by TEXT);
 CREATE TABLE IF NOT EXISTS revisions (project_id TEXT NOT NULL, revision BIGINT NOT NULL, changed_at TIMESTAMPTZ NOT NULL,
  changed_by TEXT NOT NULL, changes JSONB NOT NULL, delta JSONB NOT NULL, PRIMARY KEY (project_id, revision));
-CREATE TABLE IF NOT EXISTS directions (direction_id TEXT PRIMARY KEY, project_id TEXT NOT NULL, created_by TEXT NOT NULL,
- removed BOOLEAN NOT NULL);
+CREATE TABLE IF NOT EXISTS directions (direction_id TEXT PRIMARY KEY, project_id TEXT NOT NULL, created_by TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS directions_project_idx ON directions(project_id);
 CREATE TABLE IF NOT EXISTS notes (note_id TEXT PRIMARY KEY, project_id TEXT NOT NULL, direction_id TEXT NOT NULL,
  revision BIGINT NOT NULL, noted_at TIMESTAMPTZ NOT NULL, noted_by TEXT NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL,
@@ -291,7 +291,8 @@ def apply_changes(document: dict[str, Any], changes: Iterable[Any], *, actor: st
 def _new_direction_id(connection) -> str:
     while True:
         candidate = "direction_" + secrets.token_hex(6)
-        if not connection.execute("SELECT 1 FROM directions WHERE direction_id=%s", (candidate,)).fetchone():
+        live = connection.execute("SELECT 1 FROM directions WHERE direction_id=%s", (candidate,)).fetchone()
+        if not live and not deletions.get(connection, "direction", candidate):
             return candidate
 
 
@@ -412,9 +413,11 @@ def apply(project_id: str, expected_revision: int, changes: list[Any], *, actor:
                            (project_id, revision, now, actor, Jsonb(result["applied"]), Jsonb(delta(current["document"] if current else empty_document(), result["document"]))))
         for change in result["applied"]:
             if change["op"] == "add_direction":
-                connection.execute("INSERT INTO directions VALUES (%s,%s,%s,FALSE)", (change["direction_id"], project_id, actor))
+                connection.execute("INSERT INTO directions (direction_id,project_id,created_by) VALUES (%s,%s,%s)", (change["direction_id"], project_id, actor))
         for direction_id in result["removed"]:
-            connection.execute("UPDATE directions SET removed=TRUE WHERE direction_id=%s", (direction_id,))
+            deletions.record(connection, "direction", direction_id, cause=f"research-map:{project_id}:{revision}",
+                             project_id=project_id, deleted_by=actor, deleted_at=now)
+            connection.execute("DELETE FROM directions WHERE direction_id=%s", (direction_id,))
         for note in result["notes"]:
             connection.execute("INSERT INTO notes VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)",
                                (note["note_id"], project_id, note["direction_id"], revision, note["noted_at"],
@@ -458,11 +461,11 @@ def update_layout(project_id: str, positions: dict[str, Any], *, actor: str) -> 
 
 
 def direction(direction_id: str) -> dict[str, Any] | None:
-    """The Project of a direction and whether it was removed; None for an unknown ID."""
+    """The Project and creator of a live direction."""
     if not DIRECTION_ID.fullmatch(str(direction_id or "")):
         return None
     with database().read() as connection:
-        row = connection.execute("SELECT project_id, created_by, removed FROM directions WHERE direction_id=%s",
+        row = connection.execute("SELECT project_id, created_by FROM directions WHERE direction_id=%s",
                                  (direction_id,)).fetchone()
     return dict(row) if row else None
 
@@ -471,7 +474,7 @@ def permission_records(*, read_only: bool = False) -> list[dict[str, Any]]:
     """Every direction on a map, placed under its Project (``permission.records``)."""
     owner = database()
     with (owner.database.readonly_snapshot() if read_only else owner.read()) as connection:
-        rows = connection.execute("SELECT direction_id, project_id, created_by FROM directions WHERE NOT removed").fetchall()
+        rows = connection.execute("SELECT direction_id, project_id, created_by FROM directions").fetchall()
     return [{"resource_id": row["direction_id"], "resource_type": "direction", "project_id": row["project_id"],
              "created_by": row["created_by"]} for row in rows]
 

@@ -162,7 +162,7 @@
       "auto-review",
       "full-access"
     ],
-    "schema": "tfi.runtime-capabilities.v1",
+    "schema": "tfi.runtime-capabilities",
     "settings": [
       "model",
       "reasoning_effort",
@@ -178,7 +178,7 @@
     "permissions",
     "collaboration_mode"
   ],
-  "schema": "tfi.agent-runtime-catalog.v1",
+  "schema": "tfi.agent-runtime-catalog",
   "service_tiers_by_model": {
     "gpt-5.6-luna": [
       {

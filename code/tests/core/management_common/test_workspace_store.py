@@ -115,7 +115,7 @@ def test_observed_identity_is_not_a_reservation_and_move_is_fresh(store, tmp_pat
     assert store.for_path(str(before), new_id=lambda: 'workspace_aaaaaaaaaaaa') != wid
 
 
-def test_alias_and_tombstone_identity_checks_remain_locked(store, tmp_path, monkeypatch):
+def test_alias_and_deletion_record_identity_checks_remain_locked(store, tmp_path, monkeypatch):
     """精确 miss 仍按 native-case 判定别名，墓碑 ID 不可复活。"""
     from management_portal.resources.workspace import store as module
     upper, lower = tmp_path / 'Upper', tmp_path / 'upper'

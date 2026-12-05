@@ -246,12 +246,6 @@ def test_facade_quota_release_lets_steward_run_on_credits_without_a_safe_account
     for account in f.accounts:
         account['quota_reserve'].update(used_up=True, automatic_paused=True)
     resident_input_queue_domain.commit_resident_intake_state(_record(f.steward), "open")
-    synced = []
-    def confirm_release(policies):
-        synced.extend(policies)
-        enabled = policies[-1]['enabled']
-        f.gate.update(state='open' if enabled else 'closed', override_enabled=enabled)
-    monkeypatch.setattr(execution_port, "configure_binding_quota_overrides", confirm_release)
     monkeypatch.setattr(resident_restart_domain, "restart_resident_session", lambda *args, **kwargs: pytest.fail("no safe target"))
     monkeypatch.setattr(lineage_human_notifications, "create_notification", lambda *args, **kwargs: None)
     family_quota.reserve_candidate(_record(f.steward))
@@ -262,15 +256,14 @@ def test_facade_quota_release_lets_steward_run_on_credits_without_a_safe_account
     family_quota.reserve_candidate(_record(f.steward))
     steward_policy = {"binding_id": f"resident:{f.steward}", "enabled": True, "revision": 1}
     assert _record(f.steward)["quota_reserve_override"] == steward_policy
-    assert synced == [steward_policy]
     family_quota.reserve_candidate(_record(f.steward))
-    assert synced == [steward_policy]  # Already following: no new revision.
+    assert _record(f.steward)["quota_reserve_override"] == steward_policy
 
     facade = _record(f.facade)
     facade["quota_reserve_override"] = {**facade["quota_reserve_override"], "enabled": False, "revision": 4}
     resident_record_domain.save_resident_record(facade, commit_configuration=True)
     family_quota.reserve_candidate(_record(f.steward))
-    assert synced[-1] == {"binding_id": f"resident:{f.steward}", "enabled": False, "revision": 2}
+    assert _record(f.steward)["quota_reserve_override"] == {"binding_id": f"resident:{f.steward}", "enabled": False, "revision": 2}
 
 
 @pytest.mark.parametrize("remaining,short,fresh,expected", [

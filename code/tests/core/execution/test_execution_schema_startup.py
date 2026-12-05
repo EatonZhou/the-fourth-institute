@@ -93,7 +93,6 @@ def test_agent_completely_empty_schema_is_created():
 
 
 @pytest.mark.parametrize("change", [
-    "DROP TABLE execution_store_meta",
     "ALTER TABLE executions ADD COLUMN future_optional TEXT",
     "DROP INDEX executions_schedule_idx",
     "DROP TABLE execution_input_controls",
@@ -173,7 +172,7 @@ def test_scheduler_first_install_after_execution_settings_preserves_settings():
             "AND NOT tgisinternal").fetchone()[0] == 6
 
 
-@pytest.mark.parametrize("state", ["core_missing", "meta_only", "workers_only"])
+@pytest.mark.parametrize("state", ["core_missing", "capacity_only", "workers_only"])
 def test_scheduler_missing_core_fails_only_on_actual_access(state):
     from management_portal.execution.scheduler.service import Scheduler
 
@@ -185,7 +184,7 @@ def test_scheduler_missing_core_fails_only_on_actual_access(state):
     else:
         with portal_database(schema="execution_runtime").install_schema() as connection:
             connection.execute(
-                "CREATE TABLE execution_store_meta (key TEXT PRIMARY KEY)" if state == "meta_only"
+                "CREATE TABLE capacity_settings (capacity_key TEXT PRIMARY KEY)" if state == "capacity_only"
                 else "CREATE TABLE execution_workers (worker_id TEXT PRIMARY KEY)")
     reopened = Scheduler(accounts=ExecutionAccounts(()))
     with connect(reopened) as connection:

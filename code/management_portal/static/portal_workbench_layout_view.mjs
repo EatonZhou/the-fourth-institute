@@ -1,4 +1,3 @@
-// @classic PortalWorkbenchLayoutView
 export default (function (global) {
   "use strict";
 

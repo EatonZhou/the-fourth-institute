@@ -28,7 +28,7 @@ Portal 的 Resident 大多通过有状态的 Provider 运行时工作，例如 C
   | `kind` | 含义 | 使用者 |
   | --- | --- | --- |
   | `openai_compatible_chat` | 采用 OpenAI 兼容的 `chat/completions` 请求格式。“兼容”只描述请求格式，服务商可以是任何公司 | Chat Completion、Relay、Paper 与 Repo 的模型调用、Kimi Code 与 Claude Code 的兼容路线、DSH |
-  | `claude_code_subscription` | Claude 订阅登录。条目只保存 Claude CLI 的配置目录 `config_dir`，不保存地址和密钥 | Claude Code Provider（decision_3948ce9b9443） |
+  | `claude_code_subscription` | Claude 订阅登录。条目只保存 Claude CLI 的配置目录 `config_dir`，不保存地址和密钥 | Claude Code Provider（[Claude Code Provider daemon 与 Session 接入](../providers/claude-code.md)） |
   | `typesafe_system_one` | Jev 接收 state 与 questions，返回结构化判定的专用协议 | Jev Provider、Model API Resident |
 
 - **Chat Completion**：一次以消息列表为输入、以完整回答为输出的无状态生成。它由 ExecutionService 中的 `ChatCompletionService` 执行，与 `agent_session` 共用统一执行层（见 decision_6ad0384e020d）。
@@ -152,7 +152,7 @@ Model API → 原生 Backend 按所选上下文方案初始化新 Session；新 
 
 调用方因此可以区分“接口不可用”“网络失败”和“响应格式错误”。
 
-每次 HTTP 尝试都会生成一份传输诊断（`tfi.provider-transport.v1`），记录第几次尝试、停在哪个阶段（等待响应、读取正文、解析 JSON）、结果、错误种类（超时、读取超时、HTTP 错误、TLS 错误、连接错误、地址错误、JSON 无效）、请求与响应的字节数、HTTP 状态和各阶段耗时。诊断只包含数字和固定的枚举值，不包含请求头、请求正文或响应正文。成功时它附在执行结果的 `provider_transport` 中，失败时附在错误详情中，供排查慢请求和失败原因。生成诊断出错不会影响请求结果，也不会引发重试。
+每次 HTTP 尝试都会生成一份传输诊断（`tfi.provider-transport`），记录第几次尝试、停在哪个阶段（等待响应、读取正文、解析 JSON）、结果、错误种类（超时、读取超时、HTTP 错误、TLS 错误、连接错误、地址错误、JSON 无效）、请求与响应的字节数、HTTP 状态和各阶段耗时。诊断只包含数字和固定的枚举值，不包含请求头、请求正文或响应正文。成功时它附在执行结果的 `provider_transport` 中，失败时附在错误详情中，供排查慢请求和失败原因。生成诊断出错不会影响请求结果，也不会引发重试。
 
 ```text
 调用方给出条目 ID、消息和选项

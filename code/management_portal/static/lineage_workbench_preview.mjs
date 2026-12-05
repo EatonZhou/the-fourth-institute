@@ -5,7 +5,6 @@ import PortalLineageWorkbenchPreviewEditing from "./lineage_workbench_preview_ed
 import PortalLineageWorkbenchPreviewFiles from "./lineage_workbench_preview_files.mjs";
 import PortalLineageWorkbenchPreviewLinks from "./lineage_workbench_preview_links.mjs";
 import PortalLineageWorkbenchPreviewChatLinks from "./lineage_workbench_preview_chat_links.mjs";
-// @classic PortalLineageWorkbenchPreview
 export default (() => {
   "use strict";
 

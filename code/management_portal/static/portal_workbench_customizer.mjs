@@ -1,5 +1,4 @@
 import PortalWorkbenchStorage from "./portal_workbench_storage.mjs";
-// @classic PortalWorkbenchCustomizer
 export default (function (global) {
   "use strict";
 

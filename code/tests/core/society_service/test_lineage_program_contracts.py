@@ -3,6 +3,7 @@
 """
 from __future__ import annotations
 
+from tests.support import lineage_graph_changes as graph_changes
 from tests.support.society_service_test_support import install_resource_boundary
 
 from collections import OrderedDict
@@ -11,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from management_portal.society_service.lineage import lifecycle as lineage_lifecycle, program_edits as lineage_program_edits, reads as lineage_reads
+from management_portal.society_service.lineage import lifecycle as lineage_lifecycle, reads as lineage_reads
 from management_portal.society_service.lineage import program as lineage_program, program_compilation as lineage_program_compilation
 from management_portal.society_service.lineage import recurring_schedule as lineage_recurring_schedule
 from management_portal.society_service.lineage import aggregate as lineage_aggregate
@@ -145,7 +146,7 @@ def test_program_topology_can_exceed_previous_component_and_wire_caps() -> None:
 
 def _composed_program() -> dict:
     return {
-        "schema": "tfi.hatg-program.v2",
+        "schema": "tfi.hatg-program",
         "components": [
             {
                 "id": "event_source_work_b_finished",
@@ -252,7 +253,7 @@ def test_normalize_program_preserves_one_event_fanout_and_exact_effect_target_co
             lineage_nodes=_nodes(),
         )
 
-        assert normalized["schema"] == "tfi.hatg-program.v2"
+        assert normalized["schema"] == "tfi.hatg-program"
         wires = _items_by_id(normalized["wires"])
         assert {
             wires["wire_event_role_a"]["target"],
@@ -273,7 +274,7 @@ def test_normalize_program_preserves_one_event_fanout_and_exact_effect_target_co
     with subtests.test(contract='test_context_pressure_event_normalizes_a_bounded_percentage_threshold'), isolated_portal_case() as case_path:
         program = lineage_program.normalize_program(
             {
-                "schema": "tfi.hatg-program.v2",
+                "schema": "tfi.hatg-program",
                 "components": [
                     {
                         "id": "event_source_context_pressure",
@@ -296,7 +297,7 @@ def test_normalize_program_preserves_one_event_fanout_and_exact_effect_target_co
         with pytest.raises(ValueError, match="0 到 100"):
             lineage_program.normalize_program(
                 {
-                    "schema": "tfi.hatg-program.v2",
+                    "schema": "tfi.hatg-program",
                     "components": [
                         {
                             "id": "event_source_context_pressure_invalid",
@@ -316,7 +317,7 @@ def test_normalize_program_preserves_one_event_fanout_and_exact_effect_target_co
     with subtests.test(contract='test_generic_effect_keeps_component_identity_across_round_trips'), isolated_portal_case() as case_path:
         config = effect_config("CreateResident", {"title": {"value": "Builder"}, "provider": {"value": "codex"}}, [])
         authored = {
-            "schema": "tfi.hatg-program.v2",
+            "schema": "tfi.hatg-program",
             "components": [{"id": "effect_create_builder", "kind": "effect", "config": config}],
             "wires": [],
         }
@@ -397,7 +398,7 @@ def test_event_source_uses_null_for_unbounded_and_keeps_zero_literal() -> None:
     def normalized_limit(value: object) -> object:
         program = lineage_program.normalize_program(
             {
-                "schema": "tfi.hatg-program.v2",
+                "schema": "tfi.hatg-program",
                 "components": [
                     {
                         "id": "event_source_manual_limit",
@@ -423,7 +424,7 @@ def test_new_system_events_normalize_exact_typed_configuration() -> None:
     """系统事件按类型保留时长队列与状态条件配置"""
     program = lineage_program.normalize_program(
         {
-            "schema": "tfi.hatg-program.v2",
+            "schema": "tfi.hatg-program",
             "components": [
                 {
                     "id": "event_source_work_duration",
@@ -533,7 +534,7 @@ def test_new_system_events_reject_invalid_configuration(subtests, isolated_porta
             with pytest.raises(ValueError, match=message):
                 lineage_program.normalize_program(
                     {
-                        "schema": "tfi.hatg-program.v2",
+                        "schema": "tfi.hatg-program",
                         "components": [
                             {
                                 "id": "event_source_invalid_system_event",
@@ -657,26 +658,16 @@ def test_wire_client_key_change_preserves_committed_graph(
     """连线拒绝修改已保存的 client_key 且保留已提交图"""
     created = _authoring_round_trip_lineage()
     lineage_id = created["lineage_id"]
-    saved = lineage_program_edits.save_lineage_program_wire(
-        lineage_id,
-        {
-            "expected_revision": created["revision"],
-            "wire_id": "wire_watch_round_trip",
-            "wire": {"client_key": "watch-one"},
-        },
-        ACTOR,
-        operation="update",
-    )
+    saved = graph_changes.change(
+                lineage_id, ACTOR,
+                {"op": "update", "kind": 'wire', "id": 'wire_watch_round_trip', "changes": {'client_key': 'watch-one'}},
+                revision=created['revision'],
+            )
     with pytest.raises(ValueError, match="client_key"):
-        lineage_program_edits.save_lineage_program_wire(
-            lineage_id,
-            {
-                "expected_revision": saved["lineage"]["revision"],
-                "wire_id": "wire_watch_round_trip",
-                "wire": {"client_key": "watch-two"},
-            },
-            ACTOR,
-            operation="update",
+        graph_changes.change(
+            lineage_id, ACTOR,
+            {"op": "update", "kind": 'wire', "id": 'wire_watch_round_trip', "changes": {'client_key': 'watch-two'}},
+            revision=saved['lineage']['revision'],
         )
     current = lineage_reads.get_lineage(lineage_id, ACTOR)
     assert current["revision"] == saved["lineage"]["revision"]
@@ -693,22 +684,12 @@ def test_event_component_save_config_is_authoritative_across_type_changes(
     created = _authoring_round_trip_lineage()
     lineage_id = created["lineage_id"]
 
-    file_changed = lineage_program_edits.save_lineage_program_component(
-        lineage_id,
-        {
-            "expected_revision": created["revision"],
-            "component_id": "event_source_round_trip",
-            "component": {
-                "title": "报告发生变化",
-                "config": {
-                    "event_type": "file.changed",
-                    "path": "output/report.md",
-                },
-            },
-            "watch_subject": {"kind": "resident", "id": WORK_C},
-        },
-        ACTOR,
-    )
+    file_changed = graph_changes.change(
+            lineage_id, ACTOR,
+            {"op": "update", "kind": 'component', "id": 'event_source_round_trip', "changes": {'title': '报告发生变化', 'config': {'event_type': 'file.changed', 'path': 'output/report.md'}}},
+            {"op": "update", "kind": "wire", "id": "wire_watch_round_trip", "changes": {"target": WORK_C}},
+            revision=created['revision'],
+        )
     file_component = file_changed["component"]
     assert file_component["config"]["event_type"] == "file.changed"
     assert file_component["config"]["path"] == "output/report.md"
@@ -728,21 +709,12 @@ def test_event_component_save_config_is_authoritative_across_type_changes(
         == file_component
     )
 
-    time_reached = lineage_program_edits.save_lineage_program_component(
-        lineage_id,
-        {
-            "expected_revision": file_changed["lineage"]["revision"],
-            "component_id": "event_source_round_trip",
-            "component": {
-                "config": {
-                    "event_type": "time.reached",
-                    "scheduled_at": "2099-01-02T03:04:05Z",
-                },
-            },
-            "watch_subject": {},
-        },
-        ACTOR,
-    )
+    time_reached = graph_changes.change(
+            lineage_id, ACTOR,
+            {"op": "update", "kind": 'component', "id": 'event_source_round_trip', "changes": {'config': {'event_type': 'time.reached', 'scheduled_at': '2099-01-02T03:04:05Z'}}},
+            {"op": "delete", "kind": "wire", "id": file_watch["id"]},
+            revision=file_changed['lineage']['revision'],
+        )
     time_component = time_reached["component"]
     assert time_component["config"]["event_type"] == "time.reached"
     assert time_component["config"]["scheduled_at"] == (
@@ -758,20 +730,11 @@ def test_event_component_save_config_is_authoritative_across_type_changes(
         for wire in time_reached["lineage"]["program"]["wires"]
     )
 
-    manual = lineage_program_edits.save_lineage_program_component(
-        lineage_id,
-        {
-            "expected_revision": time_reached["lineage"]["revision"],
-            "component_id": "event_source_round_trip",
-            "component": {
-                "config": {
-                    "event_type": "manual.triggered",
-                },
-            },
-            "watch_subject": {},
-        },
-        ACTOR,
-    )
+    manual = graph_changes.change(
+            lineage_id, ACTOR,
+            {"op": "update", "kind": 'component', "id": 'event_source_round_trip', "changes": {'config': {'event_type': 'manual.triggered'}}},
+            revision=time_reached['lineage']['revision'],
+        )
     manual_component = manual["component"]
     assert manual_component["config"]["event_type"] == "manual.triggered"
     assert not {

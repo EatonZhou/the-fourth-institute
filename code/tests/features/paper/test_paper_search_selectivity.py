@@ -19,6 +19,9 @@ def test_structured_search_avoids_rejected_document_reads(tmp_path, monkeypatch)
             'year': '2026' if i < 3 else '2025', 'venue': 'Synthetic',
             'has_pdf': False, 'has_analysis': True, 'has_summary': False,
             'analysis_path': str(analysis)}) for i in range(4503)]
+    keyword_text = analysis.read_text(encoding='utf-8').casefold()
+    for record in records:
+        record['_paper_keyword_text'] = keyword_text
     store.apply(ChangeSet(adapter='paper', upserts=tuple(records)))
     # ResourceIndex's existing authorization phase stays before pagination/filtering.
     acl_batches = []
@@ -57,7 +60,7 @@ def test_structured_search_avoids_rejected_document_reads(tmp_path, monkeypatch)
     assert sum(acl_batches) == 3
     print(json.dumps({'indexed': 4503, 'query_calls': len(queries), 'index_rows': sum(queries),
         'text_reads': len(reads), 'text_utf8_bytes': sum(reads), 'elapsed_ms': round(elapsed_ms, 3)}))
-    assert len(reads) == 2
+    assert not reads
 
 
 def test_text_casefold_and_unfiltered_search_semantics():

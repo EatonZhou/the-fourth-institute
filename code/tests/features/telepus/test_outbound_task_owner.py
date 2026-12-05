@@ -81,7 +81,7 @@ def test_telegram_worker_recovers_reference_only_reply(chat, monkeypatch):
     monkeypatch.setattr(cli, 'router_core', lambda: chat.core)
     monkeypatch.setattr(telegram_client, 'TelegramClient', Telegram)
     handlers = {}
-    monkeypatch.setattr(telegram_outbox.business_tasks, 'register',
+    monkeypatch.setattr(telegram_outbox.task_runtime, 'register',
                         lambda kind, run, expiry: handlers.update({kind:(run, expiry)}))
     telegram_outbox.register_handlers()
     scanner = Scanner(handlers, owner_service="Web")

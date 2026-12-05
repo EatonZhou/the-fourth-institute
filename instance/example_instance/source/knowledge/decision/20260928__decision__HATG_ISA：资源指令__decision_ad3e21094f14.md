@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-28'
 version:
-  number: 84
+  number: 85
   created_at: "2026-09-28T10:45:00Z"
   created_by:
     user: "weihao"
     agent: "resident_2a1fc6cd272d"
-  updated_at: "2026-12-05T09:26:10Z"
+  updated_at: "2026-12-05T19:21:54Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -236,7 +236,7 @@ links:
 
 - 参数：`resource_type`、`fields`（该类型要求的字段对象）。例如 Markdown 知识条目在 `fields` 中提交 `project_id`、`title` 和 `body`，ResourceService 分配统一 ID、生成文件名和头部。
 - 结果：新资源的统一 ID 与资源记录。
-- **放在 Project 下的类型必须给出位置，没有隐含的默认 Project**（weihao 2026-10-18）。知识条目与实验写 `fields.project_id`；repo 与 Workbench 写 `fields.project_ids`（Project ID 数组），公共内容写 `["@public"]`，`@public` 不能与 Project 同时给出；文章由所在目录决定，目录必须在已登记的 Project 内；设备没有位置。Workbench 从页面设计流程创建时取所绑定 Lineage 的 Project，Lineage 不属于任何 Project 时为公共内容。自动登记（扫描 Project 目录发现的 repo 等）按路径确定位置，不受这条约束；通过 RegisterResource 登记 repo 或 Workbench 而不给 `project_ids` 时登记失败。
+- **放在 Project 下的类型必须给出位置，没有隐含的默认 Project**。知识条目与实验写 `fields.project_id`；repo 与 Workbench 写 `fields.project_ids`（Project ID 数组），公共内容写 `["@public"]`，`@public` 不能与 Project 同时给出；文章由所在目录决定，目录必须在已登记的 Project 内；设备没有位置。Workbench 从页面设计流程创建时取所绑定 Lineage 的 Project，Lineage 不属于任何 Project 时为公共内容。自动登记（扫描 Project 目录发现的 repo 等）按路径确定位置，不受这条约束；通过 RegisterResource 登记 repo 或 Workbench 而不给 `project_ids` 时登记失败。
 - `fields.project_id` 与 `fields.project_ids` 在指令 schema 中声明，该声明不限制各资源类型原有的其他 fields。新资源的创建者记录为认证调用者。
 - **登记权限以拟放置位置判定。** RegisterResource 的正式权限声明把 `resource_type` 与 `fields.project_id` / `fields.project_ids` 交给方案的 `place` 规则，要求 contributor；它与登记后入树使用同一放置契约。各类型的默认位置、公共内容和多 Project 的父节点选择，统一见 decision_600ae27b0538；领域仍校验 Project 是否存在和必填位置，权限通过不代替输入校验。
 
@@ -321,7 +321,7 @@ Workspace 支持 `UnregisterResource(resource_id=workspace_id)`，要求目标 W
 
 设备是资源，设备专用操作由下列指令执行，权限由权限系统按指令判定，设备组件不另设检查（decision_d397f2d99f89）：
 
-- Colab 会话的分配与释放不是指令：它是 Google Colab 这一外部产品的操作，由系统脚本 `colab_session`（参数 `resource_id`、`running`、`hardware`，源码 `scripts/colab_session.py`）经固定 Portal 运维 Lineage 的 `RunScript` 运行。`running=true` 分配共享 Colab 会话（消耗 CU）或复用已有同规格会话，`hardware` 必填，取值为 `CPU`、`T4`、`L4`、`G4`、`A100`、`H100`；`running=false` 释放，省略 `hardware`。设备页面先读取运维入口绑定，再以原调用者身份提交 `RunScript`；调用者须对该 Lineage 有 @admin，脚本再以调用者身份确认目标是已登记的设备，会话变更要求对设备有 @contributor（decision_5ff0cb51ed84）。
+- Colab 会话的分配与释放不是指令：它是 Google Colab 这一外部产品的操作，由系统脚本 `colab_session`（参数 `resource_id`、`running`、`hardware`，源码 `scripts/colab_session.py`）经固定 Portal 运维 Lineage 的 `RunScript` 运行。`running=true` 分配共享 Colab 会话（消耗 CU）或复用已有同规格会话，`hardware` 必填，取值为 `CPU`、`T4`、`L4`、`G4`、`A100`、`H100`；`running=false` 释放，省略 `hardware`。设备页面先读取运维入口绑定，再以原调用者身份提交 `RunScript`；调用者须对该设备有 @contributor，脚本再以调用者身份确认设备登记并复核其协作权限（decision_5ff0cb51ed84）。
 - `UpdateDeviceSshCredential(resource_id, password)`：保存设备的 SSH 密码凭据，结果只含 `resource_id`、`via_resource_id`、`credential_saved`。
 - `DeleteDeviceSshCredential(resource_id)`：删除凭据，结果含 `deleted`。
 - `CheckDeviceSsh(resource_id, timeout_seconds?)`：测试连接，结果为 `ok`、`error`。
@@ -375,7 +375,7 @@ Workspace 支持 `UnregisterResource(resource_id=workspace_id)`，要求目标 W
 
 - 参数：`address`（`<工作区ID>/file/<相对路径>`）、`content`。
 - 结果：写入后的内容摘要和修改时间。
-- 路径必须位于该工作区内。`address` 只接受 Workspace 文件地址，绝对路径返回 `instruction.invalid_arguments`（weihao 2026-10-18）；页面拿到的链接文件和 Watchboard 配置由服务端给出所在 Workspace 的文件地址（链接文件的 `file_address`、配置的 `address`），不在任何登记 Workspace 中的文件只读。文件的版本令牌是内容的 SHA-256。需要避免覆盖别人刚写入的内容时，可以在调用中附带 `expected_version`（`ReadResource` 返回的文件版本）；内容已经变化时返回 `instruction.version_conflict`，文件保持不变。一般调用不需要提供。
+- 路径必须位于该工作区内。`address` 只接受 Workspace 文件地址，绝对路径返回 `instruction.invalid_arguments`；页面拿到的链接文件和 Watchboard 配置由服务端给出所在 Workspace 的文件地址（链接文件的 `file_address`、配置的 `address`），不在任何登记 Workspace 中的文件只读。文件的版本令牌是内容的 SHA-256。需要避免覆盖别人刚写入的内容时，可以在调用中附带 `expected_version`（`ReadResource` 返回的文件版本）；内容已经变化时返回 `instruction.version_conflict`，文件保持不变。一般调用不需要提供。
 
 ### `GetResourceCreation`
 

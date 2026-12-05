@@ -69,7 +69,7 @@ export async function fixture() {
   };
   const db = {
     [stage]: JSON.stringify({
-      schema: "tfi.portal-stage-index.v1",
+      schema: "tfi.portal-stage-index",
       schema_ref: schema,
       content_ref: content,
       report_refs: [report],

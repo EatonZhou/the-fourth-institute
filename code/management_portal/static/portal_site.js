@@ -10,10 +10,6 @@
         .filter(key => Object.hasOwn(site.paths || {}, key))
         .map(key => [key, site.paths[key]])
     )),
-    compatibility: Object.freeze({
-      browser_identifiers: Object.freeze({}),
-      format_namespaces: Object.freeze([]),
-    }),
   });
   window.__PORTAL_SITE__ = site;
   let currentTitle = null;

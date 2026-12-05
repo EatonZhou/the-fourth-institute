@@ -1,5 +1,6 @@
 """Persistent iLink credentials, binding sessions and ordered outbound work."""
 from __future__ import annotations
+from management_common.tasks.schema import ACTIVE
 
 from functools import cached_property
 import hashlib
@@ -181,7 +182,7 @@ class WeixinStore:
                 # A notification task renders the current ledger at send time.
                 # One outstanding task covers all events received before dispatch.
                 c.execute("SELECT pg_advisory_xact_lock(hashtextextended(?,0))", ('weixin-notice:' + chat,))
-                if c.execute(f"SELECT 1 FROM {outbound.table()} WHERE kind=? AND actor=? AND state IN {outbound.OPEN} "
+                if c.execute(f"SELECT 1 FROM {outbound.table()} WHERE kind=? AND actor=? AND state IN {ACTIVE} "
                              "AND cancel_requested_at IS NULL AND payload->'item'->>'notification_actor'=?",
                              (outbound.WEIXIN, account[0], account[0])).fetchone():
                     return
@@ -222,7 +223,7 @@ class WeixinStore:
                                  "AND jsonb_exists(result_ref, 'next_part') AND NOT jsonb_exists(progress,'more_claimed') "
                                  "AND deadline_at>now() ORDER BY created_at,task_id LIMIT 1", (outbound.WEIXIN, chat, chat[7:])).fetchall()
             return c.execute(f"SELECT task_id AS id, payload->'item' AS item FROM {outbound.table()} "
-                             f"WHERE kind=? AND order_key=? AND state IN {outbound.OPEN} "
+                             f"WHERE kind=? AND order_key=? AND state IN {ACTIVE} "
                              "ORDER BY created_at,task_id", (outbound.WEIXIN, chat)).fetchall()
 
     def continue_next(self, chat):

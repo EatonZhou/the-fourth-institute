@@ -625,7 +625,12 @@ class _EffectRun:
             raise lineage_effect_script_journal.RecoveryPending("Effect call result could not be persisted") from exc
 
     def _hold_unresolved(self, request: lineage_effect_script.CallRequest, attempt: _CallAttempt, entry: dict[str, Any]) -> None:
-        if attempt.final_receipt:
+        # A query may perform owner bookkeeping or an external action before
+        # failing. No durable result exists for replaying an unrecorded query.
+        from management_portal.hatg.catalog import declaration
+        query_needs_review = (not declaration(request.instruction, scope="script").mutates
+                              and (entry.get("error") or {}).get("details", {}).get("requires_resolution"))
+        if attempt.final_receipt or query_needs_review:
             raise lineage_effect_script_journal.ResolutionRequired(
                 f"{request.instruction} 的结果未知，重试只会读回执行方保存的同一张回执，等待人工处置",
                 details={

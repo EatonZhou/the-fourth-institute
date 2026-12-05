@@ -257,7 +257,7 @@ def test_resource_read_scope_has_one_normalized_contract_contracts(subtests, iso
         service = ResourceService(access_policy=policy)
         service.register_resolver('device', lambda address, **_context: {'root_id': address, 'resource_type': 'device', 'target_kind': 'device', 'record': {'resource_id': address, 'name': 'Build host'}})
         resolved = service.resolve('device_0123456789ab', actor='alice')
-        assert resolved['schema'] == 'tfi.resource_resolution.v2'
+        assert resolved['schema'] == 'tfi.resource_resolution'
         assert resolved['address'] == 'device_0123456789ab'
         assert resolved['resource_id'] == 'device_0123456789ab'
         assert resolved['record']['name'] == 'Build host'
@@ -1115,7 +1115,7 @@ def test_warm_without_an_index_stops_quietly(tmp_path, monkeypatch) -> None:
 def test_collaboration_descriptor_rejects_old_permission_fields() -> None:
     """协作描述保留普通属性并拒绝旧权限字段"""
     store = CollaborationDescriptorStore()
-    value = {"schema": "tfi.collaboration-descriptor.v2", "resource_id": "resident_0123456789ab",
+    value = {"schema": "tfi.collaboration-descriptor", "resource_id": "resident_0123456789ab",
              "attributes": {"retained": True}}
     assert store.normalize(value)["attributes"] == value["attributes"]
     for field in ("visibility", "resource_capabilities", "capabilities"):

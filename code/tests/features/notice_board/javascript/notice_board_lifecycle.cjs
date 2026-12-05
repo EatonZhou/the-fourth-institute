@@ -1,4 +1,5 @@
 'use strict';
+const {fixtureScript} = require('../../../support/native_fixture_modules.cjs');
 const { staticPath: fixtureStaticPath } = require("../../../support/frontend_fixture_paths.cjs");
 
 const installFeatureToolFixture = require("../../../support/optional_feature_tool_fixture.cjs");
@@ -50,7 +51,7 @@ function fixture(t, {linked = false, initialList = null, detail = null} = {}) {
   }};
   installFeatureToolFixture(w);
   for (const name of ['portal_ui_primitives.js', 'portal_overlay.js', 'portal_ui.js', 'portal_refresh_coordinator.js', 'notice_board_home.js']) {
-    w.eval(fs.readFileSync(fixtureStaticPath(name), 'utf8'));
+    w.eval(fixtureScript(fixtureStaticPath(name)));
   }
   const source = w.document.querySelector(registration.source);
   let controller, cleanup;

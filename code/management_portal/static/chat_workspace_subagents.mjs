@@ -1,4 +1,3 @@
-// @classic PortalChatWorkspaceSubagents
 export default (() => {
   // The subagents a Resident's model starts: the finished run card, the live
   // cards with their clocks and steps, the badge title, and the detail dialog
@@ -75,7 +74,6 @@ export default (() => {
 
   const SUBAGENT_STATUS_LABELS = { completed: "已完成", running: "运行中", failed: "失败", cancelled: "已取消", stopped: "已停止", killed: "已停止" };
 
-  const SUBAGENT_DETAIL_POLL_MS = 2500;
   const SUBAGENT_TRACE_PAGE = 500;
 
   function subagentStatusLabel(status) {
@@ -481,7 +479,6 @@ export default (() => {
       let run = { ...(options.run || {}) };
       let steps = [];
       let total = 0;
-      let timer = 0;
       let stopped = false;
       let signature = "";
       const getLiveRun = options.getLiveRun || (() =>
@@ -569,20 +566,23 @@ export default (() => {
             : window.PortalI18n.text`步骤读取失败：${error?.message || String(error)}`;
         }
       };
-      const tick = async () => {
-        if (stopped) return;
-        const live = isLive();
-        renderRun();
-        await load();
-        if (stopped) return;
-        renderRun();
-        // A run that ended gets its last steps once more, then stays still.
-        if (live) timer = window.setTimeout(tick, SUBAGENT_DETAIL_POLL_MS);
-      };
+      const releaseResident = window.PortalEvents?.watchResident(residentId);
+      const updates = window.PortalRefreshCoordinator.create({
+        ...window.PortalRefreshCoordinator.contentOptions("subagent-steps", () => residentId),
+        interval: false,
+        repairInterval: false,
+        key: () => traceRef,
+        fetch: async () => {
+          renderRun();
+          await load();
+          if (!stopped) renderRun();
+        },
+      });
       runtime.session = {
         stop() {
           stopped = true;
-          window.clearTimeout(timer);
+          updates.destroy();
+          releaseResident?.();
         },
         action(name) {
           return options.onAction?.(name, { run, steps, live: isLive(), close: () => runtime.dialog.close() });
@@ -592,7 +592,8 @@ export default (() => {
       el("status").textContent = window.PortalI18n.t("正在读取步骤…");
       scroller.scrollTop = 0;
       runtime.dialog.open();
-      tick();
+      updates.start();
+      void updates.refresh();
       return runtime;
     }
 

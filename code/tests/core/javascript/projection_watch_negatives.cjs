@@ -7,7 +7,7 @@ const assert = require('node:assert/strict');
 const { contracts } = require('./projection_watch_contracts.cjs');
 const probes = {
   deduplication: {
-    contract: 'batches', source: 'projection_host.js',
+    contract: 'batches', source: 'projection_host.mjs',
     before: 'const unique = [...new Set(refs)];', after: 'const unique = refs;',
     failure: /Expected values to be strictly deep-equal/,
   },
@@ -17,7 +17,7 @@ const probes = {
     failure: /stale disposer does not issue a request/,
   },
   late_error: {
-    contract: 'inflight', source: 'projection_host.js',
+    contract: 'inflight', source: 'projection_host.mjs',
     before: 'if (isCurrent()) post(record, "change", { refs: [], ...failure(error) });',
     after: 'post(record, "change", { refs: [], ...failure(error) });',
     failure: /hidden panel receives no in-flight result/,

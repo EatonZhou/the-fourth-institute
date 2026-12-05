@@ -369,8 +369,8 @@ _PUBLIC_DECLARATION = json.loads(Path(__file__).with_name("public_static.json").
 _PUBLIC_STATIC_PREFIXES = tuple(_PUBLIC_DECLARATION["prefixes"])
 _PUBLIC_STATIC_PATHS = tuple(_PUBLIC_DECLARATION["paths"])
 _APPLICATION_JS = {
-    "portal_projections.js", "projection_host.js", "projection_sdk.js",
-    "workbench_studio.js",
+    "portal_projections.mjs", "projection_host.mjs", "projection_sdk.js",
+    "workbench_studio.mjs",
 }
 
 def _public_content_type(url_path: str, path: Path) -> str:

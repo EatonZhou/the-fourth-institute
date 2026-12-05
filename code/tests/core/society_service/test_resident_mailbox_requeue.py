@@ -133,9 +133,8 @@ def test_an_idle_resident_takes_a_failed_round_back_as_its_next_input(team):
 
     assert result.status == "committed" and result.result["message_ids"] == [failed]
     job = resident_execution_work.read(_record(resident_id))
-    assert job['user_message_id'] == failed
-    assert resident_execution_work.is_intake_held(job)
-    assert job['queue'] == []
+    assert not job.get('execution_id')
+    assert [item['user_message_id'] for item in job['queue']] == [failed]
     assert 'execution_request' not in job and not job.get('submitted_at')
     assert get_agent_data_store().execution(previous_execution)['status'] == 'failed'
     assert resident_conversation_stream.get_repository().input_state(resident_id, failed)["state"] == "queued"
@@ -222,7 +221,7 @@ def test_grouped_retry_provenance_rejects_unrelated_or_incomplete_source(team, d
     group = "msg_group_" + uuid.uuid4().hex
     successor = "execution-" + uuid.uuid4().hex[:24]
     job = {"execution_id":successor, "user_message_id":group, "actor":ACTOR,
-           "started_at":resident_domain_common.now_iso(), "queue":[],
+           "started_at":resident_domain_common.now_iso(), "queue":[i for i in _waiting(resident_id) if i["user_message_id"] == _tail],
            "mailbox_members":[{"user_message_id":failed}, {"user_message_id":member}]}
     resident_execution_work.write(_record(resident_id), job)
     table = '"' + _database_schema("agent") + '".'
@@ -320,8 +319,8 @@ def test_requeue_retried_with_its_key_returns_the_first_result(team):
     assert again.result["message_ids"] == first.result["message_ids"] == [stopped]
     assert another.status == "committed" and another.result["message_ids"] == [stopped]
     job = resident_execution_work.read(_record(resident_id))
-    assert job['user_message_id'] == stopped and job['queue'] == []
-    assert resident_execution_work.is_intake_held(job)
+    assert not job.get('execution_id')
+    assert [item['user_message_id'] for item in job['queue']] == [stopped]
 
 
 def test_only_those_who_organize_the_mailbox_put_a_round_back(team, monkeypatch):
@@ -366,9 +365,9 @@ def test_a_stopped_group_goes_back_with_its_members(team):
     execution_inputs.attach(store, "execution-g", [{"message_id": group_id, "role": "primary", "accepted_at": resident_domain_common.now_iso()}])
     resident_execution_work.retain_input_checkpoint(record, {**group_item, "execution_id": "execution-g"}, [])
     store.finish_execution("execution-g", status="cancelled")
+    repository.set_input_state(resident_id, group_id, "cancelled")
     job["queue"] = []
     resident_execution_work.write(record, job)
-    repository.set_input_state(resident_id, group_id, "cancelled")
     assert [repository.input_state(resident_id, member)["state"] for member in (a, b)] == ["cancelled", "cancelled"]
 
     result = instruction(team, "RequeueMessage", {"resident_id": resident_id, "message_id": group_id})
@@ -408,9 +407,9 @@ def test_a_group_requeued_onto_an_idle_resident_finishes_its_members(team, intak
     resident_execution_work.retain_input_checkpoint(record, {**group_item, "execution_id": "execution-g"}, [])
     store.finish_execution("execution-g", status="failed")
     # Nothing else runs or waits: the requeued group becomes the current work.
-    resident_execution_work.write(record, {"queue": []})
     repository.set_input_state(resident_id, head, "completed")
     repository.set_input_state(resident_id, group_id, "failed")
+    resident_execution_work.write(record, {"queue": []})
     if terminal_source == 'execution':
         # The durable Execution receipt can finish members before Mailbox
         # materializes its separate grouped error marker.
@@ -428,15 +427,19 @@ def test_a_group_requeued_onto_an_idle_resident_finishes_its_members(team, intak
     result = instruction(team, "RequeueMessage", {"resident_id": resident_id, "message_id": group_id})
     assert result.status == "committed", result.error
 
-    assert resident_execution_work.read(_record(resident_id))["user_message_id"] == group_id
-    if not intake_open:
+    if intake_open:
+        assert resident_execution_work.read(_record(resident_id))["user_message_id"] == group_id
+    else:
         job = resident_execution_work.read(_record(resident_id))
-        assert resident_execution_work.is_intake_held(job) and not job.get('submitted_at')
+        assert not job.get('execution_id') and [i['user_message_id'] for i in job['queue']] == [group_id]
         assert store.execution('execution-g')['status'] == 'failed'
         opened = instruction(team, 'SetIntakeOpen', {'resident_ids': [resident_id], 'open': True})
         assert opened.status == 'committed', opened.error
         assert opened.result['failed_count'] == 0
         assert resident_record_domain.resident_intake_state(_record(resident_id)) == 'open'
+        from management_portal.society_service.resident import execution_domain
+        with resident_record_domain.state_lock(resident_id):
+            execution_domain._prepare_resident_continuation(_record(resident_id))
         assert resident_execution_work.read(_record(resident_id))['user_message_id'] == group_id
     assert resident_mailbox.members_of(_record(resident_id), group_id) == [a, b]
     state = instruction(team, "GetInputState", {"resident_id": resident_id, "message_id": a}).result["input_state"]
@@ -459,17 +462,14 @@ def test_requeue_repairs_an_existing_headless_waiting_list_without_reordering_or
     previous_execution = execution_inputs.latest(get_agent_data_store(), resident_id, failed)['execution_id']
     assert instruction(team, 'RequeueMessage', {'resident_id': resident_id, 'message_id': failed}).status == 'committed'
     held = resident_execution_work.read(_record(resident_id))
-    assert resident_execution_work.is_intake_held(held)
+    assert not held.get("execution_id") and held["queue"][0]["user_message_id"] == failed
     later = instruction(team, 'DeliverMessage', {'resident_id': resident_id,
         'message': {'content_parts': [{'type': 'text', 'text': '后来接受的请求不能丢失或抢先'}]}})
     assert later.status == 'committed', later.error
     later_id = later.result['message_id']
     job = resident_execution_work.read(_record(resident_id))
-    assert job['user_message_id'] == failed
-    assert [item['user_message_id'] for item in job['queue']] == [later_id]
-    original = resident_input_checkpoints.queue_item(job)
-    # Exact persisted shape produced by the earlier closed-intake recovery.
-    resident_execution_work.write(_record(resident_id), {'queue': [original, *job['queue']]})
+    assert not job.get('execution_id')
+    assert [item['user_message_id'] for item in job['queue']] == [failed, later_id]
     record = _record(resident_id)
     record['intake_open'] = intake_open
     resident_record_domain.save_resident_record(record, commit_intake=True)
@@ -483,10 +483,15 @@ def test_requeue_repairs_an_existing_headless_waiting_list_without_reordering_or
     from tests.support.society_publication_test_support import drain
     assert drain(resident_id)
     prepared = resident_execution_work.read(_record(resident_id))
-    assert prepared['user_message_id'] == failed
-    assert [item['user_message_id'] for item in prepared['queue']] == [later_id]
-    assert resident_execution_work.is_intake_held(prepared) == (not intake_open)
-    assert prepared['retry_of_execution_id'] == previous_execution
+    if intake_open:
+        assert prepared['user_message_id'] == failed
+        assert [item['user_message_id'] for item in prepared['queue']] == [later_id]
+        original = prepared
+    else:
+        assert not prepared.get('execution_id')
+        assert [item['user_message_id'] for item in prepared['queue']] == [failed, later_id]
+        original = prepared['queue'][0]
+    assert original['retry_of_execution_id'] == previous_execution
     assert get_agent_data_store().execution(previous_execution)['status'] == 'failed'
     assert repository.message(resident_id, failed) == first_message
     assert resident_held_infos.peek(_record(resident_id)) == before_infos
@@ -495,8 +500,8 @@ def test_requeue_repairs_an_existing_headless_waiting_list_without_reordering_or
     assert repository.input_state(resident_id, later_id)['state'] == 'queued'
     assert instruction(team, 'RequeueMessage', {'resident_id': resident_id, 'message_id': failed}).status == 'committed'
     again = resident_execution_work.read(_record(resident_id))
-    assert again['execution_id'] == prepared['execution_id']
-    assert [item['user_message_id'] for item in again['queue']] == [later_id]
+    assert again.get('execution_id') == prepared.get('execution_id')
+    assert again['queue'] == prepared['queue']
 
 
 @pytest.mark.parametrize('predecessor_proof', [False, True])
@@ -520,6 +525,10 @@ def test_accepted_retry_after_a_later_turn_preserves_independently_consumed_info
         legacy.setattr(resident_input_recovery, '_prepare_requeued_input', legacy_prepare)
         result = instruction(team, 'RequeueMessage', {'resident_id': resident_id, 'message_id': failed})
         assert result.status == 'committed', result.error
+    # Recreate a pre-fix lost queue update in this isolated database.
+    get_lineage_data_store().database.write(lambda c: c.execute(
+        "UPDATE resident_mailbox SET place='pending' WHERE resident_id=%s AND message_id=%s AND place='queue'",
+        (resident_id, failed)))
     record = _record(resident_id)
     record['intake_open'] = True
     resident_record_domain.save_resident_record(record, commit_intake=True)

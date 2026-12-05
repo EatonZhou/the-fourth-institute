@@ -347,8 +347,8 @@ def release_pins(connection, actor, available: set[str]) -> list[str]:
     return [row['conversation_key'] for row in rows]
 
 
-def chatroom_viewers(connection, keys: Iterable[str], actor: object = None) -> list[Any]:
-    """Chatroom members' rows: newest message and read positions, mute, unread mentions."""
+def viewer_positions(connection, keys: Iterable[str], actor: object = None) -> list[Any]:
+    """Read per-viewer alert and read positions, mute state and mentions."""
     states, _sequence = _names()
     viewer = "" if actor is None else " AND actor=%s"
     return connection.execute(
@@ -358,36 +358,31 @@ def chatroom_viewers(connection, keys: Iterable[str], actor: object = None) -> l
     ).fetchall()
 
 
-def save_chatroom_viewers(connection, key: str, newest: int, viewers: dict[str, tuple[int, bool, list]],
-                          leaving: Iterable[str] = ()) -> dict[str, int]:
-    """Write the members whose state changed; the newest message is every member's alert.
-
-    ``viewers`` maps a member to (read position, muted, unread mentions).
-    Returns each written member's new revision.
-    """
+def save_viewer_position(connection, actor, key, alert_position, read, muted, mentions):
+    """Return a new revision only when this viewer's recorded fields change."""
     states, sequence = _names()
-    revisions = {}
-    for actor, (read, muted, mentions) in viewers.items():
-        row = connection.execute(
-            f'''INSERT INTO {states} AS current
-                (actor, conversation_key, alert_position, read_position, muted, mentions, revision)
-                VALUES (%s, %s, %s, %s, %s, %s, nextval('{sequence}'))
-                ON CONFLICT (actor, conversation_key) DO UPDATE SET
-                    alert_position=GREATEST(current.alert_position, EXCLUDED.alert_position),
-                    read_position=EXCLUDED.read_position, muted=EXCLUDED.muted, mentions=EXCLUDED.mentions,
-                    revision=EXCLUDED.revision
-                WHERE (current.alert_position, current.read_position, current.muted, current.mentions)
-                    IS DISTINCT FROM (GREATEST(current.alert_position, EXCLUDED.alert_position),
-                                      EXCLUDED.read_position, EXCLUDED.muted, EXCLUDED.mentions)
-                RETURNING revision''',
-            (actor_key(actor), key, int(newest), int(read), bool(muted), Jsonb(list(mentions))),
-        ).fetchone()
-        if row is not None:
-            revisions[actor] = int(row['revision'])
-    leavers = sorted({actor_key(actor) for actor in leaving} - {''})
-    if leavers:
-        connection.execute(f'DELETE FROM {states} WHERE conversation_key=%s AND actor=ANY(%s)', (key, leavers))
-    return revisions
+    row = connection.execute(
+        f'''INSERT INTO {states} AS current
+            (actor, conversation_key, alert_position, read_position, muted, mentions, revision)
+            VALUES (%s, %s, %s, %s, %s, %s, nextval('{sequence}'))
+            ON CONFLICT (actor, conversation_key) DO UPDATE SET
+                alert_position=GREATEST(current.alert_position, EXCLUDED.alert_position),
+                read_position=EXCLUDED.read_position, muted=EXCLUDED.muted, mentions=EXCLUDED.mentions,
+                revision=EXCLUDED.revision
+            WHERE (current.alert_position, current.read_position, current.muted, current.mentions)
+                IS DISTINCT FROM (GREATEST(current.alert_position, EXCLUDED.alert_position),
+                                  EXCLUDED.read_position, EXCLUDED.muted, EXCLUDED.mentions)
+            RETURNING revision''',
+        (actor_key(actor), key, int(alert_position), int(read), bool(muted), Jsonb(list(mentions))),
+    ).fetchone()
+    return int(row['revision']) if row is not None else None
+
+
+def forget_viewers(connection, key, actors):
+    owners = sorted({actor_key(actor) for actor in actors} - {''})
+    if owners:
+        states, _ = _names()
+        connection.execute(f'DELETE FROM {states} WHERE conversation_key=%s AND actor=ANY(%s)', (key, owners))
 
 
 def forget_conversation(connection, key: str) -> None:

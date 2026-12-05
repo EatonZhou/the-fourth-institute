@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-08-15'
 version:
-  number: 18
+  number: 19
   created_at: "2026-08-15"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-26T14:48:13Z"
+  updated_at: "2026-12-05T19:21:28Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_6199a7a36480"
 importance: 9
 metaness: 2
 ai_generated: false
@@ -20,8 +20,8 @@ links:
   source:
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_editor_open_service.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_editor_open_commands.js
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_workbench.js
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/lineage_workbench.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_workbench.mjs
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/lineage_workbench.mjs
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/lineage_graph.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/hatg_panel.css
   related:
@@ -150,4 +150,4 @@ Society Workbench 是 Portal 中查看和操作 Lineage 的工作台页面。用
 
 ### 实现来源与入口定位
 
-打开意图、复用与新实例位置由 `portal_editor_open_service.js`、`portal_editor_open_commands.js` 及工作台接入实现。`portal_society_service.js` 与 `portal_resident_service.js` 提供领域读取和指令客户端，供具体编辑区加载目标、导航或执行操作；它们不实现打开方式本身，也不把打开成功解释为读取或权限检查成功。上述客户端保留为关联入口说明，具体打开合同的实现来源列对应编辑服务与工作台文件。
+打开意图、复用与新实例位置由 `portal_editor_open_service.js`、`portal_editor_open_commands.js` 及工作台接入实现。`portal_society_service.js` 与 `portal_resident_service.mjs` 提供领域读取和指令客户端，供具体编辑区加载目标、导航或执行操作；它们不实现打开方式本身，也不把打开成功解释为读取或权限检查成功。上述客户端保留为关联入口说明，具体打开合同的实现来源列对应编辑服务与工作台文件。

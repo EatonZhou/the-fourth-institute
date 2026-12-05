@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 36
+  number: 37
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-12-03T17:37:36Z"
+  updated_at: "2026-12-05T19:21:48Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_6199a7a36480"
 importance: 9
 metaness: 3
 ai_generated: true
@@ -39,23 +39,23 @@ links:
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/held_infos.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/mailbox.py
   related:
-  - decision_ccbb1cac24aa
+  - docs/routing/resident-capability-config.md
   - decision_725dedbe89b2
-  - decision_91eb3626d323
+  - docs/providers/session-binding.md
   - decision_edc470e09f5a
   - decision_5c62deb8253a
   - decision_ef1d6c925955
   - decision_c524c775e0be
-  - decision_5bf5bfbd52cb
-  - decision_c47a13e8b962
+  - docs/providers/resident-fork.md
+  - docs/routing/session-account-switch.md
   - decision_b1ab45c4b3ec
-  - decision_3e8c2a7f91d4
+  - docs/providers/codex-app-server.md
   supersedes: []
   derived_from: []
 ---
 # Resident 上下文来源与组装
 
-能力配置、会话装配与账号切换的统一规范入口为 decision_ccbb1cac24aa；本篇规定 Prompt 材料及上下文的实际组装。参数与能力配置 owner 见 decision_8b2fa224616b，会话策略见 decision_c47a13e8b962。
+能力配置、会话装配与账号切换的统一规范入口为 docs/routing/resident-capability-config.md；本篇规定 Prompt 材料及上下文的实际组装。参数与能力配置 owner 见 decision_8b2fa224616b，会话策略见 docs/routing/session-account-switch.md。
 
 ## Family 持续角色的工作指南
 
@@ -68,7 +68,7 @@ Family Router 与 Steward 的场景指南由 Family Function Block 的实际 Rou
 
 用户给 Resident 发一条消息时，模型实际收到的不只是消息正文。Portal 会在正文前后加上这个 Resident 的运行身份、长期说明、Fork 或会话重启带来的历史、用户附加的 Skill 与资源、本轮运行说明和权限范围。本篇说明一次输入由哪些材料组成、它们从哪里来、按什么顺序排列、有哪些数量和长度限制，以及哪些材料只在会话开始时出现一次。
 
-本篇只负责“一次输入里有什么”。消息怎样排队和执行见 decision_edc470e09f5a；模型会话怎样延续与重启见 decision_91eb3626d323 和 decision_c47a13e8b962；Fork 选取哪段历史见 decision_5bf5bfbd52cb；Portal 核心规则的内容怎样生成见 decision_ef1d6c925955；资源能否读取由 ResourceService 权限决定。
+本篇只负责“一次输入里有什么”。消息怎样排队和执行见 decision_edc470e09f5a；模型会话怎样延续与重启见 docs/providers/session-binding.md 和 docs/routing/session-account-switch.md；Fork 选取哪段历史见 docs/providers/resident-fork.md；Portal 核心规则的内容怎样生成见 decision_ef1d6c925955；资源能否读取由 ResourceService 权限决定。
 
 ## 一次输入由什么组成
 
@@ -132,7 +132,7 @@ Provider 按接口编码选中的片段，保留顺序、角色、正文、图�
 
 发送消息按本次显式选择的 ID 或页面路径定向解析 Skill 与共享 Agent，不调用完整选项目录发现；没有选择时不遍历目录、不读取这些说明文件。完整选项发现只服务于材料选择界面。定向解析检查资源存在、真实路径范围与个人 Agent 隔离，重复选择按 ID 去重；正文中的资源地址继续独立交给 ResourceService，以发送者身份解析和检查权限。
 
-- **可以附加共享 Skill、共享 Agent 说明和资源引用。** 共享 Skill 是 skills 区域中带 `SKILL.md` 的目录（第三方 Skill 使用 `third-party/<名称>`）；共享 Agent 说明是旧 share 根下 `Agents/` 中带 `README.md` 的目录，`Agents/` 按 `plan_4d1990717dc0` 第六步拆分后，改为 lineages 区域中的 Lineage 目录说明。选中的 Skill 和 Agent 说明连同正文放进 `<attached_references>`，每项注明名称、页面显示路径和是否截断。
+- **可以附加共享 Skill、共享 Agent 说明和资源引用。** 共享 Skill 是 skills 区域中带 `SKILL.md` 的目录（第三方 Skill 使用 `third-party/<名称>`）；共享 Agent 说明是旧 share 根下 `Agents/` 中带 `README.md` 的目录，使用 lineages 区域中的 Lineage 目录说明。选中的 Skill 和 Agent 说明连同正文放进 `<attached_references>`，每项注明名称、页面显示路径和是否截断。
 - **资源引用只给出描述，不附带正文。** 附加的资源地址由 ResourceService 以发送者身份解析，在 `<resource_references>` 中列出地址、ID、类型、解析状态、标题、摘要和打开地址；模型需要正文时用自己的资源读取能力读取，引用本身不授予权限。
 - **选择按稳定 ID 或页面显示路径识别，重复的只保留一次。** 选中的 Skill 或 Agent 说明不存在时，投递失败，不按相似名称猜测替代。
 - **附加正文有长度上限。** 每一项最多 30,000 个字符，全部合计最多 80,000 个字符（可用环境变量 `RESIDENT_AGENT_REF_ITEM_CHAR_LIMIT`、`RESIDENT_AGENT_REF_TOTAL_CHAR_LIMIT` 调整）；超出部分被截断并标记 `content_truncated: yes`，总额用完后的项不再附加。

@@ -35,6 +35,12 @@ global.window = {
     if (listeners.get(name) === callback) listeners.delete(name);
   },
 };
+const watched = new Set();
+window.EventSource = class {};
+window.PortalEvents = {isConnected: () => true, watchResident: id => {
+  watched.add(id);
+  return () => watched.delete(id);
+}};
 global.setTimeout = window.setTimeout;
 global.clearTimeout = window.clearTimeout;
 global.document = { hidden: false, addEventListener() {}, removeEventListener() {} };
@@ -116,21 +122,21 @@ async function flush() {
     },
   };
   controller.render(state.detail);
-  assert.equal(timers.size, 1);
-  assert.equal([...timers.values()][0].delay, 2000);
-
+  assert.deepEqual([...watched], ["resident_a"]);
+  listeners.get("portal:change")({detail:{domains:["projection"],projection_changes:{watchboard:{resident_a:["ready"]}}}});
+  const timer = [...timers.values()].find(item => item.delay === 100);
+  assert.ok(timer, "a committed file change schedules a refresh");
   selectedResident = "resident_b";
   controller.render({});
-  assert.equal(timers.size, 0, "resident switches must cancel the previous owner's timer");
-
+  assert.equal(watched.size, 0);
+  assert.equal(timers.size, 0);
   selectedResident = "resident_a";
   controller.render(state.detail);
-  assert.equal(timers.size, 1);
   listeners.get("pagehide")({ persisted: true });
-  assert.equal(timers.size, 1, "bfcache suspension must preserve the owned timer");
-  assert.equal(listeners.has("pagehide"), true);
+  assert.ok(watched.has("resident_a"));
   listeners.get("pagehide")({ persisted: false });
-  assert.equal(timers.size, 0, "page destruction must cancel the owned timer");
+  assert.equal(watched.size, 0);
+  assert.equal(timers.size, 0);
   assert.equal(listeners.has("pagehide"), false);
 })().catch(error => {
   console.error(error);

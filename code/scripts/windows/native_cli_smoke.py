@@ -302,7 +302,7 @@ def exercise_cli(args, root):
     from management_portal.execution.providers import updates as updates
     from management_portal.execution.providers.opencode_runtime import OpenCodeRuntime
     updates.RUNTIMES = runtimes
-    receipt = {'schema': 'tfi.windows-native-cli.v1', 'source_commit': os.environ.get('TFI_PACKAGE_SHA', ''),
+    receipt = {'schema': 'tfi.windows-native-cli', 'source_commit': os.environ.get('TFI_PACKAGE_SHA', ''),
                'harness_source_commit': os.environ.get('GITHUB_SHA', ''),
                'selected_providers': args.provider or ['codex', 'claude', 'kimi', 'opencode'],
                'process_elevated': False, 'inherited_host_job': False,

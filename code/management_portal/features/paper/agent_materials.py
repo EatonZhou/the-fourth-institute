@@ -93,7 +93,7 @@ def prepare_task_input(*,actor,scope,attempt,subject,full_prompt):
         else:
             full_prompt += '\n\n保持任务要求的原JSON字段，另增加source_evidence字符串字段，提供具体章节或页码依据；不在JSON外加说明。'
         body=full_prompt.encode();digest=sha256(body).hexdigest()
-        manifest={'schema':'tfi.paper-task-material.v1','paper_id':subject,'job_id':key,'sha256':digest,'size_bytes':len(body),
+        manifest={'schema':'tfi.paper-task-material','paper_id':subject,'job_id':key,'sha256':digest,'size_bytes':len(body),
                   'metadata':{'actor':actor,'scope':scope,'attempt':attempt,'target_resident_id':target}}
         _write_once(directory/(digest+'.txt'),body)
         _write_once(directory/'manifest.json',(json.dumps(manifest,ensure_ascii=False,sort_keys=True)+'\n').encode())

@@ -75,7 +75,10 @@ class SocietyServiceClient:
 
         code, details, message = failure.code, failure.details, str(failure)
         error: Exception = failure
-        if code == "contract.invalid_result":
+        from management_portal.execution.accounts.types import AccountChoiceRequired
+        if code == AccountChoiceRequired.code:
+            error = AccountChoiceRequired(message)
+        elif code == "contract.invalid_result":
             if not all(isinstance(details.get(key), str) for key in ("contract", "path", "reason")):
                 raise OperationError("Invalid result-contract error details", code="contract.invalid_error")
             error = ResultContractError(details["contract"], details["path"], details["reason"])

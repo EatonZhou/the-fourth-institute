@@ -17,7 +17,7 @@ import pytest
 
 from management_portal.hatg import isa_client; from management_portal.society_service.workflow import lineage_workflows; from management_portal.society_service.resident import handoff as resident_handoff
 from management_portal.hatg.contracts import InstructionError
-from management_portal.web.portal_ui_state import PortalUIStateStore
+from management_portal.identity.presentation_store import PortalUIStateStore
 from management_portal.workbench import resource_lifecycle
 from management_portal.features.test_framework.tau_residents import TauResidentAssignments
 
@@ -223,7 +223,7 @@ def test_forbidden_projection_replay_requires_committed_deletion_proof(projectio
 @pytest.mark.parametrize("deleted,lineage,completed", [
     (False, LID, False), (True, "other", True), (True, LID, False), (True, LID, True),
 ])
-def test_deletion_completion_requires_exact_resident_tombstone(monkeypatch, deleted, lineage, completed):
+def test_deletion_completion_requires_exact_resident_deletion_record(monkeypatch, deleted, lineage, completed):
     from management_common.state import deletions
     from management_portal.society_service.resident import workspace_domain as domain
     connection = Mock()

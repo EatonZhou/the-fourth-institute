@@ -6,14 +6,13 @@ from typing import Any, Mapping
 from management_common.async_questions import answered_set
 from management_common.location_records import located_record
 
-from ..resident import catalog as resident_catalog
 from ..resident import conversation_stream as resident_conversation_stream
 from ..resident import lineage as resident_lineage
 from ..resident import mailbox as resident_mailbox
 from ..resident.conversation_records import message_from_storage
 from ..state_store import get_lineage_data_store
 from . import question_projection
-from .relay_ledger import RelayBatch, relay_links
+from .relay_ledger import RelayBatch
 from .relay_marks import parse_relay_mark
 from .relay_reference import MAX_RELAY_HOPS
 from .roster import is_facade, membership_projection
@@ -29,7 +28,6 @@ class _ReplyLookup:
         self.groups = {}
         self.sources = {}
         self.edges = {}
-        self.carried = {}
         self.graph = RelayBatch({})
         by_owner = {}
         for identity, owners in self.owners.items():
@@ -44,9 +42,6 @@ class _ReplyLookup:
         parent_keys = [(owner, identity) for owner, identity in parents if identity]
         self.load_many(parent_keys)
         self.groups.update(resident_mailbox.members_of_many(parent_keys, stored_messages=self.messages))
-        self.inputs = {}
-        for owner, parent in self.groups:
-            self.inputs.setdefault(owner, set()).update((parent, *self.groups[owner, parent]))
         self.load_edges({source for message in self.messages.values() if message
                          if (source := parse_relay_mark(message.get('business_ref', ''))) is not None})
 
@@ -124,40 +119,6 @@ class _ReplyLookup:
             self.sources[key] = valid
         return self.sources[key]
 
-    def legacy_carried(self, facade):
-        """Legacy edges only for the selected replies' actual inputs.
-
-        Missing relay marks still require the accepted ledger, but unrelated
-        workers and inputs cannot own these selected messages. Keep ledger
-        order for ambiguous historical identities and shared groups.
-        """
-        facade_id = resident_lineage.resident_id(facade)
-        if facade_id in self.carried:
-            return self.carried[facade_id]
-        inputs = self.inputs
-        carried = {}
-        if inputs:
-            links = relay_links(facade)
-            member_ids = {str(link.get('resident_id') or '') for link in links.values()}
-            missing = member_ids - self.graph.records.keys()
-            missing.discard('')
-            if missing:
-                records = {item['resident_id']: item for item in
-                           resident_catalog.get_catalog().get_identity_records(missing)}
-                self.graph.records.update({rid: records.get(rid, {}) for rid in missing})
-            with membership_projection(member_ids):
-                for request_id, link in links.items():
-                    member_id = str(link.get('resident_id') or '')
-                    message_id = str(link.get('message_id') or '')
-                    if not is_facade(self.graph.record(member_id)) and message_id not in inputs.get(member_id, ()):
-                        continue
-                    via, (worker_id, worker_message_id) = self.graph.holder(member_id, message_id)
-                    if worker_message_id in inputs.get(worker_id, ()):
-                        carried.setdefault(worker_id, {})[worker_message_id] = (request_id, member_id, via)
-        self.carried[facade_id] = carried
-        return carried
-
-
 def relayed_replies(facade: Mapping[str, Any], message_ids) -> dict[str, dict[str, Any]]:
     """Selected replies, validating every relay edge with shared request-local facts."""
     facade_id = resident_lineage.resident_id(facade)
@@ -194,30 +155,7 @@ def _relayed_reply(facade: Mapping[str, Any], message_id: str, lookup) -> dict[s
     if not clean:
         return None
     repository = resident_conversation_stream.get_repository()
-    found = _reply_by_source(facade, clean, repository, lookup)
-    if found is not None:
-        return found
-    # Historical inputs can lack relay marks. Preserve their projection,
-    # sharing graph facts across requests rather than hydrating every path.
-    carried = lookup.legacy_carried(facade)
-    # A message lives in one Conversation: each Resident doing the Family's work is read once.
-    for worker_id, requests in carried.items():
-        reply = lookup.message(worker_id, clean)
-        if reply is None or (reply.get("role") != "agent" and not reply.get("conversation_context")):
-            continue
-        reply_to = lookup.request_for(worker_id, reply)
-        found = requests.get(reply_to)
-        if found is None:
-            members = lookup.members(worker_id, reply_to)
-            candidates = [(worker_id, item) for item in requests if item in members]
-            sources = resident_mailbox.InputProjection(candidates, repository).reply_sources()
-            found = next((requests[key[1]] for key, source in sources.items() if source[1] == reply_to), None)
-        if found is None:
-            continue
-        request_id, member_id, via = found
-        return {"request_message_id": request_id, "member_id": member_id, "worker_id": worker_id,
-                "via": via, "reply": reply}
-    return None
+    return _reply_by_source(facade, clean, repository, lookup)
 
 
 def _reply_by_source(facade, message_id, repository, lookup):
@@ -230,10 +168,6 @@ def _reply_by_source(facade, message_id, repository, lookup):
     facade_id = resident_lineage.resident_id(facade)
     matches = []
     owners = lookup.owners.get(message_id, [])
-    if len(owners) != 1:
-        # Repeated identities across Chats retain the ledger's original
-        # ordering; a global candidate lookup must not choose their owner.
-        return None
     for worker_id in owners:
         reply = lookup.message(worker_id, message_id)
         if not reply or (reply.get("role") != "agent" and not reply.get("conversation_context")):
@@ -242,22 +176,22 @@ def _reply_by_source(facade, message_id, repository, lookup):
         if not reply_to:
             continue
         members = lookup.members(worker_id, reply_to)
+        roots = [(worker_id, reply_to)]
         if members:
-            # Mixed legacy/current marks in a shared group cannot establish
-            # the ledger's chosen request from just one reverse chain.
-            return None
-        current = (worker_id, reply_to)
-        via = []
-        seen = {current}
-        for _ in range(MAX_RELAY_HOPS):
-            source = lookup.source(*current)
-            if source is None or source in seen:
-                break
-            seen.add(source)
-            if source[0] == facade_id:
-                matches.append({"request_message_id": source[1], "member_id": current[0],
-                                "worker_id": worker_id, "via": list(reversed(via)), "reply": reply})
-                break
-            via.append(source[0])
-            current = source
-    return matches[0] if len(matches) == 1 else None
+            projection = resident_mailbox.InputProjection([(worker_id, mid) for mid in members], repository)
+            roots.extend(key for key, parent in projection.reply_sources().items() if parent == (worker_id, reply_to))
+        for current in roots:
+            via = []
+            seen = {current}
+            for _ in range(MAX_RELAY_HOPS):
+                source = lookup.source(*current)
+                if source is None or source in seen:
+                    break
+                seen.add(source)
+                if source[0] == facade_id:
+                    matches.append({"request_message_id": source[1], "member_id": current[0],
+                                    "worker_id": worker_id, "via": list(reversed(via)), "reply": reply})
+                    break
+                via.append(source[0])
+                current = source
+    return matches[0] if matches and len({match["request_message_id"] for match in matches}) == 1 else None

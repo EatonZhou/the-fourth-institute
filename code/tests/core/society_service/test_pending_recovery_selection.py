@@ -158,45 +158,20 @@ def test_resident_preparation_and_unacknowledged_terminal_work_are_candidates(tm
     assert resident_execution_work.pending_records() == []
 
 
-def test_failure_discovery_uses_latest_input_due_time_and_manual_controls(tmp_path):
-    """失败恢复按最新输入到期时间与人工控制筛选候选"""
+def test_failed_inputs_get_independent_tasks(tmp_path, monkeypatch, request):
+    from tests.support.execution_layer_test_support import bind_test_execution_owner
+    bind_test_execution_owner(tmp_path, monkeypatch, request)
+    from management_portal.society_service import background_tasks as tasks
+
     repository = _repository(tmp_path)
-    store = repository.state_store
-    add_lineage(store, LINEAGE)
-    with store.database.transaction() as c:
-        c.execute("INSERT INTO conversation_states(resident_id) VALUES(%s)", (RESIDENT,))
-        c.execute("INSERT INTO conversation_input_states(resident_id,message_id,state,updated_at) VALUES(%s,'old','failed',%s),(%s,'latest','failed',%s)", (RESIDENT, AT, RESIDENT, AT))
-        c.execute("INSERT INTO resident_mailbox_progress VALUES(%s,%s,%s)",
-                  (LINEAGE, RESIDENT, json.dumps({"checkpoints": [{"message_id": "old"}, {"message_id": "latest"}]})))
-        c.execute("INSERT INTO resident_observation_cache(resident_id,last_error) VALUES(%s,'timeout')", (RESIDENT,))
-    def candidates():
-        with store.database.read() as c:
-            return resident_storage.failed_work_resident_ids(c, checked_before=1000)
-    def recovery(value):
-        with store.database.transaction() as c:
-            c.execute("INSERT INTO resident_recovery(resident_id,work_recovery_json) VALUES(%s,%s) ON CONFLICT(resident_id) DO UPDATE SET work_recovery_json=excluded.work_recovery_json",
-                      (RESIDENT, json.dumps({"latest": value})))
-    assert candidates() == [RESIDENT]
-    recovery({"checked_at": 1100})
-    assert candidates() == []
-    recovery({"disabled": True})
-    assert candidates() == []
-    recovery({"owner_notified": True})
-    assert candidates() == [RESIDENT]  # Notification is not a retry-disable flag.
-    recovery({"checked_at": ""})
-    assert candidates() == [RESIDENT]  # Sparse old ledgers cannot abort discovery.
-    with store.database.transaction() as c:
-        c.execute("UPDATE residents SET intake_open=false WHERE resident_id=%s", (RESIDENT,))
-    assert candidates() == []
-    with store.database.transaction() as c:
-        c.execute("UPDATE residents SET intake_open=true WHERE resident_id=%s", (RESIDENT,))
-        c.execute("UPDATE conversation_input_states SET state='completed' WHERE message_id='latest'")
-    assert candidates() == []  # An old failed input cannot restart the Resident.
-    with store.database.transaction() as c:
-        c.execute("UPDATE conversation_input_states SET state='failed' WHERE message_id='latest'")
-        c.execute("UPDATE resident_observation_cache SET last_error='' WHERE resident_id=%s", (RESIDENT,))
-    store.put_resident_execution_record(RESIDENT, {"execution_id": "failed", "actor": "sample_admin", "submitted_at": AT, "outcome": "failed"})
-    assert candidates() == [RESIDENT]
+    add_lineage(repository.state_store, LINEAGE)
+    for mid in ("old", "new"):
+        repository.set_input_state(RESIDENT, mid, "failed", error={"code": "timeout"})
+    with repository.state_store.database.read() as c:
+        old = tasks.current(c, tasks.RECOVERY, [RESIDENT, "old"])
+        new = tasks.current(c, tasks.RECOVERY, [RESIDENT, "new"])
+        assert old["task_id"] != new["task_id"]
+        assert old["deadline_at"] > old["created_at"]
 
 
 def test_restart_and_quota_policies_are_discovered_without_execution_work(tmp_path):
@@ -204,12 +179,12 @@ def test_restart_and_quota_policies_are_discovered_without_execution_work(tmp_pa
     store = _repository(tmp_path).state_store
     with store.database.transaction() as c:
         c.execute("INSERT INTO resident_sessions(resident_id,session_restart_json) VALUES(%s,%s)", (RESIDENT, '{"deferred":{"request_id":"restart"}}'))
-        c.execute("INSERT INTO resident_execution_configuration(resident_id,quota_reserve_override_json) VALUES(%s,%s)", (RESIDENT, '{"reserve":1}'))
+        c.execute("UPDATE residents SET quota_reserve_override_json=%s WHERE resident_id=%s", ('{"reserve":1}', RESIDENT))
         assert resident_storage.deferred_restart_resident_ids(c) == [RESIDENT]
         assert resident_storage.quota_override_resident_ids(c) == [RESIDENT]
         assert c.execute("SELECT count(*) FROM resident_execution_work").fetchone()[0] == 0
         c.execute("UPDATE resident_sessions SET session_restart_json='{}'")
-        c.execute("UPDATE resident_execution_configuration SET quota_reserve_override_json='{}'")
+        c.execute("UPDATE residents SET quota_reserve_override_json='{}'")
         assert resident_storage.deferred_restart_resident_ids(c) == []
         assert resident_storage.quota_override_resident_ids(c) == []
 
@@ -226,7 +201,7 @@ def test_periodic_program_recovery_does_not_block_resident_notifications():
     coordinator = LineageCoordinator(
         resume_residents=dict, resume_resident=lambda _: resumed.set() or {},
         reconcile_all=lambda: bootstraps.append(1) or {}, reconcile_lineage=lambda _: {},
-        recover_program=recover, recovery_seconds=0.05,
+        recover_program=recover,
     )
     coordinator.start()
     try:

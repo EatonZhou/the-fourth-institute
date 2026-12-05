@@ -152,13 +152,13 @@ def test_move_then_delete_uses_new_canonical_directory_plan(teams):
 
 
 def test_offline_identity_backfill_uses_qualified_canonical_rows(future_creation_store):
-    from management_portal.society_service.directory_owner import migrate_identity_directories
+    from management_portal.society_service.directory_owner import rebuild_identity_directories
     resident = _resident('Offline directory source')
     store = resident_catalog.get_catalog().state_store
     with store.database.transaction() as connection:
         schema = store.database.schema
         connection.execute('SET LOCAL search_path TO public')
-        result = migrate_identity_directories(connection)
+        result = rebuild_identity_directories(connection)
         fences = {row['relname']: row['proname'] for row in connection.execute(
             'SELECT rel.relname, fn.proname FROM pg_trigger trg '
             'JOIN pg_class rel ON rel.oid=trg.tgrelid '
@@ -182,7 +182,7 @@ def test_offline_identity_backfill_uses_qualified_canonical_rows(future_creation
 @pytest.mark.parametrize('partial', [False, True], ids=['uninstalled', 'partial'])
 def test_offline_identity_backfill_requires_all_authority_tables(monkeypatch, partial):
     from management_common.portal.database import portal_database
-    from management_portal.society_service.directory_owner import migrate_identity_directories
+    from management_portal.society_service.directory_owner import rebuild_identity_directories
 
     with portal_database(schema='society').transaction() as connection, monkeypatch.context() as patch:
         connection.execute('CREATE TEMP TABLE identity_migration_probe(id integer) ON COMMIT DROP')
@@ -190,9 +190,9 @@ def test_offline_identity_backfill_requires_all_authority_tables(monkeypatch, pa
         if partial:
             connection.execute('CREATE TEMP TABLE residents(resident_id text) ON COMMIT DROP')
             with pytest.raises(RuntimeError, match='Incomplete Society directory identity schema'):
-                migrate_identity_directories(connection)
+                rebuild_identity_directories(connection)
         else:
-            assert migrate_identity_directories(connection) == {'lineages': 0, 'residents': 0}
+            assert rebuild_identity_directories(connection) == {'lineages': 0, 'residents': 0}
 
 
 def test_concurrent_repeat_deletion_keeps_first_plan(future_creation_store):

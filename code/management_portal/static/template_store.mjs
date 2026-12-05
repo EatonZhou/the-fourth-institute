@@ -1,5 +1,4 @@
 import { LineageTemplatesShelf } from "./lineage_templates_shelf.js";
-// @classic PortalTemplateStore
 export default (() => {
   'use strict';
 

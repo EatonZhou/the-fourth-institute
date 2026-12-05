@@ -245,7 +245,7 @@ def _deliver(record: Mapping[str, Any], message_ids: list[str], request_message_
         message = repository.message(resident_id, message_id)
         if message is None:
             continue
-        if repository.agent_data.chat_message(resident_id, message_id) is None:
+        if repository.agent_data.chat_message_ordinal(resident_id, message_id) is None:
             repository.commit_user_message(
                 resident_id, {**message, "released_with": request_message_id}, activated_at=activated_at,
             )
@@ -285,7 +285,7 @@ def consume(record: Mapping[str, Any], items: list[Mapping[str, Any]], *, reques
             repository.set_input_state(resident_id, message_id, "completed")
 
 
-def restore(record: Mapping[str, Any], items: list[Mapping[str, Any]]) -> list[str]:
+def restore(record: Mapping[str, Any], items: list[Mapping[str, Any]], *, repository=None) -> list[str]:
     """Hold these infos again, first and in their order, as if not yet delivered (a requeued round).
 
     Each keeps its original sender and arrival time and goes with the next
@@ -293,7 +293,7 @@ def restore(record: Mapping[str, Any], items: list[Mapping[str, Any]]) -> list[s
     """
 
     resident_id = _resident(record)
-    repository = resident_conversation_stream.get_repository()
+    repository = repository or resident_conversation_stream.get_repository()
     originals = []
     for item in items:
         message_id = str(item["message_id"])

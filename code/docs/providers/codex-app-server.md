@@ -2,13 +2,13 @@
 
 Resident 选择 Codex 作为 Provider 时，实际的模型对话由 Codex App Server 承载。Codex App Server 是 OpenAI Codex 命令行工具提供的服务模式（`codex app-server`），它保存对话、运行 Codex 自带的工具，并通过双向消息协议持续报告进展。Portal 为每个 Codex 账号运行一个 App Server 进程，多个 Resident 共享同一个进程；Portal 通过一个长连接客户端把统一执行请求翻译成 App Server 的协议。这样，Resident 可以在同一个对话中持续工作、派生新对话、压缩长历史、在运行中追加输入或修改速度，也可以随时停止。
 
-本 Design 说明 Portal 与 App Server 之间的连接、对话与每一轮的生命周期、事件和工具、并发与中断，以及 Worker 换代时怎样接着运行。选择哪个账号见 decision_3dd52c0692c1；App Server 程序的安装与按账号部署见 decision_e587fe1c472e；Portal 的排队、执行终态和恢复检查点见 decision_6ad0384e020d。
+本 Design 说明 Portal 与 App Server 之间的连接、对话与每一轮的生命周期、事件和工具、并发与中断，以及 Worker 换代时怎样接着运行。选择哪个账号见 [Codex 账号路由、会话归属与故障切换](../routing/codex-account-routing.md)；App Server 程序的安装与按账号部署见 [Provider 运行时的安装、依赖更新与 Codex App Server 部署](runtime-installation.md)；Portal 的排队、执行终态和恢复检查点见 decision_6ad0384e020d。
 
 ## 基本概念
 
 - **thread**：Codex 中一个持久保存的对话，包含 Codex 自己的上下文和历史。它保存在账号目录中，App Server 重启后可以重新加载。
 - **turn**：thread 中由一次输入引起的一轮生成。一轮会产生消息、工具调用、用量、错误和完成事件，结束时有明确的终态。
-- **会话记录（binding）**：Portal 保存的会话归属，说明某个 Resident 的会话对应哪个 Provider、哪个账号路由和哪个 thread。它由 SessionManager 保存（decision_91eb3626d323），与 App Server 进程中的缓存互相独立。
+- **会话记录（binding）**：Portal 保存的会话归属，说明某个 Resident 的会话对应哪个 Provider、哪个账号路由和哪个 thread。它由 SessionManager 保存（[SessionManager 与 Provider Binding](session-binding.md)），与 App Server 进程中的缓存互相独立。
 - **规范历史**：Portal 按统一消息格式保存的用户与助手消息，由 AgentData 保存（decision_b1ab45c4b3ec）。
 - **执行检查点（checkpoint）**：ExecutionService 为一次执行保存的恢复记录，例如“这一轮已被 App Server 接受，turn ID 是多少”。Worker 换代或重启后据此续接，而不是重发输入。
 - **`CodexBackend`**：ExecutionService 中的 Codex 适配器，把统一的执行请求转换成创建 thread、运行 turn、Fork、压缩、Goal 和释放等操作，并把结果转换回 Portal 的格式。
@@ -23,7 +23,7 @@ Resident 选择 Codex 作为 Provider 时，实际的模型对话由 Codex App S
 - **App Server 接受一轮输入后，Portal 立即保存 turn ID。** 此后发生连接中断或 Worker 换代，Portal 只观察这个 turn 直到终态，不重发用户输入；还没有拿到 turn ID 的请求按普通失败处理，不当作可恢复的执行。
 - **客户端统一选择最终回答。** 优先使用当前轮次的第一份 `final_answer`；缺少阶段标记时保留 Provider 的普通回答。完成通知遗漏正文时，客户端补入已经收到的真实最终回答条目，再交给执行层保存恢复检查点。没有正文的轮次可按恢复策略续接，连续尝试仍没有回答时失败。收到最终回答只关闭追加输入入口；执行仍等待真实终态，不在宽限期后主动中断并伪造完成。
 - **停止、追加输入和修改速度都针对确定的 turn。** 请求中带着目标 turn ID；正在运行的 turn 已经换成另一个时，控制请求被拒绝，不会影响后面的 turn。
-- **只有新 thread 创建前才可能换账号。** 首选账号的 App Server 不可用时，服务可以在创建 thread 前换到备用账号（decision_3dd52c0692c1）；thread 已存在、创建结果不确定或 turn 已被接受后，恢复始终留在原账号。
+- **只有新 thread 创建前才可能换账号。** 首选账号的 App Server 不可用时，服务可以在创建 thread 前换到备用账号（[Codex 账号路由、会话归属与故障切换](../routing/codex-account-routing.md)）；thread 已存在、创建结果不确定或 turn 已被接受后，恢复始终留在原账号。
 - **App Server 的状态可以重建，Portal 的记录是依据。** App Server 进程退出后，客户端重新连接并按会话记录加载 thread；App Server 的内存和会话文件不作为 Portal 的规范历史或执行终态。
 
 ## 一轮对话怎样完成
@@ -65,7 +65,7 @@ ExecutionService 保存规范消息、会话记录和执行终态
 | 创建、Fork、恢复 thread 等生命周期请求 | 60 秒 |
 | `turn/start` 请求 | 120 秒 |
 
-新输入和恢复输入共用 `CodexTurnFollower.follow`（`management_portal/codex_app_server_turn_follow.py`）：观察通知，并按统一节奏读取精确 turn 快照；必要时跟随后继轮次。轮次持续缺失超过宽限时间时报连接丢失。最终回答由客户端统一选择；完成通知没有正文时读取快照，仍无正文则由适配器最多续接两次。已接受轮次断线后在 180 秒内退避等待原账号 App Server；这一次断线只消耗一次无进展预算，期限结束保存原 turn ID 并延迟重新领取。
+新输入和恢复输入共用 `CodexTurnFollower.follow`（`management_portal/execution/providers/codex_app_server_turn_follow.py`）：观察通知，并按统一节奏读取精确 turn 快照；必要时跟随后继轮次。轮次持续缺失超过宽限时间时报连接丢失。最终回答由客户端统一选择；完成通知没有正文时读取快照，仍无正文则由适配器最多续接两次。已接受轮次断线后在 180 秒内退避等待原账号 App Server；这一次断线只消耗一次无进展预算，期限结束保存原 turn ID 并延迟重新领取。
 
 ## Thread 的生命周期
 
@@ -113,7 +113,7 @@ ExecutionService 保存规范消息、会话记录和执行终态
 
 ## 并发、控制与中断
 
-**写入互斥。** 同一 thread 的写操作同时受进程内锁和文件锁（实例 `runtime/` 下的 `codex-app-server-threads/`）保护，跨进程也不会并发写入。等待锁期间持续检查 Portal 的取消请求。写入者忙碌时返回可识别的容量或续跑状态并保留检查点；临时容量问题标记为可重试的失败。
+**写入互斥。** 同一 thread 的写操作同时受进程内锁和PostgreSQL 会话级咨询锁保护，跨进程也不会并发写入。等待锁期间持续检查 Portal 的取消请求。写入者忙碌时返回可识别的容量或续跑状态并保留检查点；临时容量问题标记为可重试的失败。
 
 **运行中的控制。** 对正在运行的 turn 可以做三件事，都要带上目标 turn ID：
 
@@ -139,7 +139,7 @@ ExecutionService 的 Worker 进程需要换代时（例如发布新代码），�
 - 原 turn 仍在运行：继续观察直到终态。
 - 原 turn 实际被中断、身份不匹配或出现其他真实错误：按 Provider 故障恢复规则处理。
 
-计划交接只改变跟随这一轮的 Worker，不使用 Provider 错误恢复策略，不消耗也不重置快速续跑和无进展预算。真实故障按 decision_425e428410e0 的恢复规则处理。
+计划交接只改变跟随这一轮的 Worker，不使用 Provider 错误恢复策略，不消耗也不重置快速续跑和无进展预算。真实故障按 [Provider Adapter 的统一执行、事件与中断契约](adapter-contract.md) 的恢复规则处理。
 
 **跨代的检查点。** 检查点保留同一次执行、Provider thread、turn 和 Worker 的准备状态。下一 Worker 用原 turn ID 恢复观察，沿用原有开始原因与输入身份。错误恢复需要发出新的续接输入时，保存待发提示及已用预算；检查点不复制完整原始输入。
 
@@ -151,12 +151,14 @@ Codex 的权限和工作目录由执行准备阶段确定（decision_6ad0384e020
 
 ## 相关实现与测试
 
-客户端入口是 `management_portal/codex_app_server_client.py` 的 `CodexAppServerClient`，传输、thread 记录、事件分发、子 Agent、运行中控制、一轮的运行与跟随、Goal 和压缩分别在同目录的 `codex_app_server_*.py` 模块中，适配器在 `management_portal/execution/codex_backend.py` 的 `CodexBackend`，单次 turn 由 `management_portal/execution/codex_turn_run.py` 的 `CodexTurnRun` 执行，执行运行时在 `management_portal/execution/runtime.py`，Worker 交接在 `management_portal/execution/worker.py` 与 `management_portal/execution/scheduler.py`。协议基础参见 OpenAI 的 Codex App Server 文档；Portal 的具体行为由 `tests/cases/test_codex_app_server_client.py` 与 `tests/cases/test_codex_backend_turns.py`、`tests/cases/test_codex_backend_continuation.py`、`tests/cases/test_codex_backend_options.py` 验证。
+客户端入口是 `management_portal/execution/providers/codex_app_server_client.py` 的 `CodexAppServerClient`，传输、thread 记录、事件分发、子 Agent、运行中控制、一轮的运行与跟随、Goal 和压缩分别在同目录的 `codex_app_server_*.py` 模块中，适配器在 `management_portal/execution/providers/codex/backend.py` 的 `CodexBackend`，单次 turn 由 `management_portal/execution/providers/codex/turn_run.py` 的 `CodexTurnRun` 执行，执行运行时在 `management_portal/execution/runtime.py`，Worker 交接在 `management_portal/execution/worker.py` 与 `management_portal/execution/scheduler/service.py`。协议基础参见 OpenAI 的 Codex App Server 文档；Portal 的具体行为由 `tests/core/execution/test_codex_app_server_client.py` 与 `tests/core/execution/test_codex_backend_turns.py`、`tests/core/execution/test_codex_backend_continuation.py`、`tests/core/execution/test_codex_backend_options.py` 验证。
 
 
 ## 跨 Provider 的历史工具媒体
 
 PostgreSQL 有效历史是跨 Provider 导入的内容来源。Codex 历史适配器依据工具返回的结构转换媒体：MCP 的 content 内容块与 Claude 的 output 内容块均保留顺序，文本转换为 input_text；MCP 图片及 Claude source.base64/source.url 图片转换为 input_image，原生 input_image/input_file 保持 typed 结构。工具 call_id、名称、命名空间与参数保持关联，result 封装和错误等兄弟元数据随结果保留，媒体字节不得序列化成给模型阅读的 JSON 文本。
+
+Resident 自动历史导入由 Worker 在目标线程的写锁内执行。Worker 从最近的压缩点起计算历史和本轮输入的 token 预算。工具输出归档后仍超出预算时，Worker 在独立线程压缩历史，把可重放的结果放在原轨迹最后一个来源片段之后，保留其后的输入。显式完整导入继续校验原始窗口。每批回执记录冻结来源、实际窗口起点和发送摘要。原生压缩回执引用不可变的压缩片段，可据此复算摘要。同一账号、线程和批次已有确认时复用回执，只有请求意图时保留现场供负责者核对。
 
 业务对象中的 type=image 等资源分类字段本身不是媒体内容。只有明确携带媒体载荷或媒体引用的内容块才进入媒体校验；无法识别或缺少必要字段的真实媒体仍在导入前拒绝。转换只生成目标 Provider 的投递内容，不改写不可变历史，也不因适配缺口丢弃图片、清空上下文或伪造成功回执。
 

@@ -1,4 +1,5 @@
 """Generation task identity, progress and bounded result contracts."""
+from management_common.tasks.schema import OPEN_STATES
 from management_common.tasks.schema import task_table as tasks
 from management_common.tasks import store as task_store
 
@@ -77,7 +78,7 @@ def status(row):
     step = row["progress"].get("step")
     if state == "failed" and step == "conflict":
         return "conflict"
-    if state in ("queued", "running", "expiring"):
+    if state in OPEN_STATES:
         return "submitting" if step == "submission" else "running"
     return "completed" if state == "succeeded" else state
 

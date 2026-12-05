@@ -5,7 +5,7 @@ import time
 from typing import Any
 
 from ..accounts.quota import close_threshold as account_close_threshold, quota_state, supports_credits, credits_available
-from .rows import metadata_object
+from management_common.portal.database import _database_schema
 
 
 class SchedulerQuota:
@@ -29,10 +29,22 @@ class SchedulerQuota:
             "SELECT capacity_key,quota,quota_threshold,quota_credits FROM capacity_settings WHERE capacity_key=ANY(%s)",
             (list(capacity_keys),),
         ).fetchall()} if capacity_keys else {}
-        keys = ["quota_override:" + binding for binding in binding_ids if binding]
-        metadata = {row["key"]: metadata_object(row["value"]) for row in connection.execute(
-            "SELECT key,value FROM execution_store_meta WHERE key=ANY(%s)", (keys,),
-        ).fetchall()} if keys else {}
+        bindings = [binding for binding in binding_ids if binding]
+        overrides = {}
+        if bindings:
+            residents = f'"{_database_schema("society")}".residents'
+            main_ids = [binding.removeprefix("resident:") for binding in bindings if binding.startswith("resident:")]
+            rows = connection.execute(
+                f"SELECT quota_reserve_override_json AS policy FROM {residents} WHERE resident_id=ANY(%s) "
+                "AND quota_reserve_override_json->>'binding_id'='resident:'||resident_id "
+                f"UNION ALL SELECT credits_preparation_policy FROM {residents} "
+                "WHERE credits_preparation_policy IS NOT NULL AND credits_preparation_policy->>'binding_id'=ANY(%s)",
+                (main_ids, bindings),
+            )
+            for row in rows:
+                policy = row["policy"] or {}
+                if policy.get("enabled") is True and policy["binding_id"] in bindings:
+                    overrides[policy["binding_id"]] = policy
         accounts = {account.capacity_key: account for account in (
             self.accounts.accounts() if account_snapshot is None else account_snapshot
         )}
@@ -44,8 +56,6 @@ class SchedulerQuota:
             states[key] = quota_state(sample, now=now, threshold=threshold,
                 allow_credits=(policy.get("quota_credits") or {}).get("allow_credits") is True,
                 credits_supported=supports_credits(accounts[key]))
-        overrides = {binding: metadata["quota_override:" + binding] for binding in binding_ids
-                     if metadata.get("quota_override:" + binding, {}).get("enabled") is True}
         scoped = {binding: policy["credits_scope"] for binding, policy in overrides.items()
                   if "credits_scope" in policy}
         if scoped:

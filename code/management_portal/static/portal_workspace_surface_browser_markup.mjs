@@ -1,4 +1,3 @@
-// @classic PortalWorkspaceSurfaceBrowserMarkup
 export default (() => {
   "use strict";
 

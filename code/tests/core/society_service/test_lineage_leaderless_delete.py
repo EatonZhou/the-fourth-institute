@@ -24,7 +24,7 @@ def members(tmp_path, monkeypatch):
     folder.mkdir()
     rows = [{
         'resident_id': f'resident_00000000000{i}', 'lineage_id': lineage,
-        'folder_schema': 'lineage-folder-v3',
+        'folder_schema': 'lineage-folder',
         'lineage_storage': 'portal_lineage_store', 'workspace_path': str(folder),
         'owned_workspace_id': f'workspace_00000000000{i}',
         'owned_workspace': {

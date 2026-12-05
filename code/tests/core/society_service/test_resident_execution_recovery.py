@@ -393,7 +393,6 @@ def test_restart_recovery_isolates_one_broken_resident(
         "residents": 1,
         "active": 0,
         "errors": 1,
-        "failed_work_recoveries": 0,
     }
     assert read_many_calls == [[broken_id, healthy_id]]
     assert started == [(healthy_id, "resident-continuation:healthy")]

@@ -11,6 +11,7 @@ from management_common.runtime_configuration import configuration
 DDL = """
 CREATE TABLE IF NOT EXISTS registrations (
     account_id TEXT PRIMARY KEY, provider TEXT NOT NULL, kind TEXT NOT NULL,
+    observed_default_efforts JSONB NOT NULL DEFAULT '{}',
     route_id TEXT NOT NULL DEFAULT '', config JSONB NOT NULL DEFAULT '{}',
     directory_owner TEXT GENERATED ALWAYS AS
         (CASE WHEN config ? 'account_dir' THEN 'host'::text ELSE NULL::text END) STORED,
@@ -37,7 +38,7 @@ def _decode(row):
     # Older database files may contain a generated compatibility column that
     # is outside the current registration contract.
     return {key: value.isoformat() if hasattr(value, "isoformat") else value
-            for key, value in dict(row).items() if key != "directory_origin"}
+            for key, value in dict(row).items() if key not in {"directory_origin", "observed_default_efforts"}}
 
 
 def needs_transaction_snapshot(owner):

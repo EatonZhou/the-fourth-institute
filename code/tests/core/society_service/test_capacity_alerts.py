@@ -13,7 +13,7 @@ from tests.support.lineage_primitives_test_support import primitive_store
 
 def snapshot(seconds=0, database=10, disk=20, queue=0):
     observed = (datetime(2026, 10, 15, tzinfo=timezone.utc) + timedelta(seconds=seconds)).isoformat()
-    return {"schema": "tfi.runtime-capacity.v1", "observed_at": observed,
+    return {"schema": "tfi.runtime-capacity", "observed_at": observed,
         "database": {"status": "ok", "used_percent": database, "connections": database,
                      "usable_connections": 100},
         "disks": {"status": "ok", "filesystems": [{"key": "device:1", "path": "/share",

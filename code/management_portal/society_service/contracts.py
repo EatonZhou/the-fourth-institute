@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Mapping
 
-SOCIETY_SERVICE_SCHEMA = "tfi.society-service.v1"
+SOCIETY_SERVICE_SCHEMA = "tfi.society-service"
 
 
 @dataclass(frozen=True)
@@ -145,7 +145,7 @@ DOMAIN_OPERATIONS = {
          "delete_scoped_script_run"),
         (Operation("write", "lineage", implementation='management_portal.society_service.lineage.domain'),
          "register_provider_validation"),
-        (Operation("write", "lineage", implementation='management_common.provider.validation_timeouts'),
+        (Operation("write", "lineage", implementation='management_portal.society_service.validation_timeouts'),
          "set_validation_stage finish_validation"),
         (Operation('read', 'lineage', in_process=True, implementation='management_portal.society_service.isa.definition'), """
             describe_lineage_change_permissions

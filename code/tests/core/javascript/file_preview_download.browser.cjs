@@ -1,3 +1,4 @@
+const {scriptTag} = require('../../support/native_fixture_modules.cjs');
 'use strict';
 const { isStaticPath, staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
 
@@ -12,11 +13,10 @@ const {chromium} = require("../../../management_portal/features/test_framework/t
 const root = path.resolve(__dirname, '../../../management_portal');
 const base = process.env.D066_TEST_BASE;
 const baselineFilePreview = base ? execFileSync('git', ['show', `${base}:code/management_portal/static/portal_file_preview.js`], {cwd: root}) : null;
-const groups = JSON.parse(fs.readFileSync(path.join(root, 'script_groups.json')));
 const scripts = ['portal_state.js', 'portal_page_state.js', 'portal_text.js', 'portal_translations.js',
-  'portal_i18n.js', 'portal_ui_primitives.js', 'portal_document_statistics.js',
+  'portal_i18n.js', 'portal_ui_primitives.js', 'portal_document_statistics.mjs',
   'portal_preview_contract.js', 'portal_preview_runtime.js', 'portal_pdf_preview.js', 'portal_preview_renderers.js',
-  ...groups['portal-workspace-surface'].map(value => value.replace(/^\/static\//, '')),
+  'portal_workspace_surface.mjs',
   'portal_agent_preview_source.js', 'markdown.js', 'portal_file_preview.js'];
 const files = [
   {name: '第一份 原稿.docx', type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', bytes: Buffer.from('PK synthetic Word original, not the preview PDF')},
@@ -43,7 +43,7 @@ const server = http.createServer((req, res) => {
   if (url.pathname === '/') {
     res.setHeader('Content-Type', 'text/html');
     return res.end('<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/static/portal_design_system.css"><style>#root{height:700px}</style>'
-      + scripts.map(name => `<script src="/static/${name}"></script>`).join('') + '<div id="root"></div>');
+      + scripts.map(name => scriptTag(name)).join('') + '<div id="root"></div>');
   }
   const file = fixtureStaticPath(url.pathname);
   if (!isStaticPath(file) || !fs.existsSync(file)) { res.statusCode = 404; return res.end(); }

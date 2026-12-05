@@ -393,12 +393,10 @@ def cleanup(run_dir: Path, *, timeout: float = 30) -> dict:
         # A registered/running project must keep its files for the next attempt.
         raise RuntimeError('；'.join(errors))
     from .tau_fixture_access import release_workspace_access
-    from .tau_legacy_access import reconcile_readiness
     from management_portal.hatg import isa_client
     def instruction(name, args, **kwargs):
         return isa_client.call(TAU_ACTOR, name, args, **kwargs)
-    legacy_access = reconcile_readiness(root, scope_id, lifecycle, TAU_ACTOR, instruction)
-    permissions = [] if legacy_access else release_workspace_access(root, instruction=instruction)
+    permissions = release_workspace_access(root, instruction=instruction)
     from management_portal.resources.creation import finish_scope_creations
     creation_errors = finish_scope_creations(scope_id) if lifecycle.scope(scope_id) else []
     if creation_errors:
@@ -422,6 +420,6 @@ def cleanup(run_dir: Path, *, timeout: float = 30) -> dict:
         if path.is_file() and path.suffix.lower() in {'.py', '.pyc', '.js', '.cjs', '.mjs', '.sh'}:
             path.unlink()
             removed.append(str(path.relative_to(root)))
-    return {**released, **({'legacy_access': legacy_access} if legacy_access else {}), 'paths': removed,
+    return {**released, 'paths': removed,
             'resource_lifecycle_id': scope_id, 'resources': released_resources, 'uploads': released_uploads,
             'permissions': permissions}

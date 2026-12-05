@@ -1,5 +1,7 @@
 """Resident domain responsibilities: directory."""
 from __future__ import annotations
+
+from management_portal.hatg.slow_call_profile import track
 from .. import business_fact_views
 
 import os
@@ -22,7 +24,7 @@ from . import domain_common as resident_domain_common
 
 RECENT_RESIDENT_MESSAGES = 120
 
-RESIDENT_RESOURCE_PROJECTION_SCHEMA = "tfi.resident-resource-projection.v1"
+RESIDENT_RESOURCE_PROJECTION_SCHEMA = "tfi.resident-resource-projection"
 
 RESIDENT_RESOURCE_ACTIVITY_LIMIT = 24
 
@@ -169,6 +171,7 @@ def _list_actor_conversation_records(
     return {"residents": residents}
 
 
+@track("lineage", "GetConversationIndexPage", scope="activity")
 def list_resident_conversation_activity(
     actor: str,
     resident_ids: Iterable[str] | None = None,
@@ -864,7 +867,7 @@ def _resident_session_projection_from_record(
         actor_id,
     )
     return {
-        "schema": "tfi.resident-session-projection.v1",
+        "schema": "tfi.resident-session-projection",
         "revision": resident_domain_common.resident_status_signature({
             "record_updated_at": str(record.get("updated_at") or ""),
             "provider_session": provider_session,
@@ -876,7 +879,7 @@ def _resident_session_projection_from_record(
         "lineage_resident": resident_public.get("lineage_resident") or {},
         "backend_capabilities": resident_public.get("backend_capabilities") or {},
         "provider_session": provider_session,
-        "execution_account": resident_backend.execution_account_projection(record),
+        "execution_account": resident_backend.execution_account_projection(record, exact_session_record),
         "account_selection": resident_runtime_domain.account_selection_payload(
             record,
             session_account_id,
@@ -893,6 +896,7 @@ def _resident_session_projection_from_record(
     }
 
 
+@track("lineage", "GetResidentChatProjection", scope="session_projection")
 def get_resident_session_projection(
     resident_id: str,
     actor: str = "",
@@ -940,7 +944,7 @@ def _get_lineage_node_metadata(
     )
     backend = resident_backend.execution_backend(record)
     return {
-        "schema": "tfi.lineage-node-metadata.v1",
+        "schema": "tfi.lineage-node-metadata",
         "revision": resident_domain_common.resident_status_signature({
             "record_updated_at": str(record.get("updated_at") or ""),
             "backend": backend,

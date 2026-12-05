@@ -31,18 +31,14 @@ def _key(value):
 
 
 def _get(connection, actor, namespace, key):
-    row = connection.execute('SELECT value_json FROM associations WHERE actor=%s AND namespace=%s AND association_key=%s',
-                             (actor, namespace, key)).fetchone()
-    if not row:
+    value = presentation_store.association_value(connection, actor, namespace, key)
+    if value is None:
         raise KeyError(key)
-    return row[0]
+    return value
 
 
 def _put(connection, actor, namespace, key, value):
-    connection.execute('''INSERT INTO associations(actor,namespace,association_key,value_json,updated_at)
-        VALUES (%s,%s,%s,%s::jsonb,clock_timestamp()) ON CONFLICT(actor,namespace,association_key)
-        DO UPDATE SET value_json=excluded.value_json,updated_at=excluded.updated_at''',
-        (actor, namespace, key, json.dumps(value)))
+    presentation_store.write_association(connection, actor, namespace, key, value, wall_clock=True)
 
 
 def reserve_slot(*, actor, operation_id, title):
@@ -122,12 +118,10 @@ def index_document(*, actor, slot_id, document):
 def material_index(*, actor, slot_id):
     get_slot(actor=actor, slot_id=slot_id)
     with presentation_store.database().read() as connection:
-        rows = connection.execute('''SELECT value_json FROM associations WHERE actor=%s AND namespace=%s
-            AND association_key LIKE %s ORDER BY association_key''',
-            (actor, MATERIALS, slot_id + ':%')).fetchall()
+        documents_to_check = [value for _, value in presentation_store.association_items(
+            connection, actor, MATERIALS, prefix=slot_id + ':')]
     documents, warnings = [], []
-    for row in rows:
-        document = row[0]
+    for document in documents_to_check:
         try:
             documents.append(_document(actor, document))
         except (PermissionError, KeyError):
@@ -138,8 +132,7 @@ def material_index(*, actor, slot_id):
 def remove_document(*, actor, slot_id, paper_id):
     get_slot(actor=actor, slot_id=slot_id)
     with presentation_store.database().transaction('paper-research:' + actor) as connection:
-        connection.execute('DELETE FROM associations WHERE actor=%s AND namespace=%s AND association_key=%s',
-                           (actor, MATERIALS, slot_id + ':' + paper_id))
+        presentation_store.remove_association(connection, actor, MATERIALS, slot_id + ':' + paper_id)
     # Deliberately no Resident lifecycle, history, attachment or filesystem call.
 
 
@@ -150,7 +143,7 @@ def provision_slot(*, actor, slot_id):
     Resident handoff owns durable creation/retry and conversation identity.
     """
     from ...society_service.resident import handoff as resident_handoff
-    from ...web.portal_ui_state import get_portal_ui_state_store
+    from ...identity.presentation_store import get_portal_ui_state_store
     from ...web.personal_ama import NAMESPACE, KEY
     from management_common.principal.principal_core import actor_principal
     value = get_slot(actor=actor, slot_id=slot_id)
@@ -199,8 +192,7 @@ def provision_slot(*, actor, slot_id):
 def list_slots(*, actor):
     _actor(actor)
     with presentation_store.database().read() as connection:
-        rows = connection.execute('SELECT association_key,value_json FROM associations WHERE actor=%s AND namespace=%s ORDER BY association_key',
-                                  (actor, SLOTS)).fetchall()
+        rows = presentation_store.association_items(connection, actor, SLOTS)
     items = []
     for slot_id, slot in rows:
         try:
@@ -309,12 +301,12 @@ def create_chat(payload, actor):
 def select_chat(payload, actor):
     if isinstance(payload, dict) and 'workspace_key' in payload:
         _request(payload, actor, {'workspace_key'})
-        matches = [item for item in catalog({}, actor=actor)['legacy'] if item['workspace_key'] == payload['workspace_key']]
+        matches = [item for item in catalog({}, actor=actor)['slots'] if item.get('workspace_key') == payload['workspace_key']]
         if len(matches) != 1:
-            raise PermissionError('legacy conversation unavailable')
+            raise PermissionError('conversation unavailable')
         with presentation_store.database().transaction('paper-research:' + actor) as connection:
             _put(connection, actor, SELECTION, 'active', {'workspace_key': payload['workspace_key']})
-        return {**matches[0], 'state': 'legacy'}
+        return matches[0]
     _request(payload, actor, {'slot_id'})
     if get_slot(actor=actor, slot_id=payload['slot_id']).get('state') != 'bound':
         raise ValueError('retry creation explicitly before selecting this slot')
@@ -329,23 +321,8 @@ def catalog(params, *, actor):
     deleted = [{'workspace_key': 'research:' + item['slot_id'],
                 'resident_id': item['resident_id']} for item in slots if item['state'] == 'deleted']
     from . import conversations as paper_conversations
-    prefix = 'surface-chat:' + actor + ':paper:'
-    legacy = []
-    for scope, reference in paper_conversations.references(actor).items():
-        resident_id = reference['resident_id']
-        try:
-            actual = paper_conversations.resolve(actor, scope, reference)
-        except isa_client.InstructionError as error:
-            if error.code == 'instruction.forbidden':
-                # Revocation hides this item; it never deletes the reference.
-                continue
-            if error.code != 'instruction.not_found':
-                raise
-            if is_deleted(resident_id, kind='resident'):
-                deleted.append({'workspace_key': scope[len(prefix):], 'resident_id': resident_id})
-            continue
-        legacy.append({'workspace_key': scope[len(prefix):], 'title': actual.get('title') or 'Legacy research',
-                       'resident_id': resident_id})
+    references, missing = paper_conversations.catalog(actor)
+    deleted.extend(missing)
     # Never hold the association lock over an RPC. Clear only this actor's exact
     # stale selection; retained references and Resident history are not deleted.
     with presentation_store.database().transaction('paper-research:' + actor) as connection:
@@ -357,11 +334,11 @@ def catalog(params, *, actor):
         if key in {item['workspace_key'] for item in deleted}:
             _put(connection, actor, SELECTION, 'active', {})
             selection = {}
-    selected = next((item for item in slots if item['slot_id'] == selection.get('slot_id')
-                     and item['state'] != 'deleted'), None)
-    selected_legacy = next((item for item in legacy if item['workspace_key'] == selection.get('workspace_key')), None)
-    return {'principal': actor, 'slots': slots, 'selected': selected,
-            'selected_legacy': selected_legacy, 'legacy': legacy, 'deleted': deleted}
+    items = slots + references
+    selector = 'slot_id' if selection.get('slot_id') else 'workspace_key'
+    selected = next((item for item in items if selector in item
+                     and item[selector] == selection.get(selector) and item['state'] != 'deleted'), None)
+    return {'principal': actor, 'slots': items, 'selected': selected, 'deleted': deleted}
 
 
 def project_material_index(*, actor, slot_id):
@@ -399,10 +376,10 @@ def rename_chat(payload, actor):
             raise ValueError('research assistant unavailable')
         resident_id = slot['resident_id']
     else:
-        visible = catalog({}, actor=actor)['legacy']
-        matches = [item for item in visible if item['workspace_key'] == payload[selector]]
+        visible = catalog({}, actor=actor)['slots']
+        matches = [item for item in visible if item.get('workspace_key') == payload[selector]]
         if len(matches) != 1:
-            raise PermissionError('legacy conversation unavailable')
+            raise PermissionError('conversation unavailable')
         resident_id = matches[0]['resident_id']
     current = isa_client.call(actor, 'GetResident', {'resident_id': resident_id})['resident']
     result = isa_client.call(actor, 'UpdateResident', {'resident_id': resident_id,

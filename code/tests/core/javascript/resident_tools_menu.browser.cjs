@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs'), path = require('node:path');
 const root = path.resolve(__dirname, '../../../management_portal/static');
 const {chromium} = require(process.env.PORTAL_UI_PLAYWRIGHT || path.resolve(__dirname, "../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright"));
-const {RESIDENT_MENU_SCRIPTS} = require('./resident_menu_scripts.cjs');
+const {loadMenuScript} = require('./resident_menu_scripts.cjs');
 const {PORTAL_COMPONENTS_STYLES} = require('./portal_components_styles.cjs');
 (async () => {
   const browser = await chromium.launch({headless: true});
@@ -22,8 +22,8 @@ const {PORTAL_COMPONENTS_STYLES} = require('./portal_components_styles.cjs');
     for (const name of [...PORTAL_COMPONENTS_STYLES, 'portal_workbench', 'portal_design_system', 'portal_themes', 'portal_resident_menu']) {
       await page.addStyleTag({path: fixtureStaticPath(name + '.css')});
     }
-    for (const name of ['portal_text', 'portal_state', 'portal_i18n', 'portal_ui_primitives', 'portal_overlay', 'portal_ui', 'portal_detail_surface', ...RESIDENT_MENU_SCRIPTS]) {
-      await page.addScriptTag({path: fixtureStaticPath(name + '.js')});
+    for (const name of ['portal_text', 'portal_state', 'portal_i18n', 'portal_ui_primitives', 'portal_overlay', 'portal_ui', 'portal_detail_surface', 'portal_resident_menu']) {
+      await loadMenuScript(page, name);
     }
     await page.evaluate(() => {
       window.calls = []; window.approve = false; window.deferSave = false;

@@ -82,7 +82,7 @@ class RuntimeConfiguration:
     society_read_workers: int = field(default_factory=lambda: min(12, os.cpu_count() or 1))
     society_slow_lock_seconds: float = 1.0
     postgres_domain_pool_size: int = 8
-    postgres_pool_size: int = 16
+    postgres_pool_size: int = 96
     postgres_pool_max_idle_seconds: float | None = None
 
     def option(self, name: str) -> str | None:
@@ -173,7 +173,7 @@ def configuration() -> RuntimeConfiguration:
             society_read_workers=int(os.environ.get('PORTAL_SOCIETY_READ_WORKERS', str(min(12, os.cpu_count() or 1)))),
             society_slow_lock_seconds=float(os.environ.get('PORTAL_SOCIETY_SLOW_LOCK_SECONDS', '1')),
             postgres_domain_pool_size=int(os.environ.get('PORTAL_POSTGRES_DOMAIN_POOL_SIZE') or 8),
-            postgres_pool_size=int(os.environ.get('PORTAL_POSTGRES_POOL_SIZE') or 16),
+            postgres_pool_size=int(os.environ.get('PORTAL_POSTGRES_POOL_SIZE') or 96),
             postgres_pool_max_idle_seconds=(float(os.environ['PORTAL_POSTGRES_POOL_MAX_IDLE_SECONDS']) if os.environ.get('PORTAL_POSTGRES_POOL_MAX_IDLE_SECONDS') else None),
         )
     return _configuration

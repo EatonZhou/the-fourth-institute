@@ -6,7 +6,7 @@ const { execFileSync } = require('node:child_process');
 const code = path.resolve(__dirname, '../../..'), portal = path.join(code, 'management_portal');
 const { chromium } = require(path.resolve(__dirname, "../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright"));
 const python = text => execFileSync(process.env.TFI_TEST_PYTHON || 'python3', ['-c', text], { cwd: code, encoding: 'utf8' });
-const html = python('from management_portal.web import script_groups; print(script_groups.expand_document(open("management_portal/web/templates/lineage.html").read()))');
+const html = python('print(open("management_portal/web/templates/lineage.html").read())');
 const routes = python('from management_portal.resources.portal import portal_route_script; print(portal_route_script().decode())');
 const residentId = 'resident_111111111111', lineageId = 'lineage_222222222222';
 const origin = 'http://home-navigation.fixture.invalid';

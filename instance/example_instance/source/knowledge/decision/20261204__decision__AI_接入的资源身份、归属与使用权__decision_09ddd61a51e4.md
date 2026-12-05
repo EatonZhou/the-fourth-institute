@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-12-04'
 version:
-  number: 12
+  number: 13
   created_at: "2026-12-04"
   created_by:
     user: ""
     agent: "resident_1607e5997317"
-  updated_at: "2026-12-05T09:25:48Z"
+  updated_at: "2026-12-05T19:22:05Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -23,8 +23,8 @@ links:
   related:
   - decision_600ae27b0538
   - decision_b820faf42218
-  - decision_7956d7cb4bde
-  - decision_d40f59f5508f
+  - docs/accounts/backend-registration.md
+  - docs/accounts/execution-accounts.md
   - decision_22227d0ad075
   - plan_6c942560b0b9
   supersedes: []
@@ -34,7 +34,7 @@ metaness: 3
 
 # AI 接入的资源身份、归属与使用权
 
-本 Design 规定 AI Backend 的账号怎样成为 Portal 的统一资源、归谁所有、谁可以使用，以及 Resident 怎样取得使用权。按额度调整使用范围的事件源（“由事件调整使用范围”一节的 `account.quota_below_threshold` 与 `account.quota_recovered`）尚未实现，是后续工作；`SetBackendUseScope` 已可由 Effect 调用。登记和页面流程见 [AI Backend 注册](/opt/tfi/the-fourth-institute-dev/code/docs/accounts/backend-registration.md)，指令分类见权限默认方案（decision_600ae27b0538）。
+本 Design 规定 AI Backend 的账号怎样成为 Portal 的统一资源、归谁所有、谁可以使用，以及 Resident 怎样取得使用权。登记和页面流程见 [AI Backend 注册](/opt/tfi/the-fourth-institute-dev/code/docs/accounts/backend-registration.md)，指令分类见权限默认方案（decision_600ae27b0538）。
 
 ## 要解决的问题
 
@@ -103,16 +103,7 @@ A 树（动作树）在“协作”（`@contributor`）下新增分类节点“�
 
 只有 `@use_backend` 的主体看到的是公开投影：名称、Provider、种类、模型目录、登录状态和额度读数。账号目录、密钥文件路径、登录验证码和原生配置只对持有 `@admin` 的主体返回。
 
-## 由事件调整使用范围
-
-使用范围可以由 Lineage 的 Event 和 Effect 自动调整，例如某个公用账号的剩余额度低于阈值时收回为私有，把余下的额度留给管理者。这由两部分组成：
-
-- **事件源 `account.quota_below_threshold`**：配置一个执行账号、一个额度指标（订阅窗口的剩余百分比或计费余额）和阈值。ExecutionService 的账号观察得到完整、新鲜且严格低于阈值的读数时触发一次；读数回到阈值或以上之后才能再次触发。读数过期、缺失或读取失败不触发。对应的 `account.quota_recovered` 在读数从低于阈值回到阈值或以上时触发，用于恢复原范围。配置事件源要求对该账号所属的 AI 接入有 `@use_backend`，因为它会持续读出这个接入的额度状态。
-- **Effect 调用 `SetBackendUseScope`**：目标范围写在 Effect 的配置里，可以是任意授权对象列表，不限于公用和私有。Effect 的执行身份按 decision_ae422b92c6f3 确定，这个身份须对该 AI 接入有 `@admin`；个人 AMA Lineage 中的 Effect 按其主人判定，主人是该接入的管理者时满足。
-
-范围收窄后的效果与手工撤回相同，见下一节的“撤回”：进行中的一轮照常结束，之后失去使用权的 Resident 的输入以“没有使用权”结束，直到使用权恢复或为它改选账号。
-
-这与账号的 Close 阈值是两种不同的保护。Close 阈值在额度低时关闭所有关联 Resident 的接单，包括管理者自己的；收窄使用范围只让范围之外的主体停用，范围之内的主体继续使用。
+Effect 调用 `SetBackendUseScope` 时，以其执行身份检查目标接入的管理权。
 
 ## Resident 的使用权
 

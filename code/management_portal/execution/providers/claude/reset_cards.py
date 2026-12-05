@@ -3,6 +3,7 @@
 The CLI alone owns login/refresh. Only its registered account-local credentials
 are reused after success; there is no second credential store or refresh flow.
 """
+from management_common.clock import utc_now
 from copy import deepcopy
 from datetime import datetime, timezone
 import json
@@ -28,7 +29,7 @@ def _instant(value):
 
 
 def parse_cards(payload, *, now=None):
-    now = datetime.now(timezone.utc) if now is None else now
+    now = utc_now() if now is None else now
     if not isinstance(payload, dict) or payload.get("error") or payload.get("type") == "error":
         raise ValueError("Invalid Claude entitlement response")
     block = payload.get("cedar_ember")

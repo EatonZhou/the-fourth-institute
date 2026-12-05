@@ -1,4 +1,3 @@
-// @classic PortalWorkbenchViewport
 export default (function (global) {
   "use strict";
 

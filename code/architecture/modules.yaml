@@ -1,4 +1,4 @@
-schema: tfi.portal-architecture.v1
+schema: tfi.portal-architecture
 model_version: 2
 repository: repo_2ef1aca76139
 system:
@@ -476,7 +476,6 @@ modules:
   - management_portal/static/design_tour_resource_guest.html
   - management_portal/static/design_tour_wall_probe.js
   - management_portal/static/design_tour_wall_probe_host.html
-  - management_portal/static/development_workspace.js
   - management_portal/static/development_workspace.mjs
   - management_portal/static/hatg_canvas_selection.js
   - management_portal/static/hatg_family_blocks.js
@@ -516,7 +515,6 @@ modules:
   - management_portal/static/portal_avatar_editor.js
   - management_portal/static/portal_board_toolbar.css
   - management_portal/static/portal_button_tooltips.js
-  - management_portal/static/portal_code_editor.js
   - management_portal/static/portal_code_editor.mjs
   - management_portal/static/portal_collection_board.css
   - management_portal/static/portal_component_recovery.js
@@ -529,7 +527,6 @@ modules:
   - management_portal/static/portal_design_live_ui.js
   - management_portal/static/portal_design_live_wall.js
   - management_portal/static/portal_display_protocol.js
-  - management_portal/static/portal_document_statistics.js
   - management_portal/static/portal_document_statistics.mjs
   - management_portal/static/portal_events.js
   - management_portal/static/portal_feature_modules.js
@@ -539,12 +536,10 @@ modules:
   - management_portal/static/portal_file_tree.js
   - management_portal/static/portal_foundation.mjs
   - management_portal/static/portal_graph_vendor.mjs
-  - management_portal/static/portal_hatg_loader.js
   - management_portal/static/portal_hatg_loader.mjs
   - management_portal/static/portal_i18n.js
   - management_portal/static/portal_live_tour.css
   - management_portal/static/portal_login.mjs
-  - management_portal/static/portal_mailbox_alerts.js
   - management_portal/static/portal_mailbox_alerts.mjs
   - management_portal/static/portal_mailbox_todos.mjs
   - management_portal/static/portal_management.css
@@ -585,53 +580,35 @@ modules:
   - management_portal/static/portal_personal_workspaces.js
   - management_portal/static/portal_public_login.mjs
   - management_portal/static/portal_resident_avatar.css
-  - management_portal/static/portal_resident_avatar.js
   - management_portal/static/portal_resident_avatar.mjs
   - management_portal/static/portal_resident_discovery_service.mjs
   - management_portal/static/portal_resident_menu.css
-  - management_portal/static/portal_resident_menu.js
   - management_portal/static/portal_resident_menu.mjs
-  - management_portal/static/portal_resident_menu_duties.js
   - management_portal/static/portal_resident_menu_duties.mjs
-  - management_portal/static/portal_resident_menu_events.js
   - management_portal/static/portal_resident_menu_events.mjs
-  - management_portal/static/portal_resident_menu_family.js
   - management_portal/static/portal_resident_menu_family.mjs
-  - management_portal/static/portal_resident_menu_group.js
   - management_portal/static/portal_resident_menu_group.mjs
   - management_portal/static/portal_resident_menu_host.mjs
-  - management_portal/static/portal_resident_menu_identity.js
   - management_portal/static/portal_resident_menu_identity.mjs
-  - management_portal/static/portal_resident_menu_journal.js
   - management_portal/static/portal_resident_menu_journal.mjs
-  - management_portal/static/portal_resident_menu_memory.js
   - management_portal/static/portal_resident_menu_memory.mjs
-  - management_portal/static/portal_resident_menu_resident.js
   - management_portal/static/portal_resident_menu_resident.mjs
-  - management_portal/static/portal_resident_menu_runtime.js
   - management_portal/static/portal_resident_menu_runtime.mjs
-  - management_portal/static/portal_resident_menu_tabs.js
   - management_portal/static/portal_resident_menu_tabs.mjs
-  - management_portal/static/portal_resident_menu_transfer.js
   - management_portal/static/portal_resident_menu_transfer.mjs
-  - management_portal/static/portal_scope_menu.js
   - management_portal/static/portal_scope_menu.mjs
-  - management_portal/static/portal_script_runs.js
   - management_portal/static/portal_script_runs.mjs
   - management_portal/static/portal_section_nav.css
   - management_portal/static/portal_sha256.js
   - management_portal/static/portal_shell.mjs
-  - management_portal/static/portal_template_workshop_loader.js
   - management_portal/static/portal_template_workshop_loader.mjs
   - management_portal/static/portal_text.js
   - management_portal/static/portal_themes.css
   - management_portal/static/portal_translations.json
-  - management_portal/static/portal_user_avatar.js
   - management_portal/static/portal_user_avatar.mjs
   - management_portal/static/portal_user_enrollment.css
   - management_portal/static/portal_user_enrollment.js
   - management_portal/static/portal_user_guide.mjs
-  - management_portal/static/principal_backpack.js
   - management_portal/static/principal_backpack.mjs
   - management_portal/static/principal_backpack_entry.js
   - management_portal/static/resource_catalog_tools.js
@@ -1592,7 +1569,7 @@ modules:
   - management_portal/runtime/portal_deployment_router.py
   responsibility: 依据用户的部署选择，将 HTTP 和流式连接转发到 Dev 或 Release Web。
   entrypoints:
-  - management_portal/portal_deployment_router.py
+  - management_portal/runtime/portal_deployment_router.py
   deployment:
   - <service_prefix>-router.service
   level: runtime
@@ -1618,7 +1595,6 @@ modules:
   - management_portal/resources/office_preview.py
   - management_portal/resources/tool_gateway.py
   - management_portal/runtime/portal_changes.py
-  - management_portal/script_groups.json
   - management_portal/web/asgi.py
   - management_portal/web/frontend_manifest.py
   - management_portal/web/http_account_directories.py
@@ -1648,7 +1624,6 @@ modules:
   - management_portal/web/page_api_auth.py
   - management_portal/web/page_bootstrap.py
   - management_portal/web/page_renderers.py
-  - management_portal/web/script_groups.py
   - management_portal/web/serve_management_portal.py
   - management_portal/web/web_clients.py
   - management_portal/web/web_inbox.py
@@ -1662,7 +1637,7 @@ modules:
   - decision_ecf0f2b2de28
   layer: entry
   entrypoints:
-  - management_portal/asgi.py
+  - management_portal/web/asgi.py
   deployment:
   - <service_prefix>-web.service
   - <service_prefix>-dev-web.service
@@ -1786,6 +1761,7 @@ modules:
   - management_portal/society_service/directory_relocation.py
   - management_portal/society_service/domain_ports.py
   - management_portal/society_service/domain_work_storage.py
+  - management_portal/society_service/move_receipts.py
   - management_portal/society_service/errors.py
   - management_portal/society_service/execution_client.py
   - management_portal/society_service/graph/delivery_budget.py
@@ -2032,6 +2008,8 @@ modules:
   - management_common/domain_database.py
   - management_common/portal/database.py
   - management_common/postgres/database.py
+  - management_common/postgres/connections.py
+  - management_common/postgres/advisory_sessions.py
   - management_common/postgres/commit_observation.py
   - management_common/postgres_notifications.py
   responsibility: 保存 Portal 业务与运行真值，提供事务、行锁、唯一约束和分区；领域服务各自拥有表的读写语义。
@@ -2108,8 +2086,10 @@ modules:
   - management_common/architecture_paths.py
   - scripts/check_distribution_naming.py
   - scripts/check_portal_architecture.py
+  - scripts/check_python_names.py
   - scripts/portal_architecture_database.py
   - scripts/portal_architecture_callbacks.py
+  - scripts/portal_architecture_content.py
   - scripts/portal_partial_index_audit.py
   - scripts/portal_architecture_dependencies.py
   - scripts/portal_architecture_http.py
@@ -2414,6 +2394,7 @@ modules:
   - management_portal/resources/google_cloud_devices.py
   - management_portal/resources/knowledge_move.py
   - management_portal/resources/knowledge_move_locks.py
+  - management_portal/resources/knowledge_move_task.py
   - management_portal/resources/providers/__init__.py
   - management_portal/resources/providers/collaboration.py
   - management_portal/resources/providers/common.py
@@ -2524,7 +2505,7 @@ modules:
   - management_portal/society_service/templates/__init__.py
   - management_portal/society_service/templates/builtins.py
   - management_portal/society_service/templates/duty_capture.py
-  - management_portal/society_service/templates/embed_migration.py
+  - scripts/migrate_template_catalogue.py
   - management_portal/society_service/templates/familize.py
   - management_portal/society_service/templates/family_duty_sources.py
   - management_portal/society_service/templates/family_graph.py
@@ -2657,7 +2638,6 @@ modules:
   - management_portal/society_service/resident/state.py
   - management_portal/society_service/resident/store.py
   - management_portal/society_service/resident/tool_defaults.py
-  - management_portal/society_service/resident/tool_selection_migration.py
   - management_portal/society_service/resident/turn_scope.py
   - management_portal/society_service/resident/unread.py
   - management_portal/society_service/resident/usage_projection.py
@@ -3125,6 +3105,7 @@ modules:
   - management_portal/features/projects/map_history.py
   - management_portal/features/telepus/conversation_watch.py
   - management_portal/features/telepus/declaration.py
+  - management_portal/features/telepus/notification_retry.py
   - management_portal/features/telepus/outbound_tasks.py
   - management_portal/features/telepus/feature.py
   - management_portal/features/projects/feature.py
@@ -3242,6 +3223,7 @@ modules:
   - management_portal/features/wall/declaration.py
   - management_portal/features/paper/job_records.py
   - management_portal/features/paper/run_records.py
+  - management_portal/features/wall/schedules.py
   - management_portal/features/wall/job_tasks.py
   - management_portal/features/paper/feature.py
   - management_portal/features/paper/agent_materials.py
@@ -3390,45 +3372,17 @@ modules:
   - management_portal/static/portal_instruction_client.js
   - management_portal/static/portal_lineage_catalogs.js
   - management_portal/static/portal_live_tour.js
-  - management_portal/static/portal_management.js
-  - management_portal/static/portal_management_accounts.js
   - management_portal/static/portal_management_backend.css
   - management_portal/static/portal_management_backend.js
-  - management_portal/static/portal_management_execution.js
-  - management_portal/static/portal_management_guards.js
-  - management_portal/static/portal_management_layout.js
-  - management_portal/static/portal_management_paths.js
-  - management_portal/static/portal_management_permission_system.js
   - management_portal/static/portal_management_resource_types.js
-  - management_portal/static/portal_management_sections.js
-  - management_portal/static/portal_management_services.js
-  - management_portal/static/portal_management_users.js
   - management_portal/static/portal_nav.js
   - management_portal/static/portal_navigation.js
   - management_portal/static/portal_overlay.js
   - management_portal/static/portal_page_boot.js
   - management_portal/static/portal_page_state.js
   - management_portal/static/portal_permission_schemes.css
-  - management_portal/static/portal_permission_schemes.js
-  - management_portal/static/portal_permission_schemes_actions.js
-  - management_portal/static/portal_permission_schemes_check.js
-  - management_portal/static/portal_permission_schemes_compile.js
-  - management_portal/static/portal_permission_schemes_drag.js
-  - management_portal/static/portal_permission_schemes_editor_events.js
-  - management_portal/static/portal_permission_schemes_edits.js
-  - management_portal/static/portal_permission_schemes_entries.js
-  - management_portal/static/portal_permission_schemes_instance.js
-  - management_portal/static/portal_permission_schemes_instructions.js
-  - management_portal/static/portal_permission_schemes_loading.js
-  - management_portal/static/portal_permission_schemes_lookups.js
-  - management_portal/static/portal_permission_schemes_merge_notes.js
-  - management_portal/static/portal_permission_schemes_render.js
-  - management_portal/static/portal_permission_schemes_review.js
-  - management_portal/static/portal_permission_schemes_trees.js
   - management_portal/static/portal_project_creation.js
   - management_portal/static/portal_refresh_coordinator.js
-  - management_portal/static/portal_resident_discovery_service.js
-  - management_portal/static/portal_resident_service.js
   - management_portal/static/portal_resident_service.mjs
   - management_portal/static/portal_site.js
   - management_portal/static/portal_society_service.js
@@ -3440,7 +3394,6 @@ modules:
   - management_portal/static/portal_ui_primitives.js
   - management_portal/static/principal_backpack.css
   - management_portal/static/principal_navigation.js
-  - management_portal/static/settings.js
   - management_portal/translations/resident_reporting.json
   - management_portal/translations/workspace.json
   - management_portal/web/templates/login.html
@@ -3498,7 +3451,6 @@ modules:
   - management_portal/static/hatg_workspace_projection.js
   - management_portal/static/lineage_duty_workshop.js
   - management_portal/static/lineage_duty_workshop_model.js
-  - management_portal/static/lineage_element_fields.js
   - management_portal/static/lineage_graph.js
   - management_portal/static/lineage_graph_camera.js
   - management_portal/static/lineage_graph_canvas_events.js
@@ -3518,10 +3470,7 @@ modules:
   - management_portal/static/lineage_graph_selection.js
   - management_portal/static/lineage_graph_viewport.js
   - management_portal/static/lineage_graph_wiring.js
-  - management_portal/static/lineage_invocation_inspector.js
   - management_portal/static/lineage_primitive_definitions.json
-  - management_portal/static/lineage_primitive_inspector.js
-  - management_portal/static/lineage_program.js
   - management_portal/static/lineage_template_graph.js
   - management_portal/static/lineage_template_resident_menu.js
   - management_portal/static/lineage_template_workshop.js
@@ -3539,116 +3488,65 @@ modules:
   - management_portal/static/lineage_templates_resident_settings.js
   - management_portal/static/lineage_templates_shelf.js
   - management_portal/static/lineage_workbench.css
-  - management_portal/static/lineage_workbench.js
   - management_portal/static/lineage_workbench.mjs
-  - management_portal/static/lineage_workbench_card_menus.js
   - management_portal/static/lineage_workbench_card_menus.mjs
-  - management_portal/static/lineage_workbench_chat_detail.js
   - management_portal/static/lineage_workbench_chat_detail.mjs
-  - management_portal/static/lineage_workbench_chat_targets.js
   - management_portal/static/lineage_workbench_chat_targets.mjs
-  - management_portal/static/lineage_workbench_chatrooms.js
   - management_portal/static/lineage_workbench_chatrooms.mjs
-  - management_portal/static/lineage_workbench_controller.js
   - management_portal/static/lineage_workbench_controller.mjs
-  - management_portal/static/lineage_workbench_dialog_controls.js
   - management_portal/static/lineage_workbench_dialog_controls.mjs
-  - management_portal/static/lineage_workbench_editors.js
   - management_portal/static/lineage_workbench_editors.mjs
-  - management_portal/static/lineage_workbench_layout.js
   - management_portal/static/lineage_workbench_layout.mjs
-  - management_portal/static/lineage_workbench_location.js
   - management_portal/static/lineage_workbench_location.mjs
-  - management_portal/static/lineage_workbench_preview.js
   - management_portal/static/lineage_workbench_preview.mjs
-  - management_portal/static/lineage_workbench_preview_chat_links.js
   - management_portal/static/lineage_workbench_preview_chat_links.mjs
-  - management_portal/static/lineage_workbench_preview_documents.js
   - management_portal/static/lineage_workbench_preview_documents.mjs
-  - management_portal/static/lineage_workbench_preview_editing.js
   - management_portal/static/lineage_workbench_preview_editing.mjs
-  - management_portal/static/lineage_workbench_preview_files.js
   - management_portal/static/lineage_workbench_preview_files.mjs
-  - management_portal/static/lineage_workbench_preview_links.js
   - management_portal/static/lineage_workbench_preview_links.mjs
-  - management_portal/static/lineage_workbench_preview_refresh.js
   - management_portal/static/lineage_workbench_preview_refresh.mjs
-  - management_portal/static/lineage_workbench_preview_rendering.js
   - management_portal/static/lineage_workbench_preview_rendering.mjs
-  - management_portal/static/lineage_workbench_recent.js
   - management_portal/static/lineage_workbench_recent.mjs
-  - management_portal/static/lineage_workbench_resident_dialogs.js
   - management_portal/static/lineage_workbench_resident_dialogs.mjs
-  - management_portal/static/lineage_workbench_selection.js
   - management_portal/static/lineage_workbench_selection.mjs
-  - management_portal/static/lineage_workbench_sidebar.js
   - management_portal/static/lineage_workbench_sidebar.mjs
-  - management_portal/static/lineage_workbench_sidebar_agent_list.js
   - management_portal/static/lineage_workbench_sidebar_agent_list.mjs
-  - management_portal/static/lineage_workbench_sidebar_favorites.js
   - management_portal/static/lineage_workbench_sidebar_favorites.mjs
-  - management_portal/static/lineage_workbench_sidebar_filters.js
   - management_portal/static/lineage_workbench_sidebar_filters.mjs
-  - management_portal/static/lineage_workbench_sidebar_reveal.js
   - management_portal/static/lineage_workbench_sidebar_reveal.mjs
-  - management_portal/static/lineage_workbench_sidebar_snapshot.js
   - management_portal/static/lineage_workbench_sidebar_snapshot.mjs
-  - management_portal/static/lineage_workbench_sidebar_targets.js
   - management_portal/static/lineage_workbench_sidebar_targets.mjs
-  - management_portal/static/lineage_workbench_state.js
   - management_portal/static/lineage_workbench_state.mjs
   - management_portal/static/lineage_workbench_watchboard.js
-  - management_portal/static/lineage_workbench_which_resident.js
   - management_portal/static/lineage_workbench_which_resident.mjs
   - management_portal/static/portal_design_live_workbench.js
   - management_portal/static/portal_editor_open_commands.js
   - management_portal/static/portal_editor_open_service.js
-  - management_portal/static/portal_projections.js
   - management_portal/static/portal_projections.mjs
   - management_portal/static/portal_resource_registration_service.js
   - management_portal/static/portal_workbench.css
-  - management_portal/static/portal_workbench.js
   - management_portal/static/portal_workbench.mjs
-  - management_portal/static/portal_workbench_activity_rail_items.js
   - management_portal/static/portal_workbench_activity_rail_items.mjs
-  - management_portal/static/portal_workbench_activity_rail_views.js
   - management_portal/static/portal_workbench_activity_rail_views.mjs
   - management_portal/static/portal_workbench_catalog.css
-  - management_portal/static/portal_workbench_catalog.js
   - management_portal/static/portal_workbench_catalog.mjs
-  - management_portal/static/portal_workbench_chrome.js
   - management_portal/static/portal_workbench_chrome.mjs
   - management_portal/static/portal_workbench_context.js
-  - management_portal/static/portal_workbench_customizer.js
   - management_portal/static/portal_workbench_customizer.mjs
-  - management_portal/static/portal_workbench_editor_opening.js
   - management_portal/static/portal_workbench_editor_opening.mjs
-  - management_portal/static/portal_workbench_layout_lock.js
   - management_portal/static/portal_workbench_layout_lock.mjs
-  - management_portal/static/portal_workbench_layout_model.js
   - management_portal/static/portal_workbench_layout_model.mjs
-  - management_portal/static/portal_workbench_layout_view.js
   - management_portal/static/portal_workbench_layout_view.mjs
-  - management_portal/static/portal_workbench_panel_actions.js
   - management_portal/static/portal_workbench_panel_actions.mjs
-  - management_portal/static/portal_workbench_panel_mounts.js
   - management_portal/static/portal_workbench_panel_mounts.mjs
-  - management_portal/static/portal_workbench_panel_runtimes.js
   - management_portal/static/portal_workbench_panel_runtimes.mjs
-  - management_portal/static/portal_workbench_render.js
   - management_portal/static/portal_workbench_render.mjs
-  - management_portal/static/portal_workbench_runtime_context.js
   - management_portal/static/portal_workbench_runtime_context.mjs
-  - management_portal/static/portal_workbench_snapshot.js
   - management_portal/static/portal_workbench_snapshot.mjs
-  - management_portal/static/portal_workbench_storage.js
   - management_portal/static/portal_workbench_storage.mjs
-  - management_portal/static/portal_workbench_tab_drag.js
   - management_portal/static/portal_workbench_tab_drag.mjs
-  - management_portal/static/portal_workbench_viewport.js
   - management_portal/static/portal_workbench_viewport.mjs
   - management_portal/static/projection_host.css
-  - management_portal/static/projection_host.js
   - management_portal/static/projection_host.mjs
   - management_portal/static/projection_libraries/README.md
   - management_portal/static/projection_libraries/cytoscape/3.33.1/LICENSE
@@ -3681,17 +3579,14 @@ modules:
   - management_portal/static/resident_projection.js
   - management_portal/static/template_information.js
   - management_portal/static/template_store.css
-  - management_portal/static/template_store.js
   - management_portal/static/template_store.mjs
   - management_portal/static/template_workshop.css
   - management_portal/static/template_workshop_entry.js
-  - management_portal/static/template_workshop_page.js
   - management_portal/static/template_workshop_page.mjs
   - management_portal/static/template_workshop_panel.html
   - management_portal/static/template_workshop_surface.js
   - management_portal/static/watchboard_applications/registry.js
   - management_portal/static/workbench_studio.css
-  - management_portal/static/workbench_studio.js
   - management_portal/static/workbench_studio.mjs
   - management_portal/static/workbenches_entry.mjs
   - management_portal/web/templates/frontier.html
@@ -3847,7 +3742,6 @@ modules:
   - management_portal/workbench/development_app/src/packaging/instance-picker.js
   - management_portal/workbench/development_app/src/packaging/layout.css
   - management_portal/workbench/development_app/src/packaging/model.js
-  - management_portal/workbench/development_app/src/packaging/optional-features.js
   - management_portal/workbench/development_app/src/packaging/permissions.js
   - management_portal/workbench/development_app/src/packaging/platforms.js
   - management_portal/workbench/development_app/src/packaging/release-api.js
@@ -3894,45 +3788,11 @@ modules:
   responsibility: 呈现对话轨迹、执行活动、配置和反馈状态；为知识条目、文章和仓库的资源讨论统一适配会话读取与发送准备。
   instruction_owners: []
   code_paths:
-  - management_portal/static/chat_workspace_composer.js
-  - management_portal/static/chat_workspace_composer_attachments.js
-  - management_portal/static/chat_workspace_composer_drafts.js
-  - management_portal/static/chat_workspace_composer_height.js
-  - management_portal/static/chat_workspace_composer_menus.js
-  - management_portal/static/chat_workspace_composer_undo.js
-  - management_portal/static/chat_workspace_conversation.js
-  - management_portal/static/chat_workspace_display_actions.js
-  - management_portal/static/chat_workspace_family_status.js
-  - management_portal/static/chat_workspace_forward_dialog.js
-  - management_portal/static/chat_workspace_harness_panel.js
-  - management_portal/static/chat_workspace_inputs.js
-  - management_portal/static/chat_workspace_message_actions.js
-  - management_portal/static/chat_workspace_message_content.js
-  - management_portal/static/chat_workspace_message_drawing.js
-  - management_portal/static/chat_workspace_message_folds.js
-  - management_portal/static/chat_workspace_message_history.js
-  - management_portal/static/chat_workspace_message_list.js
-  - management_portal/static/chat_workspace_message_viewport.js
-  - management_portal/static/chat_workspace_messages.js
-  - management_portal/static/chat_workspace_question_cards.js
-  - management_portal/static/chat_workspace_read_observer.js
-  - management_portal/static/chat_workspace_refs.js
-  - management_portal/static/chat_workspace_resident_messages.js
-  - management_portal/static/chat_workspace_resident_workspace.js
-  - management_portal/static/chat_workspace_surface_binding.js
-  - management_portal/static/chat_workspace_round_rail.js
-  - management_portal/static/chat_workspace_runtime_controls.js
-  - management_portal/static/chat_workspace_runtime_settings.js
-  - management_portal/static/chat_workspace_search.js
-  - management_portal/static/chat_workspace_subagents.js
-  - management_portal/static/portal_agent_inbox.js
   - management_portal/static/portal_agent_inbox.mjs
   - management_portal/static/portal_agent_preview_source.js
   - management_portal/static/portal_chat_navigation.mjs
-  - management_portal/static/portal_chat_workspace.js
   - management_portal/static/portal_chat_workspace.mjs
   - management_portal/static/portal_conversation_store.js
-  - management_portal/static/portal_mailbox_todos.js
   - management_portal/static/portal_resident_runtime_controller.js
   - management_portal/static/resident_protocol.js
   designs:
@@ -3972,7 +3832,6 @@ modules:
   - management_portal/static/knowledge_board_search.js
   - management_portal/static/markdown.js
   - management_portal/static/portal_detail_navigation.mjs
-  - management_portal/static/portal_detail_surface.js
   - management_portal/static/portal_detail_surface.mjs
   - management_portal/static/portal_detail_workbench.js
   - management_portal/static/portal_file_links.js
@@ -3986,7 +3845,6 @@ modules:
   - management_portal/static/portal_step_worker.js
   - management_portal/static/portal_resource_chips.js
   - management_portal/static/portal_resource_detail.js
-  - management_portal/static/portal_resource_favorites.js
   - management_portal/static/portal_resource_favorites.mjs
   - management_portal/static/portal_resource_header.js
   - management_portal/static/portal_resource_navigation.mjs
@@ -3994,43 +3852,24 @@ modules:
   - management_portal/static/portal_terminal.js
   - management_portal/static/portal_workspace_menu.css
   - management_portal/static/portal_workspace_menu.js
-  - management_portal/static/portal_workspace_surface.js
   - management_portal/static/portal_workspace_surface.mjs
-  - management_portal/static/portal_workspace_surface_browser_explorer.js
   - management_portal/static/portal_workspace_surface_browser_explorer.mjs
-  - management_portal/static/portal_workspace_surface_browser_markup.js
   - management_portal/static/portal_workspace_surface_browser_markup.mjs
-  - management_portal/static/portal_workspace_surface_panel_chrome.js
   - management_portal/static/portal_workspace_surface_panel_chrome.mjs
-  - management_portal/static/portal_workspace_surface_panel_controller.js
   - management_portal/static/portal_workspace_surface_panel_controller.mjs
-  - management_portal/static/portal_workspace_surface_panel_document.js
   - management_portal/static/portal_workspace_surface_panel_document.mjs
-  - management_portal/static/portal_workspace_surface_panel_navigation.js
   - management_portal/static/portal_workspace_surface_panel_navigation.mjs
-  - management_portal/static/portal_workspace_surface_panel_ownership.js
   - management_portal/static/portal_workspace_surface_panel_ownership.mjs
-  - management_portal/static/portal_workspace_surface_selection_chat.js
   - management_portal/static/portal_workspace_surface_selection_chat.mjs
-  - management_portal/static/portal_workspace_surface_selection_events.js
   - management_portal/static/portal_workspace_surface_selection_events.mjs
-  - management_portal/static/portal_workspace_surface_selection_info.js
   - management_portal/static/portal_workspace_surface_selection_info.mjs
-  - management_portal/static/portal_workspace_surface_selection_toolbar.js
   - management_portal/static/portal_workspace_surface_selection_toolbar.mjs
-  - management_portal/static/portal_workspace_surface_session_editing.js
   - management_portal/static/portal_workspace_surface_session_editing.mjs
-  - management_portal/static/portal_workspace_surface_session_loading.js
   - management_portal/static/portal_workspace_surface_session_loading.mjs
-  - management_portal/static/portal_workspace_surface_session_transitions.js
   - management_portal/static/portal_workspace_surface_session_transitions.mjs
-  - management_portal/static/portal_workspace_surface_tabs_documents.js
   - management_portal/static/portal_workspace_surface_tabs_documents.mjs
-  - management_portal/static/portal_workspace_surface_tabs_opening.js
   - management_portal/static/portal_workspace_surface_tabs_opening.mjs
-  - management_portal/static/portal_workspace_surface_tabs_restore.js
   - management_portal/static/portal_workspace_surface_tabs_restore.mjs
-  - management_portal/static/portal_workspace_surface_tabs_view.js
   - management_portal/static/portal_workspace_surface_tabs_view.mjs
   - management_portal/static/resource_catalog.css
   - management_portal/static/resource_catalog.js
@@ -4165,8 +4004,19 @@ modules:
   - scripts/claude_app_server_package.py
   - scripts/desktop_package.py
   - scripts/desktop_wheelhouse.py
-  - scripts/directory_protocol_legacy_schema.py
   - scripts/directory_protocol_retire.py
+  - scripts/backfill_deletion_timestamps.py
+  - scripts/measure_paper_index_refresh.py
+  - scripts/measure_permission_snapshot.py
+  - scripts/measure_registered_file_watches.py
+  - scripts/migrate_content_directory_shape.py
+  - scripts/migrate_creation_workspace_dependencies.py
+  - scripts/migrate_permission_snapshot_shape.py
+  - scripts/migrate_project_tag_vocab.py
+  - scripts/migrate_resident_discovery.py
+  - scripts/migrate_resource_index_projections.py
+  - scripts/retire_ui_association_locks.py
+  - scripts/retire_unregistered_identity_folders.py
   - scripts/install_article_tooling
   - scripts/install_article_tooling.py
   - scripts/install_provider_runtime.py
@@ -4188,7 +4038,6 @@ modules:
   - scripts/portal_git.py
   - scripts/portal_operations.py
   - scripts/portal_release_units.py
-  - scripts/portal_seed_inventory.py
   - scripts/portal_services
   - scripts/portal_services.py
   - scripts/publication_receipts.py
@@ -4202,6 +4051,10 @@ modules:
   - scripts/tfi_release_dependencies.py
   - scripts/tfi_release_initialization.py
   - scripts/move_source_directory.py
+  - scripts/maintenance/embed_family_duties.py
+  - scripts/maintenance/questions.py
+
+  - scripts/migrate_move_operations.py
   - scripts/portal_content_install.py
   - scripts/tfi_release_install.py
   - scripts/tfi_release_native_dependencies.py
@@ -4274,8 +4127,6 @@ modules:
   instruction_owners: []
   code_paths:
   - management_portal/features/test_framework/state_inventory.py
-  - tests/core/javascript/knowledge_archive_dialog.cjs
-  - tests/core/javascript/native_content_events.cjs
   - tests/core/management_common/test_cleanup_service_boundaries.py
   - tests/core/management_common/test_state_cache_callers.py
   - tests/core/permission_system/test_committed_versions.py
@@ -4293,6 +4144,10 @@ modules:
   - tests/core/management_common/test_state_protocol.py
   - tests/core/resources/test_resource_registration_and_retirement.py
   - tests/core/resources/test_deletion_record_replay.py
+  - tests/core/resources/test_deletion_maintenance.py
+  - tests/core/resources/test_orphan_folder_maintenance.py
+  - tests/core/resources/test_paper_index_maintenance.py
+  - tests/core/resources/test_registered_content_watches.py
   - tests/core/society_service/test_workspace_deletion_fences.py
   - tests/core/resources/test_deleted_object_dependents.py
   - tests/core/web/test_knowledge_archive_target.py
@@ -4313,7 +4168,6 @@ modules:
   - tests/support/society_publication_test_support.py
   - tests/features/wall/test_wall_tool.py
   - tests/features/paper/test_page_tool_parity.py
-  - tests/features/paper/javascript/paper_business_calls.browser.cjs
   - tests/core/society_service/test_project_rename_scope_ids.py
   - tests/core/execution/test_execution_component_loading.py
   - tests/core/resources/test_society_resource_facts.py
@@ -4392,7 +4246,6 @@ modules:
   - management_portal/features/test_framework/tau_fixture_paths.py
   - management_portal/features/test_framework/tau_fixtures.py
   - management_portal/features/test_framework/tau_history_fixture.py
-  - management_portal/features/test_framework/tau_legacy_access.py
   - management_portal/features/test_framework/tau_function_block_card_evidence.js
   - management_portal/features/test_framework/tau_function_block_menu_evidence.js
   - management_portal/features/test_framework/tau_function_block_objects_evidence.js
@@ -4568,17 +4421,17 @@ modules:
   - management_portal/workbench/development_app/tests/progress-model.test.mjs
   - management_portal/workbench/development_app/tests/progress-review-cases.mjs
   - management_portal/workbench/development_app/tests/progress-single-source.test.mjs
-  - management_portal/workbench/development_app/tests/projection-document-compatibility.test.mjs
+  - management_portal/workbench/development_app/tests/projection-document-configuration.test.mjs
   - management_portal/workbench/development_app/tests/resources-concurrency.test.mjs
   - management_portal/workbench/development_app/tests/resources.test.mjs
   - management_portal/workbench/development_app/tests/run.mjs
   - management_portal/workbench/development_app/tests/test_projection_public_configuration.py
-  - management_portal/workbench/development_app/tests/test_tfi_projection_format_compatibility_architecture.test.mjs
-  - management_portal/workbench/development_app/tests/test_tfi_projection_format_compatibility_architecture_fixtures.mjs
-  - management_portal/workbench/development_app/tests/test_tfi_projection_format_compatibility_evolution.mjs
-  - management_portal/workbench/development_app/tests/test_tfi_projection_format_compatibility_evolution_loading.mjs
-  - management_portal/workbench/development_app/tests/test_tfi_projection_format_compatibility_progress.mjs
-  - management_portal/workbench/development_app/tests/test_tfi_projection_format_compatibility_shared.mjs
+  - management_portal/workbench/development_app/tests/test_tfi_projection_format_architecture.test.mjs
+  - management_portal/workbench/development_app/tests/test_tfi_projection_format_architecture_fixtures.mjs
+  - management_portal/workbench/development_app/tests/test_tfi_projection_format_evolution.mjs
+  - management_portal/workbench/development_app/tests/test_tfi_projection_format_evolution_loading.mjs
+  - management_portal/workbench/development_app/tests/test_tfi_projection_format_progress.mjs
+  - management_portal/workbench/development_app/tests/test_tfi_projection_format_shared.mjs
   - management_portal/workbench/development_app/tests/test_tfi_projection_format_producers.mjs
   - package.json
   - scripts/check_tau_samples.py
@@ -4924,8 +4777,8 @@ modules:
   - tests/core/execution/test_tfi_native_environment.py
   - tests/core/execution/test_tfi_operational_format_writers.py
   - tests/core/execution/test_tfi_resource_id_environment.py
-  - tests/core/execution/test_tfi_runtime_naming_compatibility.py
-  - tests/core/execution/test_tfi_runtime_writer_compatibility.py
+  - tests/core/execution/test_tfi_runtime_naming.py
+  - tests/core/execution/test_tfi_runtime_writer.py
   - tests/core/execution/test_timeout_defaults.py
   - tests/core/execution/test_token_usage_snapshot_cache.py
   - tests/core/execution/test_tool_edit_turn_artifacts.py
@@ -4998,7 +4851,7 @@ modules:
   - tests/core/identity/test_identity_state_concurrency.py
   - tests/core/identity/test_tfi_authentication_paths.py
   - tests/core/identity/test_tfi_core_format_writers.py
-  - tests/core/identity/test_tfi_core_naming_compatibility.py
+  - tests/core/identity/test_tfi_core_naming.py
   - tests/core/javascript/agent_inbox_docking.cjs
   - tests/core/javascript/agent_notification_detail.browser.cjs
   - tests/core/javascript/api_key_harnesses.cjs
@@ -5012,7 +4865,6 @@ modules:
   - tests/core/javascript/chat_activity_summary.cjs
   - tests/core/javascript/chat_author_links.browser.cjs
   - tests/core/javascript/chat_business_history.cjs
-  - tests/core/javascript/chat_code_copy.browser.cjs
   - tests/core/javascript/chat_composer_attachments.browser.cjs
   - tests/core/javascript/chat_composer_attachments.cjs
   - tests/core/javascript/chat_composer_drafts.cjs
@@ -5080,22 +4932,15 @@ modules:
   - tests/core/javascript/component_runtime_dom.cjs
   - tests/core/javascript/component_runtime_dom_negatives.cjs
   - tests/core/javascript/control_style_ownership.browser.cjs
-  - tests/core/javascript/d066_resource_management_contract.cjs
-  - tests/core/javascript/daily_news.browser.cjs
-  - tests/core/javascript/deep_read_admission_browser.cjs
-  - tests/core/javascript/deep_read_admission_design.cjs
   - tests/core/javascript/development_native_recovery.cjs
-  - tests/core/javascript/directory_pagination.browser.cjs
   - tests/core/javascript/duty_workshop.browser.cjs
   - tests/core/javascript/duty_workshop_history.cjs
-  - tests/core/javascript/duty_workshop_scoped.browser.cjs
   - tests/core/javascript/effect_failure_recipients.cjs
   - tests/core/javascript/effect_workshop.browser.cjs
   - tests/core/javascript/event_stream_retry_lifetime.cjs
   - tests/core/javascript/exported_repo_workspace.cjs
   - tests/core/javascript/family_cancelled_request.cjs
   - tests/core/javascript/family_chat_members.browser.cjs
-  - tests/core/javascript/family_default_backend.cjs
   - tests/core/javascript/family_live_roster.cjs
   - tests/core/javascript/family_mix_lifecycle.cjs
   - tests/core/javascript/family_mix_sync.cjs
@@ -5108,11 +4953,7 @@ modules:
   - tests/core/javascript/family_work_guides.cjs
   - tests/core/javascript/family_workflow_menu.cjs
   - tests/core/javascript/file_preview_download.browser.cjs
-  - tests/core/javascript/frontier.browser.cjs
-  - tests/core/javascript/frontier.test.mjs
   - tests/core/javascript/function_block_menu_readability.browser.cjs
-  - tests/core/javascript/g1_native_view_entry.browser.cjs
-  - tests/core/javascript/g1_portal_core_modules.spec.cjs
   - tests/core/javascript/hatg_arrange_viewport.cjs
   - tests/core/javascript/hatg_asset_retry.browser.cjs
   - tests/core/javascript/hatg_blackboard_attach.cjs
@@ -5140,7 +4981,6 @@ modules:
   - tests/core/javascript/hatg_object_separation.cjs
   - tests/core/javascript/hatg_panel_styles.cjs
   - tests/core/javascript/hatg_port_label_layout.cjs
-  - tests/core/javascript/hatg_program_inspector_scripts.cjs
   - tests/core/javascript/hatg_program_lookup_budget.cjs
   - tests/core/javascript/hatg_prompt_drafts.browser.cjs
   - tests/core/javascript/hatg_quick_fork_layout.cjs
@@ -5172,11 +5012,6 @@ modules:
   - tests/core/javascript/home_dialogue_actions.browser.cjs
   - tests/core/javascript/home_dialogue_controls.cjs
   - tests/core/javascript/home_dialogue_layout.cjs
-  - tests/core/javascript/home_dialogue_lifecycle.cjs
-  - tests/core/javascript/home_dialogue_live.cjs
-  - tests/core/javascript/home_dialogue_reports.browser.cjs
-  - tests/core/javascript/home_dialogue_resource_live.cjs
-  - tests/core/javascript/home_dialogue_state.cjs
   - tests/core/javascript/home_map_view.browser.cjs
   - tests/core/javascript/home_map_view_home_narrow.cjs
   - tests/core/javascript/home_map_view_recovery.cjs
@@ -5185,11 +5020,9 @@ modules:
   - tests/core/javascript/home_preview_tabs.cjs
   - tests/core/javascript/home_quota_layout.cjs
   - tests/core/javascript/home_refresh_fanout.cjs
-  - tests/core/javascript/home_system_resources.browser.cjs
   - tests/core/javascript/home_tab_autohide.cjs
   - tests/core/javascript/home_usage_details.cjs
   - tests/core/javascript/image_editor_state.cjs
-  - tests/core/javascript/isa_d066_lineage_ui.cjs
   - tests/core/javascript/knowledge_board_content_transition.browser.cjs
   - tests/core/javascript/knowledge_collection_return.cjs
   - tests/core/javascript/knowledge_delete_refresh.cjs
@@ -5202,7 +5035,6 @@ modules:
   - tests/core/javascript/knowledge_search_card.cjs
   - tests/core/javascript/lenia_http.mjs
   - tests/core/javascript/lineage_edit_queue.cjs
-  - tests/core/javascript/lineage_graph_scripts.cjs
   - tests/core/javascript/lineage_hatg_entry.cjs
   - tests/core/javascript/lineage_leader_identity_browser.cjs
   - tests/core/javascript/lineage_native_entry.browser.cjs
@@ -5223,7 +5055,6 @@ modules:
   - tests/core/javascript/mailbox_hold_controls.browser.cjs
   - tests/core/javascript/mailbox_mentions.browser.cjs
   - tests/core/javascript/mailbox_read_budget.cjs
-  - tests/core/javascript/markdown_blockquote.browser.cjs
   - tests/core/javascript/markdown_blockquote.cjs
   - tests/core/javascript/markdown_math_state.cjs
   - tests/core/javascript/markdown_mermaid_loading.cjs
@@ -5234,7 +5065,6 @@ modules:
   - tests/core/javascript/model_api_probe.cjs
   - tests/core/javascript/module_parts.cjs
   - tests/core/javascript/native_plan_live.cjs
-  - tests/core/javascript/page_boot_recovery.browser.cjs
   - tests/core/javascript/page_script_regressions.cjs
   - tests/core/javascript/pdf_initial_viewport.browser.cjs
   - tests/core/javascript/personal_assistant.cjs
@@ -5251,7 +5081,6 @@ modules:
   - tests/core/javascript/portal_management_scripts.cjs
   - tests/core/javascript/portal_mobile_shell.cjs
   - tests/core/javascript/portal_nav_refresh.cjs
-  - tests/core/javascript/portal_network_proxy.browser.cjs
   - tests/core/javascript/portal_shell_initialization.cjs
   - tests/core/javascript/portal_typography.cjs
   - tests/core/javascript/portal_workbench_scripts.cjs
@@ -5264,7 +5093,6 @@ modules:
   - tests/core/javascript/principal_backpack_live.cjs
   - tests/core/javascript/projection_boundary_round3.cjs
   - tests/core/javascript/projection_exploration_feedback.cjs
-  - tests/core/javascript/projection_external_navigation.cjs
   - tests/core/javascript/projection_feedback_cancellation.cjs
   - tests/core/javascript/projection_focus_order.cjs
   - tests/core/javascript/projection_global_shortcuts.cjs
@@ -5280,25 +5108,20 @@ modules:
   - tests/core/javascript/reader_ai_formal_boundary.cjs
   - tests/core/javascript/reader_chat_style.cjs
   - tests/core/javascript/reader_shared_chat.cjs
-  - tests/core/javascript/reader_translation_popup.cjs
   - tests/core/javascript/readers.cjs
   - tests/core/javascript/release_anonymous_enrollment.cjs
   - tests/core/javascript/release_http_enrollment.cjs
   - tests/core/javascript/report_preview.browser.cjs
   - tests/core/javascript/report_preview_lifecycle.cjs
-  - tests/core/javascript/repository_panels.browser.cjs
   - tests/core/javascript/resident_action_latency.cjs
   - tests/core/javascript/resident_browser.cjs
   - tests/core/javascript/resident_browser_files.cjs
   - tests/core/javascript/resident_browser_popup_files.cjs
   - tests/core/javascript/resident_creation_catalog_ready.cjs
-  - tests/core/javascript/resident_creation_local_choices.cjs
-  - tests/core/javascript/resident_delete_optimistic.cjs
   - tests/core/javascript/resident_delete_reads.cjs
   - tests/core/javascript/resident_execution_gate.cjs
   - tests/core/javascript/resident_folder_resource_reads.cjs
   - tests/core/javascript/resident_index_deleted.cjs
-  - tests/core/javascript/resident_initial_reporting.browser.cjs
   - tests/core/javascript/resident_input_observation_budget.cjs
   - tests/core/javascript/resident_menu_deletion.cjs
   - tests/core/javascript/resident_menu_duties.cjs
@@ -5307,14 +5130,12 @@ modules:
   - tests/core/javascript/resident_menu_reporting.browser.cjs
   - tests/core/javascript/resident_menu_reporting.cjs
   - tests/core/javascript/resident_menu_scripts.cjs
-  - tests/core/javascript/resident_preview_download.cjs
   - tests/core/javascript/resident_quota_switch.browser.cjs
   - tests/core/javascript/resident_recommendation_state.cjs
   - tests/core/javascript/resident_remote_delete.cjs
   - tests/core/javascript/resident_runtime_controller.cjs
   - tests/core/javascript/resident_runtime_layout.browser.cjs
   - tests/core/javascript/resident_runtime_subscription.cjs
-  - tests/core/javascript/resident_settings_value_contract.cjs
   - tests/core/javascript/resident_setup_contract.cjs
   - tests/core/javascript/resident_setup_protocol.browser.cjs
   - tests/core/javascript/resident_setup_protocol.cjs
@@ -5322,7 +5143,6 @@ modules:
   - tests/core/javascript/resident_state_read_observation.cjs
   - tests/core/javascript/resident_tools_menu.browser.cjs
   - tests/core/javascript/resource_catalog_navigation.cjs
-  - tests/core/javascript/resource_catalog_tool.browser.cjs
   - tests/core/javascript/resource_discussion_project_adapters.cjs
   - tests/core/javascript/resource_discussion_projects.browser.cjs
   - tests/core/javascript/resource_reference_batches.browser.cjs
@@ -5338,7 +5158,6 @@ modules:
   - tests/core/javascript/sidebar_search_feedback.cjs
   - tests/core/javascript/society_mutation_conflict.cjs
   - tests/core/javascript/society_mutation_receipt.cjs
-  - tests/core/javascript/source_editor_panel.browser.cjs
   - tests/core/javascript/static_publication.browser.cjs
   - tests/core/javascript/subscription_directory.browser.cjs
   - tests/core/javascript/subscription_directory.cjs
@@ -5354,7 +5173,6 @@ modules:
   - tests/core/javascript/tau_event_connection_evidence.cjs
   - tests/core/javascript/tau_evidence_api.cjs
   - tests/core/javascript/tau_evidence_readiness.cjs
-  - tests/core/javascript/tau_family_creation.cjs
   - tests/core/javascript/tau_finite_instruction_evidence.cjs
   - tests/core/javascript/tau_function_block_card_evidence.cjs
   - tests/core/javascript/tau_function_block_menu_evidence.cjs
@@ -5423,15 +5241,12 @@ modules:
   - tests/core/javascript/terminal_restore.cjs
   - tests/core/javascript/test_page.cjs
   - tests/core/javascript/test_plan_exclusions.cjs
-  - tests/core/javascript/test_tfi_framework_format_compatibility.cjs
+  - tests/core/javascript/test_tfi_framework_format.cjs
   - tests/core/javascript/test_tfi_framework_format_writers.cjs
   - tests/core/javascript/third_efficiency.cjs
   - tests/core/javascript/tool_client.cjs
-  - tests/core/javascript/tool_settings_shell.browser.cjs
-  - tests/core/javascript/tool_settings_ui.browser.cjs
   - tests/core/javascript/ui_polling_lifecycle.cjs
   - tests/core/javascript/unavailable_history.cjs
-  - tests/core/javascript/upload_file_preview.browser.cjs
   - tests/core/javascript/user_avatar_lifetime.cjs
   - tests/core/javascript/wall05_residual_ui_20260919.mjs
   - tests/core/javascript/watchboard_conflict.cjs
@@ -5460,7 +5275,6 @@ modules:
   - tests/core/javascript/workbench_task_poll_lifecycle.cjs
   - tests/core/javascript/workbench_team_inspection.cjs
   - tests/core/javascript/workbench_transaction_state.cjs
-  - tests/core/javascript/workbench_viewport.browser.cjs
   - tests/core/javascript/workbench_visibility_state.cjs
   - tests/core/javascript/workshop_assistant_fixed.browser.cjs
   - tests/core/javascript/workshop_family_current.browser.cjs
@@ -5478,26 +5292,14 @@ modules:
   - tests/core/javascript/workspace_view_positions.cjs
   - tests/core/javascript/writers.cjs
   - tests/core/javascript/zotero_reader_ai.cjs
-  - tests/core/javascript/zotero_reader_browser.cjs
   - tests/core/javascript/zotero_reader_embedded.cjs
   - tests/core/javascript/zotero_reader_fullscreen.cjs
-  - tests/core/javascript/zotero_reader_host.mjs
   - tests/core/javascript/zotero_reader_http.cjs
-  - tests/core/javascript/zotero_reader_initial_restore.cjs
-  - tests/core/javascript/zotero_reader_initial_restore_regression.cjs
-  - tests/core/javascript/zotero_reader_initial_restore_ui.cjs
-  - tests/core/javascript/zotero_reader_layout.cjs
-  - tests/core/javascript/zotero_reader_long_compat.cjs
   - tests/core/javascript/zotero_reader_pg_bridge.mjs
   - tests/core/javascript/zotero_reader_recent.cjs
   - tests/core/javascript/zotero_reader_same_layout.cjs
-  - tests/core/javascript/zotero_reader_save_contract.cjs
-  - tests/core/javascript/zotero_reader_save_feasibility.cjs
-  - tests/core/javascript/zotero_reader_save_state.cjs
-  - tests/core/javascript/zotero_reader_save_ui.cjs
   - tests/core/javascript/zotero_reader_translation.cjs
   - tests/core/javascript/zotero_reader_translation_owner.cjs
-  - tests/core/javascript/zotero_reader_transport.mjs
   - tests/core/management_common/host_service_isolation.py
   - tests/core/management_common/postgres_test_database.py
   - tests/core/management_common/test_application_container_build.py
@@ -5579,6 +5381,7 @@ modules:
   - tests/core/management_common/test_portal_agent_http.py
   - tests/core/management_common/test_portal_background_jobs.py
   - tests/core/management_common/test_portal_database_factory.py
+  - tests/core/management_common/test_process_pool.py
   - tests/core/management_common/test_portal_native_service_registration.py
   - tests/core/management_common/test_portal_release.py
   - tests/core/management_common/test_portal_runtime_status.py
@@ -5761,6 +5564,7 @@ modules:
   - tests/core/resources/test_knowledge_file_rename.py
   - tests/core/resources/test_knowledge_long_paths.py
   - tests/core/resources/test_knowledge_move.py
+  - tests/core/resources/test_move_operation_cutover.py
   - tests/core/resources/test_knowledge_move_projection.py
   - tests/core/resources/test_knowledge_mutation_contracts.py
   - tests/core/resources/test_knowledge_resource_provider.py
@@ -5847,10 +5651,10 @@ modules:
   - tests/core/resources/test_tau_project_cleanup.py
   - tests/core/resources/test_tau_review_evidence.py
   - tests/core/resources/test_template_store_browser.py
-  - tests/core/resources/test_tfi_operational_read_compatibility.py
+  - tests/core/resources/test_tfi_operational_read.py
   - tests/core/resources/test_tfi_resource_environment.py
   - tests/core/resources/test_tfi_resource_format_writers.py
-  - tests/core/resources/test_tfi_resource_naming_compatibility.py
+  - tests/core/resources/test_tfi_resource_naming.py
   - tests/core/resources/test_three_platform_private_files.py
   - tests/core/resources/test_three_platform_resource_paths.py
   - tests/core/resources/test_tool_native_contract.py
@@ -6155,6 +5959,7 @@ modules:
   - tests/core/society_service/test_resident_catalog_writes.py
   - tests/core/society_service/test_resident_cli_identity_delivery.py
   - tests/core/society_service/test_resident_context.py
+  - tests/core/society_service/test_resident_discovery_migration.py
   - tests/core/society_service/test_resident_context_evidence.py
   - tests/core/society_service/test_resident_context_reset.py
   - tests/core/society_service/test_resident_conversation_boundaries.py
@@ -6320,7 +6125,7 @@ modules:
   - tests/core/society_service/test_template_workshop.py
   - tests/core/society_service/test_templates.py
   - tests/core/society_service/test_terminal_lock_boundary.py
-  - tests/core/society_service/test_tfi_invocation_digest_compatibility.py
+  - tests/core/society_service/test_tfi_invocation_digest.py
   - tests/core/society_service/test_tfi_runtime_environment.py
   - tests/core/society_service/test_three_platform_society_locks.py
   - tests/core/society_service/test_trigger_path_disposition_and_retention.py
@@ -6373,7 +6178,6 @@ modules:
   - tests/core/test_development_projection_javascript.py
   - tests/core/test_distribution_naming.py
   - tests/core/test_effect_failure_recipients.py
-  - tests/core/test_effect_owner_recovery_upgrade.py
   - tests/core/test_event_stream_retry_lifetime.py
   - tests/core/test_explanation_creation_cli.py
   - tests/core/test_explanation_package_builder.py
@@ -6518,7 +6322,6 @@ modules:
   - tests/core/test_provider_usage_weights.py
   - tests/core/test_publication_artifact_retention.py
   - tests/core/test_publication_process_lock.py
-  - tests/core/test_publication_seed_inventory.py
   - tests/core/test_reader_chat_style.py
   - tests/core/test_refresh_repair_interval.py
   - tests/core/test_repo_editor_rename.py
@@ -6700,10 +6503,10 @@ modules:
   - tests/core/workbench/test_projection_application_store.py
   - tests/core/workbench/test_projection_prompt_context.py
   - tests/core/workbench/test_projection_resource_read.py
-  - tests/core/workbench/test_projection_v2.py
+  - tests/core/workbench/test_projection_page_packages.py
   - tests/core/workbench/test_resource_index_optional_features.py
   - tests/core/workbench/test_resource_index_persistence_concurrency.py
-  - tests/core/workbench/test_tfi_projection_format_compatibility.py
+  - tests/core/workbench/test_tfi_projection_format.py
   - tests/core/workbench/test_tfi_projection_format_producers.py
   - tests/core/workbench/test_workbench_projections.py
   - tests/features/article/javascript/article_autosave.browser.cjs
@@ -6789,37 +6592,17 @@ modules:
   - tests/features/notice_board/test_system_application_flows.py
   - tests/features/paper/javascript/paper_async_selection.cjs
   - tests/features/paper/javascript/paper_ccf_retry.cjs
-  - tests/features/paper/javascript/paper_chat_composer_layout.cjs
-  - tests/features/paper/javascript/paper_chat_continuity.cjs
   - tests/features/paper/javascript/paper_chat_title_responsiveness.cjs
-  - tests/features/paper/javascript/paper_fullscreen_reader.cjs
-  - tests/features/paper/javascript/paper_fullscreen_ready.cjs
-  - tests/features/paper/javascript/paper_history_open.cjs
-  - tests/features/paper/javascript/paper_history_view_scope.cjs
-  - tests/features/paper/javascript/paper_library_header.cjs
-  - tests/features/paper/javascript/paper_library_responsiveness.cjs
-  - tests/features/paper/javascript/paper_personal_browser.cjs
   - tests/features/paper/javascript/paper_personal_layout.cjs
-  - tests/features/paper/javascript/paper_personal_legacy.cjs
   - tests/features/paper/javascript/paper_personal_reader.cjs
-  - tests/features/paper/javascript/paper_personal_tree.cjs
   - tests/features/paper/javascript/paper_quality_frontend.cjs
   - tests/features/paper/javascript/paper_reader_dirty.cjs
   - tests/features/paper/javascript/paper_reader_idle_layout.cjs
-  - tests/features/paper/javascript/paper_reader_visibility.cjs
-  - tests/features/paper/javascript/paper_reading_principal.cjs
   - tests/features/paper/javascript/paper_registration_retry.cjs
-  - tests/features/paper/javascript/paper_research_catalog_failure.cjs
-  - tests/features/paper/javascript/paper_shared_chat_context.cjs
-  - tests/features/paper/javascript/paper_sidebar_full_regression.cjs
-  - tests/features/paper/javascript/paper_sidebar_groups.cjs
   - tests/features/paper/javascript/paper_startup_responsiveness.cjs
   - tests/features/paper/javascript/paper_static_candidate.cjs
   - tests/features/paper/javascript/paper_task_poll_lifecycle.cjs
   - tests/features/paper/javascript/paper_translation_client.mjs
-  - tests/features/paper/javascript/paper_translation_kimi_client.cjs
-  - tests/features/paper/javascript/paper_tree_density.cjs
-  - tests/features/paper/javascript/paper_tree_group_spacing.cjs
   - tests/features/paper/test_auxiliary_read_performance.py
   - tests/features/paper/test_business_context_message.py
   - tests/features/paper/test_canonical_runtime_contracts.py
@@ -6871,7 +6654,7 @@ modules:
   - tests/features/paper/test_paper_path_bridge.py
   - tests/features/paper/test_paper_path_real_wrappers.py
   - tests/features/paper/test_paper_pdf_ingestion.py
-  - tests/features/paper/test_paper_personal_legacy_index.py
+  - tests/features/paper/test_paper_personal_routes.py
   - tests/features/paper/test_paper_provenance.py
   - tests/features/paper/test_paper_reader_annotations.py
   - tests/features/paper/test_paper_reader_attachments.py
@@ -6931,7 +6714,6 @@ modules:
   - tests/features/projects/test_projects_page.py
   - tests/features/projects/test_research_map.py
   - tests/features/projects/test_research_map_digest_script.py
-  - tests/features/projects/test_workflow_script_targets.py
   - tests/features/pulse/test_effect_script.py
   - tests/features/pulse/test_portal_pulse_backend.py
   - tests/features/pulse/test_pulse_home_query_budget.py
@@ -6949,7 +6731,6 @@ modules:
   - tests/features/repo/test_repo_workspace_latex.py
   - tests/features/repo/test_resource_lineages.py
   - tests/features/repo/test_scope_c_security.py
-  - tests/features/telepus/javascript/telepus_weixin_binding.cjs
   - tests/features/telepus/test_instance_update.py
   - tests/features/telepus/test_personal_phone_assistant.py
   - tests/features/telepus/test_portal_access_control.py
@@ -6993,7 +6774,7 @@ modules:
   - tests/features/test_framework/test_family_resources.py
   - tests/features/test_framework/test_family_tau_catalog.py
   - tests/features/test_framework/test_formal_run_source.py
-  - tests/features/test_framework/test_framework_site_compatibility.py
+  - tests/features/test_framework/test_framework_site.py
   - tests/features/test_framework/test_lifetime_execution_leases.py
   - tests/features/test_framework/test_owned_path_deletion.py
   - tests/features/test_framework/test_pdf_initial_viewport.py
@@ -7039,7 +6820,7 @@ modules:
   - tests/features/test_framework/test_test_resource_provider.py
   - tests/features/test_framework/test_test_slot_failure_cleanup.py
   - tests/features/test_framework/test_tfi_canonical_runtime.py
-  - tests/features/test_framework/test_tfi_framework_format_compatibility.py
+  - tests/features/test_framework/test_tfi_framework_format.py
   - tests/features/test_framework/test_tfi_framework_format_writers.py
   - tests/features/test_framework/test_tfi_framework_paths.py
   - tests/features/test_framework/test_three_platform_runners.py
@@ -7056,7 +6837,6 @@ modules:
   - tests/features/wall/test_wall_projection_preparation.py
   - tests/features/wall/test_wall_release_documents.py
   - tests/features/wall/test_wall_resident_cleanup.py
-  - tests/features/wall/test_wall_runtime_start_failure.py
   - tests/features/wall/test_wall_submission_contract.py
   - tests/features/wall/test_wall_workspace_retention.py
   - tests/fixtures/codex_env_server.py
@@ -7348,7 +7128,7 @@ modules:
   - tests/features/test_framework/test_tau_fixture_native_ownership.py
   - tests/features/test_framework/test_tau_fixture_prerequisites.py
   - tests/features/test_framework/test_tau_standalone_fixture.py
-  - tests/support/tfi_projection_format_compatibility_test_support.py
+  - tests/support/tfi_projection_format_test_support.py
   - tests/support/tfi_shutdown_test_support.py
   - tests/support/three_platform_local_tools_test_support.py
   - tests/support/tool_resource_test_support.py
@@ -7644,7 +7424,6 @@ modules:
   - management_portal/features/home_report/mutation_contract.py
   - management_portal/features/home_report/origin.py
   - management_portal/features/home_report/persistent_media.py
-  - management_portal/features/home_report/media_migration.py
   - management_portal/features/home_report/quality.py
   - management_portal/features/home_report/reasoning.py
   - management_portal/features/home_report/report.py
@@ -7665,7 +7444,6 @@ modules:
   - management_portal/web/http_ui_state.py
   - management_portal/web/local_terminal_backend.py
   - management_portal/web/portal_chat_workspace_projection.py
-  - management_portal/web/portal_ui_state.py
   - management_portal/web/views/agent_conversation_index_backend.py
   - management_portal/web/views/agent_status_backend.py
   - management_portal/web/views/agent_status_values.py
@@ -7707,7 +7485,6 @@ modules:
   - management_portal/workbench/studio_credentials.py
   - management_portal/workbench/tables.py
   - scripts/build_explanation_package.py
-  - scripts/index_explanation_reviews.py
   - scripts/register_explanation_report.py
   - scripts/submit_explanation_review.py
   responsibility: 提供页面引导、投影资源白名单、反馈与焦点宿主，保存 UI 配置并代理资源和团队调用；按当前主体读取固定摘要的解释包，验证声明式动画计划并生成包内媒体，提供创作与独立检查投递入口。媒体消费方只按普通资源合同核验固定文件权限、摘要、格式与时间。共用本地编码与字体工具链由基础层拥有。汇报领域拥有固定版本、消息来源绑定、质量选择、独立评审记录及持久媒体和导出，通过统一资源、权限与目录生命周期接口登记和清理；质量选择属于固定成果身份，送检受理不等于通过。重开重新核对访问，原业务事实与权限仍由来源领域拥有。
@@ -8493,7 +8270,7 @@ protocols:
     Solo 的合法引用可直接选择成员。两项不改变权限、成员接单状态、在途工作或 Mailbox 通知。旧 Mute/Exclude 合并读取为 Mute，修改后清空旧
     Exclude；私有旧字段保留已受理输入的不可变快照，不作为独立公开控制。
   example: 用户在门面开启某成员 Mute → UpdateFamilyChatPreferences 保存个人偏好 → 服务端分页与浏览器增量按当前查看者隐藏其往来
-    → 下一条输入受理时冻结路由约束 → Router 候选与 RelayMessage 最终检查均排除自动选中该成员。进入该成员 Solo 可继续显式对话，退出后恢复
+    → 下一条输入受理时冻结路由约束 → Router 候选与 RelayRequest 最终检查均排除自动选中该成员。进入该成员 Solo 可继续显式对话，退出后恢复
     Mute；解除 Mute 恢复历史可见，不重派旧输入，原问题回答和 Mailbox 提醒照常。
 - id: resource-type-registration
   title: 资源类型适配、登记与索引接口

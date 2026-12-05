@@ -18,7 +18,7 @@ from .store import NoticeState, database, post_revision, read_positions
 
 
 
-NOTICE_BOARD_SCHEMA = "tfi.portal.notice_board.v1"
+NOTICE_BOARD_SCHEMA = "tfi.portal.notice_board"
 NOTICE_BOARD_CATEGORIES = (
     {"id": "bug", "label": "Bug"},
     {"id": "request", "label": "需求"},

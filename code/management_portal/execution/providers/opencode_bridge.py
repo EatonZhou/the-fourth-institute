@@ -42,7 +42,7 @@ from management_portal.tools.tool_names import valid_function_name
 from management_common.local_ipc import LocalListener
 from management_common.process.runtime import spawn_process, terminate_process_tree
 
-PROTOCOL = "tfi.native-agent.v1"
+PROTOCOL = "tfi.native-agent"
 # The route's key, from the client (``opencode_client.KEY_VARIABLE``); OpenCode
 # gets it as its credential for the service, never in its environment.
 KEY_VARIABLE = "PORTAL_OPENCODE_API_KEY"

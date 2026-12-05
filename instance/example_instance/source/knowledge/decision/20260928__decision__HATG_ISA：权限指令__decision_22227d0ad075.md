@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-28'
 version:
-  number: 78
+  number: 79
   created_at: "2026-09-28T10:45:00Z"
   created_by:
     user: "weihao"
     agent: "resident_2a1fc6cd272d"
-  updated_at: "2026-12-05T09:25:50Z"
+  updated_at: "2026-12-05T19:21:54Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -68,7 +68,7 @@ links:
 | `ActivatePermissionScheme` | 是 | 补齐并启用方案；管理员保底放行。 | 对“共享”有 @admin |
 | `GetPermissionNode` | 否 | 方案实例中 P、A、R 树上的一个节点或元素：位置、祖先链、直接子节点（分页） | 免检 |
 | `SearchPermissionNodes` | 否 | 在一棵树中按 ID 或标题查找节点：声明的分类节点与指令元素在前，实例中的元素在后 | 免检 |
-| `ListPermissionEntries` | 否 | 按 p、a、r 筛选并分页列出表项（`cursor` + `limit`，结果带 `total`，还有下一页时带 `next_cursor`）；每个节点可按 `exact`（节点本身）、`ancestors`（节点及其祖先，即判定会读到的表项）或 `subtree`（节点及其下全部节点）匹配；还可按效果、停用、临时凭证筛选。`p` 与 `r` 至少给一个，没有“省略即列出自己”；列出整个实例用 `r=@portal`、`r_scope=subtree`（weihao 2026-10-18）。每条表项带 `allows`（UpdatePermissionEntry、DeletePermissionEntry），按它自己的 r 报告调用者能否修改、删除它；给出 r 时结果另带 `allows`（CreatePermissionEntry、DeletePermissionEntry），报告能否在这个 r 上写入、删除表项 | 给出 p 时对 p 所指的主体或节点有 @admin，给出 r 时对 r 有 @viewer |
+| `ListPermissionEntries` | 否 | 按 p、a、r 筛选并分页列出表项（`cursor` + `limit`，结果带 `total`，还有下一页时带 `next_cursor`）；每个节点可按 `exact`（节点本身）、`ancestors`（节点及其祖先，即判定会读到的表项）或 `subtree`（节点及其下全部节点）匹配；还可按效果、停用、临时凭证筛选。`p` 与 `r` 至少给一个，没有“省略即列出自己”；列出整个实例用 `r=@portal`、`r_scope=subtree`。每条表项带 `allows`（UpdatePermissionEntry、DeletePermissionEntry），按它自己的 r 报告调用者能否修改、删除它；给出 r 时结果另带 `allows`（CreatePermissionEntry、DeletePermissionEntry），报告能否在这个 r 上写入、删除表项 | 给出 p 时对 p 所指的主体或节点有 @admin，给出 r 时对 r 有 @viewer |
 | `CreatePermissionEntry` | 是 | 在实例中写入一条表项 (p, a, r, permit/deny)，可直接写为停用 | 对 r 有 @admin |
 | `UpdatePermissionEntry` | 是 | 修改一条表项的效果、p、a、r 或停用标记；调用信封给出 `expected_version` 时按表项版本比较，版本已变化返回 `instruction.version_conflict` | 入口按已保存的表项判定（声明 `via="permission_entry.r"`）：调用者在表项已保存的 r 上要有 @admin，改 r 时在新的 r 上也要有；表项不存在返回 `instruction.not_found` |
 | `DeletePermissionEntry` | 是 | 按各表项原资源授权，同事务批量删除；任何一条拒权或不存在时不删除。 | 入口按每条已保存的表项判定（声明 `via="permission_entry.r"`）：调用者在每条表项已保存的 r 上要有 @admin，任何一条不通过或不存在时整批不删除；表项只用 `entry_ids` 给出（1–1000 个） |
@@ -83,9 +83,9 @@ links:
 | `GetPermissionSchemeActivationPreview` | 否 | 只读计算启用方案后的实例与授权变化。读取已存规则、实例及当前对象；不切换方案、不初始化或迁移存储、不补齐实例。 | 对“共享”有 @admin |
 | `CheckInstructionPermission` | 否 | 检查主体的一次指令调用，保留全部目标与管理员保底判断。 | 对 `principal_id` 有 @admin |
 
-`RequestPermission` 省略 `message_id` 时默认使用当前正在执行的主输入（单发送方的合并 Mailbox 组自动解析到同一发送方）；给出 `message_id` 时可以是当前执行已送达的 Mailbox 成员、追加输入、正式 Family 转交副本、中间副本或原始消息 ID。Society 核验调用 Resident 已开启 `allow_request_permission` 开关（默认开启），并逐跳校验持久化 business_ref 与 family_relays 的源消息、目标 Resident、目标消息一致，抵达原始消息后核验直接认证的 User 或 Resident 发送方，不再要求 `evidence` 原文。回执以原始消息 ID 和正文摘要去重，仍绑定接收者当前执行；换用副本 ID 重试不会重复签发，撤销或过期后不能换 ID 重签。普通转发、引用、附件自述及没有完整正式转交记录的消息不能作为发送方。
+`RequestPermission` 省略 `message_id` 时默认使用当前正在执行的主输入（单发送方的合并 Mailbox 组自动解析到同一发送方）；给出 `message_id` 时可以是当前执行已送达的 Mailbox 成员、追加输入、正式 Family 转交副本、中间副本或原始消息 ID。Society 核验调用 Resident 已开启 `allow_request_permission` 开关（默认开启），并逐跳校验持久化 business_ref 与 family_relay_entries 的源消息、目标 Resident、目标消息一致，抵达原始消息后核验直接认证的 User 或 Resident 发送方，不再要求 `evidence` 原文。回执以原始消息 ID 和正文摘要去重，仍绑定接收者当前执行；换用副本 ID 重试不会重复签发，撤销或过期后不能换 ID 重签。普通转发、引用、附件自述及没有完整正式转交记录的消息不能作为发送方。
 
-表中“免检”是默认方案的显式分类（放在“免检”节点下，固定槽对 Portal 节点判定）；默认方案给全部 A 元素分类，没有分类的 A 元素只有 Portal 管理员能调用（见 decision_600ae27b0538）。写表项的要求按表项所在的方案区分：启用方案实例中的行按上表；其他方案实例中的行，调用者要能通过 UpdatePermissionScheme。查看主体的指令（GetEffectivePermissions、CheckPermission、CheckInstructionPermission）都要求写明 `principal_id`，查看自己也写自己的 ID，不再有“省略即自己”（weihao 2026-10-18）；它们把 `principal_id` 当作 R 树上的这个 User 或 Resident 判定，处理器不再另问其他指令：默认方案中账号本人对自己的账号有 @admin，Project 中的 Resident 对本 Project 有 @admin，个人 AMA 中的 Resident 与所有者相同，所以查看自己总能通过。默认方案把每个 User 按分类放在 P 树的 Portal 管理员、一般用户或实习用户节点下，并把“共享”上的全部动作交给 Portal 管理员节点，所以方案管理等指令默认只有 Portal 管理员满足。
+表中“免检”是默认方案的显式分类（放在“免检”节点下，固定槽对 Portal 节点判定）；默认方案给全部 A 元素分类，没有分类的 A 元素只有 Portal 管理员能调用（见 decision_600ae27b0538）。写表项的要求按表项所在的方案区分：启用方案实例中的行按上表；其他方案实例中的行，调用者要能通过 UpdatePermissionScheme。查看主体的指令（GetEffectivePermissions、CheckPermission、CheckInstructionPermission）都要求写明 `principal_id`，查看自己也写自己的 ID，不再有“省略即自己”；它们把 `principal_id` 当作 R 树上的这个 User 或 Resident 判定，处理器不再另问其他指令：默认方案中账号本人对自己的账号有 @admin，Project 中的 Resident 对本 Project 有 @admin，个人 AMA 中的 Resident 与所有者相同，所以查看自己总能通过。默认方案把每个 User 按分类放在 P 树的 Portal 管理员、一般用户或实习用户节点下，并把“共享”上的全部动作交给 Portal 管理员节点，所以方案管理等指令默认只有 Portal 管理员满足。
 
 表中只写默认方案的要求。ListPermissionSchemes 和 ActivatePermissionScheme 另有方案之外的 Portal 管理员保底（decision_b820faf42218 §3.1）：Portal 管理员调用时永远通过，不问启用的是哪套方案（见上文）。
 

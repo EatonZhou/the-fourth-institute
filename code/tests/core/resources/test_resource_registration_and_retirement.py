@@ -4,7 +4,6 @@ import psycopg
 from psycopg.rows import dict_row
 import pytest
 
-from management_portal.resources.deleted_identity_boundary import reuse
 from management_common.state import deletions
 from management_common.tasks import store as tasks
 from tests.support.feature_storage_installation_support import configured, database_environment, runtime
@@ -82,7 +81,7 @@ def test_cleanup_groups_frozen_paths_and_fences_article_reuse(configured):
             "plan": plan,
         }
         with pytest.raises(ValueError, match="cleanup"):
-            reuse(conn, "article", identity)
+            deletions.release_for_reuse(conn, "article", identity)
         jobs = schema() + ".tasks"
         receipt = conn.execute(f"SELECT task_id,payload FROM {jobs}").fetchone()
         assert [obj["resource_id"] for obj in receipt["payload"]["objects"]] == [
@@ -93,11 +92,11 @@ def test_cleanup_groups_frozen_paths_and_fences_article_reuse(configured):
             f"UPDATE {jobs} SET state='succeeded',ended_at=now() WHERE task_id=%s",
             (receipt["task_id"],),
         )
-        assert reuse(conn, "article", identity)
+        assert deletions.release_for_reuse(conn, "article", identity)
         assert deletions.get(conn, "article", "article_1234567890ac")
 
 
-def test_project_reuse_checks_scope_and_original_deletion_receipt(database_environment):
+def test_project_reuse_checks_scope_and_original_deletion_receipt(database_environment, monkeypatch):
     from management_common.tasks.schema import install_schema, schema
     from management_portal.resources.project_deletion_effects import (
         freeze,
@@ -133,10 +132,10 @@ def test_project_reuse_checks_scope_and_original_deletion_receipt(database_envir
         )
         conn.execute(f"CREATE TABLE {scope}(id text PRIMARY KEY,state text NOT NULL)")
         conn.execute(
-            f"CREATE TABLE {alloc}(resource_id text PRIMARY KEY,scope_id text REFERENCES {scope}(id),released boolean)"
+            f"CREATE TABLE {alloc}(ordinal bigserial PRIMARY KEY,resource_id text UNIQUE,scope_id text REFERENCES {scope}(id),released boolean)"
         )
         conn.execute(f"INSERT INTO {scope} VALUES ('original','open')")
-        conn.execute(f"INSERT INTO {alloc} VALUES (%s,'original',true)", (project,))
+        conn.execute(f"INSERT INTO {alloc}(resource_id,scope_id,released) VALUES (%s,'original',true)", (project,))
         conn.commit()
         assert receipt_for_actor(project, "another") is None
         assert receipt_for_actor(project, actor)["effects"]["status"] == "pending"
@@ -144,10 +143,13 @@ def test_project_reuse_checks_scope_and_original_deletion_receipt(database_envir
             f"UPDATE {schema()}.tasks SET state='succeeded',ended_at=now() WHERE task_id=%s",
             (cause,),
         )
+        from management_common.resource import lifecycle
+        monkeypatch.setattr(lifecycle, "current_lifecycle", lambda: "original")
         with pytest.raises(ValueError, match="scope"):
-            reuse(conn, "project", project)
+            deletions.release_for_reuse(conn, "project", project)
+        assert deletions.get(conn, "project", project)["cause"] == cause
         conn.execute(f"UPDATE {scope} SET state='complete'")
-        assert reuse(conn, "project", project)
+        assert deletions.release_for_reuse(conn, "project", project)
         assert not conn.execute(f"SELECT 1 FROM {alloc}").fetchone()
         history = tasks.read_task(conn, "deletion-cleanup.society", cause)
         assert history["payload"]["project"] == receipt and history["actor"] == actor
@@ -254,11 +256,11 @@ def test_retiring_adapters_advances_only_the_changed_adapter(configured, monkeyp
     store = indexing.IndexStore()
     first = "2026-12-01T00:00:00Z"
     last = "2026-12-02T00:00:00Z"
-    monkeypatch.setattr(indexing, "_now_iso", lambda: first)
+    monkeypatch.setattr(indexing, "utc_now_iso", lambda: first)
     store.mark_checked("empty", {})
     doc = _record("article_123456abcdef", "article", adapter="populated")
     store.apply(ChangeSet("populated", upserts=(doc,)))
-    monkeypatch.setattr(indexing, "_now_iso", lambda: last)
+    monkeypatch.setattr(indexing, "utc_now_iso", lambda: last)
     assert store.discard_inactive_adapters([])["deleted"] == 1
     with store.database.read() as conn:
         rows = conn.execute("SELECT adapter,content_changed_at,status_json FROM resource_index_adapters").fetchall()

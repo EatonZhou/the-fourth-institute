@@ -64,21 +64,6 @@ def test_diagnostics_do_not_change_classification(workspace, tmp_path, declarati
         assert diagnostics == [{'source': 'resource_creation', 'reason': reason}]
 
 
-@pytest.mark.isolated_storage_shape
-def test_missing_legacy_column_is_reported_without_initialization(workspace, tmp_path):
-    prepare(workspace)
-    creation = Creation('resident_111111111111', actor='alice', payload={}, operation_id='legacy-diagnostic')
-    with creation.prepare([(tmp_path / 'legacy', 'directory')]):
-        pass
-    with creation.db.transaction() as connection:
-        connection.execute(f'ALTER TABLE {creation.table} DROP COLUMN workspace_dependencies')
-        diagnostics = []
-        assert pending_creation_workspace_dependency(WID, connection=connection, diagnostics=diagnostics) == 'unknown'
-        assert diagnostics == [{'source': 'resource_creation', 'reason': 'legacy_schema_missing_declaration'}]
-        assert not connection.execute('SELECT 1 FROM pg_attribute WHERE attrelid=%s::regclass '
-                                      "AND attname='workspace_dependencies' AND NOT attisdropped", (creation.table,)).fetchone()
-
-
 def test_owner_transport_preserves_refusal_details(workspace):
     from management_portal.hatg.contracts import InstructionError
     from management_portal.resources.errors import ResourceOperationError

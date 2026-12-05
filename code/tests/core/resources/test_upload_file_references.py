@@ -32,7 +32,7 @@ def files(tmp_path, monkeypatch, permissions):
     configure_option('PORTAL_PUBLIC_ORIGIN', 'https://portal.example')
     permissions.users("alice", "bob", category="intern")
     descriptors = CollaborationDescriptorStore()
-    resident = {"schema": "tfi.collaboration-descriptor.v2", "resource_id": RESIDENT,
+    resident = {"schema": "tfi.collaboration-descriptor", "resource_id": RESIDENT,
                 "title": "Reader", "project_ids": [], "relations": [], "attributes": {}}
     descriptors.put(resident)
     permissions.place(Fact("resident", RESIDENT))

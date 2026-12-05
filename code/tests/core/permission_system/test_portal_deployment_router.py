@@ -120,7 +120,7 @@ def test_session_verifier_and_user_policy_contracts(tmp_path, subtests, isolated
         release_cookie = f'db_session={release_token}'
         assert policy.select('/settings.html', release_cookie) == 'dev'
         assert policy.select('/static/settings.css', release_cookie) == 'dev'
-        assert policy.select('/static/settings.js?v=mobile', release_cookie) == 'dev'
+        assert policy.select('/static/settings.mjs?v=mobile', release_cookie) == 'dev'
         assert policy.select('/api/account/security', release_cookie) == 'dev'
         assert policy.select('/api/account/two-factor/setup', release_cookie) == 'dev'
         assert policy.select('/api/account/passkeys/registration/options', release_cookie) == 'dev'
@@ -134,7 +134,7 @@ def test_session_verifier_and_user_policy_contracts(tmp_path, subtests, isolated
         signing_key_path = tmp_path / 'session_signing.key'
         signing_key = _signing_key(signing_key_path)
         runtime_reads = []
-        router = PortalRouterServer(('127.0.0.1', 0), RouterPolicy(PortalSessionAuthority(signing_key_path, access_store=_access(tmp_path)), {'CASE-A'}), {'dev': Backend('dev', '127.0.0.1', 1), 'release': Backend('release', '127.0.0.1', 2)}, [ipaddress.ip_network('127.0.0.0/8')], 0.1, runtime_status_reader=lambda: runtime_reads.append(True) or {'schema': 'tfi.portal-runtime-status.v1', 'ok': False, 'ready': False, 'state': 'blocked', 'code': 'runtime_policy_blocked', 'terminal': True, 'retryable': False, 'title': 'Portal 运行受阻', 'message': '请检查运行环境后重试。'})
+        router = PortalRouterServer(('127.0.0.1', 0), RouterPolicy(PortalSessionAuthority(signing_key_path, access_store=_access(tmp_path)), {'CASE-A'}), {'dev': Backend('dev', '127.0.0.1', 1), 'release': Backend('release', '127.0.0.1', 2)}, [ipaddress.ip_network('127.0.0.0/8')], 0.1, runtime_status_reader=lambda: runtime_reads.append(True) or {'schema': 'tfi.portal-runtime-status', 'ok': False, 'ready': False, 'state': 'blocked', 'code': 'runtime_policy_blocked', 'terminal': True, 'retryable': False, 'title': 'Portal 运行受阻', 'message': '请检查运行环境后重试。'})
         router_thread = threading.Thread(target=router.serve_forever, daemon=True)
         router_thread.start()
         try:

@@ -93,7 +93,7 @@ def test_fixed_operation_retry_reports_original_state_without_mutation(workspace
     assert mover.get(operation)['phase'] == phase
 
 
-def test_retirement_deletes_registered_reuse_of_tombstone(workspace):
+def test_retirement_deletes_registered_reuse_of_deletion_record(workspace):
     from scripts.directory_protocol_retire import cleanup_external_owned
     from management_portal.resources.workspace.store import now
     root = workspace.root
@@ -107,7 +107,7 @@ def test_retirement_deletes_registered_reuse_of_tombstone(workspace):
 
 
 @pytest.mark.parametrize('provider', ['codex', 'claude'])
-def test_retirement_preserves_host_account_reusing_tombstone(workspace, provider):
+def test_retirement_preserves_host_account_reusing_deletion_record(workspace, provider):
     from scripts.directory_protocol_retire import cleanup_external_owned
     from management_portal.execution.accounts import registrations as account_registrations
     from management_portal.resources.workspace.store import now

@@ -1,5 +1,4 @@
 import PortalJSON from "./portal_json.mjs";
-// @classic PortalLineageInvocationInspector
 export default (function (global) {
   "use strict";
 

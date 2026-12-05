@@ -790,13 +790,6 @@ def _dispatch_program_packet_to_agent(
             if latest_wire != wire:
                 raise OperationError('Lineage route changed before message admission',
                                      code='instruction.conflict', http_status=409, commit_state='not_committed', retryable=False)
-            # A resumed sender must present the same live reservation at admission.
-            from ..state_store import get_lineage_data_store
-            with get_lineage_data_store().database.read_current() as connection:
-                receipt = connection.execute("""SELECT status FROM wire_delivery_receipts WHERE
-                    (lineage_id,wire_id,message_id)=(%s,%s,%s)""", (lineage_id, wire["id"], message_id)).fetchone()
-            if not receipt or receipt["status"] == "failed":
-                raise OperationError("Delivery reservation expired", commit_state="not_committed")
             yield
 
     packet = invocation.get('packet') or {}
@@ -804,12 +797,15 @@ def _dispatch_program_packet_to_agent(
         lineage_id, event.id, str(wire['id']), target_id, packet_id=str(packet.get('id') or ''),
     )
     def accepted(identity):
-        wire_delivery_budget.accept(lineage_id, wire['id'], message_id, identity)
         ports.resident.register_program_agent_invocation(
             lineage_id, target_id, identity, event, wire['id'], actor,
         )
 
-    with resident_intake_admission.bind(target_id, message_id, admission, accepted) as binding:
+    def charge(connection):
+        wire_delivery_budget.admit(connection, lineage_id, wire["id"],
+                                  normalize_optional_limit((wire.get("config") or {}).get("max_messages")))
+
+    with resident_intake_admission.bind(target_id, message_id, admission, accepted, on_insert=charge) as binding:
         return _deliver_packet_to_agent(current, target_id, event, invocation, actor, ports=ports, admission=binding)
 
 
@@ -876,35 +872,23 @@ def _deliver_packet_to_agent(
     lineage_id = str(lineage["lineage_id"])
     facade = facade_speaking_to(lineage, target_id)
     context = lineage_instruction_context.resident_context(lineage_id, event, actor, target_id, sender=facade)
-    receipt = wire_delivery_budget.reserve(
-        lineage_id, source_wire_id, delivery_message_id,
-        normalize_optional_limit((wire.get("config") or {}).get("max_messages")), context.caller,
-    )
-    if receipt["status"] == "failed":
-        return {"status": "failed", "reason": receipt["failure_reason"], "target_id": target_id}
-    if receipt["status"] == "limited":
-        return {"status": "dropped", "reason": "message_limit_reached", "target_id": target_id}
+    context = replace(context, recovery_key=f"route:{lineage_id}:{source_wire_id}")
     profile = _program_event_delivery_profile(event, {"config": wire.get("config") or {}})
     if profile:
         lineage_program_resident_inputs.record_delivery_profile(str(lineage["lineage_id"]), delivery_message_id, profile)
-    expected_execution_id = receipt.get("accepted_message_id")
-    if receipt["status"] != "sent":
-        if not receipt["instruction_id"]:
-            raise RuntimeError("Unresolved historic DeliverMessage reservation")
-        try:
-            response = ports.resident.send_node_message(
-                target, prompt, facade or actor,
-                message_id=delivery_message_id, instruction_id=receipt["instruction_id"],
-                input_media=(packet.get("message") or {}).get("content_parts"),
-                instruction_context=context,
-            )
-        except Exception as exc:
-            if getattr(exc, "commit_state", "unknown") == "not_committed":
-                wire_delivery_budget.release(lineage_id, source_wire_id, delivery_message_id)
-            raise
-        expected_execution_id = resident_message_contract.delivered_message_id(response)
-        if not expected_execution_id:
-            raise RuntimeError("Packet 已发送，但无法确认目标 Resident job")
+    from management_common.operation.errors import OperationError
+    try:
+        response = ports.resident.send_node_message(
+            target, prompt, facade or actor, message_id=delivery_message_id,
+            input_media=(packet.get("message") or {}).get("content_parts"), instruction_context=context,
+        )
+    except OperationError as exc:
+        if exc.details.get("reason") == "message_limit_reached":
+            return {"status": "dropped", "reason": "message_limit_reached", "target_id": target_id}
+        raise
+    expected_execution_id = resident_message_contract.delivered_message_id(response)
+    if not expected_execution_id:
+        raise RuntimeError("Packet 已发送，但无法确认目标 Resident job")
     if not admission.accepted:
         # A durable ISA replay can return without re-entering intake. Restore
         # its handoff while serialized with graph edits, using the same ID.

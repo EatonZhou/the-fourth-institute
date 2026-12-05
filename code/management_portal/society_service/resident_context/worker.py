@@ -1,12 +1,16 @@
 """Mechanical Resident discovery work inside SocietyService.
 
-The elected SocietyService task scanner owns catalog and reconciliation work.
+The elected SocietyService task scanner consumes catalog and conversation changes.
 """
 from __future__ import annotations
 
 import logging
 import threading
 import time
+
+from management_common.portal.database import _database_schema
+from management_common.state import changes
+from management_common.state.notifications import generations
 
 from .store import scanner_scope
 from .service import ResidentContext, resident_context
@@ -42,29 +46,59 @@ class ResidentContextWorker:
             self._thread = None
 
     def _run(self) -> None:
-        settings = self.context.settings
-        routines = (
-            (self.context.sync_catalog, settings.catalog_sync_seconds),
-            (self.context.reconcile, settings.reconcile_seconds),
-        )
-        due = {}
+        database = self.context.store.database
+        streams = {"resident-catalog": "", "lineage-catalog": "", "conversation": _database_schema("society")}
+        clock = generations(database.dsn)
+        deps = [changes.schema() + ":stream:" + name for name in streams]
+        cursors = {}
+        retries = {}
         while not self._stop.is_set():
             if not self.scanner.leader:
-                due.clear()
-                self._stop.wait(settings.reconcile_seconds)
+                cursors.clear()
+                retries.clear()
+                self._stop.wait(1)
                 continue
-            for run, interval in routines:
-                if self._stop.is_set():
-                    return
-                if time.monotonic() >= due.get(run, 0):
-                    with scanner_scope(self.scanner.owner):
+            try:
+                token = clock.snapshot(*deps)
+                with database.read_current() as conn:
+                    pages = {stream: changes.page(conn, stream, scope, after=cursors.get(stream))
+                             for stream, scope in streams.items()}
+                conversation = pages["conversation"]
+                with scanner_scope(self.scanner.owner):
+                    if any(p.reset or p.items for name, p in pages.items() if name != "conversation"):
+                        self.context.sync_catalog()
+                    residents = set(self.context.store.summary_candidates() if conversation.reset else
+                                    [rid for rid, present, _ in conversation.items if present])
+                    now = time.monotonic()
+                    residents.update(rid for rid, due in retries.items() if due <= now)
+                    for rid in sorted(residents):
+                        if self._stop.is_set():
+                            return
+                        if not self.scanner.leader:
+                            cursors.clear()
+                            retries.clear()
+                            break
                         try:
-                            run()
+                            self.context.check_resident(rid)
+                            retries.pop(rid, None)
                         except Exception:
-                            _LOG.warning("Resident discovery %s failed", run.__name__, exc_info=True)
-                            interval = min(interval, settings.reconcile_seconds)
-                    due[run] = time.monotonic() + interval
-            self._stop.wait(max(0.0, min(due.values()) - time.monotonic()))
+                            _LOG.exception("Resident discovery check failed for %s", rid)
+                            retries[rid] = time.monotonic() + 30
+                    else:
+                        cursors = {stream: page.cursor for stream, page in pages.items()}
+                if not cursors:
+                    continue
+                if any(p.cursor < p.head for p in pages.values()):
+                    continue
+                if token is None:
+                    self._stop.wait(3)
+                else:
+                    while (not self._stop.is_set() and self.scanner.leader and clock.current(token)
+                           and not any(due <= time.monotonic() for due in retries.values())):
+                        clock.wait(token, timeout=1)
+            except Exception:
+                _LOG.exception("Resident discovery could not consume changes")
+                self._stop.wait(3)
 
 
 _WORKER: ResidentContextWorker | None = None

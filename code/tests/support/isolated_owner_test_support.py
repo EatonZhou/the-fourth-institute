@@ -71,7 +71,8 @@ class CapturingHTTPServer(ThreadingHTTPServer):
 
 class PortalOwnerHTTP:
     def __init__(self, directory, monkeypatch):
-        from management_portal.web import portal_ui_state, serve_management_portal
+        from management_portal.web import serve_management_portal
+        from management_portal.identity import presentation_store as portal_ui_state
         from management_portal.web import http_responses, web_accounts
         from management_portal.permission_system.access.portal_access_control import PortalAccessStore, PortalCredentialStore
         from management_portal.identity.portal_session_auth import PortalSessionAuthority

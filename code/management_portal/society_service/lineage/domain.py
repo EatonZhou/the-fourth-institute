@@ -721,7 +721,7 @@ def _program_control_authority() -> lineage_program_backlog.ProgramControlAuthor
 
 def register_provider_validation(provider, candidate, limit_seconds):
     from uuid import uuid4
-    from management_common.provider import validation_timeouts as provider_validation_timeouts
+    from management_portal.society_service import validation_timeouts as provider_validation_timeouts
 
     attempt_id = str(uuid4())
     provider_validation_timeouts.register(attempt_id, provider, candidate, limit_seconds)
@@ -731,7 +731,7 @@ def register_provider_validation(provider, candidate, limit_seconds):
 
 def wake_provider_validation_observers():
     """Schedule subscribed graphs when an acceptance deadline or a timeout fact commits."""
-    from management_common.provider.validation_timeouts import EVENT
+    from management_portal.society_service.validation_timeouts import EVENT
     from .. import changes; from ..graph import graph_storage
     from ..state_store import get_lineage_data_store
     with get_lineage_data_store().database.read() as connection:

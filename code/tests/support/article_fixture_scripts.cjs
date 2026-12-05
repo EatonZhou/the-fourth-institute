@@ -5,6 +5,7 @@ const { staticPath } = require('./frontend_fixture_paths.cjs');
 
 function articleFixtureScripts(files) {
   return files.map(file => {
+    if (file.endsWith(".mjs")) return `<script type="module" src="/static/${file}"></script>`;
     const source = fs.readFileSync(staticPath(file), 'utf8').replace(/<\/script/gi, '<\\/script');
     return `<script>\n${source}\n//# sourceURL=/static/${file}\n</script>`;
   }).join('\n');

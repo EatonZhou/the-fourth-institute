@@ -1,4 +1,4 @@
-schema: tfi.portal-agent-prompt-manifest.v2
+schema: tfi.portal-agent-prompt-manifest
 invocation_entry: management_portal.society_service.resident.domain.invoke_resident
 conversation_authority: management_portal.society_service.resident.conversation_stream
 execution_entry: management_portal.execution.service.ExecutionService

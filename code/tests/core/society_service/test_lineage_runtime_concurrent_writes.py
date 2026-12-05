@@ -22,7 +22,7 @@ def _runtime(store: LineageDataStore) -> dict:
         for suffix in ("111111111111", "222222222222")]
     store.put_lineage_definition(LINEAGE_ID, definition, {})
     store.put_lineage_runtime(LINEAGE_ID, {
-        "schema": "tfi.lineage-runtime-state.v1",
+        "schema": "tfi.lineage-runtime-state",
         "lineage_id": LINEAGE_ID,
         "runtime_revision": 1,
         "edges": {"handoff_111111111111": {"handoff": {"status": "pending"}}, "handoff_222222222222": {"handoff": {"status": "pending"}}},

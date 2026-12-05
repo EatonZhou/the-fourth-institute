@@ -597,11 +597,9 @@ def _delete_skill_locked(address: str, *, actor: str = "") -> tuple[int, dict[st
             raise KeyError("skill package not found")
         original_path = str(target)
         from management_portal.workbench.resource_lifecycle import finish_resource_releases
-        from management_portal.resources.locking import resource_mutation_lock
-        with resource_mutation_lock(source_path.parent, clean):
-            from management_portal.resources.directory.registrations import unregister_owned
-            deletion = unregister_owned('knowledge', clean, actor=actor)
-            deletion['projection_cleanup_errors'] = finish_resource_releases([clean])
+        from management_portal.resources.directory.registrations import unregister_owned
+        deletion = unregister_owned('knowledge', clean, actor=actor)
+        deletion['projection_cleanup_errors'] = finish_resource_releases([clean])
         _MD_CACHE.clear()
     except ValueError as exc:
         return 400, {"error": str(exc)}
@@ -649,19 +647,17 @@ def _save_address_text_locked(address, text, *, actor, expected_version):
     if not _path_is_allowed(path, text_only=True):
         return 403, {"error": "path not allowed"}
     body = str(text or "")
-    from management_portal.resources.locking import resource_mutation_lock
     from management_portal.resources.content_changes import record_text_change
 
-    with resource_mutation_lock(path.parent, skill_id):
-        current = hashlib.sha256(path.read_bytes()).hexdigest()
-        if expected_version is not None and str(expected_version).strip() != current:
-            return 409, {"error": "Skill 已被其他修改更新；请重新加载后再保存", "current_version": current}
-        before = path.read_text(encoding="utf-8")
-        from knowledge_board_lan.knowledge_backend import _write_text_atomic
-        from management_portal.resources.content_changes import file_change_batch
-        with file_change_batch(skill_id):
-            record_text_change(address, path, before, body)
-            _write_text_atomic(path, body)
+    current = hashlib.sha256(path.read_bytes()).hexdigest()
+    if expected_version is not None and str(expected_version).strip() != current:
+        return 409, {"error": "Skill 已被其他修改更新；请重新加载后再保存", "current_version": current}
+    before = path.read_text(encoding="utf-8")
+    from knowledge_board_lan.knowledge_backend import _write_text_atomic
+    from management_portal.resources.content_changes import file_change_batch
+    with file_change_batch(skill_id):
+        record_text_change(address, path, before, body)
+        _write_text_atomic(path, body)
     _MD_CACHE.pop(str(path.resolve()), None)
     return 200, {
         "ok": True,

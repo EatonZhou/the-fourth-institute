@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 50
+  number: 51
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-12-05T13:47:46Z"
+  updated_at: "2026-12-05T19:21:39Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -37,7 +37,7 @@ links:
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/state_store.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/hatg_panel.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/lineage_graph.js
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/lineage_workbench.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/lineage_workbench.mjs
   - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_lineage_lock_boundaries.py
   - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_society_service_coordinator.py
   related:
@@ -72,7 +72,7 @@ SocietyService 是 Portal 的四个服务进程之一，负责 Resident 与 Line
 | Event | 已经发生并保存下来的事实，例如“用户手动触发”“某个 Resident 完成了一轮工作” | 沿连线激活后续对象 |
 | Proposal | 等待筛选、选择或归并的结构化候选 | 让多个 Resident 的结果先进入可比较的中间阶段 |
 | Effect | 执行动作的组件，用脚本调用一条或多条 HATG ISA 指令（语法与恢复规则见 decision_4adcc1ff2f2c） | 让 Lineage 在运行中发消息、Fork、写共享状态或修改自身 |
-| HATG ISA 指令 | Portal 中所有对象操作共用的具名指令，例如 `ForkResident`、`CreateWire` | SocietyService 执行其中 Resident 与 Lineage 相关的指令（decision_898b8911a2ff） |
+| HATG ISA 指令 | Portal 中所有对象操作共用的具名指令，例如 `ForkResident`、`ApplyLineageChanges` | SocietyService 执行其中 Resident 与 Lineage 相关的指令（decision_898b8911a2ff） |
 | 指令内核 | 各服务共用的指令执行代码（`management_portal/hatg/kernel.py`）：校验参数、请权限系统检查、处理幂等与执行记录 | SocietyService 在自己的进程中运行一份内核 |
 | Program | 从 Lineage 定义规范化、校验并编译出的可执行结构 | 运行器只按当前 Program 推进 |
 | Domain RPC | Portal 内部进程之间、按“领域.方法”调用 SocietyService 的受信任接口 | 供 Portal Web 页面后端和相邻服务读取页面数据，以及少数没有对应指令的内部协作 |
@@ -89,7 +89,7 @@ SocietyService 是 Portal 的四个服务进程之一，负责 Resident 与 Line
 
 | 调用者 | 使用方式 | 身份与权限 |
 | --- | --- | --- |
-| 在页面上操作的人 | Portal Web 把页面操作转换为 HATG ISA 指令，通过 SocietyService 的 `instruction.execute` 接口提交，画布坐标与碎片也是指令；页面需要的列表与详情通过 Domain RPC 读取 | 身份来自登录 Session，权限由权限系统检查 |
+| 在页面上操作的人 | Portal Web 把页面操作转换为 HATG ISA 指令，通过 SocietyService 的 `instruction.execute` 接口提交，画布布局通过专用指令保存；页面需要的列表与详情通过 Domain RPC 读取 | 身份来自登录 Session，权限由权限系统检查 |
 | 正在工作的 Resident | ExecutionWorker 中的 Harness 工具把模型的工具调用转换为指令，经 `instruction.execute` 交给 SocietyService；命令行客户端经 Portal Web 的指令地址转交 | 身份由执行层注入；Resident 不调用 Domain RPC |
 | Lineage 内部组件 | Effect 与 Function Block 运行在 SocietyService 进程内发出指令；目标对象属于其他服务时，经对方的 `instruction.execute` 转交 | 调用者是本次运行的发起者 |
 | 以客户端模式运行的进程 | 保存 Resident 的新工作后通过 `runtime.resident.wake` 唤醒协调器；Resident 工作的结束由 SocietyService 进程内的完成等待者交给协调器归并 | 服务身份由内部 RPC 确认（decision_96a887d83e8a） |
@@ -230,7 +230,7 @@ SocietyService 按数据一致性边界保护提交；锁种类、取锁顺序�
 ### Resident 登记、Fork 与生命周期操作
 
 - **准备工作不持有 Lineage 或 Resident 的锁。** 创建 Resident 文件夹、派发原生 Fork 等准备步骤只持有这次操作自己的执行权；身份与 Lineage 成员在最后一个短事务中一起发布，发布时重新检查来源 Resident 的成员身份和授权。
-- **准备之前先保存操作记录和撤销方法。** 登记在创建 Resident 文件夹或派发原生 Fork 之前，把准备操作和出错时的撤销步骤保存在 `resident_lifecycle_operations` 表中；原生 Fork 的完整请求在派发前保存。进程在发布前退出时，执行权自动释放，由生命周期执行器继续撤销。
+- **准备之前先保存操作记录和撤销方法。** 登记在创建 Resident 文件夹或派发原生 Fork 之前，把准备操作和出错时的撤销步骤保存在目录创建与撤销记录中；原生 Fork 的完整请求在派发前保存。进程在发布前退出时，执行权自动释放，由生命周期执行器继续撤销。
 - **结果未知时不重复派发。** 恢复时先查找原来的执行；请求尚未被接受时，只能用同一请求、同一执行身份重新提交。结果仍然未知时保留撤销记录，不猜测失败，也不发起第二次 Fork。
 - **只在拿到确定的终态后才撤销。** 撤销只释放本次新建的绑定，并归档本次新建的 Resident 文件夹；已有的 Lineage 文件夹、开发目录和之后发布的 Resident 保持不变。准备失败的文件移入同一父目录下、以操作 ID 标记的归档。
 - **同一 Resident 同时只有一个未完成的生命周期操作。** 不同 Resident 的清理与执行使用各自独立的有界工作额度；扫描时跳过仍被占用的操作，再按批量上限处理，避免一批长时间操作占满扫描、耽误其他 Resident 的恢复。

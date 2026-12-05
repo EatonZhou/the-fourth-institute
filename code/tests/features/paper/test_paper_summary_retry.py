@@ -14,6 +14,7 @@ PAPER = "paper_0123456789ab"
 
 @pytest.fixture
 def jobs(tmp_path, monkeypatch):
+    monkeypatch.setattr(summaries.paper_summary_input, "get_resource_service", Mock())
     bundle = tmp_path / "bundle"
     bundle.mkdir()
     monkeypatch.setattr(paper_store.PAPER_STORE, "manifest_for_paper_id", lambda _: (bundle / "manifest.json", {}))

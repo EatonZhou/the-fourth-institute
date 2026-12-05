@@ -17,7 +17,7 @@ from management_common.site.config import read_site_config
 from management_common.clock import utc_now_iso_millis as utc_now
 
 
-RESIDENT_CONVERSATION_SCHEMA = "tfi.resident-messages-state.v1"
+RESIDENT_CONVERSATION_SCHEMA = "tfi.resident-messages-state"
 
 
 MESSAGE_APPENDED = "conversation.message.appended"

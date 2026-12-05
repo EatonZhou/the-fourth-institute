@@ -8,7 +8,7 @@ from tests.support.society_service_test_support import publish_registered_lineag
 def _lineage_definition(lineage_id: str, nodes: list[dict]) -> dict:
     timestamp = "2026-08-16T00:00:00Z"
     return {
-        "schema": "lineage-folder-v3",
+        "schema": "lineage-folder",
         "schema_version": 1,
         "lineage_id": lineage_id,
         "lineage_membership": "formal",

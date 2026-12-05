@@ -12,7 +12,7 @@ from typing import Any
 LEVELS = ("portal_admin", "user", "project", "lineage", "resident")
 LINEAGE_LEVELS = frozenset({"user", "project", "lineage"})
 FIELD = "principal_hierarchy"
-SCHEMA = "tfi.principal-hierarchy.v1"
+SCHEMA = "tfi.principal-hierarchy"
 
 
 def lineage_scope(value: object, *, project_id: str = "") -> dict[str, str]:

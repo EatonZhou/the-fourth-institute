@@ -28,7 +28,6 @@ from management_portal.resources.errors import ResourceVersionConflict
 from management_common.text_values import strip_quotes
 
 from management_portal.resources import get_resource_service
-from management_portal.resources.locking import resource_mutation_lock
 from management_portal.resources.knowledge_move_locks import knowledge_identity_lock
 from management_portal.resources import resource_views
 
@@ -343,7 +342,7 @@ def scan_knowledge_ids(*, apply: bool = False) -> dict:
             skill_backend._MD_CACHE.clear()
 
         return {
-            "schema": "tfi.knowledge_identity_scan.v1",
+            "schema": "tfi.knowledge_identity_scan",
             "apply": bool(apply),
             "knowledge_count": len(records),
             "unchanged_count": len(records) - len(assignments),
@@ -656,7 +655,7 @@ def build_knowledge_graph(*, actor: str, refresh: bool = False, max_nodes: int =
         )
     )
     payload = {
-        "schema": "tfi.knowledge_graph.v1",
+        "schema": "tfi.knowledge_graph",
         "generated_at": int(time.time()),
         "nodes": nodes,
         "edges": edges,
@@ -835,7 +834,7 @@ def resolve_knowledge_address(address: str, *, actor: str = "") -> dict:
     record = {key: value for key, value in public_item.items() if key != "files"}
     record["project_ids"] = _knowledge_project_ids(item)
     return {
-        "schema": "tfi.resource_resolution.v2",
+        "schema": "tfi.resource_resolution",
         "address": clean_address,
         "root_id": kb_id,
         "resource_type": resource_type,
@@ -1286,45 +1285,10 @@ def update_item_text(
     clean_address = str(address or "").strip()
     if not clean_address:
         raise ValueError("knowledge address required")
-    record = resolve_item_address(
-        clean_address,
-        active_only=False,
-        actor=actor,
-    )
-    path = Path(str(record.get("selected_path") or ""))
-    selected_file_id = str(record.get("selected_file_id") or "")
-    if path.suffix.lower() not in _EDITABLE_TEXT_FILE_EXTENSIONS:
-        raise ValueError("text file required")
-    content = str(text or "")
-    if str(record.get("type") or "") == _UNIFIED_SKILL_TYPE:
-        if body is not None or status is not None:
-            raise ValueError("Knowledge body or status update requires a Knowledge Markdown primary")
-        status, result = skill_backend.save_address_text(
-            str(record.get("address") or clean_address),
-            content,
-            actor=actor,
-            expected_version=expected_version,
-        )
-        if status == 409:
-            raise KnowledgeVersionConflict(expected_version, result.get("current_version"))
-        if status != 200:
-            raise ValueError(str(result.get("error") or "skill update failed"))
-        with _LOCK:
-            _MD_CACHE.pop(str(path), None)
-            _MD_CACHE.pop(os.path.abspath(str(path)), None)
-            _invalidate_graph_caches()
-        return {
-            "address": str(record.get("address") or clean_address),
-            "kb_id": str(record.get("kb_id") or ""),
-            "path": result["path"],
-            "text": content,
-            "mtime": int(result.get("mtime") or 0),
-            "project_ids": result["project_ids"],
-            "version": result["version"],
-        }
-    root_id = str(record.get("kb_id") or "").strip()
-    primary_path = Path(str(record.get("path") or ""))
-    with knowledge_identity_lock(root_id), resource_mutation_lock(primary_path.parent, root_id):
+    root_id = clean_address.strip("/").partition("/")[0]
+    if not is_canonical_kb_id(root_id):
+        raise ValueError("canonical kb_id required")
+    with knowledge_identity_lock(root_id):
         record = resolve_item_address(
             clean_address,
             active_only=False,
@@ -1334,6 +1298,33 @@ def update_item_text(
         selected_file_id = str(record.get("selected_file_id") or "")
         if path.suffix.lower() not in _EDITABLE_TEXT_FILE_EXTENSIONS:
             raise ValueError("text file required")
+        content = str(text or "")
+        if str(record.get("type") or "") == _UNIFIED_SKILL_TYPE:
+            if body is not None or status is not None:
+                raise ValueError("Knowledge body or status update requires a Knowledge Markdown primary")
+            status, result = skill_backend.save_address_text(
+                str(record.get("address") or clean_address),
+                content,
+                actor=actor,
+                expected_version=expected_version,
+            )
+            if status == 409:
+                raise KnowledgeVersionConflict(expected_version, result.get("current_version"))
+            if status != 200:
+                raise ValueError(str(result.get("error") or "skill update failed"))
+            with _LOCK:
+                _MD_CACHE.pop(str(path), None)
+                _MD_CACHE.pop(os.path.abspath(str(path)), None)
+                _invalidate_graph_caches()
+            return {
+                "address": str(record.get("address") or clean_address),
+                "kb_id": str(record.get("kb_id") or ""),
+                "path": result["path"],
+                "text": content,
+                "mtime": int(result.get("mtime") or 0),
+                "project_ids": result["project_ids"],
+                "version": result["version"],
+            }
         primary_path = Path(str(record.get("path") or ""))
         version_path = (
             primary_path
@@ -1453,12 +1444,13 @@ def create_item_file(kb_id: str, filename: str, text: str, *, actor: str,
         raise ValueError("filename must be a plain editable text filename")
     if not isinstance(text, str) or len(text) > _MAX_REGISTERED_ITEM_CHARS:
         raise ValueError("invalid companion text")
-    record = resolve_item_address(kb_id, actor=actor)
-    if record.get("type") in {"skill", "article", "experiment"}:
-        raise ValueError("a Markdown Knowledge resource is required")
-    primary = Path(record["path"])
-    with knowledge_identity_lock(kb_id), resource_mutation_lock(primary.parent, kb_id):
+    root_id = str(kb_id or "").strip().strip("/").partition("/")[0]
+    if not is_canonical_kb_id(root_id):
+        raise ValueError("canonical kb_id required")
+    with knowledge_identity_lock(root_id):
         record = resolve_item_address(kb_id, actor=actor)
+        if record.get("type") in {"skill", "article", "experiment"}:
+            raise ValueError("a Markdown Knowledge resource is required")
         primary = Path(record["path"])
         before = _read_file_text(str(primary))
         version = knowledge_version_record(before)
@@ -1504,37 +1496,28 @@ def delete_item(kb_id: str, *, actor: str = "") -> dict:
     clean_id = str(kb_id or "").strip()
     if not is_canonical_kb_id(clean_id):
         raise ValueError("canonical kb_id required")
-    record = resolve_item_record(
-        clean_id,
-        active_only=False,
-        actor=actor,
-    )
-    resource_type = _deletable_detail_type(clean_id, record)
-    if resource_type == _UNIFIED_SKILL_TYPE:
-        status, result = skill_backend.delete_skill(clean_id, actor=actor)
-        if status == 400:
-            raise ValueError(str(result.get("error") or "skill delete failed"))
-        if status == 403:
-            raise PermissionError(str(result.get("error") or "skill delete failed"))
-        if status == 404:
-            raise KeyError(str(result.get("error") or "skill not found"))
-        if status != 200:
-            raise RuntimeError(str(result.get("error") or "skill delete failed"))
-        with _LOCK:
-            _MD_CACHE.clear()
-            _FILE_ID_TO_PATH.clear()
-            _invalidate_graph_caches()
-        return {"project_ids": _knowledge_project_ids(record), **result}
-    path = Path(str(record.get("path") or ""))
-    if path.suffix.lower() not in _EDITABLE_TEXT_FILE_EXTENSIONS:
-        raise ValueError("text file required")
-    with knowledge_identity_lock(clean_id), resource_mutation_lock(path.parent, clean_id):
+    with knowledge_identity_lock(clean_id):
         record = resolve_item_record(
             clean_id,
             active_only=False,
             actor=actor,
         )
-        _deletable_detail_type(clean_id, record)
+        resource_type = _deletable_detail_type(clean_id, record)
+        if resource_type == _UNIFIED_SKILL_TYPE:
+            status, result = skill_backend.delete_skill(clean_id, actor=actor)
+            if status == 400:
+                raise ValueError(str(result.get("error") or "skill delete failed"))
+            if status == 403:
+                raise PermissionError(str(result.get("error") or "skill delete failed"))
+            if status == 404:
+                raise KeyError(str(result.get("error") or "skill not found"))
+            if status != 200:
+                raise RuntimeError(str(result.get("error") or "skill delete failed"))
+            with _LOCK:
+                _MD_CACHE.clear()
+                _FILE_ID_TO_PATH.clear()
+                _invalidate_graph_caches()
+            return {"project_ids": _knowledge_project_ids(record), **result}
         path = Path(str(record.get("path") or ""))
         if path.suffix.lower() not in _EDITABLE_TEXT_FILE_EXTENSIONS:
             raise ValueError("text file required")

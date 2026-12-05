@@ -21,7 +21,7 @@ from management_portal.tools import application_targets
 LOGGER = logging.getLogger(__name__)
 
 
-LINEAGE_DATA_SCHEMA = "tfi.lineage-data.v66"
+LINEAGE_DATA_SCHEMA = "tfi.lineage-data"
 DEFINITION_COLUMN_FIELDS = frozenset({
     "schema",
     "schema_version",
@@ -56,7 +56,6 @@ LINEAGE_DATA_COLUMNS = {
         "request_key", "fingerprint", "status", "created_at", "updated_at",
         "references_json", "error_json", "recovery_key",
     ),
-    "lineage_meta": ("key", "value"),
     "lineage_snapshot_versions": ("lineage_id", "domain", "bucket", "version"),
     **program_work_storage.COLUMNS,
     **wire_delivery_storage.COLUMNS,
@@ -108,7 +107,7 @@ def create_lineage_data_schema(connection: Any) -> None:
     lineage_metadata_storage.create_schema(connection)
     graph_storage.create_schema(connection)
     duty_storage.create_schema(connection)
-    connection.executescript('\n        CREATE TABLE lineage_meta (\n            key TEXT PRIMARY KEY,\n            value TEXT NOT NULL\n        );\n\n        CREATE TABLE lineage_layout_positions (\n            lineage_id TEXT NOT NULL REFERENCES lineages(lineage_id) ON DELETE CASCADE,\n            object_id TEXT NOT NULL, x DOUBLE PRECISION NOT NULL, y DOUBLE PRECISION NOT NULL,\n            PRIMARY KEY(lineage_id,object_id)\n        );\n\n        ')
+    connection.executescript('\n        CREATE TABLE lineage_layout_positions (\n            lineage_id TEXT NOT NULL REFERENCES lineages(lineage_id) ON DELETE CASCADE,\n            object_id TEXT NOT NULL, x DOUBLE PRECISION NOT NULL, y DOUBLE PRECISION NOT NULL,\n            PRIMARY KEY(lineage_id,object_id)\n        );\n\n        ')
     program_work_storage.create_schema(connection)
     wire_delivery_storage.create_schema(connection)
     relation_work_storage.create_schema(connection)
@@ -175,10 +174,7 @@ def create_lineage_data_schema(connection: Any) -> None:
         "PRIMARY KEY(resident_id,message_id), "
         "FOREIGN KEY (resident_id) REFERENCES residents(resident_id) ON DELETE CASCADE)"
     )
-    connection.execute(
-        "INSERT INTO lineage_meta(key, value) VALUES ('schema', %s)",
-        (LINEAGE_DATA_SCHEMA,),
-    )
+    user_pending_question_storage.create_schema(connection)
 
 
 # A Resident's Mailbox: every message it accepted that is not in its trace
@@ -260,7 +256,6 @@ class LineageDataStore:
     """
 
     effect_work = domain_work_storage.repository("effect_work")
-    lineage_move_operations = domain_work_storage.repository("lineage_move_operations")
     resident_creation_operations = domain_work_storage.repository("resident_creation_operations")
     resident_mailbox_progress = domain_work_storage.repository("resident_mailbox_progress")
     lineage_shared_state = domain_work_storage.repository("lineage_shared_state")
@@ -314,20 +309,11 @@ class LineageDataStore:
         ).fetchone() is not None
         if not has_any_table:
             create_lineage_data_schema(connection)
-        elif connection.execute(
-            "SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema() "
-            "AND table_name='conversation_events' AND column_name='routing_obsolete'"
-        ).fetchone() is None:
-            connection.execute(
-                "ALTER TABLE IF EXISTS conversation_events ADD COLUMN routing_obsolete BOOLEAN NOT NULL DEFAULT FALSE"
-            )
         if has_any_table:
             relay_storage.install(connection)
-        chat_storage.migrate_mute_columns(connection)
         family_storage.install_membership_versions(connection)
         workspace_dependencies.install_workspace_binding_fence(connection)
         workspace_dependencies.install_workspace_move_fence(connection)
-        user_pending_question_storage.create_schema(connection)
         # Blackboards joined the store after installation; their tables are created when absent.
         from .family import maintenance_store
         maintenance_store.install(connection)
@@ -542,14 +528,9 @@ class LineageDataStore:
 
     def health(self) -> dict[str, Any]:
         with self.database.read() as connection:
-            exists = connection.execute(
-                "SELECT to_regclass(current_schema() || '.lineage_meta') AS table_name"
-            ).fetchone()["table_name"]
-            schema = connection.execute(
-                "SELECT value FROM lineage_meta WHERE key='schema'"
-            ).fetchone() if exists else None
+            installed = connection.execute("SELECT to_regclass(current_schema() || '.residents')").fetchone()[0]
         return {
-            "schema": str(schema["value"] if schema else ""),
+            "schema": LINEAGE_DATA_SCHEMA if installed else "",
             "database": self.database.display_name,
         }
 

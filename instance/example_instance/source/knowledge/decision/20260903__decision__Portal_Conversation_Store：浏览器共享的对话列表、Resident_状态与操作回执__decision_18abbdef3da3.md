@@ -4,22 +4,22 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 42
+  number: 43
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T04:31:28Z"
+  updated_at: "2026-12-05T19:21:40Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_6199a7a36480"
 importance: 9
 metaness: 2
 ai_generated: false
 links:
   source:
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/view_projection.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_resident_service.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_resident_service.mjs
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/resident_protocol.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_conversation_store.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_identity.js
@@ -27,7 +27,7 @@ links:
   related:
   - decision_2a3ff353165c
   - decision_2fe6fd5367fb
-  - decision_c47a13e8b962
+  - docs/routing/session-account-switch.md
   - decision_15f7df737ed5
   - decision_ce44377c3257
   - decision_c524c775e0be
@@ -87,7 +87,7 @@ Portal 的多个页面同时显示对话相关的信息：User Mailbox（页面�
 
 首批列表响应携带 `mailbox_summary`：服务端按同一份用户阅读状态行列出全局未读成员，旧页仅提供条目键、分类、阅读修订号等轻量字段，不读取其聊天历史、头像或运行状态。前端将摘要与已加载条目组成一份视图；外部角标、分类角标与行未读均由这份视图产生。后续 Resident 定向响应更新同一份成员集合。独立计数接口及其缓存不再存在。
 
-- **每个条目只保留修订号最高的阅读状态。** 列表快照、角标汇总、单个 Resident 的读取、Resident 状态快照的 `viewer_state` 和指令结果，无论哪一份先到，状态层只接受修订号不低于手中的一份（weihao 2026-10-16）。修改之前发出、之后才到的快照带着较低的修订号，不能让已读的条目重新未读；真正的新提醒带着更高的修订号，从任何来源到达都会显示。角标汇总列出它那一刻的未读成员，并给出快照读到的最新修订号；汇总中缺席、而手中修订号更新的条目保留到更新的汇总到来。不再按完成签名匹配，也不以请求开始时的本地修改序号丢弃快照。
+- **每个条目只保留修订号最高的阅读状态。** 列表快照、角标汇总、单个 Resident 的读取、Resident 状态快照的 `viewer_state` 和指令结果，无论哪一份先到，状态层只接受修订号不低于手中的一份。修改之前发出、之后才到的快照带着较低的修订号，不能让已读的条目重新未读；真正的新提醒带着更高的修订号，从任何来源到达都会显示。角标汇总列出它那一刻的未读成员，并给出快照读到的最新修订号；汇总中缺席、而手中修订号更新的条目保留到更新的汇总到来。不再按完成签名匹配，也不以请求开始时的本地修改序号丢弃快照。
 - **标记已读或未读时，未读点立即变化，服务端结果决定最终状态。** `setReadState` 记下一项进行中的修改，先显示目标状态，再调用 `UpdateMailboxItem`，以页面看到的修订号作为 `expected_version`。服务端接受后，状态层采用结果中的状态和修订号并结束这项修改；服务端因条目之后有新提醒而拒绝时，状态层撤销显示并重新读取列表；其他失败撤销显示并报告错误。同一条目连续操作时只有最后一项进行中的修改决定显示。
 - **清除以服务端处理时的条目为依据。** `clear("unread")` 或 `clear("all")` 调用 `ClearMailbox`（带当前栏 `section`）。“清除未读”点击后立即把视图中当前栏的未读条目显示为已读，不等待服务端遍历整个 Mailbox。服务端返回状态发生变化的各行（已读、修订号、清除时间），状态层采用它们；“清除全部”的条目在活动时间不晚于清除时间时隐藏，出现更晚的活动或新提醒后重新显示。请求失败时撤销显示并报告错误。
 - **本地移除和清除会作废旧请求。** `discard`、`discardResident`、清除和切换用户都会取消较早的单个 Resident 重试，此后收到的新游标只能发起新的读取。
@@ -162,7 +162,7 @@ Portal 的多个页面同时显示对话相关的信息：User Mailbox（页面�
 
 ### 会话重启请求的确认
 
-重启是独立的 ResidentRuntimeController → PortalResidentService 流程，不由 Conversation Store 或 ResidentProtocol 再建状态机。四入口与保存刷新规则见 decision_8b2fa224616b；迁移状态、取消和服务端受理规则见 decision_c47a13e8b962。浏览器客户端的待确认记录与观察合同归入 decision_8b2fa224616b 的“重启客户端观察”，各 Chat 只订阅并呈现。
+重启是独立的 ResidentRuntimeController → PortalResidentService 流程，不由 Conversation Store 或 ResidentProtocol 再建状态机。四入口与保存刷新规则见 decision_8b2fa224616b；迁移状态、取消和服务端受理规则见 docs/routing/session-account-switch.md。浏览器客户端的待确认记录与观察合同归入 decision_8b2fa224616b 的“重启客户端观察”，各 Chat 只订阅并呈现。
 
 ## 公开接口
 

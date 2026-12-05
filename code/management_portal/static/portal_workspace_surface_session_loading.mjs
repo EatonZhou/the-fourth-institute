@@ -1,4 +1,3 @@
-// @classic PortalWorkspaceSurfaceSessionLoading
 export default (() => {
   "use strict";
 

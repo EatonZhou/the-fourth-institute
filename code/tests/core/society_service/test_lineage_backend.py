@@ -2,6 +2,7 @@
 :module: lineage.service
 """
 from __future__ import annotations
+from tests.support import lineage_graph_changes as graph_changes
 from tests.support.directory_task_support import run_directory_tasks
 from tests.support.lineage_backend_test_support import lineage_store, sample_lineage_payload
 from tests.support.directory_fixture_support import directory_owners  # noqa: F401
@@ -17,7 +18,7 @@ from pathlib import Path
 
 import pytest
 
-from management_portal.society_service.lineage import branches as lineage_branches, domain as lineage_domain, graph_edits as lineage_graph_edits, handoffs as lineage_handoffs, lifecycle as lineage_lifecycle, program_edits as lineage_program_edits, read_cache as lineage_read_cache, reads as lineage_reads, resident_controls as lineage_resident_controls, resident_workspaces as lineage_resident_workspaces, state as lineage_state; from management_portal.society_service import project_domain, resource_client; from management_portal.society_service.resident import catalog as resident_catalog, conversation_stream as resident_conversation_stream, directory_domain as resident_directory_domain, execution_domain as resident_execution_domain, fork_domain as resident_fork_domain, protocol as resident_protocol, record_domain as resident_record_domain
+from management_portal.society_service.lineage import branches as lineage_branches, domain as lineage_domain, graph_edits as lineage_graph_edits, handoffs as lineage_handoffs, lifecycle as lineage_lifecycle, read_cache as lineage_read_cache, reads as lineage_reads, resident_controls as lineage_resident_controls, resident_workspaces as lineage_resident_workspaces, state as lineage_state; from management_portal.society_service import project_domain, resource_client; from management_portal.society_service.resident import catalog as resident_catalog, conversation_stream as resident_conversation_stream, directory_domain as resident_directory_domain, execution_domain as resident_execution_domain, fork_domain as resident_fork_domain, protocol as resident_protocol, record_domain as resident_record_domain
 from tests.support.permission_test_support import Fact, permissions  # noqa: F401
 from management_portal.resources.workspace.store import get_workspace_store
 from management_portal.resources.resource_refs import extract_resource_addresses
@@ -651,7 +652,7 @@ def test_lineage_creation_uses_canonical_folder_layout(lineage_store: Path) -> N
     created = lineage_lifecycle.create_lineage(sample_lineage_payload(), "sample_admin")
 
     lineage_folder = lineage_store / "lineages" / created["lineage_id"]
-    assert created["schema"] == "lineage-folder-v3"
+    assert created["schema"] == "lineage-folder"
     assert (lineage_folder / "residents").is_dir()
     assert lineage_aggregate.lineage_catalog_store().get_state(created["lineage_id"])[1]
     assert (lineage_folder / "LINEAGE.md").is_file()
@@ -710,7 +711,7 @@ def test_lineage_node_metadata_authorizes_the_graph_node_and_uses_light_projecti
 
     def detail(resident_id: str, actor: str):
         calls.append((resident_id, actor))
-        return {"schema": "tfi.lineage-node-metadata.v1"}
+        return {"schema": "tfi.lineage-node-metadata"}
 
     monkeypatch.setattr(
         resident_directory_domain,
@@ -740,7 +741,7 @@ def test_lineage_node_metadata_authorizes_the_graph_node_and_uses_light_projecti
         "sample_admin",
     )]
     assert payload == {
-        "schema": "tfi.lineage-node-metadata.v1",
+        "schema": "tfi.lineage-node-metadata",
         "lineage_id": created["lineage_id"],
         "lineage_resident_id": node["id"],
     }
@@ -1314,15 +1315,11 @@ def test_seed_dismissal_updates_program_state_without_touching_its_markdown(
     )
     # Dismissing a Seed is a component update (decision_4637ca4a69e2).
     current = next(item for item in seeded["program"]["components"] if item["id"] == "seed_idea_dismiss_01")
-    dismissed = lineage_program_edits.save_lineage_program_component(
-        created["lineage_id"],
-        {
-            "expected_revision": seeded["revision"],
-            "component_id": "seed_idea_dismiss_01",
-            "component": {"config": {**current["config"], "status": "dismissed"}},
-        },
-        "sample_admin",
-    )
+    dismissed = graph_changes.change(
+            created['lineage_id'], 'sample_admin',
+            {"op": "update", "kind": 'component', "id": 'seed_idea_dismiss_01', "changes": {'config': {**current['config'], 'status': 'dismissed'}}},
+            revision=seeded['revision'],
+        )
 
     seed = next(item for item in dismissed["lineage"]["program"]["components"] if item["id"] == "seed_idea_dismiss_01")
     assert seed["config"]["status"] == "dismissed"
@@ -2005,10 +2002,10 @@ def test_runtime_persistence_ignores_resident_observations_without_compiling_aut
         "sample_admin",
     )
     persisted = lineage_aggregate.read_lineage(
-        created["lineage_id"], actor="sample_admin"
+        created["lineage_id"], actor="sample_admin", include_runtime=True
     )
     persisted["program"] = {
-        "schema": "tfi.hatg-program.v2",
+        "schema": "tfi.hatg-program",
         "components": [{
             "id": "event_source_unrelated_flat",
             "kind": "event_source",
@@ -2020,15 +2017,13 @@ def test_runtime_persistence_ignores_resident_observations_without_compiling_aut
     runtime = lineage_domain._clone_json(persisted)
     runtime["nodes"][0]["status"] = "queued"
 
+    from management_portal.society_service.lineage import program_compilation
     with monkeypatch.context() as scope:
-        scope.setattr(lineage_state, "_compiled_program", lambda *a, **k: pytest.fail("runtime persistence compiled authoring"))
-        scope.setattr(lineage_lifecycle, "_compiled_program", lambda *a, **k: pytest.fail("runtime persistence compiled authoring"))
-        scope.setattr(lineage_program_edits, "_compiled_program", lambda *a, **k: pytest.fail("runtime persistence compiled authoring"))
-        scope.setattr(lineage_domain, "_compiled_program", lambda *a, **k: pytest.fail("runtime persistence compiled authoring"))
+        scope.setattr(program_compilation, "compile_program", lambda *a, **k: pytest.fail("runtime persistence compiled authoring"))
         lineage_state._persist_lineage_runtime_state(persisted, runtime, "Runtime boundary test")
 
     saved = lineage_aggregate.read_lineage(
-        created["lineage_id"], actor="sample_admin"
+        created["lineage_id"], actor="sample_admin", include_runtime=True
     )
     assert saved["revision"] == persisted["revision"]
     assert saved["runtime_revision"] == persisted["runtime_revision"]

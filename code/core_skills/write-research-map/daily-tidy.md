@@ -1,6 +1,6 @@
 # 每日整理
 
-Project 层 Lineage 每天早上运行一次“研究地图每日整理”：它用 `GetResearchMapDigest` 汇总上次整理以来别人提交的修订和新产出，只在有新动静时把汇总发给 Project Resident。消息列出有动静的方向、每条修订的作者和内容、新产出的资源 ID。你自己提交的修订不会出现在下一次汇总里。
+Project 层 Lineage 每天早上运行一次“研究地图每日整理”：每日 Effect 用 `RunScript` 运行 `scripts/research_map_digest.py`，汇总上次整理以来别人提交的修订和新产出，只在有新动静时把汇总发给 Project Resident。消息列出有动静的方向、每条修订的作者和内容、新产出的资源 ID。你自己提交的修订不会出现在下一次汇总里。
 
 ## 步骤
 

@@ -18,7 +18,7 @@ DISK_SCAN_SECONDS = 300
 STATE_KEY = "runtime_capacity_alerts"
 DISK_THRESHOLDS = {"SSD": 85, "HDD": 95}
 REMINDER_TZ = ZoneInfo("Asia/Hong_Kong")
-SCHEMA = "tfi.capacity-alerts.v1"
+SCHEMA = "tfi.capacity-alerts"
 DEFAULT_POLICY = {
     "database": {"warning": 80, "critical": 90, "recovery": 70},
     "disk": {"warning": 85, "critical": 95, "recovery": 80},

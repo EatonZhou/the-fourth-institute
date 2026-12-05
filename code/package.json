@@ -7,13 +7,15 @@
     "node": ">=20"
   },
   "scripts": {
-    "setup:js": "npm install --package-lock=false"
+    "setup:js": "npm install --package-lock=false",
+    "build:live-demo": "node scripts/build_live_demo.cjs"
   },
   "devDependencies": {
     "@babel/parser": "*",
     "@babel/traverse": "*",
     "jsdom": "*",
-    "monaco-editor": "*"
+    "monaco-editor": "*",
+    "esbuild": "0.25.0"
   },
   "license": "Apache-2.0"
 }

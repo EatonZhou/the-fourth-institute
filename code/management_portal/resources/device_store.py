@@ -4,6 +4,8 @@ Opaque payload fields and producer labels are retained. Business validation and
 permissions stay in device_identity_backend and its provider. The lock key is
 stable across versions; only external maintenance manages transitional mirrors.
 """
+from management_common.database.identifiers import quote_identifier
+
 from contextlib import contextmanager
 
 from .registry_store import get_registry_store
@@ -18,7 +20,7 @@ def database():
 
 
 def initialize(connection, schema):
-    schema = '"' + schema.replace('"', '""') + '"'
+    schema = quote_identifier(schema)
     connection.execute(f'CREATE TABLE IF NOT EXISTS {schema}.registry_collections (collection text PRIMARY KEY, revision bigint NOT NULL)')
     connection.execute(f'''CREATE TABLE IF NOT EXISTS {schema}.{TABLE} (
         device_id TEXT PRIMARY KEY, device_kind TEXT, revision BIGINT NOT NULL,
@@ -36,7 +38,7 @@ def install():
 class Writer:
     def __init__(self, connection, schema):
         self.connection = connection
-        self.schema = '"' + schema.replace('"', '""') + '"'
+        self.schema = quote_identifier(schema)
         self._revision = None
 
     def get(self, device_id):

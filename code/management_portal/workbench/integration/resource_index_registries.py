@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from management_common.feature_contributions import contributions
 
-from management_common.canonical_json import canonical_json, canonical_json_digest
+from management_common.canonical_json import canonical_json_digest
 import hashlib
 import json
 import logging
@@ -26,8 +26,7 @@ from management_portal.resources.collaboration_registry import (
 from ...resources import device_identity_backend, resource_identity_backend, search_identity_backend
 
 from management_portal.resources.resource_index_adapters import (
-    LEGACY_CORE_FINGERPRINT, _adapter_projection_code_fingerprint, _PathsAdapter,
-    legacy_projection_fingerprint,
+    CORE_FINGERPRINT_SALT, _adapter_projection_code_fingerprint, _PathsAdapter,
 )
 from management_portal.resources.resource_index_records import RESOURCE_IDENTITY, _timestamp_iso, _json_value, resource_record, ChangeSet
 
@@ -199,15 +198,6 @@ class CollaborationRegistryAdapter(_PathsAdapter):
     def fingerprint(self) -> str:
         return canonical_json_digest(self.type_fingerprints())
 
-    def legacy_compatible_types(self) -> set[str]:
-        return {kind for kind in ("resident", "lineage", "workspace", "family")
-                if self.projection_versions.get(kind) == "1"}
-
-    def legacy_fingerprint(self) -> str:
-        workspace = canonical_json(self._workspace_revision(), ensure_ascii=True, compact=False)
-        return hashlib.sha256((LEGACY_CORE_FINGERPRINT + "\0" +
-                               self._registry_fingerprint() + workspace).encode()).hexdigest()
-
     def watch_directories(self) -> list[Path]:
         return []
 
@@ -354,7 +344,6 @@ class _RepoRegistryProjection:
 
 class ResourceRegistryAdapter(_PathsAdapter):
     name = "resource_registry"
-    _V1_MEMBERS = frozenset({"repo", "tool", "article", "report"})
 
     def __init__(self) -> None:
         self.roots = ()
@@ -385,31 +374,6 @@ class ResourceRegistryAdapter(_PathsAdapter):
 
     def fingerprint(self) -> str:
         return canonical_json_digest(self.type_fingerprints())
-
-    def legacy_compatible_types(self) -> set[str]:
-        # Each v1 contribution projected its namesake collection, with only
-        # resource_type as its identity and an implicit output version of 1.
-        return {
-            kind for kind, source in self.projections.items()
-            if kind in self._V1_MEMBERS and source.collection == kind
-            and _adapter_projection_code_fingerprint(source) == canonical_json(
-                [kind, [], "1"], ensure_ascii=True, compact=True
-            )
-        }
-
-    def legacy_fingerprint(self) -> str:
-        # A type added after the published v1 snapshots is in none of them: neither its
-        # collection nor its projection is part of what a v1 snapshot was built from.
-        published = [source for source in self.projections.values() if source.resource_type in self._V1_MEMBERS]
-        revisions = get_registry_store().revisions(frozenset(source.collection for source in published))
-        digest = hashlib.sha256(
-            (LEGACY_CORE_FINGERPRINT + "\0" + canonical_json(revisions, ensure_ascii=True, compact=False)).encode()
-        )
-        for source in published:
-            legacy = legacy_projection_fingerprint(source) or LEGACY_CORE_FINGERPRINT
-            digest.update(source.resource_type.encode())
-            digest.update(legacy.encode())
-        return digest.hexdigest()
 
     def watch_directories(self) -> list[Path]:
         return []
@@ -720,7 +684,7 @@ class SavedSearchAdapter(_PathsAdapter):
     name = "saved_search"
     resource_types = frozenset({"search"})
     def fingerprint(self) -> str:
-        return LEGACY_CORE_FINGERPRINT + ':' + semantic_search_store.fingerprint()
+        return CORE_FINGERPRINT_SALT + ':' + semantic_search_store.fingerprint()
 
     def scan(self) -> tuple[list[dict[str, Any]], dict[str, Any]]:
         records = []
@@ -776,7 +740,7 @@ class WorkbenchAdapter(_PathsAdapter):
 
     def fingerprint(self) -> str:
         store = portal_database(schema="workbenches")
-        digest = hashlib.sha256(LEGACY_CORE_FINGERPRINT.encode("ascii"))
+        digest = hashlib.sha256(CORE_FINGERPRINT_SALT.encode("ascii"))
         with store.read_transaction() as connection:
             if connection.execute("SELECT to_regclass('apps')").fetchone()[0] is None:
                 return digest.hexdigest()

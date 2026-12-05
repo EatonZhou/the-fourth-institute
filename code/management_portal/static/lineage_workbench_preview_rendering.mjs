@@ -1,4 +1,3 @@
-// @classic PortalLineageWorkbenchPreviewRendering
 export default (() => {
   "use strict";
 

@@ -435,11 +435,9 @@ class ResourceServiceClient:
             "actor": "society-service", "project_id": project_id, "deleted_by": deleted_by,
         })
 
-    def creation_workspace_dependencies(self, resource_id, *, creator, operation_id, payload, workspace_ids, scope_id):
-        return self._exchange("resource.society.creation_workspace_dependencies", {
-            "actor": "society-service", "resource_id": resource_id, "creator": creator,
-            "operation_id": operation_id, "payload": payload, "workspace_ids": list(workspace_ids),
-            "scope_id": scope_id,
+    def active_workspace_dependencies(self, workspace_ids):
+        return self._exchange("resource.society.active_workspace_dependencies", {
+            "actor": "society-service", "workspace_ids": list(workspace_ids),
         })
 
     def resident_creation_status(self, resource_id):

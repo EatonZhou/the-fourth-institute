@@ -13,7 +13,7 @@ from management_portal.resources import get_resource_service
 from management_portal.runtime.service_invocation_contract import input_fingerprint, plan_fingerprint_matches
 
 
-SCHEMA = "tfi.search-run-diagnostics.v1"
+SCHEMA = "tfi.search-run-diagnostics"
 IDENTITY_FIELDS = ("created_by", "surface", "search_id", "run_generation")
 RECEIPT_STATUSES = {"prepared", "dispatching", "submitted", "queued", "pending", "running", "completed", "failed", "cancelled", "superseded"}
 

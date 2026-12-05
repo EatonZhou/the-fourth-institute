@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-07-14'
 version:
-  number: 68
+  number: 69
   created_at: "2026-07-14"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-12-01T13:31:37Z"
+  updated_at: "2026-12-05T19:21:24Z"
   updated_by:
     user: ""
-    agent: "resident_e8b66d1ae69d"
+    agent: "resident_6199a7a36480"
 importance: 9
 metaness: 3
 ai_generated: false
@@ -86,7 +86,7 @@ Portal 开发站在一个已安装实例中提供 Dev 和 Release 两个 Web 入
 
 **进程源码根**在启动时由实例清单选定。配对开发站选 `deployments.dev.code_root`，独立发行安装选 `deployments.release.code_root`。一个进程使用这棵完整源码树提供的 Python 包、HATG 指令目录、权限实现、页面与静态资源。部署 ID 决定 Web 监听地址、运行目录和入口路由。
 
-**用户入口路由器**（Portal Router，`management_portal/portal_deployment_router.py`）是浏览器请求最先到达的 Portal 进程。它为每个请求选定 `dev` 或 `release`，再把请求转发给对应的 Web。本站运行两个读取同一份登记表的路由器：
+**用户入口路由器**（Portal Router，`management_portal/runtime/portal_deployment_router.py`）是浏览器请求最先到达的 Portal 进程。它为每个请求选定 `dev` 或 `release`，再把请求转发给对应的 Web。本站运行两个读取同一份登记表的路由器：
 
 - `<前缀>-router.service`：配对运行时生成的路由器，端口 28399，即安装配置中的公共 Web 端口，也是各服务环境中 `PORTAL_URL` 指向的地址。
 - `portal-user-router.service`：本站原有的 HTTPS 网关路由器，监听 `127.0.0.1:18084`；主机 Nginx 把局域网 HTTPS 和 WireGuard 隧道流量转发给它（`decision_85222f2d316b`）。它登记在 `development.gateway_unit` 中，配对运行时只给它追加一个 systemd drop-in（附加到已有单元上的配置片段），单元文件本身和它读取的网络设置文件不由配对运行时生成。

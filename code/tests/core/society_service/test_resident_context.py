@@ -13,6 +13,7 @@ from __future__ import annotations
 from tests.support.resident_context_test_support import prepare_due
 from management_portal.society_service.resident_context import tasks as work
 from tests.support.resident_context_test_support import A, B, C, FakeSource, WRITER, _record, _summarize, _turn, context
+from queue import Queue
 import threading
 import uuid
 from types import SimpleNamespace
@@ -116,7 +117,7 @@ def test_catalog_sync_queues_new_residents_and_deletes_missing_ones(context: Res
     counts = context.store.counts()
     assert (counts["residents"], counts["queued_jobs"]) == (2, 2)
     # An unchanged catalog queues nothing more.
-    assert context.sync_catalog() == {"schema": "tfi.resident-context.catalog-sync.v1",
+    assert context.sync_catalog() == {"schema": "tfi.resident-context.catalog-sync",
                                       "seen": 2, "created": 0, "changed": 0, "purged": 0}
     context.source.records = context.source.records[:1]
     context.sync_catalog()
@@ -217,11 +218,11 @@ def test_a_periodic_rebuild_needs_incremental_changes_since_the_last_full_summar
     with context.store.transaction() as connection:
         work.cancel(connection,work.SUMMARY,[A,B],"fixture cleanup")
         connection.execute("UPDATE residents SET prompt_version='another-prompt', rebuilt_at='2026-01-01T00:00:00Z' WHERE resident_id=%s", (A,))
-    context.reconcile(limit=10)
+    context.check_resident(A)
     assert context.store.summary_job(A) is None  # Nothing new to rebuild from.
     with context.store.transaction() as connection:
         connection.execute("UPDATE residents SET incremental_generations=3 WHERE resident_id=%s", (A,))
-    context.reconcile(limit=10)
+    context.check_resident(A)
     assert (context.store.summary_job(A) or {}).get("reason") == "periodic_full_rebuild"
 
 
@@ -293,7 +294,7 @@ def _snapshot_payload(turns: list[tuple[str, str, str]]) -> dict:
              "reply_to_message_id": input_id, "created_at": f"2026-10-05T00:0{index}:30Z"},
         ]
         states.append({"message_id": input_id, "state": "completed", "reply_message_ids": [f"{input_id}_reply"]})
-    return {"schema": "tfi.resident-messages-state.v1", "cursor": 9, "messages": messages, "input_states": states}
+    return {"schema": "tfi.resident-messages-state", "cursor": 9, "messages": messages, "input_states": states}
 
 
 def test_the_summary_writers_own_duty_runs_are_not_its_work(monkeypatch) -> None:
@@ -443,12 +444,10 @@ def test_a_released_job_backs_off_then_parks_until_its_conversation_changes(cont
         assert context.release_summary_job(WRITER, claim["claim_id"], "证据不足")["status"] == expected
     assert context.store.summary_job(A)["status"] == "failed"
     # The same conversation does not revive it; a changed one does.
-    context.reconcile()
+    context.check_resident(A)
     assert context.store.summary_job(A)["status"] == "failed"
     context.source.converse(A, _turn(1, "PDF 打开慢", "已改") + _turn(2, "缩放卡", "已修"), cursor=6)
-    with context.store.transaction() as connection:
-        connection.execute("UPDATE residents SET last_checked_at=NULL")
-    context.reconcile()
+    context.check_resident(A)
     job = context.store.summary_job(A)
     assert (job["status"], job["attempts"]) == ("queued", 0)
 
@@ -545,30 +544,75 @@ def test_contexts_and_rebuilds_answer_with_the_callers_read_access(context: Resi
         context.request_rebuild(actor="u", resident_id=requested[-1])
 
 
-def test_the_worker_pass_syncs_and_prepares(context: ResidentContext) -> None:
-    """发现 worker 一轮完成目录同步与证据准备
+def test_the_worker_pass_syncs_and_prepares(context: ResidentContext, monkeypatch, caplog) -> None:
+    """A catalog commit syncs metadata; a conversation commit checks only changed Residents.
 
-    一轮执行同步目录、检查对话、准备证据。
-
-    :design: decision_d19b9909a674
+    A failed snapshot is logged and retried after its backoff, even with no further commits.
     """
+    from management_common.state import changes
     from management_common.tasks import store as tasks
+    from management_portal.society_service.resident_context import worker as worker_module
+
     tasks.install()
     scanner = SimpleNamespace(owner="test:1", leader=True)
     with tasks.database().transaction() as connection:
-        assert tasks.elect(connection, scanner.owner, 30, owner_service="SocietyService")
+        assert tasks.elect(connection, scanner.owner, 90, owner_service="SocietyService")
+    context.source.records.append(_record(C, "Idle"))
     worker = ResidentContextWorker(scanner, context)
-    reconcile = context.reconcile
-    def reconcile_and_stop():
+    society = portal_database(schema="society")
+    observed = Queue()
+    snapshot = context.source.conversation_snapshot
+    discover = context.source.discover
+    fail_once = set()
+    now = [0]
+    monkeypatch.setattr(worker_module, "time", SimpleNamespace(monotonic=lambda: now[0]))
+
+    def read_snapshot(rid):
+        if rid in fail_once:
+            fail_once.remove(rid)
+            observed.put(("failed", rid))
+            raise RuntimeError("test snapshot temporarily unavailable")
+        observed.put(("checked", rid))
+        return snapshot(rid)
+
+    def read_catalog():
+        observed.put(("catalog", None))
+        return discover()
+
+    monkeypatch.setattr(context.source, "conversation_snapshot", read_snapshot)
+    monkeypatch.setattr(context.source, "discover", read_catalog)
+    with psycopg.connect(society.dsn, autocommit=True) as listener:
+        listener.execute("LISTEN tfi_changes")
+        worker.start()
         try:
-            return reconcile()
+            assert [observed.get(timeout=10) for _ in range(4)] == [
+                ("catalog", None), ("checked", A), ("checked", B), ("checked", C)]
+            context.source.records[0]["lineage_title"] = "Renamed"
+            with society.transaction() as conn:
+                conn.execute("INSERT INTO lineages(lineage_id,title) VALUES (%s,'Renamed')",
+                             (context.source.records[0]["lineage_id"],))
+            assert observed.get(timeout=10) == ("catalog", None)
+
+            fail_once.add(A)
+            with society.transaction() as conn:
+                for rid in (A, B):
+                    conn.execute("INSERT INTO conversation_states(resident_id) VALUES (%s)", (rid,))
+                    conn.execute("""INSERT INTO conversation_events(resident_id,cursor,event_type,
+                        subject_id,occurred_at,payload_json) VALUES (%s,1,'changed','message',now(),'{}')""", (rid,))
+            assert observed.get(timeout=10) == ("failed", A)
+            assert observed.get(timeout=10) == ("checked", B)
+            now[0] = 31
+            assert observed.get(timeout=10) == ("checked", A)
+            assert context.store.resident(A)["lineage_title"] == "Renamed"
+            notifications = {notice.payload for notice in listener.notifies(timeout=1)}
+            assert {changes.schema() + ":stream:" + stream for stream in ("lineage-catalog", "conversation")} <= notifications
         finally:
-            worker._stop.set()
-    context.reconcile = reconcile_and_stop
-    worker._run()
+            worker.stop()
+    assert "Resident discovery check failed for " + A in caplog.text
+    assert "test snapshot temporarily unavailable" in caplog.text
+    assert observed.empty()
     prepare_due(context)
-    counts = context.store.counts()
-    assert counts["ready_jobs"] + counts["queued_jobs"] == 2
+    assert context.store.counts()["ready_jobs"] == 3
 
 
 def test_searches_run_in_the_service_process_and_the_rest_in_the_read_pool(monkeypatch) -> None:

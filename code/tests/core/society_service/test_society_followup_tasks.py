@@ -84,26 +84,6 @@ def test_failed_branch_compensation_survives_worker_restart(future_creation_stor
     assert record_domain.find_resident(source["resident_id"])
 
 
-def test_full_quota_sync_removes_only_tombstoned_bindings(monkeypatch):
-    from contextlib import nullcontext
-    from unittest.mock import Mock
-    from management_portal.society_service.resident import catalog, storage, input_queue_domain as queue
-    conn = Mock()
-    dead, live = "resident_111111111111", "resident_222222222222"
-    conn.execute.return_value = [{"resident_id": dead}]
-    source = Mock()
-    source.state_store.database.read.return_value = nullcontext(conn)
-    monkeypatch.setattr(catalog, "get_catalog", lambda: source)
-    monkeypatch.setattr(storage, "quota_override_resident_ids", lambda c: [live])
-    policy = {"binding_id": "resident:" + live, "revision": 3, "enabled": True}
-    source.get_many.return_value = [{"resident_id": live, "quota_reserve_override": policy}]
-    port = Mock()
-    monkeypatch.setattr(queue, "execution_port", port)
-    assert queue.sync_resident_quota_overrides()
-    port.configure_binding_quota_overrides.assert_called_once_with([policy])
-    port.forget_binding_quota_overrides.assert_called_once_with(["resident:" + dead])
-
-
 def test_owner_callback_defers_external_work(future_creation_store, monkeypatch):
     monkeypatch.setattr(followup_tasks, "_apply", lambda *args: 12)
     db = get_lineage_data_store().database

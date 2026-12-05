@@ -250,7 +250,7 @@ def test_reuse_never_adopts_a_foreign_path_and_rolls_back_archival(project_cycle
     assert_retired_journal(original)
 
 
-def test_normal_creation_cannot_reuse_project_tombstone(project_cycle):
+def test_normal_creation_cannot_reuse_project_deletion_record(project_cycle):
     from management_portal.resources.creation import Creation
     c = project_cycle
     c.create()

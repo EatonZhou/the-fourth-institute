@@ -298,7 +298,7 @@ def generate_repo_descriptions(
                 )
 
     return {
-        "schema": "tfi.repo-descriptions.v1",
+        "schema": "tfi.repo-descriptions",
         "requested_count": len(requested),
         "generated_count": len(generated_records),
         "skipped_count": len(skipped),

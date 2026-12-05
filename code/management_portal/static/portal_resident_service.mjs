@@ -1,4 +1,3 @@
-// @classic
 export default (function () {
   "use strict";
 
@@ -980,7 +979,7 @@ export default (function () {
         if (pending) {
           const [detail] = await Promise.all([
             execute("GetTriggerPath", {lineage_id: lineageId, trigger_path_id: pending.trigger_path_id}),
-            globalThis.PortalUIPrimitives.loadAsset("/static/portal_script_runs.js", {ready: () => !!window.PortalScriptRuns}),
+            import("/static/portal_script_runs.mjs"),
           ]);
           const calls = window.PortalScriptRuns.effectCalls(detail).items;
           const call = calls.find(item => item.script_run_id);

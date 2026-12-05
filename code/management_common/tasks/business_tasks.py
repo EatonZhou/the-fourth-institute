@@ -1,12 +1,11 @@
 from __future__ import annotations
+import logging
 
 import threading
 from collections.abc import Callable
 from contextlib import nullcontext
 from typing import Any
 
-from .runtime import advance as advance, register as register
-from management_common.tasks.store import enqueue as enqueue
 
 _LOCK = threading.RLock()
 _ACTIVE: set[str] = set()
@@ -54,6 +53,8 @@ def start(
                     admission_errors.append(exc)
                 if on_error is not None:
                     on_error(exc)
+                elif ready.is_set():
+                    logging.getLogger(__name__).exception("Background task %s failed", clean_id)
             finally:
                 ready.set()
                 with _LOCK:

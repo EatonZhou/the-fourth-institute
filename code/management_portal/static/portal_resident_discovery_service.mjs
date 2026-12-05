@@ -1,6 +1,5 @@
 import PortalResidentService from "./portal_resident_service.mjs";
-// @classic PortalResidentDiscoveryService
-export default (function () {
+export default window.PortalResidentDiscoveryService ??= (function () {
   "use strict";
 
 

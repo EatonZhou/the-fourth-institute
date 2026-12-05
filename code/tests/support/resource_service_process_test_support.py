@@ -64,7 +64,7 @@ class FakeResourceService(ResourceService):
     def sync_collaboration_resources(self, resources, *, domain_identity=""):
         assert domain_identity == "society-service"
         return {
-            "schema": "tfi.collaboration-sync-result.v1",
+            "schema": "tfi.collaboration-sync-result",
             "resources": [
                 {"resource_id": item["descriptor"]["resource_id"]}
                 for item in resources

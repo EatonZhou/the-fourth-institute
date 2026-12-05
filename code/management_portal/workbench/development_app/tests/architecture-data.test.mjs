@@ -4,7 +4,7 @@ import { createEvidenceLoader, sha256 } from '../src/architecture/data.js';
 import { MANIFEST_REF, MAP_REF, EVOLUTION_REF, REPOSITORY, sourceAnchors, graphForView, impactOf, semanticObject, directionSelection, auditMatches, RevisionGuard } from '../src/architecture/model.js';
 
 function map() {
-  return { schema: 'tfi.portal-architecture.v1', modules: [
+  return { schema: 'tfi.portal-architecture', modules: [
     { id:'root',title:'Root',responsibility:'Boundary',designs:[],code_paths:[],instruction_owners:[] },
     { id:'a',title:'A',parent:'root',designs:['decision_111111111111'],code_paths:['src'],instruction_owners:['entry'] },
     { id:'b',title:'B',parent:'root',designs:['decision_222222222222'],code_paths:['src/shared.js'],instruction_owners:[] },
@@ -12,7 +12,7 @@ function map() {
 }
 async function fixture({ denied = [], race = false, evolution } = {}) {
   const m = map(), evo = {module_map:{ref:MAP_REF,model_version:1},schema:'tfi.portal-evolution.v1', ...(evolution || {plans:[{id:'plan_111111111111',title:'Frozen title',modules:['b']}]})};
-  const mapText = 'schema: tfi.portal-architecture.v1\nmodules:\n  - id: root\n  - id: a\n  - id: b\nprotocols:\n  - id: shared\n';
+  const mapText = 'schema: tfi.portal-architecture\nmodules:\n  - id: root\n  - id: a\n  - id: b\nprotocols:\n  - id: shared\n';
   const evoText = 'schema: ' + evo.schema + '\n' + ['directions', 'plans'].map(section => section + ':\n' + (evo[section] || []).map(item =>
     '  - id: ' + item.id + '\n' + Object.entries(item).filter(([k]) => k !== 'id').map(([k,v]) => '    ' + k + ': ' + JSON.stringify(v) + '\n').join('')).join('')).join('');
   const hash = await sha256(mapText);

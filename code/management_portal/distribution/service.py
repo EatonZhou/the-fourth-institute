@@ -8,7 +8,12 @@ import json
 from pathlib import Path
 import subprocess
 
-from .store import ReleaseStore, canonical
+from .store import ReleaseStore, canonical, digest
+
+
+def _matches_selection(run, manifest):
+    actual = manifest.get('selection_sha256')
+    return actual == digest(run['snapshot']) or (bool(actual) and actual == run.get('original_selection_sha256'))
 
 
 def start_run(arguments, actor):
@@ -67,7 +72,6 @@ def source_root(value):
 def generate_run(run_id, *, resolution=None, attempt=1):
     from .database import read_snapshot
     from .engineering import generate, inventory, checksum
-    from .store import digest
     from .selection import resolve
     store = ReleaseStore()
     # Serialize the entire deterministic generation. Different runs remain independent.
@@ -90,7 +94,7 @@ def generate_run(run_id, *, resolution=None, attempt=1):
                           'supervisor_resident_id': run['supervisor_resident_id'], 'checks_passed': False})
         if (destination / 'manifest.json').is_file():
             manifest = json.loads((destination / 'manifest.json').read_text())
-            if manifest.get('run_id') != run_id or manifest.get('selection_sha256') != digest(run['snapshot']) or manifest.get('inventory') != inventory(destination):
+            if manifest.get('run_id') != run_id or not _matches_selection(run, manifest) or manifest.get('inventory') != inventory(destination):
                 raise ValueError('Existing attempt does not match the immutable run or inventory')
             if run['state'] == 'failed':
                 raise ValueError('This artifact attempt failed; generate a new attempt without replacing its failure')
@@ -138,7 +142,6 @@ def rebuild_code_run(run_id, *, data_manifest, expected_manifest_sha256, attempt
     """
     from .engineering import generate, inventory, checksum
     from .layout import EXPORT_AREAS
-    from .store import digest
     store = ReleaseStore()
     with store_database_run_lock(run_id):
         run = store.get_run(run_id)
@@ -149,7 +152,7 @@ def rebuild_code_run(run_id, *, data_manifest, expected_manifest_sha256, attempt
         if checksum(previous_path) != expected_manifest_sha256:
             raise ValueError('Prior engineering manifest digest changed')
         previous = json.loads(previous_path.read_text())
-        if previous['run_id'] != run_id or previous['selection_sha256'] != digest(run['snapshot']):
+        if previous['run_id'] != run_id or not _matches_selection(run, previous):
             raise ValueError('Prior engineering does not belong to this immutable run snapshot')
         if previous['inventory'] != inventory(previous_root):
             raise ValueError('Prior engineering inventory changed')

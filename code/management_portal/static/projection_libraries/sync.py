@@ -96,7 +96,7 @@ def main():
         "licenses": [{"path": "portal-graph/1.0.0/LICENSE.txt", "spdx": "LicenseRef-Portal", "package": "portal-graph"}],
         "origin": {"source": "management_portal/static/lineage_graph.js"}, "dependencies": [],
     }
-    (ROOT / "manifest.json").write_text(json.dumps({"schema": "tfi.projection-libraries.v1", "libraries": libraries},
+    (ROOT / "manifest.json").write_text(json.dumps({"schema": "tfi.projection-libraries", "libraries": libraries},
                                                  indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
 

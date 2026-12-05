@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 14
+  number: 15
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-12-05T13:47:56Z"
+  updated_at: "2026-12-05T19:21:41Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -25,7 +25,7 @@ links:
   - /home/dirty-base/.config/systemd/user/tfi-dirtybase-ai-socket-relay.service
   related:
   - decision_725dedbe89b2
-  - decision_6c2f91a7d84e
+  - docs/accounts/model-api-registry.md
   - decision_6ad0384e020d
   - decision_85222f2d316b
   - decision_0f57656a2acd
@@ -41,7 +41,7 @@ AI Socket Relay 为受信任局域网设备提供模型调用入口。设备发�
 
 调用项（resource）是 Relay 自己的路由标识，登记在 PostgreSQL 表 `model_apis.relay_resources` 中：`resource_id` 为主键，`resource_json` 固定服务商（provider）和模型（model），`enabled` 为 `false` 时停用。每次请求重新读取登记，修改后不需要重启 Relay。这张表不设 ISA 指令或页面，由维护 Portal 的 agent 用 Portal 数据库账号直接写入，同时填写 `updated_at` 与 `updated_by`。设备不能修改接口地址、密钥、请求超时或重试预算。
 
-Relay 在 LLM API Registry 中选择已启用的 openai_compatible_chat 条目，优先使用 ID 为 <服务商>_primary 的条目，否则取该服务商的第一项。找不到条目时转发失败。模型接口登记与生成协议见 decision_6c2f91a7d84e。
+Relay 在 LLM API Registry 中选择已启用的 openai_compatible_chat 条目，优先使用 ID 为 <服务商>_primary 的条目，否则取该服务商的第一项。找不到条目时转发失败。模型接口登记与生成协议见 docs/accounts/model-api-registry.md。
 
 每次调用使用 actor=ai-socket-relay，以本次固定模型、messages、生成参数创建一个新的 ExecutionRequest。ExecutionService 负责排队、账号容量、Worker 执行和结果保存（decision_6ad0384e020d）。请求采用 stateless Session，不创建 Resident、Lineage 或 Conversation；不注入 Resident 核心规则。messages 中设备提供的 system 消息按原样传输。
 

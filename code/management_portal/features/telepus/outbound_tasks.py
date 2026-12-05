@@ -4,15 +4,12 @@ from __future__ import annotations
 import hashlib
 
 from management_common.tasks.schema import task_table as table
-from management_common.portal.database import _database_schema
 from management_common.tasks import store as tasks
-from management_common.tasks.schema import SCANNER_WAKE
 
 from .router_store import redact_sensitive
 
 TELEGRAM = "telepus-telegram-reply"
 WEIXIN = "telepus-weixin-send"
-OPEN = "('queued','running','expiring')"
 
 
 def delivery_prefix(chat, message_id):
@@ -50,10 +47,6 @@ def release_delivery(store, chat, item):
             tasks.record(c.raw, kind, row["task_id"], merge={"progress": {"delivery_released": True}}, touch=False)
 
 
-def wake_web(store):
-    with store.connect() as c:
-        c.execute(f"SELECT {tasks.schema()}.state_notify(?, ?, ?)",
-                  (_database_schema("business_tasks"), SCANNER_WAKE.domain, "Web"))
 
 
 def transport_item(item):

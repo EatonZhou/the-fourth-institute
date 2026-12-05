@@ -23,21 +23,6 @@ def create_schema(c):
         CONSTRAINT family_chat_inputs_nondefault CHECK(cardinality(muted_member_ids)>0 OR solo_member_id<>''))""")
 
 
-def migrate_mute_columns(connection):
-    old = {row['table_name'] for row in connection.execute("""
-        SELECT table_name FROM information_schema.columns WHERE table_schema=current_schema()
-        AND table_name IN ('family_chat_inputs','family_chat_preferences')
-        AND column_name='excluded_member_ids'
-    """)}
-    if 'family_chat_preferences' in old:
-        connection.execute("""UPDATE family_chat_preferences SET muted_member_ids=ARRAY(
-            SELECT DISTINCT member FROM unnest(muted_member_ids || excluded_member_ids) member
-            ORDER BY member) WHERE cardinality(excluded_member_ids)>0""")
-        connection.execute('ALTER TABLE family_chat_preferences DROP COLUMN excluded_member_ids')
-    if 'family_chat_inputs' in old:
-        connection.execute('ALTER TABLE family_chat_inputs RENAME COLUMN excluded_member_ids TO muted_member_ids')
-
-
 def read_policy(c, facade_id, actor):
     row = c.execute('SELECT muted_member_ids,solo_member_id FROM family_chat_preferences WHERE facade_id=%s AND actor=%s',
                     (facade_id, canonical_actor_id(actor))).fetchone()

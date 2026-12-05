@@ -69,7 +69,7 @@ class AvatarDatabaseTests(unittest.TestCase):
         directory.mkdir(parents=True)
         stem = hashlib.sha256(b"alice").hexdigest()
         (directory / (stem + ".json")).write_text(
-            '{"schema":"tfi.user-avatar.v1","username":"alice","kind":"sprite","sprite_index":9}')
+            '{"schema":"tfi.user-avatar","username":"alice","kind":"sprite","sprite_index":9}')
         with patch.dict(os.environ, HOME=str(home)):
             self.assertIsNone(self.store.read("alice"))
             self.assertEqual(self.store.get("alice")["sprite_index"], 0)

@@ -74,7 +74,7 @@ def read_history(
     if any(len(str(record.get(field) or "")) > 4096 for field in IDENTITY_FIELDS):
         identity["metadata_truncated"] = True
     result: dict[str, Any] = {
-        "schema": "tfi.deleted-resident-history.v1", "resident_id": resident_id,
+        "schema": "tfi.deleted-resident-history", "resident_id": resident_id,
         "identity": identity, "section": section, "items": [], "next_cursor": "",
     }
     if section == "identity":

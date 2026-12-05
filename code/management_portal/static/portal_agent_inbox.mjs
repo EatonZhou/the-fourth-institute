@@ -1,6 +1,5 @@
 import PortalResidentDiscoveryService from "./portal_resident_discovery_service.mjs";
 import PortalMailboxTodos from "./portal_mailbox_todos.mjs";
-// @classic PortalAgentInbox
 export default (function () {
   "use strict";
 

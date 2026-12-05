@@ -70,7 +70,7 @@ def test_rejected_project_delete_rolls_back_workbench_and_identity(monkeypatch, 
     assert get_registry_store().get('project_deletions', 'Example') is None
 
 
-def test_deleted_project_cannot_gain_new_workbench_and_direct_delete_tombstones(monkeypatch, tmp_path):
+def test_deleted_project_cannot_gain_new_workbench_and_direct_delete_records_removal(monkeypatch, tmp_path):
     _, store = setup_project(monkeypatch, tmp_path)
     store.delete(APP, 'alice')
     assert is_deleted(APP)

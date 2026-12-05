@@ -104,7 +104,7 @@ def test_complete_snapshot_ordinary_database_slots_disks_and_queue_semantics(sou
     """运行容量快照给出数据库连接占用、按设备去重的磁盘和执行队列，不泄露内部错误"""
     before = datetime.now(timezone.utc)
     result = capacity.runtime_capacity()
-    assert result["schema"] == "tfi.runtime-capacity.v1"
+    assert result["schema"] == "tfi.runtime-capacity"
     assert before <= datetime.fromisoformat(result["observed_at"].replace("Z", "+00:00")) <= datetime.now(timezone.utc)
     assert result["database"] == {
         "status": "ok", "connections": 76, "max_connections": 100,

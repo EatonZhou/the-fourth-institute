@@ -101,9 +101,8 @@ class RuntimeConfigurationTests(unittest.TestCase):
         configure_process(component='society', society_read_worker=True)
         from management_common.postgres.database import PostgresDatabase
         db = PostgresDatabase('postgresql://fake@localhost/test', schema='example', max_size=100)
-        self.assertTrue(db._shared_schemas)
         self.assertEqual(db._max_size, 2)
-        self.assertEqual(db._max_idle, 30)
+        self.assertEqual(db._max_idle, 60)
 
     def test_database_secret_owner_and_explicit_test_connection(self):
         from management_common.portal.database import portal_database_url, _database_schema

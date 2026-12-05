@@ -1,37 +1,20 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {normalizeChecklist,requestFor} from '../src/packaging/model.js';
-import {OPTIONAL_FEATURES} from '../src/packaging/optional-features.js';
 import {PORTAL_SYSTEM,flowCatalogue} from '../src/packaging/system-flows.js';
 import {normalizePermissions} from '../src/packaging/permissions.js';
 const draft={version:'optional',source:'Release',destination:'/out'};
 
-test('release capability choices keep unset, excluded and included distinct through normalization',()=>{
-  assert.equal(normalizeChecklist(draft).optional_features,null);
-  assert.ok(OPTIONAL_FEATURES.some(v=>v.id==='model_request_timing'));
-  for(const optional_features of [null,{}, {model_request_timing:false}, {model_request_timing:true,wall_scheduling:null}, {future_capability:true}]){
-    const value=normalizeChecklist({...draft,optional_features});
-    assert.deepEqual(value.optional_features,optional_features);
-    assert.deepEqual(normalizeChecklist(JSON.parse(JSON.stringify(value))),value);
-    const request=requestFor('workbench_test',value);
-    assert.deepEqual(JSON.parse(request.text.split('发布清单：\n')[1]).optional_features,optional_features);
-    assert.match(request.text,/不向缺失功能发起请求/);
-    assert.match(request.text,/已包含但运行时关闭/);
-    assert.match(request.text,/前后端、测试与文档/);
-    assert.match(request.text,/不操作源站点启停/);
-  }
+test('feature choices round-trip with distinct null and false defaults',()=>{
+ for(const included of [true,false,null]){
+  const feature_states={model_request_timing:{included,default_enabled:null}};
+  const value=normalizeChecklist({...draft,feature_states});
+  assert.deepEqual(value.feature_states,feature_states);
+  assert.deepEqual(JSON.parse(requestFor('workbench_test',value).text.split('发布清单：\n')[1]).feature_states,feature_states);
+ }
 });
 
-test('existing TAU and Telepus choices and original submission remain separate and intact',()=>{
-  const submission={key:'original',text:'original request',message_id:'original-message'};
-  const saved={checklist:{...draft,categories:{tests:['TAU 功能'],tools:['Telepus']}},submission};
-  const updated={...saved,checklist:normalizeChecklist({...saved.checklist,optional_features:{model_request_timing:false}})};
-  assert.deepEqual(updated.submission,submission);
-  assert.deepEqual(updated.checklist.categories.tests,['TAU 功能']);
-  assert.deepEqual(updated.checklist.categories.tools,['Telepus']);
-  assert.equal(Object.hasOwn(updated.checklist.optional_features,'tau'),false);
-  assert.equal(Object.hasOwn(updated.checklist.optional_features,'telepus'),false);
-});
+
 
 test('actual system definitions expose groups, ungrouped members and boundary wires without inventing dependencies',()=>{
  const lineage={lineage_id:PORTAL_SYSTEM,project_id:'P',nodes:[{id:'resident_a',title:'Writer'},{id:'resident_b',title:'Other'}],program:{components:[{id:'effect_a',title:'Task',kind:'effect'}],wires:[{id:'wire_a',source:'effect_a',target:'resident_a'},{id:'wire_b',source:'resident_b',target:'effect_a'}]},function_blocks:[{id:'fbi_a',title:'Actual flow',elements:[{id:'resident_a'},{id:'effect_a'}]}]};
@@ -48,11 +31,11 @@ test('actual system definitions expose groups, ungrouped members and boundary wi
 });
 
 test('permission instance requires its own template; old vague script selection remains raw scope',()=>{
- const value=normalizeChecklist({...draft,permission_selection:{configured:true,schemes:[{id:'real-scheme',instance:true}],description:'  保留实际权限\n不扩大授权  '},categories:{tools:['运维脚本']}});
+ const value=normalizeChecklist({...draft,permission_selection:{configured:true,schemes:[{id:'real-scheme',instance:true}],description:'  保留实际权限\n不扩大授权  '},attachments:{tools:['运维脚本']}});
  assert.deepEqual(value.permission_selection.schemes,[{id:'real-scheme',instance:true,template:true}]);
  assert.equal(value.permission_selection.description,'  保留实际权限\n不扩大授权  ');
  assert.deepEqual(normalizePermissions(),{schemes:[],description:'',configured:false});
- assert.deepEqual(value.categories.tools,['运维脚本']);
+ assert.deepEqual(value.attachments.tools,['运维脚本']);
  const request=requestFor('w',value);assert.match(request.text,/删除指向未带出主体或资源的权限节点、表项及关联/);assert.match(request.text,/不将失效引用替换成更宽授权/);
  assert.match(request.text,/旧文字仅待核对/);assert.deepEqual(normalizeChecklist(value),value);
 });

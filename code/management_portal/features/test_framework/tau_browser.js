@@ -232,7 +232,7 @@ async function openPortal({ evidenceDir, storageState, origin, pythonExecutable,
   }
 
   async function executeInstruction(name, args, { key, attempts, timeoutMs, append }) {
-    const call = { schema: "tfi.hatg-instruction.v2", instruction: name, arguments: args };
+    const call = { schema: "tfi.hatg-instruction", instruction: name, arguments: args };
     if (key) call.idempotency_key = key;
     for (let attempt = 1; ; attempt += 1) {
       // APIRequestContext does not emit the page's request events. Preserve

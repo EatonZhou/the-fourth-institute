@@ -145,7 +145,7 @@ def _cached_payload_state(key: str) -> tuple[dict[str, Any] | None, bool]:
         return (dict(payload) if payload else None), now >= next_refresh_at
 
 
-def _schedule_background_refresh(key: str, refresh_fn) -> threading.Event:
+def _schedule_background_refresh(key: str, refresh_fn, *, on_done=None) -> threading.Event:
     """Start ``refresh_fn`` unless one already runs for ``key``; the event is set when it ends."""
     with _REFRESH_LOCK:
         if key in _REFRESHING_KEYS:
@@ -160,6 +160,8 @@ def _schedule_background_refresh(key: str, refresh_fn) -> threading.Event:
             with _REFRESH_LOCK:
                 _REFRESHING_KEYS.discard(key)
             done.set()
+            if on_done is not None:
+                on_done()
 
     threading.Thread(target=run, name=f"agent-status-refresh-{key}", daemon=True).start()
     return done
@@ -204,6 +206,8 @@ def _store_payload(
         from management_portal.notifications import publish_projection_change
         publish_projection_change("home_status", "accounts", fields=["ready"])
         publish_projection_change("account_quota", "current", fields=["ready"])
+    elif key.startswith("google-device:") and stored != entry.get("payload"):
+        _notify_home_snapshot("drive")
     return stored
 
 
@@ -485,7 +489,9 @@ def _collect_gpu_status(
             "idle_gpu_count": 0,
             "gpus": [],
         }
-    return device_identity_backend.store_gpu_server_status(server_id, payload)
+    stored = device_identity_backend.store_gpu_server_status(server_id, payload)
+    _notify_home_snapshot("gpu")
+    return stored
 
 
 def _disk_resource_by_id(resource_id: str) -> dict[str, Any] | None:
@@ -936,6 +942,8 @@ def _refresh_disk_status(resource: dict[str, Any], payload: dict[str, Any], *, i
 
     def publish() -> None:
         _store_payload(key, payload, {}, force=include_triage, refresh_after_seconds=DISK_STATUS_CACHE_SECONDS)
+        if payload["refreshing"]:
+            _notify_home_snapshot("disk")
 
     def stage(name: str, collect, apply) -> str:
         payload["stages"][name] = {"status": "running", "started_at": utc_now_iso()}
@@ -1013,6 +1021,11 @@ def _refresh_disk_status(resource: dict[str, Any], payload: dict[str, Any], *, i
         publish()
 
 
+def _notify_home_snapshot(target, actor=""):
+    from management_portal.notifications.view_changes import record
+    record("agent-usage" if target == "usage" else "device-status", actor or target)
+
+
 def _collect_disk_status(
     resource: dict[str, Any],
     force: bool = False,
@@ -1041,7 +1054,8 @@ def _collect_disk_status(
             if not include_triage or (name == "large_files" and resource.get("kind") == "ssh"):
                 payload["stages"][name] = {"status": "skipped", "reason": "On demand" if not include_triage else "Remote scan disabled"}
         snapshot = deepcopy(_store_payload(key, payload, {}, force=force, refresh_after_seconds=DISK_STATUS_CACHE_SECONDS))
-        _schedule_background_refresh(key, lambda: _refresh_disk_status(resource, payload, include_triage=include_triage))
+        _schedule_background_refresh(key, lambda: _refresh_disk_status(resource, payload, include_triage=include_triage),
+                                     on_done=lambda: _notify_home_snapshot("disk"))
         return snapshot
 
 
@@ -1446,6 +1460,7 @@ def get_token_usage_summary(actor: str = "", force_refresh: bool = False) -> dic
         _schedule_background_refresh(
             cache_key,
             lambda: _refresh_token_usage_summary(actor, force_refresh=force_allowed),
+            on_done=lambda: _notify_home_snapshot("usage", actor),
         )
     # Read after checking the worker, so a completed refresh never returns the old snapshot as settled.
     refreshing = _refresh_in_progress(cache_key)

@@ -1,4 +1,3 @@
-// @classic PortalLineageWorkbenchChatDetail
 export default (() => {
   "use strict";
 

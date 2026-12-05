@@ -80,11 +80,11 @@ def initialize(source, declaration):
         raise ValueError('Stage progress schema changed after dependency snapshot')
     documents = {
         declaration['index']: {
-            'schema': 'tfi.portal-stage-index.v1', 'schema_ref': declaration['schema'],
+            'schema': 'tfi.portal-stage-index', 'schema_ref': declaration['schema'],
             'content_ref': declaration['content'], 'report_refs': [],
             'new_report_directory': declaration['new_report_directory']},
         declaration['content']: {
-            'schema': 'tfi.portal-stage-content.v1', 'report_sources': [],
+            'schema': 'tfi.portal-stage-content', 'report_sources': [],
             'item_links': [], 'improvement_details': [], 'experience_targets': [], 'module_attributions': []},
         declaration['schema']: _empty_contract(json.loads(raw)),
     }

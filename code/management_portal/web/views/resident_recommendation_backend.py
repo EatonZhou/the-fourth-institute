@@ -12,7 +12,7 @@ from management_common.instance.locations import current_instance
 from .resident_discovery_client import ResidentDiscoveryClient, ResidentDiscoveryUnavailable
 from ...society_service import get_society_service; from ...society_service.resident import media_domain as resident_media_domain
 from ...society_service.resident.protocol import WORKING_DIRECTORY_FIELD
-from ..portal_ui_state import get_portal_ui_state_store
+from ...identity.presentation_store import get_portal_ui_state_store
 from ...society_service.workflow import system_application_flows
 from ...society_service.workflow.lineage_workflows import WorkflowBindings, WorkflowPending, WorkflowFailed
 from ...society_service.resident.handoff import run_resident_turn, submit_invocation
@@ -293,7 +293,7 @@ def _fallback_result(
     limit: int,
 ) -> dict[str, Any]:
     return {
-        "schema": "tfi.resident-discovery.recommendation.v2",
+        "schema": "tfi.resident-discovery.recommendation",
         "query": query,
         "summary": "推荐能力当前不可接单，以下结果来自可访问 Resident 目录检索，未经过模型分析。",
         "fallback": True,
@@ -371,7 +371,7 @@ def _normalize(
             "suggested_title": str(fork.get("suggested_title") or "")[:200],
         }
     return {
-        "schema": "tfi.resident-discovery.recommendation.v2",
+        "schema": "tfi.resident-discovery.recommendation",
         "query": query,
         "summary": str(raw.get("summary") or "")[:1000],
         "fallback": False,
@@ -482,7 +482,7 @@ def start_recommendation(
             "status": "completed",
             "request_id": request_id,
             "result": {
-                "schema": "tfi.resident-discovery.recommendation.v2",
+                "schema": "tfi.resident-discovery.recommendation",
                 "query": clean_query,
                 "summary": "",
                 "fallback": False,
@@ -713,7 +713,7 @@ def recommend_residents(
     )
     if not candidates:
         return {
-            "schema": "tfi.resident-discovery.recommendation.v2",
+            "schema": "tfi.resident-discovery.recommendation",
             "query": clean_query,
             "summary": "",
             "fallback": False,

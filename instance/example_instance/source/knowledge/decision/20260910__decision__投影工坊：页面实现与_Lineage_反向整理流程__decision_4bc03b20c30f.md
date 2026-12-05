@@ -4,20 +4,20 @@ type: decision
 project: AI员工
 created_at: '2026-09-10'
 version:
-  number: 22
+  number: 23
   created_at: "2026-09-10"
   created_by:
     user: ""
     agent: "resident_72f9ac2db8f0"
-  updated_at: "2026-11-30T04:31:32Z"
+  updated_at: "2026-12-05T19:21:51Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_6199a7a36480"
 importance: 5
 ai_generated: false
 links:
   source:
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/workbench_studio.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/workbench_studio.mjs
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/hatg/catalog/resource.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/workbench/resource_provider.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/workbench/resource_provider.py
@@ -100,8 +100,8 @@ Portal 工作台支持 HTTPS 与 HTTP 内网地址。宿主的通道身份和操
 
 计划使用 `summary`、`operations`、`reuse`、`risks`、`verification`、`domain_spec_changes` 和有序 `steps`。步骤只包含 `id`、`instruction`、`arguments`，后续步骤可以用 `{"$ref": "<先前步骤 id>.<字段>"}` 引用先前正式回执。
 
-- **计划只做最小的增量添加。** 一份计划最多 30 步，`instruction` 只能是 `CreateResident`、`CreateComponent` 或 `CreateWire`；不能执行任务、授权、删除或替换现有对象。
-- **新组件只能是手动入口和消息 Effect。** `CreateComponent` 只创建 `manual.triggered` 事件源，或脚本中每条调用都是 `DeliverMessage` 的 Effect；步骤参数不得包含 `actor` 或 `lineage_id`。可选 `page_update` 包含完整业务片段和 Event 别名映射。模型不得直接应用计划、触发任务、授权、删除成员或发布页面。
+- **计划只做最小的增量添加。** 一份计划最多 30 步，`instruction` 只能是 `CreateResident` 或仅创建一个组件或一条连线的 `ApplyLineageChanges`；不能执行任务、授权、删除或替换现有对象。
+- **新组件只能是手动入口和消息 Effect。** 创建组件的图编辑操作只允许创建 `manual.triggered` 事件源，或脚本中每条调用都是 `DeliverMessage` 的 Effect；步骤参数不得包含 `actor` 或 `lineage_id`。可选 `page_update` 包含完整业务片段和 Event 别名映射。模型不得直接应用计划、触发任务、授权、删除成员或发布页面。
 
 能修改该 Workbench 的用户（权限系统判定，见 decision_f67ae5e70793）确认当前计划哈希后才进入应用。应用前核对页面版本、目标图版本和权限；每一步持久化命令、参数、基线与幂等键，随后保存真实回执。部分完成保留已经发生的修改，不伪造回滚。人工修订保留原计划、失败原因、作者和版本历史，不冒充 AI 结果。
 

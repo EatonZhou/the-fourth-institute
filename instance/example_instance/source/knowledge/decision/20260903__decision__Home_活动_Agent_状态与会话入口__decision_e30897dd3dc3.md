@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 27
+  number: 28
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T04:31:41Z"
+  updated_at: "2026-12-05T19:21:38Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_6199a7a36480"
 importance: 8
 metaness: 1
 ai_generated: false
@@ -24,14 +24,14 @@ links:
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/home.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/home_activity.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_home_components.js
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_workbench.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_workbench.mjs
   - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_agent_status_active_agents.py
   - /opt/tfi/the-fourth-institute-dev/code/tests/core/web/test_management_portal_resilience.py
   - /opt/tfi/the-fourth-institute-dev/code/tests/core/test_home_frontend_contract.py
   - /opt/tfi/the-fourth-institute-dev/code/tests/core/javascript/home_activity_links.cjs
   related:
   - decision_4dea0db1f45a
-  - decision_3dd52c0692c1
+  - docs/routing/codex-account-routing.md
   - decision_ef80c6d3b5ee
   - decision_6ad0384e020d
   - decision_0f57656a2acd
@@ -44,7 +44,7 @@ links:
 
 Home 首页 Agent Status 区域的 **AI Activity & Accounts** 子面板最上方有一行**活动图标带**。它让登录用户一眼看出哪些 Resident 正在工作、有多少消息在排队、哪些对话有未读回复，并可以点击图标直接回到对应的对话。
 
-本 Design 说明图标带显示什么、图标怎样分组、谁能看到身份和链接，以及图标带怎样保持最新。面板在 Home 中的位置、折叠和关闭由共享 Workbench 负责（decision_00546e28e1e0）；Resident 怎样处理消息见 decision_c524c775e0be；账号怎样分配任务见 decision_3dd52c0692c1。
+本 Design 说明图标带显示什么、图标怎样分组、谁能看到身份和链接，以及图标带怎样保持最新。面板在 Home 中的位置、折叠和关闭由共享 Workbench 负责（decision_00546e28e1e0）；Resident 怎样处理消息见 decision_c524c775e0be；账号怎样分配任务见 docs/routing/codex-account-routing.md。
 
 ## 基本概念
 

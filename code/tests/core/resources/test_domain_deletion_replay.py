@@ -276,7 +276,6 @@ def test_publication_retry_after_deletion_finishes_without_resending(monkeypatch
     store = get_lineage_data_store()
     store.enqueue_resident_resource_projection(R, store.resident_record(R))
     job, = pub.active(pub.tasks.PROJECTION, R)
-    monkeypatch.setattr(resource_projection.catalog, 'ensure_resident_agent', lambda record: None)
     client = Mock()
     client.sync_resident_resource_bundles.side_effect = RuntimeError('unavailable')
     publish = resource_projection.ResidentResourcePublisher(store, client).publish

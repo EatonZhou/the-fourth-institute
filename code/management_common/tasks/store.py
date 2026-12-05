@@ -1,10 +1,11 @@
 """One PostgreSQL task lifecycle, enlisted in the business owner's transaction."""
 
 from __future__ import annotations
+from management_common.clock import utc_now
 
 import math
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 
 from management_common.canonical_json import canonical_json
 from management_common.portal.database import portal_database
@@ -12,7 +13,7 @@ from management_common.postgres.database import row_mapping, row_values
 
 from .attempts import current_attempt
 from .kinds import declaration
-from .schema import ACTIVE, MERGEABLE, install_schema, schema, task_table
+from .schema import STATE, OPEN_STATES, ACTIVE, MERGEABLE, install_schema, schema, task_table
 
 __all__ = (
     "Match",
@@ -47,7 +48,7 @@ __all__ = (
 
 
 def database():
-    return portal_database(schema="business_tasks")
+    return portal_database(schema=STATE.owner)
 
 
 def install():
@@ -121,7 +122,7 @@ def enqueue(connection, *, kind, task_id, payload, deadline_at=None, subject="",
         raise TypeError("Task subject and actor must be strings")
     policy = declaration(kind)
     if deadline_at is None:
-        deadline_at = datetime.now(timezone.utc) + policy.lifetime
+        deadline_at = utc_now() + policy.lifetime
     if not isinstance(deadline_at, datetime) or deadline_at.utcoffset() is None:
         raise ValueError("Business task deadline_at requires a timezone")
     encoded = _object(payload)
@@ -439,6 +440,22 @@ def update_progress(connection, job, progress, *, min_interval=0.25, force=False
     )
 
 
+DEADLINE_REASON = "Business task deadline exceeded"
+
+
+def expiry_reason(previous, *, reconciliation_error=None):
+    """Freeze the last run error at expiry and replace only the latest cleanup failure."""
+    lines = (previous or "").splitlines()
+    if DEADLINE_REASON in lines:
+        if reconciliation_error is None:
+            return previous
+        lines = lines[:lines.index(DEADLINE_REASON)]
+    lines.append(DEADLINE_REASON)
+    if reconciliation_error:
+        lines.append(reconciliation_error)
+    return "\n".join(lines)
+
+
 def finish(connection, job, *, delay=None, error="", result_ref=None, progress=None, state=None, defer_cancel=False):
     """Fenced acknowledgement. Supply final progress to flush a throttled observation."""
     if delay is not None and (isinstance(delay, bool) or not math.isfinite(delay) or delay <= 0):
@@ -461,13 +478,11 @@ def finish(connection, job, *, delay=None, error="", result_ref=None, progress=N
                     updated_at=clock_timestamp(), last_error=%s WHERE {_OWNED}""",
                 (wait, error, *_identity(job))).rowcount)
     target = "queued" if delay is not None else (state or ("failed" if expires else "succeeded"))
-    reason = error or (
-        "Business task deadline exceeded"
-        if expires
-        else "Task failed"
-        if state == "failed"
-        else ""
-    )
+    reason = error or ("Task failed" if state == "failed" else "")
+    if expires:
+        previous = job.get("last_error") or ""
+        reason = (expiry_reason(previous) if not reason or reason == expiry_reason(previous)
+                  else expiry_reason(previous, reconciliation_error=reason))
     return bool(
         connection.execute(
             f"""UPDATE {task_table()} SET
@@ -492,7 +507,6 @@ def finish(connection, job, *, delay=None, error="", result_ref=None, progress=N
 
 # Owner reports enlist the caller's transaction, just like enqueue(). Scanner
 # acknowledgements still use finish() to arbitrate concurrent cancellation.
-OPEN_STATES = ("queued", "running", "expiring")
 FINAL_STATES = ("succeeded", "cancelled", "failed")
 NOW = object()
 WAKE = object()

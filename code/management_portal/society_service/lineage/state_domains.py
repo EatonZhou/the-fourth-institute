@@ -14,7 +14,7 @@ HANDOFF_RUNTIME_FIELDS = {
     "error",
     "ready_at",
 }
-RUNTIME_STATE_SCHEMA = "tfi.lineage-runtime-state.v1"
+RUNTIME_STATE_SCHEMA = "tfi.lineage-runtime-state"
 RUNTIME_STATE_FIELDS = frozenset({
     "schema",
     "lineage_id",

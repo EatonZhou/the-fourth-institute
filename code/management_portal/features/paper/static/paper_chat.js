@@ -88,7 +88,7 @@
             // Resident is the title owner, including changes made in shared Chat.
             const resident=detail?.resident;
             if(resident?.resident_id && resident.title){
-              for(const item of [...researchList,...legacyList])if(item.resident_id===resident.resident_id)item.title=resident.title;
+              for(const item of researchList)if(item.resident_id===resident.resident_id)item.title=resident.title;
               if(state.researchSlot?.resident_id===resident.resident_id)state.researchSlot={...state.researchSlot,title:resident.title};
             }
             state.chatHistoryLoadedFor = String(paperChatPanel?.surface?.()?.workspace_key || "");
@@ -145,7 +145,7 @@
       window.addEventListener("portal:language-changed", refresh);
     }
 
-    let researchNav = null, researchTitleMenu = null, researchList = [], legacyList = [], researchSequence = 0;
+    let researchNav = null, researchTitleMenu = null, researchList = [], researchSequence = 0;
     let researchReady = false, researchFailure = '', researchSelectionRevision = 0;
     let pendingResearchCatalog = null;
     const deletedResearchKeys = new Set();
@@ -156,7 +156,7 @@
     const currentResearchKey = () => state.researchSlot ? researchKey(state.researchSlot) : state.researchLegacyKey || '';
     function refreshResearchTitle() {
       if (!paperChatWorkspace) return;
-      const selected = state.researchSlot || legacyList.find(item => researchKey(item) === currentResearchKey());
+      const selected = state.researchSlot || researchList.find(item => researchKey(item) === currentResearchKey());
       const source = selected?.title || window.PortalI18n.t('Research Chat');
       const title = window.PortalChatWorkspace.workspaceTitleText(source);
       // setTitle owns normalization. Passing its output back in strips another
@@ -165,7 +165,7 @@
     }
     function unavailableResearch(key) {
       if (deletedResearchKeys.has(key)) return true;
-      const item = researchList.find(item=>researchKey(item)===key) || legacyList.find(item=>researchKey(item)===key);
+      const item = researchList.find(item=>researchKey(item)===key);
       return [...pendingResearchDeletes.values()].some(record=>record.principal===state.principalId && record.keys.includes(key))
         || Boolean(item && window.PortalResidentService?.deletionState?.(item.resident_id)?.deletion_pending);
     }
@@ -198,7 +198,7 @@
       researchSelecting=true;
       if(optimistic){
         clearResearchTarget();
-        state.researchSlot=researchList.find(item=>researchKey(item)===key)||null;
+        state.researchSlot=researchList.find(item=>item.slot_id && researchKey(item)===key)||null;
         state.researchLegacyKey=state.researchSlot?'':key;
         state.requestedChatWorkspaceId=state.researchLegacyKey;
         renderResearchOptions();
@@ -226,14 +226,14 @@
       const {resident_id:rid,phase}=event.detail||{};
       if(!rid)return;
       if(phase==='pending'){
-        const entries=[...researchList,...legacyList].filter(item=>item.resident_id===rid);
+        const entries=researchList.filter(item=>item.resident_id===rid);
         if(!entries.length)return;
         const keys=entries.map(researchKey), principal=state.principalId;
         pendingResearchDeletes.set(rid,{principal,keys,entries});
         ++researchSequence; // An old catalog must not restore its old selection.
         if(keys.includes(currentResearchKey())){
           ++researchSelectionRevision;
-          const next=recentResearch().find(key=>!unavailableResearch(key)&&[...researchList,...legacyList].some(item=>researchKey(item)===key&&(!item.state||item.state==='bound')));
+          const next=recentResearch().find(key=>!unavailableResearch(key)&&researchList.some(item=>researchKey(item)===key&&(!item.state||item.state==='bound')));
           if(next)void chooseResearch(next,{optimistic:true});
           else {clearResearchTarget();researchSelecting=false;paperChatWorkspace?.setStatus?.(window.PortalI18n.t('请选择或新建研究助手'));}
           paperChatWorkspace?.els.title?.focus({preventScroll:true});
@@ -242,15 +242,16 @@
         const record=pendingResearchDeletes.get(rid);
         pendingResearchDeletes.delete(rid);
         if(record && record.principal!==state.principalId)return;
-        const keys=record?.keys || [...researchList,...legacyList].filter(item=>item.resident_id===rid).map(researchKey);
+        const keys=record?.keys || researchList.filter(item=>item.resident_id===rid).map(researchKey);
         if(phase==='committed'){
           keys.forEach(key=>deletedResearchKeys.add(key));
           researchList=researchList.filter(item=>item.resident_id!==rid);
-          legacyList=legacyList.filter(item=>item.resident_id!==rid);
           if(keys.includes(currentResearchKey())){++researchSelectionRevision;researchSelecting=false;clearResearchTarget();}
         } else if(phase==='failed' && record) {
           // Restore availability, not focus: the user may have continued work.
-          for(const entry of record.entries){const list=entry.slot_id?researchList:legacyList;if(!list.some(item=>researchKey(item)===researchKey(entry)))list.push(entry);}
+          for(const entry of record.entries){
+            if(!researchList.some(item=>researchKey(item)===researchKey(entry)))researchList.push(entry);
+          }
         }
       }
       renderResearchOptions();
@@ -308,8 +309,7 @@
       error.textContent=researchFailure ? window.PortalPaperResearchControls.errorText() : ''; error.hidden=!researchFailure;
       const retry=researchNav.querySelector('[data-research-retry]'); retry.textContent=t('重试'); retry.hidden=!researchFailure;
       researchNav.hidden=!researchFailure;
-      const items=[...researchList.filter(slot=>window.PortalPaperResearchControls.usable(slot)).map(slot=>({id:researchKey(slot),title:(slot.title||t('不可用研究助手'))+(slot.state==='unbound'?t('（重试创建）'):'')})),
-        ...legacyList.map(item=>({id:researchKey(item),title:item.title}))].filter(item=>!unavailableResearch(item.id));
+      const items=researchList.filter(slot=>window.PortalPaperResearchControls.usable(slot)).map(slot=>({id:researchKey(slot),title:(slot.title||t('不可用研究助手'))+(slot.state==='unbound'?t('（重试创建）'):'')})).filter(item=>!unavailableResearch(item.id));
       researchTitleMenu?.update({items,selected:currentResearchKey(),pending:researchSelecting});
       refreshResearchTitle();
     }
@@ -348,12 +348,12 @@
           researchSelectionRevision++; // Invalidate already in-flight select/rename responses.
           clearResearchTarget();
         }
-        researchList=(value.slots||[]).filter(item=>!deletedResearchKeys.has('research:'+item.slot_id));
-        legacyList=(value.legacy||[]).filter(item=>!deletedResearchKeys.has(item.workspace_key));
-        const incomingKey=researchKey(value.selected)||researchKey(value.selected_legacy);
+        researchList=(value.slots||[]).filter(item=>!deletedResearchKeys.has(researchKey(item)));
+        const incomingKey=researchKey(value.selected);
         if(!researchSelecting && !unavailableResearch(incomingKey)){
-          state.researchSlot=value.selected&&!deletedResearchKeys.has('research:'+value.selected.slot_id)?value.selected:null;
-          state.researchLegacyKey=value.selected_legacy&&!deletedResearchKeys.has(value.selected_legacy.workspace_key)?value.selected_legacy.workspace_key:'';
+          const selected=value.selected;
+          state.researchSlot=selected?.slot_id?selected:null;
+          state.researchLegacyKey=selected?.workspace_key||'';
         }
         state.requestedChatWorkspaceId=state.researchLegacyKey;
         if(!researchSelecting && currentResearchKey())recentResearch(currentResearchKey());
@@ -374,7 +374,7 @@
       const currentUser = await window.PortalUI.loadCurrentUser({ fallbackUsername: "" });
       if (!currentUser.ok) return;
       const changed = state.username !== (currentUser.data?.username || "");
-      if(changed){deletedResearchKeys.clear();pendingResearchDeletes.clear();researchSelecting=false;state.researchSlot=null;state.researchLegacyKey='';state.researchIndexedPaper='';state.requestedChatWorkspaceId='';researchList=[];legacyList=[];researchSequence++;researchSelectionRevision++;renderResearchOptions();}
+      if(changed){deletedResearchKeys.clear();pendingResearchDeletes.clear();researchSelecting=false;state.researchSlot=null;state.researchLegacyKey='';state.researchIndexedPaper='';state.requestedChatWorkspaceId='';researchList=[];researchSequence++;researchSelectionRevision++;renderResearchOptions();}
       state.username = currentUser.data?.username || "";
       // This is the authenticated bootstrap's stable ID, not a display name.
       state.principalId = currentUser.data?.principal?.id || "";

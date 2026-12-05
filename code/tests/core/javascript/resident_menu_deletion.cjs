@@ -1,3 +1,4 @@
+const {fixtureScript} = require('../../support/native_fixture_modules.cjs');
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -87,8 +88,8 @@ test('a deleted Resident cannot finish opening from an older asynchronous read',
     window: {PortalResidentProjection: {load: () => new Promise(resolve => { resolveResident = resolve; })},
       PortalInstructionClient: {execute: name => Promise.resolve(name === 'GetLineage' ? {lineage: {lineage_id: 'lineage_one'}} : {states: []})}},
   });
-  vm.runInContext(fs.readFileSync(path.join(root, 'portal_resident_menu_frame.js'), 'utf8'), ctx);
-  ctx.PortalResidentMenuFrame = ctx.window.PortalResidentMenuFrame;
+  vm.runInContext(fixtureScript(path.join(root, 'portal_resident_menu_frame.mjs')), ctx);
+  ctx.PortalResidentMenuFrame = ctx.fixtureModule.default;
   vm.runInContext(owner(menu, 'open', 2) + '\n' + owner(menu, 'removeDeletedResidents', 2), ctx);
   const opening = ctx.open({residentId: 'resident_deleted'});
   await new Promise(setImmediate);

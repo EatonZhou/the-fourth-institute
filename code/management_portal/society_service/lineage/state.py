@@ -6,12 +6,13 @@ transaction every Lineage write commits through.
 """
 
 from __future__ import annotations
+from management_common.clock import utc_now
 
 import re
 from ..family.storage import enqueue, enqueue_family_changes
 from contextlib import contextmanager
 from contextvars import ContextVar
-from datetime import datetime, timezone
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Iterable, Iterator, Mapping
 
@@ -41,7 +42,7 @@ from .data_runtime import RuntimeCASConflict
 SCHEMA_VERSION = 1
 
 
-LINEAGE_FOLDER_SCHEMA = "lineage-folder-v3"
+LINEAGE_FOLDER_SCHEMA = "lineage-folder"
 
 
 _LINEAGE_READ_CACHE = lineage_read_cache.LineageReadCache()
@@ -1081,5 +1082,5 @@ def invalidate_lineage_read_cache(lineage_id: str) -> None:
 
 def _scheduled_time_reached(value: object) -> bool:
     return _event_scheduled_time_reached(
-        value, now=datetime.now(timezone.utc),
+        value, now=utc_now(clock=datetime),
     )

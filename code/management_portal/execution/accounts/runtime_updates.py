@@ -12,7 +12,7 @@ from management_common.instance_services import unit_name
 from management_portal.execution.providers.unit_control import claude_account_service, provider_runtime_services
 from .hosting import codex_socket_path
 from .registrations import registrations
-from ..providers.activation import activation_window, publish_activation_ready
+from ..providers.activation import activation_window
 from ..providers.activation_state import _active_executions, _link
 
 LOGGER = logging.getLogger(__name__)
@@ -98,7 +98,6 @@ def switch_account(provider, runtime, root, row):
             if running:
                 control.restart(unit)
             raise
-        publish_activation_ready(provider + "@" + route, root.name)
         return True
 
 
@@ -144,5 +143,4 @@ def roll_accounts(provider, runtime, root, completed, save, errors):
             for unit in shared:
                 runtime.service_control().restart(unit)
             raise
-        publish_activation_ready(provider, root.name)
         return True

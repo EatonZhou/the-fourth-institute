@@ -1,4 +1,3 @@
-// @classic PortalManagementPermissionSystem
 export default (function () {
   "use strict";
 

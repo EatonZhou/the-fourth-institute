@@ -6,12 +6,15 @@ Temporary render files are private and removed on completion/failure. All writes
 use the Workspace file authorization and no-follow directory primitives.
 """
 from __future__ import annotations
+from management_common.tasks import store as task_store
+from management_common.tasks import runtime as task_runtime
+from management_common.clock import utc_now
 
 from management_common.canonical_json import canonical_json_digest
 from contextlib import contextmanager
 from collections import OrderedDict
 from management_common.file.lock import lock_descriptor, try_lock_descriptor
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 import hashlib
 import json
 import logging
@@ -33,7 +36,6 @@ from management_portal.features.home_report import home_explanation_review as re
 from management_portal.features.home_report.home_explanation_quality import quality as normalize_quality, policy, prepare_plan
 from management_portal.web.views.quality_review_transfer import selection
 
-from management_common.tasks import business_tasks
 from management_common.tasks import store as tasks
 
 TASK_KIND = 'home_report.explanation_media'
@@ -91,7 +93,7 @@ def run_job(task_id, payload):
 
 
 def register_tasks():
-    business_tasks.register(TASK_KIND, run_job, fail_job)
+    task_runtime.register(TASK_KIND, run_job, fail_job)
 
 
 MAX_BUNDLE = 128 * 1024 * 1024
@@ -490,12 +492,12 @@ class Media:
                          'generation_actor': actor, 'previous_review_id': previous_review_id,
                          'authoring_proof': {k: authored[k] for k in ('id','resident_id','quality','source_digest','plan_digest')
                                              if k in authored} if authored else None}
-                business_tasks.enqueue(connection, kind=TASK_KIND, task_id=state['job_id'],
+                task_store.enqueue(connection, kind=TASK_KIND, task_id=state['job_id'],
                                        subject=ctx['root_id'], actor=actor,
                                        payload={'key': key, **ctx['ref'], 'quality': quality,
                                                 'previous_review_id': previous_review_id,
                                                 'authoring_proof': state['authoring_proof']},
-                                       deadline_at=datetime.now(timezone.utc) + timedelta(hours=2))
+                                       deadline_at=utc_now() + timedelta(hours=2))
             return self.response(ctx, state)
         finally:
             os.close(lease)

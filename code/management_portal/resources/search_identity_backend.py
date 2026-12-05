@@ -175,7 +175,7 @@ def scan_search_ids(*, apply: bool = False) -> dict[str, Any]:
                     source.write(plan["planned"][store_name])
 
     return {
-        "schema": "tfi.search_identity_scan.v3",
+        "schema": "tfi.search_identity_scan",
         "apply": bool(apply),
         "paths": {surface: source.label for surface, source in sources.items()},
         "search_count": sum(plan["surface_counts"].values()),
@@ -316,7 +316,7 @@ def resolve_search_address(
     search_id = stripped_text(record.get("search_id"))
     portal_url = portal_url_for_search(search_id, record)
     return {
-        "schema": "tfi.resource_resolution.v2",
+        "schema": "tfi.resource_resolution",
         "address": clean_address,
         "root_id": root_id,
         "resource_type": "search",

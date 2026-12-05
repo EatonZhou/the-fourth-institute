@@ -2,11 +2,12 @@
 advisory transaction lock serializes updates to entries and read positions.
 """
 from __future__ import annotations
+from management_common.clock import utc_now
 
 from management_common.state import reads
 
 import secrets
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from typing import Any, Iterable, Mapping
 
 from management_common.database.time import decode_times, instant, iso_time
@@ -255,7 +256,7 @@ def append_entry(
     board = _board(connection, board_id, lineage_id)
     kind, text, data, clean_refs, size = _validate_entry(kind=kind, text=text, data=data, refs=refs)
     retention = board["retention"]
-    now = now or datetime.now(timezone.utc)
+    now = now or utc_now()
     expiry = instant(expires_at) if expires_at not in (None, "") else None
     if expiry is not None:
         if expiry <= now:
@@ -332,7 +333,7 @@ def list_entries(
     """One page of entries after ``cursor`` (or after the reader's read position when no cursor is given)."""
 
     _board(connection, board_id, lineage_id)
-    now = now or datetime.now(timezone.utc)
+    now = now or utc_now()
     page = PAGE_DEFAULT if limit in (None, "") else int(limit)
     page = max(1, min(PAGE_MAX, page))
     latest = latest_seq(connection, board_id)
@@ -409,7 +410,7 @@ def retract_entry(connection: Any, *, board_id: str, lineage_id: str, entry_id: 
         raise PermissionError("只能撤回自己写的条目")
     if row["retracted"]:
         return {"entry": _entry_row(row), "retracted": False}
-    when = now or datetime.now(timezone.utc)
+    when = now or utc_now()
     connection.execute(
         "UPDATE blackboard_entries SET body='', data_json=NULL, refs_json='[]', retracted=TRUE, retracted_at=%s, "
         "size_bytes=%s WHERE board_id=%s AND entry_id=%s", (when, RETRACTED_BYTES, board_id, entry_id))

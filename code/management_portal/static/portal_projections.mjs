@@ -2,7 +2,6 @@ import "./portal_foundation.mjs";
 import "./portal_ui_primitives.js";
 import "./portal_api.js";
 import "./portal_instruction_client.js";
-// @classic
 export default (() => {
   "use strict";
   if (window.PortalProjections) return window.PortalProjections;

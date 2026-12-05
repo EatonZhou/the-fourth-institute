@@ -20,22 +20,23 @@ from tests.support.distribution_resource_dependencies_test_support import KNOWLE
 
 
 
-def test_export_keeps_schema_but_never_source_runtime_metadata():
+def test_export_excludes_source_question_recipients_and_metadata():
+    """发布选择不携带源实例的提问收件人或已退役的 Society 标记。"""
     source = ExportSource()
-    for key in (('society', 'lineage_meta'), ('agent', 'agent_store_meta'),
-                ('resource_registry', 'registry_meta')):
+    private_rows = {
+        **{key: [{'key': 'schema', 'value': 'old-version'},
+                 {'key': 'runtime_marker', 'value': 'source-only'}]
+           for key in (('society', 'lineage_meta'), ('agent', 'agent_store_meta'),
+                       ('resource_registry', 'registry_meta'))},
+        ('society', 'user_pending_requests'): [{'user_id': 'asked-user', 'resident_id': RESIDENT}],
+        ('society', 'conversation_question_recipients'): [{'user_id': 'asked-user', 'resident_id': RESIDENT}],
+    }
+    for key, rows in private_rows.items():
         source.tables[key] = SimpleNamespace(columns={})
-        source.data[key] = [
-            {'key': 'schema', 'value': 'current-storage-version'},
-            {'key': 'lineage_timer_lease', 'value': '{"holder":"source-host:123"}'},
-            {'key': 'runtime_normalization', 'value': '42'},
-            {'key': 'future_runtime_marker', 'value': 'source-only'},
-        ]
+        source.data[key] = rows
     before = deepcopy(source.data)
-    result = resolve(selected('decision'), source)
-    for key in source.data:
-        if key[1].endswith('_meta'):
-            assert result['tables'][key] == [{'key': 'schema', 'value': 'current-storage-version'}]
+    exported = resolve(selected('decision'), source)['tables']
+    assert all(not exported.get(key) for key in private_rows)
     assert source.data == before
 
 
@@ -163,7 +164,7 @@ def test_projects_page_and_manual_projects_select_page_without_project_chat_targ
     # the Project Resident, so a leftover resource_chat:project row pulls nothing.
     source = Source()
     source.data['society', 'application_targets'].append({'application': 'resource_chat:project', 'lineage_id': OTHER, 'revision': 4})
-    for snapshot in ({'projects_page': True}, {'feature_states': {'projects': {'included': True, 'default_enabled': True}}},
+    for snapshot in ({'feature_states': {'projects': {'included': True, 'default_enabled': True}}},
                      {'manual_projects': ['chosen']}, {'projects': [{'id': 'chosen'}]}):
         result = dependencies.resolve(snapshot, source)
         assert result['valid']
@@ -171,8 +172,8 @@ def test_projects_page_and_manual_projects_select_page_without_project_chat_targ
         assert [page['id'] for page in result['pages']] == ['resource:project']
         assert result['application_targets'] == []
         assert result['lineages'] == []
-    result = dependencies.resolve({'projects_page': True, 'feature_states': {'projects': {'included': False}}}, source)
-    assert not result['types'] and not result['pages']  # Canonical map overrides stale legacy boolean.
+    result = dependencies.resolve({'feature_states': {'projects': {'included': False}}}, source)
+    assert not result['types'] and not result['pages']
 
 
 def test_save_copy_and_config_run_freeze_preferences_without_selecting_them(monkeypatch):
@@ -203,6 +204,6 @@ def test_frozen_v2_is_read_without_rewriting_or_adding_projects():
     frozen['schema'] = 'tfi.release-resource-dependencies.v2'
     snapshot['resource_dependencies'] = frozen
     assert dependencies.frozen_or_resolve(snapshot, source) == frozen
-    snapshot['projects_page'] = True
+    snapshot.setdefault('feature_states', {})['projects'] = {'included': True}
     with pytest.raises(ValueError, match='scope differs'):
         dependencies.frozen_or_resolve(snapshot, source)

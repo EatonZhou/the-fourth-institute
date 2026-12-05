@@ -2,7 +2,7 @@
 const { vmScript } = require("./hatg_module_vm.cjs");
 const test=require('node:test'),assert=require('node:assert/strict'),vm=require('node:vm');
 const context={window:{PortalCompatibility:{identifier:String},PortalI18n:{t:String},PortalUIPrimitives:{escapeHtml:String}}};
-for(const file of ['portal_json.js','lineage_program.js','lineage_template_graph.js','lineage_template_workshop_draft.js','lineage_template_workshop_chat.js'])vm.runInNewContext(vmScript(file),context);
+for(const file of ['portal_json.mjs','lineage_program.mjs','lineage_template_graph.js','lineage_template_workshop_draft.js','lineage_template_workshop_chat.js'])vm.runInNewContext(vmScript(file),context);
 const data=context.window.LineageTemplateWorkshopDraft;
 test('blank drafts and local history coalesce text, branch redo and rebase saves',()=>{
   assert.equal(data.empty().roles.length,0);

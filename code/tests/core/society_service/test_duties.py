@@ -128,38 +128,6 @@ def test_trigger_prompt_joins_the_duty_wires(lineage):
     assert "先读昨天的记录。" not in preview_parts(worker)["duty_memory"]["content"]
 
 
-@pytest.mark.isolated_storage_shape
-def test_first_step_duty_table_gains_memory_columns(lineage):
-    """已有职责表保留到显式升级；实际读写报告缺列，升级后记录仍可用。"""
-    from management_portal.society_service.graph import duty_storage
-
-    worker = resident(lineage, "Worker")
-    block = apply(lineage, "scheduled_work", worker, task="Check work")
-    definition = graph(lineage)
-    database = state_store.get_lineage_data_store().database
-    with database.transaction() as connection:
-        connection.execute("DROP INDEX IF EXISTS function_block_duties_holder_idx")
-        connection.execute("ALTER TABLE function_block_duties DROP COLUMN memory_level CASCADE, DROP COLUMN memory_prompt CASCADE")
-
-    state_store.LineageDataStore(database)
-    with pytest.raises(UndefinedColumn, match="memory_level"):
-        with database.read() as connection:
-            duty_storage.held_by(connection, worker)
-    with pytest.raises(UndefinedColumn, match="memory_level"):
-        with database.transaction() as connection:
-            duty_storage.store_program(connection, lineage, definition)
-
-    with database.transaction() as connection:
-        duty_storage.create_schema(connection)
-        duty_storage.create_schema(connection)
-    with state_store.get_lineage_data_store().database.read() as connection:
-        columns = {row["column_name"] for row in connection.execute(
-            "SELECT column_name FROM information_schema.columns WHERE table_schema=current_schema() "
-            "AND table_name='function_block_duties'").fetchall()}
-        assert columns == set(duty_storage.COLUMNS[duty_storage.TABLE])
-        assert connection.execute("SELECT 1 FROM pg_indexes WHERE schemaname=current_schema() "
-                                  "AND indexname='function_block_duties_holder_idx'").fetchone()
-    assert [b["id"] for b in duties(lineage, worker)] == [block]
 
 
 def test_duty_goes_with_its_holder(lineage):

@@ -71,13 +71,13 @@ test('refresh channels and locks use canonical identifiers even with external ol
   assert.deepEqual(channels,['tfi-portal-refresh']);
   assert.deepEqual(locks,['tfi-refresh:["tfi-portal-refresh","operator","value"]']);
 });
-test('public site object filters private fields and fixes immutable empty compatibility', t => {
+test('public site object filters private fields and omits compatibility fields', t => {
   const w=fixture(t),paths={projects:'/current/projects',lineages:'/current/lineages',test_results_root:'/current/results',private_path:'/private'};
   const input={site_name:'Current site',paths,compatibility:{browser_identifiers:aliases,format_namespaces:['archive.']},deployment:{secret:'PRIVATE'}};
   w.eval(source('portal_site.js')+'('+JSON.stringify(input)+');');
   const site=w.__PORTAL_SITE__;
-  assert.deepEqual(json(site),{site_name:'Current site',paths:{projects:'/current/projects',lineages:'/current/lineages',test_results_root:'/current/results'},compatibility:{browser_identifiers:{},format_namespaces:[]}});
-  for(const value of [site,site.paths,site.compatibility,site.compatibility.browser_identifiers,site.compatibility.format_namespaces,w.PortalSite]) assert(Object.isFrozen(value));
+  assert.deepEqual(json(site),{site_name:'Current site',paths:{projects:'/current/projects',lineages:'/current/lineages',test_results_root:'/current/results'}});
+  for(const value of [site,site.paths,w.PortalSite]) assert(Object.isFrozen(value));
   assert.equal(w.PortalSite.name(),'Current site');
   assert.throws(()=>w.eval('"use strict";__PORTAL_SITE__.compatibility.browser_identifiers.theme="archive.theme";'));
 });

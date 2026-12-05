@@ -167,7 +167,7 @@ def test_merge_puts_one_group_where_the_first_member_waited_and_split_restores_t
     repository = resident_conversation_stream.get_repository()
     group = repository.message(resident_id, group_id)
     assert group["author_id"] == "mailbox"
-    assert group["origin"]["schema"] == "tfi.message-origin.v2"
+    assert group["origin"]["schema"] == "tfi.message-origin"
     assert group["origin"]["initiated_by"]["id"] == ACTOR
     assert group["content_parts"][0]["members"] == [{"message_id": a}, {"message_id": b}]
     queue = instruction(team, "GetConversation", {"resident_id": resident_id}).result["queue"]["items"]

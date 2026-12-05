@@ -1,4 +1,3 @@
-// @classic PortalLineageWorkbenchPreviewLinks
 export default (() => {
   "use strict";
 

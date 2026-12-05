@@ -110,7 +110,7 @@ def test_direct_model_api_jev_preserves_context_answers_and_usage(tmp_path):
     original_get = registry.get
     registry.get = lambda key: (configuration_reads.append(key), original_get(key))[1]
     def request(*args, observe_transport=None, **kwargs):
-        observe_transport({"schema": "tfi.provider-transport.v1", "outcome": "ok"})
+        observe_transport({"schema": "tfi.provider-transport", "outcome": "ok"})
         return original(*args, **kwargs)
     registry.request = request
     questions = {
@@ -161,7 +161,7 @@ def test_direct_jev_cancellation_discards_late_response(tmp_path):
         started.set()
         assert release.wait(3)
         response = original(*args, **kwargs)
-        observe_transport({"schema": "tfi.provider-transport.v1"})
+        observe_transport({"schema": "tfi.provider-transport"})
         finished.set()
         return response
     registry.request = delayed

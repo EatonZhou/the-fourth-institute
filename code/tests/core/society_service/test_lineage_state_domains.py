@@ -34,7 +34,7 @@ def test_lineage_definition_and_runtime_are_persisted_separately_contracts(subte
     """Lineage 定义与运行时分开持久化，节点运行状态里没有 paused"""
     with subtests.test(contract='test_lineage_definition_and_runtime_are_persisted_separately'), isolated_portal_case() as case_path:
         aggregate = {
-            "schema": "lineage-folder-v3",
+            "schema": "lineage-folder",
             "lineage_id": "lineage_111111111111",
             "nodes": [{
                 "id": FIRST,
@@ -43,7 +43,7 @@ def test_lineage_definition_and_runtime_are_persisted_separately_contracts(subte
             }],
             "edges": [],
             "program": {
-                "schema": "tfi.hatg-program.v2",
+                "schema": "tfi.hatg-program",
                 "components": [{
                     "id": "seed_111111111111",
                     "kind": "seed",

@@ -57,8 +57,7 @@ def test_observation_waits_for_missing_reply_records_without_hiding_access_error
                     continue
                 assert resident_handoff.observe_invocation(**handle, input_state=state)["result"] is None
                 patch.setattr(resident_handoff, "wait_for_input", lambda **_: state)
-                patch.setattr(resident_handoff, "REPLY_VISIBILITY_RETRY_DELAYS", (0,))
-                patch.setattr(resident_handoff.time, "sleep", lambda _: None)
+                patch.setattr(resident_handoff, "REPLY_VISIBILITY_TIMEOUT", 0)
                 with pytest.raises(TimeoutError, match="reply projection observation"):
                     resident_handoff.resume_and_wait(**handle)
                 visible = True
@@ -144,6 +143,18 @@ def test_wait_for_input_reconciles_terminal_state_after_quiet_heartbeat(
     assert result["state"] == "completed"
 
 
+def signal_replies(monkeypatch, waits):
+    class Hub:
+        sequence = 0
+
+        def wait(self, cursor, *, predicate, timeout):
+            event = SimpleNamespace(subject='portal.resident.changed.resident-1.conversation')
+            assert predicate(event)
+            waits.append(timeout)
+            return [event], cursor + 1
+    monkeypatch.setattr(resident_handoff, 'get_notification_hub', Hub)
+
+
 def test_resume_waits_for_completed_reply_projection(monkeypatch) -> None:
     """输入已完成但回复消息尚不可读时，resume_and_wait 重试直到读到回复"""
     reads = []
@@ -169,7 +180,7 @@ def test_resume_waits_for_completed_reply_projection(monkeypatch) -> None:
             return state
 
     monkeypatch.setattr(resident_handoff, "wait_for_input", lambda **_kwargs: state)
-    monkeypatch.setattr(resident_handoff.time, "sleep", lambda _delay: None)
+    signal_replies(monkeypatch, [])
     monkeypatch.setattr(
         resident_handoff,
         "get_society_service",
@@ -221,11 +232,7 @@ def test_resume_keeps_polling_when_completed_state_has_no_reply_id_yet(
         "wait_for_input",
         lambda **_kwargs: initial_state,
     )
-    monkeypatch.setattr(
-        resident_handoff.time,
-        "sleep",
-        sleeps.append,
-    )
+    signal_replies(monkeypatch, sleeps)
     monkeypatch.setattr(
         resident_handoff,
         "get_society_service",
@@ -240,7 +247,7 @@ def test_resume_keeps_polling_when_completed_state_has_no_reply_id_yet(
 
     assert result["message"] == "final reply"
     assert len(state_reads) == 7
-    assert sleeps == list(resident_handoff.REPLY_VISIBILITY_RETRY_DELAYS[:7])
+    assert len(sleeps) == 7
 
     final_reads = []
     partial_sleeps = []
@@ -271,7 +278,7 @@ def test_resume_keeps_polling_when_completed_state_has_no_reply_id_yet(
             return state
 
     monkeypatch.setattr(resident_handoff, "wait_for_input", lambda **_kwargs: state)
-    monkeypatch.setattr(resident_handoff.time, "sleep", partial_sleeps.append)
+    signal_replies(monkeypatch, partial_sleeps)
     monkeypatch.setattr(
         resident_handoff,
         "get_society_service",
@@ -286,7 +293,7 @@ def test_resume_keeps_polling_when_completed_state_has_no_reply_id_yet(
 
     assert result["message"] == "working\nfinal reply"
     assert final_reads == ["final", "final"]
-    assert partial_sleeps == [resident_handoff.REPLY_VISIBILITY_RETRY_DELAYS[0]]
+    assert len(partial_sleeps) == 1
 
 
 def test_local_cancellation_checks_do_not_poll_snapshot_each_second(monkeypatch):
@@ -330,7 +337,7 @@ def test_observation_and_terminal_failures_have_shared_semantics(monkeypatch, su
     monkeypatch.setattr(resident_handoff, "wait_for_input", lambda **_: {"state": "completed", "reply_message_ids": []})
     monkeypatch.setattr(resident_handoff, "get_society_service", lambda: SimpleNamespace(resident=SimpleNamespace(
         get_resident_input_state=lambda *_: {"state": "completed", "reply_message_ids": []})))
-    monkeypatch.setattr(resident_handoff.time, "sleep", lambda _: None)
+    monkeypatch.setattr(resident_handoff, "REPLY_VISIBILITY_TIMEOUT", 0)
     monkeypatch.setattr(resident_handoff, "submit_invocation", lambda **_: pytest.fail("observation submitted another input"))
     monkeypatch.setattr(resident_handoff, "cancel_resident_invocation", lambda *_: pytest.fail("observation cancelled input"))
     with pytest.raises(TimeoutError, match="reply projection observation"):

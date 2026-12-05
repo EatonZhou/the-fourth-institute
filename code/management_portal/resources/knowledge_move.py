@@ -23,17 +23,14 @@ import yaml
 
 from management_common.directory.cleanup_store import get_directory_cleanup_store
 from management_common.directory.paths import assert_missing_location, cleanup_location, cleanup_path, lexical_path, rename_directory_no_replace, remove_path
-from management_common.instance.manifest import current_instance
 from management_common.instance.locations import located_path, stored_location
 from management_portal import permission_system
 from .directory.registrations import directory_writer, is_deleted, locations
+from . import knowledge_move_task
 from .errors import ResourceVersionConflict
-from .locking import mutation_projection_scope, resource_mutation_lock
+from .locking import mutation_projection_scope
 from .knowledge_move_locks import knowledge_identity_lock
 from .registry_store import collection_groups, get_registry_store
-
-
-JOURNAL = "knowledge_moves"
 
 
 
@@ -312,10 +309,15 @@ def _plan(item, target, actor, projects, folder_map):
 
 def _save(journal, *, writer=None):
     if writer is not None:
-        writer.put(JOURNAL, journal["key"], journal)
+        knowledge_move_task.save(writer.connection, journal)
     else:
-        with get_registry_store().writer(JOURNAL) as writer:
-            writer.put(JOURNAL, journal["key"], journal)
+        with get_registry_store().database.transaction() as connection:
+            knowledge_move_task.save(connection, journal)
+
+
+def _load(key):
+    with get_registry_store().database.read() as connection:
+        return knowledge_move_task.read(connection, key)
 
 
 def _verify_source(plan):
@@ -351,7 +353,7 @@ def _prepare_files(journal, plan):
     plan["reservation"] = reservation
     owned = _owned(plan)
     targets = [cleanup_path(entry["target"]) for entry in owned]
-    with directory_writer(JOURNAL) as writer:
+    with directory_writer("knowledge") as writer:
         _assert_no_nested_owners(plan, writer.connection)
         for path in [*(cleanup_path(entry["source"]) for entry in owned), *targets]:
             queue.reserve(path, operation_id=reservation, purpose="knowledge_move", connection=writer.connection)
@@ -377,7 +379,7 @@ def _prepare_files(journal, plan):
             _safe(target.parent)
             stage = target.parent / (".knowledge-move-" + uuid4().hex)
             artifact.update(stage=cleanup_location(stage), identity=None, ready=False)
-            with directory_writer(JOURNAL) as writer:
+            with directory_writer("knowledge") as writer:
                 queue.reserve(stage, operation_id=reservation, purpose="knowledge_move", connection=writer.connection)
                 _save(journal, writer=writer)
             if artifact["kind"] == "file":
@@ -434,7 +436,7 @@ def _commit(journal, plan):
     rid = plan["resource_id"]
     settle_before_path_change(rid)
     with capture_content_changes(actor=journal["request"]["actor"], resource_id=rid):
-        with directory_writer("knowledge", JOURNAL) as writer:
+        with directory_writer("knowledge") as writer:
             if writer.get("knowledge", rid) != plan["document"] or is_deleted(rid, connection=writer.connection):
                 raise ResourceVersionConflict("Knowledge registration changed during relocation")
             _verify_source(plan)
@@ -484,7 +486,7 @@ def _cleanup(journal, plan):
                 if _manifest(path) != original:
                     raise ResourceVersionConflict("Old Knowledge contents changed before relocation cleanup")
                 remove_path(path, identity=original[0][1:3])
-    with directory_writer(JOURNAL) as writer:
+    with directory_writer("knowledge") as writer:
         if plan.get("reservation"):
             get_directory_cleanup_store().release(plan["reservation"], connection=writer.connection)
         plan["phase"] = "cleaned"
@@ -504,7 +506,7 @@ def _abort_uncommitted(journal, reason):
                         # Unproven paths are left reserved for explicit repair.
                         _assert_identity(path, artifact.get("identity"))
                         remove_path(path, identity=artifact["identity"])
-        with directory_writer(JOURNAL) as writer:
+        with directory_writer("knowledge") as writer:
             if plan.get("reservation"):
                 get_directory_cleanup_store().release(plan["reservation"], connection=writer.connection)
             plan.update(phase="aborted", abort_reason=reason)
@@ -534,46 +536,26 @@ def move_knowledge(target_project_id, payload, *, actor, project_batch):
     ids = sorted(item["resource_id"] for item in request["items"])
     # Authorization precedes metadata/version reads, including error paths.
     _permissions(actor, ids, {target_project_id})
-    root = current_instance().root / "runtime" / "knowledge-moves"
     with ExitStack() as stack:
         for rid in ids:
             stack.enter_context(mutation_projection_scope(rid))
-        stack.enter_context(resource_mutation_lock(root, "operation:" + key))
+        stack.enter_context(knowledge_identity_lock("operation:" + key))
         for rid in ids:
             stack.enter_context(knowledge_identity_lock(rid))
-        journal = get_registry_store().get(JOURNAL, key)
-        if journal:
-            # Upgrade persisted in-flight receipts to the path-list format.
-            # This is journal schema recovery, independent of resource provenance.
-            for plan in journal["plans"]:
-                if "owned" not in plan:
-                    plan["owned"] = [
-                        {"source": plan["source"], "target": plan["target"], "kind": "file",
-                         "manifest": _manifest(cleanup_path(plan["source"]))},
-                        {"source": plan["companion"], "target": plan["target_companion"],
-                         "kind": "directory", "manifest": plan["companion_manifest"]},
-                    ]
+        journal = _load(key)
         if journal and journal["request"] != request:
             raise ValueError("Knowledge move operation_id was already used with different arguments")
         projects = {p["id"]: p for p in kb._parse_projects_yaml()}
         if target_project_id not in projects:
             raise KeyError("Target Project not found: " + target_project_id)
         if journal is None:
-            # Existing content writers lock the source parent. Hold their
-            # exact lock plus the destination lock through live projection.
-            for rid in ids:
-                document = get_registry_store().get("knowledge", rid)
-                if document is None:
-                    raise KeyError(rid)
-                source, _ = _paths(document, rid)
-                stack.enter_context(resource_mutation_lock(source.parent, rid))
             _, folders, _, _ = kb._get_tag_config()
             plans = [_plan(item, target_project_id, actor, projects, folders) for item in request["items"]]
             _permissions(actor, ids, {target_project_id, *(p["source_project"] for p in plans if p["source_project"])})
             journal = {"key": key, "operation_id": operation_id, "request": request,
                        "plans": plans, "projected": False}
             # Full-batch preflight precedes the first journal or file write.
-            with directory_writer(JOURNAL) as writer:
+            with directory_writer("knowledge") as writer:
                 queue = get_directory_cleanup_store()
                 for plan in plans:
                     _assert_no_nested_owners(plan, writer.connection)
@@ -585,15 +567,6 @@ def move_knowledge(target_project_id, payload, *, actor, project_batch):
             _permissions(actor, ids, {target_project_id, *(p["source_project"] for p in journal["plans"] if p["source_project"])})
             if all(p["phase"] == "cleaned" for p in journal["plans"]) and journal.get("projected"):
                 return _result(journal)
-            for plan in sorted(journal["plans"], key=lambda p: p["resource_id"]):
-                stack.enter_context(resource_mutation_lock(cleanup_path(plan["source"]).parent, plan["resource_id"]))
-        for plan in sorted(journal["plans"], key=lambda p: p["resource_id"]):
-            # A package's primary may be nested. Lock outside the owned tree:
-            # resource_mutation_lock creates its directory, which must not
-            # pre-create the relocation's reserved destination package.
-            target_parent = Path(os.path.commonpath([str(cleanup_path(e["target"]).parent) for e in _owned(plan)]))
-            if cleanup_path(plan["source"]).parent != target_parent:
-                stack.enter_context(resource_mutation_lock(target_parent, plan["resource_id"]))
         if all(p["phase"] == "cleaned" for p in journal["plans"]) and journal.get("projected"):
             return _result(journal)
         return _continue_move(journal, project_batch)
@@ -619,7 +592,7 @@ def _continue_move(journal, project_batch):
     except Exception as exc:
         # Read the durable receipt rather than guess whether an uncertain
         # database commit succeeded. Unknown storage errors propagate.
-        journal = get_registry_store().get(JOURNAL, journal["key"])
+        journal = _load(journal["key"])
         if journal is None:
             raise
         error = f"{type(exc).__name__}: {exc}"
@@ -690,11 +663,10 @@ def rename_knowledge(resource_id, payload, *, actor, project_batch):
     key = _digest(["rename", actor, operation_id])
     if resource_id not in permission_system.permitted_ids(actor, "UpdateKnowledgeFileName", "resource_id", [resource_id]):
         raise PermissionError("Knowledge rename requires contributor permission")
-    lock_root = current_instance().root / "runtime" / "knowledge-moves"
-    with mutation_projection_scope(resource_id), resource_mutation_lock(lock_root, "operation:" + key), knowledge_identity_lock(resource_id):
+    with mutation_projection_scope(resource_id), knowledge_identity_lock("operation:" + key), knowledge_identity_lock(resource_id):
         if resource_id not in permission_system.permitted_ids(actor, "UpdateKnowledgeFileName", "resource_id", [resource_id]):
             raise PermissionError("Knowledge rename requires contributor permission")
-        journal = get_registry_store().get(JOURNAL, key)
+        journal = _load(key)
         if journal is not None and journal["request"] != request:
             raise ValueError("Knowledge rename operation_id was already used with different arguments")
         if journal is None:
@@ -702,59 +674,58 @@ def rename_knowledge(resource_id, payload, *, actor, project_batch):
             source = _safe(Path(record["path"]))
         else:
             source = cleanup_path(journal["plans"][0]["source"])
-        with resource_mutation_lock(source.parent, resource_id):
-            if journal is None:
-                document = get_registry_store().get("knowledge", resource_id)
-                if document is None or is_deleted(resource_id):
-                    raise KeyError(resource_id)
-                primary, companion = _paths(document, resource_id)
-                if primary != source:
-                    raise ResourceVersionConflict("Knowledge primary registration changed")
-                before = _read_text(source)
-                metadata = _yaml_front_matter(before)
-                if (knowledge_metadata_id(metadata) != resource_id
-                        or metadata.get("type") != resource_id.partition("_")[0]):
-                    raise ValueError("Knowledge primary metadata disagrees with its registered identity")
-                version = _version(before, resource_id)
-                if version["number"] != expected:
-                    raise ResourceVersionConflict(expected_version=expected, current_version=version)
-                target = _safe(source.with_name(filename))
-                if source != target:
-                    assert_missing_location(target)
-                after = stamp_knowledge_version(before, actor=actor, previous_text=before) if source != target else before
-                root = _safe(Path(record["root_path"]))
-                plan = {"resource_id": resource_id, "source": cleanup_location(source), "target": cleanup_location(target),
-                        "source_identity": _identity(source), "source_root": cleanup_location(root),
-                        "source_root_identity": _identity(root), "target_root": cleanup_location(root),
-                        "target_root_identity": _identity(root), "before": before, "after": after,
-                        "document": document, "phase": "pending", "artifacts": [],
-                        "owned": [{"source": cleanup_location(source), "target": cleanup_location(target),
-                                   "kind": "file", "manifest": _manifest(source)}],
-                        "result": {"resource_id": resource_id, "resource_type": record["type"],
-                                   "path": str(target), "address": resource_id, "filename": filename,
-                                   "content_root": str(root), "project": record["project"],
-                                   "project_ids": kb._knowledge_project_ids(record), "version": _version(after, resource_id)}}
-                journal = {"key": key, "operation_id": operation_id, "request": request,
-                           "plans": [plan], "projected": False}
-                with directory_writer("knowledge", JOURNAL) as writer:
-                    if writer.get("knowledge", resource_id) != document or is_deleted(resource_id, connection=writer.connection):
-                        raise ResourceVersionConflict("Knowledge registration changed")
-                    queue = get_directory_cleanup_store()
-                    queue.assert_available(source, connection=writer.connection)
-                    queue.assert_available(target, connection=writer.connection)
-                    _assert_no_nested_owners(plan, writer.connection)
-                    if companion is not None and source.is_relative_to(companion):
-                        # Directory packages must select the registered primary,
-                        # independent of README/name ordering while two files exist.
-                        document = deepcopy(document)
-                        document["primary_file"] = source.relative_to(companion).as_posix()
-                        writer.put("knowledge", resource_id, document)
-                        plan["document"] = document
-                        plan["primary_file"] = target.relative_to(companion).as_posix()
-                    _save(journal, writer=writer)
-            if all(p["phase"] == "cleaned" for p in journal["plans"]) and journal.get("projected"):
-                progress = _result(journal)
-            else:
-                progress = _continue_move(journal, project_batch)
-            result = {**journal["plans"][0]["result"], **progress}
-            return result
+        if journal is None:
+            document = get_registry_store().get("knowledge", resource_id)
+            if document is None or is_deleted(resource_id):
+                raise KeyError(resource_id)
+            primary, companion = _paths(document, resource_id)
+            if primary != source:
+                raise ResourceVersionConflict("Knowledge primary registration changed")
+            before = _read_text(source)
+            metadata = _yaml_front_matter(before)
+            if (knowledge_metadata_id(metadata) != resource_id
+                    or metadata.get("type") != resource_id.partition("_")[0]):
+                raise ValueError("Knowledge primary metadata disagrees with its registered identity")
+            version = _version(before, resource_id)
+            if version["number"] != expected:
+                raise ResourceVersionConflict(expected_version=expected, current_version=version)
+            target = _safe(source.with_name(filename))
+            if source != target:
+                assert_missing_location(target)
+            after = stamp_knowledge_version(before, actor=actor, previous_text=before) if source != target else before
+            root = _safe(Path(record["root_path"]))
+            plan = {"resource_id": resource_id, "source": cleanup_location(source), "target": cleanup_location(target),
+                    "source_identity": _identity(source), "source_root": cleanup_location(root),
+                    "source_root_identity": _identity(root), "target_root": cleanup_location(root),
+                    "target_root_identity": _identity(root), "before": before, "after": after,
+                    "document": document, "phase": "pending", "artifacts": [],
+                    "owned": [{"source": cleanup_location(source), "target": cleanup_location(target),
+                               "kind": "file", "manifest": _manifest(source)}],
+                    "result": {"resource_id": resource_id, "resource_type": record["type"],
+                               "path": str(target), "address": resource_id, "filename": filename,
+                               "content_root": str(root), "project": record["project"],
+                               "project_ids": kb._knowledge_project_ids(record), "version": _version(after, resource_id)}}
+            journal = {"key": key, "operation_id": operation_id, "request": request,
+                       "plans": [plan], "projected": False}
+            with directory_writer("knowledge") as writer:
+                if writer.get("knowledge", resource_id) != document or is_deleted(resource_id, connection=writer.connection):
+                    raise ResourceVersionConflict("Knowledge registration changed")
+                queue = get_directory_cleanup_store()
+                queue.assert_available(source, connection=writer.connection)
+                queue.assert_available(target, connection=writer.connection)
+                _assert_no_nested_owners(plan, writer.connection)
+                if companion is not None and source.is_relative_to(companion):
+                    # Directory packages must select the registered primary,
+                    # independent of README/name ordering while two files exist.
+                    document = deepcopy(document)
+                    document["primary_file"] = source.relative_to(companion).as_posix()
+                    writer.put("knowledge", resource_id, document)
+                    plan["document"] = document
+                    plan["primary_file"] = target.relative_to(companion).as_posix()
+                _save(journal, writer=writer)
+        if all(p["phase"] == "cleaned" for p in journal["plans"]) and journal.get("projected"):
+            progress = _result(journal)
+        else:
+            progress = _continue_move(journal, project_batch)
+        result = {**journal["plans"][0]["result"], **progress}
+        return result

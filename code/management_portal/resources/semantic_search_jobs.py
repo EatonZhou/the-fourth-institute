@@ -10,7 +10,7 @@ surface's authorized candidate catalog, and pages reach searches through
 """
 from __future__ import annotations
 
-import time
+from management_common import clock
 from dataclasses import dataclass
 
 from management_portal.resources import search_identity_backend, semantic_search_store
@@ -66,10 +66,6 @@ def resource_scope(value: object) -> str:
     return scope
 
 
-def _now() -> int:
-    return int(time.time())
-
-
 def _project(declared: SearchSurface, value: object, actor: str) -> str:
     key = str(value or "").strip()
     if declared.project == "required":
@@ -111,11 +107,11 @@ def set_search(surface_name: str, search_id: str, patch: dict, *,
             if "run_generation" in patch and patch["run_generation"] != run_generation(job):
                 job = {key:value for key,value in job.items() if key not in (
                     'observation_pending','batch_count','completed_batch_count','input_failure','message_id')}
-            found = {**job, **patch, "updated_at": _now()}
+            found = {**job, **patch, "updated_at": int(clock.utc_now().timestamp())}
         else:
             if expected_generation is not None:
                 raise SearchRunSuperseded("semantic search run is no longer current")
-            found = {"search_id": target, "surface": declared.name, **patch, "updated_at": _now()}
+            found = {"search_id": target, "surface": declared.name, **patch, "updated_at": int(clock.utc_now().timestamp())}
         if found['search_id'] != target or found['surface'] != declared.name:
             raise ValueError('Search identity cannot be changed by a status update')
         declared.store.save(found)
@@ -202,8 +198,8 @@ def start_search(surface_name: str, payload: dict, actor: str = "") -> dict:
         "step": "queued",
         "progress": 0,
         "created_by": actor,
-        "created_at": _now(),
-        "updated_at": _now(),
+        "created_at": int(clock.utc_now().timestamp()),
+        "updated_at": int(clock.utc_now().timestamp()),
         "result_count": 0,
         "results": [],
         "query_interpretation": "",
@@ -237,7 +233,7 @@ def refresh_search(surface_name: str, payload: dict, actor: str = "") -> dict:
         "error": "",
         "query_interpretation": "",
         "notes": "",
-        "refreshed_at": _now(),
+        "refreshed_at": int(clock.utc_now().timestamp()),
     }
     if declared.keeps_results:
         previous = job.get("results") if isinstance(job.get("results"), list) else []

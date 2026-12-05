@@ -75,7 +75,7 @@ def authorize(
         raise ValueError("个人 AMA 的 Resident 与其主人是同一身份，主人的权限它已经拥有，不能在两者之间签发临时凭证")
 
     from management_common.state import deletions
-    deletions._lock(connection, resident_id)
+    deletions.lock_identity(connection, resident_id)
     if deletions.get(connection, "resident", resident_id):
         raise temporary.LoanRefused("已删除的 Resident 不能获得授权")
     previous = store.user_authorizations(connection, resident_id, message_id)

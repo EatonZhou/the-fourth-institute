@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 11
+  number: 12
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T04:31:41Z"
+  updated_at: "2026-12-05T19:21:39Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_6199a7a36480"
 importance: 8
 metaness: 2
 ai_generated: true
@@ -148,7 +148,7 @@ sequenceDiagram
 
 事件流结束后，Uvicorn 只需等待其他进行中的普通请求，随后执行 lifespan 关闭。浏览器的事件流断开后自动重连，连到新进程。lifespan 关闭的第一步也调用同一个函数，所以不经过这个入口启动的应用（例如测试）停止时同样结束事件流。
 
-本站 2026-10-27 的实测：有页面连着时，Release Web 从收到停止信号到进程退出用时 0.8 秒，Dev Web 1.5 秒；只靠 Uvicorn 优雅关闭时，每次都要等满 15 秒。
+
 
 ## 启动和关闭顺序
 

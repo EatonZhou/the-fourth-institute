@@ -50,7 +50,7 @@ def test_test_provider_resolves_and_reads_catalog_case(
     cases_root.mkdir(parents=True)
     (cases_root / "test_sample.py").write_text("def test_sample():\n    pass\n", encoding="utf-8")
     (cases_root / "case_ids.json").write_text(json.dumps({
-        "schema": "tfi.test-case-ids.v1", "ids": {"tests/cases/test_sample.py::test_sample": TEST_ID}}))
+        "schema": "tfi.test-case-ids", "ids": {"tests/cases/test_sample.py::test_sample": TEST_ID}}))
     monkeypatch.setattr(test_provider, "catalog_repository", lambda: CatalogRepository(
         root=tmp_path, verify_sources=False))
 

@@ -93,7 +93,8 @@ def test_public_example_seed_repair_is_once_only_and_does_not_replay(distributio
     with psycopg.connect(distribution_target_dsn, autocommit=True, row_factory=dict_row) as c:
         # The same source pause which blocked all shipped teams is present.
         with c.cursor(row_factory=psycopg.rows.tuple_row) as cursor:
-            assert verify_frozen(cursor)['passed']
+            frozen = verify_frozen(cursor)
+            assert frozen['passed'], {k: v for k, v in frozen['violations'].items() if v}
         if started:
             # Opening stored runtime before the explicit repair must leave
             # existing source checkpoints unchanged.
@@ -124,6 +125,9 @@ def test_public_example_seed_repair_is_once_only_and_does_not_replay(distributio
                 restored = [dict(row)]
             c.execute("INSERT INTO distribution_installation.feature_initializations VALUES('ordinary_lineage_events.v1',%s)",
                       (json.dumps({'status': 'applied', 'event_sources': restored, 'work_dispatched': False}),))
+            from scripts.migrate_release_state import migrate_installations
+            with c.transaction():
+                migrate_installations(c)
         def work_counts():
             return c.execute("""SELECT
                 (SELECT count(*) FROM society.lineage_program_work WHERE collection='event_wires') AS wires,

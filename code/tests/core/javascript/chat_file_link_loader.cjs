@@ -1,3 +1,4 @@
+const {fixtureScript} = require('../../support/native_fixture_modules.cjs');
 const { fixturePath, staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -85,7 +86,7 @@ test('file links and Workspace preview share local-file metadata and content req
   const window = { PortalInstructionClient: {execute}, PortalResidentService: {}, PortalI18n: { t: value => value } };
   const context = vm.createContext({ window, URL, URLSearchParams, console });
   for (const file of ['portal_preview_contract.js', 'portal_file_links.js', 'portal_agent_preview_source.js']) {
-    vm.runInContext(fs.readFileSync(fixtureStaticPath(file), 'utf8'), context);
+    vm.runInContext(fixtureScript(fixtureStaticPath(file)), context);
   }
   const links = window.PortalFileLinks;
   const preview = window.PortalAgentPreviewSource.create({
@@ -116,7 +117,7 @@ test('Windows markdown paths reach permission-checked Preview without allowing a
   };
   const context = vm.createContext({ window, URL, URLSearchParams, console });
   for (const file of ['portal_preview_contract.js', 'portal_file_links.js', 'markdown.js']) {
-    vm.runInContext(fs.readFileSync(fixtureStaticPath(file), 'utf8'), context);
+    vm.runInContext(fixtureScript(fixtureStaticPath(file)), context);
   }
   const links = window.PortalFileLinks;
   for (const [raw, expected, locator] of [

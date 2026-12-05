@@ -4,6 +4,7 @@ The native CLI owns authentication and /usage queries; snapshots remain disposab
 An absent percentage is unknown, even when the provider reports ``allowed``.
 """
 from __future__ import annotations
+from management_common.clock import utc_now
 
 import asyncio
 import json
@@ -70,7 +71,7 @@ class ClaudeAccountUsage:
         self._refreshes[key] = asyncio.create_task(self._refresh(profile, key))
 
     async def _refresh(self, profile: dict[str, Any], key: tuple[str, str]) -> None:
-        observed_at = datetime.now(timezone.utc).isoformat()
+        observed_at = utc_now().isoformat()
         try:
             windows = await read_native_usage(profile)
             # A complete CLI result replaces removed model-specific windows too.

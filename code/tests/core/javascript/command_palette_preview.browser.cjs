@@ -1,3 +1,4 @@
+const {scriptTag} = require('../../support/native_fixture_modules.cjs');
 'use strict';
 const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
 
@@ -7,15 +8,14 @@ const fs = require('node:fs'), path = require('node:path'), http = require('node
 const assert = require('node:assert/strict');
 const { chromium } = require("../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright");
 const root = path.resolve(__dirname, '../../../management_portal');
-const groups = JSON.parse(fs.readFileSync(path.join(root, 'script_groups.json')));
 const scripts = ['portal_state.js', 'portal_page_state.js', 'portal_text.js', 'portal_translations.js', 'portal_i18n.js',
   'portal_ui_primitives.js', 'portal_api.js', 'portal_instruction_client.js', 'portal_file_links.js', 'portal_ui.js', 'portal_overlay.js', 'portal_form_controls.js', 'portal_command_registry.js',
   'portal_resource_routes.js', 'portal_preview_contract.js', 'portal_resource_chips.js',
-  'portal_preview_runtime.js', 'portal_pdf_preview.js', 'portal_preview_renderers.js', 'portal_document_statistics.js',
-  ...groups['portal-workspace-surface'].map(x => x.replace('/static/', '')),
+  'portal_preview_runtime.js', 'portal_pdf_preview.js', 'portal_preview_renderers.js', 'portal_document_statistics.mjs',
+  'portal_workspace_surface.mjs',
   'portal_agent_preview_source.js', 'markdown.js', 'portal_display_protocol.js',
-  'home_dialogue_state.js', 'portal_file_preview.js', 'home_dialogue.js', 'portal_command_palette.js', 'portal_resource_favorites.js',
-  'portal_navigation.js', 'lineage_workbench_sidebar_favorites.js'];
+  'home_dialogue_state.js', 'portal_file_preview.js', 'home_dialogue.js', 'portal_command_palette.js', 'portal_resource_favorites.mjs',
+  'portal_navigation.js', 'lineage_workbench_sidebar_favorites.mjs'];
 const css = [...fs.readFileSync(path.join(root, 'web/templates', process.env.FAVORITES_LAYOUT_ONLY ? 'lineage.html' : 'index.html'), 'utf8').matchAll(/href="(\/static\/[^"?]+\.css)"/g)].map(x => x[1]);
 if (process.env.FAVORITES_LAYOUT_ONLY) css.push('/static/home_dialogue.css');
 const records = [
@@ -85,7 +85,7 @@ const server = http.createServer((req, res) => {
   res.setHeader('Content-Type', 'text/html');
   res.end('<!doctype html><html data-portal-theme="light"><meta charset="utf-8">' + css.map(s => `<link rel="stylesheet" href="${s}">`).join('')
     + '<style>body{margin:0}#root{height:90vh;margin:16px}</style>'
-    + scripts.map(s => `<script src="/static/${s}"></script>`).join('') + '<main id="root"></main>');
+    + scripts.map(s => scriptTag(s)).join('') + '<main id="root"></main>');
 });
 (async () => {
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));

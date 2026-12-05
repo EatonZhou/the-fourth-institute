@@ -23,7 +23,7 @@ PLACEHOLDER = "[AgentHarness removed a duplicate"
 
 def _isa_result(instruction: str, instruction_id: str, payload: object) -> str:
     return json.dumps({
-        "schema": "tfi.hatg-instruction-result.v2", "instruction_id": instruction_id,
+        "schema": "tfi.hatg-instruction-result", "instruction_id": instruction_id,
         "instruction": instruction, "status": "committed", "replayed": False, "result": payload,
     })
 

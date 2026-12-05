@@ -12,7 +12,7 @@ async function installReaderChat(page){
   window.PortalEvents={isConnected:()=>false,connect(){}};
  });
  await page.addScriptTag({content:fs.readFileSync(process.env.READER_ROUTES,'utf8')});
- const scripts=['portal_state.js','portal_page_state.js','portal_text.js','portal_ui_primitives.js','portal_ui.js','portal_overlay.js','portal_resource_chips.js','portal_image_editor.js','portal_editor_open_service.js','portal_command_registry.js','portal_workbench_context.js','portal_api.js','portal_instruction_client.js','portal_resident_service.js','resident_protocol.js','resident_projection.js','portal_resident_runtime_controller.js',...portalWorkbenchScripts(),...chatWorkspaceScripts(),'paper_chat.js'];
+ const scripts=['portal_state.js','portal_page_state.js','portal_text.js','portal_ui_primitives.js','portal_ui.js','portal_overlay.js','portal_resource_chips.js','portal_image_editor.js','portal_editor_open_service.js','portal_command_registry.js','portal_workbench_context.js','portal_api.js','portal_instruction_client.js','portal_resident_service.mjs','resident_protocol.js','resident_projection.js','portal_resident_runtime_controller.js',...portalWorkbenchScripts(),...chatWorkspaceScripts(),'paper_chat.js'];
  for(const file of [...new Set([...scripts,'paper_research_controls.js'])])await page.addScriptTag({path:fixtureStaticPath(file)});
  await page.evaluate(()=>{
   const home=document.createElement('section');home.id='ordinaryChat';home.className='portalWorkbenchPanelFrame';

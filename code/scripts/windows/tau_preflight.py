@@ -50,7 +50,7 @@ def report() -> dict:
     if not selected:
         blockers.append({"check": "selection", "reason": "No active core TAU cases found."})
     return {
-        "schema": "tfi.windows-tau-preflight.v1",
+        "schema": "tfi.windows-tau-preflight",
         "source_commit": os.environ.get("GITHUB_SHA", ""),
         "platform": {"system": platform.system(), "release": platform.release(),
                      "version": platform.version(), "python": platform.python_version()},

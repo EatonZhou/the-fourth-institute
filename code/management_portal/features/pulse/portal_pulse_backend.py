@@ -16,7 +16,6 @@ from ...society_service.lineage.locations import lineage_folder
 
 # The Pulse workflow in Portal System publishes into its Lineage Folder;
 # the items users publish from them are rows of pulse_publication_store.
-PULSE_MIGRATION_RECEIPT = ".portal-system-migration.json"
 PERIODS = ("daily", "weekly", "monthly")
 # The tools enforce GetPulse / PublishPulseItem permission elements;
 # these names are business permissions, not public ISA instructions.
@@ -51,24 +50,16 @@ def _safe_paths(value: Any, limit: int = 8) -> list[str]:
 
 
 def _pulse_root() -> Path:
-    # The one-time migration copies summaries and index before publishing its
-    # receipt. Shared-code reloads before that point keep the complete old view.
-    # After cutover a missing/corrupt target index never resurrects stale data.
     deployment = read_site_config().get("deployment", {})
     if not isinstance(deployment, dict) or not isinstance(deployment.get("pulse", {}), dict):
         raise ValueError("deployment.pulse must be an object")
     config = deployment.get("pulse", {})
-    for key in ("lineage_id", "legacy_lineage_id"):
-        value = config.get(key, "")
-        if not isinstance(value, str) or (value and not re.fullmatch(r"lineage_[0-9a-f]{12}", value)):
-            raise ValueError(f"deployment.pulse.{key} must be a Lineage ID")
-    if not config.get("lineage_id"):
+    lineage = config.get("lineage_id", "")
+    if not lineage:
         raise ValueError("deployment.pulse.lineage_id is not configured")
-    root = lineage_folder(config["lineage_id"]) / "memory" / "pulse"
-    if not config.get("legacy_lineage_id") or (root / PULSE_MIGRATION_RECEIPT).exists():
-        return root
-    legacy = lineage_folder(config["legacy_lineage_id"]) / "memory" / "pulse"
-    return legacy if (legacy / "index.json").exists() else root
+    if not isinstance(lineage, str) or not re.fullmatch(r"lineage_[0-9a-f]{12}", lineage):
+        raise ValueError("deployment.pulse.lineage_id must be a Lineage ID")
+    return lineage_folder(lineage) / "memory" / "pulse"
 
 
 def _summary_path(period: str, key: str) -> Path:

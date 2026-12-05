@@ -935,6 +935,7 @@ def dispatch_program_resident_work_finished(
     completed_at: str = "",
     event_source_ids: set[str] | None = None,
     subjects=None,
+    execution_id: str = "",
     ports: ProgramTerminalPorts,
 ) -> list[dict[str, Any]]:
     """Route one successful Resident terminal fact to matching Event Sources."""
@@ -985,7 +986,7 @@ def dispatch_program_resident_work_finished(
             correlation=correlation,
             identity=identity,
         )
-        event = trigger_paths.resident_terminal_event(lineage_id, event, source_resident_id, source_message_id)
+        event = trigger_paths.resident_terminal_event(lineage_id, event, source_resident_id, source_message_id, execution_id)
         results.append(
             dispatch_lineage_program_event(
                 lineage_id,
@@ -1010,6 +1011,7 @@ def dispatch_program_resident_terminal_event(
     completed_at: str = "",
     event_source_ids: set[str] | None = None,
     subjects=None,
+    execution_id: str = "",
     ports: ProgramTerminalPorts,
 ) -> list[dict[str, Any]]:
     """Route one failed or cancelled terminal fact to matching sources."""
@@ -1063,7 +1065,7 @@ def dispatch_program_resident_terminal_event(
             ),
             identity=identity,
         )
-        event = trigger_paths.resident_terminal_event(lineage_id, event, source_resident_id, source_message_id)
+        event = trigger_paths.resident_terminal_event(lineage_id, event, source_resident_id, source_message_id, execution_id)
         results.append(
             dispatch_lineage_program_event(
                 lineage_id,

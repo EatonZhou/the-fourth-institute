@@ -18,22 +18,7 @@ from typing import Iterable
 from urllib.parse import unquote, urlsplit
 
 from management_common.distribution.feature_manifest import installed_features
-from management_portal.web import script_groups
 from scripts.build_portal_module_graph import EDGE
-
-
-def script_group_unit(root: Path, group: str) -> tuple[str, ...]:
-    static = root / 'management_portal/static'
-    if not (static / script_groups.entrypoint(group)).is_file():
-        return ()
-    bridges, modules = script_groups.assets(group, static)
-    return (
-        *(f'management_portal{url}' for url in bridges),
-        *(f'management_portal/static/{name}' for name in modules),
-    )
-
-
-_CLASSIC_BRIDGE = re.compile(rb'^// @classic(?: [\w$]+)?\r?$', re.MULTILINE)
 
 
 def _relative(name):
@@ -77,9 +62,6 @@ class _NativeAssets:
                     visit(url.removeprefix('/static/'))
                 else:
                     visit(posixpath.normpath(posixpath.join(rel.parent.as_posix(), url)))
-            bridge = path.with_suffix('.js')
-            if path.suffix == '.mjs' and _CLASSIC_BRIDGE.search(source) and bridge.is_file():
-                paths[bridge] = None
 
         for name in entries:
             visit(name)
@@ -161,17 +143,11 @@ def release_units(root: Path) -> tuple[tuple[str, ...], ...]:
         for entry in feature.frontend.named_modules.values():
             units.append((manifest.relative_to(root).as_posix(), *graph.unit(entry, leaf_root=owner / 'static')))
 
-    # Only bridge-producing legacy entry points co-version the whole classic group.
-    for group in script_groups.groups():
-        entry = graph.mounts[0] / script_groups.entrypoint(group)
-        if entry.is_file() and _CLASSIC_BRIDGE.search(entry.read_bytes()):
-            units.append(script_group_unit(root, group))
-
     modules_by_page = dict(page_modules)
     units.extend(_page_unit(graph, page, local, modules_by_page) for page, local in pages)
     groups = defaultdict(set)
     for owner, declaration in declarations.items():
-        for name in (*declaration.get('standalone_entries', ()), *declaration.get('public_entries', ())):
+        for name in (*declaration.get('standalone_entries', ()), *declaration.get('public_entries', ()), *declaration.get('stable_imports', ())):
             units.append(graph.unit(name))
         for key, edges in declaration.get('groups', {}).items():
             members = groups[key if key.startswith('shared:') else (owner, key)]

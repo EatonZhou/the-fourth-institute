@@ -1,3 +1,4 @@
+const {fixtureScript} = require('../../support/native_fixture_modules.cjs');
 // Execute complete production readers in isolated VM globals. No browser,
 // server mutation, real navigation, or live-tour action execution.
 const assert = require('node:assert/strict');
@@ -17,7 +18,7 @@ function load(file, globals) {
   context.document ||= { title: '', readyState: 'loading', addEventListener() {} };
   context.addEventListener ||= () => {};
   context.__PORTAL_SITE__ = { compatibility: { format_namespaces: ['archive.'], browser_identifiers: {} } };
-  vm.runInContext(fs.readFileSync(path.join(STATIC, 'portal_json.js'), 'utf8'), context, {filename: 'portal_json.js'});
+  vm.runInContext(fixtureScript(path.join(STATIC, 'portal_json.mjs')), context, {filename: 'portal_json.mjs'});
   vm.runInContext(fs.readFileSync(path.join(STATIC, 'portal_state.js'), 'utf8'), context,
     { filename: 'portal_state.js' });
   vm.runInContext(fs.readFileSync(path.join(STATIC, file), 'utf8'), context, { filename: file });
@@ -76,7 +77,7 @@ test('resource routes read current fields without relying on the producer label'
 const primitiveFixture = JSON.parse(fs.readFileSync(path.join(STATIC, 'lineage_primitive_definitions.json'), 'utf8'));
 function primitiveReader(payload) {
   const calls = [];
-  const context = load('lineage_program.js', {
+  const context = load('lineage_program.mjs', {
     PortalI18n: i18n,
     PortalAPI: { get: async (url, options) => { calls.push({ url, options }); return clone(typeof payload === "function" ? payload(calls.length) : payload); } },
   });

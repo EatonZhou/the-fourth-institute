@@ -12,22 +12,22 @@ import sys
 
 def verify_frozen():
     """Read-only proof that imported tasks, event sources and sessions are frozen."""
-    import psycopg
+    from management_common.postgres.database import pooled_connection
     from management_portal.distribution.history import verify_frozen as verify
-    with psycopg.connect(os.environ['PORTAL_DATABASE_URL']) as connection:
+    with pooled_connection(os.environ['PORTAL_DATABASE_URL']) as connection:
         connection.execute('SET TRANSACTION READ ONLY')
         return {**verify(connection), 'verification': 'target-database-read-only'}
 
 
 def initialize(engineering):
-    import psycopg
+    from management_common.postgres.database import pooled_connection
     from management_common.instance.manifest import load
     from management_common.portal.release_events import install as install_publication_storage
     from management_portal.distribution.initialization import initialize as apply_defaults
     from scripts.portal_content_install import install_engineering_content
 
     instance = load()
-    with psycopg.connect(os.environ['PORTAL_DATABASE_URL'], autocommit=True) as connection:
+    with pooled_connection(os.environ['PORTAL_DATABASE_URL'], autocommit=True) as connection:
         refresh_imported_chat(connection)
 
         def prepare_target(verified_manifest):
@@ -148,7 +148,7 @@ def initialize_directory_dependencies(connection):
 
 def restore_lineage_events(engineering):
     """Explicit offline repair, bound to this installation's original seed."""
-    import psycopg
+    from management_common.postgres.database import pooled_connection
     from management_common.instance.manifest import load
     from management_portal.distribution.initialization import restore_lineage_events as restore
     instance = load()
@@ -159,7 +159,7 @@ def restore_lineage_events(engineering):
         raise ValueError('Repair manifest must match the installed seed_version')
     if manifest.get('history_freeze', {}).get('event_sources_paused') is not True:
         raise ValueError('Repair requires an explicitly frozen release seed')
-    with psycopg.connect(os.environ['PORTAL_DATABASE_URL'], autocommit=True) as connection:
+    with pooled_connection(os.environ['PORTAL_DATABASE_URL'], autocommit=True) as connection:
         return restore(manifest, connection)
 
 

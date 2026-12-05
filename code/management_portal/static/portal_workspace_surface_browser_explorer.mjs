@@ -1,4 +1,3 @@
-// @classic PortalWorkspaceSurfaceBrowserExplorer
 export default (() => {
   "use strict";
 

@@ -1,7 +1,9 @@
 """Paper's SQL projection of shared task rows and domain results."""
+from management_common.tasks.kinds import declaration
 
 from management_common.tasks.schema import task_table as tasks
 from management_common.tasks import store as task_store
+from management_common.state import deletions
 
 from contextlib import contextmanager
 from uuid import uuid4
@@ -48,7 +50,8 @@ def relation(table):
         columns = """t.task_id AS job_id, t.subject AS paper_id, t.payload->>'paper_title' AS paper_title,
             t.payload->>'title' AS title, t.result_ref->>'review_id' AS review_id,
             t.payload->'handoff' AS process_owner"""
-        extra = " AND COALESCE(t.result_ref->>'removed','false') <> 'true'"
+        extra = (f" AND NOT EXISTS (SELECT 1 FROM {deletions.table()} d "
+                 "WHERE d.kind='paper-review-job' AND d.resource_id=t.task_id)")
     else:
         columns = "r.*"
         if table == "collector_jobs":
@@ -172,7 +175,7 @@ def claim_now(connection, kind, identity, lease_seconds, *, expired=False):
         uuid4().hex,
         kind,
         identity,
-        owner_service="Web",
+        owner_service=declaration(kind).owner_service,
         lease_seconds=lease_seconds,
         expired=expired,
     )

@@ -206,7 +206,7 @@ def test_index_restart_reuses_unchanged_output_and_bounds_reprojection(saved_kin
         for adapter in initial_adapters:
             if saved_kind in ("legacy", "unknown"):
                 state = store.adapter_source_state(adapter.name)
-                legacy = resource_index_adapters.legacy_projection_fingerprint(adapter)
+                legacy = resource_index_adapters.projection_fingerprint_salt(adapter)
                 assert legacy
                 state["projection_code_fingerprint"] = (
                     "unknown-old-projection" if saved_kind == "unknown" and adapter.name == "paper"
@@ -258,12 +258,10 @@ def test_index_restart_reuses_unchanged_output_and_bounds_reprojection(saved_kin
             assert state["projection_code_fingerprint"] == resource_index_adapters._adapter_projection_code_fingerprint(adapter)
             if adapter is paper and saved_kind == "offline-edit":
                 assert result["incremental"] and result["upserted"] == 1
-        # Legacy checkpoints predate Knowledge v2's multiline previews. Skill and
-        # Paper still accept their v1 output, unless Paper's fingerprint is unknown.
         expected_scans = {
             "current": [],
-            "legacy": ["project_knowledge"],
-            "unknown": ["paper", "project_knowledge"],
+            "legacy": [adapter.name for adapter in adapters],
+            "unknown": [adapter.name for adapter in adapters],
             "offline-edit": [],
         }
         assert calls == expected_scans[saved_kind], {name: prior[name] for name in calls}

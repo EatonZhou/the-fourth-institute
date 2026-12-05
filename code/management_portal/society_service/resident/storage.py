@@ -12,7 +12,7 @@ from management_common.json_columns import json_text
 from management_common.location_records import located_record
 
 
-RESIDENT_RECORD_SCHEMA = "tfi.resident.v6"
+RESIDENT_RECORD_SCHEMA = "tfi.resident"
 
 
 # field -> (column, type). Nullable columns preserve absence without a second
@@ -48,7 +48,6 @@ OBSERVATION_FIELDS = {
 }
 OBSERVATION_FIELDS.update({"last_model_context_window": ("last_model_context_window", "integer"),
     **{field: (field + "_json", "object") for field in ("last_runtime_error", "last_token_usage", "last_turn_usage")}})
-RECOVERY_FIELDS = {"work_recovery": ("work_recovery_json", "object")}
 # Registration publishes its resources before the identity is ready; a derived
 # Resident is ready when it is created.
 REGISTRATION_STATES = ("initializing", "resource_pending", "ready")
@@ -63,6 +62,7 @@ CONFIGURATION_FIELDS = {
     "backend_route_id": ("backend_route_id", "text"),
     "execution_settings": ("execution_settings_json", "object"),
     "harness_config": ("harness_config_json", "object"),
+    "credits_preparation_policy": ("credits_preparation_policy", "object"),
     "quota_reserve_override": ("quota_reserve_override_json", "object"),
 }
 PROVENANCE_FIELDS = {
@@ -73,11 +73,12 @@ PROVENANCE_FIELDS = {
 PROVENANCE_FIELDS["recent_rounds"] = ("recent_rounds", "integer")
 DOMAIN_TABLES = {
     "residents": {**IDENTITY_FIELDS, **CONFIGURATION_FIELDS, **PROVENANCE_FIELDS},
-    "resident_sessions": {**SESSION_FIELDS, **OBSERVATION_FIELDS, **RECOVERY_FIELDS},
+    "resident_sessions": {**SESSION_FIELDS, **OBSERVATION_FIELDS},
 }
 RECOVERY_INDEXES = {
     "resident_failed_work_idx": "ON resident_sessions(resident_id) WHERE last_error IS NOT NULL AND last_error<>''",
     "resident_deferred_restart_idx": "ON resident_sessions(resident_id) WHERE session_restart_json ? 'deferred'",
+    "resident_preparation_binding_idx": "ON residents((credits_preparation_policy->>'binding_id')) WHERE credits_preparation_policy IS NOT NULL",
     "resident_quota_override_idx": "ON residents(resident_id) WHERE quota_reserve_override_json IS NOT NULL AND quota_reserve_override_json<>'{}'::jsonb",
 }
 
@@ -93,27 +94,6 @@ def quota_override_resident_ids(connection):
         "SELECT resident_id FROM residents "
         "WHERE quota_reserve_override_json IS NOT NULL AND quota_reserve_override_json<>'{}'::jsonb ORDER BY resident_id"
     ).fetchall()]
-
-
-def failed_work_resident_ids(connection, *, checked_before: float):
-    """Only retained failed inputs whose automatic retry is ready for review."""
-    return [row["resident_id"] for row in connection.execute("""
-        WITH failed AS (
-            SELECT resident_id FROM resident_sessions WHERE last_error IS NOT NULL AND last_error<>''
-            UNION SELECT resident_id FROM resident_execution_work WHERE progress_json->>'outcome'='failed'
-        )
-        SELECT o.resident_id FROM failed o
-        JOIN resident_mailbox_progress p USING(resident_id)
-        JOIN conversation_input_states s ON s.resident_id=o.resident_id
-            AND s.message_id=p.progress_json->'checkpoints'->-1->>'message_id'
-        JOIN residents r ON r.resident_id=o.resident_id
-        LEFT JOIN resident_sessions recovery ON recovery.resident_id=o.resident_id
-        WHERE s.state='failed'
- AND r.intake_open IS NOT FALSE
-            AND COALESCE(recovery.work_recovery_json->s.message_id->>'disabled','false')<>'true'
-            AND COALESCE(recovery.work_recovery_json->s.message_id->'checked_at','0'::jsonb)<=to_jsonb(%s::double precision)
-        ORDER BY o.resident_id
-    """, (checked_before,)).fetchall()]
 
 
 PERSISTED_FIELDS = frozenset(field for fields in DOMAIN_TABLES.values() for field in fields) | {"workspace_bindings"}
@@ -150,6 +130,11 @@ def validate_record_fields(record: Mapping[str, Any]) -> None:
     if record.get("reporting"):
         from .settings_contract import normalize_reporting as normalize
         normalize(record["reporting"])
+    if record.get("credits_preparation_policy"):
+        from management_portal.execution.accounts.quota import normalize_quota_override
+        policy = normalize_quota_override(record["credits_preparation_policy"])
+        if not policy.get("credits_scope", {}).get("execution_id"):
+            raise ValueError("preparation credits require an execution scope")
     if record.get("quota_reserve_override"):
         from management_portal.execution.accounts.quota import normalize_quota_override
         normalize_quota_override(record["quota_reserve_override"])
@@ -217,6 +202,8 @@ def create_schema(connection: Any) -> None:
         create_table(connection, table, fields)
     for name, definition in RECOVERY_INDEXES.items():
         connection.execute(f"CREATE INDEX {name} {definition}")
+    from management_portal.execution.accounts.quota import install_resident_quota_signal
+    install_resident_quota_signal(connection)
     from ..family import storage as family_storage
     family_storage.create_schema(connection)
     for statement in WORKSPACE_SCHEMA_SQL:

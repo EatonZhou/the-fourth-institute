@@ -54,10 +54,10 @@ def test_claude_usage_names_the_effort_of_the_last_main_request(tmp_path) -> Non
 def _claude_turn(config_dir: Path, options: dict) -> object:
     context = mock.Mock(execution_started_at="2026-10-01T10:00:00.000Z")
     invocation = SimpleNamespace(
-        request=SimpleNamespace(runtime_options={"provider_profile": "claude_one", "config_dir": str(config_dir), **options},
+        request=SimpleNamespace(runtime_options={"provider_profile": "test-claude", "config_dir": str(config_dir), **options},
                                 operation="turn", input_media=(), execution_id="execution-claude", cwd="/work",
                                 session=SimpleNamespace(binding_id="resident:resident_claude"), permission_profile=""),
-        session=SimpleNamespace(backend_route_id="claude_one", backend_session_id=SESSION),
+        session=SimpleNamespace(backend_route_id="test-claude", backend_session_id=SESSION),
         user_prompt="build it", system_context="", attach_system_context=False,
     )
     backend = claude_backend.ClaudeBackend()
@@ -84,61 +84,40 @@ def test_a_turn_without_requested_effort_reports_the_providers_default(tmp_path)
     assert "providerDefaultEffort" not in requested_turn.usage  # type: ignore[attr-defined]
 
 
-class _Meta:
-    """execution_store_meta as the module uses it."""
-
-    def __init__(self) -> None:
-        self.rows: dict[str, str] = {}
-        self.writes = 0
-
-    @contextlib.contextmanager
-    def connect(self):
-        meta = self
-
-        class Connection:
-            def execute(self, sql, params):
-                if sql.startswith("SELECT value"):
-                    value = meta.rows.get(params[0])
-                    return SimpleNamespace(fetchone=lambda: {"value": value} if value is not None else None)
-                if sql.startswith("SELECT key"):
-                    rows = [{"key": key, "value": meta.rows[key]} for key in params[0] if key in meta.rows]
-                    return SimpleNamespace(fetchall=lambda: rows)
-                if meta.rows.get(params[0]) == params[1]:
-                    return SimpleNamespace(rowcount=0)
-                meta.rows[params[0]] = params[1]
-                meta.writes += 1
-                return SimpleNamespace(rowcount=1)
-
-            def commit(self):
-                return None
-
-        yield Connection()
+def account_observations():
+    from management_common.portal.database import portal_database
+    db = portal_database(schema="execution_accounts")
+    with db.transaction() as connection:
+        connection.execute("""INSERT INTO registrations(account_id,provider,kind,route_id,max_concurrency,enabled,
+            version,created_at,created_by,updated_at,updated_by)
+            VALUES ('test-default-efforts','claude','subscription_login','test-claude',1,true,1,now(),'test',now(),'test')""")
+    from management_portal.execution.scheduler.changes import SchedulerChanges
+    return SchedulerChanges(db)
 
 
-def _result(effort: str, route: str = "claude_one") -> dict:
-    return {"backend_route_id": route,
+def _result(effort: str, route: str = "test-claude") -> dict:
+    return {"provider": "claude", "backend_route_id": route,
             "usage": {"reasoningEffort": effort, "providerDefaultEffort": {"model": "claude-opus-5-5", "effort": effort}}}
 
 
 def test_the_catalog_offers_the_last_observed_default_of_its_route() -> None:
     """运行时目录按账号路由和模型提供最近观测到的默认强度"""
-    meta = _Meta()
+    meta = account_observations()
     assert provider_default_efforts.record(meta, _result("medium"))
     # The same default again is not rewritten: a write wakes the Scheduler.
     assert not provider_default_efforts.record(meta, _result("medium"))
-    assert meta.writes == 1
     # A turn that requested its effort leaves the default alone.
-    assert not provider_default_efforts.record(meta, {"backend_route_id": "claude_one", "usage": {"reasoningEffort": "max"}})
+    assert not provider_default_efforts.record(meta, {"provider": "claude", "backend_route_id": "test-claude", "usage": {"reasoningEffort": "max"}})
 
-    catalog = {"backend_route_id": "claude_one", "models": ["claude-opus-5-5", "claude-haiku-4-5"],
+    catalog = {"provider": "claude", "backend_route_id": "test-claude", "models": ["claude-opus-5-5", "claude-haiku-4-5"],
                "efforts_by_model": {"claude-opus-5-5": ["low", "medium", "high"], "claude-haiku-4-5": []}}
     assert provider_default_efforts.apply(meta, catalog)["default_efforts_by_model"] == {"claude-opus-5-5": "medium"}
 
     # The Provider changed its default: the next such turn shows it.
     provider_default_efforts.record(meta, _result("high"))
-    nested = {"backends": [{"routes": [{"backend_route_id": "claude_one",
+    nested = {"backends": [{"backend":"claude","routes": [{"provider": "claude", "backend_route_id": "test-claude",
                                         "efforts_by_model": {"claude-opus-5-5": ["low", "medium", "high"]}},
-                                       {"backend_route_id": "claude_two",
+                                       {"provider": "claude", "backend_route_id": "claude_two",
                                         "efforts_by_model": {"claude-opus-5-5": ["low", "medium", "high"]}}]}]}
     routes = provider_default_efforts.apply(meta, nested)["backends"][0]["routes"]
     assert routes[0]["default_efforts_by_model"] == {"claude-opus-5-5": "high"}
@@ -147,11 +126,11 @@ def test_the_catalog_offers_the_last_observed_default_of_its_route() -> None:
 
 def test_a_declared_default_or_an_unoffered_effort_is_not_replaced() -> None:
     """Provider 声明的默认强度优先；模型未提供的强度不作为默认显示"""
-    meta = _Meta()
+    meta = account_observations()
     provider_default_efforts.record(meta, _result("xhigh"))
-    declared = {"backend_route_id": "claude_one", "efforts_by_model": {"claude-opus-5-5": ["low", "xhigh"]},
+    declared = {"provider": "claude", "backend_route_id": "test-claude", "efforts_by_model": {"claude-opus-5-5": ["low", "xhigh"]},
                 "default_efforts_by_model": {"claude-opus-5-5": "low"}}
-    unoffered = {"backend_route_id": "claude_one", "efforts_by_model": {"claude-opus-5-5": ["low", "high"]}}
+    unoffered = {"provider": "claude", "backend_route_id": "test-claude", "efforts_by_model": {"claude-opus-5-5": ["low", "high"]}}
 
     assert provider_default_efforts.apply(meta, declared)["default_efforts_by_model"] == {"claude-opus-5-5": "low"}
     assert "default_efforts_by_model" not in provider_default_efforts.apply(meta, unoffered)

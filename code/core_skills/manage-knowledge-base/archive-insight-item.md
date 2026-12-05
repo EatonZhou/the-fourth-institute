@@ -4,4 +4,4 @@
 
 在 insight、thinking 与相邻主题中查重，正文直接说明发现，保留理解它所必需的场景、证据与适用范围，不机械补分析栏目。
 
-用户要求保存时，按 `./knowledge-base-rules.md` 提交 title 与 body，由服务维护身份和审计。材料引用写入支持的 links；旧的加粗冒号标记已不再使用。
+用户要求保存时，按 `./knowledge-base-rules.md` 提交 title 与 body，由服务维护身份和审计。材料引用写入支持的 links。

@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 41
+  number: 42
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-12-05T09:25:50Z"
+  updated_at: "2026-12-05T19:21:37Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -37,16 +37,16 @@ links:
   - /opt/tfi/the-fourth-institute-dev/code/scripts/portal_services.py
   - /opt/tfi/the-fourth-institute-dev/code/tests/core/execution/test_execution_service_contracts.py
   related:
-  - decision_f1331d57be89
-  - decision_3dd52c0692c1
+  - docs/usage/token-usage.md
+  - docs/routing/codex-account-routing.md
   - decision_4527448ad07f
   - decision_96a887d83e8a
-  - decision_d40f59f5508f
+  - docs/accounts/execution-accounts.md
   - decision_6ad0384e020d
   - decision_8ac0b5a6c0e5
   - decision_075f66430606
-  - decision_91eb3626d323
-  - decision_425e428410e0
+  - docs/providers/session-binding.md
+  - docs/providers/adapter-contract.md
   - decision_b1ab45c4b3ec
   - decision_5c62deb8253a
   - decision_ef1d6c925955
@@ -58,7 +58,7 @@ links:
 
 ExecutionService 是 Portal 中统一执行模型请求的后台服务。Resident 回复一条消息、Paper 页面生成摘要、定时与自动触发的工作调用模型，都会向它提交一次“模型执行”，然后用同一个执行 ID 查询进度、追加输入、取消、等待和读取结果。提交方只关心自己的业务对象；模型服务供应方（Provider，例如 Codex、Claude Code、Kimi Code）的进程、账号容量、崩溃恢复和执行内容的保存都由 ExecutionService 负责。
 
-本文说明 ExecutionService 在 Portal 中的位置、由哪些组件组成、一次模型执行怎样流过这些组件，以及进程失联或重启后怎样恢复。每个远程调用方法的参数、返回和错误见 decision_6ad0384e020d；Scheduler 的排队与租约见 decision_8ac0b5a6c0e5；执行账号见 decision_d40f59f5508f。
+本文说明 ExecutionService 在 Portal 中的位置、由哪些组件组成、一次模型执行怎样流过这些组件，以及进程失联或重启后怎样恢复。每个远程调用方法的参数、返回和错误见 decision_6ad0384e020d；Scheduler 的排队与租约见 decision_8ac0b5a6c0e5；执行账号见 docs/accounts/execution-accounts.md。
 
 ## 先理解一次模型执行
 
@@ -70,10 +70,10 @@ ExecutionService 是 Portal 中统一执行模型请求的后台服务。Residen
 - **队列**：已经保存在数据库中、等待执行进程领取的请求。**Scheduler**（持久调度器）拥有队列，按账号容量、优先级、提交者之间的公平性和同一会话串行的要求，决定下一条由谁执行。
 - **Worker**：实际运行模型调用的进程。Worker 领取一条执行时，Scheduler 发给它一份**领取资格**（claim）：Worker ID、一个随机的领取令牌和一个到期时间（**租约**）。只有持有当前有效资格的 Worker 可以开始执行、续租、上报事件、保存恢复点或提交结果；资格失效后，旧 Worker 的任何写入都被拒绝。
 - **Runtime（ExecutionRuntime）**：Worker 内按固定顺序完成一次执行的编排器：准备会话，记录输入，调用 Provider，保存恢复点，写入执行内容，最后更新会话地址。
-- **Provider 会话与会话地址**：Provider 自己的 thread 或 session 称为 Provider 会话；Portal 用稳定的会话地址 `binding_id` 指向它，业务代码因此不依赖 Provider 内部 ID。两者的对应关系由 SessionManager 维护（decision_91eb3626d323）。
+- **Provider 会话与会话地址**：Provider 自己的 thread 或 session 称为 Provider 会话；Portal 用稳定的会话地址 `binding_id` 指向它，业务代码因此不依赖 Provider 内部 ID。两者的对应关系由 SessionManager 维护（docs/providers/session-binding.md）。
 - **恢复点（checkpoint）**：Scheduler 为运行中的执行保存的恢复位置，说明 Provider 是否已经接收输入、是否已经完成，以及继续写入执行内容所需的最小状态。
 - **AgentData**：保存输入、模型输出、工具调用、上下文和最终结果的内容存储（decision_b1ab45c4b3ec），回答“这次执行产生了什么”。Scheduler 的 PostgreSQL 回答“这次执行现在由谁运行、能否取消、是否需要恢复”。两边用 `execution_id` 对齐。
-- **用量**：执行消耗的 token。AgentData 保存执行的唯一身份、生命周期、输入归属与单次执行最终报告的用量；Scheduler 按 UTC 小时累计用量账本，供 Home 页和运营查询使用（decision_f1331d57be89）。
+- **用量**：执行消耗的 token。AgentData 保存执行的唯一身份、生命周期、输入归属与单次执行最终报告的用量；Scheduler 按 UTC 小时累计用量账本，供 Home 页和运营查询使用（docs/usage/token-usage.md）。
 
 ## 设计点
 
@@ -98,7 +98,7 @@ ExecutionService 是 Portal 中统一执行模型请求的后台服务。Residen
 
 agent.executions 保存唯一的 execution_id 与执行生命周期；agent.execution_inputs 保存合并或追加到该执行的输入。Resident 开始准备即建立 Execution，准备失败仍留下终态。Scheduler 的队列行保存领取资格、租约、重试及事件投递工作，使用同一 execution_id；它与 AgentData 的状态在同一数据库事务中提交。
 
-Lineage 的 resident_execution_work 协调准备、提交、观察、停止和确认，resident_execution_release_work 保存未完成的释放。工作完成后清理这两类协调行，执行历史由 AgentData 保留。不另建 job、turn、mailbox round 或 invocation 的 Resident 执行账本。Trigger Path 自己保存事件起因、步骤与对 Execution 的引用，Resident 输出触发的新 Event 建立新的路径。
+Lineage 的 resident_execution_work 协调准备、提交、观察、停止和确认，统一执行释放任务 保存未完成的释放。工作完成后清理当前执行协调行并结束释放任务，执行历史由 AgentData 保留。不另建 job、turn、mailbox round 或 invocation 的 Resident 执行账本。Trigger Path 自己保存事件起因、步骤与对 Execution 的引用，Resident 输出触发的新 Event 建立新的路径。
 
 
 ExecutionSettings 持有执行观察开关的本地持久投影。重复打开已具备完整结构的设置表不执行结构变更；初始化仅为确实缺失的字段执行升级，并保留已有开关值与管理归属。正常读取和服务恢复不能因无需变更的 DDL 申请排他表锁而与在线备份互相阻塞。Lineage 继续通过同一设置接口恢复工作流投影，不承担设置表的存储迁移细节。
@@ -112,12 +112,12 @@ ExecutionSettings 持有执行观察开关的本地持久投影。重复打开�
 | ExecutionServiceServer | 独立进程中的 RPC 服务端，持有 Scheduler、提交准备器、账号观察器、通知发布器，并运行定期维护 | 进程内 |
 | ExecutionPreparation（提交准备器） | 入队前校验请求，为持续会话解析执行账号和路由 | 不保存 |
 | Scheduler | 队列、优先级、领取资格、租约、取消、Worker 登记、运行中输入、账号额度状态和小时用量账本 | Scheduler PostgreSQL |
-| AccountMonitor | 定时读取各执行账号的额度、余额和历史用量（decision_d40f59f5508f） | 进程内样本；历史用量存 PostgreSQL |
+| AccountMonitor | 定时读取各执行账号的额度、余额和历史用量（docs/accounts/execution-accounts.md） | 进程内样本；历史用量存 PostgreSQL |
 | ExecutionWorker | 领取执行，维持心跳和控制循环，调用 Runtime，用当前领取令牌提交结果 | 只持有当前资格的进程内状态 |
 | WorkerManager | 启动新一代 Worker、检查就绪、切换领取权、让旧 Worker 退出并处理遗留资格（decision_075f66430606） | 健康文件 |
 | ExecutionRuntime | 规定会话准备、Provider 调用、内容写入和完成提交的顺序 | 不保存 |
-| SessionManager | 把会话地址解析为 Provider 会话，执行成功后更新对应关系（decision_91eb3626d323） | AgentData |
-| Provider Adapter | 把统一请求翻译成 Codex、Claude Code、Kimi Code、DeepSeek Harness 或 Chat Completion 的原生协议、事件和中断（decision_425e428410e0） | 不保存 |
+| SessionManager | 把会话地址解析为 Provider 会话，执行成功后更新对应关系（docs/providers/session-binding.md） | AgentData |
+| Provider Adapter | 把统一请求翻译成 Codex、Claude Code、Kimi Code、DeepSeek Harness 或 Chat Completion 的原生协议、事件和中断（docs/providers/adapter-contract.md） | 不保存 |
 | Agent Harness | 在一次 Provider 调用周围增加上下文治理、工具治理和恢复能力（decision_5c62deb8253a） | 插件自己的产物与效果账本 |
 | AgentDataProjector | 把输入、Provider 观察、工具、压缩、输出与用量写入 AgentData；生命周期由接纳协调者和 Scheduler 负责 | AgentData |
 
@@ -153,7 +153,7 @@ Dev 与 Release 两个部署各有一个 ExecutionService 进程和自己的 Uni
 
 1. 业务调用方构造带稳定 `execution_id` 的请求，并把这个 ID 写入自己的业务记录。
 2. facade 通过 Unix socket 提交请求；服务不可达时每 250 毫秒用同一个 ID 重试。
-3. 提交准备器校验请求。使用 Provider 路由约束的隔离 Chat Completion 请求，还要按 LLM API Registry 核对约束（decision_6ad0384e020d）。持续会话请求由对应 Provider 的账号适配器解析执行账号：已有会话沿用它原来的路由；新会话没有指定路由时，使用适配器的默认账号，例如 Codex 按账号目录选择新会话的默认账号（decision_3dd52c0692c1）。
+3. 提交准备器校验请求。使用 Provider 路由约束的隔离 Chat Completion 请求，还要按 LLM API Registry 核对约束（decision_6ad0384e020d）。持续会话请求由对应 Provider 的账号适配器解析执行账号：已有会话沿用它原来的路由；新会话没有指定路由时，使用适配器的默认账号，例如 Codex 按账号目录选择新会话的默认账号（docs/routing/codex-account-routing.md）。
 4. 新请求准备完成后保存为 `queued`；重复提交在准备前已返回原记录。
 5. 激活中、具备相应能力的 Worker 领取它，得到领取令牌和租约，再调用 `start` 把状态改为 `running`，交给 Runtime。
 6. Runtime 先由 SessionManager 准备会话，再由 AgentDataProjector 记录本次输入。已经被取消的执行在这里结束，不会调用 Provider。
@@ -212,7 +212,7 @@ Provider 的原生事件先由 `execution/event_projection.py` 转换成统一�
 
 页面需要的摘要由 `portal_chat_workspace_projection.py` 在副本上生成，包括截断和空白压缩。调整页面展示长度不会改变执行输出、已保存的活动、消息身份或重放结果。活动日志的总量和保留期是单独的存储策略；历史中已经丢失的内容无法由展示层重建。
 
-Agent Harness 插件的计划、开关、原生控制和技术续跑属于执行层，分别由 Harness、Runtime、SessionManager 和 Provider Adapter 负责。符合策略的续跑（例如 Provider 出错后发送 `continue`）在原执行和原 Provider 会话内完成，受取消、恢复点、插件自己的次数上限和 Adapter 的连续无进展预算约束（decision_425e428410e0）。策略禁止、被取消、不可恢复或预算用完时，执行提交真实的终态。
+Agent Harness 插件的计划、开关、原生控制和技术续跑属于执行层，分别由 Harness、Runtime、SessionManager 和 Provider Adapter 负责。符合策略的续跑（例如 Provider 出错后发送 `continue`）在原执行和原 Provider 会话内完成，受取消、恢复点、插件自己的次数上限和 Adapter 的连续无进展预算约束（docs/providers/adapter-contract.md）。策略禁止、被取消、不可恢复或预算用完时，执行提交真实的终态。
 
 SocietyService 决定业务上何时提交工作、何时请求取消、怎样使用终态结果。它可以把用户的运行设置转交给执行层，但不解释插件默认值、恢复资格和技术计数，也不会在执行失败后自动生成一条新的 `continue` 用户输入。用户明确要求继续，或 Lineage 流程决定重试，都作为新的业务输入提交，并带有可追溯的业务来源。
 
@@ -224,7 +224,7 @@ SocietyService 决定业务上何时提交工作、何时请求取消、怎样�
 
 ## 执行账号
 
-ExecutionService 维护账号目录、额度与余额观察、并发、发送间隔及 Close 设置。AccountMonitor 提供带时间和完整性的样本，Society 在后台维护关联 Resident 的持久 intake。Scheduler 按容量键执行并发与间隔限制。完整账号规则和 accounts.* 接口见 decision_d40f59f5508f 所指正式正文。
+ExecutionService 维护账号目录、额度与余额观察、并发、发送间隔及 Close 设置。AccountMonitor 提供带时间和完整性的样本，Society 在后台维护关联 Resident 的持久 intake。Scheduler 按容量键执行并发与间隔限制。完整账号规则和 accounts.* 接口见 docs/accounts/execution-accounts.md 所指正式正文。
 
 ## 相邻 Design
 

@@ -254,7 +254,6 @@ def test_account_details_reads_current_states_without_reopening(resident_record,
     resident_execution_work.write(resident_record, {"queue": [{"user_message_id": f"queued-{i}"} for i in range(5)]})
     before = resident_record_domain.find_resident(resident_id)
     quota.update(status="available", remaining_percent=80)
-    execution_client.configure_binding_quota_overrides.reset_mock()
 
     result = LocalSocietyService().resident.get_account_resident_summary("codex_zero", actor="CASE-A")
 
@@ -268,7 +267,6 @@ def test_account_details_reads_current_states_without_reopening(resident_record,
     assert result["closed_resident_ids"] == [resident_id]
     assert resident_record_domain.find_resident(resident_id) == before
     assert resident_record_domain.resident_intake_state(before) == "closed"
-    execution_client.configure_binding_quota_overrides.assert_not_called()
 
 
 def test_account_details_preserves_counts_when_quota_unavailable(resident_record, monkeypatch):
@@ -418,8 +416,8 @@ def test_quota_override_survives_stale_record_saves(resident_record, monkeypatch
     assert not closed["quota_reserve_override"]["enabled"]
 
 
-def test_quota_override_repairs_failed_sync_and_releases_existing_execution(resident_record, monkeypatch, tmp_path):
-    """额度覆盖重试同步、手动关闭接单均保留已受理的执行"""
+def test_resident_quota_override_releases_existing_execution(resident_record, monkeypatch, tmp_path):
+    """额度覆盖更新后可领取已受理的执行，手动关闭接单保留该执行"""
     import time
 
     from management_portal.execution.providers.codex.quota import quota_sample
@@ -437,16 +435,12 @@ def test_quota_override_repairs_failed_sync_and_releases_existing_execution(resi
     )
     scheduler.submit(request)
     assert scheduler.snapshot(request.execution_id)["scheduler"]["queue_reason"] == "ready"
-    sync = mock.Mock(side_effect=RuntimeError("offline"))
-    monkeypatch.setattr(execution_client, "configure_binding_quota_overrides", sync)
     monkeypatch.setattr(execution_client, "health", lambda: {"scheduler": scheduler.health()})
     result = resident_protocol.change_resident_state(resident_id, "CASE-A", state_domain="intake", transition="open")
-    assert result["quota_override_pending"]
+    assert not result.get("quota_override_pending")
     opened = resident_record_domain.find_resident(resident_id)
     assert opened["quota_reserve_override"]["enabled"]
     assert resident_record_domain.resident_intake_state(opened) == "open"
-    sync.side_effect = scheduler.configure_binding_quota_overrides
-    resident_input_queue_domain.sync_resident_quota_overrides([opened])
     claimed = scheduler.claim(worker_id="quota-test", capabilities=["agent_session:codex"])
     assert claimed["execution"]["execution_id"] == request.execution_id
     scheduler.update_account_quota("zero", quota_sample({"rateLimits": {"primary": {"usedPercent": 100}}}, observed_at=time.time()))

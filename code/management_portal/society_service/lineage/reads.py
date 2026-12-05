@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from management_portal.hatg.slow_call_profile import track
+
 from copy import deepcopy
 from typing import Any, Mapping
 
@@ -109,7 +111,7 @@ def get_lineage_program_resource_projection(
         definition, suffix,
     )
     return {
-        "schema": "tfi.lineage-program-resource.v1",
+        "schema": "tfi.lineage-program-resource",
         "resource_id": lineage_id,
         "namespace": namespace,
         "item_id": item_id,
@@ -125,7 +127,7 @@ def get_family_resource_projection(resource_id: str) -> dict[str, Any]:
         records = family_storage.resource_records(connection, resource_ids=[resource_id])
     if not records:
         raise KeyError(resource_id)
-    return {"schema": "tfi.family-resource.v1", **records[0]}
+    return {"schema": "tfi.family-resource", **records[0]}
 
 
 def get_lineage_resource_projection(lineage_id: str) -> dict[str, Any]:
@@ -188,6 +190,7 @@ def _current_lineage_view_for_read(lineage_id: str, actor: str) -> tuple[dict[st
     return lineage_read_cache.current_lineage_view_for_read(lineage_id, actor, ports=_read_projection_ports())
 
 
+@track("lineage", "GetResidentSidebar", scope="lineage_catalog")
 def list_lineages(actor: str) -> dict[str, Any]:
     actor_id = _safe_actor(actor)
     can_manage = _actor_can_manage_lineages(actor_id)
@@ -197,10 +200,13 @@ def list_lineages(actor: str) -> dict[str, Any]:
         id_field="lineage_id",
         actor=actor_id,
     )
-    visible = [
-        payload for payload in hydrated
-        if _actor_can_manage_lineage(payload, actor_id, operation="read")
-    ] if can_manage else []
+    from management_portal import permission_system
+    candidates = [row for row in hydrated
+                  if can_manage and lineage_access_policy.personal_scope_allows(row, actor_id, operation="read")]
+    decisions = permission_system.allows_calls(actor_id, "GetLineage", [
+        {"lineage_id": row["lineage_id"]} for row in candidates
+    ])
+    visible = [row for row, allowed in zip(candidates, decisions, strict=True) if allowed]
     graph_summaries = catalog.listing_graph_summaries([
         str(payload["lineage_id"]) for payload in visible
     ])
@@ -269,7 +275,7 @@ def list_resident_discovery_catalog(actor: str) -> dict[str, Any]:
         if projected is not None:
             active.append(projected)
     return {
-        "schema": "tfi.resident-discovery-catalog.v1",
+        "schema": "tfi.resident-discovery-catalog",
         "residents": sorted(active, key=lambda item: item["resident_id"]),
     }
 
@@ -288,7 +294,7 @@ def list_removed_discovery_residents(actor: str, resident_ids: list[str]) -> dic
     requested = sorted({str(item or "").strip() for item in resident_ids or [] if str(item or "").strip()})
     live = resident_catalog.get_catalog().state_store.live_resident_ids(requested)
     return {
-        "schema": "tfi.resident-discovery-removed.v1",
+        "schema": "tfi.resident-discovery-removed",
         "resident_ids": [resident_id for resident_id in requested if resident_id not in live],
     }
 

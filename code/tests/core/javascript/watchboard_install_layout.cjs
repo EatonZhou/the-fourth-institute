@@ -9,7 +9,7 @@ const {HATG_PANEL_STYLES} = require('./hatg_panel_styles.cjs');
 const {chromium} = require("../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright");
 const root = path.resolve(__dirname, '../../../management_portal/static');
 const parts = {};
-for (const file of ['hatg_panel_mount.js', 'portal_resident_service.js', 'lineage_workbench.js', ...workbenchModuleFiles()]) {
+for (const file of ['hatg_panel_mount.js', 'portal_resident_service.mjs', 'lineage_workbench.mjs', ...workbenchModuleFiles()]) {
   const source = fs.readFileSync(fixtureStaticPath(file), 'utf8');
   traverse(babelParse(source), {
     FunctionDeclaration(p) {

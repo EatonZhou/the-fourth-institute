@@ -1,5 +1,6 @@
 """Antigravity subscription accounts: native OAuth and discovered model catalogs."""
 from __future__ import annotations
+from management_common.clock import utc_now
 
 import json
 import queue
@@ -266,7 +267,7 @@ def observe_account(account_id):
                 cancel_resource(lambda: client.close(timeout=1)):
             handshake = client.initialize()
             authenticated = client.call("authenticate", {"methodId": "oauth-personal"})
-            sample.update(login_observation="logged_in", login_observed_at=datetime.now(timezone.utc).isoformat())
+            sample.update(login_observation="logged_in", login_observed_at=utc_now().isoformat())
             try:
                 # Keep quota traffic separate from business history, but reuse
                 # its own native session across queries and process restarts.
@@ -337,7 +338,7 @@ def observe_account(account_id):
             return sample
     except AuthenticationRequired:
         return {"status": "unknown", "rate_limits": [], "login_observation": "logged_out",
-                "login_observed_at": datetime.now(timezone.utc).isoformat()}
+                "login_observed_at": utc_now().isoformat()}
     except AcpError:
         raise ValueError("Antigravity authentication status is unavailable") from None
 

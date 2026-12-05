@@ -18,8 +18,8 @@ const PORTAL = path.dirname(STATIC);
 const PAGE_SCRIPTS = [
   'portal_state.js', 'portal_text.js', 'portal_translations.js', 'portal_i18n.js', 'portal_page_state.js',
   'portal_api.js', 'portal_instruction_client.js', 'portal_identity.js', 'portal_society_service.js',
-  'portal_resident_discovery_service.js', 'portal_overlay.js', 'portal_ui_primitives.js', 'portal_ui.js',
-  'portal_workbench_context.js', ...portalWorkbenchScripts(STATIC), 'lineage_workbench_controller.js',
+  'portal_resident_discovery_service.mjs', 'portal_overlay.js', 'portal_ui_primitives.js', 'portal_ui.js',
+  'portal_workbench_context.js', ...portalWorkbenchScripts(STATIC), 'lineage_workbench_controller.mjs',
 ];
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -61,7 +61,7 @@ async function mountPanel() {
     .map(file => file.replace(/\.mjs$/, '.js'));
   const vendors = ['projection_libraries/portal-graph/1.0.0/geometry.js','vendor/d3/d3.v7.9.0.min.js'];
   for (const file of vendors) window.eval(fs.readFileSync(path.join(STATIC, file), 'utf8'));
-  for (const file of new Set(['portal_json.js', ...PAGE_SCRIPTS, ...parts])) {
+  for (const file of new Set(['portal_json.mjs', ...PAGE_SCRIPTS, ...parts])) {
     window.eval(vmScript(file) + `\n//# sourceURL=${file}`);
   }
   // The template's stylesheet has no effect without layout.

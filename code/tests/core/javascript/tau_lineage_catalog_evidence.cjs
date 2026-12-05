@@ -7,7 +7,7 @@ const code=process.env.TAU_CODE_ROOT||path.resolve(__dirname,'../../..'),portal=
 const {readLineageCatalogSurface:read}=require(path.resolve(__dirname, "../../../management_portal/features/test_framework/tau_lineage_catalog_evidence"));
 const {chromium}=require(path.resolve(__dirname, "../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright"));
 const python=s=>execFileSync(process.env.TFI_TEST_PYTHON || 'python3',['-c',s],{cwd:code,encoding:'utf8'});
-const html=python('from management_portal.web import script_groups; print(script_groups.expand_document(open("management_portal/web/templates/lineage.html").read()))');
+const html=python('print(open("management_portal/web/templates/lineage.html").read())');
 const routes=python('from management_portal.resources.portal import portal_route_script; print(portal_route_script().decode())');
 (async()=>{
  // Keep the fixture's real SSE connection open. Closing an empty stream

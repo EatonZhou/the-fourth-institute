@@ -240,16 +240,16 @@ def test_crlf_and_quoted_project_preserve_body_bytes(relocation):
 def test_waiting_editor_resolves_new_location_under_stable_identity_lock(relocation, monkeypatch):
     import threading
     source, payload, _create, _permissions, _sync = relocation
-    resolved_old = threading.Event()
+    waiting = threading.Event()
     finished = threading.Event()
     failures = []
-    first = True
+    original_lock = kb.knowledge_identity_lock
+    def before_lock(resource_id):
+        waiting.set()
+        return original_lock(resource_id)
+    monkeypatch.setattr(kb, "knowledge_identity_lock", before_lock)
     def resolve(*args, **kwargs):
-        nonlocal first
         path = current()
-        if first:
-            first = False
-            resolved_old.set()
         return {"kb_id": KNOWLEDGE_ID, "path": str(path), "selected_path": str(path),
                 "selected_file_id": "primary", "type": "thinking", "project": "Destination"}
     monkeypatch.setattr(kb, "resolve_item_address", resolve)
@@ -265,7 +265,7 @@ def test_waiting_editor_resolves_new_location_under_stable_identity_lock(relocat
         thread = threading.Thread(target=edit)
         threads.append(thread)
         thread.start()
-        assert resolved_old.wait(1)
+        assert waiting.wait(1)
         assert not finished.wait(0.03)
     assert invoke(payload, callback)["status"] == "completed"
     threads[0].join(2)

@@ -3,9 +3,10 @@
 Registry documents stay authoritative. This inventory is a view, not another
 path index; callers enlist mutations in the object owner's transaction.
 """
+from management_common.tasks.kinds import cleanup_kind
 from management_common.tasks import store as task_store
 
-from datetime import datetime, timezone
+from management_common.clock import utc_now_offset_auto
 from pathlib import Path
 from contextlib import contextmanager
 
@@ -30,7 +31,7 @@ def request_projection_release(resource_id, *, actor, connection):
             from ..projection_release_store import enqueue_release
             writer.put(PROJECTION_RELEASES, resource_id, enqueue_release(connection, {
                 'resource_id': resource_id, 'actor': actor, 'attempts': 0, 'error': '',
-                'enqueued_at': datetime.now(timezone.utc).isoformat(),
+                'enqueued_at': utc_now_offset_auto(),
             }))
 
 
@@ -50,7 +51,7 @@ def suppress_removed(writer, collection, resource_id, entries):
     for entry in entries:
         path = str(Path(located_path(entry['path'])).resolve(strict=False))
         writer.put(IGNORE_COLLECTION, collection + ':' + path, {
-            'schema': 'tfi.resource-auto-ignores.v1', 'resource_type': collection,
+            'schema': 'tfi.resource-auto-ignores', 'resource_type': collection,
             'path': path, 'resource_id': resource_id, 'ignored_at': utc_now_iso(),
         })
 
@@ -93,7 +94,7 @@ def record_removal(conn, kind, resource_id, *, actor, title="", parent_id="", ow
     steps=list(routes)
     # Freeze the complete cascade in the deleting transaction. Only a row created
     # by this transaction may grow; a committed operation cannot acquire new victims.
-    task_kind = "deletion-cleanup." + deletions.SERVICES[service]
+    task_kind = cleanup_kind(service)
     admitted = task_store.Match(actor=actor, admitted_here=True)
     job = task_store.locked_task(conn, task_kind, cause, match=admitted)
     if job:

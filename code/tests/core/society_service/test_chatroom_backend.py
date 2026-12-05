@@ -1155,7 +1155,7 @@ def test_delivery_worker_registration_and_legacy_migration(lineage):
     room = chatroom_backend.create_chatroom(ALICE, [])["chatroom_id"]
     posted = chatroom_backend.post_message(ALICE, room, text(f"@{HELPER} 恢复"))
     delivery, = posted["deliveries"]
-    dict(contributions("business_tasks.handlers"))["chatroom"]()
+    dict(contributions("business_tasks.handlers.Web"))["chatroom"]()
     with tasks.database().transaction() as conn:
         row = conn.execute("DELETE FROM tasks WHERE kind=%s AND task_id=%s RETURNING payload, deadline_at",
                            (store.DELIVERY_TASK, delivery["id"])).fetchone()
@@ -1195,7 +1195,8 @@ def test_enqueue_failure_rolls_back_mention_and_delivery(lineage, monkeypatch):
     def fail(*args, **kwargs):
         raise RuntimeError("队列写入失败")
 
-    monkeypatch.setattr(chatroom_backend.business_tasks, "enqueue", fail)
+    from management_common.tasks import store as task_store
+    monkeypatch.setattr(task_store, "enqueue", fail)
     with pytest.raises(RuntimeError, match="队列写入失败"):
         chatroom_backend.post_message(ALICE, room, text(f"@{HELPER} 回复"))
     assert not chatroom_backend._store().get(room)["deliveries"]

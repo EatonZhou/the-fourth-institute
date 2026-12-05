@@ -1,4 +1,3 @@
-// @classic PortalChatWorkspaceForwardDialog
 export default (() => {
   // Forwarding chosen messages: the dialog picks a Resident in a Lineage or
   // project, by resident_id, or a Chatroom, with the targets the caller loads,

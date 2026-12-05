@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: 2026-10-17
 version:
-  number: 22
+  number: 23
   created_at: "2026-10-16T16:30:21Z"
   created_by:
     user: "weihao"
     agent: "resident_81d042763436"
-  updated_at: "2026-12-05T09:26:18Z"
+  updated_at: "2026-12-05T19:21:59Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -18,9 +18,9 @@ metaness: 2
 ai_generated: false
 links:
   source:
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_permission_schemes.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_permission_schemes.mjs
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_permission_schemes.css
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_management.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_management.mjs
   related:
   - decision_b820faf42218
   - decision_600ae27b0538

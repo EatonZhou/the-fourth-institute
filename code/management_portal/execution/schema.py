@@ -32,7 +32,15 @@ def install_execution_schema() -> None:
         install_notifications(connection, (CATALOG_STATE,))
     agent_database = portal_database(schema="agent")
     with agent_database.install_schema() as connection:
+        connection.execute("SELECT pg_advisory_xact_lock(hashtextextended(current_schema() || ':schema-init', 0))")
+        new_store = not connection.execute(
+            "SELECT 1 FROM information_schema.tables WHERE table_schema=current_schema() LIMIT 1"
+        ).fetchone()
         initialize_agent_data(connection)
+        if new_store:
+            connection.execute("ALTER TABLE provider_sessions ADD COLUMN usage_counted_until timestamptz")
+            connection.execute("ALTER TABLE agents ADD CONSTRAINT subagent_has_parent "
+                               "CHECK(sequence_kind <> 'subagent_trace' OR parent_agent_id IS NOT NULL)")
         from .resident.tool_prompt_store import DDL as tool_prompt_ddl
         connection.executescript(tool_prompt_ddl)
         install_reference_functions(connection)

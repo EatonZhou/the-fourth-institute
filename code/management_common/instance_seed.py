@@ -48,7 +48,7 @@ def read_source(repo):
     if source.is_symlink() or not source.resolve().is_relative_to(Path(repo).resolve()):
         raise ValueError('Seed source must be a regular directory')
     fixture = json.loads((source / 'fixture.json').read_text(encoding='utf-8'))
-    if set(fixture) != {'schema', 'projects', 'knowledge_project', 'knowledge', 'examples'} or fixture['schema'] not in ('tfi.minimal-seed-source.v1', 'tfi.minimal-seed-source.v2'):
+    if set(fixture) != {'schema', 'projects', 'knowledge_project', 'knowledge', 'examples'} or fixture['schema'] != 'tfi.minimal-seed-source':
         raise ValueError('Unsupported minimal seed fixture')
     ids = []
     for project in fixture['projects']:
@@ -60,18 +60,17 @@ def read_source(repo):
         ids.append(identity)
     if fixture['knowledge_project'] not in [p['id'] for p in fixture['projects'] if not p['optional']]:
         raise ValueError('Knowledge must belong to a required seed project')
-    legacy_fields = {'sha256'} if fixture['schema'] == 'tfi.minimal-seed-source.v1' else set()
     expected = {'fixture.json'}
     for row in fixture['knowledge']:
         path = Path(row['path'])
-        if (set(row) != {'path'} | legacy_fields or path.parts[:1] != ('knowledge',)
+        if (set(row) != {'path'} or path.parts[:1] != ('knowledge',)
                 or '..' in path.parts or path.suffix != '.md' or row['path'] in expected):
             raise ValueError('Invalid knowledge source')
         expected.add(row['path'])
     example_targets = set()
     for row in fixture['examples']:
         path, destination = Path(row['path']), Path(row['destination'])
-        if (set(row) != {'path', 'project', 'destination'} | legacy_fields or path.parts[:1] != ('examples',)
+        if (set(row) != {'path', 'project', 'destination'} or path.parts[:1] != ('examples',)
                 or '..' in path.parts or path.suffix not in {'.md','.py'} or row['path'] in expected
                 or destination.is_absolute() or '..' in destination.parts
                 or destination.parts[:1] != ('workspace',)
@@ -133,7 +132,7 @@ def build(repo, destination, *, include_examples=True):
         files = inventory(tree)
         sql_digest = next(row['sha256'] for row in files if row['path'] == 'database/distribution.sql')
         engineering = {
-            'schema': 'tfi.release-engineering.v1',
+            'schema': 'tfi.release-engineering',
             'supervisor_resident_id': '',
             'database': {'path': 'database/distribution.sql', 'format': 'postgresql-sql', 'sha256': sql_digest},
             'files': {'projects': 'data/projects'},
@@ -145,9 +144,9 @@ def build(repo, destination, *, include_examples=True):
             **resolve_targets({'target_platforms': ['linux', 'windows', 'macos']}, features),
         }
         source_digest = digest(json.dumps([engineering, projects, files], sort_keys=True).encode())
-        engineering['minimal_seed'] = {'schema': 'tfi.minimal-seed.v1', 'source_sha256': source_digest, 'projects': projects}
+        engineering['minimal_seed'] = {'schema': 'tfi.minimal-seed', 'source_sha256': source_digest, 'projects': projects}
         engineering['run_id'] = 'minimal-' + source_digest[:24]
-        document(tree / 'manifest.json', {'schema': 'tfi.instance-seed.v1', 'engineering': engineering, 'inventory': files})
+        document(tree / 'manifest.json', {'schema': 'tfi.instance-seed', 'engineering': engineering, 'inventory': files})
         # Destination is a disposable build/Release artifact, never an instance.
         previous = Path(temporary) / 'previous'
         if destination.exists():

@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-01'
 version:
-  number: 59
+  number: 60
   created_at: "2026-09-01"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-12-05T13:47:50Z"
+  updated_at: "2026-12-05T19:21:32Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -20,7 +20,7 @@ links:
   source:
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/hatg/catalog/resource.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/http_media_range.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_chat_workspace.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_chat_workspace.mjs
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_instruction_client.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/asgi.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/isa.py
@@ -32,9 +32,9 @@ links:
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_preview_contract.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_preview_runtime.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_preview_renderers.js
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_workspace_surface.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_workspace_surface.mjs
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_file_links.js
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/lineage_workbench.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/lineage_workbench.mjs
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/workspace_contracts.py
   - /opt/tfi/the-fourth-institute-dev/code/tests/features/paper/test_paper_registration_upload.py
   related:

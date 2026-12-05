@@ -3,6 +3,8 @@
 ``apps.actor`` is the workbench's creator; who may change a workbench is the
 permission system's answer, not a stored list."""
 from __future__ import annotations
+from management_common.tasks.kinds import TaskKind
+from datetime import timedelta
 from psycopg.types.json import Jsonb
 from management_common.database.time import instant, iso_time, decode_times
 
@@ -26,7 +28,10 @@ STATE = StateDeclaration(
                         cascade=("workbenches.versions",),
                         explicit_delete=("workbenches.preferences", "workbenches.role_requests")),),
     reads=(Reading("workbench:", "SDK progress and seen item keys"),),
-    tasks=("workbench.generation", "workbench.projection_release"),
+    tasks={
+        "workbench.generation": TaskKind("Web", timedelta(hours=24)),
+        "workbench.projection_release": TaskKind("Web", timedelta(hours=168)),
+    },
 )
 
 

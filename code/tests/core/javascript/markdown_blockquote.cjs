@@ -1,3 +1,4 @@
+const {fixtureScript} = require('../../support/native_fixture_modules.cjs');
 const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -36,7 +37,7 @@ function contract() {
   const { window } = dom;
   try {
     for (const name of ['portal_text.js', 'portal_ui_primitives.js', 'markdown.js']) {
-      window.eval(fs.readFileSync(fixtureStaticPath(name), 'utf8'));
+      window.eval(fixtureScript(fixtureStaticPath(name)));
     }
     const main = window.document.querySelector('main');
     main.innerHTML = window.MD.render(source);

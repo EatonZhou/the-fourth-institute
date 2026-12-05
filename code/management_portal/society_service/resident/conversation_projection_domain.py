@@ -99,7 +99,11 @@ def conversation_family_summaries(
         for resident_id, summary in summaries.items()
         if summary["actor_request_ids"]
     }
-    input_states = repository.latest_notifiable_input_states_for_messages(requests)
+    recent = {rid: ids[-16:] for rid, ids in requests.items()}
+    input_states = repository.latest_notifiable_input_states_for_messages(recent)
+    older = {rid: ids[:-16] for rid, ids in requests.items() if rid not in input_states and len(ids) > 16}
+    if older:
+        input_states.update(repository.latest_notifiable_input_states_for_messages(older))
     outcomes = family_facade.relayed_outcomes(requests)
     for facade_id, outcome in outcomes.items():
         own = input_states.get(facade_id) or {}

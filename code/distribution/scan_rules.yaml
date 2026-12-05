@@ -1,4 +1,4 @@
-schema: tfi.distribution-scan-rules.v1
+schema: tfi.distribution-scan-rules
 rules:
   laboratory-path: (?<![\w/])/(?:home|Users)/[^/\s"\x27<>]+(?:/[^\s"\x27<>]*)?|(?<![\w/])/(?:share|srv)(?=[/\s"\x27`]|$)
   private-address: (?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?:/\d{1,2})?(?![\w.])

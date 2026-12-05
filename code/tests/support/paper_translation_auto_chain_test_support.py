@@ -7,7 +7,7 @@ from management_portal.features.paper.translation_google import GoogleTimeout
 
 
 def failure(kind='connection_refused',status=None,code=''):
-    return {'status':'failed','result':{'error_code':code,'error':'synthetic failure','error_details':{'provider_transport':{'schema':'tfi.provider-transport.v1','source':'recorded_http_transport','error_kind':kind,'response':{'http_status':status}}}}}
+    return {'status':'failed','result':{'error_code':code,'error':'synthetic failure','error_details':{'provider_transport':{'schema':'tfi.provider-transport','source':'recorded_http_transport','error_kind':kind,'response':{'http_status':status}}}}}
 
 
 def setup(owner,snapshot=None):

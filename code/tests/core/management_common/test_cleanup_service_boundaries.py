@@ -177,12 +177,10 @@ def test_society_execution_failure_then_lost_reply(configured, monkeypatch):
     with portal_database(schema="resource_registry").install_schema() as c:
         deletions.initialize(c)
     with portal_database(schema="society").transaction() as c:
-        for table in ("wire_delivery_budgets", "wire_delivery_receipts"):
-            c.execute(f"CREATE TABLE {table}(lineage_id text, wire_id text)")
-            c.execute(f"INSERT INTO {table} VALUES ('home',%s)", (EDGE,))
+        c.execute("CREATE TABLE wire_delivery_budgets(lineage_id text, wire_id text)")
+        c.execute("INSERT INTO wire_delivery_budgets VALUES ('home',%s)", (EDGE,))
     with portal_database(schema="execution_runtime").install_schema() as c:
         c.execute("CREATE TABLE execution_actor_dispatch_state(actor text)")
-        c.execute("CREATE TABLE execution_store_meta(key text)")
         c.execute("INSERT INTO execution_actor_dispatch_state VALUES (%s)", (RID,))
     with portal_database(schema="agent").install_schema() as c:
         c.execute("CREATE TABLE provider_bindings(binding_id text)")

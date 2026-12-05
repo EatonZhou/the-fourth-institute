@@ -9,7 +9,7 @@ import re
 from . import layout, stage_progress
 from .projection_evidence import EVIDENCE, regular_file
 
-SCHEMA = 'tfi.projection-release-dependencies.v1'
+SCHEMA = 'tfi.projection-release-dependencies'
 DECLARATION = 'release-dependencies.json'
 
 

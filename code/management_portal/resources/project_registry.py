@@ -83,9 +83,7 @@ def load() -> dict[str, Any]:
     """The current registry; an empty registry when none was ever written."""
     store = get_registry_store()
     def load_current():
-        with store.writer(COLLECTION) as writer:
-            document, configuration = _migrate_tags(writer)
-            return _normalized({**document, "tag_vocab": configuration["tags"]})
+        return _read_project_registry(store)
 
     if store.database._current_connection() is not None:
         return load_current()
@@ -184,49 +182,29 @@ def tags_version(tags: list[dict[str, Any]]) -> str:
 
 
 def _tag_document(tags: object) -> dict[str, Any]:
-    # Migration preserves the exact historical list and its content token.
-    # New edits use normalized_tags; migration never silently normalizes data.
     if not isinstance(tags, list) or any(not isinstance(item, dict) for item in tags):
         raise RuntimeError("Knowledge tags must be an array of objects")
     return {"resource_id": KNOWLEDGE_TAGS_ID, "tags": copy.deepcopy(tags), "version": tags_version(tags)}
 
 
-def _migrate_tags(writer) -> tuple[dict[str, Any], dict[str, Any]]:
-    """Move the old list to its singleton in the Project owner's transaction.
+def _tags(configuration):
+    if configuration is None:
+        return _tag_document([])
+    if configuration != _tag_document(configuration.get("tags")):
+        from .errors import ResourceOperationError
+        raise ResourceOperationError("instruction.conflict", "知识标签单例数据不一致", 409,
+                                     details={"resource_id": KNOWLEDGE_TAGS_ID})
+    return configuration
 
-    Conflicting identities, versions or dual sources abort the transaction;
-    a concurrent constructor or writer uses the same collection lock.
-    """
-    from .errors import ResourceOperationError
 
-    raw = writer.get(COLLECTION, DOCUMENT_ID)
-    document = empty_registry() if raw is None else _only_known_fields(_normalized(raw))
-    configuration = writer.get(COLLECTION, KNOWLEDGE_TAGS_ID)
-    legacy = document.get("tag_vocab", [])
-    has_legacy = raw is not None and "tag_vocab" in raw
-    if configuration is not None:
-        expected = _tag_document(configuration.get("tags"))
-        if configuration != expected or (has_legacy and legacy != configuration["tags"]):
-            raise ResourceOperationError(
-                "instruction.conflict", "知识标签单例与旧登记冲突；未执行迁移", 409,
-                details={"resource_id": KNOWLEDGE_TAGS_ID},
-            )
-    else:
-        configuration = _tag_document(legacy)
-    # Validate everything above before changing either document.
-    if writer.get(COLLECTION, KNOWLEDGE_TAGS_ID) is None:
-        writer.put(COLLECTION, KNOWLEDGE_TAGS_ID, configuration)
-    document.pop("tag_vocab", None)
-    if has_legacy:
-        writer.put(COLLECTION, DOCUMENT_ID, document)
-    return document, configuration
+def _read_project_registry(reader):
+    records = reader.get_many(COLLECTION, [DOCUMENT_ID, KNOWLEDGE_TAGS_ID])
+    document = records.get(DOCUMENT_ID, empty_registry())
+    return _only_known_fields(_normalized({**document, "tag_vocab": _tags(records.get(KNOWLEDGE_TAGS_ID))["tags"]}))
 
 
 def knowledge_tags_configuration() -> dict[str, Any]:
-    """Read the singleton through its normal owner migration lifecycle."""
-    with get_registry_store().writer(COLLECTION) as writer:
-        _, configuration = _migrate_tags(writer)
-    return copy.deepcopy(configuration)
+    return _tags(get_registry_store().get(COLLECTION, KNOWLEDGE_TAGS_ID))
 
 
 def normalized_tags(value: object) -> list[dict[str, Any]]:
@@ -271,7 +249,7 @@ def replace_tags(value: object, *, expected_version: str | None = None) -> list[
     if expected_version is None:
         raise ValueError("知识标签更新必须提供 expected_version")
     with get_registry_store().writer(COLLECTION) as writer:
-        _, current = _migrate_tags(writer)
+        current = _tags(writer.get(COLLECTION, KNOWLEDGE_TAGS_ID))
         if str(expected_version) != current["version"]:
             raise TagsChanged(current["version"])
         updated = _tag_document(clean)
@@ -329,8 +307,7 @@ def mutate(*, before_commit: Callable[[dict[str, Any], Any], None] | None = None
     store = get_registry_store()
     changed = False
     with store.writer(COLLECTION) as writer:
-        document, configuration = _migrate_tags(writer)
-        before = _normalized({**document, "tag_vocab": configuration["tags"]})
+        before = _read_project_registry(writer)
         payload = copy.deepcopy(before)
         yield payload
         after = _only_known_fields(_normalized(payload))
@@ -353,7 +330,6 @@ def replace(payload: dict[str, Any]) -> None:
     with get_registry_store().writer(COLLECTION) as writer:
         # Explicit import replaces both owner documents in one transaction.
         # Normal Project edits cannot mutate the configuration projection.
-        _migrate_tags(writer)
         writer.put(COLLECTION, DOCUMENT_ID, clean)
         writer.put(COLLECTION, KNOWLEDGE_TAGS_ID, configuration)
     reset_cache_for_tests()

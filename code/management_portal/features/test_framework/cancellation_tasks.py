@@ -1,7 +1,7 @@
 """Recover cancellation of an accepted TAU input after the runner exits."""
+from management_common.tasks import runtime as task_runtime
 from management_common.tasks import store
 from management_common.terminal_status import TERMINAL_STATUSES
-from management_common.tasks import business_tasks
 from .tau_residents import TAU_ACTOR
 
 KIND = 'tau-input-cancellation'
@@ -44,4 +44,4 @@ def expired(message_id, payload, reason):
 def register_handlers():
     from management_portal.distribution.tasks import register_handlers as register_distribution
     register_distribution()
-    business_tasks.register(KIND, run, expired)
+    task_runtime.register(KIND, run, expired)

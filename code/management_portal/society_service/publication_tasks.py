@@ -1,4 +1,5 @@
 """Society-owned publication tasks admitted with their source transaction."""
+from management_common.tasks import runtime as task_runtime
 
 import logging
 import threading
@@ -6,8 +7,7 @@ from uuid import uuid4
 
 from management_common.tasks.schema import task_table as table
 from management_common.tasks import store
-from management_common.tasks.attempts import TaskFailure, attempt_scope
-from management_common.tasks import business_tasks
+from management_common.tasks.attempts import TaskFailure, TaskRetry, attempt_scope
 
 PROJECTION = "society.resident_projection"
 DELIVERY = "society.resident_delivery"
@@ -23,7 +23,7 @@ def after_commit(callback):
 
 
 def advance_after_commit(kind, task_id):
-    after_commit(lambda: business_tasks.advance(kind, task_id))
+    after_commit(lambda: task_runtime.advance(kind, task_id))
 
 
 def run_inline(kind, task_id, handler):
@@ -55,6 +55,8 @@ def run_inline(kind, task_id, handler):
     else:
         if isinstance(delay, TaskFailure):
             db.write(lambda c: store.finish(c, job, state="failed", error=delay.reason))
+        elif isinstance(delay, TaskRetry):
+            db.write(lambda c: store.finish(c, job, delay=delay.delay, error=delay.reason))
         else:
             db.write(lambda c: store.finish(c, job, delay=delay))
     finally:
@@ -65,11 +67,11 @@ def run_inline(kind, task_id, handler):
 
 def stage(connection, kind, task_id, payload, subject, actor="", *, immediate=False):
     if kind in {"society.resident_terminal", "society.followup"}:
-        # Old recipients removed acknowledged content. Their permanent action
-        # ID still fences redelivery even when the original facts are gone.
+        # Completed publications with discarded inputs retain their stable delivery ID.
+        # Publications with facts still go through enqueue's full conflict check.
         if connection.execute(
             f"SELECT 1 FROM {table()} WHERE kind=%s AND task_id=%s "
-            "AND result_ref ? 'legacy_content_acknowledged'",
+            "AND ended_at IS NOT NULL AND payload=jsonb_build_object('publication_id',task_id)",
             (kind, task_id),
         ).fetchone():
             return False
@@ -93,4 +95,4 @@ def register():
         (RELEASE, released_executions.run),
         (PROJECTION, resource_projection.run),
     ):
-        business_tasks.register(kind, handler, expired)
+        task_runtime.register(kind, handler, expired)

@@ -345,9 +345,7 @@ def test_candidate_retains_platform_settings_and_freezes_revision(
     from tests.support.session_restart_test_support import _model_api_restart
 
     with isolated_portal_case():
-        runtime_options = domain._session_restart_runtime_options
         record, operations, _ = (_model_api_restart if provider == 'provider_api' else _restart_domain)(monkeypatch)
-        monkeypatch.setattr(domain, '_session_restart_runtime_options', runtime_options)
         monkeypatch.setattr(resident_record_domain, 'sessions_path', lambda *_a: tmp_path)
         settings = resident_runtime_domain.read_resident_runtime_settings(record)
         from management_portal.resources.tool_store import register_tool

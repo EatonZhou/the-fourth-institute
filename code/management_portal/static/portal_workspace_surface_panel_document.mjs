@@ -1,4 +1,3 @@
-// @classic PortalWorkspaceSurfacePanelDocument
 export default (() => {
   "use strict";
 

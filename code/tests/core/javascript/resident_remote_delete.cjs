@@ -34,8 +34,8 @@ async function run(browser,patched){
    window.PortalUIPrimitives={randomUUID:()=>crypto.randomUUID()};
    window.PortalEvents={watchResident:()=>()=>{}};window.updates=[];
   });
-  for(const file of ['portal_api.js','portal_instruction_client.js','portal_resident_service.js','resident_projection.js','resident_protocol.js','portal_resident_runtime_controller.js']){
-   await p.addScriptTag({path:path.join(patched&&file==='portal_resident_service.js'?draft:code,'management_portal/static',file)});
+  for(const file of ['portal_api.js','portal_instruction_client.js','portal_resident_service.mjs','resident_projection.js','resident_protocol.js','portal_resident_runtime_controller.js']){
+   await p.addScriptTag({path:path.join(patched&&file==='portal_resident_service.mjs'?draft:code,'management_portal/static',file)});
   }
  }
  try{

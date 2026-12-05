@@ -16,7 +16,7 @@ from management_portal.features.paper import figure_extraction as paper_figure_e
 from tests.support.paper_figure_transactions_test_support import figure_store, run_figure
 
 
-RESULT_SCHEMA = 'tfi.paper.figure-explanation.result.v1'
+RESULT_SCHEMA = 'tfi.paper.figure-explanation.result'
 
 
 @pytest.mark.parametrize('page_number', [1, 2])

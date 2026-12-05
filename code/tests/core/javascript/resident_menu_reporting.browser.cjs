@@ -4,7 +4,7 @@ const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixtur
 const assert = require('node:assert/strict');
 const fs = require('node:fs'), path = require('node:path');
 const { chromium } = require("../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright");
-const { RESIDENT_MENU_SCRIPTS } = require('./resident_menu_scripts.cjs');
+const { loadMenuScript } = require('./resident_menu_scripts.cjs');
 const { PORTAL_COMPONENTS_STYLES } = require('./portal_components_styles.cjs');
 const root = path.resolve(__dirname, '../../../management_portal/static');
 const evidence = process.env.REPORTING_MENU_EVIDENCE;
@@ -24,8 +24,8 @@ const evidence = process.env.REPORTING_MENU_EVIDENCE;
       await page.addStyleTag({ path: fixtureStaticPath(name + '.css') });
     }
     for (const name of ['portal_text', 'portal_state', 'portal_translations', 'portal_i18n', 'portal_ui_primitives',
-      'portal_overlay', 'portal_ui', 'portal_detail_surface', 'portal_resident_avatar', 'portal_avatar_editor', ...RESIDENT_MENU_SCRIPTS]) {
-      await page.addScriptTag({ path: fixtureStaticPath(name + '.js') });
+      'portal_overlay', 'portal_ui', 'portal_detail_surface', 'portal_resident_avatar', 'portal_avatar_editor', 'portal_resident_menu']) {
+      await loadMenuScript(page, name);
     }
     await page.evaluate(async () => {
       PortalI18n.apply('zh-CN');
@@ -311,7 +311,7 @@ const evidence = process.env.REPORTING_MENU_EVIDENCE;
     await page.locator('#nodeJournalRows').getByText('Long-term fixture', {exact: true}).waitFor();
     assert.deepEqual(await page.locator('#nodeJournalRows > section > h4').allTextContents(), ['近期', '阶段', '长期']);
     for (const name of ['portal_model_api_settings', 'chat_workspace_runtime_settings']) {
-      await page.addScriptTag({path: path.join(root, name + '.js')});
+      await loadMenuScript(page, name);
     }
     await page.evaluate(() => {
       const api = PortalChatWorkspaceRuntimeSettings;

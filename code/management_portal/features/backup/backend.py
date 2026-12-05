@@ -59,7 +59,7 @@ def get_overview(actor: str) -> dict:
     root = load().root
     now = utc_now()
     return {
-        "schema": "tfi.resource-backup-overview.v2",
+        "schema": "tfi.resource-backup-overview",
         "generated_at": now.isoformat().replace("+00:00", "Z"),
         "daily_dump": _daily_copies(root / "database-dump-status.json", now),
         "daily_files": _daily_copies(root / "file-backup-status.json", now),

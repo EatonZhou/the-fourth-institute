@@ -4,7 +4,7 @@ const { staticPath: fixtureStaticPath } = require("../../support/frontend_fixtur
 
 const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path');
 const {chromium} = require("../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright");
-const {RESIDENT_MENU_SCRIPTS} = require('./resident_menu_scripts.cjs');
+const {loadMenuScript} = require('./resident_menu_scripts.cjs');
 const {HATG_PANEL_STYLES} = require('./hatg_panel_styles.cjs');
 const root = path.resolve(__dirname, '../../../management_portal/static');
 (async () => {
@@ -19,7 +19,7 @@ const root = path.resolve(__dirname, '../../../management_portal/static');
   });
   await page.goto('http://identity.fixture.invalid');
   for(const n of ['portal_design_system','portal_themes',...HATG_PANEL_STYLES,'lineage_function_blocks','portal_resident_menu']) await page.addStyleTag({url:'/static/'+n+'.css'});
-  for (const n of ['portal_text', 'portal_state', 'portal_translations', 'portal_i18n', 'portal_ui_primitives', 'portal_overlay', 'portal_ui', 'portal_detail_surface', 'portal_society_service', ...RESIDENT_MENU_SCRIPTS, 'portal_json', 'lineage_program']) await page.addScriptTag({url:'/static/'+n+'.js'});
+  for (const n of ['portal_text', 'portal_state', 'portal_translations', 'portal_i18n', 'portal_ui_primitives', 'portal_overlay', 'portal_ui', 'portal_detail_surface', 'portal_society_service', 'portal_resident_menu', 'portal_json', 'lineage_program']) await loadMenuScript(page, n);
     await loadHatgModules(page, ['lineage_graph']);
   await page.evaluate(()=> {
    const esc=PortalUIPrimitives.escapeHtml;

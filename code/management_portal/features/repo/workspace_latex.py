@@ -84,7 +84,7 @@ class _Preview:
         report = _json(self.report_path)
         available = self.output.is_file()
         return {
-            "schema": "tfi.repo-latex-build.v1", "id": self.repo_id,
+            "schema": "tfi.repo-latex-build", "id": self.repo_id,
             "path": self.path, "primary_file": self.path, "compiler": self.compiler,
             "status": "idle", "diagnostics": [], "log": "",
             "counts": {"all": 0, "error": 0, "warning": 0, "info": 0},

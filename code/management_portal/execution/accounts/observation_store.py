@@ -6,8 +6,9 @@ checked_at is not a new Provider observation: each window keeps its source time.
 No raw adapter responses, credentials, exception messages or model catalogs enter
 this store. History is not exposed through an unauthenticated web endpoint.
 """
+from management_common.clock import utc_now
 from contextlib import contextmanager
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 import math
 
 from management_common.portal.database import portal_database
@@ -248,7 +249,7 @@ class AccountObservationStore:
         if type(limit) is not int or not 1 <= limit <= 1000 or type(after_id) is not int or after_id < 0:
             raise ValueError('Invalid history page')
         start = instant(since)
-        end = instant(until or datetime.now(timezone.utc))
+        end = instant(until or utc_now())
         if start is None or end is None or start >= end:
             raise ValueError('Invalid history interval')
         with self.connection() as c:

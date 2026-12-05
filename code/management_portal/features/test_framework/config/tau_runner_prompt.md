@@ -44,7 +44,7 @@ WALL 工程使用本例 fixture_dir 内独占的新子目录。启动工作前�
 - Chat 刷新回访前保存目标 Resident 和原 message_id；用同一 Resident 的 visibleResidentChatRoots 与原消息行组成 targetLocator，刷新后从该行回读标记。若恢复超时，保留原请求和对象，记录当前面板再判断；无需重复发送。
 - 观察已受理输入的工具运行态时，给 portal.waitForRunningActivity 传准确的 scope、residentId 和 messageId。原输入已失败或取消时，助手以 tau.input_ended 结束观察，可直接回读其失败记录。
 - 开发投影首次进入等待当前架构 iframe 内的目标模块节点。切换进展或演化后等待所选对象的范围提示。取消宿主确认后，在原 iframe 内读回原草稿或可见错误，再决定是否刷新；分别记录取消、发送次数与草稿恢复。
-- Workspace 许可助手独占 evidence_dir/fixture-workspace-grants.json，用于核对和释放临时许可。将 prepare_workspace_access 的返回值另存为 workspace-permission-check.json。SearchResources 的匹配结果读取 result.items；按对应调用的 schema 核对。
+- Workspace 许可助手独占 evidence_dir/fixture-workspace-grants.json，用于核对和释放临时许可。prepare_workspace_access 自行将权限检查结果写入 workspace-permission-check.json，调用者直接使用返回值。SearchResources 的匹配结果读取 result.items；按对应调用的 schema 核对。
 - 普通 Society 布局可能隐藏 HATG。需要画布时使用 Show HATG 或当前导航入口；面板取完整 HATG region 或 section#hatgPane。等待用户要看的内容出现，别从按钮名称猜弹层 role。
 - CreateLineage成功后原生页面会自动打开首个New node表单；直接填写，不再点被模态层遮住的背景按钮。快捷 Fork 也可能已经打开子 Chat，先发现当前 Editor。
 - Chat 头部不一定显示 Session。需要完整 Session 时从 Resident Menu 读取；不要死等不存在的头部字段。

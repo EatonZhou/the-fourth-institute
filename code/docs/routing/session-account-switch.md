@@ -15,7 +15,7 @@ Resident 是 Portal 中有稳定身份的 AI 节点。它长期保留 ID、所�
 | 名称 | 含义 |
 | --- | --- |
 | 模型会话 | Provider 为一段连续对话保存的状态。重启和清空改变的是它，不是 Resident。 |
-| 会话绑定（Provider binding） | ExecutionService 的会话管理器（SessionManager，decision_91eb3626d323）保存的一条记录，说明 Resident 当前使用哪个 Provider、哪个账号路线和哪个会话，以及配置指纹、系统指令已附加的次数和 Agent Harness 工具状态。这些字段只能整体替换。 |
+| 会话绑定（Provider binding） | ExecutionService 的会话管理器（SessionManager，[SessionManager 与 Provider Binding](../providers/session-binding.md)）保存的一条记录，说明 Resident 当前使用哪个 Provider、哪个账号路线和哪个会话，以及配置指纹、系统指令已附加的次数和 Agent Harness 工具状态。这些字段只能整体替换。 |
 | 对话 | Portal 保存并在页面显示的用户消息和 Agent 回复。 |
 | 运行资料 | 当前任务、最近的错误、本轮用量、模型上下文窗口状态和会话的创建方式。当前控制事实由 Resident 与执行服务保存，已经结束的轮次和执行收据保存在持久运行记录中。 |
 | 接单开关 | Resident 是否开始执行新到的消息。关闭时消息仍被接收并排队，只是不开始执行（decision_2a3ff353165c）。 |
@@ -59,7 +59,7 @@ Resident Menu、Chat 运行摘要和 Family 成员共用运行设置面板。只
 | Fork 新 Resident | full、compacted、recent、message；默认 full，recent 要求 recent_rounds | 原创建/压缩初始化与首次输入流程 |
 | 同账号修改模型/effort | 不创建记忆交接 | 原生会话下一轮按新参数执行 |
 
-preserve 继承 canonical trace 的完整有效窗口，遵守已有压缩与清空边界，保留工具调用和结果。上下文校验、Segment 引用及首次输入种子复用原 Fork，不另建有界摘要实现。新迁移拒绝 native、local、smart、compact、visible、fresh；清空和压缩继续使用各自入口。Fork 的选择与交付合同见 decision_5bf5bfbd52cb。
+preserve 继承 canonical trace 的完整有效窗口，遵守已有压缩与清空边界，保留工具调用和结果。上下文校验、Segment 引用及首次输入种子复用原 Fork，不另建有界摘要实现。新迁移拒绝 native、local、smart、compact、visible、fresh；清空和压缩继续使用各自入口。Fork 的选择与交付合同见 [Resident Fork 的上下文继承与 Provider 选择](../providers/resident-fork.md)。
 
 Fork 和账号切换都注入目标自己的 Portal 核心规则、身份及既有配置。切换不重投失败或结果不明的旧输入，不重新执行历史工具。已提交的旧初始化和 compact/visible 材料继续按既有恢复协议处理；尚未送达的 native/local 记录使用完整 canonical 窗口。
 
@@ -67,15 +67,13 @@ Fork 和账号切换都注入目标自己的 Portal 核心规则、身份及既�
 
 账号资格和计费边界由既有自动切换策略决定，模型兼容规则不增加新账号种类的使用权限。真实失败恢复使用 Execution 的目录兼容规则，并把选定 model、reasoning_effort 显式写入同一个持久 RestartSession 意图，不依赖目标初始化的隐式默认值。
 
-自动切换先选同类型、支持原模型的可用账号，其中优先保留原 effort。没有同类型同模型的候选时，再按配置的后端顺序选择，使用目标目录支持的设置。固定 Provider/模型的 quota_switch_strategy 保持严格限定，不因兼容回退改变其模型。跨种类切换时，同 Provider 且目录仍提供原模型则保留；否则仅对已知轻量档建立 GPT Luna ↔ Claude Haiku 的对应。若目标提供多个同档模型，优先该档中的目标默认模型，否则使用目录的首个同档模型。其他模型族及没有对应档位的目标使用目标目录默认模型，不推测未登记模型的能力等级。
-
 Effort 首先保留原字面值；不支持时，按 none、minimal、low、medium、high、xhigh/max、ultra 的顺序选择不超过原强度的最高可用档（xhigh 与 max 为同档）。原值未知、未显式设置或没有可兼容档时，使用目标模型声明的默认 effort；未声明默认时传空值，由目标适配器采用其正常默认值。目标模型不提供 effort 时清空。兼容规则不绕过目标目录最终校验；目录失效、无有效默认模型或准备时能力变化导致校验失败，迁移失败并保留原任务，不偷偷改成另一个目标或重投输入。
 
 候选排序使用账号观察中的新鲜目录；持久迁移意图生成时，若该目录不新鲜则向现有 Provider 目录 owner 读取。最后由 RestartSession 在目标会话准备时再次验证，并沿原有配置版本栅栏提升绑定。模板是创建时配置来源，不会由迁移写回；已经漂移的 Resident 不通过后台批量覆盖模板来修正，应先核验其当前配置和迁移记录。
 
 ### 自动目标选择
 
-先在当前类别中保留当前模型，过滤不满足额度、权限、计费、可用性或模型支持条件的账号，再按用户配置的账号顺序选择。跨模型开启且同类同模型无合格目标时，按显式的「账号类别 · 指定模型」列表逐组查找。目标模型必须与该项一致；无匹配时保留原绑定并提供人工入口。执行前复核目标条件及设置版本。该方案替换上文自动恢复中的隐式模型回退，继续复用持久迁移、上下文交接与原输入恢复协议。
+先在当前类别中保留当前模型，过滤不满足额度、权限、计费、可用性或模型支持条件的账号，再按用户配置的账号顺序选择。跨模型开启且同类同模型无合格目标时，按显式的「账号类别 · 指定模型」列表逐组查找。目标模型必须与该项一致；无匹配时保留原绑定并提供人工入口。执行前复核目标条件及设置版本。切换复用持久迁移、上下文交接与原输入恢复协议。
 
 ### 自动额度交接
 
@@ -154,7 +152,7 @@ Model API 继续使用统一设置与已登记路线 ID，配置目录展示其�
 
 ### 状态归属
 
-- SocietyService 保存 Resident 身份、owner 权限、接单开关、有限重启记录和生命周期队列；当前执行配置由 `resident_execution_configuration` 唯一拥有，不由 `runtime/settings.json`、Resident 顶层模型字段或 Conversation 的设置副本决定。
+- SocietyService 保存 Resident 身份、owner 权限、接单开关、有限重启记录和生命周期队列；当前执行配置保存在 `society.residents` 的 `execution_settings_json`、`harness_config_json` 和 `reporting_json` 中，不由 `runtime/settings.json`、Resident 顶层模型字段或 Conversation 的设置副本决定。
 - SessionManager 负责会话绑定的创建、验证、替换和释放。释放操作使用生命周期记录捕获的精确绑定、Provider 和账号路由，不启动模型轮次，执行请求的 cwd 为空。Workspace 已删除或默认绑定已解除时仍可释放；当前绑定已被替换则拒绝释放新会话。释放沿用持久操作与 Execution 身份恢复，只有确认成功后才删除对应绑定。工作目录存在性继续由创建会话和执行输入的入口校验。
 - AgentData 保存不可变内容、当前 trace 和清空等运行操作；Chat service 负责页面消息的展示与归档窗口，不把清空动作变成模型内容。
 - Resident Folder 与工作区的结构分别见 decision_ccb99a00eebd 和 decision_8838269736d3。
@@ -171,7 +169,7 @@ _apply_resident_session_target 仅准备候选。提升和配置提交须同时�
 
 ### 实现来源与入口定位
 
-会话重启与清空上下文的实际实现分别位于 `resident_restart_domain.py` 和 `resident_intake_domain.py`，公开 Resident 操作经 `resident_domain.py` 聚合。`lineage_domain.py` 是 Lineage 聚合装配入口，不另行实现重启或清空；保留该入口说明，不把它列作本规则的具体实现文件。
+会话重启与清空上下文的实际实现分别位于 `management_portal/society_service/resident/restart_domain.py` 和 `management_portal/society_service/resident/intake_domain.py`，公开 Resident 操作经 `management_portal/society_service/resident/domain.py` 聚合。`management_portal/society_service/lineage/domain.py` 是 Lineage 聚合装配入口，不另行实现重启或清空；保留该入口说明，不把它列作本规则的具体实现文件。
 
 原语静态定义 `lineage_primitive_definitions.json` 提供通用图编辑和事件字段，不包含 `RestartSession` 或 `ClearContext` 操作实现；重启与清空通过上述实际领域函数和 Session 操作面板进入。此文件作为编辑器背景定位保留，不列作本规则的直接实现来源。
 

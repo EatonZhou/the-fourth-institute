@@ -10,7 +10,7 @@ import logging
 from typing import Any, Callable
 from functools import partial
 
-from .agent_data_contract import CHAT_READS, COMMANDS, MESSAGE_PAIR_READS, CodexHistoryBudgetExceeded
+from .agent_data_contract import CHAT_READS, COMMANDS, MESSAGE_PAIR_READS
 
 from management_common.account_concurrency import MAX_ACCOUNT_CONCURRENCY, MIN_ACCOUNT_CONCURRENCY
 from management_common import society_rpc_client
@@ -30,7 +30,7 @@ from management_portal.notifications import business_projection_subject
 
 LOGGER = logging.getLogger(__name__)
 
-EXECUTION_SERVICE_SCHEMA = "tfi.execution-service.v1"
+EXECUTION_SERVICE_SCHEMA = "tfi.execution-service"
 
 RpcHandler = Callable[[Any, dict[str, Any]], Any]
 
@@ -153,15 +153,6 @@ def _agent_command(method: str, server: Any, params: dict[str, Any]) -> Any:
     if not isinstance(args, list) or not isinstance(kwargs, dict):
         raise ValueError("AgentData command arguments must be a list and object")
     return getattr(server.agent_data, method)(*args, **kwargs)
-
-
-def validate_codex_start_history(server, params):
-    from .providers.codex.history_delivery import validate_codex_start_history
-    try:
-        validate_codex_start_history(server.agent_data, **params)
-    except CodexHistoryBudgetExceeded as exc:
-        raise OperationError(str(exc), code=exc.error_code, http_status=400,
-                             commit_state="not_committed", details=exc.error_details) from exc
 
 
 def continuation_readiness(server, params):
@@ -354,7 +345,7 @@ def execution_input_diagnostics(server: Any, params: dict[str, Any]) -> Any:
             raise
         association = {"available": False, "reason": reason}
     if not association.get("available"):
-        return {"schema": "tfi.execution-input-diagnostics.v1", **association}
+        return {"schema": "tfi.execution-input-diagnostics", **association}
     resident_id = required(association, "resident_id")
     message_id = required(association, "message_id")
     execution_id = required(association, "execution_id")
@@ -376,7 +367,7 @@ def execution_input_diagnostics(server: Any, params: dict[str, Any]) -> Any:
         lifecycle["recovery"]["provider_recovery_state"] = {"phase": "unknown"}
     lifecycle.update({key: record.get(key) or "unknown" for key in ("created_at", "started_at", "finished_at")})
     lifecycle.update({key: record[key] for key in ("execution_submission", "provider_link")})
-    return {"schema": "tfi.execution-input-diagnostics.v1", "available": True, "execution_id": execution_id,
+    return {"schema": "tfi.execution-input-diagnostics", "available": True, "execution_id": execution_id,
             "resident_id": resident_id, "message_id": message_id, **lifecycle}
 
 
@@ -574,9 +565,13 @@ def requeue_claim(server: Any, params: dict[str, Any]) -> Any:
 
 
 def wait_for_worker_control(server: Any, params: dict[str, Any]) -> Any:
+    held = params.get("held_control_ids", [])
+    if not isinstance(held, list) or not all(isinstance(key, str) for key in held):
+        raise ValueError("held_control_ids must be a list of control IDs")
     return server.scheduler.wait_for_worker_control(
         required(params, "execution_id"),
         **_claim(params),
+        held_control_ids=tuple(held),
         timeout_seconds=_bounded_timeout(params, default=30.0, maximum=60.0),
     )
 
@@ -663,16 +658,6 @@ def quota_states(server: Any, params: dict[str, Any]) -> Any:
     return server.scheduler.binding_quota_states(params.get("bindings"))
 
 
-def configure_quota_overrides(server: Any, params: dict[str, Any]) -> Any:
-    return server.publish_change(
-        server.scheduler.configure_binding_quota_overrides(params.get("policies"))
-    )
-
-
-def forget_quota_overrides(server: Any, params: dict[str, Any]) -> Any:
-    return server.scheduler.forget_binding_quota_overrides(params.get("binding_ids"))
-
-
 def configure_capacity(server: Any, params: dict[str, Any]) -> Any:
     account = server.accounts.get(required(params, "account_id"))
     for key in (
@@ -744,7 +729,6 @@ RPC_HANDLERS: dict[str, RpcHandler] = {
     "agent_data.schema_marker": agent_data_schema_marker,
     **{"agent_data." + method: partial(_agent_command, method) for method in COMMANDS},
     "execution.continuation_readiness": continuation_readiness,
-    "agent_data.validate_codex_start_history": validate_codex_start_history,
     "agent_data.prepare_context_preservation": prepare_context_preservation,
     "agent_data.commit_context_preservation": commit_context_preservation,
     "agent_data.chat_read": agent_data_chat_read,
@@ -787,8 +771,6 @@ RPC_HANDLERS: dict[str, RpcHandler] = {
     "scheduler.checkpoint": checkpoint,
     "scheduler.capacity.reassign": reassign_capacity,
     "scheduler.quota_states": quota_states,
-    "scheduler.quota_overrides.configure": configure_quota_overrides,
-    "scheduler.quota_overrides.forget": forget_quota_overrides,
     "scheduler.capacity.configure": configure_capacity,
     "scheduler.finish": finish_execution,
 }

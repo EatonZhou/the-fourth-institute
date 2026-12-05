@@ -1,4 +1,3 @@
-// @classic PortalPermissionSchemesDrag
 export default (() => {
   "use strict";
 

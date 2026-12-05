@@ -5,8 +5,7 @@ RULES = (
     *(Reference('telepus.' + table, 'user', 't.portal_actor=d.resource_id')
       for table in ('chat_state', 'attachment_deliveries', 'notification_deliveries',
                     'notification_preferences', 'telegram_contacts', 'weixin_accounts', 'weixin_bindings')),
-    Reference('telepus.meta', 'user', "t.key IN ('notification-watch:' || d.resource_id,"
-              "'notification-digest:' || d.resource_id)"),
+    Reference('telepus.meta', 'user', "t.key='notification-digest:' || d.resource_id"),
     *(Reference('telepus.' + table, 'resident', 't.resident_id=d.resource_id')
       for table in ('inputs', 'message_links', 'question_sessions')),
     Reference('telepus.notification_deliveries', 'resident', 't.source_resident_id=d.resource_id'),

@@ -1,4 +1,5 @@
 """Society's frozen creation request; filesystem ownership belongs to Creation."""
+from management_common.tasks.schema import OPEN_STATES
 from contextlib import contextmanager
 from contextvars import ContextVar
 import hashlib
@@ -226,7 +227,7 @@ class CreationIntent:
         complete = self.snapshot.get("completed") is True
         cancelled = bool(self.snapshot.get("cancellation")) and (kind == RESIDENT_TASK or bool(row["payload"]["scope_id"]))
         terminal = complete or cancelled
-        settle = terminal and row["state"] in ("queued", "running", "expiring")
+        settle = terminal and row["state"] in OPEN_STATES
         store.record(connection, kind, self.key, values={"subject": rid},
                      merge={"payload": {"allocation": allocation},
                             "progress": {} if journal or terminal else {"society_checkpoint": checkpoint},
@@ -420,6 +421,6 @@ def _mark_review(conn,key,reason):
 
 
 def register_handlers():
-    from management_common.tasks.business_tasks import register
+    from management_common.tasks.runtime import register
     register(FORK_TASK, check_creation_deadline, expire_creation_deadline)
     register(LINEAGE_TASK, check_creation_deadline, expire_creation_deadline)

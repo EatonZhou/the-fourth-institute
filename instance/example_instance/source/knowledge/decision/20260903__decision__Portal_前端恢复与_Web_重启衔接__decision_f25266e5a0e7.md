@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 24
+  number: 25
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T13:43:21Z"
+  updated_at: "2026-12-05T19:21:46Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -28,53 +28,7 @@ links:
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_refresh_coordinator.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/repo/static/repo_workspace.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/resource_catalog.js
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/lineage_workbench.js
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/serve_management_portal.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/asgi.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/http_media_range.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/runtime/portal_deployment_router.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/core/web/test_portal_asgi.py
-  related:
-  - decision_08bb2d9141f9
-  - decision_daba6706a788
-  - decision_741b04821171
-  - decision_6e230393221c
-  - decision_9f6135cbbb22
-  - decision_850e6248d680
-  supersedes: []
-  derived_from: []
----
----
-kb_id: decision_f25266e5a0e7
-type: decision
-project: AI员工
-created_at: '2026-09-03'
-version:
-  number: 17
-  created_at: "2026-09-03"
-  created_by:
-    user: ""
-    agent: ""
-  updated_at: "2026-11-03T16:59:25Z"
-  updated_by:
-    user: ""
-    agent: "resident_6199a7a36480"
-importance: 8
-metaness: 2
-ai_generated: false
-links:
-  source:
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/page_bootstrap.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_page_boot.js
-  - /opt/tfi/the-fourth-institute-dev/code/tests/core/web/test_portal_page_bootstrap.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_component_recovery.js
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_theme.js
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_identity.js
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_events.js
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_refresh_coordinator.js
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/repo/static/repo_workspace.js
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/resource_catalog.js
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/lineage_workbench.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/lineage_workbench.mjs
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/serve_management_portal.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/asgi.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/web/http_media_range.py

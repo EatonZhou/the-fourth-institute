@@ -3,6 +3,7 @@
 """
 from __future__ import annotations
 
+from tests.support import lineage_graph_changes as graph_changes
 import pytest
 from datetime import datetime, timedelta, timezone
 
@@ -99,11 +100,11 @@ def test_queued_final_invocation_survives_until_delivery_then_deletes(runtime_st
     assert lineage_program_edits._delete_exhausted_event_sources(lineage_id, ACTOR) == []
     if disable_before_delivery:
         current = lineage_reads.get_lineage(lineage_id, ACTOR)
-        lineage_program_edits.save_lineage_program_component(lineage_id, {
-            "component_id": SOURCE, "expected_revision": current["revision"],
-            "component": {"config": {"event_type": "manual.triggered", "max_fires": 1,
-                                      "auto_delete_on_exhaustion": False}},
-        }, ACTOR)
+        graph_changes.change(
+            lineage_id, ACTOR,
+            {"op": "update", "kind": 'component', "id": SOURCE, "changes": {'config': {'event_type': 'manual.triggered', 'max_fires': 1, 'auto_delete_on_exhaustion': False}}},
+            revision=current['revision'],
+        )
     busy["value"] = False
     result = lineage_program_backlog.drain_event_backlog(lineage_id, ACTOR, authority=lineage_domain._program_control_authority())
     assert sent == ["LAST"], result["results"]
@@ -145,11 +146,11 @@ def test_enabling_auto_delete_or_lowering_limit_keeps_existing_fire_count(runtim
     created = create(enabled=enabled, maximum=maximum)
     lineage_id = created["lineage_id"]
     result = emit(lineage_id)
-    lineage_program_edits.save_lineage_program_component(lineage_id, {
-        "component_id": SOURCE, "expected_revision": result["lineage"]["revision"],
-        "component": {"config": {"event_type": "manual.triggered", "max_fires": 1,
-                                  "auto_delete_on_exhaustion": True}},
-    }, ACTOR)
+    graph_changes.change(
+        lineage_id, ACTOR,
+        {"op": "update", "kind": 'component', "id": SOURCE, "changes": {'config': {'event_type': 'manual.triggered', 'max_fires': 1, 'auto_delete_on_exhaustion': True}}},
+        revision=result['lineage']['revision'],
+    )
     assert lineage_program_runtime.read_runtime(lineage_id)["event_sources"][SOURCE]["fire_count"] == 1
     assert lineage_program_edits._delete_exhausted_event_sources(lineage_id, ACTOR) == [SOURCE]
 

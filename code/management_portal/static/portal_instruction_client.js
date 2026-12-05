@@ -6,7 +6,7 @@
   // Server-Sent Events and resume from the last cursor after a disconnect.
   if (window.PortalInstructionClient) return;
 
-  const SCHEMA = "tfi.hatg-instruction.v2";
+  const SCHEMA = "tfi.hatg-instruction";
   const ENDPOINT = "/api/instructions/execute";
 
   function instructionError(body, status, response) {

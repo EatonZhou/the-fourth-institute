@@ -85,6 +85,9 @@ def authenticated_principal(auth: Mapping[str, object]) -> Principal:
         raise PermissionError("authenticated principal namespace mismatch") from exc
 
 
+MESSAGE_ORIGIN_SCHEMA = "tfi.message-origin"
+
+
 def message_origin(
     sender: object,
     *,
@@ -94,7 +97,7 @@ def message_origin(
 ) -> dict[str, object]:
     principal = actor_principal(sender)
     origin: dict[str, object] = {
-        "schema": "tfi.message-origin.v1",
+        "schema": MESSAGE_ORIGIN_SCHEMA,
         "sender": principal.to_dict(),
         "producer": Principal("service", producer_service).to_dict(),
     }
@@ -112,7 +115,6 @@ def validate_message_channel(value: object) -> dict[str, str]:
 
 
 MAILBOX_SENDER = {"kind": "mailbox", "id": "mailbox"}
-MAILBOX_ORIGIN_SCHEMA = "tfi.message-origin.v2"
 
 
 def mailbox_origin(initiated_by: object, *, producer_service: str = "portal") -> dict[str, object]:
@@ -124,7 +126,7 @@ def mailbox_origin(initiated_by: object, *, producer_service: str = "portal") ->
     """
 
     return {
-        "schema": MAILBOX_ORIGIN_SCHEMA,
+        "schema": MESSAGE_ORIGIN_SCHEMA,
         "sender": dict(MAILBOX_SENDER),
         "producer": Principal("service", producer_service).to_dict(),
         "initiated_by": actor_principal(initiated_by).to_dict(),
@@ -169,6 +171,10 @@ def message_attribution(message: Mapping[str, object]) -> dict[str, object]:
         if author_id and author_id != sender_id:
             raise ValueError("message author disagrees with authenticated sender")
         author_id = sender_id
+        # Previously issued envelopes can be replayed after the stored copy
+        # has been converted. Keep unrelated caller tags and untagged inputs.
+        if origin.get("schema") in ("tfi.message-origin.v1", "tfi.message-origin.v2"):
+            origin["schema"] = MESSAGE_ORIGIN_SCHEMA
         result["origin"] = origin
     if author_id:
         result["author_id"] = author_id
@@ -244,7 +250,7 @@ class OperationIdentity:
 
     def to_dict(self) -> dict[str, object]:
         return {
-            "schema": "tfi.operation-identity.v1",
+            "schema": "tfi.operation-identity",
             "principal": self.principal.to_dict(),
             "initiated_by": self.initiated_by.to_dict(),
             "producer": self.producer.to_dict(),

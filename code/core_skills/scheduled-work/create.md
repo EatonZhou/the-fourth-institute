@@ -23,15 +23,15 @@
 
 优先使用内置模板“定时工作”：先用 `ListTemplates` 找到 `builtin_key` 为 `scheduled_work` 的模板，再用 `ApplyTemplate` 施加到目标 Resident：`target` 为 `{"kind": "resident", "resident_ids": [<Resident ID>]}`，`parameters` 填写 `task`（每次要做的工作）、`interval_seconds`（周期，默认 3600）和 `jitter_seconds`（随机偏移，默认 0）。施加后 Lineage 中出现一个记录来源模板的 Function Block，包含定时事件源、“运行一次”事件源和两条 Invoke 连线。
 
-需要手工搭建时：
+手工搭建时先用 `GetLineage` 读取 revision，以它为 expected_version 向 `ApplyLineageChanges` 提交一组 operations。为新组件填写 ref，后续连线用 `$ref:<名称>` 引用同批创建的组件。
 
-1. `CreateComponent`，`kind=event_source`，事件类型 `time.reached`。常用配置：
+1. 添加组件（`op=create, kind=component`），value 中填写 `kind=event_source`，事件类型 `time.reached`。常用配置：
    - `schedule_mode`：指定时间、倒计时或周期；周期可用固定间隔 `interval_seconds`，或日历规则（`calendar_frequency`、`calendar_time`、`calendar_weekdays`、`calendar_day`、`timezone`）。
    - `misfire_policy`：Portal 停机期间错过的触发，`coalesce_latest` 补发一次，`skip` 跳过。
    - `overlap_policy`：上一轮还没结束时，`drop` 丢弃新触发，`queue_one` 排队一次，`latest` 只保留最新一次。
    - `jitter_seconds`：随机偏移，0–86400 秒。多个工作在同一时刻启动或高频执行时应设置；固定间隔触发时小于间隔。
-2. `CreateComponent`，`kind=event_source`，事件类型 `manual.triggered`，作为“运行一次”入口。
-3. `CreateWire`，把两个事件源分别连到 Resident 的 Invoke 端口，连线配置写同一段任务说明。
+2. 添加组件（`op=create, kind=component`），value 中填写 `kind=event_source`，事件类型 `manual.triggered`，作为“运行一次”入口。
+3. 添加连线（`op=create, kind=wire`），把两个事件源分别连到 Resident 的 Invoke 端口，连线配置写同一段任务说明。
 
 由文件变化等事实驱动的工作，用对应的事件源（例如 `file.changed`）代替 `time.reached`。
 
@@ -60,10 +60,10 @@
 | 要做的事 | 指令 |
 | --- | --- |
 | 暂停或恢复调度 | 对定时事件源调用 `SetComponentPaused`（`paused` 为 true 暂停，false 恢复） |
-| 修改执行时间或随机偏移 | 对定时事件源调用 `UpdateComponent` |
-| 修改任务内容 | 对连线调用 `UpdateWire` |
+| 修改执行时间或随机偏移 | 对定时事件源提交 `ApplyLineageChanges` 的 update 操作（kind=component，用 changes 提交配置） |
+| 修改任务内容 | 对连线提交 `ApplyLineageChanges` 的 update 操作（kind=wire，用 changes.config 提交完整的新连线配置） |
 | 立即运行一次 | 对手动事件源调用 `TriggerEvent` |
 | 停止当前输入对应的工作 | `CancelInput` |
 | 修改模型、推理强度 | `UpdateResidentSettings` |
 | 切换 Provider 或账号 | `RestartSession` |
-| 永久停止这项工作 | 删除定时事件源（`DeleteComponent`）；确认不再需要后，经用户同意再删除整个 Lineage |
+| 永久停止这项工作 | 删除定时事件源（`ApplyLineageChanges` 的 delete 操作，kind=component）；确认不再需要后，经用户同意再删除整个 Lineage |

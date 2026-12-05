@@ -1,5 +1,4 @@
 import PortalChatWorkspaceRuntimeSettings from "./chat_workspace_runtime_settings.mjs";
-// @classic PortalChatWorkspaceRuntimeControls
 export default (() => {
   // One Workspace's runtime controls, for the Resident whose Chat this is
   // (contractResidentId). PortalResidentRuntimeController holds the Resident's

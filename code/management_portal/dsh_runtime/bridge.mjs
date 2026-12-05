@@ -519,7 +519,7 @@ export function apply(ctx, config) {
         }
         (async () => {
           const p = message.params ?? {};
-          if (message.method === 'health') return {ready: true, protocol: 'tfi.native-agent.v1', version: dshVersion, capabilities: {turn_steer: true, session_compact: true, turn_reattach: true, turn_continue: true}};
+          if (message.method === 'health') return {ready: true, protocol: 'tfi.native-agent', version: dshVersion, capabilities: {turn_steer: true, session_compact: true, turn_reattach: true, turn_continue: true}};
           if (message.method === 'turn/run') {
             if (compacting) throw new Error('Session is compacting');
             if (admitted) {

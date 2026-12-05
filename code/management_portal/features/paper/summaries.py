@@ -4,14 +4,14 @@ from __future__ import annotations
 
 from management_common.tasks.attempts import TaskRetry
 from pathlib import Path
-from contextlib import contextmanager, nullcontext
+from contextlib import contextmanager
 import hashlib
 import secrets
 import time
 
 from management_common.file.lock import lock_stream
 from management_portal.features.paper.records import _now
-from management_portal.features.paper.resident import _clean_summary_paragraph, _resident_reply
+from management_portal.features.paper.resident import _clean_summary_paragraph
 from management_portal.features.paper.store import _analysis_text, _paper_by_id, _paper_store_file, _pdf_text_for_paper, _update_paper_run_record, _write_paper_run_record, _paper_run_record_by_job_id, _paper_run_records, _paper_run_lock, PAPER_STORE_ROOT
 from management_portal.runtime.shared_state import atomic_replace_json
 from management_portal.features.paper import summary_input as paper_summary_input
@@ -156,10 +156,11 @@ def _run_summary_job(paper_id: str, actor: str = "", job_id: str = "") -> None:
         receipt = state.get("receipt") or {}
         if job.get("status") == "error" and receipt.get("input_message_id"):
             # A terminal job may still observe the original input's failure.
-            confirmed = paper_summary_input.projection.confirm_input(actor=actor, receipt=receipt)
-            paper_summary_input.projection.resume(
-                actor=actor, resident_id=confirmed["resident_id"], lineage_id=confirmed["lineage_id"],
-                message_id=confirmed["input_message_id"], receipt=confirmed)
+            with paper_summary_input.summary_scope(paper_id=paper_id, job_id=job_id, actor=actor):
+                confirmed = paper_summary_input.projection.confirm_input(actor=actor, receipt=receipt)
+                paper_summary_input.projection.resume(
+                    actor=actor, resident_id=confirmed["resident_id"], lineage_id=confirmed["lineage_id"],
+                    message_id=confirmed["input_message_id"], receipt=confirmed)
             return
         from .job_records import claimed
         with claimed("paper-summary", job_id) as attempt:
@@ -227,19 +228,21 @@ def _run_summary_job_locked(
         raise
 
 
-def _ensure_paper_summary(paper: dict, *, actor: str = "", force: bool = False, job_id: str = "") -> Path | None:
+def _ensure_paper_summary(paper: dict, *, actor: str = "", force: bool = False, job_id: str) -> Path | None:
     path = _paper_store_file(paper, "summary")
     if not path:
         return None
-    recovering = job_id and (_paper_run_record_by_job_id(str(paper.get("id") or ""), job_id)
-                             .get("summary_input") or {}).get("phase") != "new"
-    if path.is_file() and path.read_text(encoding="utf-8", errors="replace").strip() and not force and not recovering:
-        return path
-    summary, usage = _generate_paper_summary(paper, actor=actor, **({"job_id": job_id} if job_id else {}))
-    with _paper_run_lock(paper["id"], job_id) if job_id else nullcontext():
+    with _paper_run_lock(paper["id"]):
+        recovering = (_paper_run_record_by_job_id(paper["id"], job_id)
+                                 .get("summary_input") or {}).get("phase") != "new"
+        if not force and not recovering and path.is_file() and path.read_text(
+                encoding="utf-8", errors="replace").strip():
+            return path
+    summary, usage = _generate_paper_summary(paper, actor=actor, job_id=job_id)
+    with _paper_run_lock(paper["id"]):
         from .job_records import effect_guard
         with effect_guard():
-            if job_id and _paper_run_record_by_job_id(str(paper["id"]), job_id).get("task_expired"):
+            if _paper_run_record_by_job_id(str(paper["id"]), job_id).get("task_expired"):
                 raise TimeoutError("Summary task expired before publication")
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(summary.strip() + "\n", encoding="utf-8")
@@ -253,13 +256,13 @@ def _ensure_paper_summary(paper: dict, *, actor: str = "", force: bool = False, 
     return path
 
 
-def _generate_paper_summary(paper: dict, *, actor: str, job_id: str = "") -> tuple[str, dict]:
-    if job_id:
-        state = (_paper_run_record_by_job_id(str(paper.get("id") or ""), job_id).get("summary_input") or {})
-        if state.get("phase") != "new":
-            content, usage = paper_summary_input.reply(paper_id=str(paper.get("id") or ""),
-                job_id=job_id, actor=actor, prompt="", metadata={})
-            return _clean_summary_paragraph(content), usage
+def _generate_paper_summary(paper: dict, *, actor: str, job_id: str) -> tuple[str, dict]:
+    paper_id = paper["id"]
+    state = paper_summary_input.validate_job(_paper_run_record_by_job_id(paper_id, job_id), actor)
+    if state["phase"] != "new":
+        content, usage = paper_summary_input.reply(paper_id=paper_id, job_id=job_id,
+            actor=actor, prompt="", metadata={})
+        return _clean_summary_paragraph(content), usage
     abstract = str(paper.get("abstract") or "").strip()
     source_text = abstract or _analysis_text(paper, limit=1800).strip() or _pdf_text_for_paper(paper)[:1800].strip()
     if not source_text:
@@ -274,9 +277,6 @@ def _generate_paper_summary(paper: dict, *, actor: str, job_id: str = "") -> tup
 """
     metadata = {'paper_id': paper.get('id'), 'source_identity': paper.get('title'),
                 'material_version': hashlib.sha256(source_text.encode()).hexdigest()}
-    if job_id:
-        content, usage = paper_summary_input.reply(paper_id=str(paper.get('id') or ''),
-            job_id=job_id, actor=actor, prompt=prompt, metadata=metadata)
-    else:
-        content, usage = _resident_reply(prompt, actor=actor, resident_scope="paper:summary", metadata=metadata)
+    content, usage = paper_summary_input.reply(paper_id=paper_id, job_id=job_id,
+        actor=actor, prompt=prompt, metadata=metadata)
     return _clean_summary_paragraph(content), usage

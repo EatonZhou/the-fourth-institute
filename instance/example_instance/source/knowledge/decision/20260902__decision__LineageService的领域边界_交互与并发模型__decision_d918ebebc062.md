@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-02'
 version:
-  number: 60
+  number: 61
   created_at: "2026-09-02"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T04:31:40Z"
+  updated_at: "2026-12-05T19:21:35Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_6199a7a36480"
 importance: 10
 metaness: 2
 ai_generated: false
@@ -93,7 +93,7 @@ SocietyService 是 Portal 中负责 Resident 与 Lineage 的后台服务（架�
 
 | 调用方 | 使用的接口 | 典型用途 | 权限 |
 | --- | --- | --- | --- |
-| Portal Web 页面后端 | 页面上的修改（包括画布坐标和碎片）通过 HATG ISA 指令提交；页面数据的读取通过 Domain RPC | 读取 Lineage、Resident 对话和工作区 | 以登录用户为 actor，按对象权限检查 |
+| Portal Web 页面后端 | 页面上的修改（包括画布坐标）通过 HATG ISA 指令提交；页面数据的读取通过 Domain RPC | 读取 Lineage、Resident 对话和工作区 | 以登录用户为 actor，按对象权限检查 |
 | Portal Web 的业务功能 | Domain RPC 的 `service_invocation` 领域 | 把共享搜索等业务工作交给 Resident，并观察结果 | 按业务任务的发起者检查 |
 | ExecutionService 与执行层 | 顶层 `runtime.*` 方法与少数内部方法 | 报告 Resident 工作结束、唤醒 Resident、读取身份与授权 | 受信任的服务身份 |
 | ResourceService | 内部读方法 | 读取 Lineage、Resident 与组件的资源投影 | 受信任的服务身份 |
@@ -105,7 +105,7 @@ Lineage 与 Resident 的修改几乎都通过指令完成：SocietyService 的�
 
 Domain RPC 组合各领域的 Resident 事实用于读取，不产生另一份可整体回写的聚合 JSON。成员关系、配置、来源、Workspace 绑定与运行观察的表归属统一见 decision_71aa039e3211；删除身份与历史读取见 decision_0f57656a2acd。
 
-有效成员关系以 `lineage_nodes.lineage_id` 为准。读取投影不能创建、恢复或改变身份；修改必须调用相应领域入口。Agent、trace 与执行由 AgentData 管理（decision_b1ab45c4b3ec）；创建及 Fork 的确认前置、初始化恢复由 decision_5bf5bfbd52cb 与 Resident 生命周期规范定义，不能因读取到来源字段暗中改为 Fork 或移动。
+有效成员关系以 `lineage_nodes.lineage_id` 为准。读取投影不能创建、恢复或改变身份；修改必须调用相应领域入口。Agent、trace 与执行由 AgentData 管理（decision_b1ab45c4b3ec）；创建及 Fork 的确认前置、初始化恢复由 docs/providers/resident-fork.md 与 Resident 生命周期规范定义，不能因读取到来源字段暗中改为 Fork 或移动。
 
 ## 请求格式与传输
 
@@ -206,7 +206,7 @@ Resident 登记在同一事务中提交身份和 Lineage 成员关系。首次�
 - 本方：本指令算出的定义；
 - 当前：此刻已经提交的定义。
 
-成员、关系、Function Block、碎片、Program 组件、连线和 Function Block 实例按对象 ID 合并，其他值逐字段合并；本指令没有改动的值保持当前值。画布坐标由布局写入单独负责，对象上的 `updated_at` 是每次写入都会重新打的时间戳，二者都不算作修改：合并后逐字段放回，本指令改动过的值（或本指令新增的对象）用本指令的值，否则保留已提交的值，因此另一条指令期间新增的对象和移动保留各自的坐标。`revision`、`updated_at` 等 Lineage 级字段由提交重新赋值。
+成员、关系、Function Block、Program 组件、连线和 Function Block 实例按对象 ID 合并，其他值逐字段合并；本指令没有改动的值保持当前值。画布坐标由布局写入单独负责，对象上的 `updated_at` 是每次写入都会重新打的时间戳，二者都不算作修改：合并后逐字段放回，本指令改动过的值（或本指令新增的对象）用本指令的值，否则保留已提交的值，因此另一条指令期间新增的对象和移动保留各自的坐标。`revision`、`updated_at` 等 Lineage 级字段由提交重新赋值。
 
 合并后按删除的规则清理引用：被删除的 Resident 或组件，其关系、连线和职责绑定一并移除；被删除的 Leader 按删除时的继任规则重新选出。本指令修改了另一条指令删除的对象，或清理会撤销本指令新增、修改的内容（即本指令引用了已不存在的对象）时，本指令失败，错误码为 `instruction.conflict`，整次写入回滚。
 

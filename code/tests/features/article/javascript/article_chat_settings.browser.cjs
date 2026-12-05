@@ -14,7 +14,7 @@ const { chromium } = require(path.resolve(__dirname, "../../../../management_por
 const modules = ['portal_state.js', 'portal_page_state.js', 'portal_text.js', 'portal_i18n.js',
   'portal_ui_primitives.js', 'portal_ui.js', 'portal_overlay.js', 'portal_resource_chips.js',
   'portal_image_editor.js', 'portal_editor_open_service.js', 'portal_command_registry.js',
-  'portal_workbench_context.js', ...portalWorkbenchScripts(), 'portal_resident_service.js',
+  'portal_workbench_context.js', ...portalWorkbenchScripts(), 'portal_resident_service.mjs',
   'portal_resident_runtime_controller.js', 'resident_protocol.js', ...chatWorkspaceScripts(), 'article_workspace_chat.js'];
 const routes = JSON.parse(fs.readFileSync(0, 'utf8')).routeScript;
 

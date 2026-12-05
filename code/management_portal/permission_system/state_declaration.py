@@ -1,10 +1,16 @@
 """Identity, permission and receipt owner declarations for the shared state audit."""
+from datetime import timedelta
+
 from management_common.state.registry import DerivedRows, Notification, ObjectKind, StateDeclaration, Stream, StreamSource, Table
+from management_common.tasks.kinds import TaskKind, cleanup_kind
 from .state_inventory import IDENTITY_TABLES, PERMISSION_TABLES
 
 WEB_CLEANUP = StateDeclaration(
     "web",
-    tasks=("directory-cleanup.web", "deletion-cleanup.web"),
+    tasks={
+        cleanup_kind("Web", directory=True): TaskKind("Web", timedelta(hours=168)),
+        cleanup_kind("Web"): TaskKind("Web", timedelta(hours=168)),
+    },
 )
 PERMISSIONS = StateDeclaration(
     "permission",

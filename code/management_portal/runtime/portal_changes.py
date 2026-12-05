@@ -34,11 +34,16 @@ _RESOURCE_TOPICS = {
 }
 _SUMMARY_READS = {
     ("account_quota", "current"): "GetAgentStatusSummary",
+    ("home_status", "disk"): "GetDeviceStatus",
+    ("home_status", "gpu"): "GetDeviceStatus",
+    ("home_status", "drive"): "GetDeviceStatus",
+    ("home_status", "usage"): "GetAgentUsageSummary",
     ("home_status", "accounts"): "GetAgentStatusSummary",
     ("home_status", "scheduled"): "GetScheduledTriggerOverview",
 }
 _SCHEDULE_READS = {"GetLineage", "GetComponentRuntime", "ListTriggerPaths", "ListScriptRuns"}
-_UI_TOPICS = {*_RESOURCE_TOPICS, "account_quota", "home_status", "user_todos"}
+_RESIDENT_READS = {"watchboard": "GetResidentWatchboard", "subagent-steps": "GetSubagentRun"}
+_UI_TOPICS = {*_RESOURCE_TOPICS, *_RESIDENT_READS, "account_quota", "home_status", "user_todos"}
 
 
 class ChangeSubscription:
@@ -54,6 +59,8 @@ class ChangeSubscription:
         domain, target_id = notification_target(notification.subject)
         if domain not in self.domains:
             return False
+        if domain == "projection" and notification.subject.split(".")[3] in _RESIDENT_READS:
+            return target_id in self.resident_ids
         if domain != "resident" or not notification.subject.endswith(".conversation"):
             return True
         if target_id in self.resident_ids:
@@ -292,6 +299,12 @@ class PortalChanges:
                     instruction = _RESOURCE_TOPICS[topic]
                     if instruction and allowed:
                         allowed &= permission_system.readable_ids(instruction, "article_id", allowed, actor=self.actor)
+                elif topic == "watchboard":
+                    from management_portal.society_service.resident.watchboard_domain import can_read_status
+                    readable = permission_system.readable_ids(_RESIDENT_READS[topic], "resident_id", targets, actor=self.actor)
+                    allowed = {target for target in readable if can_read_status(target, self.actor)}
+                elif topic in _RESIDENT_READS:
+                    allowed = permission_system.readable_ids(_RESIDENT_READS[topic], "resident_id", targets, actor=self.actor)
                 elif topic == "user_todos":
                     args = {"resource_type": "mailbox_todo", "user_id": self.actor, "limit": 500}
                     allowed = {"current"} if permission_system.allows(self.actor, "SearchResources", args) else set()
@@ -299,7 +312,7 @@ class PortalChanges:
                     allowed = {
                         target for target in targets
                         if (instruction := _SUMMARY_READS.get((topic, target)))
-                        and (instruction != "GetScheduledTriggerOverview" or browser_session)
+                        and (instruction not in {"GetAgentUsageSummary", "GetScheduledTriggerOverview"} or browser_session)
                         and permission_system.allows(self.actor, instruction)
                     }
             except Exception:

@@ -94,7 +94,7 @@ def repo_automation_status(
                 }
             )
     return {
-        "schema": "tfi.repo-automation-status.v1",
+        "schema": "tfi.repo-automation-status",
         "repos": records,
         "actionable_count": sum(bool(item.get("actionable")) for item in records),
         "dirty_count": sum(bool(item.get("dirty")) for item in records),
@@ -107,7 +107,7 @@ def repo_overview(
     record, checkout = _source_root(repo_id)
     capabilities = _source_capabilities(record, checkout)
     overview = {
-        "schema": "tfi.repo-workspace.v1",
+        "schema": "tfi.repo-workspace",
         "id": repo_id,
         "name": stripped_text(record.get("name")) or checkout.name,
         "description": stripped_text(record.get("description")),

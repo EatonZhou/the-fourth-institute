@@ -12,10 +12,10 @@ links:
     - decision_08bb2d9141f9
     - decision_850e6248d680
     - decision_3286d4167180
-    - decision_e587fe1c472e
+    - docs/providers/runtime-installation.md
     - decision_4a9ba5dfada6
-    - decision_d40f59f5508f
-    - decision_6c2f91a7d84e
+    - docs/accounts/execution-accounts.md
+    - docs/accounts/model-api-registry.md
     - decision_4dea0db1f45a
     - decision_8b2fa224616b
     - decision_8273271b67b1
@@ -27,12 +27,12 @@ links:
   derived_from: []
 
 version:
-  number: 87
+  number: 88
   created_at: "2026-10-18T12:51:08Z"
   created_by:
     user: "ET"
     agent: "resident_667111522609"
-  updated_at: "2026-12-05T13:47:45Z"
+  updated_at: "2026-12-05T19:22:00Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -102,7 +102,7 @@ Linux 的服务文件描述符热交接和原生系统的停止/启动是不同�
 
 功能代码依赖的自动带出继续按既有规则处理；默认启用另外核对运行依赖，明确冲突、自动推导的原因及最终生效状态，不能生成主功能开启而必要运行依赖关闭的无效配置，也不能仅因被带出就默认启动其全部流程。默认开启按该功能原有启用语义生效；定时或事件流程等待相应触发，不将打包或保存配置变成一次业务执行。需要本站账号、模型或外部服务配置的功能保留所选默认意图，明确实际就绪状态与缺少条件，不将尚未就绪显示为已经运行。
 
-旧配置未含默认启用字段时明确显示未设置及解析来源，按可核实的功能初始化规则处理，不把字段缺失解释为全部开启。历史执行快照和原提交保持原文，兼容解析只记录派生结果。完整发布测试核对安装后的实际启停状态、默认关闭流程不会自动运行，以及升级后本站已有选择得到保留。
+功能初始化按部署配置声明的默认值执行。完整发布测试核对安装后的实际启停状态、默认关闭流程不会自动运行，以及升级后本站已有选择得到保留。
 
 功能跨模块协作通过正式贡献入口声明。presentation 功能拥有展示偏好及 Project 删除时的收藏清理，由 `management_portal.identity.presentation_store` 通过 `project.deletion_effects` 的 `PROJECT_DELETION_EFFECTS` 提供回调；Project 删除协调器只消费声明，不导入展示实现。该贡献的键是删除收据中的稳定游标（收藏为 `favorites`），与功能名及 `relation:<feature>` 的关系清理游标分别维护；完成、错误及重试语义遵循 decision_4aa13bc21e8e。
 
@@ -299,9 +299,9 @@ SPEC.md、IMPROVE.md 分别作为独立区域选择是否带出，不再使用�
 
 ### AI Backend
 
-发行内容提供 Provider 接入代码。使用者在“AI Backend”分栏登记自己的订阅账号或模型 API。通常使用站点默认账号即可；团队需要不同模型或账号时，再配置角色映射。登录与凭据处理复用现有功能。
+发行内容提供 Provider 接入代码。使用者在“AI Backend”分栏登记自己的订阅账号或模型 API。通常使用站点默认账号即可；团队需要不同模型或账号时，再为各 Resident 选择有使用权的接入。登录与凭据处理复用现有功能。
 
-账号与角色管理见 decision_7956d7cb4bde；模型 API 见 decision_6c2f91a7d84e；Provider 运行时安装与更新见 decision_e587fe1c472e。
+账号与角色管理见 docs/accounts/backend-registration.md；模型 API 见 docs/accounts/model-api-registry.md；Provider 运行时安装与更新见 docs/providers/runtime-installation.md。
 
 ### 数据目录与安装
 
@@ -330,7 +330,7 @@ SPEC.md、IMPROVE.md 分别作为独立区域选择是否带出，不再使用�
 
 存量发行实例的修复由管理员停止应用后显式调用安装器执行，核对原始 seed 的 run ID 与实例 seed_version，临时仅启动本站 PostgreSQL；不重新导入示例数据、不修改账号和消息、不自动重放等待请求。修复与新安装共用同一个恢复实现和账本。代码更新本身不覆盖本站运行选择；修复后通过新的请求验证团队路由。
 
-发行数据库只携带 `lineage_meta`、`agent_store_meta`、`registry_meta` 的 `schema` 版本。源实例的定时租约、运行持有者、已完成的运行归一化标记以及其他运行元数据不得成为新安装的初始状态；新实例由对应拥有者自行初始化和获取租约。导出不能修改源实例状态。
+源实例的定时租约、运行持有者、已完成的运行归一化标记以及其他运行元数据不得成为新安装的初始状态；新实例由对应拥有者自行初始化和获取租约。导出不能修改源实例状态。
 
 当前规范、默认业务提示和可执行脚本必须指向发行代码与目标实例目录；不得要求读取源站主机用户名或旧产品的隐式用户目录。需要保留的历史证据和不可变构建产物保持原字节及哈希，其历史文字不作为新安装的默认路径或兼容承诺。
 

@@ -98,11 +98,17 @@ def test_recovery_after_binding_withdrawal_observes_original_receipt_without_dis
     assert len(runtime.executions.submitted) == 1
 
 
-def test_completed_generation_history_remains_observable_after_refresh(runtime):
+def test_completed_generation_history_remains_observable_after_refresh(runtime, monkeypatch):
     """检索刷新后，上一代已完成的调用记录仍可读取"""
-    previous = {"created_by": "alice", "surface": "knowledge", "search_id": "search_112233445566", "run_generation": 1}
-    current = {**previous, "run_generation": 2}
+    from management_portal.resources import semantic_search_jobs as jobs
+
+    monkeypatch.setattr(jobs, "start_task", lambda job: job)
+    previous = jobs.start_search("knowledge", {"query": "initial"}, actor="alice")
+    previous = jobs.search_by_id("knowledge", previous["search_id"])
     first = REAL_RUN(job=previous, surface="knowledge", prompt="first authorized input")
+    jobs.set_search("knowledge", previous["search_id"], {"status": "done"})
+    current = jobs.refresh_search("knowledge", {"search_id": previous["search_id"]}, actor="alice")
+    current = jobs.search_by_id("knowledge", current["search_id"])
     second = REAL_RUN(job=current, surface="knowledge", prompt="refreshed authorized input")
     assert first["message_id"] != second["message_id"]
     old = runtime.owner.get_invocation(job=previous, surface="knowledge")

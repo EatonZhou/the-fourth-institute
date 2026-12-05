@@ -42,7 +42,7 @@ async function deletion() {
 async function fork() {
   const events=[],read=deferred(),layout=deferred();
   const client=service(async(name,args,controls)=>{events.push({name,args,controls});return name==='GetLineage'?read.promise:{resident_id:'NEW'};});
-  const ui=moduleOwner('lineage_workbench_resident_dialogs.js','PortalLineageWorkbenchResidentDialogs',{
+  const ui=moduleOwner('lineage_workbench_resident_dialogs.mjs','PortalLineageWorkbenchResidentDialogs',{
     state:{},societyService:client,beginResidentSidebarMutation:()=>events.push({name:'busy-start'}),endResidentSidebarMutation:()=>events.push({name:'busy-end'}),
     currentLineageWorkbench:()=>({getPanel:()=>({applyLineageMutation:async()=>{events.push({name:'apply-layout'});await layout.promise;}})}),
     rememberResidentShortcutSession:()=>{},selectResident:async()=>{events.push({name:'open-chat'});return true;},
@@ -76,7 +76,7 @@ async function opening() {
     loadDetail:async()=>{events.push('detail-start');await detail.promise;ready=true;events.push('detail-done');},
     loadFolder:async()=>events.push('folder'),publishConversationSelection:()=>events.push('publish'),
   };
-  const source=fs.readFileSync(path.join(base,'lineage_workbench_selection.js'),'utf8');
+  const source=fs.readFileSync(path.join(base,'lineage_workbench_selection.mjs'),'utf8');
   let fn;
   traverse(babelParse(source,'selection.js'), {FunctionDeclaration(p) {
     if (p.node.id.name === 'selectResident') { fn = p.node; p.stop(); }

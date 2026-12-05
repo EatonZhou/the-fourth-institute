@@ -17,6 +17,10 @@ from uuid import uuid4
 import psycopg
 from psycopg import sql
 
+from management_common.backoff import next_delay
+from management_common.postgres.connections import PhysicalConnection
+from management_common.postgres.database import pooled_connection
+
 LOG = logging.getLogger(__name__)
 CHANNEL = "tfi_changes"
 PROBE_SECONDS = 10
@@ -288,8 +292,9 @@ class _Listener:
             readers = tuple(self.versions.items())
         if not readers:
             return {}
-        with psycopg.connect(self.dsn, connect_timeout=2,
-                             options="-c default_transaction_read_only=on -c statement_timeout=2000") as reader:
+        with pooled_connection(self.dsn, timeout=2) as reader:
+            reader.execute("SET TRANSACTION READ ONLY")
+            reader.execute("SET LOCAL statement_timeout = '2s'")
             return {name: read(reader) for name, read in readers}
 
     def _session(self, conn):
@@ -312,6 +317,7 @@ class _Listener:
             for event in conn.notifies(timeout=0.25, stop_after=256):
                 if event.channel == CHANNEL:
                     if event.payload == probe:
+                        self.retry_delay = 1
                         self.clock._healthy()
                         probe = None
                         probe_at = time.monotonic() + PROBE_SECONDS
@@ -331,9 +337,10 @@ class _Listener:
                 verify_at = time.monotonic() + RECONCILE_SECONDS
 
     def _run(self):
+        self.retry_delay = 1
         while not self.stopping.is_set():
             try:
-                with psycopg.connect(self.dsn, autocommit=True, application_name="portal-state-listener",
+                with PhysicalConnection.connect(self.dsn, autocommit=True, application_name="portal-state-listener",
                                      connect_timeout=2, keepalives_idle=10, keepalives_interval=5,
                                      keepalives_count=3, options="-c statement_timeout=2000") as conn:
                     self._session(conn)
@@ -344,7 +351,8 @@ class _Listener:
                 with self.lock:
                     for sub in self.subscribers:
                         sub.fail("PostgreSQL change subscription interrupted")
-            self.stopping.wait(1)
+            self.stopping.wait(self.retry_delay)
+            self.retry_delay = next_delay(self.retry_delay, 30)
 
 
 _listeners = {}

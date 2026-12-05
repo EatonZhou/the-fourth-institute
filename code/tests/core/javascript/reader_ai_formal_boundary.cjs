@@ -3,7 +3,7 @@ const fs=require('node:fs'),path=require('node:path'),cp=require('node:child_pro
 const root=path.resolve(__dirname,'../../..');
 const {chatWorkspaceScripts}=require('./chat_workspace_modules.cjs');
 const {portalWorkbenchScripts}=require('./portal_workbench_scripts.cjs');
-const scripts=['portal_state.js','portal_page_state.js','portal_text.js','portal_ui_primitives.js','portal_ui.js','portal_overlay.js','portal_resource_chips.js','portal_image_editor.js','portal_editor_open_service.js','portal_command_registry.js','portal_workbench_context.js',...portalWorkbenchScripts(), 'portal_resident_service.js','resident_protocol.js',...chatWorkspaceScripts()];
+const scripts=['portal_state.js','portal_page_state.js','portal_text.js','portal_ui_primitives.js','portal_ui.js','portal_overlay.js','portal_resource_chips.js','portal_image_editor.js','portal_editor_open_service.js','portal_command_registry.js','portal_workbench_context.js',...portalWorkbenchScripts(), 'portal_resident_service.mjs','resident_protocol.js',...chatWorkspaceScripts()];
 (async()=>{const browser=await require("../../../management_portal/features/test_framework/tau_runtime/node_modules/playwright").chromium.launch({headless:true});try{
 const [url,name,value,raw]=process.argv.slice(2);const context=await browser.newContext();await context.addCookies([{name,value,url}]);const page=await context.newPage();
 await page.goto(url);await page.evaluate(()=>{window.PortalIdentity={username:()=> 'reader_one'};window.PortalEvents={isConnected:()=>true,connect(){}};window.PortalAPI={get:async url=>{throw Error('Unavailable isolated ancillary API: '+url);}};window.PortalInstructionClient={execute:async name=>{throw Error('No isolated instruction transport: '+name);}};window.ownerResponses=[];});

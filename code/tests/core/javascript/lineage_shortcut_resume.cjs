@@ -6,7 +6,7 @@ const { startWorkbenchPage } = require('./lineage_workbench_modules.cjs');
 test('shortcut A-B-C repeats restore while earlier background reads are pending', async t => {
   const ids = ['resident_aaaaaaaaaaaa', 'resident_bbbbbbbbbbbb', 'resident_cccccccccccc'];
   const residents = ids.map((resident_id, i) => ({ resident_id, title: `Shortcut ${i}`, lineage_id: `lineage_${String(i + 1).repeat(12)}` }));
-  const page = startWorkbenchPage({ answers: {
+  const page = await startWorkbenchPage({ answers: {
     '/api/me': { username: 'fixture' },
   }, instructions: {
     GetResidentSidebar: () => ({ ready: true, principal_hierarchy: { projects: [], user_residents: [] },

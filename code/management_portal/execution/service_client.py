@@ -230,24 +230,11 @@ class ExecutionService:
                 # replacement must keep waiting for the same durable request.
                 time.sleep(0.25)
 
-    def configure_binding_quota_overrides(self, policies: list[dict[str, Any]]) -> dict[str, Any]:
-        return self.client.request(
-            "scheduler.quota_overrides.configure", {"policies": policies},
-            retry_on_unavailable=False,
-        )
-
     def binding_quota_states(self, bindings: Mapping[str, str]) -> dict[str, Any]:
         # Optional live projection: never wait through a service restart or
         # observe a peer instance's scheduling policy.
         return self.client.request("scheduler.quota_states", {"bindings": dict(bindings)},
                                    timeout=3.0, restart_wait=0.0, retry_on_unavailable=False)
-
-    def forget_binding_quota_overrides(self, binding_ids: list[str]) -> dict[str, Any]:
-        return self.client.request(
-            "scheduler.quota_overrides.forget", {"binding_ids": binding_ids},
-            retry_on_unavailable=False,
-        )
-
 
     def resume(
         self,

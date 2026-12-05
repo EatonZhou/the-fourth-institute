@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-04'
 version:
-  number: 20
+  number: 21
   created_at: "2026-09-04"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-28T19:38:32Z"
+  updated_at: "2026-12-05T19:21:50Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -48,7 +48,7 @@ Portal 的聊天、知识正文、文章和预览中经常出现 `decision_4348e
 | 资源引用标记（Chip） | 统一资源地址或导航引用在正文中的紧凑样式，保留原来的文字，同时带有指向规范页面的链接。 |
 | 资源名称标签 | 只需要识别资源、不需要点击的场合（例如消息作者）使用的非链接文字，显示资源名称。 |
 | 悬停卡片 | 鼠标停留或键盘聚焦时出现的浮层，显示标题、资源类型、所属项目、状态和根 ID。 |
-| 资源路由约定 | 服务端发布给页面的一份约定（`window.PortalResourceRoutes`，写出标签 `tfi.resource-portal-routes.v1` 仅作描述，读取依据路由、参数和导航目标的实际字段，继续校验资源类型与当前身份），列出每种资源类型的规范页面、哪些类型点击后直接前往页面，以及导航引用的格式和目标。 |
+| 资源路由约定 | 服务端发布给页面的一份约定（`window.PortalResourceRoutes`，写出标签 `tfi.resource-portal-routes` 仅作描述，读取依据路由、参数和导航目标的实际字段，继续校验资源类型与当前身份），列出每种资源类型的规范页面、哪些类型点击后直接前往页面，以及导航引用的格式和目标。 |
 
 ## 设计点
 

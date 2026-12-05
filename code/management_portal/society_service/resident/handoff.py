@@ -65,16 +65,28 @@ class ResidentInputTerminated(RuntimeError):
         super().__init__(str(error.get("message") or f"Resident input ended with {self.status}"))
 
 
-def _retry_after_lifecycle_finalization(operation: Callable[[], Any]) -> Any:
-    for attempt in range(40):
+def _resident_change(notification, resident_id, lineage_id=""):
+    subject = notification.subject
+    return (subject == "portal.gateway.reconnected" or
+            (resident_id and subject.startswith(f"portal.resident.changed.{resident_id}.")) or
+            (lineage_id and subject == f"portal.lineage.changed.{lineage_id}"))
+
+
+def _retry_after_lifecycle_finalization(operation: Callable[[], Any], resident_id="") -> Any:
+    ensure_notification_listener()
+    hub = get_notification_hub()
+    cursor = hub.sequence
+    deadline = time.monotonic() + 10
+    while True:
         try:
             return operation()
         except InstructionError as exc:
+            remaining = deadline - time.monotonic()
             if (exc.details.get("reason") != WorkspaceBindingPending.code
-                    or exc.commit_state != "not_committed" or not exc.retryable or attempt == 39):
+                    or exc.commit_state != "not_committed" or not exc.retryable or remaining <= 0):
                 raise
-            time.sleep(0.25)
-    raise AssertionError("unreachable")
+            _, cursor = hub.wait(cursor, predicate=lambda item: _resident_change(item, resident_id),
+                                 timeout=remaining)
 
 
 def deliver_resident_message(
@@ -172,20 +184,7 @@ EVENT_HEARTBEAT_SECONDS = 15.0
 # Real provider turns can leave that projection several seconds behind the
 # terminal state, so keep this bounded window long enough to bridge normal
 # commit lag without teaching individual callers how to re-read Resident data.
-REPLY_VISIBILITY_RETRY_DELAYS = (
-    0.1,
-    0.2,
-    0.4,
-    0.8,
-    1.5,
-    2.0,
-    3.0,
-    4.0,
-    5.0,
-    8.0,
-    12.0,
-    15.0,
-)
+REPLY_VISIBILITY_TIMEOUT = 52.0
 
 
 def _clean_scope(value: object, *, field: str) -> str:
@@ -204,7 +203,7 @@ def _invocation_identity(
     created: bool,
 ) -> dict[str, Any]:
     return {
-        "schema": "tfi.resident-invocation.v1",
+        "schema": "tfi.resident-invocation",
         "resident_id": str(record.get("resident_id") or ""),
         "lineage_id": str(record.get("lineage_id") or ""),
         "resident_scope": resident_scope,
@@ -230,7 +229,7 @@ def _configure_invocation_resident(
     resident_id = str(record.get("resident_id") or "").strip()
     if cwd and cwd != record.get("default_cwd") and cwd not in record.get("workspace_paths", []):
         _retry_after_lifecycle_finalization(
-            lambda: _bind_working_directory(actor, resident_id, cwd)
+            lambda: _bind_working_directory(actor, resident_id, cwd), resident_id
         )
     return dict(record)
 
@@ -492,19 +491,48 @@ def submit_invocation(
     # Preparing a bound Resident may outlive an RPC observation window. Its
     # creation/migration owners retain their intents; no input has been sent at
     # this boundary. Retry preparation only, never the whole submission.
+    ensure_notification_listener()
+    hub = get_notification_hub()
+    cursor = hub.sequence
+    target = resident_binding or {}
+    def relevant(item):
+        return (_resident_change(item, target.get("resident_id"), target.get("lineage_id") or lineage_binding)
+                or item.subject.startswith("portal.resource.changed.workspace."))
     while True:
         if cancellation_requested is not None and cancellation_requested():
             raise InterruptedError("Resident invocation cancelled before delivery")
         try:
             with submission_guard():
-                identity = ensure_invocation_resident(**preparation)
+                from ..workflow.paper_summary import current
+                summary = current()
+                if summary is None:
+                    identity = ensure_invocation_resident(**preparation)
+                else:
+                    if actor != summary.actor or clean_scope != "paper:summary" or clean_business_ref != summary.job_id:
+                        raise PermissionError("Invalid Paper summary invocation")
+                    workflow, _ = summary.workflow()
+                    if workflow_binding != workflow or resident_binding != summary.target():
+                        raise PermissionError("Original summary binding required")
+                    identity = dict(resident_binding)
             break
         except (SocietyServiceUnavailable, ResourceServiceUnavailable):
             pass
         except InstructionError as error:
             if error.code != "instruction.in_progress":
                 raise
-        time.sleep(1.0)
+        # Owner availability and an unfinished creation can outlive the request.
+        # Reconcile a lost notification at the transport heartbeat, keeping the
+        # original wait and cancellation semantics before any input is sent.
+        deadline = time.monotonic() + EVENT_HEARTBEAT_SECONDS
+        while (remaining := deadline - time.monotonic()) > 0:
+            signals, cursor = hub.wait(cursor, predicate=relevant,
+                                       timeout=min(1.0, remaining) if cancellation_requested else remaining)
+            if signals:
+                break
+            if cancellation_requested and cancellation_requested():
+                raise InterruptedError("Resident invocation cancelled before delivery")
+            if not cancellation_requested:
+                break
     resident_id = str(identity.get("resident_id") or "").strip()
     if not resident_id:
         raise RuntimeError("Resident registration returned no resident_id")
@@ -572,6 +600,12 @@ def resolve_invocation_submission(*, actor: str, handle: Mapping[str, Any]) -> d
     from ...hatg import isa_client
     from ..workflow.lineage_workflows import WorkflowBindings, submission_execution, submission_handle, submission_was_rejected
 
+    from ..workflow.paper_summary import current as current_summary
+    summary = current_summary()
+    if summary is not None:
+        if actor != summary.actor or handle.get("instruction") != "TriggerEvent":
+            raise PermissionError("Original summary workflow submission required")
+        actor = summary.authorize(handle)
     if handle.get("event_source_id") or handle.get("effect_id") or handle.get("instruction") == "TriggerEvent":
         return WorkflowBindings().resolve(handle, actor=actor)
     current = submission_handle(handle)
@@ -953,6 +987,30 @@ def resume_and_wait(
         "lineage_id": str(lineage_id or ""),
         "message_id": str(message_id or ""),
     }
+    from ..workflow.paper_summary import current
+    summary = current()
+    if summary is not None:
+        if summary.actor != actor:
+            raise PermissionError("Original summary caller required")
+        ensure_notification_listener()
+        hub = get_notification_hub()
+        cursor = hub.sequence
+        deadline = time.monotonic() + timeout_seconds if timeout_seconds is not None else None
+        while True:
+            observer = summary.authorize(handle, message=True)
+            result = observe_invocation(actor=observer, **handle)["result"]
+            if result is not None:
+                summary.state()
+                return result
+            if cancellation_requested and cancellation_requested():
+                raise InterruptedError("Paper summary observation cancelled")
+            timeout = EVENT_HEARTBEAT_SECONDS if not cancellation_requested else 1.0
+            if deadline is not None:
+                timeout = min(timeout, deadline - time.monotonic())
+                if timeout <= 0:
+                    raise TimeoutError("Paper summary observation timed out")
+            _, cursor = hub.wait(cursor, predicate=lambda signal: _event_is_for_resident(signal, resident_id),
+                                 timeout=timeout)
     state = wait_for_input(
         actor=actor,
         resident_id=handle["resident_id"],
@@ -960,12 +1018,17 @@ def resume_and_wait(
         cancellation_requested=cancellation_requested,
         timeout_seconds=timeout_seconds,
     )
+    ensure_notification_listener()
+    hub = get_notification_hub()
+    cursor = hub.sequence
+    deadline = time.monotonic() + REPLY_VISIBILITY_TIMEOUT
     observed = observe_invocation(actor=actor, **handle, input_state=state)
-    for delay in REPLY_VISIBILITY_RETRY_DELAYS:
-        if observed["result"] is not None:
-            break
-        time.sleep(delay)
+    while observed["result"] is None and (remaining := deadline - time.monotonic()) > 0:
+        signals, cursor = hub.wait(cursor, predicate=lambda item: _event_is_for_resident(item, resident_id),
+                                   timeout=remaining)
         observed = observe_invocation(actor=actor, **handle)
+        if not signals:
+            break
     if observed["result"] is None:
         raise TimeoutError("Resident reply projection observation budget exhausted")
     return observed["result"]

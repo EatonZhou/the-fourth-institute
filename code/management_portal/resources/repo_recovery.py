@@ -187,7 +187,7 @@ def restore_registration(service, resource_id: str, payload: dict, *, actor: str
             result = repos._merge_record(prior_without_locations, resource_id, group, [])
             result["canonical_checkout"] = by_path[mapping[previous["canonical_checkout"]]]["path"]
             receipt = {
-                "schema": "tfi.repo-registration-recovery.v1", "resource_id": resource_id,
+                "schema": "tfi.repo-registration-recovery", "resource_id": resource_id,
                 "actor": actor, "reason": payload["reason"], "recovered_at": result["updated_at"],
                 "evidence_address": address, "evidence_sha256": evidence_hash,
                 "source_instruction_id": evidence["instruction_id"], "source_record": source,

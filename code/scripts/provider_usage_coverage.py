@@ -74,7 +74,7 @@ def coverage(manifest, baseline=None):
         summary['now_located' if r['evidence_source_present'] else 'still_unlocated'] += 1
         if r['evidence_source_present']:
             summary['tokens_equal' if r['difference'] == 0 else 'tokens_differ'] += 1
-    return {'schema': 'tfi.provider-usage-coverage.v1',
+    return {'schema': 'tfi.provider-usage-coverage',
             'generated_at': datetime.now(timezone.utc).isoformat(),
             'provider_usage_refresh_requested': False,
             'scope': 'native_file_presence_and_direct_api_terminal_evidence; raw token reconciliation only for baseline unlocated sessions',
@@ -142,7 +142,7 @@ def main(argv=None):
         parser.error('invalid window')
     from scripts.resident_hatg_instruction import execute
     from scripts.provider_usage_local import local_manifest
-    accounts = execute(args.resident_id, {'schema': 'tfi.hatg-instruction.v2',
+    accounts = execute(args.resident_id, {'schema': 'tfi.hatg-instruction',
         'instruction': 'ListProviderAccounts', 'arguments': {'refresh': False},
         'idempotency_key': 'usage-coverage:' + uuid.uuid4().hex},
         request_timeout=30, max_attempts=1)['result'].get('accounts') or []

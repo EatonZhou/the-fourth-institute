@@ -434,7 +434,15 @@ class WorkflowBindings:
             arguments["payload"] = data
         try:
             # A lost receipt is recovered by reads, never another TriggerEvent.
-            receipt = isa_client.call(actor, "TriggerEvent", arguments,
+            from .paper_summary import current
+            summary = current()
+            context = {}
+            if summary is not None:
+                if actor != summary.actor:
+                    raise PermissionError("Original summary caller required")
+                actor = summary.authorize(handle)
+                context["paper_summary_request"] = (summary.paper_id, summary.job_id, summary.actor)
+            receipt = isa_client.call(actor, "TriggerEvent", arguments, **context,
                                       key=handle["idempotency_key"], entry=entry)
         except PermissionError:
             raise

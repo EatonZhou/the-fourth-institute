@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from management_portal.hatg.slow_call_profile import track
+
 import hashlib
 import logging
 from typing import Any
@@ -138,6 +140,7 @@ def _actor_visible_run(
     return run
 
 
+@track("lineage", "GetActiveAgentOverview", scope="active_agents")
 def collect(*, actor: str = "") -> dict[str, Any]:
     """Build the Home activity view directly from canonical Resident state."""
 

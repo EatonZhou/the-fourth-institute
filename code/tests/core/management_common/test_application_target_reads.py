@@ -16,15 +16,13 @@ def configuration(monkeypatch):
     monkeypatch.setattr(targets, "portal_database", lambda **_kwargs: database)
     with database.install_schema() as connection:
         connection.executescript("""
-            CREATE TABLE lineage_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-            INSERT INTO lineage_meta VALUES ('schema', 'tfi.lineage-data.v999');
-            CREATE TABLE lineages (lineage_id TEXT PRIMARY KEY, deleted_at TEXT);
-            CREATE TABLE residents (resident_id TEXT PRIMARY KEY, deleted_at TEXT, future_owner_column TEXT);
+            CREATE TABLE lineages (lineage_id TEXT PRIMARY KEY);
+            CREATE TABLE residents (resident_id TEXT PRIMARY KEY, future_owner_column TEXT);
             CREATE TABLE lineage_nodes (node_id TEXT PRIMARY KEY, lineage_id TEXT NOT NULL
-                REFERENCES lineages(lineage_id), node_type TEXT NOT NULL, deleted_at TEXT);
-            INSERT INTO lineages VALUES ('lineage_111111111111', NULL), ('lineage_222222222222', NULL);
-            INSERT INTO residents VALUES ('resident_111111111111', NULL, NULL);
-            INSERT INTO lineage_nodes VALUES ('resident_111111111111', 'lineage_111111111111', 'resident', NULL);
+                REFERENCES lineages(lineage_id) ON DELETE CASCADE, node_type TEXT NOT NULL);
+            INSERT INTO lineages VALUES ('lineage_111111111111'), ('lineage_222222222222');
+            INSERT INTO residents VALUES ('resident_111111111111', NULL);
+            INSERT INTO lineage_nodes VALUES ('resident_111111111111', 'lineage_111111111111', 'resident');
         """)
         targets.create_schema(connection)
         connection.executescript("""
@@ -48,9 +46,8 @@ def test_readers_use_their_columns_without_global_schema_gates(configuration):
             SELECT table_name FROM information_schema.tables WHERE table_schema=current_schema()
         """).fetchall()
         assert {row["table_name"] for row in tables} == {
-            "lineage_meta", "lineages", "residents", "lineage_nodes", "application_targets",
+            "lineages", "residents", "lineage_nodes", "application_targets",
         }
-        assert connection.execute("SELECT value FROM lineage_meta WHERE key='schema'").fetchone()["value"] == "tfi.lineage-data.v999"
 
 
 def test_resident_target_reports_its_current_lineage(configuration):
@@ -70,9 +67,9 @@ def test_resident_target_requires_live_membership(configuration, reason):
         if reason == "missing":
             connection.execute("DELETE FROM lineage_nodes")
         elif reason == "deleted":
-            connection.execute("UPDATE lineage_nodes SET deleted_at='2026-10-13T00:00:00Z'")
+            connection.execute("DELETE FROM residents")
         else:
-            connection.execute("UPDATE lineages SET deleted_at='2026-10-13T00:00:00Z'")
+            connection.execute("DELETE FROM lineages")
     with pytest.raises(targets.ApplicationUnconfigured):
         targets.discovery_resident()
 
@@ -87,7 +84,7 @@ def test_missing_and_deleted_targets_still_fail_explicitly(configuration, kind, 
             connection.execute("DELETE FROM application_targets WHERE application=%s", (application,))
         else:
             table = "lineages" if kind == "lineage" else "residents"
-            connection.execute(f"UPDATE {table} SET deleted_at='2026-10-13T00:00:00Z'")
+            connection.execute(f"DELETE FROM {table}")
     with pytest.raises(targets.ApplicationUnconfigured):
         (targets.lineage("tau") if kind == "lineage" else targets.discovery_resident())
 

@@ -1,6 +1,8 @@
 """HTTP request handling for UI association routes."""
 
 from __future__ import annotations
+import logging
+from management_portal.identity import presentation_store as portal_ui_state
 
 from urllib.parse import parse_qs
 
@@ -8,7 +10,6 @@ from management_portal.web import (
     http_auth,
     http_request_body,
     http_responses,
-    portal_ui_state,
 )
 from management_portal.web.http_routes import RouteDefinition
 
@@ -21,7 +22,8 @@ class UiStateHttp:
         namespace = str((parse_qs(parsed.query).get("namespace") or [""])[0]).strip()
         try:
             store = self._store()
-        except Exception:
+        except Exception as error:
+            logging.getLogger(__name__).warning("list_associations failed (%s)", type(error).__name__)
             return http_responses._serve_json(request, 500, {"error": "UI association storage is unavailable."})
         return http_responses._serve_json(
             request, 200, {"namespace": namespace, "items": store.list(actor, namespace)}
@@ -32,7 +34,8 @@ class UiStateHttp:
         portal_ui_state.require_mutable_namespace(payload.get('namespace'))
         try:
             store = self._store()
-        except Exception:
+        except Exception as error:
+            logging.getLogger(__name__).warning("put failed (%s)", type(error).__name__)
             return http_responses._serve_json(request, 500, {"error": "UI association storage is unavailable."})
         association = store.put(actor, payload.get("namespace"), payload.get("key"), payload.get("value"))
         return http_responses._serve_json(request, 200, {"association": association})
@@ -42,7 +45,8 @@ class UiStateHttp:
         portal_ui_state.require_mutable_namespace(payload.get('namespace'))
         try:
             store = self._store()
-        except Exception:
+        except Exception as error:
+            logging.getLogger(__name__).warning("remove failed (%s)", type(error).__name__)
             return http_responses._serve_json(request, 500, {"error": "UI association storage is unavailable."})
         removed = store.remove(actor, payload.get("namespace"), payload.get("key"))
         return http_responses._serve_json(request, 200, {"removed": removed})

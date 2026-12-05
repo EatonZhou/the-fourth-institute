@@ -169,7 +169,7 @@ def publish(message, check=None, push=True, *, paths=(), all_files=False, activa
             if staging:
                 stage_paths(dev, selected, all_files=all_files)
             source, snapshot, seed = prepare_revision(
-                dev, artifacts, baseline=base, message=message if staging else None,
+                dev, artifacts, message=message if staging else None,
                 code_directory=cfg['code_directory'])
             result.update(commit=source, source=source, release_unit_paths=sorted(set(selected) - set(paths)))
             stage = "verify"

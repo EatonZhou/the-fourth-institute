@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-10-15'
 version:
-  number: 23
+  number: 24
   created_at: "2026-10-15"
   created_by:
     user: "weihao"
     agent: "resident_e8b66d1ae69d"
-  updated_at: "2026-11-30T04:31:35Z"
+  updated_at: "2026-12-05T19:21:58Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_6199a7a36480"
 importance: 7
 metaness: 3
 ai_generated: false
@@ -71,7 +71,7 @@ v2 增加保留角色名 `facade`，表示投影界面对话区所连的 Residen
 使用页面清单的工作台修订由一份页面清单和若干面板源码组成。服务核对功能区、面板源和绑定字段，原始摘要固定所选修订。清单与源码一起保存、一起发布。草稿不影响在线页面，发布只选定一个已保存的修订版本。
 
 ```yaml
-schema: tfi.projection.v2
+schema: tfi.projection
 # navigation: {mode: pages}    # 可选，独立完整功能页；省略保留组件布局
 chat:                         # 可选，强烈建议提供
   binding: main
@@ -105,7 +105,7 @@ context:                      # 面板间共享的情境通道
 
 页面工作区按工作台、预览/发布、宿主嵌入范围和区域稳定 ID 保存，使用与原组件布局不同的 `…-pages-<region>` 命名空间；不按 build/revision 换键，不读取旧多分栏布局，不清除历史布局或未发草稿。切页只改变宿主可见性，保留 iframe、内部状态和草稿；隐藏暂停变化观察，恢复重新核验，销毁统一释放所有工作区与共享情境。context/focus 仍是整个投影共享通道，resource/watch、资源授权与 sandbox 边界保持。
 
-显式 region URL 优先，Rail、openPanel 和本工作台的 openPage 都切换同一页面所有者；缺省进入首个区域。openPage 省略 region 仍按既有合同请求 facade，未装配时明确报错。嵌入预览保留页面 Rail；外层声明 externalRail 时由外层负责导航。应用不操作父 DOM。实现位于 projection_host.js，公共 Workbench 与 Rail 拥有布局和面板生命周期；源码接入、保存键及宿主 controller 接口写在 workbench_projections/sdk.md。
+显式 region URL 优先，Rail、openPanel 和本工作台的 openPage 都切换同一页面所有者；缺省进入首个区域。openPage 省略 region 仍按既有合同请求 facade，未装配时明确报错。嵌入预览保留页面 Rail；外层声明 externalRail 时由外层负责导航。应用不操作父 DOM。实现位于 projection_host.mjs，公共 Workbench 与 Rail 拥有布局和面板生命周期；源码接入、保存键及宿主 controller 接口写在 workbench_projections/sdk.md。
 
 ## 投影界面模板
 

@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from functools import lru_cache
-from datetime import datetime, timezone
+from management_common.clock import utc_now_offset_auto
 
 from management_common.resource.identity import get_resource_type_registry
 from .tool_storage import get_tool_store, install_tool_storage
@@ -100,7 +100,7 @@ def ensure_builtin_tools(declarations):
             if current is not None and all(current.get(name) == fields.get(name)
                                            for name in fields):
                 continue
-            now = datetime.now(timezone.utc).isoformat()
+            now = utc_now_offset_auto()
             identifier = current['resource_id'] if current else get_resource_type_registry().new_id('tool', records)
             record = {'resource_id': identifier, 'resource_type': 'tool', 'tool_key': key, **fields,
                       'version': current['version'] + 1 if current else 1,
@@ -127,7 +127,7 @@ def register_tool(fields, *, resource_id, actor):
         if existing is not None:
             return existing  # ResourceService's operation reservation verified the retry.
         _check_name(writer, content, resource_id)
-        now = datetime.now(timezone.utc).isoformat()
+        now = utc_now_offset_auto()
         record = {"resource_id": resource_id, "resource_type": "tool", **content,
                   "version": 1, "created_at": now, "updated_at": now}
         writer.put(COLLECTION, resource_id, record)
@@ -152,7 +152,7 @@ def update_tool(resource_id, changes, *, actor):
         content = normalize_fields(content)
         _check_name(writer, content, resource_id)
         record = {key: value for key, value in current.items() if key != "mount"}
-        record.update(content, version=current["version"] + 1, updated_at=datetime.now(timezone.utc).isoformat())
+        record.update(content, version=current["version"] + 1, updated_at=utc_now_offset_auto())
         writer.put(COLLECTION, resource_id, record)
     return record
 
@@ -165,7 +165,7 @@ def unregister_tool(resource_id, *, actor):
             raise KeyError(resource_id)
         _mutable(current)
         record = {**current, "version": current["version"] + 1,
-                  "updated_at": datetime.now(timezone.utc).isoformat()}
+                  "updated_at": utc_now_offset_auto()}
         writer.delete(COLLECTION, resource_id)
         from .directory.registrations import record_removal
         record_removal(writer.connection, "tool", resource_id, actor=actor, title=current.get("name",""))

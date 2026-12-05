@@ -27,8 +27,7 @@ from management_common.operation.identity import operation_identity_scope
 from management_common.principal.principal_core import OperationIdentity
 from management_common.projection_receipts import CommittedProjectionError, collect_projection_failures
 
-from management_common.operation.errors import OperationError
-from management_common.postgres.commit_observation import observe
+from management_common.postgres.commit_observation import observe, observed_failure_state
 
 from . import owner_outcomes, page_admission, slow_call_profile
 from .authorization_contract import Unresolved
@@ -156,7 +155,7 @@ class OwnerBinding:
     # references in the receipt and ask the owner for a read-only view on replay.
     replay_views: dict[str, Callable[[Invocation, Mapping[str, Any]], Any]] = field(default_factory=dict)
 
-    # Owners opt in after marking every non-transactional mutation boundary.
+    # Owners with fully instrumented I/O can also disprove ambiguous I/O failures.
     observed_outcomes: frozenset[str] = frozenset()
 
     verify_owner_result: dict[str, Callable[[Mapping[str, Any]], bool]] = field(default_factory=dict)
@@ -164,7 +163,7 @@ class OwnerBinding:
     @property
     def reconcilable_instructions(self) -> frozenset[str]:
         """Owner registrations exposed to receipt audits after cold startup."""
-        return self.observed_outcomes.union(self.recover_interrupted)
+        return frozenset(self.handlers)
 
     def handler(self, name: str) -> Handler:
         return self.handlers[name]
@@ -200,13 +199,14 @@ def _with_tool_handlers(binding: OwnerBinding) -> OwnerBinding:
 def _owner_failure(exc, evidence, *, observed_outcome):
     error = normalize_error(exc)
     state = error.failure_payload()["commit_state"]
-    if evidence.committed or evidence.commit_unconfirmed or evidence.external_possible:
-        if state != "committed":
-            error.commit_state = "unknown"
-            error.details.pop("domain_committed", None)
-    elif observed_outcome and state == "unknown" and not isinstance(exc, OperationError):
-        error.commit_state = "not_committed"
-        error.retryable = True
+    observed = observed_failure_state(exc, state, evidence, io_instrumented=observed_outcome)
+    if observed != state:
+        error.commit_state = observed
+        error.details.pop("domain_committed", None)
+        if observed == "not_committed":
+            error.retryable = True
+    if error.commit_state == "unknown":
+        error.details["requires_resolution"] = True
     return error
 
 
@@ -386,9 +386,19 @@ class InstructionKernel:
             return failed_result(instruction_id, call.instruction, error)
         if not declaration.mutates or (self.binding.reads_only is not None and self.binding.reads_only(invocation)):
             try:
-                with self._identity_scope(context):
-                    result = self.binding.handler(declaration.name)(invocation)
-            except Exception as exc:  # noqa: BLE001
+                with self._identity_scope(context), observe() as evidence:
+                    try:
+                        result = self.binding.handler(declaration.name)(invocation)
+                    except Exception as exc:
+                        error = _owner_failure(exc, evidence, observed_outcome=declaration.name in self.binding.observed_outcomes)
+                        if self.store is not None and error.failure_payload()["commit_state"] == "unknown":
+                            try:
+                                self.store.record_query_failure(invocation, self._scope(invocation), error, now_iso())
+                            except Exception:
+                                LOGGER.exception("Could not record uncertain query %s", instruction_id)
+                                error.details["receipt_unavailable"] = True
+                        return failed_result(instruction_id, call.instruction, error)
+            except Exception as exc:
                 return failed_result(instruction_id, call.instruction, normalize_error(exc))
             completed = InstructionResult(instruction_id, call.instruction, "committed", result=result)
         else:
@@ -462,6 +472,10 @@ class InstructionKernel:
                     try:
                         with before_domain_mutation():
                             handler = self.binding.handler(invocation.name)
+                        if invocation.name in {"RunDeviceCommand", "RunWatchboardApplicationAction",
+                                               "UpdateWorkspaceFile", "DeleteProject"}:
+                            from management_common.postgres.commit_observation import external_effect_possible
+                            external_effect_possible()
                         result = handler(invocation)
                     except CommittedProjectionError:
                         raise
@@ -525,6 +539,8 @@ class InstructionKernel:
         is not the key's outcome: the reservation is released so the same key and
         content run again instead of replaying the failure (decision_898b8911a2ff).
         """
+        if error.failure_payload()["commit_state"] == "unknown":
+            error.details["requires_resolution"] = True
         if self.store is not None:
             failure = error.failure_payload()
             if failure["retryable"] and failure["commit_state"] == "not_committed":

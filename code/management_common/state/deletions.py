@@ -7,7 +7,7 @@ from management_common.postgres.database import row_mapping
 from management_common.portal.database import _database_schema
 from management_common.tasks import store
 
-from management_common.tasks.kinds import SERVICES
+from management_common.tasks.kinds import SERVICES, cleanup_kind
 
 
 _delete_operation = ContextVar("delete_operation", default=None)
@@ -26,6 +26,10 @@ def current_operation():
     return _delete_operation.get()
 
 
+def cleanup_kinds():
+    return [cleanup_kind(service) for service in SERVICES]
+
+
 def table():
     return f'"{_database_schema("resource_registry")}".deleted_identities'
 
@@ -42,7 +46,7 @@ def initialize(conn):
     )
 
 
-def _lock(conn, resource_id):
+def lock_identity(conn, resource_id):
     # Matches the registry's live-identity check in the transaction creating a dependent.
     conn.execute(
         "SELECT pg_advisory_xact_lock(hashtextextended(%s,0))",
@@ -67,8 +71,8 @@ def record(
         isinstance(value, str) and value for value in (kind, resource_id, cause)
     ):
         raise ValueError("Deletion requires kind, resource identity and operation ID")
-    _lock(conn, resource_id)
-    return bool(
+    lock_identity(conn, resource_id)
+    inserted = bool(
         conn.execute(
             f"""INSERT INTO {table()}
         (kind,resource_id,title,parent_id,project_id,owner_id,deleted_at,deleted_by,cause)
@@ -88,12 +92,78 @@ def record(
         ).rowcount
     )
 
+    if not inserted:
+        # An owner can supply more facts before the admission transaction commits.
+        # Savepoint inserts have a later subtransaction xmin. A visible row with
+        # an in-progress xmin belongs to this transaction. age() also handles XID wrap.
+        # A replay leaves the original generation and its cleanup work intact.
+        conn.execute(f"""UPDATE {table()} d SET
+            title=coalesce(nullif(%s,''),title), parent_id=coalesce(nullif(%s,''),parent_id),
+            project_id=coalesce(nullif(%s,''),project_id), owner_id=coalesce(nullif(%s,''),owner_id),
+            deleted_at=coalesce(%s,deleted_at)
+            WHERE kind=%s AND resource_id=%s AND cause=%s AND deleted_by=%s
+              AND (d.xmin=pg_current_xact_id()::xid OR CASE WHEN age(d.xmin)<0 THEN
+                  pg_xact_status((pg_current_xact_id()::text::numeric-age(d.xmin))::text::xid8)='in progress'
+                  ELSE false END)""",
+            (title, parent_id, project_id, owner_id, deleted_at, kind, resource_id, cause, deleted_by))
+    return inserted
+
+
+def restore_timestamp(conn, kind, resource_id, *, cause, deleted_at):
+    """Fill a missing historical instant for one generation in a maintenance transaction."""
+    if deleted_at is None:
+        raise ValueError("Missing deletion timestamp")
+    updated = conn.execute(f"""UPDATE {table()} SET deleted_at=%s
+        WHERE kind=%s AND resource_id=%s AND cause=%s AND deleted_at IS NULL
+        RETURNING deleted_at""", (deleted_at, kind, resource_id, cause))
+    return row_mapping(updated, updated.fetchone())
+
 
 def get(conn, kind, resource_id):
     row = conn.execute(
         f"SELECT * FROM {table()} WHERE kind=%s AND resource_id=%s", (kind, resource_id)
     )
     return row_mapping(row, row.fetchone())
+
+
+def release_for_reuse(conn, kind, resource_id):
+    """Release an eligible identity after its original cleanup and allocation are complete."""
+    from management_common.tasks.schema import task_table
+    from management_common.postgres.database import row_values
+    from management_common.resource.lifecycle import LifecycleStore
+
+    if kind not in ("project", "article"):
+        raise ValueError("Object kind does not permit identity reuse")
+    lock_identity(conn, resource_id)
+    row = get(conn, kind, resource_id)
+    if not row:
+        return False
+    tasks = task_table()
+    jobs = conn.execute(
+        f"SELECT state,payload FROM {tasks} WHERE kind=ANY(%s) AND task_id=%s FOR SHARE",
+        (cleanup_kinds(), row["cause"]),
+    ).fetchall()
+    if len(jobs) != 1:
+        raise ValueError("Deletion has no unique completed cleanup")
+    job = jobs[0]
+    state, payload = row_values(job)
+    if state != "succeeded" or not any(
+        o.get("kind") == kind and o.get("resource_id") == resource_id
+        for o in payload.get("objects", [])
+    ):
+        raise ValueError("Previous deletion cleanup has not completed for this object")
+    if kind == "project":
+        if payload.get("project", {}).get("project_id") != resource_id:
+            raise ValueError(
+                "Previous project generation has no owner-confirmed receipt"
+            )
+        LifecycleStore().prepare_name_reuse(resource_id, connection=conn, allow_current=False)
+    return bool(
+        conn.execute(
+            f"DELETE FROM {table()} WHERE kind=%s AND resource_id=%s AND cause=%s",
+            (kind, resource_id, row["cause"]),
+        ).rowcount
+    )
 
 
 def enqueue_cleanup(conn, service, cause, *, objects, actor, subject, steps=None):
@@ -108,7 +178,7 @@ def enqueue_cleanup(conn, service, cause, *, objects, actor, subject, steps=None
         raise ValueError("Cleanup steps must match the installed declarations")
     return store.enqueue(
         conn,
-        kind="deletion-cleanup." + SERVICES[service],
+        kind=cleanup_kind(service),
         task_id=cause,
         payload={"objects": objects, "steps": declared, "routes": routes},
         actor=actor,
@@ -136,7 +206,7 @@ def run_cleanup(cause, payload):
     from .cleanup_rpc import dispatch
 
     job = store.current_attempt()
-    if not job or job["task_id"] != cause or job["kind"] != "deletion-cleanup." + SERVICES[job["owner_service"]]:
+    if not job or job["task_id"] != cause or job["kind"] != cleanup_kind(job["owner_service"]):
         raise RuntimeError("Cleanup requires the owning leased attempt")
     for name in job["payload"]["steps"]:
         with store.database().transaction() as conn:
@@ -166,7 +236,7 @@ def _expired_cleanup(key, payload, reason):
 def register_handlers(service, register):
 
     register(
-        "deletion-cleanup." + SERVICES[service],
+        cleanup_kind(service),
         run_cleanup,
         _expired_cleanup,
     )

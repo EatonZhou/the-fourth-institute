@@ -4,27 +4,27 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 29
+  number: 30
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-12-05T16:05:04Z"
+  updated_at: "2026-12-05T19:21:44Z"
   updated_by:
     user: ""
-    agent: "resident_62dbdb2288fb"
+    agent: "resident_6199a7a36480"
 importance: 9
 metaness: 2
 ai_generated: false
 links:
   source:
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/lineage_workbench.js
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_workspace_surface.js
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_code_editor.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/lineage_workbench.mjs
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_workspace_surface.mjs
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_code_editor.mjs
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_preview_contract.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_preview_runtime.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_preview_renderers.js
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_workbench.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_workbench.mjs
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_toolbar.js
   related:
   - decision_f22e45dfd382
@@ -172,7 +172,7 @@ Document Session（文档会话）记录一份打开的文档当前处于什么�
 | `preview`（预览） | 280×180 | `documentTarget`、`commandContext` | `back`（返回上一个预览文件）、`reload`（重新加载） |
 | `terminal`（终端） | 280×160 | `workspace`、`commandContext` | `interrupt`（中断任务）、`restart`（新建 Shell） |
 
-接入 Workbench 的页面登记 `authored` 和 `preview`；只有文档工作区脚本执行时已经存在 `window.PortalTerminal`，才同时提供并登记 `terminal`。需要终端的宿主先加载 `/static/portal_terminal.js`，再加载 `portal-workspace-surface` 脚本组。面板包集合在脚本执行时确定并冻结，之后才加载终端脚本不会自动补登记。没有终端依赖的页面仍可使用编辑和预览，不暴露创建时缺少实现的终端面板；这使页面声明的能力与实际可用的依赖一致。
+接入 Workbench 的页面登记 `authored` 和 `preview`；只有文档工作区脚本执行时已经存在 `window.PortalTerminal`，才同时提供并登记 `terminal`。需要终端的宿主先加载 `/static/portal_terminal.js`，再加载 Workspace Surface 原生模块入口。面板包集合在脚本执行时确定并冻结，之后才加载终端脚本不会自动补登记。没有终端依赖的页面仍可使用编辑和预览，不暴露创建时缺少实现的终端面板；这使页面声明的能力与实际可用的依赖一致。
 
 三种面板都可以在一个页面中打开多个，每个面板只从自己的绑定和保存的状态中恢复，不与其他面板共享正文、草稿、终端或选区。预览面板保存的状态包含标签页控制器输出的记录和面板自己的返回列表，只有定位信息。
 

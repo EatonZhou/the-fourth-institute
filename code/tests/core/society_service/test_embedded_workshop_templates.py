@@ -96,7 +96,7 @@ def test_publication_migrates_catalogue_and_applied_source_atomically(lineage, c
                 "builtin_source": digest,
             }
             connection.execute(
-                "INSERT INTO builtin_template_sources VALUES (%s,%s,%s,%s) ON CONFLICT (builtin_key) "
+                "INSERT INTO builtin_template_sources(builtin_key,template_id,declaration,content_hash) VALUES (%s,%s,%s,%s) ON CONFLICT (builtin_key) "
                 "DO UPDATE SET declaration=excluded.declaration,content_hash=excluded.content_hash",
                 (row["builtin_key"], row["template_id"], Jsonb(row), digest),
             )
@@ -112,8 +112,9 @@ def test_publication_migrates_catalogue_and_applied_source_atomically(lineage, c
             "UPDATE function_block_duties SET parameters=%s WHERE function_block_id=%s",
             (Jsonb(old_params), block["id"]),
         )
-    report = {}
-    store.install_builtins(builtins.definitions(), migration_report=report)
+    from scripts.maintenance.questions import embed_templates
+    report = embed_templates()
+    store.install_builtins(builtins.definitions())
     assert report == {
         "templates": [role["template_id"]],
         "store_items": [],
@@ -133,7 +134,8 @@ def test_publication_migrates_catalogue_and_applied_source_atomically(lineage, c
         "duty_key": "route",
         "version": installed["version"],
     }
-    store.install_builtins(builtins.definitions(), migration_report=report)
+    report = embed_templates()
+    store.install_builtins(builtins.definitions())
     assert report == {"templates": [], "store_items": [], "removed": [], "installed_sources": 0}
     assert store.get(role["template_id"])["version"] == installed["version"]
 

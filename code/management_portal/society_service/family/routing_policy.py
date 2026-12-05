@@ -1,6 +1,7 @@
 """Routing policy for Family facades."""
 from __future__ import annotations
 
+from datetime import timedelta
 from typing import Any, Mapping
 
 from management_common.actor_identity import canonical_actor_id, same_actor
@@ -17,7 +18,7 @@ from ..resident import record_domain as resident_record_domain
 from ..state_store import get_lineage_data_store
 from . import chat_storage
 from .message_facts import message_time
-from .relay_ledger import relay_links, relay_sources_of
+from .relay_ledger import relay_sources_of
 from .reply_lookup import relayed_reply
 from .roster import (
     RESIDENT_REF,
@@ -131,15 +132,13 @@ def continued_member(facade: Mapping[str, Any], message: Mapping[str, Any] | Non
     if arrived is None:
         return ""
     message_id = str(message.get("message_id") or "")
-    recent = sorted(
-        ((moment, source_id, link) for source_id, link in relay_links(facade).items()
-         if source_id != message_id and (moment := message_time(link.get("relayed_at"))) is not None
-         and 0 <= (arrived - moment).total_seconds() <= CONTINUATION_SECONDS),
-        key=lambda item: item[0], reverse=True,
-    )
     facade_id = resident_lineage.resident_id(facade)
+    recent = get_lineage_data_store().family_relays.recent_links(
+        facade_id, since=arrived - timedelta(seconds=CONTINUATION_SECONDS), until=arrived)
     repository = resident_conversation_stream.get_repository()
-    for _relayed_at, source_id, link in recent:
+    for source_id, link in recent.items():
+        if source_id == message_id:
+            continue
         if not same_actor((repository.message(facade_id, source_id) or {}).get("author_id"), author_id):
             continue
         member_id = str(link.get("resident_id") or "")

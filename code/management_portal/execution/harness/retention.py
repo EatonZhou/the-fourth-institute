@@ -36,11 +36,16 @@ def retention_seconds() -> float:
 
 
 def collect_artifacts(agent_data, root: Path, *, retention: float, now: float | None = None,
-                      limit: int = 256, apply: bool) -> CleanupStats:
+                      limit: int = 256, known_references: set[str] | None = None) -> CleanupStats:
     """Discover without excluding writers. Fence only the final check and unlinks."""
     before = (time.time() if now is None else now) - retention
     store = HarnessArtifactStore(root)
-    expired = store.expired_files(before=before)
+    # Only positive lookups are remembered. A missing reference must still
+    # pass the locked database and file checks immediately before deletion.
+    if known_references is None:
+        known_references = set()
+    expired = ((handle, size) for handle, size in store.expired_files(before=before)
+               if handle not in known_references)
     stats = CleanupStats()
     batch = list(islice(expired, min(32, max(0, limit))))
     if not batch:
@@ -55,6 +60,7 @@ def collect_artifacts(agent_data, root: Path, *, retention: float, now: float | 
                 sizes = dict(batch)
                 with connection.transaction():
                     references = lookup_references(connection, list(sizes), timeout_ms=LOOKUP_TIMEOUT_MS)
+                known_references.update(references)
                 unreferenced = [handle for handle in sizes if handle not in references]
                 candidates.extend(unreferenced)
                 stats.examined += len(batch)
@@ -66,7 +72,7 @@ def collect_artifacts(agent_data, root: Path, *, retention: float, now: float | 
                     stats.stopped = "limit"
                     break
                 batch = list(islice(expired, min(32, remaining)))
-            if apply and candidates:
+            if candidates:
                 markers = store.scope_markers(set(candidates))
                 check = partial(check_references, connection)
                 for start in range(0, len(candidates), 32):
@@ -85,11 +91,7 @@ def collect_artifacts(agent_data, root: Path, *, retention: float, now: float | 
     return stats
 
 
-def prune_artifacts(agent_data, root: Path, *, retention: float, now: float | None = None, limit: int = 256) -> int:
-    return collect_artifacts(agent_data, root, retention=retention, now=now, limit=limit, apply=True).removed
-
-
-def maintain(agent_data) -> CleanupStats:
+def maintain(agent_data, known_references: set[str]) -> CleanupStats:
     from ..config import execution_state_root
     return collect_artifacts(agent_data, execution_state_root() / "harness-artifacts",
-                             retention=retention_seconds(), apply=True)
+                             retention=retention_seconds(), known_references=known_references)

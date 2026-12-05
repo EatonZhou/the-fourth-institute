@@ -36,7 +36,7 @@ def resolve_indexed_resource_address(
         raise KeyError(root_id)
     source_path = Path(stripped_text(source.get("path"))).expanduser().resolve(strict=False)
     result: dict[str, Any] = {
-        "schema": "tfi.resource_resolution.v2",
+        "schema": "tfi.resource_resolution",
         "address": clean_address,
         "root_id": root_id,
         "resource_type": stripped_text(record.get("resource_type")),

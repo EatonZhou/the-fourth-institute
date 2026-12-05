@@ -223,14 +223,6 @@ def _session_restart_runtime_options(
     }
 
 
-def _release_session_restart_quota_override(step: Mapping[str, Any]) -> None:
-    policy = step.get("quota_override")
-    if not isinstance(policy, dict) or not policy.get("binding_id"):
-        return
-    # A restart's binding is used once: its override goes when the restart ends.
-    execution_port.forget_binding_quota_overrides([str(policy["binding_id"])])
-
-
 def get_resident_runtime_route(resident_id: str, actor: str = "") -> dict[str, Any]:
 
     target = resident_record_domain.resolve_resident_runtime_target(resident_id, actor, require_visible=True)
@@ -921,9 +913,6 @@ def resume_resident_session_restart(step: dict[str, Any]) -> None:
     if saved.get("restart_id") != state["restart_id"]:
         raise ValueError("Resident session restart identity changed")
     if saved.get("status") in TERMINAL_STATUSES:
-        if saved.get("status") == "completed" and saved.get("credits_authorization"):
-            resident_input_queue_domain.sync_resident_quota_overrides([resident_record_domain.find_resident(resident_id)])
-        _release_session_restart_quota_override(step)
         resident_backend.discard_prepared_session(step["prepared_binding_id"])
         return
     request = ExecutionRequest.from_payload(step["request"])
@@ -945,9 +934,15 @@ def resume_resident_session_restart(step: dict[str, Any]) -> None:
                 performed_by=str(saved.get("cancelled_by") or request.actor),
             )
     else:
-        quota_override = step.get("quota_override")
-        if isinstance(quota_override, dict) and quota_override:
-            execution_port.configure_binding_quota_overrides([quota_override])
+        policy = step.get("quota_override")
+        if policy:
+            with resident_record_domain.state_lock(resident_id):
+                current = resident_record_domain.find_resident(resident_id)
+                restart = current.get("session_restart") or {}
+                if restart.get("restart_id") != saved["restart_id"] or restart.get("status") in TERMINAL_STATUSES:
+                    return
+                current["credits_preparation_policy"] = policy
+                resident_record_domain.save_resident_record(current, commit_configuration=True)
         try:
             snapshot = service.resume(
                 request.execution_id, actor=request.actor,
@@ -1003,14 +998,7 @@ def resume_resident_session_restart(step: dict[str, Any]) -> None:
                 # Inputs received while this restart owns the closed intake
                 # have not reached Execution. They can use the promoted
                 # session, just like an unstarted input held at admission.
-                held_during_preparation = bool(
-                    step.get("intake_transition_id")
-                    and current.get("intake_transition_id") == step["intake_transition_id"]
-                    and current.get("intake_open") is False
-                    and resident_execution_work.is_intake_held(active_now)
-                    and can_preserve_restart_input(current, active_now)
-                )
-                if resident_execution_work.is_active(active_now) and not (same_held_job or held_during_preparation):
+                if resident_execution_work.is_active(active_now) and not same_held_job:
                     raise ValueError("Resident 已开始新的工作，不能替换其 Session")
                 if prepared.get("backend_session_id"):
                     replacement = resident_backend.replace_with_prepared_session(current, prepared_id, expected_binding=step["source_binding"])
@@ -1069,7 +1057,10 @@ def resume_resident_session_restart(step: dict[str, Any]) -> None:
         def commit():
             current["session_restart"] = next_state
             current["updated_at"] = resident_domain_common.now_iso()
-            resident_record_domain.save_resident_record(current, commit_configuration=not failure and not cancel_requested)
+            clear_policy = bool(step.get("quota_override") and current.get("credits_preparation_policy") == step["quota_override"])
+            if clear_policy:
+                current.pop("credits_preparation_policy")
+            resident_record_domain.save_resident_record(current, commit_configuration=clear_policy or (not failure and not cancel_requested))
             if step["intake_transition_id"] and current.get("intake_transition_id") == step["intake_transition_id"]:
                 resident_input_queue_domain.commit_resident_intake_state(current, resident_state.INTAKE_OPEN)
             if not failure and not cancel_requested:
@@ -1088,10 +1079,7 @@ def resume_resident_session_restart(step: dict[str, Any]) -> None:
             if replacement is not None:
                 resident_backend.restore_replaced_session(step["record"], replacement)
             raise
-    if not failure and not cancel_requested and state.get("credits_authorization"):
-        resident_input_queue_domain.sync_resident_quota_overrides([current])
     resident_backend.discard_prepared_session(prepared_id)
-    _release_session_restart_quota_override(step)
 
 
 def _supersede_session_restart(resident_id: str, actor_id: str, previous: Mapping[str, Any]) -> None:

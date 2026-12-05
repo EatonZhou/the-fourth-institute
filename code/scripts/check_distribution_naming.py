@@ -164,7 +164,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"naming check: {error}", file=sys.stderr)
         return 2
     if args.json:
-        print(json.dumps({"schema": "tfi.distribution-naming-report.v1", "findings": [asdict(f) for f in findings], "allowed": allowed, "deferred": deferred, "identity_scope_configured": True}, ensure_ascii=False, indent=2))
+        print(json.dumps({"schema": "tfi.distribution-naming-report", "findings": [asdict(f) for f in findings], "allowed": allowed, "deferred": deferred, "identity_scope_configured": True}, ensure_ascii=False, indent=2))
     else:
         for f in findings:
             print(f"{f.path}:{f.line}:{f.column}: {f.rule}: {json.dumps(f.match, ensure_ascii=False)}")

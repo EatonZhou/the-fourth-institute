@@ -98,15 +98,15 @@ test('management service descriptions and network settings render full English t
   const w = await harness(t);
   w.eval(read('management_portal/static/portal_ui_primitives.js'));
   w.eval(read('management_portal/static/portal_detail_surface.js'));
-  w.eval(functionSource('management_portal/static/portal_management.js', 'panelMarkup') + ';window.auditPanelMarkup=panelMarkup;');
+  w.eval(functionSource('management_portal/static/portal_management.mjs', 'panelMarkup') + ';window.auditPanelMarkup=panelMarkup;');
   const host = w.document.getElementById('host');
   host.innerHTML = w.auditPanelMarkup();
   const services = host.querySelector('[data-management-telepus]').closest('.managementExecutionGroup');
   assert.ok(!/[\u3400-\u9fff]/.test(services.textContent), services.textContent);
   assert.match(services.textContent, /Services and automation/);
-  const source = read('management_portal/static/portal_management.js');
+  const source = read('management_portal/static/portal_management.mjs');
   let markup;
-  traverse(babelParse(source, 'portal_management.js'), { FunctionDeclaration(p) {
+  traverse(babelParse(source, 'portal_management.mjs'), { FunctionDeclaration(p) {
     if (p.node.id?.name !== 'mountNetwork') return;
     p.traverse({ AssignmentExpression(q) {
       if (q.node.left.property?.name === 'innerHTML' && q.node.right.type === 'TaggedTemplateExpression') markup = source.slice(q.node.right.start, q.node.right.end);

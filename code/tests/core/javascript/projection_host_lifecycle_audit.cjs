@@ -1,4 +1,5 @@
 'use strict';
+const {fixtureScript} = require('../../support/native_fixture_modules.cjs');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -28,7 +29,7 @@ for (const failedAsset of ['projection_sdk.js', 'portal_state.js', 'portal_workb
       if (fail && url.endsWith(failedAsset)) return { ok: false };
       return { ok: true, text: async () => '' };
     };
-    w.eval(fs.readFileSync(path.join(staticRoot, 'projection_host.js'), 'utf8'));
+    w.eval(fixtureScript(path.join(staticRoot, 'projection_host.mjs')));
     const mount = () => {
       const root = w.document.createElement('section'); w.document.body.append(root);
       const panel = w.PortalProjectionHost.createPanel({ root, app: { title: 'fixture', html: '<main>fixture</main>' } });

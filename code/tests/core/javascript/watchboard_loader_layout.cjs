@@ -10,7 +10,7 @@ const {HATG_PANEL_STYLES} = require(code + '/tests/core/javascript/hatg_panel_st
 const {chromium} = require(code + '/management_portal/features/test_framework/tau_runtime/node_modules/playwright');
 const root = path.join(code, 'management_portal/static');
 const parts = {};
-for (const file of ['hatg_panel_mount.js', 'portal_resident_service.js', 'lineage_workbench.js', ...workbenchModuleFiles()]) {
+for (const file of ['hatg_panel_mount.js', 'portal_resident_service.mjs', 'lineage_workbench.mjs', ...workbenchModuleFiles()]) {
   const source = fs.readFileSync(fixtureStaticPath(file), 'utf8');
   traverse(babelParse(source), {
     FunctionDeclaration(p) {
@@ -31,7 +31,7 @@ assert.equal(Object.keys(parts).length, 4);
     const errors = []; page.on('pageerror', e => errors.push(e.message));
     await page.route('**/*', route => {
       const name = new URL(route.request().url()).pathname;
-      if (name.startsWith('/static/')) return route.fulfill({body: fs.readFileSync(name.endsWith('/portal_hatg_loader.js') && process.env.LOADER_DRAFT ? path.join(process.env.LOADER_DRAFT, 'portal_hatg_loader.js') : fixtureStaticPath(name.slice(8))), contentType: name.endsWith('.css') ? 'text/css' : 'text/javascript'});
+      if (name.startsWith('/static/')) return route.fulfill({body: fs.readFileSync(name.endsWith('/portal_hatg_loader.mjs') && process.env.LOADER_DRAFT ? path.join(process.env.LOADER_DRAFT, 'portal_hatg_loader.mjs') : fixtureStaticPath(name.slice(8))), contentType: name.endsWith('.css') ? 'text/css' : 'text/javascript'});
       return route.fulfill({contentType: 'text/html', body: '<!doctype html><div class="portalHatgPanelComponent"><div id="canvas" class="hatgCanvas" style="width:1100px;height:700px"><div id="world" class="hatgWorld"><svg id="edges"></svg><svg id="effects"></svg><div id="labels"></div><div id="nodes"></div></div></div></div>'});
     });
     await page.goto('http://watchboard-install.fixture.invalid');

@@ -85,7 +85,7 @@ def integration(tmp_path, monkeypatch):
     resource_client.sync_lineage(definition, updated_by=ACTOR)
     resource_client.sync_lineage(neighbor_definition, updated_by=ACTOR)
     index.adapter_layer.refresh_now("collaboration", force=True)
-    record = {"resident_id": RESIDENT, "lineage_id": LINEAGE, "backend": "codex", "folder_schema": "lineage-folder-v3", "workspace_path": str(folder), "owned_workspace_id": "workspace_040404040401", "default_cwd": str(owned), "owned_workspace": {"workspace_id": "workspace_040404040401", "path": str(owned)}, "workspace_bindings": []}
+    record = {"resident_id": RESIDENT, "lineage_id": LINEAGE, "backend": "codex", "folder_schema": "lineage-folder", "workspace_path": str(folder), "owned_workspace_id": "workspace_040404040401", "default_cwd": str(owned), "owned_workspace": {"workspace_id": "workspace_040404040401", "path": str(owned)}, "workspace_bindings": []}
     assert resident_runtime_domain.resident_working_directory(record) == owned
     register_session(record, "synthetic-release-session", backend_route_id="synthetic-route")
     operations = ResidentLifecycleOperations(LineageDataStore())

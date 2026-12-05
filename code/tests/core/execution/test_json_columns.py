@@ -85,7 +85,7 @@ def lineage_schema():
 def guarded_lineage_database():
     """The offline backfill checks canonical metadata before certifying roots."""
     from management_portal.resource_composition import initialize_installed_dependencies
-    from management_portal.society_service.directory_owner import migrate_identity_directories
+    from management_portal.society_service.directory_owner import rebuild_identity_directories
     database = lineage_schema()
     database.write(initialize_installed_dependencies)
 
@@ -93,7 +93,7 @@ def guarded_lineage_database():
         with pytest.raises(ValueError, match="owner_id"), database.transaction() as connection:
             connection.execute("INSERT INTO lineages(lineage_id,directory_json) VALUES (%s,%s)",
                                ('lineage_000000000099', '{"owner_id":"foreign"}'))
-            migrate_identity_directories(connection)
+            rebuild_identity_directories(connection)
         with database.read() as connection:
             assert not connection.execute("SELECT 1 FROM lineages WHERE lineage_id=%s",
                                           ('lineage_000000000099',)).fetchone()
@@ -120,7 +120,8 @@ def _prepare_retired_identity(connection):
 
     DirectoryCleanupStore().lock(connection)
     deps.prepare_write(connection)
-    connection.execute("INSERT INTO residents(resident_id, deleted_at) VALUES (%s, now())", (RESIDENT,))
+    from management_common.state import deletions
+    deletions.record(connection, "resident", RESIDENT, cause="test-retirement", deleted_by="fixture")
     # Retained grant history belongs to a tombstone, not a live directory.
     deps.replace(connection, "identity", RESIDENT, [])
 
@@ -128,10 +129,11 @@ def _prepare_retired_identity(connection):
 @pytest.mark.parametrize("kind", ["lineage", "retired-resident"])
 def test_historical_identity_fixture_rolls_back_with_directory_projection(guarded_lineage_database, kind):
     from management_common.directory import dependencies as deps
+    from management_common.state import deletions
     database = guarded_lineage_database
     table, key, identity, prepare = (
         ("lineages", "lineage_id", LINEAGE, _prepare_lineage_identity) if kind == "lineage"
-        else ("residents", "resident_id", RESIDENT, _prepare_retired_identity)
+        else (deletions.table(), "resource_id", RESIDENT, _prepare_retired_identity)
     )
     class RollbackProbe(Exception):
         pass

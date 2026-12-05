@@ -11,7 +11,7 @@ metadata:
 
 ## 显示名称
 
-修改 `${code_root}/config/resource-types/<type>.json` 中对应语言的 `title`，必要时更新 `description` 和相关说明。保留类型键、文件名、提供者与所有资源 ID。`UpdateResourceType` 只接受启停参数；title 改在配置文件中。
+修改 `${code_root}/config/resource-types/<type>.json` 中对应语言的 `title`，必要时更新 `description` 和相关说明。保留类型键、文件名、提供者与所有资源 ID。`SetResourceTypeEnabled` 由持有 `@shared` 的 `@admin` 的调用者启停类型；title 改在配置文件中。
 
 按工程正常检查和部署流程生效，再从 `GetResourceType` 与管理页核对显示名称；涉及多个语言时保持各语言含义一致。中文名称从“决策”改为“Design”时，`decision_*` 身份保持不变。
 

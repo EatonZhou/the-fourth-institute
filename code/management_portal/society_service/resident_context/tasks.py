@@ -6,7 +6,6 @@ from management_common.tasks.schema import task_table as table
 from management_common.tasks import store as tasks
 
 SUMMARY = "resident-summary"
-ACTIVE = "('queued','running','expiring')"
 
 
 def latest(connection, kind, resident, *, lock=False):

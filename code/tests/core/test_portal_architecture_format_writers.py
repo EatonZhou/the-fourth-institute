@@ -40,7 +40,7 @@ def empty_catalog(name, arguments):
 def test_new_reports_use_tfi_without_rewriting_inputs_or_hashes(input_repo):
     repo, inputs = input_repo
     report = check.run(repo, empty_catalog)
-    assert report['schema'] == 'tfi.portal-architecture-audit.v1'
+    assert report['schema'] == 'tfi.portal-architecture-audit'
     assert not report['audit_failed'] and report['findings'] == []
     assert report['sources']['files'] == {
         name: hashlib.sha256(text.encode()).hexdigest() for name, text in inputs.items()}
@@ -58,7 +58,7 @@ def test_cli_success_artifacts_use_tfi(input_repo, tmp_path, monkeypatch, capsys
     assert check.main(['--repo-root', str(repo.root), '--output-dir', str(destination)]) == 0
     report = json.loads((destination / 'architecture-audit.json').read_text())
     routing = json.loads(capsys.readouterr().out)
-    assert report['schema'] == 'tfi.portal-architecture-audit.v1'
+    assert report['schema'] == 'tfi.portal-architecture-audit'
     assert not routing['audit_failed'] and not routing['has_deviations']
     assert routing['report'] == 'architecture-audit.json'
     assert not (destination / 'architecture-audit.md').exists()
@@ -86,6 +86,6 @@ def test_direct_cli_failure_artifact_uses_tfi(tmp_path):
     ], cwd=tmp_path, env=env, capture_output=True, text=True, timeout=20)
     assert result.returncode == 2, result.stderr
     report = json.loads((tmp_path / 'architecture-audit.json').read_text())
-    assert report['schema'] == 'tfi.portal-architecture-audit.v1'
+    assert report['schema'] == 'tfi.portal-architecture-audit'
     assert report['audit_failed'] and report['by_code'] == {'audit.failed': 1}
     assert json.loads(result.stdout)['audit_failed']

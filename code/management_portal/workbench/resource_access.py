@@ -97,7 +97,7 @@ def _dispatch(resources, operation, arguments, actor):
         if arguments:
             raise ProjectionError("projection.resource_arguments", "公开读取配置不接受参数")
         # No deployment value may enable a historical format or identifier.
-        return {"format_namespaces": []}
+        return {}
     if operation in {"resolve_many", "read_many"}:
         return _batch(resources, operation, arguments, actor)
     if operation == "resolve":

@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-07-26'
 version:
-  number: 57
+  number: 58
   created_at: "2026-07-26"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-12-05T13:47:53Z"
+  updated_at: "2026-12-05T19:21:25Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -37,7 +37,7 @@ links:
   - /opt/tfi/the-fourth-institute-dev/code/tests/features/repo/test_repo_workspace_backend.py
   related:
   - decision_c616d197abbb
-  - decision_5bf5bfbd52cb
+  - docs/providers/resident-fork.md
   - decision_d19b9909a674
   - thinking_7fa3e2b6c491
   - decision_b3cf5f83de9b
@@ -71,7 +71,7 @@ Workspace ID 标识目录资源，路径是该资源当前的位置。自有归�
 
 `workspace.workspaces` 是 Workspace 身份、位置、生命周期的唯一真值，目录来源登记按《目录与路径协议》（decision_4aa13bc21e8e）处理。活跃路径有唯一索引；同一真实目录重复登记返回同一个 ID。路径规范化后保存，拒绝相对路径及文件系统根目录。已删除身份不能复活；资源查询从表投影，搜索索引可以重建。
 
-`resource_registry.registry_documents` 不再保存 Workspace 正文或来源副本。通用资源接口保留 workspace 类型与嵌套文件地址，直接适配专表。关系、权限及展示信息从各自的责任方读取。
+通用资源接口保留 workspace 类型与嵌套文件地址，直接适配专表。关系、权限及展示信息从各自的责任方读取。
 
 ### Workspace 根目录互斥
 
@@ -115,7 +115,7 @@ UnbindWorkspace 通过 workspace_id 或明确路径选择额外绑定，只删�
 
 Workspace 的生命周期按创建或交接时登记的 owner 决定。Resident 的自有引用与 Workspace owner 必须一致，额外绑定只表达使用；删除 Resident 通过 owner 索引取其拥有的 Workspace 清单，并移除其全部使用绑定。属于其他对象或 Workspace 自己的目录保留，不能以无人引用为由删除。目标拥有的 Workspace 即使被别人绑定也随目标注销，其他使用者只失去绑定。
 
-登记、移动、归属交接与注销同事务维护精确归属和目录保护关系。独立资源根不属于该 Workspace 的可清理内容；旧嵌套关系须在升级中明确登记保护边界，不能在 DeleteResident 中扫描全部 Workspace 或资源根。详见 decision_4aa13bc21e8e「Resident 删除清单」。
+登记、移动、归属交接与注销同事务维护精确归属和目录保护关系。独立资源根不属于该 Workspace 的可清理内容；旧嵌套关系须在升级中明确登记保护边界，不能在删除 Resident 时扫描全部 Workspace 或资源根。详见 decision_4aa13bc21e8e「Resident 删除清单」。
 
 **删除通过权限系统授权后，Workspace 的存在或被引用不会额外拒绝 Resident 或 Lineage 删除。** Resident、Lineage 和 Project 删除涉及的执行终止、目录来源、整树删除、嵌套登记与绑定按《目录与路径协议》（decision_4aa13bc21e8e）处理。UnbindWorkspace 只解除关系，不触发目录回收；授权始终由权限系统决定。
 

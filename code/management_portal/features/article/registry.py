@@ -14,7 +14,7 @@ from management_portal.resources import get_resource_service
 from management_portal.resources.registry_store import get_registry_store
 
 
-REGISTRY_SCHEMA = "tfi.article.v1"
+REGISTRY_SCHEMA = "tfi.article"
 ARTICLE_COLLECTION = "article"
 
 

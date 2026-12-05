@@ -387,7 +387,7 @@ class KnowledgeEntryRootsTest(unittest.TestCase):
             self.assertEqual(resource_service.query.call_count, 1)
             self.assertEqual(resource_service.query.call_args.kwargs["actor"], "reader")
 
-            self.assertEqual(graph["schema"], "tfi.knowledge_graph.v1")
+            self.assertEqual(graph["schema"], "tfi.knowledge_graph")
             self.assertEqual(
                 graph["edges"],
                 [

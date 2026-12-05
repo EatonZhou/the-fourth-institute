@@ -37,7 +37,7 @@ from .rpc_auth import (
 from .runtime import get_resource_service
 
 
-RESOURCE_SERVICE_SCHEMA = "tfi.resource-service.v3"
+RESOURCE_SERVICE_SCHEMA = "tfi.resource-service"
 INSTRUCTION_METHOD = "instruction.execute"
 PERMISSION_COMPLETE_INTERVAL_SECONDS = 3600
 # The resource index keeps millions of objects alive. With the default (700, 10, 10)
@@ -189,7 +189,7 @@ class ResourceServiceServer(LocalServiceSocketMixin, DrainingStreamServer):
             if self._rpc_signing_key is not None else None
         )
         self._status_cache: dict[str, Any] = {
-            "schema": "tfi.portal.resource_index.v2",
+            "schema": "tfi.portal.resource_index",
             "resource_count": 0,
             "running_adapters": [],
             "pending_adapters": [],

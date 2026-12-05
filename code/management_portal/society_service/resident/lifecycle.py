@@ -31,7 +31,7 @@ KINDS = {
 }
 CONTEXT = "society.resident_context_cleanup"
 TASK_KINDS = (*KINDS.values(), CONTEXT)
-ACTIVE = "('queued','running','expiring')"
+from management_common.tasks.schema import ACTIVE
 
 
 def task_kind(steps):
@@ -399,7 +399,7 @@ class ResidentLifecycleOperations:
 
 
 def register_handlers():
-    from management_common.tasks.business_tasks import register
+    from management_common.tasks.runtime import register
     from .lifecycle_steps_domain import resume_resident_lifecycle_operation
 
     def run(operation_id, payload):

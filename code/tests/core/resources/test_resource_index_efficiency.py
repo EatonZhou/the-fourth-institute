@@ -82,7 +82,7 @@ def test_project_pruning_consumes_domain_projection_contract(monkeypatch):
 @pytest.mark.parametrize('writer', ['direct', 'publish_snapshot', 'reload_database'])
 def test_authorization_snapshot_keeps_captured_revision_during_replacement(monkeypatch, writer):
     clock = ['2026-01-01T00:00:00Z']
-    monkeypatch.setattr(resource_index_store, '_now_iso', lambda: clock[0])
+    monkeypatch.setattr(resource_index_store, 'utc_now_iso', lambda: clock[0])
     store = resource_index_store.IndexStore()
     store.apply(ChangeSet('skill', upserts=(item(nested={'values': [1]}),)))
     old_revision = store.status()['index_updated_at']

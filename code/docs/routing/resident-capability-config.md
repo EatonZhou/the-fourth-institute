@@ -261,7 +261,7 @@ GET /api/tool-settings 投影已安装应用目录；带 resident_id 时回读�
 | Scheduler | 原输入的排队、接受、停止和续接顺序 |
 | 原生界面 | 展示上述事实与提交意图，不自行推断迁移策略 |
 
-设置读取与保存继续通过正式 GetResidentSettings / UpdateResidentSettings；Prompt 预览复用 PreviewPromptInjection，实际发送复用现有查询。工具/MCP 扩展字段应进入同一有版本契约，不另造无约束 JSON 设置。
+设置读取与保存继续通过正式 GetResidentSettings / UpdateResidentSettings；Prompt 预览复用 GetPromptInjectionPreview，实际发送复用现有查询。工具/MCP 扩展字段应进入同一有版本契约，不另造无约束 JSON 设置。
 
 会话业务 owner 分别处理迁移、Fork、参数修改、压缩和恢复。迁移复用完整 Fork 的校验与投递；Fork 支持 full、compacted、recent（传 recent_rounds）和 message。同账号参数修改使用设置接口。历史已受理操作按恢复合同推进。
 
@@ -289,8 +289,8 @@ GET /api/tool-settings 投影已安装应用目录；带 resident_id 时回读�
 现行事实可从以下 Design 对照阅读：
 - [Resident 统一执行配置](/r/decision_8b2fa224616b)：当前配置 owner 与运行参数。
 - [Resident 上下文来源与组装](/r/decision_c616d197abbb)、[Prompt Context](/r/decision_ef1d6c925955)：文字来源、注入时机与 Provider 放置。
-- [SessionManager 与 Provider Binding](/r/decision_91eb3626d323)：绑定及接受回执。
-- [Session 重启、账号切换与上下文清空](/r/decision_c47a13e8b962)：现有操作及自动工具刷新关闭后的边界。
+- [SessionManager 与 Provider Binding](../providers/session-binding.md)：绑定及接受回执。
+- [Session 重启、账号切换与上下文清空](session-account-switch.md)：现有操作及自动工具刷新关闭后的边界。
 - [Agent Harness](/r/decision_5c62deb8253a)、[AgentData](/r/decision_b1ab45c4b3ec)：执行组件及有效上下文。
 - [设计索引规范](/r/decision_ef80c6d3b5ee)：采纳后如何成为当前规范。
 
@@ -338,17 +338,15 @@ MCP 连接是可授权读取的 JSON 资源，schema 为 `tfi.mcp-connection.v1`
 
 账号选择是 Execution 的独立策略，输入为后端、模型/推理强度、账号种类及计费范围和账号观察；不负责修改 Session。Resident 执行设置的 account_selection 只有 auto 和 fixed。 Runtime 参数界面的账号选择通过 UpdateResidentSettings 的 changes.account_selection 保存，只接受这两个字符串值；GetResidentSettings 从同一份持久设置回读，保存沿用 settings_revision 并发校验。此字段与 auto_switch_on_quota 独立，修改其中一项不覆盖另一项。auto 不代表某个优先账号，fixed 才是明确固定账号。已有明确路线且无自动选择意图的 Resident 保持固定，已有 Session 不在升级时重建。
 
-新会话的账号候选、监控观察和实际用量失败的恢复策略统一由执行账号协议 decision_d40f59f5508f 拥有；本协议不再以登录观察、额度或模型目录的新鲜度另设普通启动前提。能力装配仍使用已保存的平台配置：明确设为 required 的工具、MCP 或 Skill 无法装配时，按本协议在模型接受输入前拒绝；可选能力或旧登记记录未知不自动重建会话。实际失败恢复与跨计费范围选择仍服从执行账号协议，跨 Provider 模型选择及 Fork 完整上下文复用继续按本协议与 session-account-switch.md 执行。
+新会话的账号候选、监控观察和实际用量失败的恢复策略统一由执行账号协议 [ExecutionService 执行账号：目录、额度观察、接单阈值与调度设置](../accounts/execution-accounts.md) 拥有；本协议不再以登录观察、额度或模型目录的新鲜度另设普通启动前提。能力装配仍使用已保存的平台配置：明确设为 required 的工具、MCP 或 Skill 无法装配时，按本协议在模型接受输入前拒绝；可选能力或旧登记记录未知不自动重建会话。实际失败恢复与跨计费范围选择仍服从执行账号协议，跨 Provider 模型选择及 Fork 完整上下文复用继续按本协议与 session-account-switch.md 执行。
 
 现有会话有效时保持实际绑定，不因其他账号余额更大而迁移。自动额度切换沿既有幂等、等待、回滚和授权规则使用 preserve，不额外生成摘要轮次，不自动重投结果不确定或失败的业务；原输入恢复需其独立合同和证据。
 
-执行账号策略按有效的 backend_priority 读取有序账号种类，并结合 account_selection 和模型偏好选择路线。auto 新会话按有效顺序寻找首个符合启动与模型规则的种类，同类按当前绑定、负载和稳定账号 ID 选择；实际用量失败且开启故障切换时，先选同类型、支持当前模型的账号，再按生效的后端顺序回退。跨种类采用目标账号目录的默认模型并清除来源推理强度，保留上下文。未列入的种类不参与跨种类选择；API/服务账号需用户明确加入，API 种类包含计费身份，不隐式动用订阅附加付费 credits。省略 backend_priority 更新时保留原值；空数组保持参考账号同类范围，兼容已有配置。显式选择的后端、账号种类、模型与计费范围约束首次会话的候选账号。真实用量错误按执行者的显式策略及恢复账本办理。新建表单默认手动固定账号，用户可显式选择 auto；编辑已有设置时回显持久值，缺少策略的明确路线显示 fixed，刷新页面不把它改成 auto。未显式设置额度自动切换开关时，fixed 忽略排序且不自动迁移。账号观察与模型目录由执行服务提供，UI 不猜测模型兼容性或挑选实际路线。
-
-管理页说明账号种类的优先顺序和同类选择规则，旁置“默认帐号选择排序”按钮。卡片统一编辑自动/固定、种类上下排序、API/服务种类加入与移除及模型偏好；推荐顺序只包含订阅种类。保存前只改本地草稿，取消不写入，固定模式禁用排序，窄屏说明及按钮自然换行。手动切换账号建立固定账号选择意图，但保留独立的 auto_switch_on_quota 开关；修改策略不改写已有 native session 的身份。
+新会话按 Resident 选择的 Provider、模型、账号模式和计费范围解析账号。已有会话沿用绑定。自动切换先在同类别内按设定的账号顺序寻找支持当前模型且满足额度条件的账号。允许跨模型时，再依次检查显式配置的“账号类别 · 模型”组合。保存设置不会重绑当前会话。
 
 ### Resident 的额度自动切换
 
-Resident Settings 提供“在当前帐号额度用完时是否自动切换”开关，以独立的 execution_settings.auto_switch_on_quota 布尔值保存。设置保存不改变已有绑定；只有真实用量失败才按执行者的显式切换策略寻找目标。额度与迁移的唯一决策及状态所有权见 decision_d40f59f5508f。
+Resident Settings 提供“在当前帐号额度用完时是否自动切换”开关，以独立的 execution_settings.auto_switch_on_quota 布尔值保存。设置保存不改变已有绑定；只有真实用量失败才按执行者的显式切换策略寻找目标。额度与迁移的唯一决策及状态所有权见 [ExecutionService 执行账号：目录、额度观察、接单阈值与调度设置](../accounts/execution-accounts.md)。
 
 发送受理不触发额度弹卡。真实失败的人工恢复可打开原账号选择卡，按管理权限列出后端；取消保留原输入和会话。自动恢复与历史操作沿原幂等意图，不重复派单。
 

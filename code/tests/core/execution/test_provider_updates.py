@@ -865,7 +865,6 @@ def test_claude_account_migration_waits_and_routes_only_after_health(monkeypatch
     monkeypatch.setattr(updates, "activation_window", lambda *a, **kw: nullcontext(True))
     monkeypatch.setattr(updates, "notify_pending_updates", lambda names: None)
     monkeypatch.setattr(updates, "resume_pending_activation", lambda: None)
-    monkeypatch.setattr(updates, "publish_activation_ready", lambda *args: None)
     busy = [True]
     healthy = [False]
     monkeypatch.setattr(clients, "portal_path", lambda area: tmp_path)

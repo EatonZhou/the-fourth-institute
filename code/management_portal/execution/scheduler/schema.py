@@ -6,12 +6,10 @@ from typing import Any
 from .changes import install_change_triggers
 
 
-EXECUTION_STORE_SCHEMA_VERSION = "19"
-
 # Tables owned by this installer. ExecutionSettings shares the schema but has
 # an independent lifecycle: its service_settings table is not a Scheduler store.
 EXECUTION_STORE_TABLES = (
-    "execution_store_meta", "executions", "execution_workers",
+    "executions", "execution_workers",
     "capacity_dispatch_state", "capacity_settings", "execution_actor_dispatch_state",
     "execution_account_usage_hourly", "execution_token_usage_events", "execution_input_controls",
 )
@@ -43,10 +41,6 @@ def initialize_execution_store(connection: Any) -> None:
 def _create_store(connection: Any) -> None:
     connection.executescript(
         """
-                CREATE TABLE IF NOT EXISTS execution_store_meta (
-                    key TEXT PRIMARY KEY,
-                    value TEXT NOT NULL
-                );
                 CREATE TABLE IF NOT EXISTS executions (
                     execution_id TEXT PRIMARY KEY,
                     capability TEXT NOT NULL,

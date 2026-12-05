@@ -31,13 +31,15 @@ def waiting_inputs(record: Mapping[str, Any], job: Mapping[str, Any]) -> list[di
     known = {str(i.get('user_message_id') or '') for i in queue}
     repository = resident_conversation_stream.get_repository()
     entries = resident_catalog.get_catalog().state_store.mailbox_entries([rid], places=('pending',))
+    states = repository.input_statuses_by_id([(rid, e['message_id']) for e in entries
+                                              if e['message_id'] not in known and not e['group_id']])
     for entry in entries:
         mid = entry['message_id']
         item = dict(entry['item'])
         # Facade pending messages or arbitrary mailbox entries aren't a queue.
         if mid in known or entry['group_id'] or item.get('user_message_id') != mid or not item.get('enqueued_at'):
             continue
-        state = repository.input_states_by_id([(rid, mid)]).get((rid, mid), {})
+        state = states.get((rid, mid), {})
         if state.get('state') != 'queued':
             continue
         item.pop('input_message_in_mailbox', None)
@@ -169,9 +171,8 @@ def _prepare_retry(resident_id: str, actor: str, *, expected_initialization_id="
                  'intake_admitted_at': now}
         resident_execution_work.ensure_execution_id(fresh)
         if reuse and identity(fresh) == identity(job):
-            for field in ('credits_authorization', 'credits_preparation_policy'):
-                if field in job:
-                    fresh[field] = copy.deepcopy(job[field])
+            if 'credits_authorization' in job:
+                fresh['credits_authorization'] = copy.deepcopy(job['credits_authorization'])
         resident_execution_work.write(record, fresh)
         record.update(session_state='creating', last_error='', updated_at=now)
         resident_record_domain.save_resident_record(record)

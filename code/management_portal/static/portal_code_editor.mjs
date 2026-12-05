@@ -1,5 +1,4 @@
-// @classic PortalCodeEditor
-export default (function () {
+export default window.PortalCodeEditor ??= (function () {
   "use strict";
 
   let monacoPromise = null;

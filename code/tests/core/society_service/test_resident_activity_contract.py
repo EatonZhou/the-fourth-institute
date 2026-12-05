@@ -47,7 +47,7 @@ def test_activity_snapshot_reads_canonical_resident_state_and_queue_contracts(mo
             repository = _repository({ROOT: {'state': {'work_state': 'queued', 'active_message_id': 'message_root'}, 'queue': {'items': []}}, RUNNING: {'state': {'work_state': 'running', 'active_message_id': 'message_running'}, 'queue': {'items': [{'message_id': 'message_later', 'created_at': '2026-08-02T10:03:00Z'}, {'message_id': 'message_oldest', 'created_at': '2026-08-02T10:01:00Z'}]}}, IDLE: {'state': {'work_state': 'idle', 'active_message_id': ''}, 'queue': {'items': []}}, DEFERRED: {'state': {'work_state': 'queued', 'active_message_id': ''}, 'queue': {'items': [{'message_id': 'message_deferred', 'created_at': '2026-08-02T10:04:00Z'}]}}})
             monkeypatch.setattr(resident_protocol.resident_conversation_stream, 'get_repository', lambda: repository)
             snapshot = resident_protocol.get_resident_activity_snapshot()
-            assert snapshot['schema'] == 'tfi.resident-activity-snapshot.v2'
+            assert snapshot['schema'] == 'tfi.resident-activity-snapshot'
             assert snapshot['resident_ids'] == [ROOT, RUNNING, IDLE, DEFERRED]
             assert snapshot['active_resident_ids'] == [ROOT, RUNNING, DEFERRED]
             assert snapshot['residents'][ROOT]['message_id'] == 'message_root'
@@ -119,7 +119,7 @@ def test_registered_members_preserve_canonical_times_across_clock_ticks(
         resource_client.sync_resident({**committed, "title": "Stale title"}, updated_by="sample_admin")
 
 
-@pytest.mark.parametrize("locked_table", ["resident_observation_cache", "residents"])
+@pytest.mark.parametrize("locked_table", ["conversation_states", "residents"])
 def test_resource_publication_locks_identity_but_not_runtime(locked_table):
     """资源发布与运行状态写入并行且保护身份一致性
 
@@ -139,15 +139,15 @@ def test_resource_publication_locks_identity_but_not_runtime(locked_table):
     resource_client.sync_resident(committed, updated_by="sample_admin")
     with ThreadPoolExecutor(max_workers=1) as pool:
         with store.database.transaction() as connection:
-            if locked_table == "resident_observation_cache":
+            if locked_table == "conversation_states":
                 connection.execute(
-                    "UPDATE resident_observation_cache SET last_error=last_error WHERE resident_id=%s",
+                    "INSERT INTO conversation_states (resident_id) VALUES (%s) ON CONFLICT (resident_id) DO UPDATE SET state_json=conversation_states.state_json",
                     (IDLE,),
                 )
             else:
                 connection.execute("UPDATE residents SET title=title WHERE resident_id=%s", (IDLE,))
             future = pool.submit(resource_client.sync_resident, committed, updated_by="sample_admin")
-            if locked_table == "resident_observation_cache":
+            if locked_table == "conversation_states":
                 future.result(timeout=5)
             else:
                 with pytest.raises(ResourceProjectionConflict, match="Canonical domain projection is busy"):
@@ -201,10 +201,9 @@ def test_selected_activity_uses_bounded_canonical_reads(tmp_path, monkeypatch) -
     ]]
     publish_registered_lineage_members({"lineage_id": lineage_id,
         "nodes": [{"id": resident_id, "title": resident_id} for resident_id in resident_ids]})
-    store.database.write(lambda connection: connection.execute(
-        "UPDATE residents SET deleted_at=%s,deleted_by=%s WHERE resident_id=%s",
-        ("2026-10-08T00:00:00Z", "sample_admin", deleted),
-    ))
+    store.remove_residents([{"resident_id": deleted, "deleted_at": "2026-10-08T00:00:00Z",
+                             "deleted_by": "sample_admin"}])
+    assert store.resident_deletion(deleted)
     repository = ResidentConversationRepository(store, AgentDataStore())
     monkeypatch.setattr(resident_catalog, "get_catalog", lambda: catalog)
     monkeypatch.setattr(resident_protocol.resident_conversation_stream, "get_repository", lambda: repository)

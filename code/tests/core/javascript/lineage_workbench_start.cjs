@@ -10,7 +10,7 @@ const { startWorkbenchPage } = require('./lineage_workbench_modules.cjs');
 const RECOMMENDER = 'resident_cccccccccccc', MEMBER = 'resident_aaaaaaaaaaaa', LINEAGE = 'lineage_bbbbbbbbbbbb';
 
 test('the lineage page starts with every workbench module part', async t => {
-  const page = startWorkbenchPage({ answers: {
+  const page = await startWorkbenchPage({ answers: {
     '/api/me': { username: 'fixture', display_name: 'Fixture' },
   }, instructions: {
     GetResidentSidebar: () => ({

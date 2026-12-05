@@ -1,4 +1,3 @@
-// @classic PortalWorkspaceSurfaceSessionTransitions
 export default (() => {
   "use strict";
 

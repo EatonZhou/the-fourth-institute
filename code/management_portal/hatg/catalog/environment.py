@@ -44,6 +44,7 @@ DECLARATIONS = (
        mutates=True, owner="lineage"),
     _d("GetPortalOperationBinding", FIXED, "读取当前调用者有权运行的已配置 Portal 运维脚本入口。", (
         R("operation", description="运维操作名称"),
+        P("resource_id", description="Colab 设备 ID，省略时使用本站配置的设备"),
     ), (R("lineage_id", description="已配置的运维 Lineage"), R("path", description="已安装的脚本"),
         R("runtime", description="脚本运行时"), R("arguments", "object", "空的初始脚本参数"))),
     _d("GetPortalStatus", FIXED, "读取 Portal 各部署与各组件的运行状态。", (
@@ -51,7 +52,7 @@ DECLARATIONS = (
     ), (R("deployments", "array", "每个部署的 Web 健康检查、源码目录与共享服务单元"),)),
     _d("GetRuntimeCapacity", FIXED, "只读观察共享数据库连接、本机磁盘与 Execution 队列容量；排队总数包含配额等等待。", (
        P("include_disks", "boolean", "是否采集磁盘，默认开启；关闭时 disks.status 为 skipped"),),
-       (R("capacity", "object", "tfi.runtime-capacity.v1；各来源独立返回 ok 或 unavailable"),)),
+       (R("capacity", "object", "tfi.runtime-capacity；各来源独立返回 ok 或 unavailable"),)),
     _d("RestartPortal", FIXED, "请求重启一个 Portal 部署，或部署中的指定组件。", (
         R("deployment", description="要重启的部署", enum=("dev", "release")),
         P("components", "array", "省略时重启 web、resource、execution-service、lineage，不含 execution-worker",

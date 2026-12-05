@@ -93,11 +93,15 @@ class PortalSessionHttp:
         from management_portal.hatg.contracts import InstructionError
 
         actor = http_auth._get_request_actor(request) or ""
-        operation = (parse_qs(parsed.query).get("operation") or [""])[0]
+        query = parse_qs(parsed.query, keep_blank_values=True)
+        operation = (query.get("operation") or [""])[0]
         if not operation:
             return http_responses._serve_json(request, 404, {"error": "未知 Portal 运维操作"})
         try:
-            binding = isa_client.call(actor, "GetPortalOperationBinding", {"operation": operation})
+            args = {"operation": operation}
+            if "resource_id" in query:
+                args["resource_id"] = query["resource_id"][0]
+            binding = isa_client.call(actor, "GetPortalOperationBinding", args)
         except InstructionError as exc:
             return http_responses._serve_json(request, exc.http_status, {"error": str(exc)})
         return http_responses._serve_json(request, 200, binding)

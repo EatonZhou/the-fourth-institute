@@ -1,11 +1,11 @@
 import "./portal_page_state.js";
 import "./portal_society_service.js";
 import "./portal_signed_in_shell.mjs";
-import "./portal_resident_avatar.js";
+import "./portal_resident_avatar.mjs";
 import "./portal_form_controls.js";
 import "./portal_button_tooltips.js";
 import "./portal_toolbar.js";
-import "./portal_detail_surface.js";
+import "./portal_detail_surface.mjs";
 import "./portal_resource_routes.js";
 import "./portal_preview_contract.js";
 import "./portal_resource_chips.js";

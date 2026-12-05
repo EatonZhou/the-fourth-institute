@@ -24,19 +24,6 @@ LOGGER = logging.getLogger(__name__)
 STATE_KEY = "research_map.digest_until"
 DIGEST_TIME = "07:30:00"
 TITLE = "研究地图每日整理"
-LEGACY_SCRIPT = r'''lineage=$(GetLineage lineage_id="${arguments.lineage_id}")
-reviewed=$(GetSharedState lineage_id="${arguments.lineage_id}" key="research_map.digest_until")
-digest=$(GetResearchMapDigest project_id="${lineage.lineage.project_id}" since="${reviewed.value}")
-if [ "${digest.count}" -eq 0 ]; then
-  UpdateSharedState lineage_id="${arguments.lineage_id}" key="research_map.digest_until" value="${digest.until}"
-  output status="quiet"
-  exit
-fi
-sent=$(DeliverMessage resident_id="${endpoint.target}" message="${digest.prompt}")
-UpdateSharedState lineage_id="${arguments.lineage_id}" key="research_map.digest_until" value="${digest.until}"
-output status="requested" count="${digest.count}" message_id="${sent.message_id}"'''
-
-
 def digest_script(script_path: str | None = None) -> str:
     """The installed code owns this script; the Project Lineage owns its run."""
     import json
@@ -51,16 +38,6 @@ def digest_script(script_path: str | None = None) -> str:
 
 
 SCRIPT = digest_script()
-
-
-def migrate_digest_script(script: str, *, script_path: str | None = None) -> str:
-    """Pure, exact template migration; custom source and new source stay intact.
-
-    The Society definition owner must CAS the graph and refuse active Effects.
-    It must not rewrite execution journals or historical definition snapshots.
-    Install/restore may supply the target deployment's absolute script path.
-    """
-    return digest_script(script_path) if script == LEGACY_SCRIPT else script
 
 
 def key(role: str) -> str:

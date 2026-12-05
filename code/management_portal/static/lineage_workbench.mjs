@@ -16,7 +16,6 @@ import PortalLineageWorkbenchSidebar from "./lineage_workbench_sidebar.mjs";
 import PortalLineageWorkbenchRecent from "./lineage_workbench_recent.mjs";
 import PortalLineageWorkbenchEditors from "./lineage_workbench_editors.mjs";
 import PortalLineageWorkbenchDialogControls from "./lineage_workbench_dialog_controls.mjs";
-// @classic
 export default (async () => {
       "use strict";
 

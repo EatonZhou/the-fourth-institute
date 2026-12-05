@@ -34,7 +34,7 @@ def catalog(route):
                  AIProviderRegistry.model_entry(row, m).get("support_efforts", [])) if e in {"low", "high", "max"}] for m in models}
     if row.get("default_model") not in efforts:
         raise ValueError("DeepSeek Harness route needs an enabled default model")
-    return {"schema": "tfi.agent-runtime-catalog.v1", "backend": "dsh", "provider": "dsh",
+    return {"schema": "tfi.agent-runtime-catalog", "backend": "dsh", "provider": "dsh",
             "label": "DeepSeek Harness", "backend_route_id": route, "provider_profile": row["id"],
             "models": list(efforts), "default_model": row["default_model"], "efforts_by_model": efforts,
             "upstream_provider": row.get("provider", ""),

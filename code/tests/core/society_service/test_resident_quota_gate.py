@@ -10,6 +10,7 @@ from types import SimpleNamespace
 import time
 
 import pytest
+from tests.support.resident_quota_policy import put_quota_policy
 
 from management_portal.execution.service import ExecutionService, ExecutionServiceServer
 from management_portal.execution.accounts import registrations as account_registrations
@@ -49,14 +50,14 @@ def test_idle_quota_gate_preserves_manual_intake_and_original_queue(catalog, sch
     assert not scheduler.snapshot(original.execution_id)['scheduler']['cancel_requested']
 
 
-def test_manual_close_override_and_missing_owner_are_distinct(catalog, scheduler, monkeypatch):
+def test_manual_close_override_and_missing_owner_are_distinct(catalog, scheduler, monkeypatch, put_quota_policy):
     ids = populate(2, routes=[('codex', 'one')])
     store = resident_catalog.get_catalog().state_store
     record = store.resident_record(ids[0]); record['intake_open'] = False
     store.put_resident_record(ids[0], record, commit_intake=True)
     scheduler.update_account_quota('codex_one', sample(100))
     binding = 'resident:' + ids[1]
-    scheduler.configure_binding_quota_overrides([{'binding_id': binding, 'revision': 1, 'enabled': True}])
+    put_quota_policy({'binding_id': binding, 'revision': 1, 'enabled': True})
     monkeypatch.setattr(execution_port, 'service', lambda: SimpleNamespace(binding_quota_states=scheduler.binding_quota_states))
     items = resident_protocol.get_resident_states(ids, ACTOR)['items']
     assert items[0]['state']['execution_gate']['reason'] == 'manual'
@@ -141,17 +142,16 @@ def test_bound_route_and_only_acknowledged_override_control_projection(catalog, 
     assert (gate['account_id'], gate['state']) == ('codex_two', 'open')
     assert snapshot['controls']['can_send'] is True
     assert snapshot['controls']['send_hint'] == ''
-    scheduler.configure_binding_quota_overrides([policy])
     updated = resident_protocol.get_resident_state(rid, ACTOR)
     assert updated['state']['execution_gate']['state'] == 'open'
     assert updated['state']['intake_state'] == snapshot['state']['intake_state'] == 'open'
     assert updated['controls']['send_hint'] == ''
 
 
-def test_disabled_and_missing_accounts_cannot_be_opened_by_quota_override(catalog, scheduler):
+def test_disabled_and_missing_accounts_cannot_be_opened_by_quota_override(catalog, scheduler, put_quota_policy):
     binding = 'resident:resident_000000000001'
     scheduler.update_account_quota('codex_one', sample(10))
-    scheduler.configure_binding_quota_overrides([{'binding_id': binding, 'enabled': True, 'revision': 1}])
+    put_quota_policy({'binding_id': binding, 'enabled': True, 'revision': 1})
     account_registrations.update_registration('codex_one', {'enabled': False}, 1, ACTOR)
     assert scheduler.binding_quota_states({binding: 'codex_one'})[binding]['reason'] == 'account_disabled'
     missing = scheduler.binding_quota_states({binding: 'missing'})[binding]

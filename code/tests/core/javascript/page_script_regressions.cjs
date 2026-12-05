@@ -277,7 +277,7 @@ test('Family canvas actions load the Menu owner before confirming and cancellati
   const prompts = [], mutations = [], loads = [];
   const window = {PortalI18n: i18n, PortalUI: {confirm: async options => { prompts.push(options); return confirmed; }},
     PortalInstructionClient: {execute: async (...args) => { mutations.push(args); return {done: true}; }}};
-  const menu = owner('portal_resident_menu.js', ['removeFamily'], {window});
+  const menu = owner('portal_resident_menu.mjs', ['removeFamily'], {window});
   const nav = owner('portal_nav.js', ['removeFamily'], {window}, async (specifier, context) => {
     loads.push(specifier);
     const module = new vm.SyntheticModule(['default'], function () { this.setExport('default', menu); }, {context});

@@ -159,7 +159,7 @@ def test_isa_to_execution_reauthorizes_and_only_returns_associated_facts(boundar
     inv = SimpleNamespace(caller="reader", argument=lambda key: values.get(key))
     result = isa.get_input_state(inv)["input_state"]["execution_diagnostics"]
     assert result == {
-        "schema": "tfi.execution-input-diagnostics.v1", "available": True,
+        "schema": "tfi.execution-input-diagnostics", "available": True,
         "resident_id": "resident", "message_id": "input", "execution_id": "execution-bound",
         "source": "scheduler", "status": "running", "attempts": 1,
         "created_at": "unknown", "started_at": "unknown", "finished_at": "unknown",

@@ -1,5 +1,6 @@
 """Instance-owned avatar records and PNG bytes in PostgreSQL."""
 from __future__ import annotations
+import logging
 from management_common.portal.database import portal_database_url
 from management_common.runtime_configuration import configuration
 
@@ -111,7 +112,8 @@ class DatabaseAvatarStore:
             except (ValueError, OSError):
                 if self.kind == "resident":
                     result[subject] = {"avatar": None}
-            except Exception:
+            except Exception as error:
+                logging.getLogger(__name__).warning("display_many failed (%s)", type(error).__name__)
                 # An unprojectable row leaves only its own output position unresolved.
                 continue
         return result

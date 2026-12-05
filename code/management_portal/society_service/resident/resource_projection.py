@@ -8,7 +8,6 @@ import time
 from .. import invariant_locks, publication_tasks as tasks, resource_client
 from .. import changes
 from ..lineage.data_projection_outbox import current
-from . import catalog
 
 
 class ResidentResourcePublisher:
@@ -28,7 +27,9 @@ class ResidentResourcePublisher:
                 if self.store.resident_deletion(rid) is not None:
                     return
                 raise
-        catalog.ensure_resident_agent(record)
+        if payload.get("agent_data_fork"):
+            from .session_backend_domain import materialize_agent_data_fork
+            materialize_agent_data_fork(rid, payload["agent_data_fork"], record["created_by"])
         self.client.sync_resident_resource_bundles([record], updated_by="society-service")
 
         self.acknowledge(task_id, payload, claim)
@@ -82,7 +83,6 @@ class ResidentResourcePublisher:
         record = self.store.resident_record(rid)
         if record.get("registration_state") == "resource_pending":
             raise RuntimeError("Resident registration has no publication acknowledgement")
-        catalog.ensure_resident_agent(record)
         return record
 
 

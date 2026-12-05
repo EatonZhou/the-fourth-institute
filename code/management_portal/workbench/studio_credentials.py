@@ -13,7 +13,7 @@ from management_common.message_identity import derived_message_identity
 from management_portal.society_service.lineage.effect_script import ScriptSyntaxError, deliver_message_script, parse, quote
 
 
-REQUEST_SCHEMA = "tfi.projection-studio-request.v1"
+REQUEST_SCHEMA = "tfi.projection-studio-request"
 JOB_FIELDS = ("id", "workbench_id", "resident_id", "lineage_id", "event_source_id",
               "effect_id", "base_revision", "request_prompt")
 
@@ -102,24 +102,6 @@ def _stock():
     from .studio import FLOWS
     for _title, prompt in FLOWS.values():
         yield prompt, studio_script(prompt)
-
-
-def migrate_studio_script(source: str) -> str:
-    """Upgrade only the complete original three scripts; no I/O or graph edit.
-
-    Unknown/custom scripts (including extra statements, constant credentials or
-    different endpoints) are preserved for explicit review. Migrated scripts
-    are unchanged. The caller separately guards in-flight graph activations.
-    """
-    tree = _tree(source)
-    if tree is None:
-        return source
-    for prompt, replacement in _stock():
-        for constants in ({}, {"activation_policy": "enqueue_and_trigger"}):
-            old = deliver_message_script(prompt, lend_temporary_credentials=True, **constants)
-            if tree == _tree(old):
-                return replacement
-    return source
 
 
 def is_studio_script(source: str, *, prompt: str | None = None) -> bool:

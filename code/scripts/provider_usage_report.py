@@ -161,7 +161,7 @@ def _write_locked(report, root, *, rotate):
         atomic_write_private_bytes(root / ('latest.' + suffix), payload)
         artifacts[suffix] = instance.reference(path)
         hashes[suffix] = hashlib.sha256(payload).hexdigest()
-    manifest = {'schema': 'tfi.provider-usage-artifacts.v1', 'generated_at': report.get('generated_at'),
+    manifest = {'schema': 'tfi.provider-usage-artifacts', 'generated_at': report.get('generated_at'),
                 'artifacts': artifacts, 'sha256': hashes, 'provider_usage_refresh_requested': False}
     atomic_write_private_bytes(root / 'latest-manifest.json', (json.dumps(manifest, indent=2) + '\n').encode())
     if rotate:

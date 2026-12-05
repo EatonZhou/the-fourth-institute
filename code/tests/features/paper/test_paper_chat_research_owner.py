@@ -2,7 +2,9 @@
 
 :module: resource.index-search
 """
-from management_portal.features.paper import chat_research as research; from management_portal.web import portal_ui_state, personal_ama
+from management_portal.features.paper import chat_research as research
+from management_portal.web import personal_ama
+from management_portal.identity import presentation_store as portal_ui_state
 from management_portal.society_service import get_society_service
 from tests.support.cross_owner_storage_test_support import owners, ACTOR  # noqa: F401
 

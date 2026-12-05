@@ -38,7 +38,7 @@ async function checkAdapter(file) {
     createActivityRail: noop,
   };
   try {
-    w.eval(fs.readFileSync(staticPath('chat_workspace_surface_binding.js'), 'utf8'));
+    w.eval(fs.readFileSync(staticPath('chat_workspace_surface_binding.mjs'), 'utf8'));
     w.PortalChatWorkspace = {resourceDiscussion: w.ResidentChatSurface.resourceDiscussion};
     w.eval(fs.readFileSync(staticPath(file), 'utf8'));
     if (file === 'article_workspace_chat.js') {

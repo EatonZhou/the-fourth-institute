@@ -38,13 +38,10 @@ def reset_test_database(database_url: str, namespace: str) -> None:
     reset_process_owners()
     import psycopg
     from psycopg import sql
-    from management_portal.society_service.workspace_dependencies import _MOVE_EPOCH
 
     prefix = f"{namespace}_"
     contract_tables = {
         "directory_dependency_state",
-        "execution_store_meta",
-        "lineage_meta",
         "projection_meta",
         "state_schema",
     }
@@ -59,16 +56,6 @@ def reset_test_database(database_url: str, namespace: str) -> None:
                     (f"{prefix}%",),
                 ))
                 tables = [row for row in all_tables if str(row[1]) not in contract_tables]
-                # Keep installation metadata, including the Workspace move
-                # fence epoch. A Lineage timer lease belongs to just one case.
-                for schema, table in all_tables:
-                    if str(table) == "lineage_meta":
-                        connection.execute(
-                            sql.SQL("DELETE FROM {} WHERE NOT (key = ANY(%s))").format(
-                                sql.Identifier(str(schema), str(table))
-                            ),
-                            (["schema", "user_pending_requests", _MOVE_EPOCH],),
-                        )
                 if tables:
                     relation_list = sql.SQL(", ").join(
                         sql.Identifier(str(schema), str(table))

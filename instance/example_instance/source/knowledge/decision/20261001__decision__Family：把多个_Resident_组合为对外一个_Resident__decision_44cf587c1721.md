@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-10-01'
 version:
-  number: 180
+  number: 181
   created_at: "2026-10-01"
   created_by:
     user: ""
     agent: "resident_4b1da6140cf2"
-  updated_at: "2026-12-05T09:25:56Z"
+  updated_at: "2026-12-05T19:21:56Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -70,7 +70,7 @@ Family 是一种特殊 Function Block，不新增执行主体层级。门面、R
 | 画布、工作流程编辑、门面 Chat 与状态表怎么使用 | [画布、菜单与状态交互](/resource/knowledge?item=decision_f5ab721f3d5d) |
 | 用户个人助手的创建、历史、偏好和组织确认 | [私人 Family 与个人助手](/resource/knowledge?item=decision_328fb2548b8f) |
 
-接口参数以 [Family 内部 ISA](/resource/knowledge?item=decision_b77fde81e7a0) 和各指令 schema 为准。通用 [Function Block](/resource/knowledge?item=decision_5b5653c3eaa5)、[Resident 摘要](/resource/knowledge?item=decision_d19b9909a674)、[Mailbox](/resource/knowledge?item=decision_15f7df737ed5)、[Session 迁移](/resource/knowledge?item=decision_c47a13e8b962) 继续拥有各自协议；Family 专题不建立平行定义。
+接口参数以 [Family 内部 ISA](/resource/knowledge?item=decision_b77fde81e7a0) 和各指令 schema 为准。通用 [Function Block](/resource/knowledge?item=decision_5b5653c3eaa5)、[Resident 摘要](/resource/knowledge?item=decision_d19b9909a674)、[Mailbox](/resource/knowledge?item=decision_15f7df737ed5)、[Session 迁移](/resource/knowledge?item=docs/routing/session-account-switch.md) 继续拥有各自协议；Family 专题不建立平行定义。
 
 ## 角色与协作
 
@@ -102,7 +102,7 @@ CreateResident/ForkResident 优先遵循显式 family_id；否则成员或 Stewa
 
 **Family 创建者只记录实际人类调用者。** human_familizer_id 由 families 保存；Resident 创建的 Family 留空，不能推测为 owner、最近发送者或管理员。它是联络事实，不授予权限。业务联系人及持续角色故障升级的区别见运行维护专题。
 
-模板入口负责读取 Family 配方。直接 `Familize`、创建 Lineage 时的 Familize、个人助手和质量成员的自动组装经过 `templates.create_family`，由入口提供加载已保存配方的回调；Family 组装在入口授权、范围与成员准入检查以及已有整 Lineage Family 的幂等返回之后加载配方。`ApplyTemplate` 直接传入已规范化、校验的同一份 `ApplyContext.template`，组装期间不重新读取另一版本。Family 组装只消费配方及本次覆盖，不依赖模板持久存储。本次显式参数和角色设置覆盖配方值，分别配置 Router、Steward 的运行设置，门面无需模型配置。未显式指定 Provider 的普通 Family 角色与个人助手一样，初始 Backend 遵循站点 default 角色；模板内置配置不固定 Codex 或某个模型。显式 Router、Steward 配置仍优先，跨 Provider 时不携带原 Provider 的账号和模型设置。门面没有模型任务，其登记也不得要求存在可用 Codex 账号。站点默认角色和 Family 自动迁移策略继续各自决定实际账号选择，创建 Family 不改写站点默认账号。用户可指定名称；局部选区缺省以某个成员标题加“-family”，范围 Family 用 Lineage 标题。Family 名称同时作为门面和块标题。
+模板入口负责读取 Family 配方。直接 `Familize`、创建 Lineage 时的 Familize、个人助手和质量成员的自动组装经过 `templates.create_family`，由入口提供加载已保存配方的回调；Family 组装在入口授权、范围与成员准入检查以及已有整 Lineage Family 的幂等返回之后加载配方。`ApplyTemplate` 直接传入已规范化、校验的同一份 `ApplyContext.template`，组装期间不重新读取另一版本。Family 组装只消费配方及本次覆盖，不依赖模板持久存储。本次显式参数和角色设置覆盖配方值，分别配置 Router、Steward 的运行设置，门面无需模型配置。普通 Family 成员使用创建时的执行配置；模板内置配置不固定 Codex 或某个模型。显式 Router、Steward 配置仍优先，跨 Provider 时不携带原 Provider 的账号和模型设置。门面没有模型任务，其登记也不得要求存在可用 Codex 账号。账号选择遵循成员的接入使用权和运行设置。用户可指定名称；局部选区缺省以某个成员标题加“-family”，范围 Family 用 Lineage 标题。Family 名称同时作为门面和块标题。
 
 ## 结构维护与普通工作流
 
@@ -152,7 +152,7 @@ Steward 的管理能力来自权限模板对当前 Family 所在 Lineage 的授�
 
 **成员删除保留历史身份。** 通过 `ApplyLineageChanges` 删除 Resident 时，同时移除其有效名册记录及监听，后续不再选择、恢复该成员；统一删除记录保存对象、操作者、起因及时间，对话、轨迹与历史引用按权限保留。删除不等于可复活的临时关闭。门面、Router、Steward 不能绕过 Family 约束单独删除。
 
-**用 MoveLineageObjects 迁出 Resident 即离开原 Family。** 名册和结构在同一提交中更新，权限树随新 Lineage 移动。已经交给该成员的请求仍由它完成，回复沿 family_relays 回门面；以后引用其旧回复时因不在名册而重新路由。迁移结构信号通知 Steward，自己发起则不重复通知。内部三个角色不能单独迁出；可移动整个 Family 或先解除。私人默认 AMA 的迁移限制由个人助手专题定义。
+**用 MoveLineageObjects 迁出 Resident 即离开原 Family。** 名册和结构在同一提交中更新，权限树随新 Lineage 移动。已经交给该成员的请求仍由它完成，回复沿 family_relay_entries 回门面；以后引用其旧回复时因不在名册而重新路由。迁移结构信号通知 Steward，自己发起则不重复通知。内部三个角色不能单独迁出；可移动整个 Family 或先解除。私人默认 AMA 的迁移限制由个人助手专题定义。
 
 **Unfamilize 先使内部角色安静，再拆结构。** 关闭三个角色接单、停止当前工作并撤回队列；等待期间不持有 Program 投递锁。停下后在 Lineage 执行权内重新核对已冻结的成员、角色、继任和结构范围；等待期间相关范围变化则返回可重试冲突，保留当前结构供重读后继续，不混用旧名册与新元素。范围一致后再次清理迟到输入，交还 leader、改接所有保留的门面入线，删除生成结构。超时返回可重试冲突，图、leader、连线不发生部分拆除；保留业务成员不被停止。
 
@@ -202,7 +202,7 @@ Family 的正式资源类型为 family，归属当前 Lineage 并投影 Project�
 | `UpdateFamilyChatPreferences` | `resident_id`、`member_id`、`control`、`enabled` |
 
 
-## G0：独立周期组织回顾职责（2026-11-18）
+## G0：独立周期组织回顾职责
 
 普通 Family 可将“周期组织回顾”模板施加到自己的 Steward。职责保存周期、指南和提示词。业务活动在 Society 的持久职责表登记，到期后读取当前 Steward 的接单及忙闲状态。
 

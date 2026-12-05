@@ -15,10 +15,10 @@ const { portalWorkbenchScripts } = require('./portal_workbench_scripts.cjs');
 const { PORTAL_COMPONENTS_STYLES } = require('./portal_components_styles.cjs');
 const modules = ['portal_text.js', 'portal_state.js', 'portal_i18n.js', 'portal_api.js', 'portal_instruction_client.js', 'portal_ui.js', 'portal_ui_primitives.js',
   'portal_command_registry.js', 'portal_editor_open_service.js', 'portal_workbench_context.js', ...portalWorkbenchScripts(staticRoot),
-  'portal_projections.js', 'projection_host.js'];
+  'portal_projections.mjs', 'projection_host.mjs'];
 const styles = ['portal_design_system.css', ...PORTAL_COMPONENTS_STYLES.map(name => `${name}.css`), 'portal_workbench.css', 'workbench_studio.css', 'projection_host.css'];
 const hash = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
-const hostPath = process.env.PROJECTION_HOST_SOURCE || path.join(staticRoot, 'projection_host.js');
+const hostPath = process.env.PROJECTION_HOST_SOURCE || path.join(staticRoot, 'projection_host.mjs');
 const hostSource = fs.readFileSync(hostPath, 'utf8');
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const measureOnly = process.argv.includes('--measure');
@@ -58,7 +58,7 @@ const server = http.createServer(async (req, res) => {
   } else if (url.pathname.startsWith('/static/')) {
     const name = url.pathname.slice(8);
     if (![...modules, 'projection_sdk.js', ...styles].includes(name)) { status = 404; body = 'unknown static'; }
-    else { body = name === 'projection_host.js' ? hostSource : fs.readFileSync(fixtureStaticPath(name)); type = name.endsWith('.css') ? 'text/css' : 'text/javascript'; }
+    else { body = name === 'projection_host.mjs' ? hostSource : fs.readFileSync(fixtureStaticPath(name)); type = name.endsWith('.css') ? 'text/css' : 'text/javascript'; }
     if (name === 'projection_sdk.js' || name.endsWith('.css')) delay = s.options.delays ? 120 : 0;
   } else if (url.pathname === '/api/instructions/execute') {
     let input = ''; for await (const chunk of req) input += chunk;

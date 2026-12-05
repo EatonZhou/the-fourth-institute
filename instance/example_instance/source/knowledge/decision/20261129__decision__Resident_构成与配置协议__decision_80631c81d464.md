@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-11-29'
 version:
-  number: 7
+  number: 8
   created_at: "2026-11-29"
   created_by:
     user: ""
     agent: "resident_9edb49ed68fb"
-  updated_at: "2026-12-05T09:26:03Z"
+  updated_at: "2026-12-05T19:22:05Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -24,7 +24,7 @@ links:
   - decision_0f57656a2acd
   - decision_ccb99a00eebd
   - decision_8838269736d3
-  - decision_5bf5bfbd52cb
+  - docs/providers/resident-fork.md
   - decision_68ec875f4384
   - decision_d19b9909a674
   - decision_463fd3e76150
@@ -35,7 +35,7 @@ links:
 
 一个 Resident 由哪些部分构成、每部分怎样配置、新建时各项取什么初值，是创建对话框、`CreateResident`、`ForkResident`、模板、Family、设置页面和 Agent 共同依赖的约定。本篇把这套约定写成协议：每一类配置有唯一的存放位置和读写入口，三条构建路径遵守同一张初值规则，记忆层的边界清楚。
 
-具体的字段细节、取值范围由各自的 Design 维护：运行设置见 decision_8b2fa224616b，上下文来源与组装见 decision_c616d197abbb，Harness 见 decision_5c62deb8253a，稳定身份见 decision_0f57656a2acd，Resident Folder 见 decision_ccb99a00eebd，Workspace 绑定见 decision_8838269736d3，Fork 见 decision_5bf5bfbd52cb，Tool 资源见 decision_68ec875f4384，指令见 decision_d19b9909a674。协议没有版本，当前写的就是唯一的形式；旧数据按 decision_463fd3e76150 一次性改写。
+具体的字段细节、取值范围由各自的 Design 维护：运行设置见 decision_8b2fa224616b，上下文来源与组装见 decision_c616d197abbb，Harness 见 decision_5c62deb8253a，稳定身份见 decision_0f57656a2acd，Resident Folder 见 decision_ccb99a00eebd，Workspace 绑定见 decision_8838269736d3，Fork 见 docs/providers/resident-fork.md，Tool 资源见 decision_68ec875f4384，指令见 decision_d19b9909a674。协议没有版本，当前写的就是唯一的形式；旧数据按 decision_463fd3e76150 一次性改写。
 
 ## 一、Resident 由什么组成
 
@@ -114,4 +114,4 @@ Skill 和知识库是项目内所有 Resident 共享的资源，不属于某个 
 
 ## 六、与现有设计的关系
 
-本协议规定“组成、配置规矩、初值、构建流程、记忆边界”这五件事，各领域 Design 继续维护自己的字段细节；两者不一致时以本协议为准，并同步修改对应 Design。运行设置的字段定义见 decision_8b2fa224616b，注入类别与时机见 decision_c616d197abbb，Fork 的上下文继承见 decision_5bf5bfbd52cb，模板中的角色见 decision_b04cac4188bb。
+本协议规定“组成、配置规矩、初值、构建流程、记忆边界”这五件事，各领域 Design 继续维护自己的字段细节；两者不一致时以本协议为准，并同步修改对应 Design。运行设置的字段定义见 decision_8b2fa224616b，注入类别与时机见 decision_c616d197abbb，Fork 的上下文继承见 docs/providers/resident-fork.md，模板中的角色见 decision_b04cac4188bb。

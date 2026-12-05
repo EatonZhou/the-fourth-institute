@@ -19,7 +19,7 @@ DEFAULT_CREDENTIAL_ROOT = portal_path('secrets') / "repo-git-credentials"
 DEFAULT_KEY_PATH = portal_path('secrets') / "repo-git-credentials.master-key"
 
 _LOCK = threading.RLock()
-_SCHEMA = "tfi.repo-git-credential.v1"
+_SCHEMA = "tfi.repo-git-credential"
 _VALID_PROTOCOLS = {"https", "ssh"}
 _VALID_AUTH_TYPES = {"token", "password_or_token", "ssh_secret"}
 
@@ -215,7 +215,7 @@ def list_credentials(
         )
     )
     return {
-        "schema": "tfi.repo-git-credentials.v1",
+        "schema": "tfi.repo-git-credentials",
         "credentials": records,
     }
 

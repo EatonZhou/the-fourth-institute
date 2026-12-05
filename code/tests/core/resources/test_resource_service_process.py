@@ -78,7 +78,7 @@ def test_resource_service_unix_socket_protocol_contracts(tmp_path, subtests, iso
         try:
             status = client.status()
             assert status['resource_count'] == 1
-            assert status['service']['schema'] == 'tfi.resource-service.v3'
+            assert status['service']['schema'] == 'tfi.resource-service'
             result = client.query(actor='alice', resource_types={'paper'})
             assert result['actor'] == 'alice'
             assert result['resources'][0]['resource_id'] == 'paper_0123456789ab'

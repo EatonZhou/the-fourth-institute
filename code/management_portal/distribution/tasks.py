@@ -75,6 +75,6 @@ def expire(identifier, payload, reason):
 
 
 def register_handlers():
-    from management_common.tasks.business_tasks import register
+    from management_common.tasks.runtime import register
 
     register(KIND, advance, expire)

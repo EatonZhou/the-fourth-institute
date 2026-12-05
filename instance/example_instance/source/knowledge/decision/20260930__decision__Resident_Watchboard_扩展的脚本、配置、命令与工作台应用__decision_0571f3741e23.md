@@ -4,22 +4,22 @@ type: decision
 project: AI员工
 created_at: '2026-09-30'
 version:
-  number: 34
+  number: 35
   created_at: "2026-09-30T13:04:00Z"
   created_by:
     user: "weihao"
     agent: "resident_83172d354aa9"
-  updated_at: "2026-11-30T04:31:27Z"
+  updated_at: "2026-12-05T19:21:55Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_6199a7a36480"
 importance: 6
 metaness: 2
 ai_generated: false
 links:
   source:
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/lineage_workbench.js
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_resident_service.js
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/lineage_workbench.mjs
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/portal_resident_service.mjs
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/watchboard_lineage.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident/watchboard_domain.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/watchboards/service.py
@@ -36,7 +36,7 @@ links:
   - decision_ccb99a00eebd
   - decision_0f57656a2acd
   - decision_692a484e9bea
-  - decision_5bf5bfbd52cb
+  - docs/providers/resident-fork.md
   - decision_8838269736d3
   supersedes: []
   derived_from: []
@@ -128,7 +128,7 @@ Watchboard（监控板）是可以安装在 Resident 上的扩展面板。有些
 | Telepus | 已安装 Watchboard 的 `watchboard.yaml` 中 `layout` 为 `telepus-channels` | 分区展示 Telegram 联系人与 Portal 用户对应表及保存、删除操作，WeChat 微信绑定状态及扫码绑定、解除绑定操作 |
 | WireGuard | `watchboard.yaml` 的 `layout` 为 `wireguard-device-manager` | 设备与连接管理界面 |
 
-Telepus 有服务端部分，负责补充数据和执行操作；WireGuard 只有浏览器部分，使用通用的读取、配置和命令接口。2026-10-05 起，DailySchedule、RobotCompany、PaperCollector 与 KnowledgeHygiene 四个应用随对应的旧 Agent 程序一起删除：这些工作改由 Resident 按职责说明完成（decision_5ff0cb51ed84），不再有 Watchboard 脚本目录。
+Telepus 有服务端部分，负责补充数据和执行操作；WireGuard 只有浏览器部分，使用通用的读取、配置和命令接口。DailySchedule、RobotCompany、PaperCollector 与 KnowledgeHygiene 四个应用随对应的旧 Agent 程序一起删除：这些工作改由 Resident 按职责说明完成（decision_5ff0cb51ed84），不再有 Watchboard 脚本目录。
 
 Telepus 联系人的授权、身份映射和状态保存由 decision_692a484e9bea 定义。Watchboard 仅承载其应用视图和操作入口。
 

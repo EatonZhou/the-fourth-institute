@@ -148,7 +148,7 @@ def test_exported_repo_registration_has_only_its_materialized_source_root(tmp_pa
 
     assets = Source(tmp_path)
     source = ExportSource()
-    document = {'schema': 'tfi.repo.v1', 'id': REPO, 'type': 'repo', 'name': 'Example',
+    document = {'schema': 'tfi.repo', 'id': REPO, 'type': 'repo', 'name': 'Example',
                 'canonical_checkout': str(assets.checkout), 'source_kind': 'git_checkout',
                 'checkouts': [{'path': str(assets.checkout), 'git_common_dir': '/source/.git', 'head': 'a' * 40},
                               {'path': '/other/checkout', 'head': 'b' * 40}],
@@ -189,7 +189,7 @@ def test_exported_repo_registration_has_only_its_materialized_source_root(tmp_pa
     # A copied Repo is registered by area: the projects area of the installing instance.
     root = str(target / 'code') if projection else 'projects:demo/codes/' + REPO
     assert installed['source_kind'] == 'exported_tree'
-    assert installed['schema'] == 'tfi.repo.v1' and installed['id'] == REPO
+    assert installed['schema'] == 'tfi.repo' and installed['id'] == REPO
     assert installed['canonical_checkout'] == root
     assert installed['checkouts'] == [{'path': root}]
     assert installed['remotes'] == []

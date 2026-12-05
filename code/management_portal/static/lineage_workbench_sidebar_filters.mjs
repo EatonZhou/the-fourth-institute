@@ -1,4 +1,3 @@
-// @classic PortalLineageWorkbenchSidebarFilters
 export default (() => {
   "use strict";
 

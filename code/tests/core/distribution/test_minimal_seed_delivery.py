@@ -55,16 +55,10 @@ def test_invalid_source_preserves_previous_seed(source, tmp_path, damage):
         instance_seed.build(source, destination)
     assert instance_seed.inventory(destination) == before
 
-@pytest.mark.parametrize('legacy', [False, True])
-def test_seed_publishes_edited_knowledge_without_refreshing_a_checksum(source, tmp_path, legacy):
+def test_seed_publishes_edited_knowledge_without_refreshing_a_checksum(source, tmp_path):
     root = source / instance_seed.SOURCE
     fixture_path = root / 'fixture.json'
     fixture = json.loads(fixture_path.read_text())
-    if legacy:
-        fixture['schema'] = 'tfi.minimal-seed-source.v1'
-        for row in fixture['knowledge'] + fixture['examples']:
-            row['sha256'] = '0' * 64
-        fixture_path.write_text(json.dumps(fixture))
     relative = Path(fixture['knowledge'][0]['path'])
     path = root / relative
     path.write_text(path.read_text() + '\nReviewed edit.\n')
@@ -125,10 +119,8 @@ def test_real_engineering_package_and_integrity(tmp_path):
         # rather than relying on a Web process to repair the installed bundle.
         copies = json.loads(zipped.read('code/scripts/frontend_asset_copies.json'))
         assert all('code/' + item['output'] in zipped.namelist() for item in copies)
-        from management_portal.web.script_groups import classic_source
-        for name in ('portal_resident_service',):
-            native = zipped.read(f'code/management_portal/static/{name}.mjs').decode()
-            assert zipped.read(f'code/management_portal/static/{name}.js').decode() == classic_source(native)
+        assert zipped.read('code/management_portal/static/portal_resident_service.mjs')
+        assert 'code/management_portal/static/portal_resident_service.js' not in zipped.namelist()
     target = bundle / 'data/projects/AI员工/summary.md'
     original = target.read_bytes()
     try:
@@ -188,7 +180,7 @@ def test_initialization_refuses_an_unrelated_instance():
     from types import SimpleNamespace
     from management_portal.distribution.seed_initialization import initialize
     manifest = {'run_id': 'new', 'minimal_seed': {
-        'schema': 'tfi.minimal-seed.v1', 'source_sha256': '0' * 64, 'projects': []}}
+        'schema': 'tfi.minimal-seed', 'source_sha256': '0' * 64, 'projects': []}}
     with pytest.raises(ValueError, match='does not belong'):
         initialize(manifest, SimpleNamespace(document={'seed_version': 'existing'}))
 

@@ -1,4 +1,5 @@
 'use strict';
+const {fixtureScript} = require('../../support/native_fixture_modules.cjs');
 const { fixturePath, staticPath: fixtureStaticPath } = require("../../support/frontend_fixture_paths.cjs");
 
 // Exercise the real source boundaries. Only authorized I/O answers are fixtures.
@@ -8,7 +9,7 @@ const path = require('node:path');
 const { JSDOM } = require('jsdom');
 const dom = new JSDOM('', { url: 'https://portal.test/', runScripts: 'outside-only' });
 const w = dom.window;
-const load = name => w.eval(fs.readFileSync(fixtureStaticPath(name + '.js'), 'utf8'));
+const load = name => w.eval(fixtureScript(fixtureStaticPath(name + '.js')));
 w.PortalI18n = { t: String };
 load('portal_ui_primitives');
 w.PortalCompatibility = { schemaMatches: (value, expected) => value === expected };
@@ -17,7 +18,7 @@ w.PortalResourceRoutes = { schema: 'tfi.resource-portal-routes.v1', text_resourc
 load('portal_preview_contract');
 load('portal_resource_chips');
 load('portal_file_links');
-load('portal_resident_service');
+w.eval(fixtureScript(fixtureStaticPath('portal_resident_service.mjs')));
 load('portal_agent_preview_source');
 load('markdown');
 

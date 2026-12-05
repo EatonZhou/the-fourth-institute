@@ -94,9 +94,7 @@ def test_workspace_binding_does_not_grant_mutation_and_fixture_loans_are_exact(p
     assert not access.prepare_workspace_access(tmp_path, W, check=recipient)['ready']
     readiness = access.prepare_workspace_access(tmp_path, W, check=recipient, issue=issuer)
     assert readiness['ready']
-    # Preserve loan ownership even when a case uses the old evidence name
-    # for its public readiness report.
-    (tmp_path / 'fixture-access.json').write_text(json.dumps(readiness))
+    assert json.loads((tmp_path / 'workspace-permission-check.json').read_text()) == readiness
     assert not permissions.holds('test-actor', '@admin', W)
     assert not permissions.holds('test-actor', 'UpdateWorkspaceFile', OTHER)
     assert permissions.holds('test-actor', 'UpdateWorkspaceFile', W)
@@ -212,7 +210,7 @@ def test_cleanup_keeps_files_when_permission_revocation_is_denied(tmp_path, monk
     from management_portal.hatg import isa_client; from management_portal.features import registry as portal_features
     receipt = {'credential_id': 'permission_loan', 'principal_id': 'test-actor',
                'issued_by': 'controller', 'a': 'UpdateWorkspaceFile', 'resource_id': W}
-    (tmp_path / 'fixture-access.json').write_text(json.dumps({
+    (tmp_path / 'fixture-workspace-grants.json').write_text(json.dumps({
         'evidence_dir': str(tmp_path.resolve()), 'grants': [{'key': 'original', 'receipt': receipt}]}))
     sample = tmp_path / 'fixtures'; sample.mkdir()
     monkeypatch.setattr(portal_features, 'contributions', lambda _: [])
@@ -235,7 +233,7 @@ def test_cleanup_keeps_files_when_permission_revocation_is_denied(tmp_path, monk
 def test_workspace_cleanup_keeps_conflicting_credential_pending(tmp_path, override):
     receipt = {'credential_id': 'permission_loan', 'principal_id': 'test-actor',
                'issued_by': 'controller', 'a': 'UpdateWorkspaceFile', 'resource_id': W}
-    journal = tmp_path / 'fixture-access.json'
+    journal = tmp_path / 'fixture-workspace-grants.json'
     state = {'evidence_dir': str(tmp_path.resolve()), 'grants': [{'key': 'original', 'receipt': receipt}]}
     journal.write_text(json.dumps(state))
 

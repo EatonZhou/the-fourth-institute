@@ -13,7 +13,7 @@ const modules = ['portal_state.js', 'portal_page_state.js', 'portal_text.js', 'p
   'portal_ui_primitives.js', 'portal_ui.js', 'portal_overlay.js', 'portal_resource_chips.js',
   'portal_image_editor.js', 'portal_editor_open_service.js', 'portal_command_registry.js',
   'portal_workbench_context.js', ...portalWorkbenchScripts(), 'resident_protocol.js', ...chatWorkspaceScripts(),
-  'portal_refresh_coordinator.js', 'portal_conversation_store.js', 'portal_mailbox_todos.js', 'portal_agent_inbox.js'];
+  'portal_refresh_coordinator.js', 'portal_conversation_store.js', 'portal_mailbox_todos.mjs', 'portal_agent_inbox.mjs'];
 const styles = ['portal_design_system.css', 'lineage_workbench.css', 'portal_components.css',
   'portal_components_markdown.css', 'portal_components_chat_frame.css', 'portal_components_messages.css',
   'portal_components_agent_inbox.css', 'portal_components_composer.css', 'portal_components_queue.css', 'portal_components_conversation.css'];

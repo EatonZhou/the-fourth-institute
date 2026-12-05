@@ -181,33 +181,6 @@ def test_queued_lock_deadline_releases_waiter():
         assert acquired
 
 
-def test_all_provider_switches_publish_the_same_ready_event(monkeypatch, tmp_path):
-    import json
-    import psycopg
-    from psycopg import sql
-    from management_portal.execution.providers.activation import ACTIVATION_READY_CHANNEL
-
-    from management_portal.execution.providers import kimi_account_runtime
-    monkeypatch.setattr(kimi_account_runtime, "runtime_busy", lambda: False)
-    db = portal_database(schema="execution_runtime")
-    monkeypatch.setattr(updates, "_active_executions", lambda _: 0)
-    try:
-        with psycopg.connect(db.dsn, autocommit=True) as listener:
-            listener.execute(sql.SQL("LISTEN {}").format(sql.Identifier(ACTIVATION_READY_CHANNEL)))
-
-            def switch(provider, runtime, root, **kwargs):
-                changes = list(listener.notifies(timeout=2, stop_after=1))
-                assert [json.loads(change.payload) for change in changes] == [
-                    {"schema": db.schema, "provider": provider, "candidate": root.name}]
-                return True
-
-            monkeypatch.setattr(updates, "_switch_runtime", switch)
-            for name, runtime in updates.runtimes().items():
-                assert updates._activate_verified(name, runtime, tmp_path / "candidate")
-    finally:
-        db.close()
-
-
 def test_pending_activation_wakes_on_committed_execution_change(monkeypatch, tmp_path):
     import json
     import threading
@@ -393,7 +366,12 @@ def test_committed_release_handles_worker_loss_and_rollback():
             assert not list(listener.notifies(timeout=0.05))
             update("completed", "{}")
             writer.commit()
-            assert [event.payload for event in listener.notifies(timeout=2, stop_after=1)] == [f"{db.schema}:execution,id={request.execution_id},claim,control"]
+            updated_at = writer.execute(
+                "SELECT updated_at::text FROM executions WHERE execution_id=%s", (request.execution_id,)
+            ).fetchone()[0]
+            assert [event.payload for event in listener.notifies(timeout=2, stop_after=1)] == [
+                f"{db.schema}:execution,id={request.execution_id},status=completed,updated_at={updated_at},claim,control"
+            ]
             assert not updates._active_executions("codex")
     finally:
         db.close()
@@ -463,7 +441,6 @@ def test_account_rollout_skips_busy_peer_and_resumes_after_release(provider, mon
     monkeypatch.setattr(rollout, "switch_account", switch)
     monkeypatch.setattr(rollout, "activation_window", lambda _: nullcontext(True))
     monkeypatch.setattr(rollout, "provider_runtime_services", lambda _: ())
-    monkeypatch.setattr(rollout, "publish_activation_ready", lambda *args: None)
     done = {}
     assert not rollout.roll_accounts(provider, runtime, new, done, lambda: None, {})
     assert set(done) == {"idle"} and default.resolve() == old

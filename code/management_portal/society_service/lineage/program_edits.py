@@ -4,18 +4,17 @@ exhausted Event sources.
 
 from __future__ import annotations
 
-from functools import partial
 from typing import Any, Callable
 
 from management_common.limit_contract import normalize_optional_limit
 
 from .program_queries import _compiled_program
 from .program_contracts import _program_execution_contract_change
-from .values import _clone_json, _safe_actor, _text
+from .values import _clone_json, _safe_actor
 from . import program_authoring as lineage_program_authoring
 from . import program as lineage_program, program_runtime as lineage_program_runtime
 from . import aggregate as lineage_aggregate
-from . import state as lineage_state, reads as lineage_reads, resident_nodes as lineage_resident_nodes
+from . import state as lineage_state, reads as lineage_reads
 
 
 def _mutate_lineage_program(
@@ -76,144 +75,6 @@ def _mutate_lineage_program(
 
 
 
-def create_lineage_program_component(
-    lineage_id: str,
-    payload: dict[str, Any],
-    actor: str,
-    *,
-    full_view: bool = True,
-) -> dict[str, Any]:
-    kind, component_id, title, requested_config = (
-        lineage_program_authoring.new_component_details(payload)
-    )
-    effective_payload = dict(payload)
-    mutate = partial(
-        lineage_program_authoring.create_component,
-        component_id=component_id,
-        kind=kind,
-        title=title,
-        payload=payload,
-        requested_config=requested_config,
-    )
-
-    response = _mutate_lineage_program(
-        lineage_id,
-        effective_payload,
-        actor,
-        mutate,
-        "创建 HATG 程序组件",
-        full_view=full_view,
-    )
-    component_id = response.pop("component_id")
-    response["component"] = next(
-        component
-        for component in response["lineage"]["program"]["components"]
-        if component["id"] == component_id
-    )
-    return response
-
-
-def save_lineage_program_component(
-    lineage_id: str,
-    payload: dict[str, Any],
-    actor: str,
-    *,
-    full_view: bool = True,
-) -> dict[str, Any]:
-    component_id, requested = lineage_program_authoring.component_patch(payload)
-    effective_payload = dict(payload)
-    effect_changes = payload.get("effect_changes") if isinstance(payload.get("effect_changes"), dict) else {}
-    with lineage_aggregate.lineage_scope(lineage_id):
-        current = lineage_aggregate.read_lineage(lineage_id, actor=actor)
-        lineage_aggregate.ensure_manager(current, _safe_actor(actor))
-        current_component = next(
-            (
-                component
-                for component in (current.get("program") or {}).get(
-                    "components",
-                    [],
-                )
-                if isinstance(component, dict)
-                and str(component.get("id") or "") == component_id
-            ),
-            None,
-        )
-        if not current_component:
-            raise KeyError("program component not found")
-        current_kind = str(current_component.get("kind") or "")
-    if effect_changes:
-        config = _clone_json(
-            requested.get("config") if isinstance(requested.get("config"), dict)
-            else current_component.get("config") or {}
-        )
-        config.update(_clone_json(effect_changes))
-        requested["config"] = config
-    requested_endpoint_reference_ids = (
-        payload.get("endpoint_reference_ids")
-        if isinstance(payload.get("endpoint_reference_ids"), dict)
-        else None
-    )
-    requested_watch_subject = (
-        payload.get("watch_subject")
-        if isinstance(payload.get("watch_subject"), dict)
-        else None
-    )
-
-    mutate = partial(
-        lineage_program_authoring.update_component,
-        component_id=component_id,
-        requested=requested,
-        requested_endpoint_reference_ids=requested_endpoint_reference_ids,
-        requested_watch_subject=requested_watch_subject,
-    )
-
-    response = _mutate_lineage_program(
-        lineage_id,
-        effective_payload,
-        actor,
-        mutate,
-        "更新 HATG 程序组件",
-        full_view=full_view,
-    )
-    response.pop("component_id")
-    response["component"] = next(
-        component
-        for component in response["lineage"]["program"]["components"]
-        if component["id"] == component_id
-    )
-    return response
-
-
-def delete_lineage_program_component(
-    lineage_id: str,
-    payload: dict[str, Any],
-    actor: str,
-    *,
-    full_view: bool = True,
-) -> dict[str, Any]:
-    component_id = _text(payload.get("component_id"), 110).lower()
-
-    def mutate(body: dict[str, Any], program: dict[str, Any]) -> dict[str, Any]:
-        existing = next((item for item in program.get("components") or [] if item.get("id") == component_id), {})
-        removed = lineage_program_authoring.remove_program_components(body, program, {component_id})
-        return {
-            "deleted_component_id": component_id,
-            "client_key": str(existing.get("client_key") or ""),
-            "deleted_component_ids": removed["component_ids"],
-            "deleted_wire_ids": removed["wire_ids"],
-        }
-
-    response = _mutate_lineage_program(
-        lineage_id,
-        payload,
-        actor,
-        mutate,
-        "删除 HATG 程序组件",
-        full_view=full_view,
-    )
-    return response
-
-
 def _delete_exhausted_event_sources(lineage_id: str, actor: str) -> list[str]:
     """Delete opted-in sources once graph cleanup can preserve all accepted work."""
 
@@ -260,39 +121,3 @@ def _delete_exhausted_event_sources(lineage_id: str, actor: str) -> list[str]:
             )
             deleted.extend(removed["component_ids"])
     return deleted
-
-
-def save_lineage_program_wire(
-    lineage_id: str,
-    payload: dict[str, Any],
-    actor: str,
-    *,
-    operation: str = "upsert",
-    full_view: bool = True,
-) -> dict[str, Any]:
-    requested, requested_id, normalized_operation = (
-        lineage_program_authoring.wire_request(payload, operation)
-    )
-
-    mutate = partial(
-        lineage_program_authoring.save_wire,
-        requested=requested,
-        requested_id=requested_id,
-        normalized_operation=normalized_operation,
-    )
-
-    response = _mutate_lineage_program(
-        lineage_id,
-        payload,
-        actor,
-        mutate,
-        "保存 HATG 程序连线",
-        full_view=full_view,
-    )
-    wire_id = response.pop("wire_id")
-    response["wire"] = next(
-        wire
-        for wire in response["lineage"]["program"]["wires"]
-        if wire["id"] == wire_id
-    )
-    return response

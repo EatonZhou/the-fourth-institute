@@ -64,7 +64,7 @@ def test_call_sends_one_v2_envelope_with_one_key_and_retries_transient_failures(
     assert json.loads(capsys.readouterr().out)["result"] == {"message_id": "msg_1"}
     assert len(requests) == 5 and all(request == requests[0] for request in requests)
     body = requests[0]
-    assert body["schema"] == "tfi.hatg-instruction.v2"
+    assert body["schema"] == "tfi.hatg-instruction"
     assert body["instruction"] == "DeliverMessage"
     assert body["idempotency_key"].startswith("cli:")
     assert body["expected_version"] == {"lineage_aaaaaaaaaaaa": 3}

@@ -16,6 +16,7 @@ Locators, signatures, cursors and correlations are persisted or compared with
 persisted values, so their formats are part of the runtime contract.
 """
 from __future__ import annotations
+from management_common.clock import utc_now
 
 from management_common.canonical_json import canonical_json, canonical_json_digest
 import hashlib
@@ -104,7 +105,7 @@ class Scan:
             return
         moment = moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)
         # Schedules are computed on the runtime's clock; compare on the same one.
-        if moment > lineage_program_runtime.datetime.now(timezone.utc):
+        if moment > utc_now(clock=lineage_program_runtime.datetime):
             self.wake_times.append(moment)
 
     def observe(self, source: Source, locator: str, signature: str, value: str) -> dict[str, Any]:
@@ -179,12 +180,12 @@ def _ordered_fact(scan: Scan, source: Source) -> None:
         return
     timeout = source.event_type == 'provider.validation_timed_out'
     if not timeout:
-        scan.wake(datetime.now(timezone.utc) + timedelta(seconds=lineage_release_events.POLL_SECONDS))
+        scan.wake(utc_now(clock=datetime) + timedelta(seconds=lineage_release_events.POLL_SECONDS))
     batch = (scan.facts.validation_timeouts if timeout else scan.facts.release_publications).get(source.id)
     if batch is None:
         return
     if timeout and len(batch['records']) == 100:
-        scan.wake(datetime.now(timezone.utc))
+        scan.wake(utc_now(clock=datetime))
     if batch["baseline"] is not None:
         signature = lineage_release_events.value(batch["baseline"], "timeout" if timeout else "publication")
         observed = scan.observe(source, source.event_type if timeout else lineage_release_events.LOCATOR, signature, signature)
@@ -201,7 +202,7 @@ def _file_changed(scan: Scan, source: Source) -> None:
     """A file of a Resident's Workspace has new content; only its signature is kept."""
     if not source.exhausted:
         # File sources have no due time; they are looked at again soon.
-        scan.wake(datetime.now(timezone.utc) + timedelta(seconds=FILE_SOURCE_POLL_SECONDS))
+        scan.wake(utc_now(clock=datetime) + timedelta(seconds=FILE_SOURCE_POLL_SECONDS))
     subject_id = source.subject_id
     relative_path = str(source.config.get("path") or "")
     subject = scan.nodes.get(subject_id)

@@ -79,7 +79,7 @@ const id = 'concept_123456789abc', other = 'insight_abcdef123456';
       renderKnowledgeResourceIdentity({kb_id: id});
     }, {id});
     // Load the actual shared owners after Knowledge has already declared containers.
-    for (const name of ['portal_state.js', 'portal_api.js', 'portal_instruction_client.js', 'portal_ui_primitives.js', 'portal_resource_chips.js', 'portal_resource_header.js', 'portal_resource_favorites.js']) {
+    for (const name of ['portal_state.js', 'portal_api.js', 'portal_instruction_client.js', 'portal_ui_primitives.js', 'portal_resource_chips.js', 'portal_resource_header.js', 'portal_resource_favorites.mjs']) {
       await page.addScriptTag({content: source(name)});
     }
     await page.evaluate(({id}) => {

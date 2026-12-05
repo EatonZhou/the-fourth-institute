@@ -89,10 +89,6 @@ def source(tmp_path):
     (root / 'scripts/portal_translation_bundles.py').write_text(
         'def outputs(root): return {root/"static/language.js": b"language slice"}\n'
         'def prune(root, expected, *, check): pass\n')
-    (root / 'scripts/build_portal_classic_scripts.py').write_text(
-        'from pathlib import Path\nROOT=Path(__file__).resolve().parents[1]\n'
-        'def generated_files(): return {ROOT/"static/classic.js": (ROOT/"module.txt").read_text()}\n')
-    (root / 'module.txt').write_text('window.fixturePage = "current module";')
     (root / 'vendor.js').write_bytes(b'vendored input')
     (root / 'scripts/frontend_asset_copies.json').write_text(json.dumps([
         {'source': 'vendor.js', 'output': 'static/generated.js'},
@@ -144,25 +140,25 @@ def test_vendored_copy_stays_within_the_selected_code(source, tmp_path):
 
 
 @pytest.mark.parametrize('with_paper', [False, True])
-def test_tracked_classic_bridge_is_rebuilt_and_promoted(source, tmp_path, with_paper):
+def test_tracked_vendor_asset_is_rebuilt_and_promoted(source, tmp_path, with_paper):
     from scripts.portal_frontend_assets import prepared_snapshot, install_generated
-    # A real selected source checkout, with a stale bridge still tracked.
+    # A real selected source checkout, with a stale asset still tracked.
     copies = source/'scripts/frontend_asset_copies.json'
     copies.write_text(json.dumps([json.loads(copies.read_text())[0]]))
     (source/'config/distribution.json').write_text(json.dumps({'features':['paper'] if with_paper else []}))
     (source/'static').mkdir(exist_ok=True)
-    (source/'static/classic.js').write_text('window.fixturePage = "stale bridge";')
+    (source/'static/generated.js').write_text('window.fixturePage = "stale asset";')
     workflow.dev.git(source, 'add', '.')
-    workflow.dev.git(source, 'add', '-f', 'static/classic.js')
-    workflow.dev.git(source, '-c', 'user.name=fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-m', 'tracked stale bridge')
+    workflow.dev.git(source, 'add', '-f', 'static/generated.js')
+    workflow.dev.git(source, '-c', 'user.name=fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-m', 'tracked stale asset')
     destination = tmp_path/'deployment'
     with prepared_snapshot(source, 'HEAD', code_directory='.') as snapshot:
         code, generated = snapshot
-        assert (code/'static/classic.js').read_text() == 'window.fixturePage = "current module";'
-        assert Path('static/classic.js') in generated
+        assert (code/'static/generated.js').read_text() == 'vendored input'
+        assert Path('static/generated.js') in generated
         install_generated(snapshot, destination)
-    assert (destination/'static/classic.js').read_text() == 'window.fixturePage = "current module";'
-    assert (source/'static/classic.js').read_text() == 'window.fixturePage = "stale bridge";'
+    assert (destination/'static/generated.js').read_text() == 'vendored input'
+    assert (source/'static/generated.js').read_text() == 'window.fixturePage = "stale asset";'
 
 
 def test_export_inventory_and_installer_include_generated_bytes(source, tmp_path, monkeypatch):

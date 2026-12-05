@@ -29,7 +29,7 @@ T2 = '2026-10-07T00:02:00Z'
 
 
 def descriptor(rid, *, deleted=False, time=T1):
-    return {'schema': 'tfi.collaboration-descriptor.v2', 'resource_id': rid,
+    return {'schema': 'tfi.collaboration-descriptor', 'resource_id': rid,
             'title': 'old snapshot', 'attributes': {'retained': True},
             'status': 'deleted' if deleted else 'active', 'updated_at': time,
             'deleted_at': time if deleted else '',

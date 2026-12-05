@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any, Mapping
 
 
-SCHEMA = "tfi.hatg-primitive-definitions.v1"
+SCHEMA = "tfi.hatg-primitive-definitions"
 _DEFINITIONS_PATH = (
     (Path(__file__).resolve().parents[3] / 'management_portal/static/lineage_primitive_definitions.json')
 )
