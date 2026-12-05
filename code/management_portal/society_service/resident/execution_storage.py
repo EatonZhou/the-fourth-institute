@@ -21,7 +21,7 @@ PREPARATION = frozenset({
     "agent_data_fork", "compact_session_id", "initialization_recovery", "initial_compaction_operation_id",
     "credits_authorization", "credits_preparation_policy",
     "compact_scope_label", "fork_context_input", "business_ref", "mailbox_members",
-    "execution_request", "prompt_builder_version", "prompt_built_at",
+    "prompt_builder_version", "prompt_built_at",
     "authorization_prompt", "filesystem_scope",
     "bootstrap_session", "working_directory", "retry_of_execution_id",
 })
@@ -38,7 +38,7 @@ PROGRESS = frozenset({
     "project_creation_applied_at", "project_creation_applied_execution_id",
 })
 DERIVED = frozenset({"schema", "schema_version", "resident_id", "lineage_id", "backend", "folder_schema",
-                     "intake_state", "message", "queue", "status", "queue_reason"})
+                     "execution_request", "request_admitted", "intake_state", "message", "queue", "status", "queue_reason"})
 IDENTITY = frozenset({"execution_id", "user_message_id", "execution_event_cursor"})
 EXECUTION_PREPARATION = frozenset({"execution_request", "execution_continuation",
                               "authorization_prompt", "filesystem_scope", "fork_context_input",
@@ -65,7 +65,8 @@ def create_schema(connection):
     connection.execute("""CREATE TABLE resident_execution_work (
         resident_id TEXT PRIMARY KEY REFERENCES residents(resident_id) ON DELETE CASCADE, revision BIGINT NOT NULL,
         execution_id TEXT NOT NULL UNIQUE, input_message_id TEXT NOT NULL,
-        event_cursor BIGINT NOT NULL, preparation_json JSONB NOT NULL, progress_json JSONB NOT NULL)""")
+        event_cursor BIGINT NOT NULL, preparation_json JSONB NOT NULL, progress_json JSONB NOT NULL,
+        CONSTRAINT resident_work_no_request_copy CHECK (NOT (preparation_json ? 'execution_request')))""")
 
     for name, definition in RECOVERY_INDEXES.items():
         connection.execute(f"CREATE INDEX {name} {definition}")
@@ -81,7 +82,7 @@ def pack(value):
     # effective input until execution prepares the actual provider prompt.
     if 'actual_sent_prompt' not in preparation and 'effective_message' not in preparation and value.get('message'):
         preparation['effective_message'] = value['message']
-    request = preparation.get('execution_request') or {}
+    request = value.get('execution_request') or {}
     if preparation.get('actual_sent_prompt') == request.get('prompt'):
         preparation.pop('actual_sent_prompt', None)
     if preparation.get('effective_message') == (preparation.get('actual_sent_prompt') or request.get('prompt')):
@@ -94,6 +95,9 @@ def unpack(row, *, content=True):
     value = {key: value for key, value in located_record(row['progress_json']).items() if key in PROGRESS}
     if content:
         value.update({key: value for key, value in located_record(row['preparation_json']).items() if key in PREPARATION})
+        if row['request_json']:
+            value['execution_request'] = located_record(row['request_json'])
+            value['request_admitted'] = row['request_status'] != 'preparing'
         prompt = value.get('actual_sent_prompt') or (value.get('execution_request') or {}).get('prompt')
         if prompt is not None:
             value['message'] = value['actual_sent_prompt'] = prompt
@@ -120,10 +124,16 @@ def pending(value):
 
 def read(connection, resident_ids, *, content=True):
     fields = 't.*' if content else ','.join('t.' + key for key in COLUMNS if key != 'preparation_json')
+    request_join = ""
+    if content:
+        from management_portal.execution.transaction_facts import resident_request_table
+        request_join = (f"LEFT JOIN {resident_request_table()} q ON q.execution_id=t.execution_id "
+                        "AND q.actor=t.progress_json->>'actor' AND q.request_json->>'agent_id'=t.resident_id ")
+        fields += ",q.request_json,q.status AS request_status"
     rows = connection.execute(
         f'SELECT {fields},r.backend,r.intake_open,n.lineage_id FROM resident_execution_work t '
         'JOIN residents r USING(resident_id) LEFT JOIN lineage_nodes n ON n.node_id=t.resident_id '
-        'WHERE t.resident_id=ANY(%s)', (list(resident_ids),),
+        f'{request_join}WHERE t.resident_id=ANY(%s)', (list(resident_ids),),
     ).fetchall()
     result = {}
     for row in rows:

@@ -1,4 +1,6 @@
 """Translation cache and fenced task state; execution belongs to the service."""
+from management_common.tasks import store as task_store
+
 import hashlib
 import json
 import secrets
@@ -83,8 +85,7 @@ class TranslationCache:
                 document = payload["context"].get("document") or {}
                 enqueue("translation", task_id, facts, connection=db,
                         subject=document.get("paper_id", ""), actor=actor)
-                db.execute(f"UPDATE {job_records.tasks()} SET merge_key=%s WHERE kind='paper-translation' AND task_id=%s",
-                           (key, task_id))
+                task_store.record(db, "paper-translation", task_id, values={"merge_key": key}, touch=False)
                 db.execute("INSERT INTO reader_translation_tasks(task_id,cache_key) VALUES (%s,%s)", (task_id,key))
         return {**self.get(context, task_id), 'cache': cache}
 
@@ -138,8 +139,7 @@ class TranslationCache:
             job_records.change(db, "translation", task_id, {
                 "status": "cancelled" if cancelled else "error" if error is not None else "done",
                 "error": (outcome or {}).get("error", {}).get("message", "translation execution failed") if error else ""})
-            db.execute(f"UPDATE {job_records.tasks()} SET result_ref=%s WHERE kind='paper-translation' AND task_id=%s",
-                       (Jsonb({"translation_id":task_id}), task_id))
+            task_store.record(db, "paper-translation", task_id, values={"result_ref": {"translation_id": task_id}}, touch=False)
             db.execute("UPDATE reader_translation_tasks SET result=%s,outcome=%s WHERE task_id=%s",
                        (None if error is not None else result, Jsonb(outcome) if outcome is not None else None, task_id))
         return self.get(context, task_id)

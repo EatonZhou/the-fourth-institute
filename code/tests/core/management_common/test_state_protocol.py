@@ -213,3 +213,34 @@ def test_audit_pairs_source_candidates_with_catalog_facts(database_environment):
         source = source_report(Sources(), (decl,))
         assert source["direct_write_candidates"] == [("reader.py",1,"tasks")]
         assert source["polling_candidates"] == ["reader.py"]
+
+
+def test_product_task_writes_go_through_the_store():
+    """运行代码里经别名、动态表名和跨行字符串写任务也必须走公共存储。"""
+    from pathlib import Path
+    from management_common.state.task_write_audit import task_write_lines
+    from scripts.check_portal_architecture import CORE_PACKAGES
+
+    sample = '''def write(c):
+    rows = f'"{schema()}"."tasks"'
+    c.execute(f"DELETE FROM {rows} WHERE task_id=%s")
+    c.execute(f"UPDATE {adapter.relation()} SET next_attempt_at=now() "
+              "WHERE kind=%s AND subject=%s")
+    c.execute('UPDATE ONLY "business_tasks"."tasks" SET progress=%s')
+def other(c):
+    rows = "unrelated"
+    c.execute(f"UPDATE {rows} SET title=%s")
+'''
+    assert task_write_lines(sample, python=True) == [3, 4, 6]
+    assert task_write_lines('COPY "tasks" (kind, task_id) FROM STDIN;\nCOPY "tasks" TO STDOUT;', python=False) == [1]
+    root = Path(__file__).resolve().parents[3]
+    findings = []
+    for package in CORE_PACKAGES:
+        for path in (root / package).rglob("*"):
+            if path.suffix not in (".py", ".sql") or not path.is_file():
+                continue
+            if path.relative_to(root).as_posix() in ("management_common/tasks/store.py", "management_common/tasks/schema.py"):
+                continue
+            findings.extend((str(path.relative_to(root)), line) for line in
+                            task_write_lines(path.read_text(), python=path.suffix == ".py"))
+    assert not findings, findings

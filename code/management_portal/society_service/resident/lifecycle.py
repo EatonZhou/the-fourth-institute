@@ -6,7 +6,6 @@ import secrets
 from contextlib import contextmanager
 
 from management_common.database.time import epoch_seconds
-from management_common.json_columns import json_text
 from management_common.tasks import store as tasks
 from .. import invariant_locks
 
@@ -60,10 +59,7 @@ def _pending(c, rid):
 
 
 def _progress(c, row, progress):
-    c.execute(
-        f"UPDATE {table()} SET progress=%s,updated_at=clock_timestamp() WHERE kind=%s AND task_id=%s",
-        (json_text(progress), row["kind"], row["task_id"]),
-    )
+    tasks.record(c, row["kind"], row["task_id"], values={"progress": progress})
 
 
 def _admission_lock(c, resident_id):
@@ -158,11 +154,7 @@ class ResidentLifecycleOperations:
             change(p)
             _progress(c, row, p)
             if p["next_step"] >= len(p["steps"]):
-                c.execute(
-                    f"UPDATE {table()} SET state='succeeded',ended_at=clock_timestamp(),"
-                    "lease_owner=NULL,lease_until=NULL WHERE kind=%s AND task_id=%s",
-                    (row["kind"], operation_id),
-                )
+                tasks.record(c, row["kind"], operation_id, terminal="succeeded", touch=False)
 
         self.store.database.write(edit)
 

@@ -5,7 +5,7 @@ from psycopg.types.json import Jsonb
 from management_common.portal.database import _database_schema
 from management_common.state import changes
 from management_portal.features.telepus import outbound_tasks as outbound
-from management_portal.notifications.stream_sources import install_for
+from management_portal.features.chatroom.declaration import STATE as CHATROOM
 
 
 CLOCKS = (("resource_release", "paper_catalog_clock"), ("permission", "paper_access_clock"),
@@ -102,7 +102,7 @@ def migrate_sources(conn):
     from management_portal.features.telepus.weixin_store import install_route_notifications
     install_route_notifications(conn, _database_schema("telepus"))
     for owner in ("society","agent","portal_ui","chatrooms"):
-        install_for(conn, owner)
+        changes.install_sources(conn, CHATROOM if owner == "chatrooms" else changes.STATE, owner)
 
 
 def migrate(conn):

@@ -80,7 +80,7 @@ def _follow_facade_quota_release(record: dict[str, Any], facade: dict[str, Any])
     release = resident_record_domain.resident_quota_override(facade)
     if not release or release.get("credits_scope") or resident_record_domain.resident_quota_override(record).get("enabled") is release["enabled"]:
         return record
-    with resident_record_domain.state_lock(record["resident_id"]):
+    with resident_record_domain.state_lock(record["resident_id"], transactional=True):
         current = resident_record_domain.find_resident_canonical(record["resident_id"])
         if not current or current.get("deleted_at"):
             return record

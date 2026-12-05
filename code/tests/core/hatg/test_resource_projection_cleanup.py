@@ -220,25 +220,19 @@ def test_forbidden_projection_replay_requires_committed_deletion_proof(projectio
     completion.assert_called_once_with(RID, LID)
 
 
-@pytest.mark.parametrize("deleted,lineage,pending,projection_pending,complete", [
-    (True, LID, False, False, True),
-    (False, LID, False, False, False),
-    (True, "lineage_222222222222", False, False, False),
-    (True, LID, True, False, False),
-    (True, LID, False, True, False),
+@pytest.mark.parametrize("deleted,lineage,completed", [
+    (False, LID, False), (True, "other", True), (True, LID, False), (True, LID, True),
 ])
-def test_deletion_completion_requires_exact_resident_tombstone(
-    monkeypatch, deleted, lineage, pending, projection_pending, complete,
-):
+def test_deletion_completion_requires_exact_resident_tombstone(monkeypatch, deleted, lineage, completed):
+    from management_common.state import deletions
     from management_portal.society_service.resident import workspace_domain as domain
-
-    history = Mock(return_value={"deleted_at": "2026-11-28T06:54:00Z", "lineage_id": lineage} if deleted else None)
-    store = SimpleNamespace(database=SimpleNamespace(snapshot=nullcontext), resident_deletion=history,
-                            projection_outbox=SimpleNamespace(resident_resource_projection_pending=lambda _: projection_pending))
+    connection = Mock()
+    connection.execute.return_value.fetchone.return_value = (1,) if completed else None
+    store = SimpleNamespace(database=SimpleNamespace(snapshot=lambda: nullcontext(connection)))
     monkeypatch.setattr(domain.resident_catalog, 'get_catalog', lambda: SimpleNamespace(state_store=store))
-    monkeypatch.setattr(domain.resident_record_domain, 'lifecycle_operations', lambda: SimpleNamespace(pending=lambda _: pending))
-    assert domain.resident_deletion_complete(RID, LID) is complete
-    history.assert_called_once_with(RID)
+    monkeypatch.setattr(deletions, 'get', lambda conn, kind, identity: (
+        {"parent_id": lineage, "cause": "delete-1"} if deleted else None))
+    assert domain.resident_deletion_complete(RID, LID) is bool(deleted and lineage == LID and completed)
 
 
 def test_lost_response_retries_finalization_and_removes_associations(projection):

@@ -151,3 +151,28 @@ def test_kimi_does_not_invent_ancestry_when_spawn_was_not_observed():
     live.observe(frame('subagent.spawned',subagentId='B',parentToolCallId='spawn-B'))
     live.observe(frame('turn.started',agent='C',prompt='input'))
     assert events[-1]['params']['ancestorTraceKeys'] == ['s:B']
+
+
+def test_concurrent_parent_assignments_cannot_close_a_cycle():
+    """并发补全两个父节点时，最多一个方向可以提交。"""
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    store = AgentDataStore()
+    a, b = "first_unparented", "second_unparented"
+    for agent in (a, b):
+        store.ensure_agent(agent, sequence_kind="subagent_trace")
+    waiting = Barrier(2)
+
+    def attach(child, parent):
+        waiting.wait(timeout=5)
+        try:
+            store.ensure_agent(child, sequence_kind="subagent_trace", parent_agent_id=parent)
+        except ValueError as exc:
+            assert "cycle" in str(exc)
+            return False
+        return True
+
+    with ThreadPoolExecutor(2) as pool:
+        first, second = pool.submit(attach, a, b), pool.submit(attach, b, a)
+        assert sorted([first.result(timeout=10), second.result(timeout=10)]) == [False, True]

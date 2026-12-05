@@ -860,7 +860,7 @@
     const targetState = String(payload.target_state).trim().toLowerCase();
     state.unverifiedResidentIds.delete(residentId);
     const targetPresent = Boolean(payload.target_present);
-    if (["deleted", "forbidden"].includes(targetState)) {
+    if (["deleted", "forbidden", "missing"].includes(targetState)) {
       if (targetState === "deleted") window.PortalResidentService?.acceptDeletedResident?.(residentId);
       discardResident(residentId);
       return true;

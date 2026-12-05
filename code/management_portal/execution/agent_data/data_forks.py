@@ -17,7 +17,7 @@ from .data_segments import existing_segment_ids, read_segments
 from .data_sessions import ProviderSessions
 from .record_values import stable_segment_id, utc_now
 from .data_trace_edits import TraceEdits
-from .data_traces import agent_trace, append_sequence_ids, touch_sequence, locked_trace, sequence_ids, trace_id
+from .data_traces import ensure_agent_trace, agent_trace, append_sequence_ids, touch_sequence, locked_trace, sequence_ids, trace_id
 from .operations import put_operation
 
 
@@ -52,7 +52,14 @@ class AgentForks:
         def write(connection: Any) -> dict[str, Any]:
             if agent_trace(connection, source_id) is None:
                 raise ValueError("Fork source Agent is not registered")
-            target_sequence_id = locked_trace(connection, target_id, actor_ref)
+            target_sequence_id = ensure_agent_trace(connection, target_id, actor_ref=actor_ref)["sequence_id"]
+            source_sequence_id = trace_id(connection, source_id)
+            participants = connection.execute(
+                "SELECT sequence_id FROM sequences WHERE sequence_id=ANY(%s) ORDER BY sequence_id FOR UPDATE",
+                ([source_sequence_id, target_sequence_id],),
+            ).fetchall()
+            if len(participants) != 2:
+                raise ValueError("Fork requires two registered sequences")
             if len(existing_segment_ids(connection, identities)) != len(identities):
                 raise ValueError("Fork selection contains unknown Segments")
             operation_id = stable_segment_id("fork", target_id)
@@ -69,7 +76,6 @@ class AgentForks:
                     append_sequence_ids(connection, sequence={"sequence_id": target_sequence_id},
                                         segment_ids=identities, actor_ref=actor_ref)
                 elif not existing and identities:
-                    source_sequence_id = trace_id(connection, source_id)
                     fork_ranges(connection, source_sequence_id, target_sequence_id, identities)
                     position_index.upsert_segments(connection, target_sequence_id, identities)
                     touch_sequence(connection, target_sequence_id, actor_ref)

@@ -100,11 +100,9 @@ def _send(adapter, job):
         if _invalid(conn, job):
             outbound.transition(conn, job, state="failed", error="binding_changed")
             return
-        marked = conn.execute(f"""UPDATE {outbound.table()} SET progress=jsonb_set(progress,'{{dispatch_started}}','true'),
-                    updated_at=clock_timestamp() WHERE kind=? AND task_id=? AND lease_owner=? AND attempts=?
-                    AND lease_until>clock_timestamp() AND cancel_requested_at IS NULL
-                    AND NOT progress @> '{{"dispatch_started":true}}'""",
-                              (KIND, job['task_id'], job['lease_owner'], job['attempts'])).rowcount
+        marked = outbound.tasks.record(conn.raw, KIND, job["task_id"], attempt=job, uncancelled=True,
+                                       unless_progress={"dispatch_started": True},
+                                       merge={"progress": {"dispatch_started": True}})
         if not marked:
             return 1
     chat = payload['chat_id']

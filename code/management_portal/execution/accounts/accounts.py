@@ -44,6 +44,11 @@ class UsageIdentities:
                       | {key[0] for key, value in self.accounts.items() if value[0] == backend})
 
 
+def _catalog_transaction():
+    from management_common.portal.database import _database_schema
+    return has_enlisted_connection(_database_schema("execution_accounts"), _database_schema("model_apis"))
+
+
 class ExecutionAccounts:
     def __init__(self, adapters: tuple[AccountAdapter, ...], *, provider_registry=None, dynamic=False) -> None:
         from management_portal.execution.providers.ai_provider_registry import shared_ai_provider_registry
@@ -71,7 +76,7 @@ class ExecutionAccounts:
         def load():
             current = default_execution_accounts(provider_registry=self.provider_registry, tolerate_unavailable=True)
             return current.adapters, current._accounts
-        if has_enlisted_connection():
+        if _catalog_transaction():
             return load()
         from management_common.state.notifications import generations
         clock = generations()
@@ -331,7 +336,7 @@ class ExecutionAccounts:
 def default_execution_accounts(*, account_registry=None, provider_registry=None, tolerate_unavailable=False) -> ExecutionAccounts:
     from management_common.portal.database import _database_schema, portal_database_url
     from management_common.state.notifications import generations
-    if account_registry is not None or provider_registry is not None or has_enlisted_connection():
+    if account_registry is not None or provider_registry is not None or _catalog_transaction():
         return _build_accounts(account_registry, provider_registry, tolerate_unavailable, dynamic=False)
     dsn = portal_database_url()
     keys = tuple(_database_schema(schema) + ":account_catalog:*" for schema in ("execution_accounts", "model_apis"))

@@ -135,10 +135,37 @@ def _creation_writer(db, key, *, cleanup=False):
             yield writer
 
 
+def _creation_lock_key(key):
+    return int.from_bytes(hashlib.sha256(key.encode()).digest()[:8], "big", signed=True)
+
+
+def retire_deleted_creation(connection, kind, resource_id, cause):
+    """Called under the matching deletion generation lock, in its owner's transaction."""
+    from management_common.portal.database import _database_schema
+    from .lifecycle_tasks import archive_completed_creation
+
+    table = f'"{_database_schema("directory_lifecycle")}".resource_creations'
+    row = connection.execute(f"SELECT * FROM {table} WHERE resource_id=%s AND completed AND NOT aborted FOR UPDATE NOWAIT",
+                             (resource_id,)).fetchone()
+    if row is None:
+        # Cancellation and unfinished creation still belong to their recovery owner.
+        return
+    if any(a.get("unproven_stages") for a in row["artifacts"]) or row["expiry_review"]:
+        raise RuntimeError("Creation cleanup requires owner review: " + row["operation_id"])
+    key = row["operation_id"]
+    acquired = connection.execute("SELECT pg_try_advisory_xact_lock(%s) AS acquired",
+                                  (_creation_lock_key(key),)).fetchone()["acquired"]
+    if not acquired:
+        raise RuntimeError("Creation writer is active: " + key)
+    archive_completed_creation(connection, decode_times(row, ("created_at",)),
+                               deletion_cause=cause, keep_document=kind == "project")
+    connection.execute(f"DELETE FROM {table} WHERE resource_id=%s AND operation_id=%s",
+                       (resource_id, key))
+
+
 @contextmanager
 def _creation_session(db, key, *, cleanup=False):
-    lock = int.from_bytes(hashlib.sha256(key.encode()).digest()[:8], 'big', signed=True)
-    with db.advisory_lock(lock, timeout=90, yield_session=True) as session:
+    with db.advisory_lock(_creation_lock_key(key), timeout=90, yield_session=True) as session:
         if session is None:
             raise RuntimeError('Creation writer ownership is active or unknown')
         writer = _CreationWriter(db, key, session, cleanup=cleanup)
@@ -369,6 +396,13 @@ class Creation:
         """Normal creation never reuses a deleted identity."""
         from .directory.registrations import is_deleted
         from management_common.tasks.store import read_task
+        from management_common.portal.database import _database_schema
+        # A writer can already hold the journal or directory lock. Retry instead
+        # of waiting behind deletion while holding either of those locks.
+        identity_key = _database_schema("resource_registry") + ":deleted-identity:" + self.resource_id
+        if not connection.execute("SELECT pg_try_advisory_xact_lock_shared(hashtextextended(%s,0))",
+                                  (identity_key,)).fetchone()[0]:
+            raise RuntimeError("Resource identity transition is in progress")
         deleted = is_deleted(self.resource_id, connection=connection)
         task = read_task(connection, "resource-creation", self.key)
         if task and task["result_ref"].get("retired"):
@@ -394,13 +428,16 @@ class Creation:
         if key == self.key:
             raise ValueError('Creation operation belongs to a retired instance')
         with _creation_writer(self.db, key, cleanup=True) if key else nullcontext():
-            def archive(connection):
+            def archive(connection, cause):
                 previous = connection.execute(f'SELECT * FROM {self.table} WHERE resource_id=%s FOR UPDATE',
                                               (self.resource_id,)).fetchone()
                 if (previous['operation_id'] if previous else None) != key:
                     raise RuntimeError('Previous creation changed before name reuse')
+                from .lifecycle_tasks import retired_project_creation
                 if previous is None:
-                    return
+                    previous = retired_project_creation(connection, self.resource_id, cause)
+                    if previous is None:
+                        return
                 if not previous['completed'] or previous['aborted']:
                     raise RuntimeError('Previous creation cleanup is pending')
                 for artifact in previous['artifacts']:
@@ -410,6 +447,8 @@ class Creation:
                         path = cleanup_path(location)
                         assert_missing_location(path)
                         self.queue.assert_available(path, connection=connection)
+                if key is None:
+                    return  # Already archived by the deletion cleanup transaction.
                 from .lifecycle_tasks import archive_completed_creation
                 archive_completed_creation(connection, decode_times(previous, ("created_at",)))
                 connection.execute(f'DELETE FROM {self.table} WHERE operation_id=%s', (key,))

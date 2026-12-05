@@ -30,9 +30,6 @@ def _resolve(service: "ResourceService", address, *, actor="", **_context):
 
     record = descriptor_resource_record(service._collaboration.get(root_id))
     attributes = record.get("attributes") or {}
-    exists = attributes.get("status") != "deleted" and not attributes.get("deleted_at")
-    if not exists:
-        raise KeyError(root_id)
     service._access.authorize_read(record, actor=actor)
     if society().hidden_private_ids(actor, [record]):
         raise PermissionError(f"Workspace access denied: {root_id}")
@@ -43,7 +40,7 @@ def _resolve(service: "ResourceService", address, *, actor="", **_context):
         "resource_type": "workspace",
         "target_kind": "workspace",
         "record": record,
-        "exists": bool(exists),
+        "exists": True,
         "portal_url": record.get("url", ""),
     }
     try:
@@ -123,9 +120,7 @@ def install_mutation_provider(service: "ResourceService", *, unregister_workspac
                 raise PermissionError("Workspace unregistration requires @admin")
 
         options = {"preserve_files": True} if preserve_files else {}
-        return descriptor_resource_record(unregister_workspace(
-            resource_id, actor=actor, authorize=authorize, **options,
-        ))
+        return unregister_workspace(resource_id, actor=actor, authorize=authorize, **options)
 
     service.register_mutation_provider("workspace", update=update, unregister=unregister,
                                       unregister_preserving_files=lambda resource_id, *, actor="":

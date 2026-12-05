@@ -355,6 +355,11 @@ def test_permissions_identity_directory_and_migration(domains):
                   version,created_at,created_by,updated_at,updated_by) VALUES
                   ('fixture','provider','profile','route','{}',1,true,1,now(),'actor',now(),'actor')""")
     assert accounts.registration("fixture")["enabled"]
+    assert accounts.registrations("provider")[0]["enabled"]
+    with db.transaction(), patch.object(accounts.database(), "read", side_effect=AssertionError("warm SQL")):
+        rows = accounts.registrations("provider")
+        rows[0]["enabled"] = False
+        assert accounts.registrations("provider")[0]["enabled"]
     with pytest.raises(ValueError), accountdb.transaction() as c:
         c.execute("UPDATE registrations SET enabled=false")
         assert not accounts.registration("fixture")["enabled"]
@@ -412,7 +417,9 @@ def test_chat_trace_source_change_and_transaction(domains):
     chat = ChatReads(agent)
     read = lambda: chat.chat_traces(["agent"])
     assert read() == {"agent": "one"}
-    with patch.object(chat, "_read_chat_traces", side_effect=AssertionError("warm SQL")):
+    with observed(clock, agent.schema + ":sequence:two"), agent.transaction() as c:
+        c.execute("UPDATE sequences SET chat_revision=3,projected_chat_revision=3 WHERE sequence_key=2")
+    with patch.object(agent, "read", side_effect=AssertionError("unrelated sequence invalidated warm trace")):
         assert read() == {"agent": "one"}
     with pytest.raises(ValueError), agent.transaction() as c:
         c.execute("UPDATE agents SET trace_sequence_key=2")
@@ -422,7 +429,7 @@ def test_chat_trace_source_change_and_transaction(domains):
         c.execute("UPDATE agents SET trace_sequence_key=2")
     assert read() == {"agent": "two"}
     with observed(clock, agent.schema + ":sequence:two"), agent.transaction() as c:
-        c.execute("UPDATE sequences SET chat_revision=3 WHERE sequence_key=2")
+        c.execute("UPDATE sequences SET chat_revision=4 WHERE sequence_key=2")
     with patch.object(chat, "_bring_current") as repair:
         assert read() == {"agent": "two"}
         repair.assert_called_once_with(["two"])

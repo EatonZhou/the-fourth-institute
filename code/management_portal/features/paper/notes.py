@@ -70,4 +70,4 @@ def delete_note(payload: dict, actor: str) -> dict:
         if not target:
             raise KeyError("note not found")
         _delete_bundle_record("notes", note_id, _note_markdown_path(target))
-    return {"deleted": True, "note_id": note_id, "paper_id": str(target.get("paper_id") or ""), "deleted_by": actor, "deleted_at": _now()}
+    return {"deleted": True, "note_id": note_id, "paper_id": str(target.get("paper_id") or ""), "deleted_by": actor}

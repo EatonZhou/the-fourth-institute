@@ -46,7 +46,7 @@ class ExecutionQueue:
             connection.execute("SELECT pg_advisory_xact_lock(hashtext(current_schema()),hashtext(%s))",
                                (request.execution_id,))
             existing = connection.execute(
-                "SELECT request_digest,request_json FROM executions WHERE execution_id=%s",
+                "SELECT request_digest,request_json,status FROM executions WHERE execution_id=%s",
                 (request.execution_id,),
             ).fetchone()
             if existing is not None:
@@ -56,8 +56,9 @@ class ExecutionQueue:
                     raise ValueError(
                         "execution id already exists with a different request"
                     )
-                connection.commit()
-                return self.views.snapshot(request.execution_id)
+                if existing["status"] != "preparing":
+                    connection.commit()
+                    return self.views.snapshot(request.execution_id)
             check_new_submission(connection, request.execution_id, identity)
             if prepare is not None:
                 request = prepare(request)
@@ -72,20 +73,20 @@ class ExecutionQueue:
             ).fetchone()
             if nonterminal is None:
                 connection.execute("DELETE FROM execution_actor_dispatch_state")
-            connection.execute(
-                "\n                INSERT INTO executions (\n                    execution_id, capability, actor, priority,\n                    correlation_id, request_json, request_digest, status, created_at, updated_at\n                ) VALUES (%s, %s, %s, %s, %s, %s, %s, 'queued', %s, %s)\n                ",
-                (
-                    request.execution_id,
-                    request.capability,
-                    request.actor,
-                    request.priority,
-                    request.correlation_id,
-                    compact_json(request.to_payload()),
-                    original_digest,
-                    now,
-                    now,
-                ),
+            admitted = connection.execute(
+                """INSERT INTO executions(execution_id, capability, actor, priority, correlation_id,
+                                          request_json, request_digest, status, created_at, updated_at)
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, 'queued', %s, %s)
+                   ON CONFLICT (execution_id) DO UPDATE SET
+                       status='queued', request_json=excluded.request_json, created_at=excluded.created_at,
+                       updated_at=excluded.updated_at, capability=excluded.capability, priority=excluded.priority,
+                       correlation_id=excluded.correlation_id
+                   WHERE executions.status='preparing' AND executions.request_digest=excluded.request_digest""",
+                (request.execution_id, request.capability, request.actor, request.priority, request.correlation_id,
+                 compact_json(request.to_payload()), original_digest, now, now),
             )
+            if admitted.rowcount != 1:
+                raise ValueError("Execution changed before admission")
             self.changes.event(
                 connection,
                 request.execution_id,
@@ -282,7 +283,7 @@ class ExecutionQueue:
                 'SELECT * FROM executions WHERE execution_id = %s FOR UPDATE',
                 (execution_id,),
             ).fetchone()
-            if row is None:
+            if row is None or row["status"] == "preparing":
                 connection.rollback()
                 raise KeyError(execution_id)
             if row["actor"] != actor:

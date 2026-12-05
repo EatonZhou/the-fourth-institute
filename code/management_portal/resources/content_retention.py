@@ -24,7 +24,7 @@ def acknowledge(store, execution_id, actor, change_ids, message_id, probe):
             f"DELETE FROM {table()} WHERE execution_id=%s AND actor=%s",
             (execution_id, actor),
         ).rowcount
-    return {"confirmed": removed, "protected_legacy": 0}
+    return {"confirmed": removed}
 
 
 def settle_terminal(store, task_id, lease_owner, attempt):

@@ -1,9 +1,8 @@
 from __future__ import annotations
 from management_common.runtime_configuration import configuration
-from management_common.portal.paths import path as portal_path
 
 import copy
-from management_common.file.lock import lock_stream, try_lock_descriptor, unlock_descriptor
+from hashlib import blake2b
 import json
 import re
 import sys
@@ -12,11 +11,9 @@ import time
 import traceback
 import weakref
 from contextlib import ExitStack, contextmanager
-from pathlib import Path
 from typing import Any, Callable, Iterable, Iterator
 
 
-_ROOT_PROVIDER: Callable[[], Path] = lambda: portal_path("features") / "lineage_data"
 _SCOPE_LOCAL = threading.local()
 _LOCKS_GUARD = threading.Lock()
 _METRICS_GUARD = threading.Lock()
@@ -37,7 +34,6 @@ _METRICS: dict[str, Any] = {
 
 class _LockRecord:
     def __init__(self) -> None:
-        self.lock = threading.RLock()
         self.owner_thread_id = 0
         self.owner_operation = ""
         self.acquired_at = 0.0
@@ -46,11 +42,6 @@ class _LockRecord:
 # Every holder and waiter keeps its record strongly in _invariant_scope.
 # The registry only joins concurrent users; completed scopes need no owner.
 _LOCKS: weakref.WeakValueDictionary[str, _LockRecord] = weakref.WeakValueDictionary()
-
-
-def configure_root_provider(provider: Callable[[], Path]) -> None:
-    global _ROOT_PROVIDER
-    _ROOT_PROVIDER = provider
 
 
 def _lineage_scope_id(lineage_id: object) -> str:
@@ -130,9 +121,20 @@ def diagnostic_scope(scope_id: str, operation: str = "") -> Iterator[None]:
         _SCOPE_LOCAL.operation = previous_operation
 
 
-def _lock_path(scope_id: str) -> Path:
-    safe_scope = re.sub(r"[^a-zA-Z0-9_.-]+", "_", scope_id)[:120]
-    return Path(_ROOT_PROVIDER()).expanduser() / ".locks" / f"{safe_scope}.lock"
+def _database():
+    from .state_store import get_lineage_data_store
+    return get_lineage_data_store().database
+
+
+def _lock_key(schema, scope_id):
+    return int.from_bytes(blake2b((schema + ":" + scope_id).encode(), digest_size=8).digest(),
+                          "big", signed=True)
+
+
+def external_lock(scope_id, *, blocking=True):
+    """Fence an external effect whose claim and confirmation commit separately."""
+    db = _database()
+    return db.advisory_lock(_lock_key(db.schema, scope_id), blocking=blocking)
 
 
 def _thread_stack(thread_id: int) -> str:
@@ -151,7 +153,7 @@ def sample_lock_stack(phase: str, thread_id: int) -> str:
 
 
 def _record_slow_event(event: dict[str, Any]) -> None:
-    waiting = event["phase"] == "file_wait"
+    waiting = event["phase"] == "database_wait"
     key = "waiting" if waiting else "owner"
     stack = sample_lock_stack(event["phase"], event[key + "_thread_id"])
     if stack:
@@ -209,105 +211,70 @@ def defer_until_state_unlock(callback: Callable[[], Any]) -> None:
 
 
 @contextmanager
-def _invariant_scope(scope_id: str, *, operation: str = "") -> Iterator[None]:
-    operation = str(
-        operation or getattr(_SCOPE_LOCAL, "operation", "") or ""
-    ).strip()
+def _invariant_scope(scope_id: str, *, operation: str = "", transactional=False) -> Iterator[None]:
+    """Join the owner's write transaction. Multi-commit operations use a session lock."""
+    db = _database()
     record = _record(scope_id)
     depths = _depths()
-    nested = int(depths.get(scope_id) or 0) > 0
-    wait_started = time.monotonic()
-    warned = False
-    while not record.lock.acquire(timeout=max(0.1, configuration().society_slow_lock_seconds)):
-        if warned:
-            continue
-        warned = True
-        _record_slow_event({
-            "phase": "wait",
-            "scope_id": scope_id,
-            "operation": operation,
-            "wait_seconds": round(time.monotonic() - wait_started, 6),
-            "waiting_thread_id": threading.get_ident(),
-            "owner_thread_id": record.owner_thread_id,
-            "owner_operation": record.owner_operation,
-        })
-    wait_seconds = time.monotonic() - wait_started
-    with _METRICS_GUARD:
-        _METRICS["acquisition_count"] += 1
-        if wait_seconds >= 0.001:
-            _METRICS["contended_count"] += 1
-        if wait_seconds >= max(0.1, configuration().society_slow_lock_seconds):
-            _METRICS["slow_wait_count"] += 1
-        _METRICS["max_wait_seconds"] = max(
-            float(_METRICS["max_wait_seconds"]), wait_seconds
-        )
-
-    file_handles = ExitStack()
-    outer_started = time.monotonic()
     frames = _callback_frames()
+    nested = bool(depths.get(scope_id))
+    started = time.monotonic()
+    threshold = max(0.1, configuration().society_slow_lock_seconds)
+    operation = str(operation or getattr(_SCOPE_LOCAL, "operation", "")).strip()
     frames.append([])
-    succeeded = False
-    slow_hold_event: dict[str, Any] | None = None
+    slow_event = None
     try:
-        if not nested:
-            lock_path = _lock_path(scope_id)
-            lock_path.parent.mkdir(parents=True, exist_ok=True)
-            lock_file = file_handles.enter_context(lock_path.open("a+b"))
-            flock_started = time.monotonic()
-            file_handles.enter_context(lock_stream(lock_file))
-            flock_wait = time.monotonic() - flock_started
-            if flock_wait >= max(0.1, configuration().society_slow_lock_seconds):
-                _record_slow_event({
-                    "phase": "file_wait",
-                    "scope_id": scope_id,
-                    "operation": operation,
-                    "wait_seconds": round(flock_wait, 6),
-                    "waiting_thread_id": threading.get_ident(),
-                })
-            record.owner_thread_id = threading.get_ident()
-            record.owner_operation = operation
-            record.acquired_at = time.monotonic()
-            outer_started = record.acquired_at
-        depths[scope_id] = int(depths.get(scope_id) or 0) + 1
-        yield
-        succeeded = True
-    finally:
-        callbacks = frames.pop()
-        if not succeeded:
-            callbacks = []
-        current_depth = max(0, int(depths.get(scope_id) or 0) - 1)
-        if current_depth:
-            depths[scope_id] = current_depth
-        else:
-            depths.pop(scope_id, None)
-            hold_seconds = time.monotonic() - outer_started
-            with _METRICS_GUARD:
-                if hold_seconds >= max(0.1, configuration().society_slow_lock_seconds):
-                    _METRICS["slow_hold_count"] += 1
-                _METRICS["max_hold_seconds"] = max(
-                    float(_METRICS["max_hold_seconds"]), hold_seconds
-                )
-            if hold_seconds >= max(0.1, configuration().society_slow_lock_seconds):
-                slow_hold_event = {
-                    "phase": "hold",
-                    "scope_id": scope_id,
-                    "operation": operation or record.owner_operation,
-                    "hold_seconds": round(hold_seconds, 6),
-                    "owner_thread_id": threading.get_ident(),
-                }
-            record.owner_thread_id = 0
-            record.owner_operation = ""
-            record.acquired_at = 0.0
-        try:
-            file_handles.close()
-        finally:
-            record.lock.release()
-        if slow_hold_event is not None:
-            _record_slow_event(slow_hold_event)
-        if frames:
-            frames[-1].extend(callbacks)
-            callbacks = []
-        _run_callbacks(callbacks)
+        with ExitStack() as locks:
+            if transactional:
+                connection = locks.enter_context(db.transaction())
+            else:
+                connection = db._current_connection()
+            if not nested:
+                key = _lock_key(db.schema, scope_id)
+                if connection is not None and connection.in_transaction:
+                    connection.execute("SELECT pg_advisory_xact_lock(%s)", (key,))
+                else:
+                    locks.enter_context(db.advisory_lock(key))
+                wait = time.monotonic() - started
+                record.owner_thread_id = threading.get_ident()
+                record.owner_operation = operation
+                record.acquired_at = time.monotonic()
+                with _METRICS_GUARD:
+                    _METRICS["acquisition_count"] += 1
+                    _METRICS["contended_count"] += int(wait >= 0.001)
+                    _METRICS["slow_wait_count"] += int(wait >= threshold)
+                    _METRICS["max_wait_seconds"] = max(_METRICS["max_wait_seconds"], wait)
+                if wait >= threshold:
+                    _record_slow_event({"phase": "database_wait", "scope_id": scope_id, "operation": operation,
+                                        "wait_seconds": round(wait, 6), "waiting_thread_id": threading.get_ident()})
+            depths[scope_id] = depths.get(scope_id, 0) + 1
+            try:
+                yield
+            finally:
+                depths[scope_id] -= 1
+                if not depths[scope_id]:
+                    del depths[scope_id]
+                    held = time.monotonic() - record.acquired_at
+                    with _METRICS_GUARD:
+                        _METRICS["slow_hold_count"] += int(held >= threshold)
+                        _METRICS["max_hold_seconds"] = max(_METRICS["max_hold_seconds"], held)
+                    if held >= threshold:
+                        slow_event = {"phase": "hold", "scope_id": scope_id, "operation": operation,
+                                      "hold_seconds": round(held, 6), "owner_thread_id": threading.get_ident()}
+                    record.owner_thread_id = 0
+                    record.acquired_at = 0.0
+    except BaseException:
+        frames.pop()
+        raise
+    callbacks = frames.pop()
+    if slow_event:
+        _record_slow_event(slow_event)
+    if callbacks:
+        # An enclosing write transaction can outlive this Python scope and
+        # still hold the advisory lock. Drop its effects if that write rolls back.
+        def dispatch():
+            defer_until_state_unlock(lambda: _run_callbacks(callbacks))
+        db.after_commit(dispatch)
 
 
 def _run_callbacks(callbacks: list[Callable[[], Any]]) -> None:
@@ -364,16 +331,16 @@ def _effect_scope(scope_id: str, operation: str) -> Iterator[None]:
 
 
 @contextmanager
-def catalog_lock(catalog_name: str, *, operation: str = "") -> Iterator[None]:
-    with _invariant_scope(_catalog_scope_id(catalog_name), operation=operation):
+def catalog_lock(catalog_name: str, *, operation: str = "", transactional=False) -> Iterator[None]:
+    with _invariant_scope(_catalog_scope_id(catalog_name), operation=operation, transactional=transactional):
         yield
 
 
 @contextmanager
-def resident_lock(resident_id: object, *, operation: str = "") -> Iterator[None]:
+def resident_lock(resident_id: object, *, operation: str = "", transactional=True) -> Iterator[None]:
     """Serialize short commands for one Resident, independently of its graph."""
 
-    with _invariant_scope(_resident_scope_id(resident_id), operation=operation):
+    with _invariant_scope(_resident_scope_id(resident_id), operation=operation, transactional=transactional):
         yield
 
 
@@ -382,11 +349,12 @@ def resident_conversation_lock(
     resident_id: object,
     *,
     operation: str = "",
+    transactional=True,
 ) -> Iterator[None]:
     """Serialize short Conversation event commits without blocking Resident jobs."""
 
     with _invariant_scope(
-        _resident_conversation_scope_id(resident_id),
+        _resident_conversation_scope_id(resident_id), transactional=transactional,
         operation=operation,
     ):
         yield
@@ -448,16 +416,5 @@ def resident_lifecycle_lock(operation_id: str) -> Iterator[bool]:
 
 @contextmanager
 def _try_ownership_scope(scope_id: str) -> Iterator[bool]:
-    lock_path = _lock_path(scope_id)
-    lock_path.parent.mkdir(parents=True, exist_ok=True)
-    lock_file = lock_path.open("a+b")
-    try:
-        if not try_lock_descriptor(lock_file.fileno()):
-            yield False
-            return
-        try:
-            yield True
-        finally:
-            unlock_descriptor(lock_file.fileno())
-    finally:
-        lock_file.close()
+    with external_lock(scope_id, blocking=False) as owned:
+        yield owned

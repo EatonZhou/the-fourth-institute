@@ -68,16 +68,48 @@ def reserve(connection: Any, *, execution_id: str, agent_id: str, actor: str, pr
         raise ValueError("Execution identity refers to different immutable provenance")
 
 
+def freeze_resident_request(connection, payload, *, execution_id, agent_id, actor):
+    """Store preparation under its reserved ID. Only scheduler admission makes it claimable."""
+    from .contracts import ExecutionRequest, execution_timestamp
+    from .scheduler.rows import compact_json
+    request = ExecutionRequest.from_payload(payload)
+    if (request.execution_id, request.agent_id, request.actor) != (execution_id, agent_id, actor):
+        raise ValueError("Prepared request does not belong to the reserved Resident execution")
+    digest = SubmissionIdentity.from_request(request).digest
+    table = '"' + _database_schema("execution_runtime") + '".executions'
+    now = execution_timestamp()
+    inserted = connection.execute(
+        f"INSERT INTO {table}(execution_id,capability,actor,priority,correlation_id,request_json,"
+        "request_digest,status,created_at,updated_at) VALUES(%s,%s,%s,%s,%s,%s,%s,'preparing',%s,%s) "
+        "ON CONFLICT(execution_id) DO NOTHING",
+        (execution_id, request.capability, actor, request.priority, request.correlation_id,
+         compact_json(payload), digest, now, now),
+    ).rowcount
+    if not inserted:
+        row = connection.execute(f"SELECT request_digest FROM {table} WHERE execution_id=%s",
+                                 (execution_id,)).fetchone()
+        if not row or row["request_digest"] != digest:
+            raise ValueError("Execution already has another request")
+
+
+def discard_prepared_request(connection, execution_id):
+    table = '"' + _database_schema("execution_runtime") + '".executions'
+    connection.execute(f"DELETE FROM {table} WHERE execution_id=%s AND status='preparing'", (execution_id,))
+
+
 def finish_unsubmitted(connection, execution_id, *, status, finished_at, error=None):
     """Settle an unsubmitted reservation in the transaction releasing its Resident job."""
     if status not in TERMINAL_STATUSES:
         raise ValueError("Unsubmitted execution requires a terminal status")
     table = '"' + _database_schema("agent") + '".executions'
-    return bool(connection.execute(
+    changed = bool(connection.execute(
         f"UPDATE {table} SET status=%s,finished_at=%s,error=COALESCE(error,%s) WHERE execution_id=%s "
         "AND status IN ('preparing','queued') AND execution_submission IS NULL",
         (status, finished_at, error, execution_id),
     ).rowcount)
+    if changed:
+        discard_prepared_request(connection, execution_id)
+    return changed
 
 
 def unstarted_handoff(connection: Any, execution_id: str, *, actor: str) -> dict:
@@ -98,6 +130,7 @@ def retarget_preparation(connection: Any, *, execution_id: str, replacement_exec
                          agent_id: str, actor: str, provider: str, at: str) -> bool:
     """Replace only an unsubmitted preparation; its old provenance stays immutable."""
     prefix = '"' + _database_schema("agent") + '".'
+    lock_agent_trace(connection, agent_id, prefix=prefix)
     row = connection.execute(
         f"SELECT agent_id,actor_ref,provider,status,execution_submission FROM {prefix}executions WHERE execution_id=%s FOR UPDATE",
         (execution_id,),
@@ -114,6 +147,7 @@ def retarget_preparation(connection: Any, *, execution_id: str, replacement_exec
         raise ValueError("Provider binding requires a new preparation identity")
     connection.execute(f"UPDATE {prefix}executions SET status='cancelled',finished_at=%s WHERE execution_id=%s",
                        (at, execution_id))
+    discard_prepared_request(connection, execution_id)
     reserve(connection, execution_id=replacement_execution_id, agent_id=agent_id,
             actor=actor, provider=provider, created_at=at)
     record_unstarted_handoff(connection, agent_id=agent_id, performed_by=actor, at=at,

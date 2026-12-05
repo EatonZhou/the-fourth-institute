@@ -1,7 +1,4 @@
-"""Instance-owned avatar records and PNG bytes in PostgreSQL.
-
-A deleted or moved-away avatar leaves a tombstone row; readers treat it as no avatar.
-"""
+"""Instance-owned avatar records and PNG bytes in PostgreSQL."""
 from __future__ import annotations
 from management_common.portal.database import portal_database_url
 from management_common.runtime_configuration import configuration
@@ -12,24 +9,26 @@ from functools import lru_cache
 from management_common.domain_database import DomainDatabase
 from .avatar_image import normalized_image, sprite
 
-DDL = """
-CREATE TABLE IF NOT EXISTS avatars (
-    subject_kind TEXT NOT NULL CHECK (subject_kind IN ('user', 'resident', 'scope')),
-    subject TEXT NOT NULL,
-    kind TEXT NOT NULL CHECK (kind IN ('sprite', 'upload', 'deleted')),
-    sprite_index INTEGER,
-    version TEXT,
-    image BYTEA,
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-    PRIMARY KEY (subject_kind, subject),
-    CHECK (
+KIND_CHECK = "CHECK (kind IN ('sprite', 'upload'))"
+VALUE_CHECK = """CHECK (
         (kind = 'sprite' AND sprite_index BETWEEN 0 AND 41 AND sprite_index IS NOT NULL
          AND version IS NULL AND image IS NULL)
         OR (kind = 'upload' AND sprite_index IS NULL AND version IS NOT NULL
             AND version ~ '^[0-9a-f]{64}$' AND image IS NOT NULL
             AND octet_length(image) BETWEEN 1 AND 2097152)
-        OR (kind = 'deleted' AND sprite_index IS NULL AND version IS NULL AND image IS NULL)
-    )
+    )"""
+
+DDL = f"""
+CREATE TABLE IF NOT EXISTS avatars (
+    subject_kind TEXT NOT NULL CHECK (subject_kind IN ('user', 'resident', 'scope')),
+    subject TEXT NOT NULL,
+    kind TEXT NOT NULL {KIND_CHECK},
+    sprite_index INTEGER,
+    version TEXT,
+    image BYTEA,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (subject_kind, subject),
+    {VALUE_CHECK}
 );
 """
 
@@ -72,7 +71,7 @@ class DatabaseAvatarStore:
         return dict(row) if row is not None else None
 
     def _avatar(self, subject, row):
-        if row is None or row["kind"] == "deleted":
+        if row is None:
             return None
         return self.subjects.avatar(subject, {
             "schema": self.subjects.schema,
@@ -155,10 +154,12 @@ class DatabaseAvatarStore:
 
     def delete(self, subject):
         with database().transaction(":".join(self._key(subject))) as connection:
-            row = self._row(connection, subject)
-            existed = row is not None and row["kind"] != "deleted"
-            self._write(connection, subject, {"kind": "deleted"})
-        return existed
+            return self._remove(connection, subject)
+
+    def _remove(self, connection, subject):
+        return bool(connection.execute(
+            "DELETE FROM avatars WHERE subject_kind=%s AND subject=%s", self._key(subject)
+        ).rowcount)
 
     def move(self, subject, target):
         self._key(subject)
@@ -176,7 +177,7 @@ class DatabaseAvatarStore:
             if self._avatar(subject, row) is None:
                 return False
             self._write(connection, target, row, row.get("image"))
-            self._write(connection, subject, {"kind": "deleted"})
+            self._remove(connection, subject)
         return True
 
     def image(self, subject, version):

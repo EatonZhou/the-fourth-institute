@@ -20,6 +20,7 @@ def _send_node_message(
     input_media: object = None,
     message_id: str = "",
     instruction_context: Any = None,
+    instruction_id: str = "",
 ) -> object:
     """Lower a Resident Invoke to the same ISA call used by an explicit Effect."""
     from management_portal.hatg import routing
@@ -32,22 +33,23 @@ def _send_node_message(
             dict(item) for item in input_media if isinstance(item, Mapping)
         )
     delivery_message_id = resident_message_contract.message_identity(message_id)
-    return routing.execute_or_raise(
-        {
-            "instruction": "DeliverMessage",
-            "idempotency_key": f"lineage-delivery:{delivery_message_id}",
-            "arguments": {
-                "resident_id": _node_resident_id(node),
-                "message": {
-                    "message_id": delivery_message_id,
-                    "role": "user",
-                    "content_parts": content_parts,
-                },
-                "activation_policy": "enqueue_and_trigger",
+    call = {
+        "instruction": "DeliverMessage",
+        "idempotency_key": f"lineage-delivery:{delivery_message_id}",
+        "arguments": {
+            "resident_id": _node_resident_id(node),
+            "message": {
+                "message_id": delivery_message_id,
+                "role": "user",
+                "content_parts": content_parts,
             },
+            "activation_policy": "enqueue_and_trigger",
         },
-        instruction_context or InstructionContext(caller=actor, entry="lineage"),
-    )
+    }
+    context = instruction_context or InstructionContext(caller=actor, entry="lineage")
+    if instruction_id:
+        return routing.execute(call, context, instruction_id=instruction_id).raise_for_error()
+    return routing.execute_or_raise(call, context)
 
 
 def change_lineage_resident_state(

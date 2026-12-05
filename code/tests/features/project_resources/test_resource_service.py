@@ -381,7 +381,7 @@ def test_collaboration_sync_projects_the_committed_descriptor_contracts(monkeypa
     with subtests.test(contract='test_collaboration_store_skips_semantically_unchanged_write'), isolated_portal_case():
         with monkeypatch.context() as monkeypatch:
             store = CollaborationDescriptorStore()
-            descriptor = {'schema': COLLABORATION_DESCRIPTOR_SCHEMA, 'resource_id': 'resident_0123456789ab', 'title': 'Resident', 'summary': '', 'status': 'active', 'project_ids': [], 'relations': [], 'attributes': {}, 'created_at': '', 'updated_at': '', 'deleted_at': ''}
+            descriptor = {'schema': COLLABORATION_DESCRIPTOR_SCHEMA, 'resource_id': 'resident_0123456789ab', 'title': 'Resident', 'summary': '', 'project_ids': [], 'relations': [], 'attributes': {}, 'created_at': '', 'updated_at': ''}
             first, first_changed = store.put_with_change(descriptor)
             monkeypatch.setattr('management_portal.resources.registry_store.RegistryWriter.put', lambda *_args: (_ for _ in ()).throw(AssertionError('unchanged descriptor must not be rewritten')))
             second, second_changed = store.put_with_change(descriptor)

@@ -493,5 +493,4 @@ def delete_review(payload: dict, actor: str) -> dict:
         "review_id": review_id,
         "paper_id": str(target.get("paper_id") or ""),
         "deleted_by": actor,
-        "deleted_at": _now(),
     }

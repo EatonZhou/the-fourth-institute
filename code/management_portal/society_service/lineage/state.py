@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterable, Iterator, Mapping
 
 from management_common.clock import utc_now_iso
-from management_common.file.lock import lock_stream
+from ..invariant_locks import external_lock
 from management_common.projection_receipts import project_committed
 from management_portal.runtime.shared_state import atomic_replace_text as _write_text
 
@@ -339,9 +339,7 @@ def _publish_lineage_resource_projection(
     if invariant_locks.lock_held():
         raise RuntimeError("Resource projection publication cannot hold Lineage state locks")
     store = lineage_aggregate.lineage_catalog_store().state_store
-    lock_path = _lineage_dir(lineage_id) / "runtime" / "resource-projection.lock"
-    lock_path.parent.mkdir(parents=True, exist_ok=True)
-    with lock_path.open("a+b") as publication_lock, lock_stream(publication_lock):
+    with external_lock("resource-projection:" + lineage_id):
         published = store.lineage_resource_projection.get(lineage_id)
         covered = int(published.get("revision") or 0)
         if committed_revision is not None and covered >= int(committed_revision):

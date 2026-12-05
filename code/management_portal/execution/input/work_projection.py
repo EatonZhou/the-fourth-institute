@@ -76,8 +76,8 @@ def _read_work(store: Any, agent_id: str, message_ids: Sequence[str], *, executi
     result = {message_id: _unknown() for message_id in wanted}
     if not wanted:
         return result
+    trace = store.chat.chat_traces([agent_id]).get(agent_id, "") if not execution_id else ""
     with store.database.read() as connection:
-        trace = store.chat.chat_traces([agent_id]).get(agent_id, "") if not execution_id else ""
         for chunk in in_batches(wanted):
             # Keep a malformed append visible to the resolver: it must not fall
             # through to an unrelated reservation just because evidence is bad.

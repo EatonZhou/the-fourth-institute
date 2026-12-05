@@ -46,7 +46,6 @@ def runtime(tmp_path, monkeypatch):
     repo.agent_data.ensure_agent(RID, actor_ref='fixture')
     store.put_resident_record(RID, record, commit_configuration=True)
     record = store.resident_record(RID)
-    monkeypatch.setattr(invariant_locks, '_ROOT_PROVIDER', lambda: tmp_path)
     monkeypatch.setattr(resident_input_scope, 'get_lineage_data_store', lambda: store)
     monkeypatch.setattr(resident_protocol.resident_conversation_stream, 'get_repository', lambda: repo)
     access = SimpleNamespace(is_active=lambda actor: actor in {'alice', 'bob'})

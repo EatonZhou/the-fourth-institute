@@ -27,7 +27,7 @@ MAX_READ_BYTES = 4 * 1024 * 1024
 
 
 def purge_paper_records(connection, paper_id):
-    """Called only by the formal Paper deletion transaction after unregistering."""
+    """Delete all annotation revisions and their scopes in the caller’s cleanup transaction."""
     connection.execute("DELETE FROM reader_annotations WHERE scope_id IN (SELECT id FROM reader_annotation_scopes WHERE paper_id=%s)", (paper_id,))
     connection.execute('DELETE FROM reader_annotation_scopes WHERE paper_id=%s', (paper_id,))
 

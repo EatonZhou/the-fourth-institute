@@ -15,35 +15,47 @@ def enqueue_deadline(connection, kind, operation_id, created_at=None, *, subject
                            deadline_at=(created_at or datetime.now(timezone.utc)) + LIFETIME)
 
 
-def archive_completed_creation(connection, document):
+def archive_completed_creation(connection, document, *, deletion_cause=None, keep_document=True):
     """Keep the proven creation generation, including projects created under a scope."""
-    from psycopg.types.json import Jsonb
-    from management_common.tasks.schema import schema
+    from management_common.tasks import store
 
     key = document["operation_id"]
     if not (key and document["actor"] and document["resource_id"] and document["completed"]
             and not document["aborted"]):
         raise ValueError("Unverified retired creation " + key)
-    receipt = Jsonb({"retired": True, "creation": document})
-    # Scoped creation has no deadline task. For an existing deadline the journal
-    # proves completion even when the scanner has not yet acknowledged it.
-    changed = connection.execute(f"""
-        INSERT INTO {schema()}.tasks AS t
-            (kind,task_id,owner_service,subject,actor,payload,result_ref,state,created_at,deadline_at,ended_at)
-        SELECT %s,%s,'ResourceService',%s,%s,'{{}}',%s,'succeeded',%s,
-               %s::timestamptz + interval '1 day',clock_timestamp()
-        WHERE %s OR EXISTS (SELECT 1 FROM {schema()}.tasks WHERE kind=%s AND task_id=%s)
-        ON CONFLICT (kind,task_id) DO UPDATE SET
-            state='succeeded', ended_at=coalesce(t.ended_at,clock_timestamp()), lease_owner=NULL,
-            lease_until=NULL, updated_at=clock_timestamp(), result_ref=t.result_ref || excluded.result_ref
-        WHERE (t.owner_service,t.subject,t.actor)=(excluded.owner_service,excluded.subject,excluded.actor)
-            AND t.state IN ('queued','running','succeeded') AND t.cancel_requested_at IS NULL
-            AND t.payload='{{}}'::jsonb
-            AND (NOT (t.result_ref ? 'creation') OR t.result_ref->'creation'=excluded.result_ref->'creation')
-        """, (CREATION, key, document["resource_id"], document["actor"], receipt,
-              document["created_at"], document["created_at"], bool(document.get("scope_id")), CREATION, key))
-    if changed.rowcount != 1:
+    receipt = {"retired": True}
+    if deletion_cause:
+        receipt["deletion_cause"] = deletion_cause
+    if keep_document:
+        receipt["creation"] = document
+    changed = store.archive_result(
+        connection, CREATION, key, subject=document["resource_id"], actor=document["actor"],
+        result=receipt, evidence_keys=("creation", "deletion_cause"), created_at=document["created_at"],
+        lifetime=LIFETIME, admit_missing=bool(document.get("scope_id") or deletion_cause),
+    )
+    if not changed:
         raise ValueError("Retired creation conflicts with its original task: " + key)
+
+
+def retired_project_creation(connection, resource_id, cause):
+    from management_common.tasks.schema import schema
+
+    rows = connection.execute(f"""
+        SELECT task_id,actor,state,owner_service,result_ref FROM {schema()}.tasks
+        WHERE kind=%s AND subject=%s AND result_ref->>'deletion_cause'=%s
+        """, (CREATION, resource_id, cause)).fetchall()
+    if not rows:
+        return None
+    if len(rows) != 1:
+        raise ValueError("Missing or ambiguous Project creation receipt: " + resource_id)
+    job = rows[0]
+    document = job["result_ref"].get("creation") or {}
+    if (job["owner_service"] != "ResourceService" or job["state"] != "succeeded"
+            or job["result_ref"].get("retired") is not True
+            or (document.get("resource_id"), document.get("actor"), document.get("operation_id"))
+            != (resource_id, job["actor"], job["task_id"])):
+        raise ValueError("Invalid retired Project creation receipt: " + resource_id)
+    return document
 
 
 def registration_evidence(conn, row):

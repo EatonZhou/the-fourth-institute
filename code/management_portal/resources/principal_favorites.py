@@ -4,6 +4,7 @@ from __future__ import annotations
 from typing import Any, Callable
 
 from management_portal.resources import get_resource_service
+from .deleted_identity_boundary import deleted_resource_keys
 from management_portal.resources.errors import resource_error_http_response
 
 
@@ -22,6 +23,8 @@ def project_favorite_statuses(
     }
     try:
         readable = readable_ids("ResolveResource", "address", selections.values(), actor=actor)
+        retired = deleted_resource_keys((selection.partition(":")[0], rid)
+                                        for selection, rid in selections.items() if rid in readable)
     except (KeyError, PermissionError, ValueError, RuntimeError, OSError):
         return {**payload, "favorite_statuses": {
             selection: {"status": "unavailable"} for selection in selections
@@ -31,6 +34,9 @@ def project_favorite_statuses(
             if resource_id not in readable:
                 statuses[selection] = {"status": "denied"}
                 continue
+            if (selection.partition(":")[0], resource_id) in retired:
+                deleted_selections.append(selection)
+                continue
             resolved = service.resolve(resource_id, actor=actor)
         except (KeyError, PermissionError, ValueError, RuntimeError, OSError) as exc:
             status, _ = resource_error_http_response(exc)
@@ -38,9 +44,6 @@ def project_favorite_statuses(
             continue
         record = resolved["record"]
         attributes = record.get("attributes") or {}
-        if any(part.get("status") == "deleted" or part.get("deleted_at") for part in (record, attributes)):
-            deleted_selections.append(selection)
-            continue
         statuses[selection] = {
             "status": "available",
             "title": str(record.get("title") or ""),

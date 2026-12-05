@@ -197,14 +197,11 @@ def test_feature_applications_come_from_the_installed_features(configuration, mo
     """
     from management_common import feature_contributions as portal_features
 
-    with pytest.raises(ValueError, match="Unknown application"):
-        config.get("notice_classifier")
     assert config.get("tau")["supports_admission_pause"] is True
     config.update("tau", {"target_id": A}, "admin", expected_revision=0)
     monkeypatch.setattr(portal_features, "contributions", lambda hook: ())
-    for application in ("tau", "notice_classifier"):
-        with pytest.raises(ValueError, match="Unknown application"):
-            config.get(application)
+    with pytest.raises(ValueError, match="Unknown application"):
+        config.get("tau")
     assert config.get("resident_summary")["revision"] == 0
     with configuration.read() as connection:
         assert connection.execute("SELECT lineage_id FROM application_targets WHERE application='tau'").fetchone()["lineage_id"] == A

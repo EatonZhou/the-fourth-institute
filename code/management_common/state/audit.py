@@ -3,7 +3,33 @@ from __future__ import annotations
 
 import re
 
+from .task_write_audit import task_write_lines
 from .registry import _identifier, physical_name, trigger_names
+
+
+def fields(row):
+    return tuple(row.values()) if isinstance(row, dict) else tuple(row)
+
+
+def missing_stream_triggers(conn, entries):
+    expected_sources = {
+        (physical_name(src.table), src.name,
+         physical_name("portal_changes.track") if src.args else
+         physical_name(src.table).rsplit(".", 1)[0] + "." + (src.function or src.name),
+         1 + sum({"INSERT": 4, "UPDATE": 16, "DELETE": 8}[event]
+                 for event in src.events.split(" OR ")),
+         b"".join((physical_name(src.table).split(".")[0] if arg is None else arg).encode() + b"\0"
+                  for arg in src.args).hex())
+        for entry in entries for src in entry.stream_sources
+    }
+    deferred = {fields(row) for row in conn.execute("""
+        SELECT n.nspname || '.' || c.relname AS relation, t.tgname, f.nspname || '.' || p.proname AS function, t.tgtype, encode(t.tgargs,'hex') AS args
+        FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid
+        JOIN pg_namespace n ON n.oid=c.relnamespace JOIN pg_proc p ON p.oid=t.tgfoid
+        JOIN pg_namespace f ON f.oid=p.pronamespace
+        WHERE NOT t.tgisinternal AND t.tgenabled IN ('A','O') AND t.tgdeferrable AND t.tginitdeferred
+    """)}
+    return sorted(expected_sources - deferred)
 
 
 def catalog_report(conn, entries):
@@ -22,10 +48,6 @@ def catalog_report(conn, entries):
         WHERE c.relkind IN ('r','p') AND n.nspname !~ '^pg_' AND n.nspname<>'information_schema'
         GROUP BY c.oid,n.nspname,c.relname,c.reltuples
     """).fetchall()
-    # Accept a plain psycopg cursor, dict_row, or the Portal positional row adapter.
-    def fields(row):
-        return tuple(row.values()) if isinstance(row, dict) else tuple(row)
-
     inventory = {name: (insertions, estimate, set(columns))
                  for name, insertions, estimate, columns in map(fields, rows)}
     installed = {fields(r) for r in conn.execute("""
@@ -51,20 +73,45 @@ def catalog_report(conn, entries):
                 break
     residual = {}
     deleted = physical_name("resource_registry.deleted_identities")
+    empty_deletion_ids = None
     if deleted in inventory and {"resource_id","kind"} <= inventory[deleted][2]:
+        empty_deletion_ids = fields(conn.execute(
+            f"SELECT count(*) FROM {deleted} WHERE resource_id=''"
+        ).fetchone())[0]
         for obj in objects:
             for rows in obj.derived:
                 table = physical_name(rows.table)
                 if table not in inventory:
                     continue
                 column = _identifier(rows.foreign_id)
-                cursor = conn.execute(f'SELECT count(*) AS rows FROM {table} t JOIN {deleted} d '
-                                      f'ON d.kind=%s AND d.resource_id=t."{column}"', (obj.kind,))
-                residual[(obj.kind + "/" + rows.table)] = fields(cursor.fetchone())[0]
+                target = f't."{column}"'
+                args = [obj.kind]
+                if rows.json_key:
+                    target += "->>%s"
+                    args.append(rows.json_key)
+                predicate = f"d.resource_id={target}"
+                if rows.object_prefix:
+                    predicate = f"{target}=(%s || ':' || d.resource_id)"
+                    args.append(rows.object_prefix)
+                cursor = conn.execute(f"SELECT count(*) AS rows FROM {table} t JOIN {deleted} d "
+                                      f"ON d.kind=%s AND {predicate}", args)
+                name = obj.kind + "/" + rows.table
+                if rows.object_prefix:
+                    name += "/" + rows.object_prefix
+                residual[name] = fields(cursor.fetchone())[0]
+        for entry in entries:
+            for rule in entry.references:
+                table = physical_name(rule.table)
+                if table in inventory:
+                    result = conn.execute(f"SELECT count(*) FROM {table} t WHERE {rule.matches(deleted)}")
+                    key = rule.kind + "/" + rule.table
+                    residual[key] = residual.get(key, 0) + fields(result.fetchone())[0]
     return {
+        "empty_deletion_ids": empty_deletion_ids,
         "deleted_object_derived_rows": residual,
         "undeclared_tables": sorted(inventory.keys() - declared.keys()),
         "missing_tables": sorted(declared.keys() - inventory.keys()),
+        "missing_stream_triggers": missing_stream_triggers(conn, entries),
         "missing_notification_triggers": sorted(expected - installed),
         "foreign_keys_for_review": sorted(foreign_keys),
         "no_inserts_since_statistics_reset": sorted(t for t, (n, _, _) in inventory.items() if not n),
@@ -85,7 +132,7 @@ def source_report(repo, entries, unowned_tables=()):
     referenced = set()
     terms = re.compile(r'\b\w+\b')
     mutation = re.compile(r'\b(?:insert\s+into|update|delete\s+from)\s+(?:[\w"{}.]+\.)?"?'
-                          r'(tasks|conversation_states|deleted_identities|changes)\b', re.I)
+                          r'(conversation_states|deleted_identities|changes)\b', re.I)
     timer = re.compile(r'\b(?:setInterval|sleep|wait)\s*\(\s*\d')
     bypasses = []
     timers = []
@@ -107,6 +154,8 @@ def source_report(repo, entries, unowned_tables=()):
         if not path.startswith(("management_common/tasks/", "management_common/state/")):
             for match in mutation.finditer(source):
                 bypasses.append((path, source.count("\n", 0, match.start()) + 1, match[1]))
+        if path not in ("management_common/tasks/store.py", "management_common/tasks/schema.py"):
+            bypasses.extend((path, line, "tasks") for line in task_write_lines(source, python=path.endswith(".py")))
         if timer.search(source) and re.search(r'\.execute\(|fetch\(', source):
             timers.append(path)
     return {"unreferenced_table_candidates": sorted(relations - referenced),

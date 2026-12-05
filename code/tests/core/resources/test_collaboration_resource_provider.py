@@ -30,22 +30,12 @@ def _register_workspace(resource_id, path, *, title="", deleted_at=""):
             workspaces.mark_deleted(resource_id, deleted_at=deleted_at, deleted_by="test", connection=connection)
 
 
-def test_deleted_workspace_projection_drops_location_without_changing_history():
-    from management_portal.resources.collaboration_registry import descriptor_resource_record
+def _retire(descriptors, resource_id):
+    from management_common.state import deletions
 
-    descriptor = {
-        "resource_id": "workspace_0123456789ab", "status": "active",
-        "attributes": {"path": "/deleted/workspace"},
-    }
-    active = descriptor_resource_record(descriptor)
-    assert active["attributes"]["path"] == "/deleted/workspace"
-    assert "active" not in active["search_terms"]
-    descriptor["status"] = "deleted"
-    record = descriptor_resource_record(descriptor)
-    assert record["attributes"]["status"] == "deleted"
-    assert "path" not in record["attributes"]
-    assert "/deleted/workspace" not in record["search_terms"]
-    assert descriptor["attributes"]["path"] == "/deleted/workspace"
+    with descriptors._registry.database.transaction() as connection:
+        deletions.record(connection, resource_id.partition("_")[0], resource_id, cause="test-retirement",
+                         deleted_by="test")
 
 
 def _resource_service(tmp_path, records, *, descriptors=None):
@@ -73,34 +63,15 @@ def test_deleted_collaboration_reference_is_not_an_existing_resource(tmp_path, s
     :design-point:
     """
     for resource_type in ["resident", "lineage", "workspace"]:
-        for tombstone in [{"status": "deleted"}, {"deleted_at": "2026-09-07T00:00:00Z"}]:
-            with subtests.test(resource_type=resource_type, tombstone=tombstone), isolated_portal_case() as case_path:
-                tmp_path = case_path
-                resource_id = f"{resource_type}_0123456789ab"
-                record = {
-                    "resource_id": resource_id, "resource_type": resource_type,
-                    "title": "Deleted fixture",
-                    "attributes": tombstone,
-                }
-                descriptors = CollaborationDescriptorStore()
-                deleted_at = tombstone.get("deleted_at", "2026-09-07T00:00:00Z")
-                if resource_type == "workspace":
-                    _register_workspace(resource_id, tmp_path / "workspace", title="Deleted fixture",
-                                        deleted_at=deleted_at)
-                else:
-                    descriptors.put({"schema": COLLABORATION_DESCRIPTOR_SCHEMA,
-                                     "resource_id": resource_id, "title": "Deleted fixture",
-                                     "status": "deleted", "deleted_at": deleted_at})
-                service = _resource_service(tmp_path, [record], descriptors=descriptors)
-                if resource_type == "workspace":
-                    with pytest.raises(KeyError):
-                        service.resolve(resource_id, actor="collaboration-reader")
-                else:
-                    assert service.resolve(resource_id, actor="collaboration-reader")["exists"] is False
-                with pytest.raises(KeyError):
-                    service.reference(resource_id, actor="collaboration-reader")
-                with pytest.raises(KeyError):
-                    service.reference(resource_id, actor="unauthorized")
+        with subtests.test(resource_type=resource_type), isolated_portal_case() as case_path:
+            rid = f"{resource_type}_0123456789ab"
+            descriptors = CollaborationDescriptorStore()
+            _retire(descriptors, rid)
+            service = _resource_service(case_path, [], descriptors=descriptors)
+            with pytest.raises(KeyError):
+                service.resolve(rid, actor="collaboration-reader")
+            with pytest.raises(KeyError):
+                service.reference(rid, actor="unauthorized")
 
 
 def test_deleted_collaboration_reference_uses_current_lifecycle_before_index_refresh(tmp_path, subtests, isolated_portal_case):
@@ -121,7 +92,7 @@ def test_deleted_collaboration_reference_uses_current_lifecycle_before_index_ref
             descriptors = CollaborationDescriptorStore()
             descriptor = {
                 "schema": COLLABORATION_DESCRIPTOR_SCHEMA,
-                "resource_id": resource_id, "title": "Lifecycle fixture", "status": "active",
+                "resource_id": resource_id, "title": "Lifecycle fixture",
             }
             if resource_type == "workspace":
                 _register_workspace(resource_id, tmp_path / "workspace", title="Lifecycle fixture")
@@ -133,23 +104,16 @@ def test_deleted_collaboration_reference_uses_current_lifecycle_before_index_ref
             if resource_type == "workspace":
                 _register_workspace(resource_id, tmp_path / "workspace", deleted_at="2026-09-07T00:00:00Z")
             else:
-                descriptors.put_with_change({**descriptor, "status": "deleted", "deleted_at": "2026-09-07T00:00:00Z"})
+                _retire(descriptors, resource_id)
             assert stale_record["attributes"]["status"] == "active"
             assert service.query(q=resource_id, actor="collaboration-reader")["total"] == 0
-            if resource_type == "workspace":
-                with pytest.raises(KeyError):
-                    service.resolve(resource_id, actor="collaboration-reader")
-            else:
-                assert service.resolve(resource_id, actor="collaboration-reader")["exists"] is False
+            with pytest.raises(KeyError):
+                service.resolve(resource_id, actor="collaboration-reader")
             with pytest.raises(KeyError):
                 service.reference(resource_id, actor="collaboration-reader")
             with pytest.raises(KeyError):
                 service.reference(resource_id, actor="unauthorized")
 
-            if resource_type == "workspace":
-                continue  # A deleted Workspace cannot be restored; revival applies to resident/lineage only.
-            descriptors.put_with_change(descriptor)
-            assert service.query(q=resource_id, actor="collaboration-reader")["total"] == 1
 
 
 @pytest.mark.parametrize("resource_type", ["resident", "lineage", "workspace"])
@@ -159,7 +123,7 @@ def test_registered_collaboration_reference_does_not_wait_for_discovery_index(tm
     descriptors = CollaborationDescriptorStore()
     descriptor = {
         "schema": COLLABORATION_DESCRIPTOR_SCHEMA,
-        "resource_id": resource_id, "title": "New branch", "status": "active",
+        "resource_id": resource_id, "title": "New branch",
         "project_ids": ["AI员工"],
     }
     if resource_type == "workspace":
@@ -173,7 +137,7 @@ def test_registered_collaboration_reference_does_not_wait_for_discovery_index(tm
     service._index_provider.get_resource = lambda *_args, **_kwargs: index_unavailable()
     reference = service.reference(resource_id, actor="collaboration-reader")
     assert reference["title"] == "New branch"
-    assert reference["attributes"]["status"] == "active"
+    assert {"status", "deleted_at"}.isdisjoint(reference["attributes"])
     assert "owner_ids" not in reference["attributes"]
     assert service.get(resource_id, actor="collaboration-reader")["capabilities"]["read"] is True
     assert "search_terms" not in service.get(resource_id, actor="collaboration-reader")
@@ -190,12 +154,11 @@ def test_registered_collaboration_reference_does_not_wait_for_discovery_index(tm
         return
     descriptors.put({**descriptor, "title": "Renamed branch"})
     assert service.reference(resource_id, actor="collaboration-reader")["title"] == "Renamed branch"
-    descriptors.put({**descriptor, "status": "deleted", "deleted_at": "2026-10-06T00:00:00Z"})
-    assert service.resolve(resource_id, actor="collaboration-reader")["exists"] is False
+    _retire(descriptors, resource_id)
+    with pytest.raises(KeyError):
+        service.resolve(resource_id, actor="collaboration-reader")
     with pytest.raises(KeyError):
         service.reference(resource_id, actor="collaboration-reader")
-    descriptors.put(descriptor)
-    assert service.reference(resource_id, actor="collaboration-reader")["title"] == "New branch"
 
 
 def test_collaboration_provider_exposes_only_identity_content(tmp_path, monkeypatch) -> None:
@@ -215,7 +178,7 @@ def test_collaboration_provider_exposes_only_identity_content(tmp_path, monkeypa
         else:
             descriptors.put({
                 "schema": COLLABORATION_DESCRIPTOR_SCHEMA,
-                "resource_id": resource_id, "title": "Content fixture", "status": "active",
+                "resource_id": resource_id, "title": "Content fixture",
             })
         records.append({
             "resource_id": resource_id, "resource_type": resource_type,

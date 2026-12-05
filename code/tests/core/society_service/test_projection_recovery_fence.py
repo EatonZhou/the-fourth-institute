@@ -39,7 +39,6 @@ def fence_fixture(tmp_path, monkeypatch, isolate_portal_databases):
     configure_runtime(component='society' if str('0') == '1' else '')
     monkeypatch.setattr(lineage_aggregate, "DATA_ROOT", tmp_path / "data")
     lineage_folders(monkeypatch, tmp_path / "lineages")
-    monkeypatch.setattr(invariant_locks, "_ROOT_PROVIDER", lambda: tmp_path / "locks")
 
     def forbidden(*args, **kwargs):
         raise AssertionError("projection fixture prohibits external effects")

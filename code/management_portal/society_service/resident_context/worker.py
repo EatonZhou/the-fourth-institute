@@ -1,32 +1,23 @@
 """Mechanical Resident discovery work inside SocietyService.
 
-Dev and Release share this data, so a lease in it lets one SocietyService at
-a time sync the catalog, detect changes and submit tasks; another takes over when it stops.  No AI
-runs here: summaries are written by the ``resident-summary`` duty holder.
+The elected SocietyService task scanner owns catalog and reconciliation work.
 """
 from __future__ import annotations
 
 import logging
-import os
-import socket
 import threading
 import time
-from typing import Any
 
+from .store import scanner_scope
 from .service import ResidentContext, resident_context
 
-LEASE_TTL_SECONDS = 270.0
-LEASE_RENEW_SECONDS = 30.0
 _LOG = logging.getLogger(__name__)
 
 
 class ResidentContextWorker:
-    def __init__(self, context: ResidentContext | None = None, *, holder: str = "") -> None:
+    def __init__(self, scanner, context: ResidentContext | None = None) -> None:
         self._context = context
-        if not holder:
-            from management_common.instance.manifest import load
-            holder = f"{load().name}:{socket.gethostname()}:{os.getpid()}"
-        self.holder = holder
+        self.scanner = scanner
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
 
@@ -47,62 +38,33 @@ class ResidentContextWorker:
         if self._thread is not None:
             self._thread.join(timeout=timeout)
             if self._thread.is_alive():
-                return  # A running worker must not release its lease early.
+                return
             self._thread = None
-        try:
-            self.context.store.release_worker_lease(self.holder)
-        except Exception:  # noqa: BLE001 - the lease expires by itself
-            _LOG.warning("Resident context worker lease release failed; another holder waits for it to expire",
-                         exc_info=True)
 
     def _run(self) -> None:
-        holding = False
-        last_lease = last_catalog = last_reconcile = 0.0
+        settings = self.context.settings
+        routines = (
+            (self.context.sync_catalog, settings.catalog_sync_seconds),
+            (self.context.reconcile, settings.reconcile_seconds),
+        )
+        due = {}
         while not self._stop.is_set():
-            now = time.monotonic()
-            try:
-                if not holding or now - last_lease >= LEASE_RENEW_SECONDS:
-                    was_holding = holding
-                    holding = self.context.store.hold_worker_lease(self.holder, ttl_seconds=LEASE_TTL_SECONDS)
-                    last_lease = now
-                    if holding and not was_holding:
-                        self._take_over()
-                        last_catalog = last_reconcile = 0.0
-                if not holding:
-                    self._stop.wait(LEASE_RENEW_SECONDS)
-                    continue
-                busy = self.run_once(
-                    sync_catalog=now - last_catalog >= self.context.settings.catalog_sync_seconds,
-                    reconcile=now - last_reconcile >= self.context.settings.reconcile_seconds,
-                )
-                if busy.get("catalog"):
-                    last_catalog = now
-                if busy.get("reconcile"):
-                    last_reconcile = now
-                self._stop.wait(2.0)
-            except Exception:  # noqa: BLE001 - the worker keeps running; PostgreSQL may come back
-                _LOG.warning("Resident discovery worker step failed", exc_info=True)
-                self._stop.wait(10.0)
-
-    def _take_over(self) -> None:
-        store = self.context.store
-        store.discard_inactive_jobs()
-
-    def run_once(self, *, sync_catalog: bool = False, reconcile: bool = False) -> dict[str, Any]:
-        """Reconcile discovery inputs and admit changed work."""
-
-        context = self.context
-        ran: dict[str, Any] = {}
-        if sync_catalog:
-            try:
-                context.sync_catalog(lease_holder=self.holder)
-            except Exception:  # noqa: BLE001 - keep the last known catalog
-                _LOG.warning("Resident discovery catalog sync failed", exc_info=True)
-            ran["catalog"] = True
-        if reconcile:
-            context.reconcile()
-            ran["reconcile"] = True
-        return ran
+            if not self.scanner.leader:
+                due.clear()
+                self._stop.wait(settings.reconcile_seconds)
+                continue
+            for run, interval in routines:
+                if self._stop.is_set():
+                    return
+                if time.monotonic() >= due.get(run, 0):
+                    with scanner_scope(self.scanner.owner):
+                        try:
+                            run()
+                        except Exception:
+                            _LOG.warning("Resident discovery %s failed", run.__name__, exc_info=True)
+                            interval = min(interval, settings.reconcile_seconds)
+                    due[run] = time.monotonic() + interval
+            self._stop.wait(max(0.0, min(due.values()) - time.monotonic()))
 
 
 _WORKER: ResidentContextWorker | None = None
@@ -111,7 +73,8 @@ _WORKER: ResidentContextWorker | None = None
 def start_worker() -> ResidentContextWorker:
     global _WORKER
     if _WORKER is None:
-        _WORKER = ResidentContextWorker()
+        from management_portal.resources.business_tasks_runtime import local_scanner
+        _WORKER = ResidentContextWorker(local_scanner("SocietyService"))
         _WORKER.start()
     return _WORKER
 

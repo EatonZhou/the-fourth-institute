@@ -20,7 +20,6 @@ def registration(isolated_instruction_store, monkeypatch, tmp_path):
     install_directory_owners()
     isolated_instruction_store.mkdir(parents=True, exist_ok=True)
     configure_runtime(component='society' if str('0') == '1' else '')
-    monkeypatch.setattr(invariant_locks, "_ROOT_PROVIDER", lambda: tmp_path / "locks")
     monkeypatch.setattr(project_folders, "project_root_for_id", lambda _: isolated_instruction_store)
     monkeypatch.setattr(resident_registration_domain, "safe_absolute_path", lambda raw: Path(raw).resolve(strict=False))
     monkeypatch.setattr(

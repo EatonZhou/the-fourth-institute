@@ -9,7 +9,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
 import pytest
-from tests.support.paper_reader_hooks_test_support import setup_paper
+from tests.support.paper_reader_hooks_test_support import reader_cleanup, setup_paper
 from tests.support.session_router_trust_boundary_test_support import _configure_portal_session
 from management_portal.features.paper import http as http_paper; from management_portal.web import web_accounts, http_auth
 from management_portal.permission_system.access.portal_access_control import PortalAccessStore
@@ -124,17 +124,11 @@ window.signals=[];window.openDocument=(embedded=false)=>{window.host=openReader(
         assert result.returncode == 0, result.stdout + result.stderr
         if translation: assert len(google_calls) == 1, 'second operation must use the private cache'
         from management_common.directory.cleanup_store import get_directory_cleanup_store
-        from management_portal.features.paper import reader_annotations as paper_reader_annotations
-        from management_portal.features.paper.reader_service import production_service
         queue = get_directory_cleanup_store()
         before = {r['cleanup_id'] for r in queue.status()}
-        original = paper_reader_annotations.purge_paper_records
-        def fail(*args): raise RuntimeError('interrupted after unregister')
-        monkeypatch.setattr(paper_reader_annotations, 'purge_paper_records', fail)
-        with pytest.raises(RuntimeError, match='interrupted after unregister'):
-            store.delete_paper(paper, actor='reader_one')
-        monkeypatch.setattr(paper_reader_annotations, 'purge_paper_records', original)
-        assert production_service().recover_pending_deletions() == [{'paper_id': paper, 'state': 'done'}]
+        store.delete_paper(paper, actor='reader_one')
+        route, objects, cause = reader_cleanup(paper)
+        route.handler(objects, cause)
         ids = {r['cleanup_id'] for r in queue.status()} - before
         assert ids
         for cleanup_id in ids: run_directory_tasks(queue, cleanup_id=cleanup_id)

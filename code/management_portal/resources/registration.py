@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from management_common.tasks import store as task_store
+
 from management_common.canonical_json import canonical_json
 import hashlib
 import threading
@@ -150,9 +152,8 @@ class ResourceRegistrationStore:
     def record_failure(self, resource_id, error):
         """Keep the reserved identity retryable until the owning deadline or cancellation."""
         with self._database.transaction() as conn:
-            conn.execute(f"""UPDATE {task_table()} SET last_error=%s,updated_at=clock_timestamp()
-                WHERE subject=%s AND kind='resource-registration' AND state IN ('queued','running')""",
-                (error, resource_id))
+            task_store.record(conn, "resource-registration", subjects=[resource_id], states=("queued", "running"),
+                              values={"last_error": error})
 
     def complete(self, resource_id, *, connection=None):
         from management_common.resource.lifecycle import LifecycleStore
@@ -176,6 +177,5 @@ class ResourceRegistrationStore:
                 actual=conn.execute(f"SELECT scope_id FROM {alloc} WHERE resource_id=%s",(resource_id,)).fetchone()
                 if actual['scope_id']!=scope:
                     raise ValueError("Registration allocation belongs to a different scope")
-            conn.execute(f"""UPDATE {task_table()} SET state='succeeded',ended_at=clock_timestamp(),
-                updated_at=clock_timestamp(),last_error='',lease_owner=NULL,lease_until=NULL
-                WHERE kind='resource-registration' AND subject=%s""",(resource_id,))
+            task_store.record(conn, "resource-registration", subjects=[resource_id], states=("queued", "running"),
+                              terminal="succeeded", values={"last_error": ""})

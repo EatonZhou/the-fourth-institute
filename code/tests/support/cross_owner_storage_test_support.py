@@ -16,7 +16,7 @@ from management_portal.resources import resource_index_knowledge, resource_index
 from management_portal.execution.agent_data import data_store as agent_data_store; from management_portal.execution import service as execution_service
 from management_portal.execution.accounts.accounts import ExecutionAccounts
 from management_portal.execution.scheduler.service import Scheduler
-from management_portal.society_service import domain_ports, execution_client, invariant_locks, project_domain, resource_client; from management_portal.society_service.resident import hatg_credentials as resident_hatg_credentials
+from management_portal.society_service import domain_ports, execution_client, project_domain, resource_client; from management_portal.society_service.resident import hatg_credentials as resident_hatg_credentials
 from management_portal.society_service.lineage import aggregate as lineage_aggregate
 from management_portal.permission_system.access.portal_access_control import PortalAccessStore
 from management_portal.resources import ResourceService
@@ -111,7 +111,6 @@ def owners(tmp_path, monkeypatch, registered_portal_tools, request):
     monkeypatch.setattr(io, "open", safe_io_open)
     for method_name, implementation in _RESOURCE_CLIENT_METHODS.items():
         monkeypatch.setattr(resource_client, method_name, implementation)
-    monkeypatch.setattr(invariant_locks, "_ROOT_PROVIDER", lambda: tmp_path / "locks")
     project_root = tmp_path / "Projects"
     monkeypatch.setattr(project, "PROJECTS_ROOT", project_root)
     monkeypatch.setattr(project_domain, "PROJECTS_ROOT", project_root)

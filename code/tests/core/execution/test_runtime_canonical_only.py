@@ -8,49 +8,20 @@ import importlib
 import pytest
 
 from management_portal.execution.prompt import agent_skill_context as skills
-from management_portal.resources import domain_projection_evidence as evidence
+from management_portal.resources.collaboration_registry import CollaborationDescriptorStore
 from scripts import check_portal_architecture as architecture
 from scripts import resident_hatg_instruction as client
 
 
-def descriptor():
-    return {"schema": "tfi.collaboration-descriptor.v2", "resource_id": "resident_0123456789ab",
-            "deleted_at": "2026-10-20T00:00:00Z", "title": "Unchanged body"}
-
-
-@pytest.mark.parametrize("change", ["descriptor_prefix", "source_prefix", "source_version",
-                                   "historical_digest", "changed_body", "extra_field"])
-def test_tombstone_proofs_reject_old_or_changed_preimages_without_writes(change):
-    value = descriptor()
-    source = evidence.tombstone_source(value)
-    receipt = {"schema": evidence.EVIDENCE_SCHEMA, "domain_identity": "society-service", "incoming_descriptor": deepcopy(value)}
-    if change == "descriptor_prefix": value["schema"] = "archive.collaboration-descriptor.v2"
-    elif change == "source_prefix": source["schema"] = "archive.domain-tombstone-source.v2"
-    elif change == "source_version": source["schema"] = "tfi.domain-tombstone-source.v1"
-    elif change == "historical_digest":
-        source["source_fingerprint"] = evidence.projection_fingerprint(
-            {**value, "schema": "archive.collaboration-descriptor.v2"})
-    elif change == "changed_body": value["title"] = "Another body"
-    else: source["extra"] = True
-    before = deepcopy((source, receipt, value))
-    accepted = change in {"source_prefix", "source_version"}
-    assert evidence.matches_tombstone_source(source, value) is accepted
-    assert evidence.historical_tombstone_retry(source, receipt, value) is accepted
-    assert (source, receipt, value) == before
-
-
-def test_canonical_tombstone_retry_keeps_exact_descriptor_and_authority_checks():
-    value = descriptor()
-    source = evidence.tombstone_source(value)
-    receipt = {"schema": evidence.EVIDENCE_SCHEMA, "domain_identity": "society-service", "incoming_descriptor": deepcopy(value)}
-    assert evidence.matches_tombstone_source(source, value)
-    assert evidence.historical_tombstone_retry(source, receipt, value)
-    assert evidence.same_descriptor(value, deepcopy(value))
-    assert not evidence.same_descriptor(value, {**value, "schema": "archive.collaboration-descriptor.v2"})
-    assert not evidence.historical_tombstone_retry(source, {**receipt, "domain_identity": "external"}, value)
-    assert not evidence.historical_tombstone_retry(source, {**receipt, "domain_identity": "lineage-service"}, value)
-    assert evidence.historical_tombstone_retry(source, {**receipt, "schema": "archive.domain-tombstone-evidence.v2"}, value)
-    assert not evidence.historical_tombstone_retry(source, {**receipt, "incoming_descriptor": {}}, value)
+@pytest.mark.parametrize("namespace", ["archive", "tfi"])
+@pytest.mark.parametrize("field", ["status", "deleted_at", "source_fingerprint"])
+def test_legacy_event_fields_cannot_be_published(namespace, field):
+    value = {"schema": namespace + ".collaboration-descriptor.v2",
+             "resource_id": "resident_0123456789ab", field: "historical"}
+    before = deepcopy(value)
+    with pytest.raises(ValueError):
+        CollaborationDescriptorStore().normalize(value)
+    assert value == before
 
 
 @pytest.mark.parametrize("execution_id", ["execution-fixture", ""])
@@ -98,25 +69,3 @@ def test_architecture_uses_current_root_without_deleted_source_prefixes(tmp_path
     assert architecture.source_path("module.py:12", tmp_path) == "module.py"
     assert architecture.source_reference("/archive/source/module.py:12", tmp_path) == (
         "external_path", "/archive/source/module.py")
-
-
-@pytest.mark.parametrize('label', [None, 'arbitrary-format'])
-def test_tombstone_labels_preserve_exact_descriptor_fingerprint(label):
-    value = descriptor()
-    value.pop('schema')
-    if label is not None: value['schema'] = label
-    proof = evidence.tombstone_source(value)
-    proof.pop('schema')
-    receipt = {'domain_identity': 'society-service', 'incoming_descriptor': deepcopy(value)}
-    if label is not None:
-        proof['schema'] = label
-        receipt['schema'] = label
-    before = deepcopy((value, proof, receipt))
-    assert evidence.matches_tombstone_source(proof, value)
-    assert evidence.historical_tombstone_retry(proof, receipt, value)
-    assert evidence.same_descriptor(value, deepcopy(value))
-    assert not evidence.matches_tombstone_source({**proof, 'source_fingerprint': 'wrong'}, value)
-    assert not evidence.historical_tombstone_retry(proof, {**receipt, 'domain_identity': 'external'}, value)
-    assert (value, proof, receipt) == before
-    assert not evidence.same_descriptor({}, {})
-    assert not evidence.matches_tombstone_source({}, {})

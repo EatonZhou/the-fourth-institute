@@ -47,10 +47,11 @@ def create_schema(connection):
             connection.execute("CREATE UNIQUE INDEX human_notification_scope ON lineage_human_notifications((coalesce(lineage_id,'')))")
             continue
         reference = " REFERENCES lineages(lineage_id) ON DELETE CASCADE"
+        key_ref = " REFERENCES residents(resident_id) ON DELETE CASCADE" if table == "resident_mailbox_progress" else ""
         keys = "lineage_id" + ("," + key if key else "")
         connection.execute(
             f"CREATE TABLE {table}(lineage_id TEXT NOT NULL{reference}, "
-            + (f"{key} TEXT NOT NULL, " if key else "")
+            + (f"{key} TEXT NOT NULL{key_ref}, " if key else "")
             + f"{payload} JSONB NOT NULL, PRIMARY KEY({keys}))"
         )
         if key:

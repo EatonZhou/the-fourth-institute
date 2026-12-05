@@ -34,9 +34,9 @@ class ConversationEvents:
         self.repository = repository
 
     @contextmanager
-    def protocol_scope(self, resident_id: str):
+    def protocol_scope(self, resident_id: str, *, transactional=True):
         """Serialize short Conversation commits independently of Resident jobs."""
-        with invariant_locks.resident_conversation_lock(resident_id):
+        with invariant_locks.resident_conversation_lock(resident_id, transactional=transactional):
             yield
 
     def ensure_conversation(self, connection: Any, resident_id: str) -> None:
@@ -119,7 +119,7 @@ class ConversationEvents:
                 {"runtime_settings": dict(settings)},
             )
 
-        with self.protocol_scope(stream_id):
+        with self.protocol_scope(stream_id, transactional=True):
             return self.state_store.database.write(write)
 
     @staticmethod
@@ -172,14 +172,14 @@ class ConversationEvents:
             self.record_event(
                 connection, stream_id, CONTEXT_CLEARED, {"context_cleared": True},
             )
-        with self.protocol_scope(stream_id):
+        with self.protocol_scope(stream_id, transactional=True):
             self.state_store.database.write(write)
         return selected_ids
 
     def retire_missing_arrival(self, resident_id: str, occurrence_message_id: str, cursor: int | None,
                               *, payload_message_id: str) -> tuple[dict | None, bool]:
         """Retire the source occurrence after rechecking its payload under the admission lock."""
-        with self.protocol_scope(resident_id), self.state_store.database.transaction() as connection:
+        with self.protocol_scope(resident_id, transactional=True), self.state_store.database.transaction() as connection:
             recovered = self.repository.message(resident_id, payload_message_id)
             if recovered is not None:
                 return recovered, False

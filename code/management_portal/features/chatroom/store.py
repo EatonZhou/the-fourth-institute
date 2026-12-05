@@ -39,8 +39,8 @@ def install():
     with store.database.install_schema() as connection:
         connection.executescript(DDL)
         changes.install(connection)
-        from management_portal.notifications.stream_sources import install_for
-        install_for(connection, "chatrooms", source_schema=store.database.schema)
+        from .declaration import STATE
+        changes.install_sources(connection, STATE, "chatrooms", store.database.schema)
 
 
 def permission_rooms_readonly():

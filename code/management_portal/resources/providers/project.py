@@ -276,9 +276,10 @@ class _ProjectCreation(Creation):
             if any(row['status'] != 'completed' for row in self.queue.status(
                     owner_id=self.resource_id, connection=connection)):
                 raise RuntimeError('Previous Project directory cleanup is pending')
-            from management_common.state.deletions import reuse
-            reuse(connection,"project",self.resource_id)
-            self._retire_previous(connection)
+            from management_common.state import deletions
+            marker = deletions.get(connection, "project", self.resource_id)
+            deletions.reuse(connection, "project", self.resource_id)
+            self._retire_previous(connection, marker["cause"])
 
 
 

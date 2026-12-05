@@ -195,9 +195,7 @@ class WeixinBinding:
             c.execute('UPDATE platform_message_ids SET quote_chat=? WHERE quote_chat=?',
                       (chat_key(new), chat_key(old)))
             from . import outbound_tasks as outbound
-            c.execute(f"UPDATE {outbound.table()} SET order_key=?,updated_at=clock_timestamp() "
-                      "WHERE kind=? AND order_key=?",
-                      (chat_key(new), outbound.WEIXIN, chat_key(old)))
+            outbound.tasks.record(c.raw, outbound.WEIXIN, order_key=chat_key(old), values={"order_key": chat_key(new)})
             for prefix in ('weixin-control:', 'weixin-counter:'):
                 old_prefix = prefix + chat_key(old) + ':'
                 for row in c.execute('SELECT key,value FROM meta WHERE starts_with(key, ?)', (old_prefix,)).fetchall():

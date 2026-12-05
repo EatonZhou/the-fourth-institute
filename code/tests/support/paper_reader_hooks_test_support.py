@@ -18,3 +18,20 @@ def setup_paper(tmp_path, monkeypatch):
     monkeypatch.setattr(store, 'manifest_paths', lambda: pytest.fail('full scan'))
     monkeypatch.setattr(web_resources, '_require_resource', lambda p, a: None)
     return paper, bundle, store
+
+
+def reader_cleanup(paper):
+    """Resolve the step from the durable task created by unregister_owned."""
+    from management_common.state import deletions
+    from management_common.tasks import store
+
+    with store.database().read() as conn:
+        marker = deletions.get(conn, 'paper', paper)
+        task = store.read_task(conn, 'deletion-cleanup.resource', marker['cause'])
+    step = 'reader:paper'
+    assert step in task['payload']['steps']
+    route = deletions.cleanup_routes()[step]
+    assert route.service == task['payload']['routes'][step] == 'ResourceService'
+    objects = [o for o in task['payload']['objects'] if o['kind'] == 'paper']
+    assert any(o['resource_id'] == paper for o in objects)
+    return route, objects, marker['cause']

@@ -453,12 +453,55 @@ def test_expiry_before_explanation_worker_restart(setup, explanation_workers):
     task_id = submitted['job_id']
     with database().transaction() as conn:
         row = conn.execute('SELECT payload FROM tasks WHERE kind=%s AND task_id=%s', (TASK_KIND, task_id)).fetchone()
-    assert set(row['payload']) == {'address', 'sha256', 'key', 'quality'}
+    assert row['payload']['address'] == ref['address']
+    assert row['payload']['sha256'] == ref['sha256']
     reopened = Media(service, lambda *args: pytest.fail('expired work must not render'))
     assert reopened.status(**ref, actor='reader', quality='low')['status'] == 'generating'
-    fail_job(task_id, row['payload'], '超时')
-    fail_job(task_id, row['payload'], '重复回调')
+    from management_common.tasks import store
+    from management_common.tasks.attempts import attempt_scope
+    with database().transaction() as conn:
+        conn.execute("UPDATE tasks SET deadline_at=clock_timestamp()-interval '1 second' WHERE kind=%s AND task_id=%s",
+                     (TASK_KIND, task_id))
+        job = store.claim_one(conn, 'fixture', TASK_KIND, task_id, owner_service='Web', lease_seconds=60, expired=True)
+    with attempt_scope(job):
+        fail_job(task_id, row['payload'], '超时')
+        fail_job(task_id, row['payload'], '重复回调')
+    with database().transaction() as conn:
+        store.finish(conn, job, error='超时')
     reopened.run(task_id, row['payload'])
     state = reopened.status(**ref, actor='reader', quality='low')
     assert (state['status'], state['error']) == ('failed', '超时')
     assert not list(service.root.rglob('video.mp4'))
+
+
+def test_review_replay_checks_committed_workspace_digest(setup, explanation_workers, monkeypatch):
+    from management_common.tasks import store
+    from management_common.tasks.attempts import attempt_scope
+    from management_portal.features.home_report.home_explanation_media import TASK_KIND
+
+    service, ref, _ = setup
+    media = Media(service, fake_render)
+    admission = explanation_workers(media, **ref, actor="reader", quality="high")
+    with store.database().transaction() as conn:
+        job = store.claim_one(conn, "fixture", TASK_KIND, admission["job_id"], owner_service="Web", lease_seconds=60)
+    # Leave the review pending across a restart after writing the completed bundle.
+    monkeypatch.setattr(media, "_submit_review", lambda *args: None)
+    with attempt_scope(job):
+        assert media.run(job["task_id"], job["payload"]) == 5
+    with store.database().read() as conn:
+        recorded = store.read_task(conn, TASK_KIND, job["task_id"])
+    assert recorded["subject"] == job["subject"] == RID
+    assert set(recorded["progress"]) == {"ready_digest"}
+    state_file = next(service.root.rglob("state.json"))
+    saved = json.loads(state_file.read_bytes())
+    saved["generation_actor"] = "another actor"
+    state_file.write_text(json.dumps(saved))
+    reopened = Media(service, fake_render)
+    monkeypatch.setattr(reopened, "_submit_review", lambda *args: pytest.fail("changed state submitted for review"))
+    with attempt_scope(job):
+        reopened.run(job["task_id"], job["payload"])
+    with store.database().read() as conn:
+        progress = store.read_task(conn, TASK_KIND, job["task_id"])["progress"]
+    assert progress.get("error") and progress["ready_digest"] == recorded["progress"]["ready_digest"]
+    with pytest.raises(ValueError, match="固定媒体状态"):
+        reopened.status(**ref, actor="reader", quality="high")

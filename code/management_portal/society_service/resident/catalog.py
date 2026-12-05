@@ -48,7 +48,7 @@ def default_cwd_path(record: Mapping[str, Any]) -> str:
         return ""
     if own.get("workspace_id") != record["owned_workspace_id"]:
         return ""
-    if own.get('status') == 'deleted' and not own.get('path'):
+    if own.get('path') == '':
         return ''
     # WorkspaceStore materializes the registered location. Layout determines
     # the initial location at creation, not where an existing Workspace lives.
@@ -117,7 +117,12 @@ class ResidentCatalog:
             resident_backend.validate_resident_session_identity(record)
         except ValueError as exc:
             raise ValueError(str(exc)) from exc
-        if not default_cwd_path(record) and (record.get('owned_workspace') or {}).get('status') != 'deleted':
+        own = record.get('owned_workspace') or {}
+        owned_id = record.get('owned_workspace_id')
+        if not default_cwd_path(record) and not (
+            identity_contract.is_valid_id(owned_id, 'workspace')
+            and own.get('workspace_id') == owned_id and own.get('path') == ''
+        ):
             raise ValueError(
                 "Resident default Workspace Binding does not match current contract"
             )
@@ -207,7 +212,6 @@ class ResidentCatalog:
         records = [dict(item) for item in tombstones]
         if any(not str(record.get("deleted_at") or "") for record in records):
             raise ValueError("Resident deletion requires deleted_at")
-        from .lifecycle import ResidentLifecycleOperations
         for record in records:
             ensure_resident_agent(record, actor=str(record.get("deleted_by") or ""))
 
@@ -220,10 +224,10 @@ class ResidentCatalog:
                     close_mailbox(resident_id, str(record["deleted_at"]))
                 job = self.state_store.resident_execution_record(resident_id)
                 if job.get("execution_id") and not job.get("execution_acknowledged"):
-                    ResidentLifecycleOperations(self.state_store).enqueue_cleanup(resident_id, [{
-                        "kind": "execution_ack", "execution_id": job["execution_id"],
+                    record["execution_ack"] = {
+                        "execution_id": job["execution_id"],
                         "actor": str(job.get("actor") or record.get("deleted_by") or ""),
-                    }])
+                    }
                 self.state_store.delete_resident_execution_record(resident_id)
             return self.state_store.remove_residents(records)
 

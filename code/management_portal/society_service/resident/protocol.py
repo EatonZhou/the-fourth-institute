@@ -1642,7 +1642,7 @@ def cancel_resident_input(
     # waiting members can be withdrawn individually; a delivered group is one
     # immutable turn and stopping it must address that turn's actual input.
     from . import mailbox as resident_mailbox
-    with resident_record_domain.state_lock(resident_id):
+    with resident_record_domain.state_lock(resident_id, transactional=False):
         record = resident_record_domain.find_resident_for_admission(resident_id)
         if not record:
             raise KeyError("resident not found")

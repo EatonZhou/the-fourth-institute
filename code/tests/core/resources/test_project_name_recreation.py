@@ -107,7 +107,10 @@ def project_cycle(tmp_path, monkeypatch):
     from management_portal.hatg import kernel
 
     from management_portal.society_service import isa as society_isa
-    for build in (resource_isa.build_kernel, society_isa.build_kernel):
+    from management_portal.web.web_isa import build_kernel as build_web_kernel
+    from tests.support.runtime_configuration_support import configure_service_mode
+    configure_service_mode("web", "local")
+    for build in (resource_isa.build_kernel, society_isa.build_kernel, build_web_kernel):
         local = build()
         local.store.install()
         monkeypatch.setitem(kernel._KERNELS, local.owner, local)
@@ -141,7 +144,22 @@ def project_cycle(tmp_path, monkeypatch):
         if omit != 'projection':
             assert finish_resource_releases(['SameName']) == []
     return SimpleNamespace(create=create, delete=lambda: project_domain.delete_project('SameName', 'alice'),
-                           finish=finish, root=root/'SameName', registry=project_registry, effects=effects)
+                           finish=finish, finish_effects=finish_effects, root=root/'SameName', registry=project_registry, effects=effects)
+
+
+def assert_retired_journal(original):
+    from datetime import datetime
+    from management_common.tasks import store
+    from management_portal.resources.creation import get_resource_creation
+
+    with pytest.raises(KeyError):
+        get_resource_creation(original['resource_id'])
+    with store.database().read() as connection:
+        job = store.read_task(connection, 'resource-creation', original['operation_id'])
+    assert (job['actor'], job['subject'], job['state']) == (original['actor'], original['resource_id'], 'succeeded')
+    assert job['result_ref']['retired'] and job['result_ref']['deletion_cause']
+    saved = job['result_ref']['creation']
+    assert {**saved, 'created_at': datetime.fromisoformat(saved['created_at'])} == original
 
 
 @pytest.mark.parametrize('pending', ['directory', 'effects', 'projection'])
@@ -159,7 +177,10 @@ def test_recreation_waits_for_all_old_deletion_owners(project_cycle, pending):
     with pytest.raises(expected[0], match=expected[1]):
         c.create('replacement', 'bob')
     assert is_deleted('SameName')
-    assert get_resource_creation('SameName') == original
+    if pending == 'effects':
+        assert get_resource_creation('SameName') == original
+    else:
+        assert_retired_journal(original)
     assert c.registry.project('SameName') is None
     c.finish()
     c.create('replacement', 'bob')
@@ -226,8 +247,7 @@ def test_reuse_never_adopts_a_foreign_path_and_rolls_back_archival(project_cycle
         c.create('replacement')
     assert (c.root/'foreign').read_text() == 'keep'
     assert is_deleted('SameName')
-    assert get_resource_creation('SameName') == original
-    assert get_registry_store().documents('retired_resource_creations') == {}
+    assert_retired_journal(original)
 
 
 def test_normal_creation_cannot_reuse_project_tombstone(project_cycle):
@@ -282,31 +302,34 @@ def test_same_open_scope_keeps_ownership_of_recreated_project(project_cycle):
 def test_running_old_effects_finish_before_new_creation(project_cycle, monkeypatch):
     from concurrent.futures import ThreadPoolExecutor, TimeoutError
     from threading import Event
+    from contextvars import copy_context
     c = project_cycle
     c.create()
     c.delete()
     c.finish(omit='effects')
     entered, release, creating = Event(), Event(), Event()
-    original = c.effects._avatar
+    original = c.effects._permissions
     def delayed(entry):
         entered.set()
         assert release.wait(5)
         return original(entry)
-    monkeypatch.setattr(c.effects, '_avatar', delayed)
+    monkeypatch.setattr(c.effects, '_permissions', delayed)
     def create():
         creating.set()
         return c.create('replacement', 'bob')
     with ThreadPoolExecutor(2) as pool:
-        effects = pool.submit(c.effects.run, 'SameName')
-        assert entered.wait(5)
-        creation = pool.submit(create)
+        effects = pool.submit(copy_context().run, c.finish_effects)
+        if not entered.wait(5):
+            effects.result(timeout=5)
+            pytest.fail("Deletion finished without running the permissions effect")
+        creation = pool.submit(copy_context().run, create)
         try:
             assert creating.wait(5)
             with pytest.raises(TimeoutError):
                 creation.result(timeout=0.1)
         finally:
             release.set()
-        assert effects.result(timeout=5)['effects']['status'] == 'complete'
+        effects.result(timeout=5)
         assert creation.result(timeout=5)['resource_id'] == 'SameName'
     assert c.registry.project('SameName')['created_by'] == 'bob'
 

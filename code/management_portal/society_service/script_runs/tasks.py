@@ -1,5 +1,7 @@
 """Task projections for native script execution, completion delivery and retention."""
 
+from management_common.tasks import store as task_store
+
 from datetime import datetime, timedelta, timezone
 
 from management_common.database.time import instant
@@ -66,13 +68,9 @@ def accept(connection, record):
     )
     if not accepted:
         raise ValueError("Script run identity already has a permanent task")
-    connection.execute(
-        f"""UPDATE {table()} SET created_at=%s,
-              cancel_requested_at=CASE WHEN %s THEN %s::timestamptz END, progress=jsonb_build_object('step','running'),
-              result_ref=jsonb_build_object('script_run_id',task_id)
-              WHERE kind=%s AND task_id=%s""",
-        (started, bool(record.get("cancel_requested")), started, RUN, identifier),
-    )
+    task_store.record(connection, RUN, identifier, values={"created_at": started, "progress": {"step": "running"},
+                      "result_ref": {"script_run_id": identifier}},
+                      cancelled_at=started if record.get("cancel_requested") else None, touch=False)
 
 
 def record_outcome(connection, record):
@@ -86,12 +84,8 @@ def record_outcome(connection, record):
     connection.execute("SELECT pg_notify('tfi_changes', %s)",
                        (_database_schema("script_runs") + ":home_scheduled:" + subject,))
     reason = record.get("error_code") or (f"Script {step}" if state == "failed" else "")
-    connection.execute(
-        f"""UPDATE {table()} SET state=%s, progress=jsonb_build_object('step',%s::text),
-             ended_at=%s, updated_at=now(), lease_owner=NULL, lease_until=NULL, last_error=%s
-             WHERE kind=%s AND task_id=%s AND ended_at IS NULL""",
-        (state, step, finished, reason, RUN, identifier),
-    )
+    task_store.record(connection, RUN, identifier, terminal=state, states=task_store.OPEN_STATES,
+                      values={"progress": {"step": step}, "ended_at": finished, "last_error": reason})
     enqueue(
         connection,
         kind=DELIVERY,
@@ -110,18 +104,12 @@ def record_outcome(connection, record):
         actor=actor,
         deadline_at=finished + timedelta(days=RECORD_DAYS + 7),
     )
-    connection.execute(
-        f"""UPDATE {table()} SET next_attempt_at=%s WHERE kind=%s AND task_id=%s
-                           AND attempts=0""",
-        (finished + timedelta(days=ARTIFACT_DAYS), RETENTION, identifier),
-    )
+    task_store.record(connection, RETENTION, identifier, attempts=0, touch=False,
+                      values={"next_attempt_at": finished + timedelta(days=ARTIFACT_DAYS)})
     if record.get("notified"):
         delivered(connection, identifier, finished)
 
 
 def delivered(connection, identifier, finished=None):
-    connection.execute(
-        f"""UPDATE {table()} SET state='succeeded', ended_at=coalesce(%s,now()), updated_at=now(),
-             lease_owner=NULL, lease_until=NULL, last_error='' WHERE kind=%s AND task_id=%s AND ended_at IS NULL""",
-        (finished, DELIVERY, identifier),
-    )
+    task_store.record(connection, DELIVERY, identifier, terminal="succeeded", states=task_store.OPEN_STATES,
+                      values={"ended_at": finished or task_store.NOW, "last_error": ""})

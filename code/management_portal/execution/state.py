@@ -9,7 +9,7 @@ from .agent_data.current_execution import COLUMNS
 _CATALOG = (
     Notification("execution_accounts.registrations", "account_catalog", "account_id",
                  ("provider", "kind", "route_id", "config", "max_concurrency", "enabled", "version")),
-    Notification("model_apis.apis", "account_catalog", "api_id"),
+    Notification("model_apis.apis", "account_catalog", "api_id", ("position", "version")),
     Notification("model_apis.routes", "account_catalog", "api_id", ("backend", "route_id")),
 )
 
@@ -56,7 +56,9 @@ CATALOG_STATE = StateDeclaration(
     notifications=(*_CATALOG,
                    Notification("execution_accounts.login_states", "account_status", "account_id", ("state",)),
                    Notification("execution_account_observations.read_state", "account_quota", "account_id", ("profile",)),
-                   Notification("execution_runtime.capacity_settings", "account_quota", "capacity_key"),
+                   Notification("execution_runtime.capacity_settings", "account_quota", "capacity_key",
+                                ("limit_value", "quota", "quota_threshold", "quota_credits",
+                                 "dispatch_interval_min_seconds", "dispatch_interval_max_seconds")),
                    Notification("execution_runtime.executions", "account_status", "execution_id", ("status", "request_json"))),
     tasks=("execution.after_login", "execution.failed_session_binding",
            "directory-cleanup.execution", "deletion-cleanup.execution"),

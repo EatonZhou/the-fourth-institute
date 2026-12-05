@@ -454,10 +454,10 @@ def resident_quota_override(record: Mapping[str, Any]) -> dict[str, Any]:
 
 
 @contextmanager
-def state_lock(resident_id: object):
+def state_lock(resident_id: object, *, transactional=True):
     """Protect short state transitions of exactly one Resident."""
 
-    with invariant_locks.resident_lock(resident_id):
+    with invariant_locks.resident_lock(resident_id, transactional=transactional):
         yield
 
 

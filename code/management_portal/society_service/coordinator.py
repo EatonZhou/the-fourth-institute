@@ -34,16 +34,14 @@ class LineageCoordinator:
         dispatch_arrival: Callable[[str, str, str], Any] | None = None,
         wake_for_due_sources: bool = True,
         timer_lease: Callable[[], bool] | None = None,
-        timer_lease_seconds: float = 30.0,
         sync_templates: Callable[[], dict[str, Any]] | None = None,
     ) -> None:
         self._sync_templates = sync_templates
         self._wake_for_due_sources = bool(wake_for_due_sources)
-        # With a lease, only its holder wakes Lineages for due sources; the
-        # lease is renewed every ``timer_lease_seconds``.
+        # The task scanner wakes this loop when its service lease changes.
         self._timer_lease = timer_lease
-        self._timer_lease_seconds = max(0.05, float(timer_lease_seconds))
         self._timer_owner = timer_lease is None
+        self._timer_election_changed = False
         self._resume_residents = resume_residents
         self._resume_resident = resume_resident
         self._reconcile_all = reconcile_all
@@ -302,16 +300,24 @@ class LineageCoordinator:
             delay = 5.0
         self._schedule_lineage_retry(lineage_id, delay, wake=True)
 
-    def _renew_timer_lease(self) -> None:
+    def notify_scanner_election(self) -> None:
+        with self._lock:
+            self._timer_election_changed = True
+        self._wake.set()
+
+    def _refresh_timer_owner(self) -> None:
         try:
             owner = bool(self._timer_lease()) if self._timer_lease is not None else True
         except Exception as exc:  # noqa: BLE001 - without the lease no timers run here
             self._record_error(exc)
             owner = False
-        gained = owner and not self._timer_owner
-        self._timer_owner = owner
         with self._lock:
+            gained = owner and (not self._timer_owner or self._timer_election_changed)
+            self._timer_election_changed = False
+            self._timer_owner = owner
             self._state["timer_owner"] = owner
+            if not owner:
+                self._lineage_wakes.clear()
         if gained:
             # The previous holder's wakes are lost with it; find every due source.
             self._submit(("maintenance", "reconcile"), self._reconcile)
@@ -560,7 +566,7 @@ class LineageCoordinator:
             time.monotonic() + self._housekeeping_seconds
         )
         next_recovery = time.monotonic() + self._recovery_seconds
-        next_timer_lease = time.monotonic() if self._timer_lease is not None else float("inf")
+        self._refresh_timer_owner()
         while not self._stop.is_set():
             next_retry = self._next_lineage_retry_at()
             with self._lock:
@@ -571,7 +577,6 @@ class LineageCoordinator:
                     next_housekeeping,
                     next_recovery,
                     next_resident_retry,
-                    next_timer_lease,
                     next_retry if next_retry is not None else float("inf"),
                 )
                 - time.monotonic(),
@@ -580,6 +585,7 @@ class LineageCoordinator:
             self._wake.clear()
             if self._stop.is_set():
                 return
+            self._refresh_timer_owner()
             residents, lineages = self._take_pending()
             with self._lock:
                 cancellations = self._pending_cancellations
@@ -617,9 +623,6 @@ class LineageCoordinator:
                     with self._lock:
                         self._pending_lineages.add(lineage_id)
             now = time.monotonic()
-            if now >= next_timer_lease:
-                next_timer_lease = now + self._timer_lease_seconds
-                self._renew_timer_lease()
             if now >= next_recovery:
                 if self._timer_owner and self._observe_quota_intake is not None:
                     self._submit(("maintenance", "quota-intake"), self._observe_quota_intake)

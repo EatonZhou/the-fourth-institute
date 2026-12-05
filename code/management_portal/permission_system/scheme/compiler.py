@@ -219,7 +219,7 @@ class _Errors:
         self.items.append({"path": path, "message": message})
 
 
-def _tree(name: str, value: Any, errors: _Errors, *, before: bool) -> tuple[Tree | None, dict[str, tuple[Pattern, ...]]]:
+def _tree(name: str, value: Any, errors: _Errors) -> tuple[Tree | None, dict[str, tuple[Pattern, ...]]]:
     where = f"trees.{name}"
     if not isinstance(value, Mapping) or set(value) - {"root", "default_parent", "nodes"}:
         errors.add(where, "需要 root、default_parent、nodes")
@@ -289,9 +289,6 @@ def _tree(name: str, value: Any, errors: _Errors, *, before: bool) -> tuple[Tree
             continue
         kinds = (each,) if isinstance(each, str) else tuple(each) if isinstance(each, list) else ()
         allowed = vocabulary.OBJECT_TYPES[name]
-        if before and name == "R":
-            # The saved pre-cutover basis still describes Project deliverables.
-            allowed = allowed | {"deliverable"}
         if not kinds or any(kind not in allowed for kind in kinds):
             errors.add(f"{where}.nodes[{index}].each", f"对象类型必须取自：{'、'.join(sorted(allowed))}")
             continue
@@ -327,8 +324,6 @@ def _tree(name: str, value: Any, errors: _Errors, *, before: bool) -> tuple[Tree
         else:
             otherwise = parent
         for kind in kinds:
-            if before and name == "R" and kind == "deliverable" and under == "project":
-                continue
             if under and under not in vocabulary.PLACEMENTS.get(kind, {}):
                 errors.add(f"{where}.nodes[{index}].under",
                            f"{kind} 没有与 {under} 的关系；可用：{'、'.join(vocabulary.PLACEMENTS.get(kind, {})) or '无'}")
@@ -519,7 +514,7 @@ def compile_scheme(source: Mapping[str, Any], *,
     trees: dict[str, Tree] = {}
     patterns: dict[str, dict[str, tuple[Pattern, ...]]] = {}
     for name in TREES:
-        tree, found = _tree(name, trees_value[name], errors, before=before)
+        tree, found = _tree(name, trees_value[name], errors)
         if tree is not None:
             trees[name] = tree
         patterns[name] = found

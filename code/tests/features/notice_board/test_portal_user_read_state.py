@@ -113,12 +113,24 @@ def test_targeted_conversation_payload_returns_an_authoritative_deleted_tombston
             monkeypatch.setattr(web_inbox.agent_conversation_index_backend, 'canonical_resident_cursor', lambda *_args: (_ for _ in ()).throw(AssertionError('cursor must not be read')))
             monkeypatch.setattr(web_inbox, '_agent_conversation_entries', lambda *_args, **_kwargs: (_ for _ in ()).throw(AssertionError('entries must not be read')))
             monkeypatch.setattr(user_preferences, '_portal_user_preferences', lambda _actor: {})
+            def history(actor, instruction, arguments):
+                assert (actor, instruction) == ('sample_admin', 'GetDeletedResidentHistory')
+                assert arguments == {'resident_id': resident_id, 'section': 'identity'}
+                return {'identity': {'resident_id': resident_id}}
+
+            monkeypatch.setattr(web_inbox.isa_client, 'call', history)
             payload = web_inbox._agent_conversation_payload('sample_admin', resident_id=resident_id)
             assert payload['resident_id'] == resident_id
             assert payload['target_state'] == 'deleted'
             assert payload['target_present'] is False
             assert payload['resident_cursor'] == 0
             assert payload['entries'] == []
+            for code in ('instruction.not_found', 'instruction.forbidden'):
+                def unavailable(*args):
+                    raise web_inbox.InstructionError(code, 'unavailable')
+                monkeypatch.setattr(web_inbox.isa_client, 'call', unavailable)
+                payload = web_inbox._agent_conversation_payload('sample_admin', resident_id=resident_id)
+                assert payload['target_state'] == 'missing'
     with subtests.test(contract='test_targeted_conversation_payload_returns_an_authoritative_forbidden_tombstone'), isolated_portal_case() as case_path:
         with monkeypatch.context() as monkeypatch:
             resident_id = 'resident_ffffffffffff'

@@ -9,7 +9,6 @@ from unittest.mock import Mock
 
 import pytest
 
-from management_common.json_columns import json_value
 from management_portal.execution.agent_data.data_store import get_agent_data_store
 from management_portal.society_service.lineage import graph_edits as lineage_graph_edits, lifecycle as lineage_lifecycle, state as lineage_state; from management_portal.society_service.resident import session_backend_domain as resident_session_backend_domain, workspace_domain as resident_workspace_domain
 from tests.support.isa_test_support import run
@@ -66,10 +65,13 @@ def test_delete_resident_skips_unused_view_but_keeps_committed_effects(deletion_
         assert not connection.execute('SELECT 1 FROM residents WHERE resident_id=%s', (target,)).fetchone()
         assert connection.execute(f"SELECT count(*) FROM {pub.tasks.table()} WHERE kind='{pub.tasks.PROJECTION}' AND state IN {pub.tasks.ACTIVE} AND cancel_requested_at IS NULL AND subject=%s", (target,)).fetchone()[0] == 0
         operation = connection.execute(f'SELECT payload_json FROM {task_relation()} WHERE resident_id=%s', (target,)).fetchone()
-    assert operation is not None
-    steps = json_value(operation['payload_json'])['steps']
-    assert {'release', 'forget_deleted'} <= {step['kind'] for step in steps}
-    assert 'remove' not in {step['kind'] for step in steps}
+        task = connection.execute(
+            f"SELECT payload FROM {pub.tasks.table()} WHERE kind='deletion-cleanup.society' AND task_id=%s",
+            (deletion["cause"],),
+        ).fetchone()
+        assert any(o["resource_id"] == target for o in task["payload"]["objects"])
+        assert 'SocietyService:resident' in task["payload"]["steps"]
+    assert operation is None
     from management_common.directory.cleanup_store import get_directory_cleanup_store
     cleanup = get_directory_cleanup_store().status(owner_id=target)
     assert cleanup and all(job['status'] == 'pending' for job in cleanup)

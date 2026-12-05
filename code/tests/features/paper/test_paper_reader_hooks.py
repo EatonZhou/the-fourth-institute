@@ -1,17 +1,13 @@
 """
 :module: workflow.paper
 """
-from tests.support.paper_reader_hooks_test_support import setup_paper
+from tests.support.paper_reader_hooks_test_support import reader_cleanup, setup_paper
 from types import SimpleNamespace
-from urllib.parse import urlsplit
 import pytest
 
-from management_portal.features.paper import http as http_paper; from management_portal.web import http_auth, http_responses, http_request_body
 from management_portal.features.paper.reader_service import production_service
 from management_portal.features.paper import store as paper_store
 from management_portal.resources.directory.registrations import is_deleted
-
-
 
 
 def test_official_routes_to_owner_and_delete(tmp_path, monkeypatch):
@@ -34,7 +30,12 @@ def test_official_routes_to_owner_and_delete(tmp_path, monkeypatch):
         patch.setattr(paper_store, 'PAPER_STORE', other_library)
         result = store.delete_paper(paper, actor='user_fixture')
     assert result['paper_id'] == paper and is_deleted(paper)
-    assert production_service().recover_pending_deletions() == []
+    assert reader.has_data(paper)
+    with pytest.raises(KeyError):
+        reader.open(actor, paper)
+    route, objects, cause = reader_cleanup(paper)
+    route.handler(objects, cause)
+    assert not reader.has_data(paper)
     assert bundle.exists()  # existing cleanup queue alone owns physical removal
 
 
@@ -52,16 +53,58 @@ def test_unused_delete_never_initializes_reader(tmp_path, monkeypatch):
 
 
 def test_official_delete_committed_cleanup_retry(tmp_path, monkeypatch):
-    from management_portal.features.paper import reader_annotations as paper_reader_annotations
-    paper, bundle, store = setup_paper(tmp_path, monkeypatch)
-    service = production_service(); service.open('user_fixture', paper)
     from management_portal.features.paper import reader_documents
-    original = reader_documents.purge_paper_records
-    def fail(*args): raise RuntimeError('cleanup interrupted after unregister')
-    monkeypatch.setattr(reader_documents, 'purge_paper_records', fail)
-    with pytest.raises(RuntimeError, match='cleanup interrupted'):
-        store.delete_paper(paper)
-    assert is_deleted(paper)
-    monkeypatch.setattr(reader_documents, 'purge_paper_records', original)
-    assert production_service().recover_pending_deletions() == [{'paper_id': paper, 'state': 'done'}]
+    from tests.support.paper_reader_annotations_test_support import batch
+
+    paper, bundle, store = setup_paper(tmp_path, monkeypatch)
+    reader = production_service()
+    doc = reader.open('user_fixture', paper)['document']
+    reader.commit('user_fixture', {**batch(), **doc})
+    store.delete_paper(paper)
+    route, objects, cause = reader_cleanup(paper)
+    with pytest.raises(ValueError, match='matching Paper deletion'):
+        route.handler(objects, 'different-operation')
+
+    purge = reader_documents.purge_paper_records
+    def interrupted(conn, paper):
+        purge(conn, paper)
+        raise RuntimeError('cleanup interrupted')
+    with monkeypatch.context() as patch:
+        patch.setattr(reader_documents, 'purge_paper_records', interrupted)
+        with pytest.raises(RuntimeError, match='cleanup interrupted'):
+            route.handler(objects, cause)
+    with reader.database.read() as conn:
+        assert conn.execute('SELECT count(*) FROM reader_annotations').fetchone()[0] == 1
+    assert reader.has_data(paper)
+    for _ in range(2):
+        route.handler(objects, cause)
+    with reader.database.read() as conn:
+        for table in ('reader_annotations', 'reader_annotation_scopes', 'reader_attachment_heads'):
+            assert conn.execute('SELECT count(*) FROM ' + table).fetchone()[0] == 0
     assert bundle.exists()
+
+
+def test_leased_worker_resumes_reader_cleanup_after_lost_reply(tmp_path, monkeypatch):
+    from management_common.portal.database import portal_database
+    from management_common.state import cleanup_rpc
+    from management_common.tasks import store as tasks
+    from management_portal.hatg import kernel
+    from management_portal.hatg.store import ExecutionStore
+
+    paper, _, library = setup_paper(tmp_path, monkeypatch)
+    reader = production_service()
+    reader.open('user_fixture', paper)
+    library.delete_paper(paper)
+    _, _, cause = reader_cleanup(paper)
+    receipt_store = ExecutionStore(portal_database(schema='resource_instructions'))
+    receipt_store.install()
+    monkeypatch.setitem(kernel._KERNELS, 'resource', SimpleNamespace(store=receipt_store))
+    with tasks.database().transaction() as conn:
+        job = tasks.claim_one(conn, 'reader-test', 'deletion-cleanup.resource', cause,
+                              owner_service='ResourceService', lease_seconds=60)
+    cleanup_rpc.dispatch(job, 'reader:paper', 'ResourceService')
+    assert not reader.has_data(paper)
+    # The first receiver committed. The sender restarts before saving its progress.
+    cleanup_rpc.dispatch(job, 'reader:paper', 'ResourceService')
+    with pytest.raises(PermissionError):
+        cleanup_rpc.dispatch({**job, 'attempts': job['attempts'] + 1}, 'reader:paper', 'ResourceService')

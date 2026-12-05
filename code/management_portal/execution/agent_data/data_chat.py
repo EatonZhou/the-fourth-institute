@@ -367,12 +367,29 @@ class ChatReads:
         if self.database._current_connection() is not None:
             return self._read_chat_traces(requested)
         schema = self.database.schema
-        def dependencies(traces):
-            return (*(f"{schema}:trace:{agent}" for agent in requested),
-                    *(f"{schema}:sequence:{seq}" for seq in traces.values()))
-        return self._trace_cache.read_dynamic(tuple(requested), (f"{schema}:trace:*", f"{schema}:sequence:*"),
-                                              lambda: self._read_chat_traces(requested), dependencies,
-                                              clock=generations(self.database.dsn)).copy()
+        clock = generations(self.database.dsn)
+        agent_keys = tuple(f"{schema}:trace:{agent}" for agent in requested)
+
+        def read_ids():
+            with self.database.read() as c:
+                return {row["agent_id"]: row["sequence_id"] for chunk in in_batches(requested)
+                        for row in c.execute("SELECT a.agent_id,s.sequence_id FROM agents a JOIN sequences s "
+                                             "ON s.sequence_key=a.trace_sequence_key WHERE a.agent_id=ANY(%s)",
+                                             (list(chunk),))}
+
+        traces = self._trace_cache.read(("trace_ids", tuple(requested)), agent_keys, read_ids, clock=clock)
+        ids = tuple(sorted(set(traces.values())))
+        if ids:
+            def refresh():
+                with self.database.read() as c:
+                    behind = [row["sequence_id"] for chunk in in_batches(ids)
+                              for row in c.execute(f"SELECT sequence_id FROM sequences s WHERE sequence_id=ANY(%s) "
+                                                   f"AND ({chat_position_index.BEHIND})", (list(chunk),))]
+                self._bring_current(behind)
+
+            self._trace_cache.read(("current", ids), tuple(f"{schema}:sequence:{seq}" for seq in ids),
+                                   refresh, clock=clock)
+        return traces.copy()
 
     def _read_chat_traces(self, requested):
         traces: dict[str, str] = {}
@@ -449,8 +466,8 @@ class ChatReads:
     def displayed_chat_message_ids(self, agent_id: str) -> list[str]:
         """The messages a clear now would end, oldest first, without their bodies."""
 
+        sequence_id = self._chat_trace(agent_id)
         with self.database.read() as connection:
-            sequence_id = self._chat_trace(agent_id)
             if not sequence_id:
                 return []
             floor = chat_floor(connection, sequence_id)
@@ -472,8 +489,8 @@ class ChatReads:
     ) -> list[dict[str, Any]]:
         """The Agent's Chat, oldest first; the newest ``limit`` messages when given."""
 
+        sequence_id = self._chat_trace(agent_id)
         with self.database.read() as connection:
-            sequence_id = self._chat_trace(agent_id)
             if not sequence_id:
                 return []
             return self.messages_from_rows(chat_rows(
@@ -494,8 +511,8 @@ class ChatReads:
         messages: dict[str, list[dict[str, Any]]] = {agent_id: [] for agent_id in requested}
         if not requested:
             return messages
+        traces = self.chat_traces(requested)
         with self.database.read() as connection:
-            traces = self.chat_traces(requested)
             if not traces:
                 return messages
             floors = chat_floors(connection, traces.values())
@@ -541,8 +558,8 @@ class ChatReads:
         ))
         if not requested:
             return []
+        sequence_id = self._chat_trace(agent_id)
         with self.database.read() as connection:
-            sequence_id = self._chat_trace(agent_id)
             if not sequence_id:
                 return []
             floor = chat_floor(connection, sequence_id)
@@ -599,8 +616,8 @@ class ChatReads:
         lower = int(after_ordinal or 0)
         if lower < 0:
             raise ValueError("Chat message page lower boundary must not be negative")
+        sequence_id = self._chat_trace(agent_id)
         with self.database.read() as connection:
-            sequence_id = self._chat_trace(agent_id)
             rows = chat_rows(
                 connection, sequence_id, after=max(lower, chat_floor(connection, sequence_id)),
                 before=boundary, limit=safe_limit + 1,
@@ -636,8 +653,8 @@ class ChatReads:
         if before_ordinal is not None and int(before_ordinal) <= 0:
             raise ValueError("Input page boundary must be positive")
         clean_sender = str(sender or "").strip()
+        sequence_id = self._chat_trace(agent_id)
         with self.database.read() as connection:
-            sequence_id = self._chat_trace(agent_id)
             rows = chat_rows(
                 connection, sequence_id, before=before_ordinal, limit=safe_limit + 1, sender=clean_sender,
             ) if sequence_id and clean_sender else []
@@ -655,8 +672,9 @@ class ChatReads:
     def chat_message_ordinal(self, agent_id: str, message_id: str) -> int | None:
         """Trace position of one message in the Agent's Chat; None when it is not there."""
 
+        trace = self._chat_trace(agent_id)
         with self.database.read() as connection:
-            row = _shown_member(connection, self._chat_trace(agent_id), message_id)
+            row = _shown_member(connection, trace, message_id)
         return int(row["ordinal"]) if row is not None else None
 
     def trace_message_ordinals(self, requests: Sequence[tuple[str, str]]) -> dict[tuple[str, str], int]:
@@ -669,8 +687,8 @@ class ChatReads:
         if not wanted:
             return {}
         result = {}
+        traces = self.chat_traces(list(dict.fromkeys(agent for agent, _ in wanted)))
         with self.database.read() as connection:
-            traces = self.chat_traces(list(dict.fromkeys(agent for agent, _ in wanted)))
             pairs = [(agent, message, traces[agent]) for agent, message in wanted if agent in traces]
             for chunk in in_batches(pairs):
                 rows = connection.execute(
@@ -691,8 +709,9 @@ class ChatReads:
     ) -> dict[str, Any] | None:
         """One message of the Agent's Chat; None when it is not there (or was cleared)."""
 
+        trace = self._chat_trace(agent_id)
         with self.database.read() as connection:
-            row = _shown_member(connection, self._chat_trace(agent_id), message_id)
+            row = _shown_member(connection, trace, message_id)
             return self.messages_from_rows([row])[0] if row is not None else None
 
     def chat_message_ancestors(self, segment_id: str, message_id: str) -> list[dict[str, Any]]:
@@ -716,8 +735,9 @@ class ChatReads:
 
     def chat_message_provenance(self, agent_id: str, message_id: str) -> dict[str, str]:
         """The current occurrence directly names the Execution that delivered it."""
+        trace = self._chat_trace(agent_id)
         with self.database.read() as connection:
-            message = _shown_member(connection, self._chat_trace(agent_id), message_id)
+            message = _shown_member(connection, trace, message_id)
             if message is None:
                 raise KeyError(message_id)
             segment_id = str(message["segment_id"])
@@ -740,8 +760,8 @@ class ChatReads:
 
         wanted = str(role or "").strip().casefold()
         wanted = chat_role(wanted) if wanted else ""
+        sequence_id = self._chat_trace(agent_id)
         with self.database.read() as connection:
-            sequence_id = self._chat_trace(agent_id)
             if not sequence_id:
                 return None
             floor = chat_floor(connection, sequence_id)
@@ -795,8 +815,8 @@ class ChatReads:
         requested = list(dict.fromkeys((agent, str(message or '').strip()) for agent, message in requests if str(message or '').strip()))
         if not requested:
             return
+        traces = self.chat_traces(list(dict.fromkeys(agent for agent, _ in requested)))
         with self.database.read() as connection:
-            traces = self.chat_traces(list(dict.fromkeys(agent for agent, _ in requested)))
             pairs = [(agent, message, traces[agent]) for agent, message in requested if agent in traces]
             for chunk in in_batches(pairs):
                 # Each message's newest shown position.
@@ -823,8 +843,8 @@ class ChatReads:
         wanted = list(dict.fromkeys(requests))
         if not wanted:
             return found
+        traces = self.chat_traces(list(dict.fromkeys(agent for agent, _ in wanted)))
         with self.database.read() as connection:
-            traces = self.chat_traces(list(dict.fromkeys(agent for agent, _ in wanted)))
             for chunk in in_batches(wanted):
                 owners = {}
                 for agent, message in chunk:

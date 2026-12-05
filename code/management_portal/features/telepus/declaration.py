@@ -2,7 +2,10 @@
 from management_common.state.registry import Notification, StateDeclaration, Table
 from .outbound_tasks import TELEGRAM, WEIXIN
 
+from .derived_rows import RULES
+
 STATE = StateDeclaration(
+    references=RULES,
     owner="telepus",
     tables=tuple(Table("telepus." + name, purpose, "omit") for name, purpose in (
         ("telegram_contacts","business"), ("weixin_accounts","business"),

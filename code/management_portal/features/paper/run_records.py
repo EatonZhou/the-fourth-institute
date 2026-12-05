@@ -1,6 +1,7 @@
 """Project summary and extraction attempts from the shared task history."""
 
-from psycopg.types.json import Jsonb
+from management_common.tasks import store as task_store
+
 
 from management_common.database.time import epoch_seconds
 from management_common.tasks.attempts import current_attempt
@@ -121,11 +122,7 @@ def save(paper, job):
         data = {key: value for key, value in job.items() if key not in RUN_FIELDS}
         if job.get("status") == "skipped":
             data["skipped"] = True
-        db.execute(
-            f"""UPDATE {job_records.tasks()} SET payload=jsonb_set(payload,'{{run_data}}',%s)
-            WHERE kind=%s AND task_id=%s""",
-            (Jsonb(data), "paper-" + kind, identity),
-        )
+        task_store.record(db, "paper-" + kind, identity, merge={"payload": {"run_data": data}}, touch=False)
         patch = dict(job)
         if patch.get("finished_at"):
             patch["updated_at"] = patch["finished_at"]

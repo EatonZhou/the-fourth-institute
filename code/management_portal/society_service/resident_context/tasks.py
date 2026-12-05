@@ -2,7 +2,6 @@
 
 from secrets import token_hex
 
-from psycopg.types.json import Jsonb
 from management_common.portal.database import _database_schema
 from management_common.tasks import store as tasks
 
@@ -52,9 +51,10 @@ def enqueue_summary(
     connection, resident, mode, reason, available_at, revive_failed=False, actor=""
 ):
     # Concurrent catalog, manual and reconciliation requests see the same generation.
-    connection.execute(
-        "SELECT resident_id FROM residents WHERE resident_id=%s FOR UPDATE", (resident,)
-    )
+    if not connection.execute(
+        "SELECT resident_id FROM residents WHERE resident_id=%s AND active FOR UPDATE", (resident,)
+    ).fetchone():
+        return
     row = latest(connection, SUMMARY, resident, lock=True)
     manual = reason.startswith("manual:")
     if row:
@@ -88,19 +88,12 @@ def enqueue_summary(
         actor=actor,
         payload={"resident_id": resident, "mode": mode, "reason": reason[:300]},
     )
-    connection.execute(
-        f"UPDATE {table()} SET next_attempt_at=%s WHERE kind=%s AND task_id=%s",
-        (available_at, SUMMARY, task_id),
-    )
+    tasks.record(connection, SUMMARY, task_id, values={"next_attempt_at": available_at}, touch=False)
 
 
 def cancel(connection, kind, residents, reason):
-    return connection.execute(
-        f"""UPDATE {table()} SET state='cancelled',cancel_requested_at=now(),ended_at=now(),
-            updated_at=now(),last_error=%s,lease_owner=NULL,lease_until=NULL
-            WHERE kind=%s AND subject=ANY(%s) AND state IN {ACTIVE}""",
-        (reason, kind, residents),
-    ).rowcount
+    return tasks.record(connection, kind, subjects=residents, states=tasks.OPEN_STATES, terminal="cancelled",
+                        cancelled_at=tasks.NOW, values={"last_error": reason})
 
 
 def claim_ready(connection, holder, limit, lease_seconds, evidence_budget):
@@ -121,20 +114,12 @@ def claim_ready(connection, holder, limit, lease_seconds, evidence_budget):
     for row in rows:
         if claimed and size + row["evidence_chars"] > evidence_budget:
             break
-        size += row["evidence_chars"]
         claim = "summary_claim_" + token_hex(12)
-        lease = connection.execute(
-            f"""UPDATE {table()} SET state='running',lease_owner=%s,
-                lease_until=least(deadline_at,clock_timestamp()+%s*interval '1 second'),
-                updated_at=now(), progress=%s WHERE kind=%s AND task_id=%s RETURNING lease_until""",
-            (
-                holder,
-                lease_seconds,
-                Jsonb({"step": "claimed", "claim_id": claim}),
-                SUMMARY,
-                row["task_id"],
-            ),
-        ).fetchone()["lease_until"]
+        lease = tasks.claim_handoff(connection, SUMMARY, row["task_id"], holder, lease_seconds,
+                                    {"step": "claimed", "claim_id": claim})
+        if lease is None:
+            continue
+        size += row["evidence_chars"]
         payload = row["payload"]
         claimed.append(
             {
@@ -169,12 +154,7 @@ def held_claim(connection, claim, holder, *, lock=False):
 
 def renew_claim(connection, claim, holder, seconds):
     row = held_claim(connection, claim, holder, lock=True)
-    renewed = connection.execute(
-        f"""UPDATE {table()} SET lease_until=least(deadline_at,clock_timestamp()+%s*interval '1 second'),
-            updated_at=clock_timestamp() WHERE kind=%s AND task_id=%s AND lease_until>clock_timestamp()
-            RETURNING lease_until""",
-        (seconds, SUMMARY, row["task_id"]),
-    ).fetchone()
+    renewed = tasks.renew_handoff(connection, row, seconds)
     if not renewed:
         raise KeyError("摘要认领已过期")
     return {
@@ -200,28 +180,6 @@ def transition(
     payload = {"failed_source": failed_source}
     if evidence is not None:
         payload["evidence"] = evidence
-    return (
-        connection.execute(
-            f"""UPDATE {table()} SET state=%s,progress=%s,payload=(CASE WHEN %s THEN payload ELSE payload-'evidence' END) || %s,
-            updated_at=now(),ended_at=CASE WHEN %s IN ('failed','succeeded') THEN now() END,
-            result_ref=%s, last_error=%s,lease_until=NULL,lease_owner=NULL,
-            next_attempt_at=coalesce(%s::timestamptz,deadline_at)
-            WHERE kind=%s AND task_id=%s AND state='running' AND lease_owner=%s AND attempts=%s
-              AND least(deadline_at,lease_until)>clock_timestamp() AND cancel_requested_at IS NULL""",
-            (
-                state,
-                Jsonb({"step": step_name}),
-                state in ("succeeded", "failed"),
-                Jsonb(payload),
-                state,
-                Jsonb(result or {}),
-                error,
-                next_at,
-                SUMMARY,
-                job["task_id"],
-                job["lease_owner"],
-                job["attempts"],
-            ),
-        ).rowcount
-        == 1
-    )
+    return bool(tasks.settle_handoff(connection, job, state=state, progress={"step": step_name},
+                                     result=result or {}, payload_patch=payload, error=error, next_at=next_at,
+                                     drop_keys=() if state in ("succeeded", "failed") else ("evidence",)))

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from management_common.tasks import store as task_store
+
 from . import tables, generation_storage, reading_state
 from management_common.state import reads
 
@@ -451,11 +453,8 @@ class Store:
         builds = [row[0] for row in connection.execute(
             f'SELECT build FROM "{schema}".versions WHERE build IS NOT NULL AND app_id=ANY(%s)', (app_ids,))]
         connection.execute(f'DELETE FROM "{schema}".apps WHERE id=ANY(%s)', (app_ids,))
-        connection.execute(f"""UPDATE {generation_storage.tasks()} SET state='cancelled', last_error='所属工作台已删除',
-                              updated_at=now(), ended_at=now(), lease_owner=NULL, lease_until=NULL,
-                              cancel_requested_at=coalesce(cancel_requested_at,now())
-                              WHERE kind=%s AND subject=ANY(%s) AND state IN ('queued','running','expiring')""",
-                           (generation_storage.GENERATION, app_ids))
+        task_store.record(connection, generation_storage.GENERATION, subjects=app_ids, states=task_store.OPEN_STATES,
+                          terminal="cancelled", cancelled_at=task_store.NOW, values={"last_error": "所属工作台已删除"})
         connection.execute(f'DELETE FROM "{schema}".preferences WHERE app_id=ANY(%s)', (app_ids,))
         connection.execute(f'DELETE FROM "{schema}".role_requests WHERE workbench_id=ANY(%s)', (app_ids,))
         reconcile(connection, deleted_hashes=[build['artifact_hash'] for build in builds if build.get('artifact_hash')])

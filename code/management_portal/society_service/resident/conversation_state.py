@@ -94,7 +94,7 @@ class ConversationProjection:
                 connection, stream_id, advanced["cursor"], event_type, {payload_key: stored},
             )
 
-        with self.events.protocol_scope(stream_id):
+        with self.events.protocol_scope(stream_id, transactional=True):
             # Replayed runtime projections must not queue behind the shared
             # writer while holding this Resident's cancellation/state lock.
             # A changed/missing row still uses the authoritative write check.
@@ -158,7 +158,7 @@ class ConversationProjection:
                 return None
             return self.events.record_event(connection, stream_id, QUEUE_CHANGED, {"queue": queue})
 
-        with self.events.protocol_scope(stream_id):
+        with self.events.protocol_scope(stream_id, transactional=True):
             with self.state_store.database.read_current() as connection:
                 if self.events.told_queue(connection, stream_id) == queue:
                     return None

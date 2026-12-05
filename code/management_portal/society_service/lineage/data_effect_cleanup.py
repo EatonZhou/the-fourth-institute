@@ -6,7 +6,6 @@ from typing import Any
 
 from management_common.database.time import iso_time
 from management_common.location_records import located_record
-from .data_columns import json_column
 from .. import background_tasks as tasks
 
 
@@ -37,9 +36,7 @@ class EffectCleanupQueue:
             if not task:
                 tasks.admit(connection, tasks.EFFECT, key, {"instructions": merged})
             elif merged != stored:
-                connection.execute(f"UPDATE {tasks.table()} SET payload=jsonb_set(payload,'{{instructions}}',%s::jsonb) "
-                                   "WHERE kind=%s AND task_id=%s",
-                                   (json_column(merged), tasks.EFFECT, task["task_id"]))
+                tasks.store.record(connection, tasks.EFFECT, task["task_id"], merge={"payload": {"instructions": merged}}, touch=False)
         self.database.write(enqueue)
 
     def effect_cleanup_task(self, lineage_id: str, activation_key: str) -> dict[str, Any] | None:

@@ -48,7 +48,7 @@ window.PortalResidentMenu ??= (() => {
       parent = memberFamily(lineage, parent.family.facade);
     }
     return (lineage.nodes || []).filter(node => nodeResidentId(node) && !excluded.has(nodeResidentId(node))
-      && !node.deleted_at && node.accessible !== false);
+      && node.accessible !== false);
   }
   const toast = (message, kind = "success", timeout = 3600) => window.PortalUI.toast(message, kind, {duration: timeout});
   let instance = null;

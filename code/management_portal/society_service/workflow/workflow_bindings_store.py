@@ -3,7 +3,7 @@ from __future__ import annotations
 import hashlib
 import threading
 
-from management_common.portal.database import portal_database
+from management_common.portal.database import _database_schema, portal_database
 
 
 STEP_COLUMNS = {"event": "event_source_id", "effect": "effect_id",
@@ -38,6 +38,69 @@ def create_schema(connection):
     # Deletion and moves address a Resident independently of its old Lineage.
     connection.execute('CREATE INDEX IF NOT EXISTS workflow_bindings_resident_idx '
                        'ON workflow_bindings(resident_id)')
+
+
+def _require_live_owner(connection, lineage_id, resident_id):
+    from management_portal.resources.deleted_identity_boundary import reject_deleted
+    schema = _database_schema("resource_registry")
+    reject_deleted(connection, schema, [lineage_id], kind="lineage")
+    reject_deleted(connection, schema, [resident_id], kind="resident")
+
+
+def retired_lineage_bindings(connection, lineage_ids, *, lock=False):
+    """Resolve only rows whose stored home was retired. Preserve complete, moved workflows."""
+    society = '"' + _database_schema("society") + '"'
+    bindings = '"' + _database_schema("workbenches") + '".workflow_bindings'
+    return connection.execute(f"""
+        SELECT w.*, n.lineage_id AS current_home,
+               (src.node_id IS NOT NULL OR fx.node_id IS NOT NULL OR
+                target.edge_id IS NOT NULL OR event.edge_id IS NOT NULL) AS surviving_steps,
+               (src.node_type='event_source' AND fx.node_type='effect' AND
+                src.lineage_id=n.lineage_id AND fx.lineage_id=n.lineage_id AND
+                target.lineage_id=n.lineage_id AND event.lineage_id=n.lineage_id AND
+                target.edge_type='target' AND target.source_node_id=w.effect_id AND target.target_node_id=w.resident_id AND
+                event.edge_type='route' AND event.source_node_id=w.event_source_id AND event.target_node_id=w.effect_id)
+                AS complete,
+               EXISTS(SELECT 1 FROM {bindings} other WHERE other.lineage_id<>w.lineage_id
+                      AND other.resident_id=w.resident_id AND other.name=w.name) AS ambiguous
+        FROM {bindings} w
+        LEFT JOIN {society}.lineage_nodes n ON n.node_id=w.resident_id AND n.node_type='resident'
+        LEFT JOIN {society}.lineage_nodes src ON src.node_id=w.event_source_id
+        LEFT JOIN {society}.lineage_nodes fx ON fx.node_id=w.effect_id
+        LEFT JOIN {society}.lineage_edges target ON target.edge_id=w.target_wire_id
+        LEFT JOIN {society}.lineage_edges event ON event.edge_id=w.event_wire_id
+        WHERE w.lineage_id=ANY(%s) ORDER BY w.lineage_id,w.resident_id,w.name
+        {"FOR UPDATE OF w" if lock else ""}
+    """, (lineage_ids,)).fetchall()
+
+
+def binding_destination(row):
+    if not row["current_home"] or not row["surviving_steps"]:
+        return None
+    if row["ambiguous"] or not row["complete"] or row["current_home"] == row["lineage_id"]:
+        raise WorkflowBindingConflict("Cannot identify the moved workflow: " + row["resident_id"] + "/" + row["name"])
+    return row["current_home"]
+
+
+def cleanup_deleted_lineages(objects, cause):
+    database = get_workflow_binding_store().database
+    with database.transaction() as c:
+        repair_retired_lineages(c, [obj["resource_id"] for obj in objects])
+
+
+def repair_retired_lineages(c, lineage_ids):
+    table = '"' + _database_schema("workbenches") + '".workflow_bindings'
+    for row in retired_lineage_bindings(c, lineage_ids, lock=True):
+        destination = binding_destination(row)
+        pk = (row["lineage_id"], row["resident_id"], row["name"], row["version"])
+        match = " WHERE lineage_id=%s AND resident_id=%s AND name=%s AND version=%s"
+        if destination:
+            _require_live_owner(c, destination, row["resident_id"])
+            cursor = c.execute(f"UPDATE {table} SET lineage_id=%s,version=version+1" + match, (destination, *pk))
+        else:
+            cursor = c.execute(f"DELETE FROM {table}" + match, pk)
+        if cursor.rowcount != 1:
+            raise WorkflowBindingConflict("Workflow changed during Lineage retirement")
 
 
 class WorkflowBindingStore:
@@ -100,6 +163,7 @@ class WorkflowBindingStore:
         version = state.get("version", 0)
         values = tuple(steps.get(label, "") for label in STEP_COLUMNS) + (prompt_sha256, version + 1)
         with self.database.transaction() as connection:
+            _require_live_owner(connection, identity[0], identity[1])
             if version == 0:
                 cursor = connection.execute(
                     'INSERT INTO workflow_bindings (lineage_id, resident_id, name, event_source_id, effect_id, target_wire_id, event_wire_id, prompt_sha256, version) '
@@ -117,6 +181,7 @@ class WorkflowBindingStore:
     def follow_moved_resident(self, lineage_id: str, resident_id: str, name: str, graph: dict) -> dict | None:
         """Rebind a complete workflow only after its original objects moved with its Resident."""
         with self.database.transaction() as connection:
+            _require_live_owner(connection, lineage_id, resident_id)
             rows = connection.execute(
                 'SELECT * FROM workflow_bindings WHERE resident_id=%s AND name=%s FOR UPDATE',
                 (resident_id, name),

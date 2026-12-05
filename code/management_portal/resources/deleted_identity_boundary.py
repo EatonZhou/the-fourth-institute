@@ -13,6 +13,22 @@ def resource_kind(resource_id):
         return "project"
 
 
+def deleted_resource_keys(keys, *, database=None):
+    """Return committed deletion identities for exact (kind, id) pairs in one read."""
+    keys = set(keys)
+    if not keys:
+        return set()
+    database = database or portal_database(schema="resource_registry")
+    kinds, ids = zip(*keys)
+    with database.read_current() as connection:
+        rows = connection.execute(
+            "SELECT d.kind, d.resource_id FROM deleted_identities d "
+            "JOIN unnest(%s::text[], %s::text[]) AS requested(kind, resource_id) USING(kind, resource_id)",
+            (list(kinds), list(ids)),
+        )
+        return {(row["kind"], row["resource_id"]) for row in rows}
+
+
 def reject_deleted(connection, schema, resource_ids, *, kind=None):
     table = f'"{schema}".deleted_identities'
     if (
@@ -57,8 +73,7 @@ def require_live_identity(connection, resource_id, *, parents=()):
 
 
 def check_registry_write(connection, schema, collection, resource_id, document):
-    if (
-        collection in {"resident", "lineage", "workbench", "family"}
-        and document.get("status") != "deleted"
-    ):
+    if collection in {"resident", "lineage", "workbench", "family"}:
         reject_deleted(connection, schema, [resource_id], kind=collection)
+    elif collection == "domain_live_sources":
+        reject_deleted(connection, schema, [resource_id])

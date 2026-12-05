@@ -33,7 +33,7 @@ def files(tmp_path, monkeypatch, permissions):
     permissions.users("alice", "bob", category="intern")
     descriptors = CollaborationDescriptorStore()
     resident = {"schema": "tfi.collaboration-descriptor.v2", "resource_id": RESIDENT,
-                "title": "Reader", "status": "active", "project_ids": [], "relations": [], "attributes": {}}
+                "title": "Reader", "project_ids": [], "relations": [], "attributes": {}}
     descriptors.put(resident)
     permissions.place(Fact("resident", RESIDENT))
     service = ResourceService()
@@ -153,7 +153,9 @@ def test_anonymous_and_unregistered_principals_rejected_before_files(files, monk
 
 
 def test_deleted_resident_is_rejected_on_isa_and_ranges(files):
-    files.descriptors.put({**files.resident, "status": "deleted"})
+    from management_common.state import deletions
+    with files.descriptors._registry.database.transaction() as conn:
+        deletions.record(conn, "resident", RESIDENT, cause="test-retirement", deleted_by="test")
     assert files.call(actor=RESIDENT).status == "failed"
     with pytest.raises(PermissionError):
         files.service.read_content_range(files.reference, actor=RESIDENT, start=0, end=2)

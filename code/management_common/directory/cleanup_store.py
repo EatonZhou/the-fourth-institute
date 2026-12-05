@@ -352,10 +352,8 @@ class DirectoryCleanupStore:
         return cleanup_id
 
     def update_paths(self, connection, row, location, preserved):
-        import json
-        connection.execute(f"""UPDATE {self.tasks} SET payload=payload || %s::jsonb,updated_at=now()
-            WHERE kind IN ({_KIND_SQL}) AND task_id=%s AND state IN ('queued','running','expiring')""",
-            (json.dumps({'location': location, 'preserved_locations': preserved}), row['cleanup_id']))
+        tasks.record(connection, row["kind"], row["cleanup_id"], states=tasks.OPEN_STATES,
+                     merge={"payload": {"location": location, "preserved_locations": preserved}})
         self.refresh_cleanup(row['cleanup_id'], connection=connection)
 
     def status(self, *, owner_id=None, cleanup_id=None, connection=None, unfinished=False):

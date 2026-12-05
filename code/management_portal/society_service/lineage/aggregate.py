@@ -18,7 +18,6 @@ from .values import _text
 
 
 DATA_ROOT = portal_path("features") / "lineage_data"
-invariant_locks.configure_root_provider(lambda: DATA_ROOT)
 
 
 def lineage_catalog_store() -> lineage_catalog.LineageCatalog:
@@ -39,14 +38,14 @@ def lineage_scope(
 
 @contextmanager
 def execution_authority(lineage_id: str) -> Iterator[None]:
-    with lineage_execution_authority.execution_authority(lineage_id, root=DATA_ROOT):
+    with lineage_execution_authority.execution_authority(lineage_id):
         yield
 
 @contextmanager
 def execution_authorities(
     lineage_ids: list[str] | set[str] | tuple[str, ...],
 ) -> Iterator[None]:
-    with lineage_execution_authority.execution_authorities(lineage_ids, root=DATA_ROOT):
+    with lineage_execution_authority.execution_authorities(lineage_ids):
         yield
 
 

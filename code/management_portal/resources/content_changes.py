@@ -161,13 +161,10 @@ def _settle_files(store, resource_id, *, expired_change=None):
             # The inode lock excludes all publishers and reconcilers, including
             # recovery after a process died between rename and acknowledgement.
             # Commit the receipt and task terminal together before allowing reuse.
-            conn.execute(f"""UPDATE {table} SET state=%s,last_error=%s,ended_at=now(),updated_at=now(),
-                             result_ref=%s::jsonb,payload=payload #- '{{change,before,text}}' #- '{{change,after,text}}', lease_owner=NULL,lease_until=NULL
-                             WHERE kind=%s AND task_id=%s""",
-                         ('succeeded' if published else 'failed',
-                          '' if published else 'Prepared file publication not established',
-                          json.dumps({'change_id': change['change_id']} if published else {}),
-                          FILE_TASK, change['change_id']))
+            tasks.record(conn, FILE_TASK, change["change_id"], terminal="succeeded" if published else "failed",
+                         values={"last_error": "" if published else "Prepared file publication not established",
+                                 "result_ref": {"change_id": change["change_id"]} if published else {}},
+                         remove={"payload": [("change", "before", "text"), ("change", "after", "text")]})
     return recorded
 
 

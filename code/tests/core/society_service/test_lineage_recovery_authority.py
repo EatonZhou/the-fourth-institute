@@ -30,7 +30,7 @@ def test_completion_evidence_and_response_projection_release_admission(tmp_path,
     reading, release, edited = Event(), Event(), Event()
     observed = []
     def gate(_):
-        return authority.execution_authority(lid, root=tmp_path)
+        return authority.execution_authority(lid)
     def completion(*_):
         reading.set()
         assert release.wait(5)

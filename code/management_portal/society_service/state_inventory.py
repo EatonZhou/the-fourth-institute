@@ -5,10 +5,11 @@ from management_common.state.registry import DerivedRows, ObjectKind, Reading, T
 from .watch_state import SOCIETY_STATE as base
 
 
-# ResourceService removes these two projections under the object's deletion fence.
-_RESOURCE_PROJECTIONS = (
+# ResourceService removes these rows under the object's deletion fence.
+_RESOURCE_DERIVED = (
     DerivedRows("resource_registry.discovery_descriptors", "document_id"),
     DerivedRows("resource_registry.domain_live_records", "document_id"),
+    DerivedRows("directory_lifecycle.resource_creations", "resource_id"),
 )
 
 STATE = replace(
@@ -67,7 +68,6 @@ STATE = replace(
         Table("templates.template_id_redirects", "business", "keep"),
         Table("workbenches.workflow_bindings", "business", "keep"),
         Table("provider_validation.timeouts", "history", "clear"),
-        Table("resident_context.service_state", "runtime", "clear"),
         Table("resident_context.work_summary_rounds", "history", "clear"),
         Table("resident_context.residents", "history", "keep", (
             "source_cursor", "source_fingerprint", "message_fingerprint", "message_ids_json", "generation",
@@ -79,19 +79,30 @@ STATE = replace(
     reads=(*base.reads, Reading("board:", "entry sequence"),),
     objects=(*base.objects,
         ObjectKind("resident", "society.residents", derived=(
-            *_RESOURCE_PROJECTIONS, DerivedRows("portal_identity.agent_tokens", "agent_id"),
+            *_RESOURCE_DERIVED, DerivedRows("portal_identity.agent_tokens", "agent_id"),
+            DerivedRows("permission.user_authorizations", "resident_id"),
             DerivedRows("execution_runtime.execution_actor_dispatch_state", "actor"),
             DerivedRows("portal_ui.conversation_states", "actor"),
-        ), cascade=tuple("society." + table for table in (
+            DerivedRows("portal_ui.conversation_states", "conversation_key", object_prefix="resident"),
+            DerivedRows("society.resident_creation_operations", "operation_json", json_key="resident_id"),
+            DerivedRows("resident_context.work_summaries", "resident_id"),
+            DerivedRows("resident_context.work_summary_rounds", "resident_id"),
+            DerivedRows("resident_context.residents", "resident_id"),
+            DerivedRows("workbenches.workflow_bindings", "resident_id"),
+        ), explicit_delete=("society.resident_creation_operations",), cascade=tuple("society." + table for table in (
             "resident_workspace_bindings", "family_residents", "resident_execution_work", "application_targets",
             "family_chat_inputs", "family_chat_preferences", "family_relay_entries", "input_scopes",
-            "resident_mailbox", "resident_sessions",
+            "resident_mailbox", "resident_mailbox_progress", "resident_prepared_inputs", "resident_sessions",
         ))),
-        ObjectKind("lineage", "society.lineages", derived=_RESOURCE_PROJECTIONS, cascade=tuple("society." + table for table in (
-            "lineage_nodes", "lineage_edges", "lineage_node_references", "function_blocks",
+        ObjectKind("lineage", "society.lineages", derived=(
+            *_RESOURCE_DERIVED,
+            DerivedRows("portal_ui.conversation_states", "conversation_key", object_prefix="notification"),
+            DerivedRows("workbenches.workflow_bindings", "lineage_id"),
+        ), cascade=tuple("society." + table for table in (
+            "lineage_nodes", "lineage_edges", "lineage_node_references", "function_blocks", "lineage_snapshot_versions",
             "lineage_layout_positions", "families", "lineage_program_work", "effect_work",
             "lineage_move_operations", "resident_creation_operations", "resident_mailbox_progress",
-            "lineage_shared_state", "lineage_human_notifications", "lineage_resource_projection",
+            "lineage_shared_state", "lineage_human_notifications", "lineage_resource_projection", "lineage_snapshot_versions",
             "workspace_handoff_work", "application_targets", "wire_delivery_budgets",
             "wire_delivery_receipts", "family_relay_entries",
         ))),
@@ -109,7 +120,7 @@ STATE = replace(
             DerivedRows("society.wire_delivery_receipts", "wire_id"),
         )),
         ObjectKind("template", "templates.templates"),
-        ObjectKind("family", "society.families", derived=_RESOURCE_PROJECTIONS, cascade=("society.family_membership_versions", "society.family_residents")),
+        ObjectKind("family", "society.families", derived=_RESOURCE_DERIVED, cascade=("society.family_membership_versions", "society.family_residents")),
     ),
     tasks=(*base.tasks, "society.registration_compensation", "society.discard_branch",
            "society.workspace_document", "society.workspace_transfer", "society.resident_context_cleanup",

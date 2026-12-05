@@ -51,10 +51,9 @@ def report_media(*, apply=False, store=None, cache=None):
 
 def explanation_media(media, *, address, sha256, quality, actor, apply=False):
     """Inspect one inventoried Workspace package using the operator's own access."""
-    from .home_explanation_media import JOBS, job_key
-    from management_portal.resources.registry_store import get_registry_store
+    from .home_explanation_media import current_job, job_key
     ctx = media.context(address, sha256, actor, quality)
-    if get_registry_store().get(JOBS, job_key(ctx)):
+    if current_job(job_key(ctx), ctx['root_id']):
         return False
     state = media._file_state(ctx, actor)
     if not state or state['status'] != 'generating':

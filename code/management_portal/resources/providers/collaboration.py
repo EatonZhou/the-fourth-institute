@@ -161,6 +161,7 @@ def install_mutation_provider(service: "ResourceService") -> None:
     workspace.install_mutation_provider(service, unregister_workspace=unregister_workspace_resource)
     from management_portal.hatg import isa_client
     from management_portal.hatg.contracts import InstructionError
+    from ..deleted_identity_boundary import deleted_resource_keys
 
     def unregister(resource_id, *, actor="", **_context):
         kind = resource_id.partition('_')[0]
@@ -168,12 +169,12 @@ def install_mutation_provider(service: "ResourceService") -> None:
         read = 'GetResident' if kind == 'resident' else 'GetLineage'
         try:
             resource = isa_client.call(actor, read, {field: resource_id})[kind]
-            if resource.get('status') != 'deleted':
+            if not deleted_resource_keys([(kind, resource_id)]):
                 if kind == 'resident':
                     service_ports().release_resident(actor=actor, resident_id=resource_id, lineage_id=resource['lineage_id'])
                 else:
                     isa_client.call(actor, 'DeleteLineage', {field: resource_id}, key=f'resource-unregister:{resource_id}')
-                if isa_client.call(actor, read, {field: resource_id})[kind].get('status') != 'deleted':
+                if not deleted_resource_keys([(kind, resource_id)]):
                     raise RuntimeError(f'{resource_id}: 删除尚未完成')
         except InstructionError as exc:
             if exc.code != 'instruction.not_found':

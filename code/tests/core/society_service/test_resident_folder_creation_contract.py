@@ -1558,14 +1558,14 @@ def test_delete_exact_resident_tombstones_only_its_owned_workspace(
     monkeypatch.setattr(resource_client, "sync_resident_resource_bundles", record_bundles)
     _delete_member(created_resident_id)
 
-    assert not resident_catalog.get_catalog().state_store.resident_resource_projection_pending(created_resident_id)
-    tombstone = next(item for item in published if item["resident_id"] == created_resident_id)
-    projections = resource_client._resident_resource_bundle_projections(tombstone)
+    assert resident_catalog.get_catalog().state_store.resident_deletion(created_resident_id)
+    assert all(item["resident_id"] != created_resident_id for item in published)
+    from management_common.state import deletions
     from management_portal.resources.workspace.store import get_workspace_store
-    workspaces = get_workspace_store().rows([owned_workspace_id, shared_workspace_id], include_deleted=True)
-    assert workspaces[owned_workspace_id]["deleted_at"]
-    assert workspaces[shared_workspace_id]["deleted_at"] is None
-    assert all(not item["descriptor"]["resource_id"].startswith("workspace_") for item in projections)
+    store = get_workspace_store()
+    with store.database.read() as connection:
+        assert deletions.get(connection, "workspace", owned_workspace_id)
+        assert deletions.get(connection, "workspace", shared_workspace_id) is None
 
 
 def test_deleted_resident_cleanup_failure_retries_without_resurrecting_identity(

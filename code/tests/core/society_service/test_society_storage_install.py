@@ -42,7 +42,7 @@ def test_fresh_install_and_read_only_consumers(namespace):
     dsn = psycopg.conninfo.make_conninfo(db.dsn, options='-c default_transaction_read_only=on')
     with using_configuration(replace(config, database_url=dsn)):
         assert LineageDataStore().residents.all_residents() == []
-        assert ResidentContextStore().worker_lease() == {}
+        assert ResidentContextStore().inactive_resident_ids() == []
         assert ServiceInvocationStore().get(
             {'created_by': 'reader', 'search_id': 'absent', 'run_generation': 1}, 'knowledge') is None
     with db.transaction() as connection:
@@ -53,12 +53,17 @@ def test_fresh_install_and_read_only_consumers(namespace):
 
 
 def test_main_install_failure_precedes_workers_and_listener(namespace, monkeypatch, tmp_path):
-    # The Workspace owner has not installed its table, so the Lineage FK fails.
+    from management_portal.society_service import startup
+
+    def fail_install():
+        raise RuntimeError("storage installation failed")
+
+    monkeypatch.setattr(startup, "install", fail_install)
     socket = tmp_path / 'society.sock'
     monkeypatch.setattr(sys, 'argv', ['society', '--socket', str(socket)])
     monkeypatch.setattr(server, 'get_lineage_data_store', lambda: pytest.fail('business store opened'))
     monkeypatch.setattr(server, 'SocietyServiceServer', lambda *a, **kw: pytest.fail('server constructed'))
-    with pytest.raises((psycopg.errors.UndefinedTable, psycopg.errors.InvalidSchemaName), match='workspace'):
+    with pytest.raises(RuntimeError, match='storage installation failed'):
         server.main()
     assert not socket.exists()
     db = portal_database(schema='society')
@@ -109,18 +114,25 @@ def test_native_graph_and_handoff_compare_against_encoded_writes(namespace):
             connection.execute("UPDATE lineage_edges SET config_json=%s", ('{invalid}',))
 
 
-def test_native_input_grant_and_nonempty_quota_override(namespace):
+def test_native_input_grant_and_nonempty_quota_override(namespace, tmp_path):
     from management_portal.society_service.resident import input_scope as resident_input_scope, storage as resident_storage
 
     get_workspace_store().install()
     state = LineageDataStore()
     state.install()
     rid = 'resident_000000000001'
+    from management_common.state import deletions
+    with portal_database(schema='resource_registry').install_schema() as c:
+        deletions.initialize(c)
+    workspaces = get_workspace_store()
+    with workspaces.database.transaction() as c:
+        c.execute(f"INSERT INTO {workspaces.table}(workspace_id,path,title,owner_id,created_at,updated_at) "
+                  "VALUES (%s,%s,'fixture',%s,now(),now())", ('workspace_000000000001', str(tmp_path), rid))
     with state.database.transaction() as connection:
-        connection.execute('INSERT INTO residents(resident_id,deleted_at) VALUES (%s,now())', (rid,))
-        connection.execute('INSERT INTO resident_execution_configuration(resident_id) VALUES (%s)', (rid,))
+        connection.execute('INSERT INTO residents(resident_id,owned_workspace_id) VALUES (%s,%s)',
+                           (rid, 'workspace_000000000001'))
         for document, expected in [(None, []), (' { } ', []), ('{"reserve":5}', [rid])]:
-            connection.execute('UPDATE resident_execution_configuration SET quota_reserve_override_json=%s WHERE resident_id=%s',
+            connection.execute('UPDATE residents SET quota_reserve_override_json=%s WHERE resident_id=%s',
                                (document, rid))
             assert resident_storage.quota_override_resident_ids(connection) == expected
     grant = {'resident_id': rid, 'message_id': 'message_a', 'actor': 'user_a'}

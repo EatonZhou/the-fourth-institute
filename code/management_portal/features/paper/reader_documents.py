@@ -1,5 +1,4 @@
 """The current registered PDF and the annotations on its content digest."""
-from contextlib import contextmanager
 from dataclasses import asdict
 import hashlib
 import json
@@ -9,13 +8,15 @@ import secrets
 import stat
 
 from management_common.domain_database import DomainDatabase
+from management_common.portal.database import portal_database
+from management_common.state import deletions
 from .pdf import _has_pdf_header
 from .reader_annotations import AnnotationStore, Attachment, Conflict, purge_paper_records
 
 DDL = """
 CREATE TABLE IF NOT EXISTS reader_attachment_heads (
  paper_id text PRIMARY KEY, attachment_id text UNIQUE NOT NULL,
- active_version text, signature text, deleting boolean NOT NULL DEFAULT false
+ active_version text, signature text
 );
 """
 
@@ -29,19 +30,33 @@ def _signature(path, info):
                        info.st_mtime_ns, info.st_ctime_ns])
 
 
+def reader_gate(paper, database=None):
+    """Serialize Reader work, unregister and deferred cleanup for the same Paper."""
+    if database is None:
+        database = portal_database(schema='paper')
+    identity = f'{database.schema}:paper-reader-lifecycle:{paper}'
+    key = int.from_bytes(hashlib.sha256(identity.encode()).digest()[:8], 'big', signed=True)
+    return database.advisory_lock(key)
+
+
+def cleanup_reader(objects, cause):
+    """Remove only the Reader rows owned by this committed Paper deletion."""
+    database = DomainDatabase('paper', 'reader_service', DDL)
+    for obj in objects:
+        paper = obj['resource_id']
+        with reader_gate(paper, database.database), database.transaction() as conn:
+            marker = deletions.get(conn, 'paper', paper)
+            if obj['kind'] != 'paper' or not marker or marker['cause'] != cause:
+                raise ValueError('Reader cleanup requires the matching Paper deletion')
+            purge_paper_records(conn, paper)
+            conn.execute('DELETE FROM reader_attachment_heads WHERE paper_id=%s', (paper,))
+
+
 class ReaderService:
-    def __init__(self, *, locate, authorize, deleted, lifecycle_state=None):
+    def __init__(self, *, locate, authorize, deleted):
         self.locate, self.authorize, self.deleted = locate, authorize, deleted
-        self.lifecycle_state = lifecycle_state
         self.database = DomainDatabase('paper', 'reader_service', DDL)
         self.annotations = AnnotationStore(authenticate=lambda actor: actor, resolve_attachment=self._resolve)
-
-    @contextmanager
-    def _gate(self, paper):
-        identity = f'{self.database.database.schema}:paper-reader-lifecycle:{paper}'
-        key = int.from_bytes(hashlib.sha256(identity.encode()).digest()[:8], 'big', signed=True)
-        with self.database.database.advisory_lock(key):
-            yield
 
     def _source(self, actor, paper):
         self.authorize(actor, paper)
@@ -51,16 +66,13 @@ class ReaderService:
 
     def _head(self, paper):
         with self.database.read() as conn:
-            return conn.execute("""SELECT attachment_id,active_version,signature,deleting
+            return conn.execute("""SELECT attachment_id,active_version,signature
                                 FROM reader_attachment_heads WHERE paper_id=%s""", (paper,)).fetchone()
 
     def open(self, actor, paper, *, include_annotations=True):
-        with self._gate(paper):
+        with reader_gate(paper, self.database.database):
             path = self._source(actor, paper)
             head = self._head(paper)
-            if head and head['deleting']:
-                if self._recover(paper) != 'active':
-                    raise Conflict('Paper deletion in progress')
             signature = _signature(path, path.stat())
             if not head or head['signature'] != signature:
                 with path.open('rb') as stream:
@@ -88,22 +100,22 @@ class ReaderService:
         paper = selector['paper_id']
         path = self._source(actor, paper)
         head = self._head(paper)
-        if not head or head['deleting'] or head['attachment_id'] != selector['attachment_id']:
+        if not head or head['attachment_id'] != selector['attachment_id']:
             raise KeyError('Document missing')
         if head['active_version'] != selector['attachment_version'] or head['signature'] != _signature(path, path.stat()):
             raise Conflict('Active PDF version changed')
         return Attachment(**selector)
 
     def read(self, actor, document):
-        with self._gate(document['paper_id']):
+        with reader_gate(document['paper_id'], self.database.database):
             return self.annotations.read(actor, document)
 
     def commit(self, actor, batch):
-        with self._gate(batch['paper_id']):
+        with reader_gate(batch['paper_id'], self.database.database):
             return self.annotations.commit(actor, batch)
 
     def pdf(self, actor, document):
-        with self._gate(document['paper_id']):
+        with reader_gate(document['paper_id'], self.database.database):
             self._resolve(actor, document)
             path = self._source(actor, document['paper_id'])
             stream = path.open('rb')
@@ -118,56 +130,10 @@ class ReaderService:
     def has_data(self, paper):
         return bool(self._head(paper))
 
-    def delete_if_used(self, paper, unregister):
-        with self._gate(paper):
-            if not self.has_data(paper):
-                return unregister()
-            with self.database.transaction() as conn:
-                conn.execute("UPDATE reader_attachment_heads SET deleting=true WHERE paper_id=%s", (paper,))
-            try:
-                return unregister()
-            finally:
-                self._recover(paper)
-
-    def _recover(self, paper):
-        state = self.lifecycle_state(paper) if self.lifecycle_state else ('deleted' if self.deleted(paper) else 'unknown')
-        with self.database.transaction() as conn:
-            if state == 'deleted':
-                purge_paper_records(conn, paper)
-                conn.execute("DELETE FROM reader_attachment_heads WHERE paper_id=%s", (paper,))
-                return 'done'
-            if state == 'active':
-                conn.execute("UPDATE reader_attachment_heads SET deleting=false WHERE paper_id=%s", (paper,))
-                return 'active'
-        return 'pending'
-
-    def recover_delete(self, paper):
-        with self._gate(paper):
-            head = self._head(paper)
-            return self._recover(paper) if head and head['deleting'] else 'none'
-
-    def recover_pending_deletions(self, limit=100):
-        if type(limit) is not int or not 1 <= limit <= 1000:
-            raise ValueError('Invalid recovery limit')
-        with self.database.read() as conn:
-            rows = conn.execute("SELECT paper_id FROM reader_attachment_heads WHERE deleting ORDER BY paper_id LIMIT %s",
-                                (limit,)).fetchall()
-        results = []
-        for (paper,) in rows:
-            try:
-                results.append({'paper_id': paper, 'state': self.recover_delete(paper)})
-            except Exception as error:
-                results.append({'paper_id': paper, 'state': 'pending', 'error': type(error).__name__})
-        return results
-
 
 def reader_for_store(store):
     """Bind Reader operations to the same library that owns the Paper."""
     from management_portal.resources.directory.registrations import is_deleted
-    def lifecycle_state(paper_id):
-        from management_portal.resources.registry_store import get_registry_store
-        if is_deleted(paper_id): return 'deleted'
-        return 'active' if get_registry_store().get('paper', paper_id) else 'unknown'
     def registered_paper(paper_id):
         found = store.manifest_for_paper_id(paper_id, allow_scan=False, registered_only=True)
         if not found: raise KeyError(paper_id)
@@ -190,4 +156,4 @@ def reader_for_store(store):
         return web_resources._require_resource(paper, actor)
 
     return ReaderService(locate=locate, authorize=authorize,
-                         deleted=is_deleted, lifecycle_state=lifecycle_state)
+                         deleted=is_deleted)

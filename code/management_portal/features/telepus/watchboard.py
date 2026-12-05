@@ -156,3 +156,5 @@ def remove_user_contacts(username: str) -> list[str]:
 def cleanup_deleted_users(objects, cause):
     for user in objects:
         remove_user_contacts(user["resource_id"])
+    from .derived_rows import cleanup_objects
+    cleanup_objects(objects, cause)

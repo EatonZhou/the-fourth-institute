@@ -100,8 +100,8 @@ def test_missing_fence_rejects_before_files_or_claims(moving):
     source, target, database, bind, update = moving
     with database.transaction() as c:
         assert c.execute("SELECT tgenabled FROM pg_trigger WHERE tgrelid='resident_workspace_bindings'::regclass "
-                         "AND tgname='workspace_binding_move_v3'").fetchone()[0] == 'A'
-        c.execute('ALTER TABLE resident_workspace_bindings DISABLE TRIGGER workspace_binding_move_v3')
+                         "AND tgname='workspace_binding_move'").fetchone()[0] == 'A'
+        c.execute('ALTER TABLE resident_workspace_bindings DISABLE TRIGGER workspace_binding_move')
     try:
         mover = DirectoryMoveStore()
         with pytest.raises(ValueError, match='fence v3'):
@@ -113,7 +113,7 @@ def test_missing_fence_rejects_before_files_or_claims(moving):
         # The owner schema is reused by later cases; restore this deliberate
         # sabotage without asking runtime constructors to repair it.
         with database.transaction() as c:
-            c.execute('ALTER TABLE resident_workspace_bindings ENABLE ALWAYS TRIGGER workspace_binding_move_v3')
+            c.execute('ALTER TABLE resident_workspace_bindings ENABLE ALWAYS TRIGGER workspace_binding_move')
 
 
 def test_absent_participant_refuses_direct_prepare(moving, monkeypatch):

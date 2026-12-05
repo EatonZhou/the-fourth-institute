@@ -1,6 +1,8 @@
 """Durable release inputs and runs. IDs here are local operation identities."""
 from __future__ import annotations
 
+from management_common.tasks import store as task_store
+
 from management_common.feature_contributions import contribution
 from management_common.portal.database import portal_database_url
 from management_common.runtime_configuration import configuration
@@ -156,7 +158,7 @@ class ReleaseStore:
                  canonical(selected), canonical(source), mode, tau_validation, team['responsible'],
                  team['supervisor'] if mode == "full_test" else ""))
             enqueue(c, kind=tasks.KIND, task_id=run_id, subject=config_id or run_id, actor=actor, payload={"run_id":run_id})
-            tasks.write_stage(c, run_id, "awaiting_supervisor" if mode == "full_test" else "resolving")
+            tasks.write_stage(c, run_id, "awaiting_supervisor" if mode == "full_test" else "resolving", run_id=run_id)
             confirmed("StartReleaseRun", {"request_key": request_key}, {"run_id": run_id}, connection=c)
             return {**record(c.execute(f"SELECT * FROM {tasks.runs()} run WHERE run_id=%s", (run_id,)).fetchone()), "replayed": False}
 
@@ -188,9 +190,8 @@ class ReleaseStore:
                                    subject=run["config_id"] or run_id, actor=run["actor"],
                                    payload={"run_id":run_id}):
                         raise ValueError("Cannot resume an earlier release attempt")
-                    c.execute(f"""UPDATE {tasks.tasks()} SET state='cancelled',ended_at=now(),updated_at=now(),
-                              lease_owner=NULL,lease_until=NULL,last_error='Superseded by a new attempt'
-                              WHERE kind=%s AND task_id=%s AND ended_at IS NULL""", (tasks.KIND,task_id))
+                    task_store.record(c, tasks.KIND, task_id, terminal="cancelled", states=task_store.OPEN_STATES,
+                                      values={"last_error": "Superseded by a new attempt"})
                     task_id = next_task
                 elif run["state"] in tasks.TERMINALS:
                     raise ValueError("Start a new attempt after a terminal result")
@@ -218,5 +219,5 @@ class ReleaseStore:
                 reason = "Responsible Resident must correct the release configuration and start a new run"
             elif state == "failed":
                 reason = str(evidence.get("reason") or evidence.get("error") or stage)
-            tasks.write_stage(c, task_id, state, reason=reason)
+            tasks.write_stage(c, task_id, state, run_id=run_id, reason=reason)
         return self.get_run(run_id)

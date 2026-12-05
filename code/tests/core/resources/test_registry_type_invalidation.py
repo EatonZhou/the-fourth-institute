@@ -22,15 +22,15 @@ def changed(before, after):
 
 @pytest.mark.parametrize('plugins,expected', [
     (False, '728b4a78bf4827a9741c7196af4bd6dbbc4d8c37e77239982d81309d9eb6e2d7'),
-    (True, 'c626f25c4015eb2db5776788b1be4f0c5fd4694c7ee181b848684b6b1ebbafba'),
+    (True, 'bbf7cf44a071549de9732c298629681a0c771af86c7ae7b3e88fef7e84f74713'),
 ])
 def test_published_legacy_checkpoints(plugins, expected, monkeypatch):
     registry = registries.get_registry_store()
     monkeypatch.setattr(registry, 'revisions', lambda keys: {key: len(key) + 20 for key in keys})
     contributions = [entry for entry in registries.contributions('resource.registry_projection')
-                     if plugins and entry[1].resource_type in {'article', 'report', 'deliverable'}]
-    if plugins and len(contributions) != 3:
-        pytest.skip('full 1b14ceef1 plugin set is not installed')
+                     if plugins and entry[1].resource_type in {'article', 'report'}]
+    if plugins and len(contributions) != 2:
+        pytest.skip('Article and Report providers are required')
     monkeypatch.setattr(registries, 'contributions', lambda hook: contributions)
     adapter = registries.ResourceRegistryAdapter()
     assert adapter.legacy_fingerprint() == expected

@@ -3,6 +3,8 @@
 No Resident route, daemon scheduler, browser identity, or provider credentials.
 Only the existing ExecutionService executes DeepSeek model requests.
 """
+from management_common.tasks import store as task_store
+
 from .task_queue import WAIT_FOR_EXPIRY
 from management_common.runtime_configuration import configuration as process_configuration
 import hashlib
@@ -147,9 +149,7 @@ class ReaderTranslationService:
     def _save(self, task, token, *, progress=None, facts=None):
         with self.database.transaction() as db:
             job_records.lock_attempt(db, token)
-            db.execute(f"""UPDATE {job_records.tasks()} SET progress=progress || %s,payload=payload || %s,
-                updated_at=clock_timestamp() WHERE kind='paper-translation' AND task_id=%s""",
-                (Jsonb(progress or {}), Jsonb(facts or {}), task))
+            task_store.record(db, "paper-translation", task, merge={"progress": progress or {}, "payload": facts or {}})
 
     def _cancelled(self, context, task):
         if self.cache.get(context, task)["status"] in {"succeeded", "failed", "cancelled"}:
@@ -401,7 +401,7 @@ class ReaderTranslationService:
         value = self.cache.get(context, task)
         if value['status'] in ('succeeded', 'failed', 'cancelled'): return self.view(context, task)
         with self.database.transaction() as db:
-            db.execute(f"UPDATE {job_records.tasks()} SET cancel_requested_at=coalesce(cancel_requested_at,clock_timestamp()) WHERE kind='paper-translation' AND task_id=%s AND state IN ('queued','running')", (task,))
+            task_store.record(db, "paper-translation", task, states=("queued", "running"), cancelled_at=task_store.NOW, touch=False)
         return self._drive(context, task)
 
 

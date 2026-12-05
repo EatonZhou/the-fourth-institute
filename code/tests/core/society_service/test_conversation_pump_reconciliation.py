@@ -57,8 +57,9 @@ def test_rescan_missed_notification_then_drain_through_listener_reconnect(monkey
         writer.execute("""CREATE TABLE conversation_events(resident_id text,cursor bigint,event_type text,
                        occurred_at timestamptz default now(),payload_json jsonb default '{}',
                        primary key(resident_id,cursor))""")
-        changes.track(writer, "public", "conversation_events", stream="conversation",
-                      key="resident_id", events=("INSERT",), fixed_scope="public")
+        source = next(rule for rule in changes.STATE.stream_sources if rule.table == "society.conversation_events")
+        for ddl in changes.source_ddl("public", source):
+            writer.execute(ddl)
 
     def append(*residents):
         with psycopg.connect(dsn) as writer:

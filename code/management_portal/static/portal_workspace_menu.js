@@ -87,7 +87,7 @@
           execute("ResolveResource", {address: id}), execute("GetResourceType", {resource_type: "workspace"}),
         ]);
         if (destroyed || epoch !== sequence) return;
-        if (resolved.target?.exists === false || resolved.resource?.attributes?.status === "deleted") throw new Error(t("Workspace 已不存在。"));
+        if (resolved.target?.exists === false) throw new Error(t("Workspace 已不存在。"));
         acceptResource(resolved.resource);
         setDirectoryStatus(resolved.target?.directory_status);
         writable = type.updatable === true && resolved.operations?.includes("update") === true;

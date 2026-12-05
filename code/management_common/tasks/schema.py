@@ -61,7 +61,7 @@ def install_schema(c):
         f"CREATE UNIQUE INDEX IF NOT EXISTS tasks_queued_merge ON {s}.tasks(kind,merge_key) WHERE {MERGEABLE}"
     )
     c.execute(f"CREATE INDEX IF NOT EXISTS tasks_merged_ids ON {s}.tasks USING gin(merged_inputs) WHERE merged_inputs <> '{{}}'")
-    # DB triggers also cover changes made directly inside an owning domain's transaction.
+    install_cascade_cancellation(c)
     c.execute(f"""CREATE OR REPLACE FUNCTION {s}.notify_task_change() RETURNS trigger LANGUAGE plpgsql AS $$
     DECLARE identity_hint text;
     BEGIN
@@ -113,3 +113,13 @@ def constraint_rules():
 
 def constraints():
     return ", ".join(f"CONSTRAINT {name} CHECK ({rule})" for name, rule in constraint_rules().items())
+
+
+def install_cascade_cancellation(c):
+    s = schema()
+    # FK cascades run inside PostgreSQL. Their owner triggers use this task
+    # store entry point to settle selected rows in the same transaction.
+    c.execute(f"""CREATE OR REPLACE FUNCTION {s}.cancel_active_task(task_kind text, identity text)
+        RETURNS void LANGUAGE sql AS $$ UPDATE {s}.tasks SET state='cancelled',lease_owner=NULL,
+        lease_until=NULL,ended_at=now(),updated_at=now() WHERE kind=task_kind AND task_id=identity
+        AND state IN {ACTIVE} $$""")

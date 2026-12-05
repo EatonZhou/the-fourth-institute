@@ -135,19 +135,6 @@ class WorkspaceStore:
         guard_new_table(connection, table=self.table, kind='workspace', key='workspace_id',
                         watched=['path','owner_id'])
 
-    def lifecycle_facts(self, ids: Iterable[str]):
-        """Current deletion facts without decoding or locating workspace paths."""
-        ids = list(dict.fromkeys(ids))
-        if not ids:
-            return {}
-        with self.database.read() as connection:
-            rows = connection.execute(
-                f"SELECT workspace_id AS resource_id,'active' AS status,NULL::timestamptz AS deleted_at FROM {self.table} WHERE workspace_id=ANY(%s) "
-                f"UNION ALL SELECT resource_id,'deleted',deleted_at FROM {deletions.table()} WHERE kind='workspace' AND resource_id=ANY(%s)",
-                (ids,ids),
-            ).fetchall()
-        return {row['resource_id']: dict(row) for row in rows}
-
     def rows(self, ids: Iterable[str], *, connection=None, include_deleted=False):
         ids = list(dict.fromkeys(ids))
         if not ids:
@@ -421,19 +408,16 @@ class WorkspaceStore:
 
     @staticmethod
     def descriptor(row):
-        deleted = row.get("status") == "deleted"
         return {
             "schema": "tfi.collaboration-descriptor.v2",
             "resource_id": row["workspace_id"], "title": row["title"], "summary": row["summary"],
-            "status": "deleted" if deleted else "active",
-            "attributes": {**({} if deleted else {"path": located_path(row["path"])}),
+            "attributes": {"path": located_path(row["path"]),
                            "directory": {"owner_id": row['owner_id']},
                            # The registrant (relation 创建者); Portal-created Workspaces have none.
                            **({"created_by": row["created_by"]} if row.get("created_by") else {}),
                            **({"created_for": row["created_for"]} if row.get("created_for") else {})},
             "relations": [], "project_ids": [],
             "created_at": row["created_at"], "updated_at": row["updated_at"],
-            "deleted_at": row.get("deleted_at") or "",
         }
 
     def descriptors(self, ids=None, *, connection=None):
@@ -455,7 +439,7 @@ class WorkspaceStore:
             return {row["workspace_id"]: self.descriptor(decode_times(row, ('created_at', 'updated_at')))
                     for row in rows}
         return {wid: self.descriptor(row) for wid, row in
-                self.rows(ids, connection=connection, include_deleted=True).items()}
+                self.rows(ids, connection=connection).items()}
 
 
 @lru_cache(maxsize=16)

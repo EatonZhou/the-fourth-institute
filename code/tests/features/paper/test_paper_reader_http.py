@@ -117,7 +117,12 @@ window.ready=true;window.openDocument=async()=>{window.transport=await openHttpD
         assert result.returncode == 0, result.stdout + result.stderr
         print(result.stdout.strip())
         revoked.clear()
-        service.delete_if_used('paper_fixture', lambda: deleted.add('paper_fixture'))
+        from management_common.state import deletions
+        from management_portal.features.paper.reader_documents import cleanup_reader
+        with service.database.transaction() as conn:
+            deletions.record(conn, 'paper', 'paper_fixture', cause='http-delete', deleted_by='a')
+        deleted.add('paper_fixture')
+        cleanup_reader([{'kind': 'paper', 'resource_id': 'paper_fixture'}], 'http-delete')
         with service.database.read() as db:
             assert db.execute('SELECT count(*) FROM reader_annotations').fetchone()[0] == 0
         assert source.exists()  # physical bundle deletion is owned by the existing formal cleanup queue

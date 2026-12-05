@@ -307,18 +307,11 @@ def test_worker_stops_share_a_single_grace_period():
 
 def test_running_workers_keep_their_lease_until_they_exit(database_environment):
     """仍在运行的工作线程直到退出前继续持有租约"""
-    from management_portal.society_service.resident_context.worker import ResidentContextWorker
     from management_portal.society_service.script_runs import worker as scripts
 
     def unexpected(*args, **kwargs):
         raise AssertionError("running worker released its lease")
 
-    thread = SimpleNamespace(join=lambda **kwargs: None, is_alive=lambda: True)
-    context = SimpleNamespace(store=SimpleNamespace(release_worker_lease=unexpected))
-    resident_worker = ResidentContextWorker(context)
-    resident_worker._thread = thread
-    resident_worker.stop(timeout=0)
-    assert resident_worker._stop.is_set()
     from management_common.tasks import store
     from management_portal.resources.business_tasks_runtime import Scanner
     entered, release = threading.Event(), threading.Event()

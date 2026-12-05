@@ -280,7 +280,7 @@ def consume(record: Mapping[str, Any], items: list[Mapping[str, Any]], *, reques
     repository = resident_conversation_stream.get_repository()
     # A committed trace append can be replayed. Keep the Mailbox receipt until
     # the same Society transaction has also recorded consumption.
-    with repository.events.protocol_scope(resident_id), get_lineage_data_store().database.transaction():
+    with repository.events.protocol_scope(resident_id, transactional=True), get_lineage_data_store().database.transaction():
         for message_id in _deliver(record, message_ids, request_message_id):
             repository.set_input_state(resident_id, message_id, "completed")
 

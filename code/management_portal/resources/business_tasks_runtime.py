@@ -46,8 +46,9 @@ def register(kind, run, on_expired, *, on_cancel=None):
 
 
 class Scanner:
-    def __init__(self, handlers, owner_service="Web"):
+    def __init__(self, handlers, owner_service="Web", leadership_changed=None):
         self.owner_service = owner_service
+        self.leadership_changed = leadership_changed
         self.woken = threading.Event()
         self.worker_lock = threading.Lock()
         self.listener = threading.Thread(target=self._listen, name="business-task-wakeup", daemon=True)
@@ -61,6 +62,7 @@ class Scanner:
         # business I/O and acknowledge their own attempt on a separate connection.
         self.workers = []
         self.completed = set()
+        self.lease_expires_at = 0.0
         self.renew_at = 0.0
         self.leader = False
         self.subscribed = threading.Event()
@@ -116,22 +118,29 @@ class Scanner:
                     timeout = min(timeout, max(0, self.due_at - now))
                 self.woken.wait(timeout)
         finally:
+            self.leader = False
+            if self.leadership_changed:
+                self.leadership_changed()
             with self.database.transaction() as connection:
                 store.release_scanner(connection, self.owner, owner_service=self.owner_service)
 
     def _renew(self, now):
         if now < self.renew_at:
             return False
-        previous = self.leader
-        self.leader = False
+        was_leader = self.leader
+        continuously_owned = was_leader and now < self.lease_expires_at
         with self.database.transaction() as connection:
             active = [job for job, worker in self.workers if worker.is_alive()]
             if active:
                 store.renew(connection, active, LEASE_SECONDS)
             elected = store.elect(connection, self.owner, LEASE_SECONDS, owner_service=self.owner_service)
+        self.lease_expires_at = now + LEASE_SECONDS if elected else 0.0
         self.leader = elected
         self.renew_at = now + LEASE_SECONDS / 3
-        return elected and not previous
+        gained = elected and not continuously_owned
+        if self.leadership_changed and (elected != was_leader or gained):
+            self.leadership_changed()
+        return gained
 
     def _scan(self):
         self._renew(time.monotonic())
@@ -144,18 +153,7 @@ class Scanner:
         with self.database.transaction() as connection:
             # Default cancellation needs no callback. A live attempt resolves its
             # own request through fenced finish(); abandoned attempts are reclaimable.
-            connection.execute(
-                """WITH requested AS (
-                    SELECT kind, task_id FROM tasks WHERE owner_service=%s
-                      AND state IN ('queued','running','expiring') AND cancel_requested_at IS NOT NULL
-                      AND NOT (kind = ANY(%s))
-                      AND (lease_until IS NULL OR lease_until <= statement_timestamp())
-                    ORDER BY cancel_requested_at, kind, task_id LIMIT %s FOR UPDATE SKIP LOCKED)
-                   UPDATE tasks t SET state='cancelled', ended_at=clock_timestamp(),
-                      updated_at=clock_timestamp(), lease_owner=NULL, lease_until=NULL
-                   FROM requested r WHERE (t.kind,t.task_id)=(r.kind,r.task_id)""",
-                (self.owner_service, list(self.cancel_handlers), RUN_SLOTS),
-            )
+            store.settle_cancellations(connection, self.owner_service, self.cancel_handlers, RUN_SLOTS)
             # Expiry has independent capacity so a stalled run cannot prevent
             # its own deadline callback from persisting a business terminal.
             jobs = store.claim(connection, self.owner, self.handlers, expired=True,
@@ -266,6 +264,13 @@ class Scanner:
 _SCANNERS = {}
 
 
+def holds_scanner_lease(owner_service):
+    with _REGISTRY_LOCK:
+        scanner = _SCANNERS.get(owner_service)
+        return bool(scanner and scanner.leader and not scanner.stopping.is_set()
+                    and time.monotonic() < scanner.lease_expires_at)
+
+
 def advance(kind, task_id):
     """After commit, attempt local dispatch; the durable scanner handles contention."""
     with _REGISTRY_LOCK:
@@ -273,7 +278,12 @@ def advance(kind, task_id):
     return any(scanner.advance(kind, task_id) for scanner in scanners)
 
 
-def service_lifespan(owner_service, contributors=None):
+def local_scanner(owner_service):
+    with _REGISTRY_LOCK:
+        return _SCANNERS[owner_service]
+
+
+def service_lifespan(owner_service, contributors=None, *, leadership_changed=None):
     from management_common.feature_contributions import contributions
     hook = "business_tasks.handlers" if owner_service == "Web" else f"business_tasks.handlers.{owner_service}"
     if contributors is None:
@@ -294,7 +304,7 @@ def service_lifespan(owner_service, contributors=None):
     finally:
         _LOADING.reset(registration)
     with _REGISTRY_LOCK:
-        scanner = Scanner(handlers, owner_service)
+        scanner = Scanner(handlers, owner_service, leadership_changed)
         if owner_service in _SCANNERS:
             raise RuntimeError(f"Duplicate task scanner: {owner_service}")
         scanner.start()

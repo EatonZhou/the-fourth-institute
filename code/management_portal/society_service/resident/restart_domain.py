@@ -799,7 +799,7 @@ def _configure_session_target(restart: _SessionRestart) -> dict[str, Any]:
     # Reuse full Fork's canonical context and first-input seed. This Resident
     # already owns its trace: no child identity or summary history is needed.
     resident_fork_context.require_snapshot(execution_port.agent_context_snapshot(resident_id))
-    with resident_record_domain.state_lock(resident_id):
+    with resident_record_domain.state_lock(resident_id, transactional=False):
         current = copy.deepcopy(resident_record_domain.find_resident(resident_id) or {})
         if not current:
             raise KeyError("resident not found")
@@ -980,7 +980,7 @@ def resume_resident_session_restart(step: dict[str, Any]) -> None:
     _record_session_restart_phase(resident_id, state["restart_id"], "switching" if not failure else "failed")
     prepared = resident_backend.session_record_for_binding(prepared_id)
     replacement = None
-    with resident_record_domain.state_lock(resident_id):
+    with resident_record_domain.state_lock(resident_id, transactional=False):
         current = copy.deepcopy(resident_record_domain.find_resident(resident_id) or {})
         if (current.get("session_restart") or {}).get("restart_id") != state["restart_id"]:
             raise ValueError("Resident session restart identity changed")

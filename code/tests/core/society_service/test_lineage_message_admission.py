@@ -29,7 +29,7 @@ def test_route_preparation_releases_authority_and_fences_changed_route(tmp_path,
     preparing, resume, entered, release_commit = (Event() for _ in range(4))
     messages, receipts = [], []
     def authority(_):
-        return locks.execution_authority(lid, root=tmp_path)
+        return locks.execution_authority(lid)
     def send(node, prompt, actor, *, message_id, **kwargs):
         assert lid not in locks._OWNERS
         preparing.set()
@@ -48,10 +48,10 @@ def test_route_preparation_releases_authority_and_fences_changed_route(tmp_path,
         resident=SimpleNamespace(send_node_message=send, register_program_agent_invocation=register),
     )
     monkeypatch.setattr(owner, '_compiled_program', lambda g: g['program'])
-    monkeypatch.setattr(owner.wire_delivery_budget, 'reserve', lambda *a: {'status': 'reserved'})
+    monkeypatch.setattr(owner.wire_delivery_budget, 'reserve', lambda *a: {'status': 'reserved', 'instruction_id': 'inst_lin_0123456789abcdef0123'})
     monkeypatch.setattr(owner.wire_delivery_budget, 'accept', lambda *a: None)
     monkeypatch.setattr(owner.wire_delivery_budget, 'release', lambda *a: None)
-    monkeypatch.setattr(owner.lineage_instruction_context, 'resident_context', lambda *a, **k: None)
+    monkeypatch.setattr(owner.lineage_instruction_context, 'resident_context', lambda *a, **k: SimpleNamespace(caller='sample_admin'))
     monkeypatch.setattr(family_familize, 'facade_speaking_to', lambda *a: '')
     event = lineage_primitives.make_event('manual.triggered', payload={})
     invocation = {'source_wire_id': 'wire_test', 'source_id': 'source', 'prompt': 'hello',
@@ -99,13 +99,13 @@ def test_real_intake_commits_under_guard_and_prepares_outside_it(input_delivery,
     valid, accepted = [True], []
     @contextmanager
     def guard():
-        with locks.execution_authority(lid, root=tmp_path):
+        with locks.execution_authority(lid):
             if not valid[0]:
                 raise OperationError('route changed', commit_state='not_committed')
             yield
     def prepare(*a, **kw):
         assert lid not in locks._OWNERS
-        with locks.execution_authority(lid, root=tmp_path):
+        with locks.execution_authority(lid):
             valid[0] = outcome != 'cancelled'
         return {}
     def accept(identity):

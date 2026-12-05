@@ -6,6 +6,8 @@ from __future__ import annotations
 import re
 
 from management_common.state import reads
+from management_portal.hatg import isa_client
+from management_portal.hatg.contracts import InstructionError
 
 from management_portal.web.views import agent_conversation_index_backend, mailbox_sources; from management_portal.society_service.conversation import read_state as conversation_read_state; from management_portal.web import web_clients, web_read_caches
 from management_portal.web.http_timing import timed_call
@@ -69,15 +71,26 @@ def _agent_conversation_payload(
     if resident_id:
         try:
             timed_call("portal_conv_identity", web_clients.resident_api.resolve_resident_identity, resident_id, actor_id)
+        except KeyError:
+            # Live lookup also conceals inaccessible identities. Only a
+            # caller-authorized deletion record justifies permanent eviction.
+            try:
+                isa_client.call(actor_id, "GetDeletedResidentHistory",
+                                {"resident_id": resident_id, "section": "identity"})
+            except InstructionError as error:
+                if error.code not in ("instruction.not_found", "instruction.forbidden"):
+                    raise
+                target_state = "missing"
+            else:
+                target_state = "deleted"
+        except PermissionError:
+            target_state = "forbidden"
+        else:
             target_state = "present"
             resident_cursor = timed_call("portal_conv_cursor", agent_conversation_index_backend.canonical_resident_cursor,
                 actor_id,
                 resident_id,
             )
-        except KeyError:
-            target_state = "deleted"
-        except PermissionError:
-            target_state = "forbidden"
     page = (
         timed_call("portal_conv_entries", agent_conversation_index_backend.build_entries_page,
             actor_id, page_size=page_size, page_token=page_token,

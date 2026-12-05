@@ -146,8 +146,15 @@ def test_reader_delete_uses_installed_tables_atomically(configured, monkeypatch)
     from management_portal.features.paper import reader_service as service, reader_documents as documents, reader_annotations as annotations
     for owner in (service, annotations): owner.install()
     reader = service.ReaderService(locate=lambda p: None, authorize=lambda a,p: None, deleted=lambda p: True)
+    from management_common.portal.database import portal_database
+    from management_common.state import deletions
+
+    with portal_database(schema='resource_registry').install_schema() as conn:
+        deletions.initialize(conn)
+        deletions.record(conn, 'paper', 'paper_a', cause='cleanup', deleted_by='fixture')
+    objects = [{'kind': 'paper', 'resource_id': 'paper_a'}]
     with reader.database.transaction() as conn:
-        conn.execute("INSERT INTO reader_attachment_heads(paper_id,attachment_id,deleting) VALUES ('paper_a','attachment_a',true)")
+        conn.execute("INSERT INTO reader_attachment_heads(paper_id,attachment_id) VALUES ('paper_a','attachment_a')")
     original = documents.purge_paper_records
     def fail_after_purge(conn, paper):
         original(conn, paper)
@@ -155,9 +162,9 @@ def test_reader_delete_uses_installed_tables_atomically(configured, monkeypatch)
     with patch.object(DomainDatabase, 'install', side_effect=AssertionError('delete called installer')):
         with monkeypatch.context() as m:
             m.setattr(documents, 'purge_paper_records', fail_after_purge)
-            with pytest.raises(RuntimeError, match='during purge'): reader.recover_delete('paper_a')
+            with pytest.raises(RuntimeError, match='during purge'): documents.cleanup_reader(objects, 'cleanup')
         with reader.database.read() as conn:
             assert conn.execute('SELECT count(*) FROM reader_attachment_heads').fetchone()[0] == 1
-        reader.recover_delete('paper_a')
+        documents.cleanup_reader(objects, 'cleanup')
         with reader.database.read() as conn:
             assert conn.execute('SELECT count(*) FROM reader_attachment_heads').fetchone()[0] == 0

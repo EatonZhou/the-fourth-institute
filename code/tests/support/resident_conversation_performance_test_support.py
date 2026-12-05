@@ -6,7 +6,6 @@ import time
 from contextlib import contextmanager
 import pytest
 from management_portal.execution.agent_data.data_store import AgentDataStore
-from management_portal.society_service import invariant_locks
 from management_portal.society_service.resident.conversation_stream import ResidentConversationRepository
 from management_portal.society_service.state_store import LineageDataStore
 from tests.support.database_test_support import guard_queries
@@ -26,7 +25,6 @@ EMPTY = "resident_333333333333"
 def history_repository(tmp_path, monkeypatch, request):
     from tests.support.execution_layer_test_support import bind_test_execution_owner
     bind_test_execution_owner(tmp_path, monkeypatch, request)
-    monkeypatch.setattr(invariant_locks, "_ROOT_PROVIDER", lambda: tmp_path)
     repository = ResidentConversationRepository(
         LineageDataStore(),
         AgentDataStore(),

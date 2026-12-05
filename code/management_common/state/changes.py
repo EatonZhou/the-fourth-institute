@@ -6,17 +6,18 @@ from psycopg import sql
 
 from management_common.portal.database import _database_schema
 from management_common.state.registry import StateDeclaration, Stream, Table
+from .stream_sources import CORE_SOURCES
 
 
 STATE = StateDeclaration(
     owner="portal_changes",
     tables=(Table("portal_changes.changes", "runtime", "clear"),),
     streams=(
-        Stream("conversation", ("society.conversation_events","society.residents"), "Society schema", "resident_id"),
-        Stream("mailbox", ("society.user_pending_requests", "society.lineage_human_notifications",
-                           "society.resident_mailbox", "agent.chat_actor_activity",
-                           "portal_ui.conversation_states"), "reader", "conversation_key"),
+        Stream("conversation", "Society schema", "resident_id"),
+        Stream("mailbox", "reader", "conversation_key"),
+        Stream("chatroom", "chatroom_id", "message_id"),
     ),
+    stream_sources=CORE_SOURCES,
 )
 
 
@@ -86,19 +87,38 @@ def install(connection):
         """).format(s=namespace, schema_name=sql.SQL(schema())))
 
 
-def track(connection, table_schema, table, *, stream, key, scope="", prefix="",
-          events=("INSERT", "UPDATE", "DELETE"), delete_keeps_object=False, lower_scope=False, fixed_scope=""):
+def source_ddl(schema_name, source):
+    """Generate the deferred trigger from the same source contract used by the audit."""
+    table = source.table.split(".")[1]
+    events = source.events.split(" OR ")
     if not events or set(events) - {"INSERT", "UPDATE", "DELETE"}:
-        raise ValueError("Invalid trigger events")
-    target = sql.Identifier(table_schema, table)
-    name = sql.Identifier("changes_" + stream.replace("-", "_"))
-    args = (stream, scope, key, prefix, "keep" if delete_keeps_object else "", "lower" if lower_scope else "", fixed_scope)
-    connection.execute(sql.SQL("DROP TRIGGER IF EXISTS {} ON {}").format(name, target))
-    connection.execute(sql.SQL("""
-        CREATE CONSTRAINT TRIGGER {} AFTER {} ON {} DEFERRABLE INITIALLY DEFERRED
-        FOR EACH ROW EXECUTE FUNCTION {}({})
-        """).format(name, sql.SQL(" OR ").join(map(sql.SQL, events)), target,
-                    qualified("track"), sql.SQL(",").join(map(sql.Literal, args))))
+        raise ValueError(f"Invalid trigger events for {table}")
+    target = sql.Identifier(schema_name, table)
+    name = sql.Identifier(source.name)
+    if source.args:
+        func = qualified("track")
+    else:
+        func = sql.Identifier(schema_name, source.function or source.name)
+    if source.body:
+        body = sql.SQL(source.body).format(record=qualified("record"), feed=qualified("changes"),
+                                          source=sql.Identifier(schema_name))
+        yield sql.SQL("CREATE OR REPLACE FUNCTION {}() RETURNS trigger LANGUAGE plpgsql "
+                                   "SET search_path=pg_catalog AS {}").format(
+            func, sql.Literal("BEGIN " + body.as_string() + " RETURN NULL; END"))
+    args = [schema_name if arg is None else arg for arg in source.args]
+    condition = sql.SQL("WHEN (" + source.condition + ")") if source.condition else sql.SQL("")
+    yield sql.SQL("DROP TRIGGER IF EXISTS {} ON {}").format(name, target)
+    yield sql.SQL(
+        "CREATE CONSTRAINT TRIGGER {} AFTER {} ON {} DEFERRABLE INITIALLY DEFERRED "
+        "FOR EACH ROW {} EXECUTE FUNCTION {}({})"
+    ).format(name, sql.SQL(source.events), target, condition, func, sql.SQL(",").join(map(sql.Literal, args)))
+
+
+def install_sources(connection, declaration, owner, schema_name=None):
+    for source in declaration.stream_sources:
+        if source.table.split(".")[0] == owner:
+            for statement in source_ddl(schema_name or _database_schema(owner), source):
+                connection.execute(statement)
 
 
 @dataclass(frozen=True)

@@ -2,6 +2,7 @@
 from pathlib import Path
 from uuid import uuid4
 
+from management_common.instance.locations import located_path
 from management_common.state import deletions
 
 from management_common.resource.lifecycle import LifecycleStore, current_lifecycle
@@ -47,7 +48,7 @@ def _audit_id(cause):
     return int(identifier) if identifier.isdecimal() else identifier
 
 
-def release(scope_id, actor, pending, *, content, root_key, original_registration, confirm_legacy=False, timeout=30):
+def release(scope_id, actor, pending, *, content, include_released=False, timeout=30):
     from . import backend
 
     lifecycle = LifecycleStore()
@@ -57,7 +58,16 @@ def release(scope_id, actor, pending, *, content, root_key, original_registratio
         raise ValueError("WALL fixture release requires the original closing scope and actor")
 
     receipts = []
-    for key in sorted(set(pending) | ({root_key} if confirm_legacy else set())):
+    keys = set(pending)
+    if include_released:
+        # Case cleanup may follow Run cleanup. Read the same generation's
+        # owner proof, including children registered below the fixture root.
+        with lifecycle.db.read() as conn:
+            keys.update(row[0] for row in conn.execute(
+                f"""SELECT a.resource_id FROM allocations a JOIN {deletions.table()} d
+                ON d.kind='wall' AND (d.resource_id,d.owner_id)=(a.resource_id,a.scope_id)
+                WHERE a.scope_id=%s AND a.released""", (scope_id,)))
+    for key in sorted(keys):
         if not lifecycle.owns(scope_id, key):
             raise ValueError(f"{key}: original allocation is required")
         def live():
@@ -66,20 +76,19 @@ def release(scope_id, actor, pending, *, content, root_key, original_registratio
         row = live()
         with store.database().read() as conn:
             deletion = deletions.get(conn, "wall", key)
-        if not row and not deletion and key != root_key:
+        if key not in pending and row:
+            raise ValueError(f"{key}: released WALL registration was replaced")
+        if not row and not deletion and key != "project-" + backend.digest(str(content)):
             continue
         parent = None
         if row:
             parent = row["project_id"]
-            path = Path(row["root"])
+            path = Path(located_path(row["root"]))
             if path.resolve() != path or not path.is_relative_to(content) or key != "project-" + backend.digest(str(path)):
                 raise ValueError(f"{key}: original WALL allocation and directory are required")
-        orphan_receipt = deletion and deletion["cause"].startswith("orphan_shared_admin:")
-        if key == root_key and (confirm_legacy or orphan_receipt or (row and not backend._parent_registered(parent))):
-            parent = original_registration()["project_id"]
-            if row and not backend._parent_registered(parent):
-                raise ValueError(f"{key}: await UnregisterWallProject with orphaned_project_id={parent}")
         if row:
+            if not backend._parent_registered(parent):
+                raise ValueError(f"{key}: await UnregisterWallProject with orphaned_project_id={parent}")
             def still_owned():
                 current = live()
                 if current and (key not in lifecycle.pending(scope_id) or dict(current) != dict(row)):

@@ -193,12 +193,13 @@ def _admission_locks(resident_id: str, message_id: str) -> Iterator[None]:
         if approval is not None and approval.route[0] == resident_id and len(approval.route) > 1:
             # A question close locks the worker's Conversation before ending
             # credentials. Take all route locks before the same message lock.
-            for target in approval.route:
-                stack.enter_context(invariant_locks.resident_lock(target))
-            for target in approval.route:
-                stack.enter_context(invariant_locks.resident_conversation_lock(target))
+            participants = sorted(set(approval.route))
+            for target in participants:
+                stack.enter_context(invariant_locks.resident_lock(target, transactional=False))
+            for target in participants:
+                stack.enter_context(invariant_locks.resident_conversation_lock(target, transactional=False))
         else:
-            stack.enter_context(invariant_locks.resident_conversation_lock(resident_id))
+            stack.enter_context(invariant_locks.resident_conversation_lock(resident_id, transactional=False))
         yield
 
 

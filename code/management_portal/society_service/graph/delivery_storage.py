@@ -13,6 +13,7 @@ COLUMNS = {
         "generation",
         "status",
         "accepted_message_id",
+        "instruction_id",
     ),
 }
 
@@ -25,7 +26,7 @@ def create_schema(connection: Any) -> None:
         lineage_id TEXT NOT NULL REFERENCES lineages(lineage_id) ON DELETE CASCADE, wire_id TEXT NOT NULL,
         message_id TEXT NOT NULL, generation BIGINT NOT NULL,
         status TEXT NOT NULL CHECK(status IN ('reserved','sent')),
-        accepted_message_id TEXT NOT NULL DEFAULT '', PRIMARY KEY(lineage_id,wire_id,message_id))""")
+        instruction_id TEXT, accepted_message_id TEXT NOT NULL DEFAULT '', PRIMARY KEY(lineage_id,wire_id,message_id))""")
     connection.execute(
         "CREATE INDEX wire_delivery_count_idx ON wire_delivery_receipts(lineage_id,wire_id,generation,status)"
     )

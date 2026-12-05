@@ -188,7 +188,6 @@ def resource_projection(
         "lineage_id": clean_id,
         "title": _text(lineage.get("title") or clean_id, 500),
         "summary": _text(lineage.get("description"), 4000),
-        "status": "deleted" if lineage.get("deleted_at") else "active",
         "lineage_membership": membership,
         "project_id": _text(lineage.get("project_id"), 120),
         "leader_resident_id": str(

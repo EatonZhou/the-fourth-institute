@@ -37,15 +37,12 @@ def admit(c, kind, key, facts, *, deadline=None, due=None, task_id=None):
     store.enqueue(c, kind=kind, task_id=identifier, subject=key[0],
                   deadline_at=deadline, payload={**facts, "key": list(key)})
     if due is not None:
-        c.execute(f"UPDATE {table()} SET next_attempt_at=%s WHERE kind=%s AND task_id=%s",
-                  (due, kind, identifier))
+        store.record(c, kind, identifier, values={"next_attempt_at": due}, touch=False)
     return identifier
 
 
 def close(c, row):
-    c.execute(f"UPDATE {table()} SET state='succeeded',ended_at=now(),updated_at=now(),"
-              f"lease_owner=NULL,lease_until=NULL WHERE kind=%s AND task_id=%s AND state IN {ACTIVE}",
-              (row["kind"], row["task_id"]))
+    store.record(c, row["kind"], row["task_id"], terminal="succeeded", states=store.OPEN_STATES)
 
 
 def repair(task_id, payload):

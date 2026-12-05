@@ -58,30 +58,6 @@ BEGIN
     RETURN NULL;
 END $$;
 
-DROP TRIGGER IF EXISTS paper_access_grant_write ON {s}.scheme_entries;
-CREATE CONSTRAINT TRIGGER paper_access_grant_write AFTER INSERT OR DELETE ON {s}.scheme_entries
-    DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION {s}.track_paper_access_grant();
-DROP TRIGGER IF EXISTS paper_access_grant_update ON {s}.scheme_entries;
-CREATE CONSTRAINT TRIGGER paper_access_grant_update AFTER UPDATE ON {s}.scheme_entries
-    DEFERRABLE INITIALLY DEFERRED FOR EACH ROW
-    WHEN ((OLD.effect, OLD.p_node, OLD.a_node, OLD.r_node, OLD.disabled, OLD.expires_at)
-        IS DISTINCT FROM (NEW.effect, NEW.p_node, NEW.a_node, NEW.r_node, NEW.disabled, NEW.expires_at))
-    EXECUTE FUNCTION {s}.track_paper_access_grant();
-
-DROP TRIGGER IF EXISTS paper_access_path_insert ON {s}.scheme_nodes;
-CREATE CONSTRAINT TRIGGER paper_access_path_insert AFTER INSERT ON {s}.scheme_nodes
-    DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (NEW.tree = 'R' AND NEW.kind = 'paper')
-    EXECUTE FUNCTION {s}.track_paper_access_path();
-DROP TRIGGER IF EXISTS paper_access_path_delete ON {s}.scheme_nodes;
-CREATE CONSTRAINT TRIGGER paper_access_path_delete AFTER DELETE ON {s}.scheme_nodes
-    DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (OLD.tree = 'R' AND OLD.kind = 'paper')
-    EXECUTE FUNCTION {s}.track_paper_access_path();
-DROP TRIGGER IF EXISTS paper_access_path_update ON {s}.scheme_nodes;
-CREATE CONSTRAINT TRIGGER paper_access_path_update AFTER UPDATE ON {s}.scheme_nodes
-    DEFERRABLE INITIALLY DEFERRED FOR EACH ROW
-    WHEN (NEW.tree = 'R' AND (NEW.kind = 'paper' OR OLD.kind = 'paper')
-        AND (OLD.path, OLD.kind) IS DISTINCT FROM (NEW.path, NEW.kind))
-    EXECUTE FUNCTION {s}.track_paper_access_path();
 """
 
 # A change can match a fixed ResolveResource check even if its R node holds

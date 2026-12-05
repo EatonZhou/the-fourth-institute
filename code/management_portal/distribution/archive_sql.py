@@ -56,7 +56,7 @@ _TRIGGER = re.compile(
     rf' FOR EACH ROW EXECUTE (?:FUNCTION|PROCEDURE) (?P<directory>{_IDENTIFIER})\.(?P<function>{_IDENTIFIER})\(\);'
 )
 _FENCE = re.compile(
-    rf'CREATE FUNCTION (?:"(?:lineage|society)"|lineage|society)\.(?:workspace_binding_active_v[23]|workspace_binding_move_v3)'
+    rf'CREATE FUNCTION (?:"(?:lineage|society)"|lineage|society)\.(?:workspace_binding_active|workspace_binding_move)'
     rf'\(\)\s+RETURNS trigger\s+LANGUAGE plpgsql\s+AS (?P<delimiter>{_DOLLAR})'
 )
 _LOCK_KEY = re.compile(rf"""(hashtextextended\(')"{_DIRECTORY}"(\.cleanup:paths',\s*0\))""")

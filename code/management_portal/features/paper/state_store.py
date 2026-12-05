@@ -4,6 +4,8 @@ Chronology uses created_at with a stable ID tie-breaker. JSON is reserved for
 named generated results, usage, process ownership and input receipts.
 """
 from __future__ import annotations
+from management_common.tasks import store as task_store
+
 from management_common.portal.database import portal_database_url
 from management_common.runtime_configuration import configuration
 from contextlib import ExitStack, contextmanager
@@ -97,7 +99,6 @@ def install():
 def install_review_changes(connection):
     changes.install(connection)
     physical = connection.execute("SELECT current_schema()").fetchone()[0]
-    changes.track(connection, physical, "reviews", stream="review-projection", key="review_id")
     namespace = changes.schema()
     connection.execute(f"""
         CREATE OR REPLACE FUNCTION track_catalog_review() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -111,10 +112,9 @@ def install_review_changes(connection):
             END IF;
             RETURN NULL;
         END $$;
-        DROP TRIGGER IF EXISTS track_catalog_review ON reviews;
-        CREATE CONSTRAINT TRIGGER track_catalog_review AFTER INSERT OR UPDATE OR DELETE ON reviews
-          DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION track_catalog_review();
     """)
+    from .declaration import STATE
+    changes.install_sources(connection, STATE, "paper", physical)
 
 
 def _kind(kind):
@@ -368,8 +368,7 @@ def delete(kind, record_id):
                 jobs.change(connection, jobs.KINDS[kind], str(record_id),
                             {"status": "cancelled", "error": "Paper job removed"})
             if kind == "review_jobs":
-                connection.execute(f"UPDATE {jobs.tasks()} SET result_ref=result_ref || %s WHERE kind='paper-review' AND task_id=%s",
-                                   (Jsonb({"removed": True}), record_id))
+                task_store.record(connection, "paper-review", record_id, merge={"result_ref": {"removed": True}}, touch=False)
             else:
                 connection.execute(f"DELETE FROM {kind} WHERE job_id=%s", (record_id,))
             return job

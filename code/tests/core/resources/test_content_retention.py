@@ -84,7 +84,7 @@ def test_authenticated_society_only_and_owner_acknowledgement(store,monkeypatch)
     params={'execution_id':'e','resident_id':ACTOR,'message_id':'msg_card','change_ids':[identity]}
     with pytest.raises(PermissionError):server.dispatch('resource.content_changes.committed',params,actor=ACTOR)
     with pytest.raises(PermissionError):server.dispatch('resource.content_changes.committed',params,actor='')
-    assert server.dispatch('resource.content_changes.committed',params,actor='society-service')['confirmed']==1
+    assert server.dispatch('resource.content_changes.committed',params,actor='society-service') == {'confirmed': 1}
     assert store.for_execution("e", ACTOR) == []
 
 

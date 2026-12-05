@@ -336,7 +336,7 @@ def merge_resident_queue_items(resident_id: str, actor: str, message_ids: Iterab
     target = resident_record_domain.resolve_resident_runtime_target(resident_id, actor, require_visible=True)
     group_id = message_identity()
     now = resident_domain_common.now_iso()
-    with resident_record_domain.state_lock(target.resident_id):
+    with resident_record_domain.state_lock(target.resident_id, transactional=False):
         record = resident_record_domain.find_resident(target.resident_id)
         if not record:
             raise KeyError("resident not found")
@@ -362,7 +362,7 @@ def merge_resident_queue_items(resident_id: str, actor: str, message_ids: Iterab
         resident_execution_work.replace_waiting_queue(job, remaining, now)
         job["updated_at"] = now
         from ..state_store import get_lineage_data_store
-        with invariant_locks.resident_conversation_lock(target.resident_id), get_lineage_data_store().database.transaction():
+        with invariant_locks.resident_conversation_lock(target.resident_id, transactional=True):
             resident_lifecycle_domain.accept_resident_user_message(target.resident_id, group)
             resident_execution_work.write(record, job)
             record["session_state"] = resident_record_domain.record_backend_session_state(record)

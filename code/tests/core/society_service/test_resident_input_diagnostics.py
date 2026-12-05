@@ -176,18 +176,21 @@ def test_submission_receipts_are_exact_read_only_and_redacted(tmp_path, monkeypa
     from tests.support.conversation_projection_authority_test_support import RESIDENT, _repository
     from management_portal.society_service.resident import execution_storage as resident_execution_storage
 
+    from management_portal.execution.contracts import ExecutionRequest
+    prepared = ExecutionRequest.new(actor="sample_admin", agent_id=RESIDENT, prompt="secret prompt",
+                                    service_type="agent_session", provider="codex", operation="turn")
     store = _repository(tmp_path).state_store
     store.put_resident_execution_record(RESIDENT, {
-        "execution_id": "execution-one", "user_message_id": "input-one", "actor": "sample_admin",
+        "execution_id": prepared.execution_id, "user_message_id": "input-one", "actor": "sample_admin",
         "submitted_at": "2026-11-14T17:49:08Z", "updated_at": "private malformed value",
-        "execution_request": {"execution_id": "execution-one", "prompt": "secret prompt"},
+        "execution_request": prepared.to_payload(),
         "queue": [{"user_message_id": "next", "message": "secret next input"}],
         "execution_acknowledged": False,
     })
     revision = store.resident_execution_revision(RESIDENT)
     monkeypatch.setattr(resident_execution_storage, "read",
                         lambda *a, **kw: pytest.fail("diagnostics loaded preparation/queue"))
-    result = store.executions.input_execution_diagnostics(RESIDENT, "input-one", "execution-one")
+    result = store.executions.input_execution_diagnostics(RESIDENT, "input-one", prepared.execution_id)
     assert result == {
         "current_job_matches": True, "submitted_at": "2026-11-14T17:49:08+00:00",
         "dispatched_at": "unknown", "started_at": "unknown", "finished_at": "unknown",
@@ -198,9 +201,9 @@ def test_submission_receipts_are_exact_read_only_and_redacted(tmp_path, monkeypa
         "lifecycle_pending": False, "activation_policy": "default", "lifecycle_step": "none",
     }
     assert store.resident_execution_revision(RESIDENT) == revision
-    for rid, mid, eid in [(RESIDENT, "other-input", "execution-one"),
+    for rid, mid, eid in [(RESIDENT, "other-input", prepared.execution_id),
                           (RESIDENT, "input-one", "other-execution"),
-                          ("other-resident", "input-one", "execution-one")]:
+                          ("other-resident", "input-one", prepared.execution_id)]:
         assert store.executions.input_execution_diagnostics(rid, mid, eid) == {"current_job_matches": False}
 
 

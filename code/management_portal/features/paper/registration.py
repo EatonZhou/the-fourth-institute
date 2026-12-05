@@ -340,6 +340,5 @@ def delete_paper_pdf(payload: dict, actor: str) -> dict:
         "deleted": True,
         "deleted_paths": deleted_paths,
         "deleted_by": actor,
-        "deleted_at": _now(),
     }
     return detail

@@ -290,7 +290,6 @@ def control_record(resident_record, tmp_path, monkeypatch):
     # Provider configuration and required owned Workspace Binding.
     store = resident_catalog.get_catalog().state_store
     monkeypatch.setattr(resident_execution_work, "get_lineage_data_store", lambda: store)
-    monkeypatch.setattr(invariant_locks, "_ROOT_PROVIDER", lambda: tmp_path)
     return resident_record
 
 

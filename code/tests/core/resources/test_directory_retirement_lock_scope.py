@@ -172,7 +172,7 @@ def test_explicit_unregister_allows_unrelated_workspace_writes(tmp_path):
 
     with store.database.transaction() as connection:
         result = unregister_workspace(target, connection=connection, actor='test', authorize=lambda _: None)
-        assert result['resource_id'] == target and result['status'] == 'deleted'
+        assert result['resource_id'] == target and result['deletion']['deleted_by'] == 'test'
         with ThreadPoolExecutor(max_workers=1) as pool:
             pool.submit(write_unrelated_workspace).result(timeout=5)
     assert not store.rows([target, child])

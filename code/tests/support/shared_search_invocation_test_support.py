@@ -98,7 +98,7 @@ def runtime(tmp_path, monkeypatch):
     monkeypatch.setattr(lineage_aggregate, "read_lineage_state", lambda selected: copy.deepcopy(lineage))
     monkeypatch.setattr(domain.resident_catalog, "get_catalog", lambda: catalogue)
     monkeypatch.setattr(adapter, "get_society_service", lambda: facade)
-    from management_portal.society_service.resident import input_scope as resident_input_scope, protocol as resident_protocol, domain as resident_domain, workspace_domain as resident_workspace_domain; from management_portal.society_service import invariant_locks
+    from management_portal.society_service.resident import input_scope as resident_input_scope, protocol as resident_protocol, domain as resident_domain, workspace_domain as resident_workspace_domain
     from management_portal.society_service.state_store import LineageDataStore
     from management_portal.society_service.resident.conversation_stream import ResidentConversationRepository
     from management_portal.execution.agent_data.data_store import AgentDataStore
@@ -118,7 +118,6 @@ def runtime(tmp_path, monkeypatch):
     repository = ResidentConversationRepository(state_store, AgentDataStore())
     monkeypatch.setattr(resident_input_scope, "get_lineage_data_store", lambda: state_store)
     monkeypatch.setattr(resident_input_scope, "get_portal_access_store", lambda: access)
-    monkeypatch.setattr(invariant_locks, "_ROOT_PROVIDER", lambda: tmp_path)
     monkeypatch.setattr(resident_protocol.resident_conversation_stream, "get_repository", lambda: repository)
     monkeypatch.setattr(resident_record_domain, "resolve_resident_runtime_target",
                         lambda rid, actor="", **kwargs: resident_domain.ResidentRuntimeTarget(rid, resident))

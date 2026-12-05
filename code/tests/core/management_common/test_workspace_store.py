@@ -29,9 +29,9 @@ def test_deleted_identity_cannot_be_revived_or_reused(store, tmp_path):
         store.mark_deleted(wid, deleted_at="2026-10-10T00:00:00Z", deleted_by="tester", connection=conn)
     with pytest.raises(KeyError):
         store.paths([wid])
-    with pytest.raises(ValueError, match="restored"):
+    with pytest.raises(PermissionError, match="deleted identity"):
         store.ensure(wid, str(tmp_path), move=True)
-    assert store.descriptors([wid])[wid]["status"] == "deleted"
+    assert wid not in store.descriptors([wid])
     assert store.for_path(str(tmp_path), new_id=lambda: "workspace_abcdef123456") != wid
 
 

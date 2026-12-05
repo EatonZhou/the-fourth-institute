@@ -270,13 +270,15 @@ def _prepare_resident_deletion(
             "deleted_at": deleted_at,
             "deleted_by": actor_id,
         } for item in deletion_records]
-        steps = []
-        steps.extend(resident_lifecycle_domain.resident_release_step(member, actor_id) for member in deletion_records)
-        steps.append({
-            "kind": "forget_deleted",
-            "binding_ids": [resident_backend.execution_binding_id(member) for member in deletion_records],
-            "resident_ids": [resident_domain_common.record_resident_id(member) for member in deletion_records],
-        })
+        for deleted, member in zip(deleted_records, deletion_records):
+            binding = resident_backend.session_record(member)
+            if binding:
+                deleted["release_binding"] = {
+                    "record": {key: member[key] for key in ("resident_id", "backend", "backend_route_id") if key in member},
+                    "binding": {key: binding.get(key) for key in
+                                ("provider_session_ref", "provider", "backend_session_id", "backend_route_id")},
+                    "actor": actor_id,
+                }
         result = {
             "resident_id": target_id,
             "lineage_id": lineage_id,
@@ -291,7 +293,6 @@ def _prepare_resident_deletion(
         return {
             "result": result,
             "records": deleted_records,
-            "steps": steps,
             "lineage_deletion_token": lineage_deletion_token,
         }
 
@@ -315,7 +316,6 @@ def _commit_resident_deletions(
         for plan in plans:
             if plan["lineage_deletion_token"] is not None:
                 resident_lineage_host_port.commit_lineage_deletion(plan["lineage_deletion_token"])
-            resident_record_domain.lifecycle_operations().enqueue_cleanup(plan["result"]["resident_id"], plan["steps"])
 
     catalog.state_store.transaction(commit)
     from management_portal.society_service.changes import lineage_changed, resident_deleted
@@ -330,11 +330,18 @@ def _commit_resident_deletions(
 def resident_deletion_complete(resident_id: str, lineage_id: str) -> bool:
     """Internal completion evidence for releasing an existing derived association."""
     store = resident_catalog.get_catalog().state_store
-    with store.database.snapshot():
-        record = store.resident_deletion(resident_id)
-        return bool(record and record.get("lineage_id") == lineage_id
-                    and not resident_record_domain.lifecycle_operations().pending(resident_id)
-                    and not store.projection_outbox.resident_resource_projection_pending(resident_id))
+    from management_common.state import deletions
+    from management_common.tasks.store import schema
+    with store.database.snapshot() as connection:
+        record = deletions.get(connection, "resident", resident_id)
+        if not record or record["parent_id"] != lineage_id:
+            return False
+        return bool(connection.execute(
+            f"SELECT 1 FROM {schema()}.tasks WHERE kind='deletion-cleanup.society' AND task_id=%s "
+            "AND state='succeeded' AND payload->'objects' @> jsonb_build_array("
+            "jsonb_build_object('kind','resident','resource_id',%s::text))",
+            (record["cause"], resident_id),
+        ).fetchone())
 
 
 def retry_deleted_resident(resident_id: str, actor: str) -> dict[str, Any] | None:
@@ -587,7 +594,7 @@ def add_resident_reference_workspace(
     resolved_path = _validated_reference_workspace_path(workspace_path)
 
     operation_id = ""
-    with resident_record_domain.state_lock(resident_id):
+    with resident_record_domain.state_lock(resident_id, transactional=False):
         record = resident_record_domain.find_resident(resident_id)
         if not record or record.get("deleted_at"):
             raise KeyError("resident not found")
@@ -678,7 +685,7 @@ def remove_resident_reference_workspace(
         raise ValueError("需要登录后解除 Workspace 绑定")
     if not any((workspace_id, workspace_path)):
         raise ValueError("解除 Workspace 绑定需要 workspace_id 或 path")
-    with resident_record_domain.state_lock(resident_id):
+    with resident_record_domain.state_lock(resident_id, transactional=False):
         record = resident_record_domain.find_resident(resident_id)
         if not record or record.get("deleted_at"):
             raise KeyError("resident not found")

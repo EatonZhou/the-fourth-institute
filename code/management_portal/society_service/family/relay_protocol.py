@@ -162,7 +162,7 @@ def _complete_relay(source: tuple[str, str], member_id: str, member_message_id: 
     if not facade:
         return
     repository = resident_conversation_stream.get_repository()
-    with (resident_record_domain.state_lock(facade_id), invariant_locks.resident_conversation_lock(facade_id),
+    with (resident_record_domain.state_lock(facade_id, transactional=True), invariant_locks.resident_conversation_lock(facade_id),
           get_lineage_data_store().database.transaction()):
         current = repository.input_state(facade_id, facade_message_id).get("state")
         if current == "queued":

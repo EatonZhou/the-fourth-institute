@@ -202,7 +202,7 @@ def test_registered_resident_projection_through_local_and_signed_society(future_
                 deletions.record(connection, "workspace", wid, cause="historical-read-test",
                                  owner_id=row["owner_id"], title=row["title"], deleted_by="sample_admin")
             retired = catalog.get(rid)
-            assert retired["owned_workspace"] == {"workspace_id": wid, "path": "", "status": "deleted"}
+            assert retired["owned_workspace"] == {"workspace_id": wid, "path": ""}
             assert retired["default_cwd"] == ""
             assert_readable()
         finally:

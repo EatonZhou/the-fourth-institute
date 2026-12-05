@@ -4,6 +4,7 @@ from dataclasses import replace
 from psycopg import sql
 
 from management_common.state.registry import Notification
+from ..resident import storage as resident_storage
 
 
 def sources():
@@ -25,7 +26,8 @@ RECORD_HINTS = {
 
 def declarations():
     return tuple(
-        Notification("society." + table, kind, column, maintained_by="snapshot_" + table)
+        Notification("society." + table, kind, column, maintained_by="snapshot_" + table,
+                     update_trigger="snapshot_" + table + "_update")
         for table in sources()
         for kind, column in (("snapshot", None), *RECORD_HINTS.get(table, ()))
     )
@@ -34,8 +36,9 @@ def declarations():
 def with_snapshot_sources(owner):
     """Shared source tables have one trigger even when several readers subscribe."""
     rules = (*declarations(),
-             Notification("society.resident_sessions", "resident", "resident_id"),
-             Notification("society.resident_workspace_bindings", "resident", "resident_id"))
+             Notification("society.resident_sessions", "resident", "resident_id",
+                          resident_storage.columns(resident_storage.DOMAIN_TABLES["resident_sessions"])),
+             Notification("society.resident_workspace_bindings", "resident", "resident_id", ("workspace_id", "purpose")))
     by_subject = {(rule.table, rule.domain): rule for rule in (*owner.notifications, *rules)}
     return replace(owner, notifications=tuple(by_subject.values()))
 
@@ -68,11 +71,25 @@ def install(connection, schema):
     # All unqualified source/target names below belong to this schema, even
     # when the offline migration has a different search_path.
     connection.execute(sql.SQL("""CREATE TABLE IF NOT EXISTS {}.lineage_snapshot_versions(
-        lineage_id text NOT NULL, domain text NOT NULL, bucket integer NOT NULL, version bigint NOT NULL,
-        PRIMARY KEY(lineage_id,domain,bucket))""").format(sql.Identifier(schema)))
+        lineage_id text NOT NULL CONSTRAINT snapshot_lineage_fk REFERENCES {}.lineages ON DELETE CASCADE,
+        domain text NOT NULL, bucket integer NOT NULL, version bigint NOT NULL,
+        PRIMARY KEY(lineage_id,domain,bucket))""").format(sql.Identifier(schema), sql.Identifier(schema)))
 
+    runtime_columns = {
+        "resident_creation_operations": ("creation_key", "lineage_id", "operation_json"),
+        "workspace_handoff_work": ("lineage_id", "edge_id", "kind", "progress_json"),
+        "conversation_input_states": ("resident_id", "message_id", "state", "updated_at", "error_json"),
+    }
     for table, domain in sources().items():
         cols = _GRAPH_COLUMNS.get(table, ())
+        projected = cols or runtime_columns[table]
+        observed = projected
+        if table == "residents":
+            observed = resident_storage.columns(resident_storage.DOMAIN_TABLES["residents"])
+        elif table == "lineages":
+            observed = (*projected, "runtime_revision")
+        def differences(columns):
+            return " OR ".join(f"OLD.{col} IS DISTINCT FROM NEW.{col}" for col in columns)
         hints = []
         for kind, key in RECORD_HINTS.get(table, ()):
             hint = f"""IF TG_OP <> 'INSERT' AND (TG_OP = 'DELETE' OR OLD.{key} IS DISTINCT FROM NEW.{key}) THEN
@@ -97,13 +114,15 @@ def install(connection, schema):
                 OR coalesce(starts_with(NEW.creation_key,'personal-phone-assistant:'),false)) THEN RETURN NULL; END IF;"""
         body = f"""DECLARE home text;
             BEGIN
-              IF TG_OP='UPDATE' AND OLD IS NOT DISTINCT FROM NEW THEN RETURN NULL; END IF;
+
               {' '.join(hints)}
+              IF TG_OP='UPDATE' AND NOT ({differences(projected)}) THEN RETURN NULL; END IF;
               {predicate}
               FOR home IN SELECT DISTINCT lineage_id FROM ({_homes(table, cols)}) h
                           WHERE lineage_id IS NOT NULL ORDER BY lineage_id LOOP
-                INSERT INTO lineage_snapshot_versions AS v VALUES
-                  (home,'{domain}',mod(pg_backend_pid(),64),pg_current_xact_id()::text::bigint)
+                INSERT INTO lineage_snapshot_versions AS v
+                  SELECT l.lineage_id,'{domain}',mod(pg_backend_pid(),64),pg_current_xact_id()::text::bigint
+                  FROM lineages l WHERE l.lineage_id=home FOR KEY SHARE
                 ON CONFLICT(lineage_id,domain,bucket) DO UPDATE SET version=excluded.version
                   WHERE v.version<>excluded.version;
                 IF FOUND THEN PERFORM state_notify(TG_TABLE_SCHEMA,'snapshot',home); END IF;
@@ -116,6 +135,9 @@ def install(connection, schema):
         connection.execute(sql.SQL("CREATE OR REPLACE FUNCTION {}() RETURNS trigger LANGUAGE plpgsql "
                                    "SET search_path TO {} AS {}").format(
                                        function, sql.Identifier(schema), sql.Literal(body)))
-        connection.execute(sql.SQL("CREATE OR REPLACE TRIGGER {} AFTER INSERT OR UPDATE OR DELETE ON {} "
+        connection.execute(sql.SQL("CREATE OR REPLACE TRIGGER {} AFTER INSERT OR DELETE ON {} "
                                    "FOR EACH ROW EXECUTE FUNCTION {}()").format(
                                        sql.Identifier(trigger), qualified, function))
+        connection.execute(sql.SQL("CREATE OR REPLACE TRIGGER {} AFTER UPDATE ON {} "
+                                   "FOR EACH ROW WHEN ({}) EXECUTE FUNCTION {}()").format(
+            sql.Identifier(trigger + "_update"), qualified, sql.SQL(differences(observed)), function))

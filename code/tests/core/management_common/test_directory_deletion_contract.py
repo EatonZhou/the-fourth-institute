@@ -196,7 +196,7 @@ def test_deleted_owned_workspace_does_not_destroy_resident_reads_or_revive_on_sa
     wid = resident['owned_workspace_id']
     call(workspace, wid).raise_for_error()
     current = get_catalog().get(resident['resident_id'])
-    assert current['owned_workspace'] == {'workspace_id': wid, 'path': '', 'status': 'deleted'}
+    assert current['owned_workspace'] == {'workspace_id': wid, 'path': ''}
     assert current['default_cwd'] == ''
     get_lineage_data_store().put_resident_record(resident['resident_id'], current)
     assert not workspace.store.rows([wid])

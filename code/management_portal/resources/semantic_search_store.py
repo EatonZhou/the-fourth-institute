@@ -1,9 +1,10 @@
 """Saved searches and frozen run inputs owned by the search domain."""
 from __future__ import annotations
+from management_common.tasks import store as task_store
+
 from management_common.portal.database import portal_database_url
 from management_common.runtime_configuration import configuration
 
-from psycopg.types.json import Jsonb
 import threading
 import logging
 from collections.abc import Iterable, Mapping
@@ -109,12 +110,7 @@ class SearchStore:
                     deletions.enqueue_cleanup(connection,"SocietyService","delete-search:"+search,
                                               objects=[obj],
                                               actor=obj["created_by"],subject=search)
-            connection.execute(f"""UPDATE {storage.table()} SET payload=payload-'input',
-                cancel_requested_at=CASE WHEN ended_at IS NULL THEN coalesce(cancel_requested_at,now()) ELSE cancel_requested_at END,
-                next_attempt_at=CASE WHEN ended_at IS NULL THEN least(next_attempt_at,now()) ELSE next_attempt_at END,
-                updated_at=now()
-                WHERE kind=%s AND subject=ANY(%s) AND (ended_at IS NULL OR payload ? 'input')""",
-                (storage.KIND, sorted(targets)))
+            task_store.clear_subject_input(connection, storage.KIND, targets, cancel_open=True)
         self._local.changed.update([*identifiers, *targets])
 
     def save(self, job):
@@ -195,8 +191,7 @@ def run_input(search_id, identity, create):
                 raise ValueError("Search input identity changed")
             return row['input']
         payload = create()
-        connection.execute(f"UPDATE {storage.table()} SET payload=jsonb_set(payload,'{{input}}',%s),updated_at=now() WHERE kind=%s AND task_id=%s",
-                           (Jsonb(payload),storage.KIND,row['task_id']))
+        task_store.record(connection, storage.KIND, row["task_id"], merge={"payload": {"input": payload}})
         return payload
 
 
@@ -231,9 +226,7 @@ def delete_run_inputs(search_ids: Iterable[str]) -> int:
     if not targets:
         return 0
     with database().transaction() as connection:
-        return connection.execute(f"UPDATE {storage.table()} SET payload=payload-'input',updated_at=now() "
-                                  "WHERE kind=%s AND subject=ANY(%s) AND payload ? 'input'",
-                                  (storage.KIND,targets)).rowcount
+        return task_store.clear_subject_input(connection, storage.KIND, targets)
 
 
 def dropped_search_ids(before: Iterable[Mapping], after: Iterable[Mapping]) -> set[str]:
@@ -270,8 +263,7 @@ def fence_unprepared(conn, actor, surface, search_id, generation, reason, error)
     if state["state"] == "succeeded":
         raise ValueError("Completed search has no unprepared invocation to terminate")
     terminal = "failed" if reason == "failed" else "cancelled"
-    conn.execute(f"""UPDATE {storage.table()} SET state=%s, ended_at=now(),updated_at=now(),last_error=%s,
-                     lease_owner=NULL,lease_until=NULL, cancel_requested_at=CASE WHEN %s THEN now() END
-                     WHERE kind=%s AND task_id=%s AND ended_at IS NULL""",
-                 (terminal,error,terminal=="cancelled",storage.KIND,storage.task_id(search_id,generation)))
+    task_store.record(conn, storage.KIND, storage.task_id(search_id, generation), states=task_store.OPEN_STATES,
+                      terminal=terminal, cancelled_at=task_store.NOW if terminal == "cancelled" else None,
+                      values={"last_error": error})
     return terminal

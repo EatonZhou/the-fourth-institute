@@ -1,6 +1,7 @@
 """Read copies of canonical domain facts, from the domain owner; the permission system answers who may act on them."""
 from __future__ import annotations
 import copy
+from management_portal.resources.deleted_identity_boundary import deleted_resource_keys
 from .errors import ResourceProjectionConflict
 from ..identity import resource_ids as identity_contract
 
@@ -45,67 +46,28 @@ def read_records(resource_ids, *, state=None):
     return result
 
 
-def _lifecycle_facts(records):
-    """Read only canonical lifecycle columns, including retained tombstones."""
-    from .state_store import get_lineage_data_store
-    grouped = {kind: [item['resource_id'] for item in records if item.get('resource_type') == kind]
-               for kind in ('resident', 'lineage', 'workspace')}
-    facts = {}
-    if grouped['resident'] or grouped['lineage']:
-        with get_lineage_data_store().database.snapshot() as connection:
-            for kind in ('resident', 'lineage'):
-                if grouped[kind]:
-                    # Table and column identifiers are fixed domain names.
-                    from management_common.state import deletions
-                    rows = connection.execute(
-                        f'SELECT {kind}_id AS resource_id,NULL::timestamptz AS deleted_at,false AS retired '
-                        f'FROM {kind}s WHERE {kind}_id=ANY(%s) UNION ALL '
-                        f'SELECT resource_id,deleted_at,true AS retired FROM {deletions.table()} WHERE kind=%s AND resource_id=ANY(%s)',
-                        (grouped[kind], kind, grouped[kind]),
-                    ).fetchall()
-                    facts.update({row['resource_id']: dict(row) for row in rows})
-    if grouped['workspace']:
-        from management_portal.resources import get_resource_service
-        facts.update(get_resource_service().workspace_lifecycle(grouped['workspace']))
-    return facts
-
-
 def project_resources(records):
-    """Apply current lifecycle and Family facts before discovery filters."""
-    # Other resource types are readonly pass-through values. The query owner
-    # detaches the returned page; copying unrelated bodies here multiplies the
-    # cost of every subsequent domain projection.
+    """Omit retired identities and refresh Family relationships in one page."""
     items = list(records)
-    lifecycle = _lifecycle_facts(items)
-    items = [dict(item) if item.get('resource_type') == 'family' or item['resource_id'] in lifecycle
-             else item for item in items]
-    for item in items:
-        current = lifecycle.get(item['resource_id'])
-        if current is not None:
-            deleted_at = current.get('deleted_at') or ''
-            if hasattr(deleted_at, 'isoformat'):
-                deleted_at = deleted_at.isoformat().replace('+00:00', 'Z')
-            retired = current.get('status') == 'deleted' or current.get('retired') or bool(deleted_at)
-            item['attributes'] = {**item.get('attributes', {}),
-                                  'status': 'deleted' if retired else 'active',
-                                  'deleted_at': deleted_at}
-            if item.get('resource_type') == 'workspace' and retired:
-                item['attributes'].pop('path', None)
-    family_ids = [item['resource_id'] for item in items if item.get('resource_type') == 'family']
-    if not family_ids:
-        return items
+    keys = {(item['resource_type'], item['resource_id']) for item in items
+            if item.get('resource_type') in PROJECTED_RESOURCE_TYPES}
+    retired = deleted_resource_keys(keys)
+    family_ids = [rid for kind, rid in keys - retired if kind == 'family']
+    families = read_records(family_ids) if family_ids else {}
     from .resource_client import _family_resource_projection
     from management_portal.resources.collaboration_registry import descriptor_resource_record
-    family_facts = read_records(family_ids)
+    result = []
     for item in items:
-        if item.get('resource_type') != 'family':
+        rid = item['resource_id']
+        if (item.get('resource_type'), rid) in retired:
             continue
-        canonical_family = family_facts.get(item['resource_id'])
-        if canonical_family is not None:
-            item.update(descriptor_resource_record(_family_resource_projection(canonical_family)['descriptor']))
-        else:
-            item['attributes'] = {**item.get('attributes', {}), 'status': 'deleted'}
-    return items
+        if item.get('resource_type') == 'family':
+            if rid not in families:
+                continue
+            projection = _family_resource_projection(families[rid])
+            item = {**item, **descriptor_resource_record(projection['descriptor'])}
+        result.append(item)
+    return result
 
 
 from contextlib import contextmanager
@@ -125,8 +87,7 @@ def projection_transaction(prepared, registry):
     """Canonical lifecycle and descriptor commit share one physical transaction."""
     from .state_store import get_lineage_data_store
     active = [descriptor for descriptor in prepared
-              if descriptor['status'] != 'deleted'
-              and descriptor['resource_id'].startswith(('resident_', 'lineage_', 'family_'))]
+              if descriptor['resource_id'].startswith(('resident_', 'lineage_', 'family_'))]
     if not active:
         yield None
         return
@@ -195,7 +156,7 @@ def live_projection(descriptor, writer, store):
     from . import resource_client
     rid = descriptor['resource_id']
     canonical = read_records([rid]).get(rid)
-    if canonical is None or canonical.get('deleted_at'):
+    if canonical is None:
         raise ResourceProjectionConflict('Stale canonical domain projection: ' + rid)
     projector = (resource_client._resident_resource_projection if rid.startswith('resident_')
                  else resource_client._family_resource_projection if rid.startswith('family_')
@@ -211,9 +172,8 @@ def live_projection(descriptor, writer, store):
             # Category and scopes remain authored facts checked below.
             descriptor = {**descriptor, 'attributes': {**descriptor['attributes'],
                 'principal_hierarchy': {**supplied, 'level': hierarchy['level']}}}
-    # Old payloads predate direct business attrs; lack of those attrs does not
-    # clear them. Every other generated field must still identify this event.
-    for field in ('title', 'summary', 'status', 'project_ids', 'relations', 'created_at', 'updated_at', 'deleted_at'):
+    # Compare owner fields with the locked canonical record before accepting a replay.
+    for field in ('title', 'summary', 'project_ids', 'relations', 'created_at', 'updated_at'):
         if descriptor[field] != expected[field]:
             raise ResourceProjectionConflict('Stale canonical domain projection: ' + rid)
     if any(descriptor['attributes'].get(key) != value for key, value in expected['attributes'].items()):
@@ -224,18 +184,13 @@ def live_projection(descriptor, writer, store):
     current = store.normalize(current)
     from datetime import datetime
     instant = lambda value: datetime.fromisoformat(value.replace('Z', '+00:00'))
-    # Exact original events can retry after independent descriptor edits, but
-    # cannot resurrect a descriptor tombstoned by a later domain operation.
+    # An exact event can retry after an independent descriptor edit.
     source = writer.get('domain_live_sources', rid)
-    if source == descriptor and current['status'] != 'deleted':
+    if source == descriptor:
         return {**current, 'relations': _current_domain_relations(descriptor, current)}
-    current_time = max(instant(current['updated_at']),
-                       instant(current['deleted_at']) if current['deleted_at'] else instant(current['updated_at']))
-    incoming_time = instant(descriptor['updated_at'])
-    if current_time > incoming_time or (current['status'] == 'deleted' and current_time >= incoming_time):
+    if instant(current['updated_at']) > instant(descriptor['updated_at']):
         raise ResourceProjectionConflict('Stale canonical domain projection: ' + rid)
-    # A later canonical Restore/update can publish its live descriptor. The
-    # locked canonical record proves lifecycle.
+    # Keep independently authored attributes on a newer canonical publication.
     return {**descriptor, 'attributes': {**current['attributes'], **descriptor['attributes']},
             'relations': _current_domain_relations(descriptor, current)}
 
@@ -265,7 +220,7 @@ def rename_project_projections(connection, old_id, new_id, *, apply):
         for before in candidates:
             rid = before['resource_id']
             current = canonical.get(rid)
-            if current is None or current.get('deleted_at'):
+            if current is None:
                 raise ResourceProjectionConflict('Project rename requires current identity: ' + rid)
             if not apply and current.get('project_id') == old_id:
                 current = {**current, 'project_id': new_id}

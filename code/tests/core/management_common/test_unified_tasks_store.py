@@ -310,3 +310,42 @@ def test_committed_change_hint_and_superseded_viewers(database_environment):
         (hint,) = listener.notifies(timeout=2, stop_after=1)
         forward(hub, hint.payload.split(":", 1)[1])
         assert messages.pop() == ("portal.gateway.reconnected", {})
+
+
+def test_owner_reports_match_scope_and_attempt_before_changing_the_row(database_environment):
+    """属主回报只改当前代次，保留并发写入的事实和已结束任务的历史。"""
+    store.install()
+    db = store.database()
+    with db.transaction() as c:
+        store.enqueue(c, kind="fixture.a", task_id="id", actor="owner", payload={"keep": True})
+        assert store.record(c, "fixture.a", "id", actor="owner", admitted_here=True, merge={"payload": {"new": 1}})
+    with db.transaction() as c:
+        assert not store.record(c, "fixture.a", "id", admitted_here=True, merge={"payload": {"late": 1}})
+        job = store.claim_one(c, "worker", "fixture.a", "id", owner_service="Web", lease_seconds=30)
+        stale = {**job, "attempts": job["attempts"] - 1}
+        assert not store.record(c, "fixture.a", "id", attempt=stale, terminal="failed")
+        assert store.record(c, "fixture.a", "id", attempt=job, missing=("progress", "dispatched"),
+                            merge={"progress": {"dispatched": True}})
+        assert not store.record(c, "fixture.a", "id", attempt=job, missing=("progress", "dispatched"),
+                                merge={"progress": {"dispatched": True}})
+        assert store.record(c, "fixture.a", "id", attempt=job, terminal="succeeded",
+                            remove={"payload": [("new",)]}, merge={"result_ref": {"id": "done"}})
+        assert not store.record(c, "fixture.a", "id", attempt=job, terminal="failed")
+        row = store.read_task(c, "fixture.a", "id")
+        assert (row["payload"], row["result_ref"], row["progress"]) == ({"keep": True}, {"id": "done"}, {"dispatched": True})
+        assert row["lease_owner"] is None and row["ended_at"] is not None
+
+
+def test_owner_task_reports_are_atomic_with_the_domain_transaction(database_environment):
+    """负责人写入回滚时，任务事实、观察与终态一起回滚。"""
+    store.install()
+    db = store.database()
+    with db.transaction() as c:
+        store.enqueue(c, kind="fixture.a", task_id="rollback", payload={"frozen": True})
+    with pytest.raises(RuntimeError, match="rollback"):
+        with db.transaction() as c:
+            assert store.record(c, "fixture.a", "rollback", merge={"progress": {"count": 1}}, terminal="succeeded")
+            raise RuntimeError("rollback")
+    with db.read() as c:
+        row = store.read_task(c, "fixture.a", "rollback")
+        assert row["state"] == "queued" and row["progress"] == {} and row["ended_at"] is None

@@ -13,6 +13,7 @@ from .collaboration_registry import (
     descriptor_resource_record,
 )
 from .contracts import ResourceQuery
+from .deleted_identity_boundary import deleted_resource_keys
 from .errors import ResourceServiceUnavailable
 from .timing import lap
 from .query import query_records
@@ -116,23 +117,16 @@ def get(service: "ResourceService", resource_id: str, *, actor: str = "") -> dic
             service._access.authorize_read(record, actor=str(actor or ""))
             return record
     if len(resource_types) == 1 and resource_types[0] in COLLABORATION_RESOURCE_TYPES:
+        kind = resource_types[0]
         try:
             descriptor = service._collaboration.get(resource_id)
         except KeyError:
-            if resource_types[0] == "workspace":
-                # A removed Workspace cannot expose file bytes through a
-                # stale discovery record. Its descriptor owns its path.
+            # An indexed identity may predate its discovery descriptor. A
+            # Workspace path is always authoritative, including when absent.
+            if kind == "workspace" or deleted_resource_keys([(kind, resource_id)]):
                 raise
-            # Pre-descriptor index records retain their existing contract.
-            # Registered objects never depend on discovery refresh progress.
-            pass
         else:
             record = descriptor_resource_record(descriptor)
-            # A Workspace descriptor already is one authoritative row:
-            # do not mix its title/version with attributes from a later read.
-            if resource_types[0] != "workspace":
-                record = service._with_collaboration_descriptor(record)
-
             if not service._access.can_read(record, actor=str(actor or "")) or society().hidden_private_ids(actor, [record]):
                 raise KeyError(resource_id)
             record["capabilities"] = {name: True for name in ("discover", "read", "manage")}
@@ -157,7 +151,7 @@ def with_collaboration_descriptors(
     service: "ResourceService",
     records: Iterable[dict[str, Any]],
 ) -> list[dict[str, Any]]:
-    return society().project_resources(service._collaboration_descriptors(records))
+    return service._collaboration_descriptors(records)
 
 
 def collaboration_descriptors(
@@ -170,14 +164,15 @@ def collaboration_descriptors(
         for record in items
         if record.get("resource_type") in COLLABORATION_RESOURCE_TYPES
     )
+    missing = [(r["resource_type"], r["resource_id"]) for r in items
+               if r.get("resource_type") in COLLABORATION_RESOURCE_TYPES and r["resource_id"] not in attributes]
+    retired = deleted_resource_keys(missing)
     return [
-        {
-            **record,
-            "attributes": attributes[record["resource_id"]],
-        }
-        if record.get("resource_id") in attributes
-        else record
+        {**record, "attributes": attributes[record["resource_id"]]}
+        if record["resource_id"] in attributes else record
         for record in items
+        if (record.get("resource_type"), record["resource_id"]) not in retired
+        and (record.get("resource_type") != "workspace" or record["resource_id"] in attributes)
     ]
 
 

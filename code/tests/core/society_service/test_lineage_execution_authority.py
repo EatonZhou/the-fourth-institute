@@ -17,14 +17,14 @@ def test_program_authority_serializes_concurrent_takeovers(tmp_path):
     contender_entered = Event()
 
     def holder():
-        with execution_authority("lineage_111111111111", root=tmp_path):
-            with execution_authority("lineage_111111111111", root=tmp_path):
+        with execution_authority("lineage_111111111111"):
+            with execution_authority("lineage_111111111111"):
                 holder_entered.set()
                 release_holder.wait(5)
 
     def contender():
         contender_attempted.set()
-        with execution_authority("lineage_111111111111", root=tmp_path):
+        with execution_authority("lineage_111111111111"):
             contender_entered.set()
 
     first = Thread(target=holder)
@@ -60,12 +60,12 @@ def test_wait_reports_holder_stack_without_releasing_authority(tmp_path, monkeyp
     monkeypatch.setattr(authority._LOGGER, "warning", report)
 
     def slow_owner():
-        with execution_authority("lineage_222222222222", root=tmp_path):
+        with execution_authority("lineage_222222222222"):
             holder_entered.set()
             release_holder.wait(5)
 
     def contender():
-        with execution_authority("lineage_222222222222", root=tmp_path):
+        with execution_authority("lineage_222222222222"):
             contender_entered.set()
 
     first, second = Thread(target=slow_owner), Thread(target=contender)

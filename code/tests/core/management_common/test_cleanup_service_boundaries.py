@@ -474,10 +474,14 @@ def test_delete_user_uses_installed_owners(configured, monkeypatch, telepus_inst
             users.upsert_user(user, actor="owner")
             presentation_store.update_preferences(user, lambda _: {"flag": True})
             presentation_store.set_favorite(user, "sample", "id", True)
+            with reads.database().transaction() as c:
+                reads.set_position(c, user, "wall:sample", 42)
+                reads.set_position(c, "other", "wall:sample", 7)
             users.delete_user(user, actor="owner")
             job = claim("Web")
             steps = [
                 "SocietyService:user",
+                "reading:user",
                 "resource:*",
                 *(["telepus:user"] if telepus_installed else []),
                 "web:user",
@@ -543,6 +547,9 @@ def test_delete_user_uses_installed_owners(configured, monkeypatch, telepus_inst
                 assert store.finish(c, job)
             assert presentation_store.preferences(user) == {}
             assert presentation_store.favorite_ids(user, "sample") == []
+            with reads.database().read() as c:
+                assert reads.get_position(c, user, "wall:sample") is None
+                assert reads.get_position(c, "other", "wall:sample") == 7
             if telepus_installed:
                 with contacts_store.database().read() as c:
                     assert not contacts_store.contacts(c)

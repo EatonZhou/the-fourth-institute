@@ -4,14 +4,11 @@
 """
 import threading
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
-from unittest.mock import Mock
 
 from management_common.resource.identity import ResourceTypeRegistry
 from management_portal.society_service.shared import resource_index_store
 from management_portal.resources.resource_index_records import ChangeSet, resource_record
 from management_portal.resources.collaboration_registry import CollaborationDescriptorStore
-from management_portal.resources.workspace.store import WorkspaceStore
 
 
 def record(number):
@@ -140,20 +137,14 @@ def test_no_change_check_never_copies_full_knowledge_records(monkeypatch):
 
 
 def test_workspace_lifecycle_never_locates_paths(monkeypatch):
+    from management_common.state import deletions
+    from management_portal.resources.deleted_identity_boundary import deleted_resource_keys
     from management_portal.resources.workspace import store as workspace_store
-    workspace = object.__new__(WorkspaceStore)
-    workspace.table = 'test_workspaces'
-    connection = Mock()
-    connection.execute.return_value.fetchall.return_value = [
-        {'resource_id': 'workspace_000000000001', 'deleted_at': 'deleted'}]
-    @contextmanager
-    def read():
-        yield connection
-    workspace.database = Mock(read=read)
-    monkeypatch.setattr(workspace_store, '_located', lambda *_: (_ for _ in ()).throw(AssertionError('path hydrated')))
-    assert workspace.lifecycle_facts(['workspace_000000000001'])['workspace_000000000001']['deleted_at'] == 'deleted'
-    sql = connection.execute.call_args.args[0]
-    assert 'workspace_id AS resource_id' in sql and 'NULL::timestamptz AS deleted_at' in sql
-    assert 'deleted_identities' in sql and "kind='workspace'" in sql
-    assert '*' not in sql and 'path' not in sql
 
+    wid = 'workspace_000000000001'
+    with workspace_store.get_workspace_store().database.transaction() as conn:
+        deletions.record(conn, 'workspace', wid, deleted_by='owner', cause='fixture')
+    def reject_location(*args):
+        raise AssertionError('Deletion lookup hydrated a Workspace path')
+    monkeypatch.setattr(workspace_store, '_located', reject_location)
+    assert deleted_resource_keys([('workspace', wid), ('project', wid)]) == {('workspace', wid)}

@@ -105,7 +105,7 @@ def test_workspace_projection_isolates_missing_owner_and_uses_registered_locatio
         {lineage: str(tmp_path)},
     )
     assert rows[0]['default_cwd'] == ''
-    assert rows[0]['owned_workspace']['status'] == 'deleted'
+    assert rows[0]['owned_workspace'] == {'workspace_id': first, 'path': ''}
     assert rows[1]['default_cwd'] == str(tmp_path / 'relocated')
 
 

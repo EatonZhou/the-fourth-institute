@@ -1017,7 +1017,7 @@ def write(
         resident_catalog.ensure_resident_agent(record, actor=request_actor(job))
     # Admission also allocates a Conversation cursor. Use the same short
     # commit scope as streaming replies so their events cannot take one cursor.
-    with (invariant_locks.resident_conversation_lock(resident_lineage.resident_id(record))
+    with (invariant_locks.resident_conversation_lock(resident_lineage.resident_id(record), transactional=True)
           if delivery_message_id else nullcontext()), get_lineage_data_store().database.transaction() as connection:
         committed_revision, committed_state = get_lineage_data_store().put_resident_execution_record(
             resident_lineage.resident_id(record),

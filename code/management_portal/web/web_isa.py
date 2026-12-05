@@ -419,7 +419,7 @@ def _set_user_category(inv: Invocation, username: str, category: Any) -> bool:
     except ValueError as exc:
         raise invalid(str(exc)) from exc
     user = _access().user(username)
-    if not user.get("configured") or user.get("status") == "deleted":
+    if not user.get("configured"):
         raise not_found(f"用户不存在：{username}")
     if category == permission_system.user_category(username):
         # A same-value request still answers to the version the caller expects.

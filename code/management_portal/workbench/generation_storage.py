@@ -1,4 +1,6 @@
 """Generation task identity, progress and bounded result contracts."""
+from management_common.tasks import store as task_store
+
 from psycopg.types.json import Jsonb
 
 from management_common.database.time import instant, iso_time
@@ -93,15 +95,8 @@ def update_task(connection, job_id, data):
     progress = {"step": step} if step else {}
     if data.get("input_error") is not None:
         progress["input_error"] = data["input_error"]
-    connection.execute(f"""UPDATE {tasks()} SET state=coalesce(%s::text,state), progress=%s,
-        last_error=%s, updated_at=now(),
-        lease_owner=CASE WHEN %s THEN NULL ELSE lease_owner END,
-        lease_until=CASE WHEN %s THEN NULL ELSE lease_until END,
-        ended_at=CASE WHEN %s THEN coalesce(ended_at,now()) ELSE ended_at END,
-        result_ref=jsonb_build_object('generation_id',task_id)
-        WHERE kind=%s AND task_id=%s""",
-        (terminal, Jsonb(progress), data.get("error") or "",
-         bool(terminal), bool(terminal), bool(terminal), GENERATION, job_id))
+    task_store.record(connection, GENERATION, job_id, terminal=terminal, values={"progress": progress,
+                      "last_error": data.get("error") or "", "result_ref": {"generation_id": job_id}})
 
 
 def check_attempt(connection, identity):

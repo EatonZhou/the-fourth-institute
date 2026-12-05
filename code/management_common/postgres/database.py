@@ -305,9 +305,10 @@ def _configure_session(schema: str, connection: Any) -> None:
     _bind_session_schema(schema, connection)
 
 
-def has_enlisted_connection():
+def has_enlisted_connection(*schemas):
     """Composite readers must not publish state derived from a caller's transaction."""
-    return bool(_CURRENT_CONNECTIONS.get())
+    active = _CURRENT_CONNECTIONS.get() or {}
+    return any(key[1] in schemas for key in active) if schemas else bool(active)
 
 
 class PostgresDatabase:

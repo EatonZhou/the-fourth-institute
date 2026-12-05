@@ -29,7 +29,7 @@ FEATURE = {
         'maintenance.paper_ccf': 'management_portal.features.paper.ccf_enrichment:cleanup_interrupted_requests',
         'maintenance.paper_collections': 'management_portal.features.paper.collection_jobs:reconcile_collection_retention',
         'maintenance.paper_figures': 'management_portal.features.paper.figures:recover_figure_artifacts',
-        'maintenance.paper_reader': 'management_portal.features.paper.reader_service:recover_reader_deletions',
+        'state.cleanup.ResourceService.reader:paper': 'management_portal.features.paper.reader_documents:cleanup_reader',
         'resource.storage': 'management_portal.features.paper.storage_installation:install',
     },
     'related_types': ('paper',),

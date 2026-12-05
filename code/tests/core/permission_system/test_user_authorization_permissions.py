@@ -295,3 +295,17 @@ def test_issuer_permission_change_cannot_commit_between_check_and_signature(gran
     assert result["credentials"]
     with pytest.raises(temporary.LoanRefused):
         request_perm(grants, RESOURCES[1:])
+
+
+def test_deleted_recipient_refuses_replay_and_fresh_credentials(grants):
+    from management_common.state import deletions
+
+    request_perm(grants, RESOURCES[:1])
+    with grants.store.transaction() as connection:
+        deletions.record(connection, "resident", RESIDENT, cause="drop-recipient", deleted_by="owner")
+    for message in (MESSAGE, "later-message"):
+        with pytest.raises(temporary.LoanRefused, match="已删除"):
+            request_perm(grants, message_id=message)
+    with grants.store.read() as connection:
+        assert len(grants.store.user_authorizations(connection, RESIDENT, MESSAGE)) == 1
+        assert not grants.store.user_authorizations(connection, RESIDENT, "later-message")

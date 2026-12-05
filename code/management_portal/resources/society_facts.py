@@ -1,5 +1,4 @@
 """Resource-owned facts needed by Society outside a shared domain transaction."""
-from management_common.database.time import decode_times
 from management_common.instance.locations import located_path, stored_lookup_forms
 from pathlib import Path
 
@@ -8,7 +7,6 @@ from pathlib import Path
 SOCIETY_FACT_METHODS = {
     "resource.society.workspace_rows": "workspace_rows",
     "resource.society.workspace_ancestors": "workspace_ancestors",
-    "resource.society.workspace_lifecycle": "workspace_lifecycle",
     "resource.society.registered_projects": "registered_projects",
     "resource.society.project_deletion_receipt": "project_deletion_receipt",
     "resource.society.creation_workspace_dependencies": "creation_workspace_dependencies",
@@ -42,12 +40,6 @@ class SocietyFacts:
                 (stored_lookup_forms([target, *target.parents]),),
             ).fetchall()
         return [{"workspace_id": row["workspace_id"], "path": located_path(row["path"])} for row in rows]
-
-    def workspace_lifecycle(self, workspace_ids):
-        from .workspace.store import get_workspace_store
-
-        facts = get_workspace_store().lifecycle_facts(_ids(workspace_ids))
-        return {wid: decode_times(row, ("deleted_at",)) for wid, row in facts.items()}
 
     def registered_projects(self, project_id=None):
         from .project_registry import project, projects

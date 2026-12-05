@@ -38,8 +38,8 @@ class ChatReplies:
         groups: dict[tuple[str, str], str] = {}
         last: dict[tuple[str, str], tuple[int, str]] = {}
         last_agent: dict[tuple[str, str], tuple[int, str]] = {}
+        traces = self.chat.chat_traces(list(wanted))
         with self.database.read() as connection:
-            traces = self.chat.chat_traces(list(wanted))
             sequences = list(traces.values())
             if not sequences:
                 return {}
@@ -129,8 +129,8 @@ class ChatReplies:
         result = {agent: {message: [] for message in inputs} for agent, inputs in wanted.items()}
         if not wanted:
             return result
+        traces = self.chat.chat_traces(list(wanted))
         with self.database.read() as connection:
-            traces = self.chat.chat_traces(list(wanted))
             if not traces:
                 return result
             floors = chat_floors(connection, traces.values())

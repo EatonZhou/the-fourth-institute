@@ -122,8 +122,6 @@ def project_records(records, bindings_by_resident, workspace_paths, lineage_fold
             folder = lineage_folders.get(value["lineage_id"])
             own_id = value["owned_workspace_id"]
             value["owned_workspace"] = {"workspace_id": own_id, "path": workspace_paths[own_id]}
-            if not workspace_paths[own_id]:
-                value["owned_workspace"]["status"] = "deleted"
             value["workspace_bindings"] = [
                 {**_normalize_binding(binding, canonicalize),
                  "path": workspace_paths[binding["workspace_id"]]}
@@ -156,5 +154,5 @@ def _apply_binding_projection(record, canonicalize):
     if own_id in {value["workspace_id"] for value in values}:
         raise ValueError("Owned Workspace cannot also be an additional binding")
     record["workspace_bindings"] = bindings
-    record["default_cwd"] = '' if own.get('status') == 'deleted' else canonicalize(own["path"])
+    record["default_cwd"] = canonicalize(own["path"]) if own["path"] else ''
     record["workspace_paths"] = [binding["path"] for binding in bindings]

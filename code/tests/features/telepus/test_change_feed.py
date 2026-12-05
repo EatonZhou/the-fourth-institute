@@ -10,7 +10,9 @@ def test_late_commit_overwrite_rollback_and_expiry(isolated_portal_case):
     with psycopg.connect(dsn) as setup:
         changes.install(setup)
         setup.execute(sql.SQL("CREATE TABLE {}(id text PRIMARY KEY, v int)").format(changes.qualified("source")))
-        changes.track(setup,changes.schema(),"source",stream="test",key="id")
+        from management_common.state.stream_sources import keyed
+        for ddl in changes.source_ddl(changes.schema(), keyed("test", "portal_changes.source", "id")):
+            setup.execute(ddl)
     table = changes.qualified("source")
     with psycopg.connect(dsn) as slow, psycopg.connect(dsn) as fast:
         slow.execute(sql.SQL("INSERT INTO {} VALUES ('late',1)").format(table))

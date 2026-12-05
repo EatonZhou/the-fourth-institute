@@ -54,7 +54,7 @@ def tasks():
 def intent_rows():
     # Before the directory writer has an inode claim, only the admission exists.
     # Terminal replay also survives archival of a completed directory instance.
-    return f"""SELECT t.task_id AS operation_id,t.payload->'request' AS request,
+    return f"""SELECT t.task_id AS operation_id,t.actor,t.payload->'request' AS request,
         t.payload->>'scope_id' AS scope_id,t.payload->>'journal_id' AS journal_id,t.subject,t.kind,t.state,t.deadline_at,t.result_ref->>'allocation_owner' AS allocation_owner,
         (t.payload->'allocation') || coalesce(j.society_checkpoint,
         t.result_ref->'society_checkpoint',t.progress->'society_checkpoint','{{}}'::jsonb) ||
@@ -135,13 +135,13 @@ class CreationIntent:
                     raise ValueError('Creation operation was cancelled')
                 if not self.snapshot.get('completed') and row['scope_id'] != current_lifecycle():
                     raise ValueError('Unfinished creation belongs to another resource lifecycle')
-                # Some pre-journal legacy rejections have no stored actor. A
-                # caller that reproduced the original actor-scoped hash can bind it.
-                if not row["journal_id"] and not self.snapshot.get("completed"):
-                    self.db.write(lambda c: c.execute(f"""UPDATE {tasks()}
-                        SET payload=jsonb_set(payload,'{{journal_id}}',to_jsonb(%s::text)),
-                        actor=CASE WHEN actor='' THEN %s ELSE actor END WHERE kind=%s AND task_id=%s""",
-                        (creation_operation_key(self.actor,self.key),self.actor,task_kind(self.key),self.key)))
+                if not self.snapshot.get("completed") and (
+                    row["actor"] != self.actor
+                    or row["journal_id"] != creation_operation_key(self.actor, self.key)
+                    or not row["subject"]
+                    or row["subject"] != subject(self.snapshot)
+                ):
+                    raise ValueError("Creation operation has no confirmed allocation")
                 if self.snapshot.pop('workspace_preclaim_failed', False):
                     self.save()
             else:
@@ -156,8 +156,7 @@ class CreationIntent:
                     store.enqueue(connection, kind=kind, task_id=self.key, subject=subject(allocation),
                                   actor=self.actor, payload=facts)
                     if kind == RESIDENT_TASK or (kind == LINEAGE_TASK and scope):
-                        connection.execute(f"UPDATE {tasks()} SET next_attempt_at=deadline_at WHERE kind=%s AND task_id=%s",
-                                           (kind,self.key))
+                        store.record(connection, kind, self.key, values={"next_attempt_at": store.DEADLINE}, touch=False)
                     if self.snapshot.keys() - FROZEN_FIELDS:
                         self._save_open(connection)
                 self.db.write(insert)
@@ -231,17 +230,12 @@ class CreationIntent:
         cancelled = bool(self.snapshot.get("cancellation")) and (kind == RESIDENT_TASK or bool(row["payload"]["scope_id"]))
         terminal = complete or cancelled
         settle = terminal and row["state"] in ("queued", "running", "expiring")
-        connection.execute(f"""UPDATE {tasks()} SET subject=%s,payload=jsonb_set(payload,'{{allocation}}',%s::jsonb),
-            progress=(progress-'society_checkpoint') || %s::jsonb,
-            result_ref=result_ref || %s::jsonb,updated_at=now(),
-            state=CASE WHEN %s THEN %s ELSE state END,
-            ended_at=CASE WHEN %s THEN now() ELSE ended_at END,
-            lease_owner=CASE WHEN %s THEN NULL ELSE lease_owner END,
-            lease_until=CASE WHEN %s THEN NULL ELSE lease_until END
-            WHERE kind=%s AND task_id=%s""",
-            (rid,json.dumps(allocation),json.dumps({} if journal or terminal else {"society_checkpoint":checkpoint}),
-             json.dumps({"society_checkpoint":checkpoint} if terminal else {}),
-             settle, "succeeded" if complete else "cancelled", settle, settle, settle, kind, self.key))
+        store.record(connection, kind, self.key, values={"subject": rid},
+                     merge={"payload": {"allocation": allocation},
+                            "progress": {} if journal or terminal else {"society_checkpoint": checkpoint},
+                            "result_ref": {"society_checkpoint": checkpoint} if terminal else {}},
+                     remove={"progress": [("society_checkpoint",)]},
+                     terminal=("succeeded" if complete else "cancelled") if settle else None)
 
     def _lock_workspace_dependencies(self, connection):
         if self.key.partition(':')[0] in WORKSPACE_INTENT_KINDS:

@@ -1,4 +1,6 @@
 """Durable release of identities bound to a removed WALL card."""
+from management_common.tasks import store as task_store
+
 from uuid import uuid4
 
 from management_common.tasks import store as tasks
@@ -27,5 +29,4 @@ def enqueue(conn, project, block, actor, resident_ids):
 
 
 def mark(conn, key, field):
-    conn.execute(f"""UPDATE {table()} SET progress=jsonb_set(progress,ARRAY[%s::text],'true'),
-                     updated_at=clock_timestamp() WHERE kind=%s AND task_id=%s""", (field, KIND, key))
+    task_store.record(conn, KIND, key, merge={"progress": {field: True}})

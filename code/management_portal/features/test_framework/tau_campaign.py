@@ -393,12 +393,8 @@ class TauCampaignExecutor:
         result = json.loads(receipt.read_bytes())
         if result.get('complete') is not True or store.scope(scope_id)['state'] != 'complete' or store.pending(scope_id):
             raise ValueError("原用例夹具仍有待清理项")
-        wall = (result.get('fixtures') or {}).get('wall_unregister_receipts', [])
-        if not wall and (root / 'wall-registration.json').is_file():
-            # A legacy adapter may already have closed this scope. Attach the
-            # domain proof without rewriting its original cleanup receipt.
-            from .tau_fixtures import release_scoped_wall
-            wall = release_scoped_wall(store, store.scope(scope_id), root=root)
+        from .tau_fixtures import release_scoped_wall
+        wall = release_scoped_wall(store, store.scope(scope_id), include_released=True)
         return {'run_id': run_id, 'group_id': group_id, 'case_id': case_id,
                 'scope_id': scope_id, 'status': 'complete', 'receipt': result,
                 'wall_unregister_receipts': wall}

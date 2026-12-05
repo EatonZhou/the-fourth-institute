@@ -50,20 +50,59 @@ from management_portal.society_service.resident_context.worker import ResidentCo
 
 def test_expired_catalog_worker_cannot_upsert_or_purge_after_takeover(context: ResidentContext) -> None:
     """The lease holder is checked under the same PG write lock as catalog changes."""
+    from management_common.tasks import store as tasks
+    from management_portal.society_service.resident_context.store import scanner_scope
     old, new = "worker-old", "worker-new"
-    assert context.store.hold_worker_lease(old, ttl_seconds=270)
-    with context.store.transaction() as connection:
-        connection.execute(
-            "UPDATE service_state SET value_json=jsonb_set(value_json, '{lease_until}', to_jsonb(%s::text)) "
-            "WHERE key='worker_lease'", ("2000-01-01T00:00:00+00:00",),
-        )
-    assert context.store.hold_worker_lease(new, ttl_seconds=270)
-    with pytest.raises(RuntimeError, match="current worker lease"):
-        context.store.upsert_catalog([_record(A, "stale title")], lease_holder=old)
-    with pytest.raises(RuntimeError, match="current worker lease"):
-        context.store.purge([A], lease_holder=old)
-    context.store.upsert_catalog([_record(A, "current title")], lease_holder=new)
+    tasks.install()
+    with tasks.database().transaction() as connection:
+        assert tasks.elect(connection, old, 30, owner_service="SocietyService")
+        assert not tasks.elect(connection, new, 30, owner_service="SocietyService")
+        connection.execute("UPDATE scanner SET lease_until=now() WHERE owner_service='SocietyService'")
+        assert tasks.elect(connection, new, 30, owner_service="SocietyService")
+    with scanner_scope(old):
+        with pytest.raises(RuntimeError, match="current worker lease"):
+            context.store.upsert_catalog([_record(A, "stale title")])
+        with pytest.raises(RuntimeError, match="current worker lease"):
+            context.store.purge([A])
+    with scanner_scope(new):
+        context.store.upsert_catalog([_record(A, "current title")])
     assert context.store.resident(A)["title"] == "current title"
+
+
+def test_deleted_resident_cleanup_cancels_summary_and_fences_late_writers(context):
+    from management_common.state import deletions
+
+    context.sync_catalog()
+    context.store.missing_work_round(A, "completed")
+    with context.store.transaction() as c:
+        c.execute("INSERT INTO work_summaries(resident_id) VALUES (%s)", (A,))
+        deletions.record(c, "resident", A, cause="delete-member", deleted_by="owner")
+    for _ in range(2):
+        context.store.forget_deleted_residents([A])
+    assert context.store.resident(A) is None
+    assert context.store.resident(B)
+    with context.store.read() as c:
+        assert work.latest(c, work.SUMMARY, A)["state"] == "cancelled"
+        for table in ("work_summaries", "work_summary_rounds"):
+            assert not c.execute(f"SELECT 1 FROM {table} WHERE resident_id=%s", (A,)).fetchone()
+    with pytest.raises(PermissionError):
+        context.store.missing_work_round(A, "late")
+    with pytest.raises(PermissionError):
+        context.sync_catalog()
+
+
+def test_lineage_reading_cleanup_removes_only_its_notification_scope(context):
+    from management_common.state import deletions, reads
+
+    removed = "lineage_111111111111"
+    other = "lineage_111111111112"
+    keys = [reads.notification_key(lid, "event:result") for lid in (removed, other, None)]
+    with reads.database().transaction() as c:
+        for key in keys:
+            reads.set_position(c, "viewer", key, 21)
+    deletions.cleanup_routes()["reading:lineage"].handler([dict(kind="lineage", resource_id=removed)], "op")
+    with reads.database().read() as c:
+        assert [reads.get_position(c, "viewer", key) for key in keys] == [None, 21, 21]
 
 
 def test_catalog_sync_queues_new_residents_and_deletes_missing_ones(context: ResidentContext) -> None:
@@ -506,26 +545,6 @@ def test_contexts_and_rebuilds_answer_with_the_callers_read_access(context: Resi
         context.request_rebuild(actor="u", resident_id=requested[-1])
 
 
-def test_one_worker_holds_the_lease_until_it_expires() -> None:
-    """Dev 与 Release 之间同一时刻只有一个发现 worker
-
-    租约持有者可以续租，其他实例在租约到期前拿不到，到期后可以接手，释放后租约清空。
-
-    :design: decision_d19b9909a674
-    """
-    store = ResidentContextStore()
-    assert store.hold_worker_lease("dev:1", ttl_seconds=90)
-    assert not store.hold_worker_lease("release:2", ttl_seconds=90)
-    assert store.hold_worker_lease("dev:1", ttl_seconds=90)
-    with store.transaction() as connection:
-        connection.execute(
-            "UPDATE service_state SET value_json='{\"holder\":\"dev:1\",\"lease_until\":\"2000-01-01T00:00:00Z\"}'"
-        )
-    assert store.hold_worker_lease("release:2", ttl_seconds=90)
-    store.release_worker_lease("release:2")
-    assert store.worker_lease() == {}
-
-
 def test_the_worker_pass_syncs_and_prepares(context: ResidentContext) -> None:
     """发现 worker 一轮完成目录同步与证据准备
 
@@ -533,10 +552,20 @@ def test_the_worker_pass_syncs_and_prepares(context: ResidentContext) -> None:
 
     :design: decision_d19b9909a674
     """
-    worker = ResidentContextWorker(context, holder="test:1")
-    assert context.store.hold_worker_lease(worker.holder, ttl_seconds=90)
-    ran = worker.run_once(sync_catalog=True, reconcile=True)
-    assert ran == {"catalog": True, "reconcile": True}
+    from management_common.tasks import store as tasks
+    tasks.install()
+    scanner = SimpleNamespace(owner="test:1", leader=True)
+    with tasks.database().transaction() as connection:
+        assert tasks.elect(connection, scanner.owner, 30, owner_service="SocietyService")
+    worker = ResidentContextWorker(scanner, context)
+    reconcile = context.reconcile
+    def reconcile_and_stop():
+        try:
+            return reconcile()
+        finally:
+            worker._stop.set()
+    context.reconcile = reconcile_and_stop
+    worker._run()
     prepare_due(context)
     counts = context.store.counts()
     assert counts["ready_jobs"] + counts["queued_jobs"] == 2

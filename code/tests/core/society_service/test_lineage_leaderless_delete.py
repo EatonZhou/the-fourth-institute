@@ -49,7 +49,7 @@ def members(tmp_path, monkeypatch):
     monkeypatch.setattr(record, 'resident_workspace_path', lambda row: row.get('mismatched_folder', folder))
     monkeypatch.setattr(record, 'resident_folder_path', lambda row: folder / 'residents' / row['resident_id'])
     monkeypatch.setattr(workspace, 'project_info_for_workspace', lambda *a: {})
-    monkeypatch.setattr(lifecycle, 'resident_release_step', lambda row, actor: {'kind': 'release', 'resident_id': row['resident_id']})
+    monkeypatch.setattr(workspace.resident_backend, 'session_record', lambda row: {'provider_session_ref': row['resident_id']})
     monkeypatch.setattr(workspace.resident_lineage_host_port, 'lineage_folder', lambda _: folder)
 
     def ensure_manager(definition, actor):
@@ -85,9 +85,7 @@ def test_leaderless_lineage_delete_includes_all_members_and_durable_effects(memb
     assert result['deleted_resident_ids'] == ids
     assert ids in members.locks
     assert result['workspace_original_path'] == str(members.folder)
-    assert [step['kind'] for step in members.plans[0]['steps']] == [
-        'release', 'release', 'release', 'forget_deleted']
-    assert [step['resident_id'] for step in members.plans[0]['steps'] if step['kind'] == 'release'] == ids
+    assert [r['release_binding']['binding']['provider_session_ref'] for r in members.plans[0]['records']] == ids
     assert members.terminated == ids
     assert [record["resident_id"] for record in members.plans[0]["records"]] == ids
     assert members.plans[0]["lineage_deletion_token"] is not None

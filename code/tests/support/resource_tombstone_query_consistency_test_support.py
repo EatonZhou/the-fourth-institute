@@ -74,5 +74,5 @@ def publish(target, resource_id, title, *, project_id=PROJECT):
         get_workspace_store().ensure(resource_id, str(target.root / resource_id), title=title)
         return
     target.resource.sync_collaboration_resource(
-        {"schema": COLLABORATION_DESCRIPTOR_SCHEMA, "resource_id": resource_id, "title": title, "status": "active", "project_ids": [project_id]},
+        {"schema": COLLABORATION_DESCRIPTOR_SCHEMA, "resource_id": resource_id, "title": title, "project_ids": [project_id]},
     )

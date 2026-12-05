@@ -9,7 +9,6 @@ from tests.support.workspace_rename_test_support import workspace as resource_wo
 from tests.support.workspace_unregistration_test_support import call, workspace
 import pytest
 
-from management_common.directory.cleanup_store import DirectoryCleanupStore
 from management_common.instance.locations import current_instance
 from management_portal.resources.workspace.store import get_workspace_store, now
 from management_portal.society_service.resident import workspace_domain as resident_workspace_domain
@@ -34,10 +33,9 @@ def test_deleted_resident_does_not_keep_binding_alive(future_creation_store, wor
     resident = resident_domain.register_resident(_new_session_payload('Former user'), 'sample_admin')
     resident_workspace_domain.add_resident_reference_workspace(
         resident['resident_id'], str(workspace.root), 'sample_admin', workspace_id=WID)
-    # State between the identity deletion and its resumable lifecycle cleanup.
-    with get_lineage_data_store().database.transaction() as conn:
-        DirectoryCleanupStore().lock(conn)
-        conn.execute('UPDATE residents SET deleted_at=%s WHERE resident_id=%s', (now(), resident['resident_id']))
+    get_lineage_data_store().remove_residents([{
+        'resident_id': resident['resident_id'], 'deleted_at': now(), 'deleted_by': 'sample_admin',
+    }])
     call(workspace).raise_for_error()
     with get_lineage_data_store().database.read() as conn:
         assert not conn.execute('SELECT 1 FROM resident_workspace_bindings WHERE workspace_id=%s', (WID,)).fetchall()

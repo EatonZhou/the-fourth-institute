@@ -8,7 +8,6 @@ from pathlib import Path
 from typing import Any
 
 from management_portal.features.paper import state_store as paper_state_store
-from management_portal.features.paper.records import _now
 from management_portal.features.paper.reviews import _announce_review_changes
 from management_portal.features.paper.store import LOCK, PAPER_STORE, PaperStore, _paper_by_id, _validated_paper_id
 from management_portal.resources import get_resource_service
@@ -86,7 +85,6 @@ def _paper_resource_record(paper: dict) -> dict[str, Any]:
         "title": str(paper.get("title") or "").strip(),
         "year": str(paper.get("year") or "").strip(),
         "venue": str(paper.get("venue") or "").strip(),
-        "status": str(paper.get("status") or "").strip(),
         "root": str(paper.get("_store_root") or paper.get("folder") or "").strip(),
     }
 
@@ -173,7 +171,6 @@ def delete_paper(payload: dict, actor: str) -> dict:
         "paper_id": paper_id,
         "title": str(paper.get("title") or ""),
         "deleted_by": actor,
-        "deleted_at": _now(),
         "store": store_deleted or {},
         "projection_cleanup_errors": projection_cleanup_errors,
     }

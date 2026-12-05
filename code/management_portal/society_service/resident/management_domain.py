@@ -359,7 +359,7 @@ def move_resident_identities(
     mover = DirectoryMoveStore()
     with ExitStack() as stack:
         for resident_id in sorted(resident_ids):
-            stack.enter_context(resident_record_domain.state_lock(resident_id))
+            stack.enter_context(resident_record_domain.state_lock(resident_id, transactional=False))
         prepared = []
         for resident_id in sorted(resident_ids):
             record = copy.deepcopy(resident_record_domain.find_resident(resident_id))
@@ -453,7 +453,7 @@ def update_resident(
         graph_ids.append(destination_lineage)
     with invariant_locks.lineage_scopes(
         graph_ids, operation="resident.update",
-    ), resident_record_domain.state_lock(resident_id):
+    ), resident_record_domain.state_lock(resident_id, transactional=False):
         current = resident_record_domain.find_resident(target.resident_id)
         if not current or resident_lineage.lineage_id(current) != graph_ids[0]:
             raise ValueError("Resident membership changed; retry the update")

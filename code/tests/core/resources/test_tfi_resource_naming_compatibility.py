@@ -18,7 +18,6 @@ from management_portal.permission_system.scheme.compiler import SchemeError, com
 from management_portal.permission_system.scheme.repository import builtin_documents, source_digest
 from management_portal.resources.collaboration_registry import CollaborationDescriptorStore
 from management_portal.resources.content_changes import ContentChangeStore
-from management_portal.resources.domain_projection_evidence import EVIDENCE_COLLECTION, SOURCE_COLLECTION
 
 
 RESIDENT = "resident_0123456789ab"
@@ -30,6 +29,8 @@ class ReadOnlyRows:
     """Storage boundary: reads return copies; any write is a test failure."""
 
     def __init__(self, rows):
+        from management_portal.resources.registry_store import get_registry_store
+        self.database = get_registry_store().database
         self.rows = copy.deepcopy(rows)
 
     def get(self, collection, resource_id):
@@ -44,8 +45,8 @@ class ReadOnlyRows:
 
 def descriptor(schema="archive.collaboration-descriptor.v2"):
     return {"schema": schema, "resource_id": RESIDENT, "title": "Existing name",
-            "summary": "", "status": "deleted", "project_ids": [], "relations": [],
-            "attributes": {}, "created_at": TIME, "updated_at": TIME, "deleted_at": TIME}
+            "summary": "", "project_ids": [], "relations": [],
+            "attributes": {}, "created_at": TIME, "updated_at": TIME}
 
 
 def invalid_tags(suffix):
@@ -78,42 +79,16 @@ def test_descriptor_read_ignores_format_labels_but_rejects_invalid_fields():
             store.normalize({**descriptor("tfi.collaboration-descriptor.v2"), **patch})
 
 
-def retry_reader(tag, *, receipt_patch=None):
-    current = descriptor("tfi.collaboration-descriptor.v2")
-    receipt = {"domain_identity": "society-service", "incoming_descriptor": current}
-    receipt.update(receipt_patch or {})
-    rows = ReadOnlyRows({("resident", RESIDENT): current,
-                         (SOURCE_COLLECTION, RESIDENT): {"schema": tag, "resource_id": RESIDENT,
-                                                        "source_fingerprint": "historical"},
-                         (EVIDENCE_COLLECTION, RESIDENT): receipt})
-    store = CollaborationDescriptorStore(registry=rows)
-    return store, rows
-
-
 @pytest.mark.parametrize("namespace", ["archive", "tfi"])
-def test_historical_tombstone_retry_preserves_source_and_receipt(namespace):
-    store, rows = retry_reader(f"{namespace}.domain-tombstone-source.v1")
-    before = copy.deepcopy(rows.rows)
-    # A deleted proof cannot authorize a retry, even for a canonical descriptor.
-    with pytest.raises(ValueError, match="Stale domain tombstone"):
-        store.tombstone(descriptor("tfi.collaboration-descriptor.v2"), rows,
-                        source={"schema": "tfi.domain-tombstone-source.v2"})
-    assert rows.rows == before
-
-
-def test_historical_retry_rejects_bad_tag_or_unproven_receipt_without_writes():
-    for tag in invalid_tags("domain-tombstone-source") + ["tfi.domain-tombstone-source.v2"]:
-        store, rows = retry_reader(tag)
-        before = copy.deepcopy(rows.rows)
-        with pytest.raises(ValueError, match="Stale domain tombstone"):
-            store.tombstone(descriptor("tfi.collaboration-descriptor.v2"), rows, source={})
-        assert rows.rows == before
-    for patch in ({"domain_identity": ""}, {"incoming_descriptor": {**descriptor(), "title": "Other"}}):
-        store, rows = retry_reader("tfi.domain-tombstone-source.v1", receipt_patch=patch)
-        before = copy.deepcopy(rows.rows)
-        with pytest.raises(ValueError, match="Stale domain tombstone"):
-            store.tombstone(descriptor("tfi.collaboration-descriptor.v2"), rows, source={})
-        assert rows.rows == before
+def test_historical_deletion_fields_require_offline_migration(namespace):
+    registry = ReadOnlyRows({})
+    store = CollaborationDescriptorStore(registry=registry)
+    raw = {**descriptor(namespace + ".collaboration-descriptor.v2"), "deleted_at": TIME}
+    before = copy.deepcopy(raw)
+    with pytest.raises(ValueError, match="unsupported"):
+        store.normalize(raw)
+    assert raw == before
+    assert registry.rows == {}
 
 
 def test_permission_scheme_alias_preserves_rules_and_raw_source_digest():

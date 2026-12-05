@@ -3,6 +3,8 @@
 Registry documents stay authoritative. This inventory is a view, not another
 path index; callers enlist mutations in the object owner's transaction.
 """
+from management_common.tasks import store as task_store
+
 from datetime import datetime, timezone
 from pathlib import Path
 from contextlib import contextmanager
@@ -75,11 +77,9 @@ def unregister_identity(resource_id, *, connection, actor='', preserved_paths=()
     _unregister_identity_metadata(resource_id, connection=connection, actor=actor)
 
 
-def record_removal(conn, kind, resource_id, *, actor, title="", parent_id="", owner_id="", project_id="", deleted_at=None):
+def record_removal(conn, kind, resource_id, *, actor, title="", parent_id="", owner_id="", project_id="", deleted_at=None, cleanup=None):
     from management_common.state import deletions
-    from management_common.tasks.schema import schema
     from management_portal.hatg.kernel import current_instruction_id
-    from psycopg.types.json import Jsonb
     active=deletions.current_operation()
     service=active[0] if active else "ResourceService"
     cause=(active[1] if active else current_instruction_id()) or conn.execute("SELECT 'resource-delete:'||pg_current_xact_id()::text AS cause").fetchone()["cause"]
@@ -87,17 +87,14 @@ def record_removal(conn, kind, resource_id, *, actor, title="", parent_id="", ow
                             owner_id=owner_id,project_id=project_id,deleted_at=deleted_at):
         return
     item=dict(kind=kind,resource_id=resource_id,title=title,parent_id=parent_id,owner_id=owner_id,project_id=project_id)
+    if cleanup:
+        item["cleanup"] = cleanup
     routes=deletions.routes_for((kind,))
     steps=list(routes)
     # Freeze the complete cascade in the deleting transaction. Only a row created
     # by this transaction may grow; a committed operation cannot acquire new victims.
-    jobs=schema()+".tasks"
-    appended=conn.execute(f"""UPDATE {jobs} SET payload=jsonb_set(jsonb_set(payload,'{{objects}}',
-        payload->'objects'||%s::jsonb),'{{steps}}',(SELECT coalesce(jsonb_agg(name ORDER BY name),'[]'::jsonb)
-        FROM (SELECT DISTINCT jsonb_array_elements_text(payload->'steps'||%s::jsonb) AS name) step))
-        ||jsonb_build_object('routes', (payload->'routes') || %s::jsonb)
-        WHERE kind=%s AND task_id=%s AND actor=%s AND state='queued' AND attempts=0
-          AND xmin=pg_current_xact_id()::xid""",(Jsonb([item]),Jsonb(steps),Jsonb(routes),"deletion-cleanup."+deletions.SERVICES[service],cause,actor)).rowcount
+    task_kind = "deletion-cleanup." + deletions.SERVICES[service]
+    appended = task_store.extend_cleanup(conn, task_kind, cause, actor, item, routes)
     if not appended:
         deletions.enqueue_cleanup(conn,service,cause,objects=[item],steps=steps,actor=actor,subject=resource_id)
 

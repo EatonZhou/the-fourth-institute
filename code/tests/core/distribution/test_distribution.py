@@ -609,7 +609,7 @@ def test_default_archive_restores_and_rebuilds_directory_guards(primitive_store,
     assert 'CREATE SCHEMA directory_lifecycle;' not in archive
     assert ('CREATE TRIGGER directory_writer_fence' in archive) is legacy
     assert ('CREATE TRIGGER directory_dependency_guard' in archive) is legacy
-    assert 'CREATE TRIGGER workspace_binding_active_v3' in archive
+    assert 'CREATE TRIGGER workspace_binding_active' in archive
     assert 'CREATE TRIGGER workspace_binding_active_v2' not in archive
 
     seed = tmp_path / 'seed.sql'
@@ -681,7 +681,7 @@ def test_default_archive_restores_and_rebuilds_directory_guards(primitive_store,
                                           ([selected,WORK_A],)).fetchone()[0] == 2
                     functions = target.execute("""
                         SELECT prosrc FROM pg_proc WHERE pronamespace='society'::regnamespace
-                        AND proname IN ('workspace_binding_active_v3','workspace_binding_move_v3')
+                        AND proname IN ('workspace_binding_active','workspace_binding_move')
                     """).fetchall()
                     assert len(functions) == 2
                     assert all('"directory_lifecycle".cleanup:paths' in row[0] for row in functions)

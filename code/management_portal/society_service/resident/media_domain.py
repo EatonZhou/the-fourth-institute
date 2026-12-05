@@ -76,7 +76,7 @@ def cleanup_expired_input_images(record: dict[str, Any], *, dry_run: bool = Fals
 
     # Requeue uses this same lock: retry checkpoints and terminal states stay valid
     # until their staged copies have been removed.
-    with resident_record_domain.state_lock(record["resident_id"]):
+    with resident_record_domain.state_lock(record["resident_id"], transactional=False):
         runtime_dir = resident_record_domain.sessions_path(record)
         root = runtime_dir / "input_media"
         if not root.is_dir() or root.is_symlink():

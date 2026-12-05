@@ -94,11 +94,11 @@ def views(
 
 
 def reserve(
-    lineage_id: str, wire_id: str, message_id: str, maximum: int | None
+    lineage_id: str, wire_id: str, message_id: str, maximum: int | None, caller: str = ""
 ) -> dict[str, Any]:
     with _locked(lineage_id, wire_id) as (connection, generation):
         receipt = connection.execute(
-            "SELECT status,accepted_message_id FROM wire_delivery_receipts WHERE lineage_id=%s AND wire_id=%s AND message_id=%s",
+            "SELECT status,accepted_message_id,instruction_id FROM wire_delivery_receipts WHERE lineage_id=%s AND wire_id=%s AND message_id=%s",
             (lineage_id, wire_id, message_id),
         ).fetchone()
         if receipt:
@@ -110,12 +110,23 @@ def reserve(
         ).fetchone()["used"]
         if limit_reached(maximum, used):
             return {"status": "limited"}
+        from management_portal.hatg.routing import assign_instruction_id
+        prior = connection.execute(
+            """SELECT instruction_id FROM instruction_executions
+            WHERE scope_kind='caller' AND scope_id=caller AND caller=%s
+              AND instruction='DeliverMessage' AND request_key=%s""",
+            (caller, "lineage-delivery:" + message_id),
+        ).fetchone() if caller else None
+        instruction_id = assign_instruction_id({"instruction": "DeliverMessage", "arguments": {}},
+                                               reuse=prior["instruction_id"] if prior else "")
+        if not instruction_id:
+            raise RuntimeError("Cannot reserve DeliverMessage instruction")
         connection.execute(
-            "INSERT INTO wire_delivery_receipts(lineage_id,wire_id,message_id,generation,status) VALUES (%s,%s,%s,%s,'reserved')",
-            (lineage_id, wire_id, message_id, generation),
+            "INSERT INTO wire_delivery_receipts(lineage_id,wire_id,message_id,generation,status,instruction_id) VALUES (%s,%s,%s,%s,'reserved',%s)",
+            (lineage_id, wire_id, message_id, generation, instruction_id),
         )
         _changed(lineage_id)
-        return {"status": "reserved"}
+        return {"status": "reserved", "instruction_id": instruction_id}
 
 
 def accept(
@@ -187,9 +198,11 @@ def reserved(connection, lineage_id=None):
 
 def reservation_outcome(connection, lineage_id, wire_id, message_id, *, quiescent=False):
     """Only a durable acceptance or terminal rejection is decisive during live sends."""
-    edge = connection.execute("SELECT target_node_id FROM lineage_edges "
-                              "WHERE lineage_id=%s AND edge_id=%s",
-                              (lineage_id, wire_id)).fetchone()
+    edge = connection.execute(
+        """SELECT e.target_node_id,r.instruction_id FROM lineage_edges e JOIN wire_delivery_receipts r
+        ON (r.lineage_id,r.wire_id)=(e.lineage_id,e.edge_id)
+        WHERE (r.lineage_id,r.wire_id,r.message_id)=(%s,%s,%s) AND r.status='reserved'""",
+        (lineage_id, wire_id, message_id)).fetchone()
     if not edge:
         return "held"
     recipient = edge["target_node_id"]
@@ -205,17 +218,19 @@ def reservation_outcome(connection, lineage_id, wire_id, message_id, *, quiescen
         UNION ALL SELECT 1 FROM resident_mailbox WHERE resident_id=%s AND message_id=%s
         UNION ALL SELECT 1 FROM {transaction_facts.input_facts()} i WHERE i.message_id=%s
         UNION ALL SELECT 1 FROM trigger_path_steps WHERE kind='resident' AND node_id=%s AND input_message_id=%s
-        UNION ALL SELECT 1 FROM instruction_executions WHERE instruction='DeliverMessage' AND request_key=%s
+        UNION ALL SELECT 1 FROM instruction_executions WHERE instruction='DeliverMessage' AND instruction_id=%s
           AND (status IS DISTINCT FROM 'failed' OR error_json->>'commit_state' IS DISTINCT FROM 'not_committed')
         LIMIT 1
     """, (lineage_id, wire_id, message_id, recipient, message_id, recipient, message_id, message_id, recipient, message_id,
-          "lineage-delivery:" + message_id)).fetchone()
+          edge["instruction_id"])).fetchone()
     if waiting:
         return "held"
+    if not edge["instruction_id"]:
+        return "held"
     if quiescent or connection.execute("""
-        SELECT 1 FROM instruction_executions WHERE instruction='DeliverMessage' AND request_key=%s
+        SELECT 1 FROM instruction_executions WHERE instruction='DeliverMessage' AND instruction_id=%s
           AND status='failed' AND error_json->>'commit_state'='not_committed'
-    """, ("lineage-delivery:" + message_id,)).fetchone():
+    """, (edge["instruction_id"],)).fetchone():
         return "release"
     # A timed-out remote owner can still receive the request. Absence alone
     # proves non-delivery only during a coordinated, quiescent cutover.

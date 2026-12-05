@@ -468,9 +468,13 @@ class RegistryStore:
             (list(names),)).fetchall()}
         result = {name: (revisions.get(name, 0), {}) for name in names}
         for table, kinds in collection_groups(names):
+            visibility = ""
+            if readonly_facts and table == discovery_store.TABLE:
+                visibility = (" AND NOT EXISTS (SELECT 1 FROM deleted_identities d "
+                              "WHERE d.kind = r.collection AND d.resource_id = r.document_id)")
             rows = connection.execute(
-                f'SELECT collection, document_id, document_json FROM {table} '
-                'WHERE collection = ANY(%s) ORDER BY collection, document_id', (kinds,)
+                f'SELECT collection, document_id, document_json FROM {table} r '
+                f'WHERE collection = ANY(%s){visibility} ORDER BY collection, document_id', (kinds,)
             ).fetchall()
             for row in rows:
                 document = located_record(row['document_json'])

@@ -1,9 +1,12 @@
 """Durable state and distribution policies owned by this domain."""
 from dataclasses import replace
 
-from management_common.state.registry import DerivedRows, ObjectKind, Stream, Table
+from management_common.knowledge.resource_types import KNOWLEDGE_TYPES
+from management_common.state.registry import DerivedRows, ObjectKind, Stream, StreamSource, Table
 from .state_declaration import STATE as base
 
+
+CREATIONS = DerivedRows("directory_lifecycle.resource_creations", "resource_id")
 
 STATE = replace(
     base,
@@ -34,15 +37,29 @@ STATE = replace(
     ),
     objects=(*base.objects,
         ObjectKind("workspace", "workspace.workspaces",
-                   derived=(DerivedRows("society.resident_workspace_bindings", "workspace_id"),)),
-        ObjectKind("paper", "resource_registry.content_directory_records"),
-        ObjectKind("knowledge", "resource_registry.content_directory_records"),
-        ObjectKind("project", "resource_registry.project_registration_records"),
-        ObjectKind("repo", "resource_registry.repo_records"),
-        ObjectKind("tool", "resource_registry.tool_records"),
-        ObjectKind("device", "resource_registry.device_records"),
+                   derived=(DerivedRows("society.resident_workspace_bindings", "workspace_id"), CREATIONS)),
+        ObjectKind("paper", "resource_registry.content_directory_records",
+                   derived=(DerivedRows("paper.reader_attachment_heads", "paper_id"),
+                            DerivedRows("paper.reader_annotation_scopes", "paper_id"), CREATIONS)),
+        *(ObjectKind(kind, "resource_registry.content_directory_records", derived=(CREATIONS,))
+          for kind in ("knowledge", *KNOWLEDGE_TYPES)),
+        ObjectKind("project", "resource_registry.project_registration_records", derived=(CREATIONS,)),
+        ObjectKind("repo", "resource_registry.repo_records", derived=(CREATIONS,)),
+        ObjectKind("tool", "resource_registry.tool_records", derived=(CREATIONS,)),
+        ObjectKind("device", "resource_registry.device_records", derived=(CREATIONS,)),
     ),
-    streams=(*base.streams, Stream("paper-catalog", ("resource_release.resource_index_records",), "", "resource_id"),),
+    streams=(*base.streams, Stream("paper-catalog", "", "resource_id"),),
+    stream_sources=(
+        StreamSource("paper-catalog", "resource_release.resource_index_records", "paper_catalog_insert",
+                     "INSERT", "track_indexed_paper",
+                     "left(NEW.resource_id,6)='paper_'"),
+        StreamSource("paper-catalog", "resource_release.resource_index_records", "paper_catalog_delete",
+                     "DELETE", "track_indexed_paper",
+                     "left(OLD.resource_id,6)='paper_'"),
+        StreamSource("paper-catalog", "resource_release.resource_index_records", "paper_catalog_update",
+                     "UPDATE", "track_indexed_paper",
+                     "left(NEW.resource_id,6)='paper_' AND (NEW.record_json - '_paper_keyword_text') IS DISTINCT FROM (OLD.record_json - '_paper_keyword_text')"),
+    ),
     tasks=(*base.tasks, "resource-creation", "resource-registration", "resource-file-change",
            "directory-cleanup.resource", "deletion-cleanup.resource"),
 )

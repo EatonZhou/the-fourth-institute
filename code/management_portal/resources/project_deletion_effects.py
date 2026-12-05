@@ -4,6 +4,8 @@ The identity owner creates the pending marker in its deletion transaction.
 Maintenance and the foreground share this worker; no paths or threads are owned
 here. Each feature owns its relation mutation and each effect is idempotent.
 """
+from management_common.tasks import store as task_store
+
 from hashlib import sha256
 from copy import deepcopy
 from contextlib import contextmanager
@@ -24,8 +26,6 @@ def _job(connection, project_id):
 
 def freeze(connection, project_id, project, receipt, cause):
     from management_common.state import deletions
-    from management_common.tasks.schema import schema
-    from psycopg.types.json import Jsonb
     from .directory.registrations import record_removal
     actor=receipt["deleted_by"]
     record_removal(connection,"project",project_id,actor=actor,title=project.get("title") or project_id,
@@ -37,10 +37,10 @@ def freeze(connection, project_id, project, receipt, cause):
     connection.execute(f"""UPDATE {deletions.table()} SET title=%s,deleted_at=%s,project_id=%s WHERE
         kind='project' AND resource_id=%s AND cause=%s AND xmin=pg_current_xact_id()::xid""",
         (project.get("title") or project_id,receipt["deleted_at"],project_id,project_id,cause))
-    changed=connection.execute(f"""UPDATE {schema()}.tasks SET payload=payload||%s::jsonb WHERE
-        kind='deletion-cleanup.society' AND task_id=%s AND actor=%s AND state='queued' AND attempts=0
-        AND xmin=pg_current_xact_id()::xid""",(Jsonb({"project":facts,"effects":[name for name,_ in _effects()]}),cause,actor))
-    if changed.rowcount!=1:
+    changed=task_store.record(connection, "deletion-cleanup.society", cause, actor=actor, admitted_here=True,
+                              merge={"payload": {"project": facts, "effects": [name for name, _ in _effects()]}},
+                              touch=False)
+    if changed != 1:
         raise ValueError("Committed project cleanup cannot acquire a new generation")
 
 
@@ -81,11 +81,6 @@ def _permissions(entry):
     return permission_system.unregister_resources(entry['resource_ids'])
 
 
-def _avatar(entry):
-    from management_portal.identity.avatar_store import scope_avatar_store, scope_subject
-    scope_avatar_store().delete(scope_subject('project', entry['project_id']))
-
-
 def _index(entry):
     from . import get_resource_service
     index = get_resource_service()._index()
@@ -99,7 +94,7 @@ def _effects():
     effects = [
         *[('relation:' + feature, lambda entry, relate=relate: relate(entry['project_id']))
           for feature, relate in contributions('project.relations')],
-        ('permissions', _permissions), ('avatar', _avatar),
+        ('permissions', _permissions),
     ]
     claimed = {name for name, _apply in effects} | {'index'}
     for feature, callbacks in contributions('project.deletion_effects'):

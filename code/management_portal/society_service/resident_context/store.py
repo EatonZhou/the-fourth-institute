@@ -1,6 +1,9 @@
 """Resident discovery records and their SocietyService task projections."""
 from __future__ import annotations
 
+from contextlib import contextmanager
+from contextvars import ContextVar
+
 import re
 import secrets
 from datetime import datetime, timedelta, timezone
@@ -15,6 +18,23 @@ from . import tasks as work
 from .evidence import check_budget, fingerprint, project_summary_metadata, summary_text, utc_now
 
 SCHEMA = "resident_context"
+_scanner_owner = ContextVar("resident_context_scanner", default=None)
+
+
+@contextmanager
+def scanner_scope(owner):
+    token = _scanner_owner.set(owner)
+    try:
+        yield
+    finally:
+        _scanner_owner.reset(token)
+
+
+def _require_live(connection, ids):
+    from management_portal.resources.deleted_identity_boundary import reject_deleted
+    reject_deleted(connection, portal_database(schema="resource_registry").schema, ids, kind="resident")
+
+
 RESIDENT_ID = re.compile(r"resident_[0-9a-f]{12}")
 DOCUMENT_COLUMNS = """
     r.resident_id, r.lineage_id, r.lineage_title, r.project_id, r.title,
@@ -60,11 +80,6 @@ SCHEMA_SQL = (
         prompt_version TEXT, stale BOOLEAN, last_error TEXT, rebuilt_at TIMESTAMPTZ, snapshot_updated_at TIMESTAMPTZ
     )""",
     "CREATE INDEX IF NOT EXISTS residents_checked ON residents(active, last_checked_at)",
-    """CREATE TABLE IF NOT EXISTS service_state (
-        key TEXT PRIMARY KEY,
-        value_json JSONB NOT NULL,
-        updated_at TIMESTAMPTZ NOT NULL
-    )""",
 )
 
 
@@ -140,15 +155,19 @@ class ResidentContextStore:
                 for statement in SCHEMA_SQL:
                     connection.execute(statement)
 
+    @contextmanager
     def transaction(self):
-        return self.database.transaction()
+        with self.database.transaction() as connection:
+            if owner := _scanner_owner.get():
+                self._fence_worker(connection, owner)
+            yield connection
 
     def read(self):
         return self.database.read_current()
 
     # -- catalog --------------------------------------------------------------
 
-    def upsert_catalog(self, records: list[dict[str, Any]], *, lease_holder: str | None = None) -> dict[str, int]:
+    def upsert_catalog(self, records: list[dict[str, Any]]) -> dict[str, int]:
         now = utc_now()
         rows = {}
         for record in records:
@@ -170,12 +189,14 @@ class ResidentContextStore:
         payload = _document(list(rows.values()))
         created = changed = 0
         with self.transaction() as connection:
-            if lease_holder is not None:
-                self._fence_worker(connection, lease_holder)
             previous = {
                 row["resident_id"]: (row["metadata_fingerprint"], row["active"])
                 for row in connection.execute("SELECT resident_id, metadata_fingerprint, active FROM residents")
             }
+            changing = [rid for rid, row in rows.items()
+                        if previous.get(rid) != (row["metadata_fingerprint"], True)]
+            if changing:
+                _require_live(connection, changing)
             connection.execute("""
                 INSERT INTO residents(
                     resident_id, lineage_id, lineage_title, project_id, title, lineage_description, status,
@@ -245,20 +266,24 @@ class ResidentContextStore:
         with self.transaction() as connection:
             return self._discard_inactive_jobs(connection)
 
+    def forget_deleted_residents(self, resident_ids: list[str]) -> None:
+        with self.transaction() as connection:
+            work.cancel(connection, work.SUMMARY, resident_ids, "Resident deleted")
+            for table in ("work_summary_rounds", "work_summaries", "residents"):
+                connection.execute(f"DELETE FROM {table} WHERE resident_id=ANY(%s)", (resident_ids,))
+
     def inactive_resident_ids(self) -> list[str]:
         with self.read() as connection:
             return [str(row["resident_id"]) for row in connection.execute(
                 "SELECT resident_id FROM residents WHERE NOT active ORDER BY resident_id"
             )]
 
-    def purge(self, resident_ids: list[str], *, lease_holder: str | None = None) -> int:
+    def purge(self, resident_ids: list[str]) -> int:
         """Delete inactive Residents with their summaries and vectors."""
 
         if not resident_ids:
             return 0
         with self.transaction() as connection:
-            if lease_holder is not None:
-                self._fence_worker(connection, lease_holder)
             gone = [str(row["resident_id"]) for row in connection.execute(
                 "SELECT resident_id FROM residents WHERE NOT active AND resident_id = ANY(%s) ORDER BY resident_id FOR UPDATE",
                 (sorted(resident_ids),),
@@ -400,6 +425,7 @@ class ResidentContextStore:
 
     @staticmethod
     def _lock_work_summary(connection: Any, resident_id: str):
+        _require_live(connection, [resident_id])
         connection.execute("INSERT INTO work_summaries(resident_id) VALUES (%s) ON CONFLICT DO NOTHING", (resident_id,))
         row = dict(connection.execute("SELECT * FROM work_summaries WHERE resident_id=%s FOR UPDATE", (resident_id,)).fetchone())
         return row
@@ -431,6 +457,7 @@ class ResidentContextStore:
     def missing_work_round(self, resident_id: str, message_id: str) -> bool:
         """Register a gap without reverting coverage already written by the Resident."""
         with self.transaction() as connection:
+            _require_live(connection, [resident_id])
             connection.execute("INSERT INTO work_summary_rounds VALUES (%s,%s,FALSE) ON CONFLICT DO NOTHING", (resident_id,message_id))
             row = connection.execute("SELECT covered FROM work_summary_rounds WHERE resident_id=%s AND message_id=%s", (resident_id,message_id)).fetchone()
         return not row["covered"]
@@ -464,8 +491,7 @@ class ResidentContextStore:
         with self.transaction() as connection:
             row = work.latest(connection, work.SUMMARY, resident_id, lock=True)
             if row and row['state'] == 'failed':
-                connection.execute(f"""UPDATE {work.table()} SET payload=jsonb_set(payload,'{{failed_source}}',to_jsonb(%s::text))
-                    WHERE kind=%s AND task_id=%s""", (failed_source, work.SUMMARY, row['task_id']))
+                work.tasks.record(connection, work.SUMMARY, row["task_id"], merge={"payload": {"failed_source": failed_source}}, touch=False)
 
     def mark_ready(self, job, evidence):
         with self.transaction() as connection:
@@ -581,49 +607,9 @@ class ResidentContextStore:
     @staticmethod
     def _fence_worker(connection: Any, holder: str) -> None:
         """Lock and verify the catalog worker lease through the caller's write commit."""
-        live = connection.execute(
-            "SELECT 1 FROM service_state WHERE key='worker_lease' "
-            "AND value_json->>'holder'=%s AND (value_json->>'lease_until')::timestamptz > clock_timestamp() "
-            "FOR UPDATE", (holder,),
-        ).fetchone()
-        if not live:
+        from management_common.tasks import store
+        if not store.holds_scanner(connection, holder, owner_service="SocietyService"):
             raise RuntimeError("Resident context catalog write requires the current worker lease")
-
-    def hold_worker_lease(self, holder: str, *, ttl_seconds: float) -> bool:
-        """One worker at a time across the Portal instances sharing this data."""
-
-        now = utc_now()
-        with self.transaction() as connection:
-            connection.execute("""
-                INSERT INTO service_state(key, value_json, updated_at) VALUES ('worker_lease', '{}', %s)
-                ON CONFLICT(key) DO NOTHING
-            """, (now,))
-            row = connection.execute(
-                "SELECT value_json FROM service_state WHERE key='worker_lease' FOR UPDATE",
-            ).fetchone()
-            current = located_record(row["value_json"] or {}) if row else {}
-            if current.get("holder") not in {None, "", holder} and str(current.get("lease_until") or "") > now:
-                return False
-            connection.execute(
-                "UPDATE service_state SET value_json=%s, updated_at=%s WHERE key='worker_lease'",
-                (_document({"holder": holder, "lease_until": after(ttl_seconds)}), now),
-            )
-        return True
-
-    def release_worker_lease(self, holder: str) -> None:
-        with self.transaction() as connection:
-            row = connection.execute(
-                "SELECT value_json FROM service_state WHERE key='worker_lease' FOR UPDATE",
-            ).fetchone()
-            if row and located_record(row["value_json"] or {}).get("holder") == holder:
-                connection.execute(
-                    "UPDATE service_state SET value_json='{}', updated_at=%s WHERE key='worker_lease'", (utc_now(),),
-                )
-
-    def worker_lease(self) -> dict[str, Any]:
-        with self.read() as connection:
-            row = connection.execute("SELECT value_json FROM service_state WHERE key='worker_lease'").fetchone()
-        return located_record(row["value_json"] or {}) if row else {}
 
     def summary_queue(self) -> dict[str, int]:
         """Summary jobs of active Residents by step: ready to claim, still being read, claimed, parked."""

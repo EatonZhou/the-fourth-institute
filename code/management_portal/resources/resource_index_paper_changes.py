@@ -24,17 +24,10 @@ BEGIN
     END IF;
     RETURN NULL;
 END $$;
-DROP TRIGGER IF EXISTS paper_catalog_insert ON resource_index_records;
-CREATE CONSTRAINT TRIGGER paper_catalog_insert AFTER INSERT ON resource_index_records DEFERRABLE INITIALLY DEFERRED
-    FOR EACH ROW WHEN (left(NEW.resource_id,6)='paper_') EXECUTE FUNCTION track_indexed_paper();
-DROP TRIGGER IF EXISTS paper_catalog_delete ON resource_index_records;
-CREATE CONSTRAINT TRIGGER paper_catalog_delete AFTER DELETE ON resource_index_records DEFERRABLE INITIALLY DEFERRED
-    FOR EACH ROW WHEN (left(OLD.resource_id,6)='paper_') EXECUTE FUNCTION track_indexed_paper();
-DROP TRIGGER IF EXISTS paper_catalog_update ON resource_index_records;
-CREATE CONSTRAINT TRIGGER paper_catalog_update AFTER UPDATE ON resource_index_records DEFERRABLE INITIALLY DEFERRED
-    FOR EACH ROW WHEN (left(NEW.resource_id,6)='paper_' AND (NEW.record_json - '_paper_keyword_text') IS DISTINCT FROM (OLD.record_json - '_paper_keyword_text'))
-    EXECUTE FUNCTION track_indexed_paper();
 """)
+    from .state_inventory import STATE
+    changes.install_sources(connection, STATE, "resource_release",
+                            connection.execute("SELECT current_schema()").fetchone()[0])
 
 
 def page(store, actor, cursor):

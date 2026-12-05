@@ -1,4 +1,5 @@
-from management_common.state.registry import ObjectKind, StateDeclaration, Stream, Table
+from management_common.state.stream_sources import keyed
+from management_common.state.registry import ObjectKind, StateDeclaration, Stream, StreamSource, Table
 
 STATE = StateDeclaration(
     "paper",
@@ -15,7 +16,9 @@ STATE = StateDeclaration(
         Table("paper.reader_translation_tasks", "cache", "clear"),
     ),
     objects=(ObjectKind("paper-collection", "paper.collector_jobs"),),
-    streams=(Stream("review-projection", ("paper.reviews",), "", "review_id"),
-             Stream("review-catalog", ("paper.reviews",), "", "paper_id")),
+    streams=(Stream("review-projection", "", "review_id"),
+             Stream("review-catalog", "", "paper_id")),
+    stream_sources=(keyed("review-projection", "paper.reviews", "review_id"),
+                    StreamSource("review-catalog", "paper.reviews", "track_catalog_review")),
     tasks=('paper-translation', 'paper-collection', 'paper-ccf', 'paper-summary', 'paper-assets', 'paper-registration-draft', 'paper-figure', 'paper-deep-read', 'paper-exp', 'paper-review'),
 )

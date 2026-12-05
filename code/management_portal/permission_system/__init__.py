@@ -39,7 +39,14 @@ def install_storage() -> None:
     from .paper_catalog import DDL
 
     from management_common.state import changes
-    store = Store(extra_ddl=(("paper_catalog", DDL.replace("{changes_schema}", changes.schema())),))
+    from .state_declaration import PERMISSIONS
+    from management_common.portal.database import _database_schema
+    source_ddl = ";\n".join(
+        statement.as_string() for source in PERMISSIONS.stream_sources
+        for statement in changes.source_ddl(_database_schema("permission"), source)
+    )
+    ddl = DDL.replace("{changes_schema}", changes.schema()) + source_ddl + ";"
+    store = Store(extra_ddl=(("paper_catalog", ddl),))
     with store.database.transaction() as conn:
         changes.install(conn)
     store.install()

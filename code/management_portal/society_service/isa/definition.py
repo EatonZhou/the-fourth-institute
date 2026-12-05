@@ -123,9 +123,6 @@ def update_lineage_layout(inv: Invocation) -> dict[str, Any]:
 def delete_lineage(inv: Invocation) -> dict[str, Any]:
     lineage_id = inv.argument("lineage_id")
     result = lineage_lifecycle().delete_lineage(lineage_id, inv.caller)
-    from management_portal.identity.avatar_store import scope_avatar_store, scope_subject
-
-    scope_avatar_store().delete(scope_subject("lineage", lineage_id))
     return {
         "lineage_id": lineage_id,
         "resident_ids": list(result.get("deleted_resident_ids") or []),

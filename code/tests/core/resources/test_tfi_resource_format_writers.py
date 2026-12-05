@@ -15,7 +15,6 @@ import json
 import pytest
 
 from tests.support.domain_tombstone_and_restore_test_support import projection, descriptor, live_lineage_projection, R, L, T1, T2
-from management_portal.resources import domain_projection_evidence as evidence
 
 
 def _writer_registry_snapshot(registry):
@@ -25,106 +24,44 @@ def _writer_registry_snapshot(registry):
     return [tuple(row[key] for key in ('collection','document_id','payload','revision','stamp')) for row in rows]
 
 
-def _writer_seed_delete(projection, namespace):
-    item = projection.descriptors.normalize(descriptor(R, deleted=True))
-    item['schema'] = f'{namespace}.collaboration-descriptor.v2'
-    source = {'schema': f'{namespace}.domain-tombstone-source.v2', 'resource_id': R,
-              'deleted_at': item['deleted_at'], 'source_fingerprint': evidence.projection_fingerprint(item)}
-    receipt = {'schema': f'{namespace}.domain-tombstone-evidence.v2', 'resource_id': R,
-               'domain_identity': 'society-service', 'incoming_descriptor': item,
-               'descriptor_version': evidence.projection_fingerprint(item)}
-    with projection.registry.writer('resident', evidence.SOURCE_COLLECTION, evidence.EVIDENCE_COLLECTION) as writer:
-        writer.put('resident', R, item)
-        writer.put(evidence.SOURCE_COLLECTION, R, source)
-        writer.put(evidence.EVIDENCE_COLLECTION, R, receipt)
-    return item
-
-
-def test_writer_fresh_delete_persists_tfi_and_original_content_digest(projection):
-    item = descriptor(R, deleted=True)
-    result = projection.service.sync_collaboration_resources([{'descriptor': item}], domain_identity='society-service')
-    assert result['schema'] == 'tfi.collaboration-sync-result.v1'
-    stored = projection.registry.get('resident', R)
-    source = projection.registry.get(evidence.SOURCE_COLLECTION, R)
-    receipt = projection.registry.get(evidence.EVIDENCE_COLLECTION, R)
-    assert stored['schema'] == 'tfi.collaboration-descriptor.v2'
-    assert source['schema'] == 'tfi.domain-tombstone-source.v2'
-    assert receipt['schema'] == 'tfi.domain-tombstone-evidence.v2'
-    assert source['source_fingerprint'] == evidence.projection_fingerprint(stored)
-    assert receipt['descriptor_version'] == evidence.projection_fingerprint(stored)
-    assert item['schema'] == 'tfi.collaboration-descriptor.v2'
-
-
-@pytest.mark.parametrize('stored_namespace', ['archive','tfi'])
-@pytest.mark.parametrize('incoming_namespace', ['archive','tfi'])
-def test_writer_deletion_retry_keeps_original_receipts_and_xmin(projection, stored_namespace, incoming_namespace):
-    item = _writer_seed_delete(projection, stored_namespace)
-    original = _writer_registry_snapshot(projection.registry)
-    incoming = {**item, 'schema': f'{incoming_namespace}.collaboration-descriptor.v2'}
-    if stored_namespace == 'tfi':
-        result = projection.service.sync_collaboration_resources([{'descriptor': incoming}], domain_identity='society-service')
-        assert result['resources'][0]['descriptor']['title'] == item['title']
-    else:
-        # A format label is not a parser gate, but old proof bytes do not
-        # become an authenticated canonical deletion receipt through a read.
-        with pytest.raises(ValueError, match='Stale domain tombstone'):
-            projection.service.sync_collaboration_resources([{'descriptor': incoming}], domain_identity='society-service')
-    assert _writer_registry_snapshot(projection.registry) == original
-    # A valid format must still exercise stale-content and identity checks.
-    incoming = _writer_seed_delete(projection, 'tfi')
-    original = _writer_registry_snapshot(projection.registry)
-    for patch in ({'title':'forged'}, {'updated_at':T2}):
-        with pytest.raises(ValueError, match='Stale domain tombstone'):
-            projection.service.sync_collaboration_resources([{'descriptor': {**incoming, **patch}}], domain_identity='society-service')
-        assert _writer_registry_snapshot(projection.registry) == original
-    for label in ('tfi.collaboration-descriptor.v3', 4):
-        result = projection.service.sync_collaboration_resources(
-            [{'descriptor': {**incoming, 'schema': label}}], domain_identity='society-service')
-        assert result['resources'][0]['descriptor']['title'] == incoming['title']
-        assert _writer_registry_snapshot(projection.registry) == original
-    with pytest.raises(PermissionError):
-        projection.service.sync_collaboration_resources([{'descriptor':incoming}], domain_identity='forged-service')
-    assert _writer_registry_snapshot(projection.registry) == original
-
-
-@pytest.mark.parametrize('patch', [{'source_fingerprint':'0'*64},
-                                  {'resource_id':L}, {'extra':'not part of accepted source'}])
-def test_writer_retry_cannot_bypass_original_source_digest(projection, patch):
-    item = _writer_seed_delete(projection, 'tfi')
-    with projection.registry.writer(evidence.SOURCE_COLLECTION) as writer:
-        writer.put(evidence.SOURCE_COLLECTION, R, {**writer.get(evidence.SOURCE_COLLECTION,R), **patch})
-    before = _writer_registry_snapshot(projection.registry)
-    with pytest.raises(ValueError, match='Stale domain tombstone'):
-        projection.service.sync_collaboration_resources([{'descriptor':{**item,'schema':'tfi.collaboration-descriptor.v2'}}])
-    assert _writer_registry_snapshot(projection.registry) == before
+@pytest.mark.parametrize("namespace", ["archive", "tfi"])
+def test_writer_rejects_a_deletion_descriptor_without_creating_a_source(projection, namespace):
+    event = descriptor(R, deleted=True)
+    event["schema"] = namespace + ".collaboration-descriptor.v2"
+    before = projection.registry.revisions(["resident", "domain_live_sources"])
+    with pytest.raises(ValueError, match="unsupported"):
+        projection.service.sync_collaboration_resources([{"descriptor": event}], domain_identity="society-service")
+    assert projection.registry.revisions(["resident", "domain_live_sources"]) == before
+    assert projection.registry.get("domain_live_sources", R) is None
 
 
 @pytest.mark.parametrize('namespace', ['archive','tfi'])
 def test_writer_live_retry_keeps_later_independent_edit_and_original_source(projection, namespace):
+    from management_portal.society_service.errors import ResourceProjectionConflict
     live = live_lineage_projection(L)
     item = projection.descriptors.normalize(live['descriptor'])
     item['schema'] = f'{namespace}.collaboration-descriptor.v2'
     with projection.registry.writer('lineage','domain_live_sources') as writer:
         writer.put('lineage', L, {**item,'title':'independent edit','updated_at':T2})
         writer.put('domain_live_sources', L, item)
-    before = _writer_registry_snapshot(projection.registry)
+    before = projection.registry.revisions(['lineage', 'domain_live_sources'])
     for prefix in ('archive','tfi'):
         incoming = {**item,'schema':f'{prefix}.collaboration-descriptor.v2'}
         if namespace == 'archive':
-            with pytest.raises(ValueError, match='Stale canonical domain projection'):
+            with pytest.raises(ResourceProjectionConflict, match='Stale canonical domain projection'):
                 projection.service.sync_collaboration_resources([{'descriptor':incoming}], domain_identity='society-service')
         else:
             result = projection.service.sync_collaboration_resources([{'descriptor':incoming}], domain_identity='society-service')
             assert result['resources'][0]['descriptor']['title'] == 'independent edit'
-        assert _writer_registry_snapshot(projection.registry) == before
+        assert projection.registry.revisions(['lineage', 'domain_live_sources']) == before
     item = {**item, 'schema': 'tfi.collaboration-descriptor.v2'}
     with projection.registry.writer('lineage','domain_live_sources') as writer:
         writer.put('lineage', L, {**item, 'title':'independent edit', 'updated_at':T2})
         writer.put('domain_live_sources', L, item)
-    before = _writer_registry_snapshot(projection.registry)
+    before = projection.registry.revisions(['lineage', 'domain_live_sources'])
     with pytest.raises(ValueError, match='Stale canonical'):
         projection.service.sync_collaboration_resources([{'descriptor':{**item,'title':'forged'}}])
-    assert _writer_registry_snapshot(projection.registry) == before
+    assert projection.registry.revisions(['lineage', 'domain_live_sources']) == before
 
 
 def test_writer_content_snapshot_keeps_historical_bytes_and_hash():
@@ -200,30 +137,6 @@ def test_writer_resource_response_contracts():
     result = WorkspaceStore.descriptor(row)
     assert result['schema'] == 'tfi.collaboration-descriptor.v2'
     assert result['attributes']['path'] == '/same' and row == before
-
-
-@pytest.mark.parametrize('namespace', ['archive','tfi'])
-def test_writer_legacy_source_v1_retry_keeps_original_authenticated_proof(projection, namespace):
-    item = _writer_seed_delete(projection, 'tfi')
-    with projection.registry.writer(evidence.SOURCE_COLLECTION) as writer:
-        source = writer.get(evidence.SOURCE_COLLECTION,R)
-        writer.put(evidence.SOURCE_COLLECTION,R,{**source,'schema':f'{namespace}.domain-tombstone-source.v1'})
-    before = _writer_registry_snapshot(projection.registry)
-    projection.service.sync_collaboration_resources([{'descriptor':item}], domain_identity='society-service')
-    assert _writer_registry_snapshot(projection.registry) == before
-    # Exercise receipt provenance separately with an otherwise valid v2 proof.
-    proof = evidence.tombstone_source(item)
-    receipt = projection.registry.get(evidence.EVIDENCE_COLLECTION, R)
-    assert evidence.historical_tombstone_retry(proof, receipt, item)
-    for patch in ({'domain_identity':''},{'incoming_descriptor':{**item,'title':'other'}}):
-        assert not evidence.historical_tombstone_retry(proof, {**receipt, **patch}, item)
-        with projection.registry.writer(evidence.EVIDENCE_COLLECTION) as writer:
-            writer.put(evidence.EVIDENCE_COLLECTION,R,{**writer.get(evidence.EVIDENCE_COLLECTION,R),**patch})
-        snapshot = _writer_registry_snapshot(projection.registry)
-        # A matching stored source proves this is an exact no-op retry;
-        # the malformed receipt is not treated as authenticated evidence.
-        projection.service.sync_collaboration_resources([{'descriptor':item}])
-        assert _writer_registry_snapshot(projection.registry) == snapshot
 
 
 @pytest.fixture

@@ -95,13 +95,6 @@ def run(*, now=None, test_roots=None):
         report['errors'].extend(report['deleted_creations'])
     except Exception as error:
         report['errors'].append(f'deleted creations: {error}')
-    clean_paper_reader = contribution("maintenance.paper_reader")
-    if clean_paper_reader is not None:
-        try:
-            report['paper_reader'] = clean_paper_reader()
-            report['errors'].extend(f'paper reader: {item}' for item in report['paper_reader'] if item['state'] == 'pending')
-        except Exception as error:
-            report['errors'].append(f'paper reader: {error}')
     report['cleanup'] = []
     report['pending_cleanup'] = retention.queue.status(unfinished=True)
     # A bounded pass can leave unattempted or reserved work for the next pass.

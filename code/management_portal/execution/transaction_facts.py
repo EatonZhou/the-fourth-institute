@@ -138,3 +138,8 @@ def install_input_binding_port(connection):
             DELETE FROM {schema}.provider_bindings WHERE binding_id=binding;
         END $body$''')
     return schema
+
+
+def resident_request_table():
+    """Execution-owned requests keyed by their immutable reservation and submitting actor."""
+    return f'"{_database_schema("execution_runtime")}".executions'

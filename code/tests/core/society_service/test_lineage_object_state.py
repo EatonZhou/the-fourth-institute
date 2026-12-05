@@ -125,7 +125,7 @@ def test_layout_updates_for_different_objects_do_not_overwrite_each_other_contra
         result = store.upsert_layout_positions(LINEAGE_ID, [{'object_id': 'resident_111111111111', 'x': 10, 'y': 20}], updated_at='')
         assert result['applied'] == []
         assert result['missing_object_ids'] == ['resident_111111111111']
-        with pytest.raises(ValueError, match='Deleted graph IDs'):
+        with pytest.raises(ValueError, match='Cannot reuse a deleted graph identity'):
             store.put_lineage_definition(LINEAGE_ID, _definition(nodes=[{'id': 'resident_111111111111'}]), store.lineage_snapshot(LINEAGE_ID)[1])
 
 
@@ -133,31 +133,18 @@ def test_layout_updates_for_different_objects_do_not_overwrite_each_other_contra
 
 
 
-def test_lineage_timer_lease_has_one_holder_until_it_expires_contracts(tmp_path, subtests, isolated_portal_case):
-    """Lineage 定时租约在到期前仅允许同一持有者续租"""
-    with subtests.test(contract='test_lineage_timer_lease_has_one_holder_until_it_expires'), isolated_portal_case() as case_path:
-        store = _store(case_path)
-        assert store.hold_lineage_timer_lease("release:a", ttl_seconds=60) is True
-        assert store.hold_lineage_timer_lease("dev:b", ttl_seconds=60) is False
-        assert store.hold_lineage_timer_lease("release:a", ttl_seconds=0.01) is True  # renewed, short
-        import time as _time
-        _time.sleep(0.05)
-        assert store.hold_lineage_timer_lease("dev:b", ttl_seconds=60) is True  # took over after expiry
-        assert store.hold_lineage_timer_lease("release:a", ttl_seconds=60) is False
+def test_lineage_timer_lease_has_one_holder_until_it_expires_contracts(monkeypatch):
+    from types import SimpleNamespace
+    import threading
+    import time
+    from management_portal.resources import business_tasks_runtime as runtime
+    scanner = SimpleNamespace(leader=True, stopping=threading.Event(), lease_expires_at=time.monotonic()+60)
+    monkeypatch.setitem(runtime._SCANNERS, "SocietyService", scanner)
+    assert runtime.holds_scanner_lease("SocietyService")
+    scanner.lease_expires_at = time.monotonic()
+    assert not runtime.holds_scanner_lease("SocietyService")
 
 
-def test_a_timer_lease_taken_in_one_case_is_gone_in_the_next(isolated_portal_case):
-    """Lineage 定时租约不跨测试用例残留
-
-    测试隔离清空数据时保留 lineage_meta 的 schema 版本行，但删除其中的 Lineage 定时租约；上一个用例取得的租约不能让下一个用例拿不到租约。
-
-    lineage_meta keeps its schema row between cases; the lease beside it must not survive.
-
-    :module: operations.test-framework
-    :importance: P2
-    :aspects: functional, performance
-    """
-    with isolated_portal_case() as case_path:
-        assert _store(case_path).hold_lineage_timer_lease("dev:other", ttl_seconds=60) is True
-    with isolated_portal_case() as case_path:
-        assert _store(case_path).hold_lineage_timer_lease("release:a", ttl_seconds=60) is True
+def test_a_timer_lease_taken_in_one_case_is_gone_in_the_next():
+    from management_portal.resources.business_tasks_runtime import holds_scanner_lease
+    assert not holds_scanner_lease("SocietyService")

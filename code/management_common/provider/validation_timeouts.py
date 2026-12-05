@@ -34,26 +34,19 @@ def register(attempt_id, provider, candidate, limit_seconds):
         if store.enqueue(connection, kind=TASK_KIND, task_id=str(attempt_id), subject=provider,
                          payload={"provider": provider, "candidate": candidate, "limit_seconds": limit_seconds},
                          deadline_at=deadline):
-            connection.execute(f"""UPDATE {store.schema()}.tasks SET next_attempt_at=deadline_at,
-                    progress='{{"stage":"setup"}}'::jsonb WHERE kind=%s AND task_id=%s""",
-                               (TASK_KIND, str(attempt_id)))
+            store.record(connection, TASK_KIND, str(attempt_id), values={"next_attempt_at": store.DEADLINE, "progress": {"stage": "setup"}})
 
 
 def set_validation_stage(attempt_id, stage):
     with domain().transaction() as connection:
-        connection.execute(f"""UPDATE {store.schema()}.tasks
-            SET progress=jsonb_build_object('stage',%s::text), updated_at=clock_timestamp()
-            WHERE kind=%s AND task_id=%s AND state='queued' AND deadline_at>clock_timestamp()""",
-                           (stage, TASK_KIND, str(attempt_id)))
+        store.record(connection, TASK_KIND, str(attempt_id), states=("queued",), unexpired=True,
+                     values={"progress": {"stage": stage}})
 
 
 def finish_validation(attempt_id):
     # A late worker cannot withdraw the timeout fact the scanner owes.
     with domain().transaction() as connection:
-        connection.execute(f"""UPDATE {store.schema()}.tasks
-            SET state='succeeded', ended_at=clock_timestamp(), updated_at=clock_timestamp()
-            WHERE kind=%s AND task_id=%s AND state='queued' AND deadline_at>clock_timestamp()""",
-                           (TASK_KIND, str(attempt_id)))
+        store.record(connection, TASK_KIND, str(attempt_id), states=("queued",), unexpired=True, terminal="succeeded")
 
 
 def wait_for_deadline(task_id, payload):

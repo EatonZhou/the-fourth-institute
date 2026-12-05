@@ -55,9 +55,7 @@ def _resolve_file(service, parsed, *, actor):
     # Root identity and authorization precede inspecting any relative filename.
     root = service.resolve(parsed.root_id, actor=actor)
     record = root["record"]
-    attributes = record.get("attributes") or {}
-    if (attributes.get("status") == "deleted" or attributes.get("deleted_at")
-            or record.get("status") == "deleted" or record.get("deleted_at")):
+    if not root["exists"]:
         raise KeyError(parsed.root_id)
     parts = folder_files.file_parts("/".join(parsed.suffix))
     if parsed.resource_type == "workspace":

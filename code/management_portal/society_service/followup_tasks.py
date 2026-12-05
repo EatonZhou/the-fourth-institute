@@ -37,9 +37,8 @@ def wake(task_id):
 def settle_attachment(c, resident_id):
     # Both the attachment and its compensation hold the same edge lock. The
     # receipt commits with the effective action, including on crash and replay.
-    c.execute(f"UPDATE {tasks.table()} SET result_ref=result_ref || '{{\"settled\":true}}'::jsonb "
-              f"WHERE kind=%s AND task_id=%s AND state IN {tasks.ACTIVE}",
-              (KIND, task_key("branch_attachment", resident_id)))
+    tasks.store.record(c, KIND, task_key("branch_attachment", resident_id), states=tasks.store.OPEN_STATES,
+                       merge={"result_ref": {"settled": True}}, touch=False)
 
 
 def send_notice_once(recipient, sender, message_id, send):
@@ -49,10 +48,9 @@ def send_notice_once(recipient, sender, message_id, send):
         return send()
     from .resident.conversation_stream import get_repository
     db = get_lineage_data_store().database
-    claimed = db.write(lambda c: c.execute(
-        f"UPDATE {tasks.table()} SET result_ref=result_ref || jsonb_build_object('notice_recipient',%s::text,"
-        "'notice_id',%s::text) WHERE kind=%s AND task_id=%s AND state='running' AND NOT (result_ref ? 'notice_recipient')",
-        (recipient, message_id, KIND, task_id)).rowcount)
+    claimed = db.write(lambda c: tasks.store.record(
+        c, KIND, task_id, states=("running",), missing=("result_ref", "notice_recipient"),
+        merge={"result_ref": {"notice_recipient": recipient, "notice_id": message_id}}, touch=False))
     if not claimed:
         with db.read() as c:
             row = tasks.store.read_task(c, KIND, task_id)
@@ -66,8 +64,7 @@ def send_notice_once(recipient, sender, message_id, send):
         return send()
     except Exception as exc:
         if getattr(exc, "commit_state", None) == "not_committed":
-            db.write(lambda c: c.execute(
-                f"UPDATE {tasks.table()} SET result_ref=result_ref-'notice_recipient'-'notice_id' WHERE kind=%s AND task_id=%s", (KIND, task_id)))
+            db.write(lambda c: tasks.store.record(c, KIND, task_id, remove={"result_ref": [("notice_recipient",), ("notice_id",)]}, touch=False))
         raise
     finally:
         _notice_task.reset(token)

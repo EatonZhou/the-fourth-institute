@@ -623,7 +623,7 @@ def inject_queued_input_into_active_turn(
         raise ValueError("需要登录后操作队列")
     if not message_id:
         raise ValueError("queue_item_id required")
-    with resident_record_domain.state_lock(resident_id):
+    with resident_record_domain.state_lock(resident_id, transactional=False):
         record = resident_record_domain.find_resident_for_admission(resident_id)
         if not record:
             raise KeyError("resident not found")
@@ -779,7 +779,7 @@ def reconcile_queued_turn_inputs(
             return False
         prepared_input = (resident_execution_work.prepare_conversation_input(environment, item)
                           if receipt['status'] == 'delivered' else None)
-        with resident_record_domain.state_lock(resident_id):
+        with resident_record_domain.state_lock(resident_id, transactional=False):
             record = resident_record_domain.find_resident_for_admission(resident_id) or {}
             current = resident_execution_work.read(record) if record else {}
             if (str(current.get("execution_id") or "") != expected_execution_id

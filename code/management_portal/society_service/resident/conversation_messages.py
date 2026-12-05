@@ -130,7 +130,7 @@ class ConversationMessages:
         group_id = self.state_store.mailboxes.input_groups(stream_id, [message_id]).get(message_id, "")
         members = self.state_store.mailboxes.group_members([(stream_id, group_id)])[(stream_id, group_id)] if group_id else []
         position = members.index(message_id) if message_id in members else 0
-        with self.events.protocol_scope(stream_id), self.state_store.database.transaction() as connection:
+        with self.events.protocol_scope(stream_id, transactional=True), self.state_store.database.transaction() as connection:
             stored, _inserted = self.state_store.mailbox_accept(
                 stream_id, payload, group_id=group_id, position=position,
             )
@@ -230,7 +230,7 @@ class ConversationMessages:
     def commit_prepared_user_message(self, prepared, *, activated_at=''):
         # Fence the occurrence read and commit together against other Chat
         # writers. The scope is reentrant when append enters its writer path.
-        with self.events.protocol_scope(prepared.resident_id):
+        with self.events.protocol_scope(prepared.resident_id, transactional=False):
             return self.append_message(prepared.resident_id, prepared.message,
                                        activated_at=activated_at, _prepared=prepared)
 
@@ -238,7 +238,7 @@ class ConversationMessages:
         """Keep the first Portal notice in this Chat, including on concurrent finalization."""
         if message.get("role") != "system" or message.get("author_id") != "portal" or message.get("harness_input"):
             raise ValueError("Terminal notice must be a Portal-generated system message")
-        with self.events.protocol_scope(resident_id):
+        with self.events.protocol_scope(resident_id, transactional=False):
             return self.append_message(resident_id, message, _terminal_notice=True)
 
     def append_message(
@@ -310,7 +310,7 @@ class ConversationMessages:
                         self.state_store.mailbox_forget(stream_id, [message_id], places=("pending",))
                     return message_from_storage(existing)
 
-        with self.events.protocol_scope(stream_id):
+        with self.events.protocol_scope(stream_id, transactional=False):
             waiting = _prepared.waiting if _prepared else self.state_store.mailbox_entry(stream_id, message_id)
             waiting_message = (waiting or {}).get("message") or {}
             check(waiting_message if waiting_message.get("content_parts") is not None else None)
@@ -524,7 +524,7 @@ class ConversationMessages:
         public = self.message(stream_id, message_id)
         if public is None:
             return
-        with self.events.protocol_scope(stream_id):
+        with self.events.protocol_scope(stream_id, transactional=True):
             self.state_store.database.write(lambda connection: self.events.record_event(
                 connection, stream_id, MESSAGE_UPDATED, {"message": message_header(public)},
                 subject_id=str(public["message_id"]),
@@ -543,7 +543,7 @@ class ConversationMessages:
         target = str(message_id or "").strip()
         if not target:
             raise ValueError("Conversation message update requires message_id")
-        with self.events.protocol_scope(stream_id):
+        with self.events.protocol_scope(stream_id, transactional=False):
             replacement = protocol_message(message or {})
             if required_message_id(replacement) != target:
                 raise ValueError("Conversation message update identity changed")

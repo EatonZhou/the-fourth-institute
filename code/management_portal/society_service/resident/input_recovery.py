@@ -259,7 +259,7 @@ def requeue(
         raise ValueError("message_id required")
     repository = resident_conversation_stream.get_repository()
     now = resident_domain_common.now_iso()
-    with (resident_record_domain.state_lock(target.resident_id),
+    with (resident_record_domain.state_lock(target.resident_id, transactional=True),
           invariant_locks.resident_conversation_lock(target.resident_id),
           get_lineage_data_store().database.transaction()):
         record = resident_record_domain.find_resident(target.resident_id)

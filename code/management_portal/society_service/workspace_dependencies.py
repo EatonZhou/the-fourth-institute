@@ -17,9 +17,7 @@ _RESOURCE_UNKNOWN_REASONS = frozenset({
 })
 
 
-# Versioned trigger/function names are the deployment receipt. Old clients
-# can retain connections across an upgrade and publish raw v1 writes.
-_BINDING_FENCE = "workspace_binding_active_v3"
+_BINDING_FENCE = "workspace_binding_active"
 _BINDING_TABLES = ("residents", "resident_workspace_bindings")
 def _binding_fence_installed(connection, schema):
     return connection.execute(
@@ -100,8 +98,8 @@ def install_workspace_binding_fence(connection):
 
 # A scope is enlisted by the directory journal and survives every filesystem
 # and dependency phase. Locations change during commit; Workspace IDs do not.
-_MOVE_FENCE = "workspace_binding_move_v3"
-_MOVE_EPOCH = "workspace_binding_move_v3_epoch"
+_MOVE_FENCE = "workspace_binding_move"
+_MOVE_EPOCH = "workspace_binding_move_epoch"
 
 
 def _move_trigger_body(lineage):
@@ -268,7 +266,7 @@ def lock_workspace_selection(record, *, prior, connection):
     """Preflight existing rows; new owned/default rows materialize in this TX."""
     ids = binding_workspace_ids(record["workspace_bindings"])
     owned = record["owned_workspace_id"]
-    if not (prior and prior["owned_workspace_id"] == owned and record["owned_workspace"].get("status") == "deleted"):
+    if not (prior and prior["owned_workspace_id"] == owned and record["owned_workspace"].get("path") == ""):
         ids.add(owned)
     require_active_workspaces(ids, connection=connection, allow_unregistered=True)
 

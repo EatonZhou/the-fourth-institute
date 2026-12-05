@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from management_common.tasks import store as task_store
+
 from pathlib import Path
 import secrets
 import sys
@@ -80,18 +82,14 @@ def _release_terminal_writer(task, *, connection, writer_finished=False):
 
 
 def _confirm_collector_end(job_id, *, connection):
-    from .job_records import tasks
 
     ended_at = instant(_now())
     # A terminal transition clears the task lease. Confirm the final writer
     # clock under the same Paper transaction without reacquiring that lease.
-    updated = connection.execute(
-        f"""UPDATE {tasks()} SET ended_at=%s, updated_at=%s,
-            result_ref=jsonb_set(result_ref, '{{collector_process_owner}}', '{{}}'::jsonb)
-            WHERE kind='paper-collection' AND task_id=%s AND state IN ('succeeded','failed','cancelled')""",
-        (ended_at, ended_at, job_id),
-    )
-    if not updated.rowcount:
+    updated = task_store.record(connection, "paper-collection", job_id, states=task_store.FINAL_STATES,
+                                values={"ended_at": ended_at, "updated_at": ended_at},
+                                merge={"result_ref": {"collector_process_owner": {}}})
+    if not updated:
         raise ValueError(f"Collector {job_id} has no terminal task")
     return ended_at
 

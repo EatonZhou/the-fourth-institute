@@ -2,12 +2,9 @@
 
 :module: workflow.wall
 """
-from tests.support.resident_lifecycle_operations_test_support import due_sql
 from tests.support.runtime_configuration_support import configure_runtime, configure_service_mode, configure_socket, configure_option
 from management_common.runtime_configuration import configuration
 from pathlib import Path
-from management_portal.society_service.resident import lineage as resident_lineage
-from management_portal.society_service.domain_ports import resident_lineage_host_port
 import copy
 import json
 import socket
@@ -16,8 +13,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from management_portal.society_service.lineage import domain as lineage_domain, state as lineage_state, reads as lineage_reads, lifecycle as lineage_lifecycle, graph_edits as lineage_graph_edits, program_occurrences as lineage_program_occurrences, program_effect_execution as lineage_program_effect_execution; from management_portal.society_service import domain_ports, invariant_locks; from management_portal.society_service.resident import access as resident_access
-from tests.support.resident_lifecycle_operations_test_support import operations
+from management_portal.society_service.lineage import domain as lineage_domain, state as lineage_state, reads as lineage_reads, lifecycle as lineage_lifecycle, graph_edits as lineage_graph_edits, program_occurrences as lineage_program_occurrences, program_effect_execution as lineage_program_effect_execution; from management_portal.society_service import domain_ports, invariant_locks
 from tests.support import society_service_test_support as lineage_test_support
 from tests.support.lineage_primitives_test_support import exercise_effect_failure_event_source
 from tests.support.isa_test_support import isolated_instruction_store, run  # noqa: F401 - fixture
@@ -26,14 +22,12 @@ from tests.support.lineage_primitives_test_support import primitive_store
 from tests.support.lineage_program_runtime_claims_test_support import lineage_id
 
 
-from management_portal.society_service.resident import lifecycle_domain as resident_lifecycle_domain, record_domain as resident_record_domain, workspace_domain as resident_workspace_domain
 from management_portal.society_service.lineage import aggregate as lineage_aggregate
 from tests.support.effect_script_support import effect_config, lower_effect_call
 
 @pytest.fixture(autouse=True)
 def forbid_external_effects(tmp_path, monkeypatch, isolate_portal_databases):
     configure_runtime(component='society' if str('0') == '1' else '')
-    monkeypatch.setattr(invariant_locks, '_ROOT_PROVIDER', lambda: tmp_path / 'locks')
 
     def forbidden(*args, **kwargs):
         raise AssertionError('helper10 forbids network/provider subprocess side effects')
@@ -198,47 +192,31 @@ def test_projection_failure_keeps_committed_definition_and_can_rebuild(lineage_s
     assert lineage_reads.get_lineage(created['lineage_id'], 'sample_admin')['description'] == candidate['description']
 
 
-def test_lineage_deletion_prepares_release_and_retries_same_effect(operations, tmp_path, monkeypatch):
-    """删除整个 Lineage 时保留删除令牌，释放重试沿用同一 effect 标识"""
-    record = {'resident_id': 'resident_111111111111', 'lineage_id': 'lineage_111111111111', 'folder_schema': 'lineage-folder-v3', 'workspace_path': str(tmp_path / 'folder'),
-              'owned_workspace_id': 'workspace_111111111111',
-              'owned_workspace': {'workspace_id': 'workspace_111111111111',
-                                  'path': str(tmp_path / 'folder' / 'residents' / 'resident_111111111111' / 'workspace')},
-              'workspace_bindings': []}
-    folder = tmp_path / 'folder'
-    folder.mkdir()
-    monkeypatch.setattr(resident_record_domain, 'find_resident', lambda resident_id: record)
-    monkeypatch.setattr(resident_access, 'can_manage', lambda *args: True)
-    monkeypatch.setattr(resident_lineage, 'is_lineage_leader', lambda item: True)
-    monkeypatch.setattr(resident_workspace_domain, 'lineage_registry_records_locked', lambda lineage_id: [record])
-    monkeypatch.setattr(resident_lifecycle_domain, 'resident_has_pending_work', lambda resident_id: False)
-    monkeypatch.setattr(resident_workspace_domain, '_safe_lineage_workspace_for_delete', lambda item: folder)
-    monkeypatch.setattr(resident_record_domain, 'resident_workspace_path', lambda item: folder)
-    monkeypatch.setattr(resident_workspace_domain, 'project_info_for_workspace', lambda *args: {})
-    monkeypatch.setattr(resident_lifecycle_domain, 'resident_release_step', lambda member, actor: {'kind': 'release', 'resident_id': member['resident_id']})
-    from management_portal.society_service.lineage.resident_operations import LineageDeletionToken
+def test_lineage_deletion_prepares_release_and_retries_same_effect(monkeypatch):
+    """A registered cleanup retries the same frozen release before retiring local derived rows."""
+    from unittest.mock import Mock
+    from management_common.state.deletions import cleanup_routes
+    from management_portal.society_service.resident import retirement
 
-    monkeypatch.setattr(resident_lineage_host_port, 'prepare_lineage_deletion',
-                        lambda lineage_id, actor, deleted_at, folder_path: LineageDeletionToken(
-                            lineage_id, actor, deleted_at, folder_path, {'lineage_id': lineage_id}))
-    prepared = resident_workspace_domain._prepare_resident_deletion(record['resident_id'], 'sample_admin', whole_lineage=True)
-    steps = prepared['steps']
-    assert prepared['lineage_deletion_token'].lineage_id == record['lineage_id']
-    assert [step['kind'] for step in steps] == ['release', 'forget_deleted']
-    operation_id = operations.enqueue(record['resident_id'], steps)
-    calls = []
-
-    def first(effect_id, step):
-        calls.append((effect_id, step['kind']))
-        if step['kind'] == 'release':
-            raise OSError('controlled release adapter failure')
-
-    assert not operations.run(operation_id, first)
-    assert [kind for _, kind in calls] == ['release']
-    operations.store.database.write(lambda connection: connection.execute(due_sql(), (operation_id,)))
-    assert operations.run(operation_id, lambda effect_id, step: calls.append((effect_id, step['kind']))) == record['resident_id']
-    assert [kind for _, kind in calls] == ['release', 'release', 'forget_deleted']
-    assert calls[0][0] == calls[1][0]
+    rid = "resident_111111111111"
+    release = {"record": {"resident_id": rid}, "binding": {"provider_session_ref": "original"}, "actor": "owner"}
+    objects = [{"kind": "resident", "resource_id": rid, "cleanup": {"release_binding": release}}]
+    effects = Mock(side_effect=[OSError("provider unavailable"), None])
+    workflow, catalog, credentials = Mock(), Mock(), Mock()
+    monkeypatch.setattr(retirement, "release_binding", effects)
+    monkeypatch.setattr(retirement, "get_workflow_binding_store", lambda: workflow)
+    monkeypatch.setattr(retirement, "ResidentContextStore", lambda: catalog)
+    monkeypatch.setattr(retirement, "cleanup_credential_files", credentials)
+    route = cleanup_routes()["SocietyService:resident"]
+    with pytest.raises(OSError, match="provider unavailable"):
+        route.handler(objects, "delete-1")
+    catalog.forget_deleted_residents.assert_not_called()
+    route.handler(objects, "delete-1")
+    assert effects.call_args_list[0] == effects.call_args_list[1]
+    effects.assert_called_with("delete-1:" + rid, release)
+    workflow.forget_residents.assert_called_once_with([rid])
+    catalog.forget_deleted_residents.assert_called_once_with([rid])
+    credentials.assert_called_once_with(objects, "delete-1")
 
 
 def test_markdown_projection_failure_and_rebuild_leave_definition_intact(lineage_store, monkeypatch):

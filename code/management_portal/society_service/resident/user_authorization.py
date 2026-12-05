@@ -204,7 +204,7 @@ def request_permission(
     repository = resident_conversation_stream.get_repository()
     # Resident mutation lock has the same ordering as stop/admission/settings.
     # Pin its config and work rows too, so settings or cancellation cannot race commit.
-    with resident_record_domain.state_lock(caller), store.database.transaction() as connection:
+    with resident_record_domain.state_lock(caller, transactional=True), store.database.transaction() as connection:
         try:
             lock_active_resident(connection, caller)
         except KeyError:

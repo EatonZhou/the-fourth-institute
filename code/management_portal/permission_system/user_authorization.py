@@ -20,6 +20,13 @@ from .engine.store import Store, new_entry_id
 from .scheme.compiler import CompiledScheme
 
 
+def forget_resident(connection, resident_id):
+    from management_common.portal.database import _database_schema
+
+    connection.execute(f'DELETE FROM "{_database_schema("permission")}".user_authorizations '
+                       'WHERE resident_id=%s', (resident_id,))
+
+
 def validate_requests(credentials: Any, *, allow_empty: bool = False) -> list[tuple[str, str]]:
     if not isinstance(credentials, list):
         raise ValueError("权限列表必须为准确的 {a, resource_id} 列表")
@@ -67,6 +74,10 @@ def authorize(
     if temporary._party(resident_id) == temporary._party(issuer):
         raise ValueError("个人 AMA 的 Resident 与其主人是同一身份，主人的权限它已经拥有，不能在两者之间签发临时凭证")
 
+    from management_common.state import deletions
+    deletions._lock(connection, resident_id)
+    if deletions.get(connection, "resident", resident_id):
+        raise temporary.LoanRefused("已删除的 Resident 不能获得授权")
     previous = store.user_authorizations(connection, resident_id, message_id)
     if any(
         row["issuer"] != issuer

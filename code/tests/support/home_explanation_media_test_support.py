@@ -65,7 +65,8 @@ class Resources:
 @pytest.fixture
 def explanation_workers(monkeypatch):
     """Consume committed tasks with the fixture's isolated sources and renderer."""
-    from management_portal.resources.business_tasks_store import database
+    from management_common.tasks import store
+    from management_common.tasks.attempts import attempt_scope
     from management_portal.features.home_report.home_explanation_media import TASK_KIND
     start = Media.start
     threads = {}
@@ -73,10 +74,15 @@ def explanation_workers(monkeypatch):
         media.test_workers = threads
         state = start(media, *args, **kwargs)
         if state['status'] == 'generating' and state['job_id'] not in threads:
-            with database().transaction() as conn:
-                job = conn.execute('SELECT payload FROM tasks WHERE kind=%s AND task_id=%s',
-                                   (TASK_KIND, state['job_id'])).fetchone()
-            worker = threading.Thread(target=media.run, args=(state['job_id'], job['payload']))
+            def dispatch():
+                with store.database().transaction() as conn:
+                    job = store.claim_one(conn, 'fixture', TASK_KIND, state['job_id'], owner_service='Web', lease_seconds=60)
+                if job:
+                    with attempt_scope(job):
+                        delay = media.run(job['task_id'], job['payload'])
+                    with store.database().transaction() as conn:
+                        store.finish(conn, job, delay=delay)
+            worker = threading.Thread(target=dispatch)
             threads[state['job_id']] = worker
             worker.start()
         return state

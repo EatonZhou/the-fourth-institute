@@ -9,7 +9,9 @@ import hashlib
 import json
 import re
 
-from ...identity import presentation_store; from ...hatg import isa_client
+from ...hatg import isa_client
+from ...identity import presentation_store
+from ...resources.directory.registrations import is_deleted
 
 SLOTS = 'paper.research.slots'
 SELECTION = 'paper.research.selection'
@@ -67,6 +69,10 @@ def get_slot(*, actor, slot_id):
     _actor(actor); _key(slot_id)
     with presentation_store.database().read() as connection:
         value = _get(connection, actor, SLOTS, slot_id)
+    return _resolve_slot(actor, value)
+
+
+def _resolve_slot(actor, value):
     if value.get('resident_id'):
         actual = isa_client.call(actor, 'GetResident', {'resident_id': value['resident_id']})['resident']
         if actual['lineage_id'] != value['lineage_id']:
@@ -193,21 +199,21 @@ def provision_slot(*, actor, slot_id):
 def list_slots(*, actor):
     _actor(actor)
     with presentation_store.database().read() as connection:
-        rows = connection.execute('SELECT association_key FROM associations WHERE actor=%s AND namespace=%s ORDER BY association_key',
+        rows = connection.execute('SELECT association_key,value_json FROM associations WHERE actor=%s AND namespace=%s ORDER BY association_key',
                                   (actor, SLOTS)).fetchall()
     items = []
-    for row in rows:
+    for slot_id, slot in rows:
         try:
-            items.append(get_slot(actor=actor, slot_id=row[0]))
+            items.append(_resolve_slot(actor, slot))
         except KeyError:
-            items.append({'slot_id': row[0], 'state': 'unavailable'})
+            items.append({'slot_id': slot_id, 'state': 'unavailable'})
         except isa_client.InstructionError as error:
             if error.code != 'instruction.not_found':
                 raise
-            # Only the authoritative GetResident not-found result is deletion.
-            with presentation_store.database().read() as connection:
-                missing = _get(connection, actor, SLOTS, row[0])
-            items.append({**missing, 'state': 'deleted'})
+            if is_deleted(slot['resident_id'], kind='resident'):
+                items.append({**slot, 'state': 'deleted'})
+            else:
+                items.append({'slot_id': slot_id, 'state': 'unavailable'})
     return items
 
 
@@ -335,7 +341,8 @@ def catalog(params, *, actor):
                 continue
             if error.code != 'instruction.not_found':
                 raise
-            deleted.append({'workspace_key': scope[len(prefix):], 'resident_id': resident_id})
+            if is_deleted(resident_id, kind='resident'):
+                deleted.append({'workspace_key': scope[len(prefix):], 'resident_id': resident_id})
             continue
         legacy.append({'workspace_key': scope[len(prefix):], 'title': actual.get('title') or 'Legacy research',
                        'resident_id': resident_id})

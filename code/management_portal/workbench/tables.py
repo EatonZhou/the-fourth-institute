@@ -8,7 +8,10 @@ from management_common.database.time import instant, iso_time, decode_times
 
 from management_common.state.registry import ObjectKind, Reading, StateDeclaration, Table
 
+from .derived_rows import RULES
+
 STATE = StateDeclaration(
+    references=RULES,
     owner="workbench",
     tables=(
         Table("workbenches.apps", "business", "keep"),

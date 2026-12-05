@@ -30,17 +30,24 @@ def test_project_favorites_persist_separately_from_lineage_and_do_not_grant_acce
         user_preferences._set_lineage_favorite("CASE-A", "project:unsafe\nname", True)
 
 
+def mark_retired_lineage(resource_id):
+    from management_common.state import deletions
+    from management_portal.society_service.state_store import get_lineage_data_store
+
+    with get_lineage_data_store().database.transaction() as connection:
+        deletions.record(connection, 'lineage', resource_id, cause='fixture-retirement', deleted_by='CASE-A')
+
+
 def test_favorite_status_uses_authorized_tombstones_and_distinguishes_access_from_existence(monkeypatch):
     """收藏状态区分无权访问、资源缺失和服务不可用
 
     :module: platform.core
     :aspects: functional
     """
+    mark_retired_lineage("deleted")
     calls = []
     def resolve(resource_id, *, actor):
         calls.append((resource_id, actor))
-        if resource_id == "deleted":
-            return {"record": {"title": "Former Lineage", "attributes": {"status": "deleted"}}}
         if resource_id == "denied":
             raise PermissionError("private title must not escape")
         if resource_id == "hidden":
@@ -66,7 +73,7 @@ def test_favorite_status_uses_authorized_tombstones_and_distinguishes_access_fro
     assert statuses["project:outage"] == {"status": "unavailable"}
     assert statuses["project:visible"]["status"] == "available"
     assert payload["favorites"] == addresses[1:]
-    assert calls == [(address.split(":")[1], "CASE-A") for address in addresses if address != "lineage:hidden"]
+    assert calls == [(address.split(":")[1], "CASE-A") for address in addresses if address not in {"lineage:hidden", "lineage:deleted"}]
 
 
 def test_a_deleted_lineage_leaves_my_favorite(monkeypatch):
@@ -77,9 +84,11 @@ def test_a_deleted_lineage_leaves_my_favorite(monkeypatch):
     user_preferences._set_lineage_favorite("CASE-A", deleted, True)
     user_preferences._set_lineage_favorite("CASE-A", kept, True)
 
+    mark_retired_lineage("lineage_aabbccddeeff")
+
     def resolve(resource_id, *, actor):
-        status = "deleted" if resource_id == "lineage_aabbccddeeff" else "active"
-        return {"record": {"title": resource_id, "status": status, "attributes": {}}}
+        assert resource_id != "lineage_aabbccddeeff"
+        return {"record": {"title": resource_id, "attributes": {}}}
 
     monkeypatch.setattr(principal_favorites, "get_resource_service", lambda: SimpleNamespace(resolve=resolve))
     payload = principal_favorites.project_favorite_statuses(
@@ -99,9 +108,11 @@ def test_user_navigation_drops_a_deleted_favorite(monkeypatch):
     user_preferences._set_lineage_favorite("CASE-A", "lineage:lineage_aabbccddeeff", True)
     user_preferences._set_lineage_favorite("CASE-A", "lineage:lineage_112233445566", True)
 
+    mark_retired_lineage("lineage_aabbccddeeff")
+
     def resolve(resource_id, *, actor):
-        status = "deleted" if resource_id == "lineage_aabbccddeeff" else "active"
-        return {"record": {"title": resource_id, "status": status, "attributes": {}}}
+        assert resource_id != "lineage_aabbccddeeff"
+        return {"record": {"title": resource_id, "attributes": {}}}
 
     monkeypatch.setattr(principal_favorites, "get_resource_service", lambda: SimpleNamespace(resolve=resolve))
     favorite_ids = presentation_store.favorite_ids

@@ -71,15 +71,18 @@ class ResidentExecutions:
                 "progress_json->>'execution_terminal_status' AS terminal_status,"
                 "progress_json->'execution_acknowledged' AS acknowledged,"
                 "length(progress_json->>'stop_requested_at')>0 AS stop_requested,"
-                "jsonb_typeof(preparation_json->'execution_request')='object' AS request_persisted,"
-                "preparation_json#>>'{execution_request,execution_id}'=execution_id AS request_matches_execution,"
+                "q.request_json ? 'execution_id' AS request_persisted,"
+                "q.request_json->>'execution_id'=w.execution_id AS request_matches_execution,"
                 "progress_json->>'activation_policy' AS activation_policy,"
                 "length(progress_json->>'intake_admitted_at')>0 AS intake_admitted,"
                 "(SELECT r.registration_state='ready' FROM residents r WHERE r.resident_id=w.resident_id) AS registration_ready,"
                 "(SELECT r.intake_open FROM residents r WHERE r.resident_id=w.resident_id) AS intake_open,"
                 "l.kind IS NOT NULL AS lifecycle_pending,"
                  "l.progress->'steps'->((l.progress->>'next_step')::int)->>'kind' AS lifecycle_step "
-                f"FROM resident_execution_work w LEFT JOIN {table()} l ON l.subject=w.resident_id "
+                "FROM resident_execution_work w "
+                f"LEFT JOIN {transaction_facts.resident_request_table()} q ON q.execution_id=w.execution_id "
+                "AND q.actor=w.progress_json->>'actor' AND q.request_json->>'agent_id'=w.resident_id "
+                f"LEFT JOIN {table()} l ON l.subject=w.resident_id "
                 "AND l.kind=ANY(%s) AND l.state NOT IN ('succeeded','cancelled') "
                 "WHERE w.resident_id=%s AND w.input_message_id=%s AND w.execution_id=%s",
                 (list(TASK_KINDS), resident_id, message_id, execution_id),
@@ -168,6 +171,10 @@ class ResidentExecutions:
                 execution_lifecycle.reserve(connection, execution_id=payload["execution_id"], agent_id=resident_id,
                     actor=str(payload.get("actor") or ""), provider=resident_backend.execution_provider(dict(resident)),
                     created_at=now_iso_millis() if replacing else str(payload.get("enqueued_at") or payload.get("started_at") or now_iso_millis()))
+                prepared = payload.get("execution_request")
+                if prepared and (payload["execution_id"] != previous.get("execution_id") or not previous.get("execution_request")):
+                    execution_lifecycle.freeze_resident_request(connection, prepared, execution_id=payload["execution_id"],
+                                                               agent_id=resident_id, actor=payload["actor"])
                 if replacing:
                     from management_portal.execution.agent_data.data_executions import record_turn_continuation_in
                     from management_portal.execution.contracts import ExecutionRequest
@@ -231,6 +238,7 @@ class ResidentExecutions:
         enqueue_confirmation(connection, resident_id, identity)
         if value.get("outcome") == "failed" and value.get("error") and value.get("user_message_id"):
             error = dict(value.get("runtime_error") or {"code": "execution_failed", "message": str(value["error"])})
+            error["execution_id"] = identity
             connection.execute(
                 "UPDATE conversation_input_states SET error_json=%s WHERE resident_id=%s AND message_id=%s "
                 "AND state IN ('queued','running')",
@@ -238,7 +246,6 @@ class ResidentExecutions:
             )
         if value.get("user_message_id") and value.get("outcome") in resident_execution_storage.TERMINAL:
             resident_delivery_storage.enqueue_terminal(connection, resident_id, value["user_message_id"], str(value.get("actor") or ""), confirm=True)
-            error["execution_id"] = identity
         status = value.get("outcome")
         # The Resident's submission timestamp can precede scheduler admission.
         # Check the durable admission while releasing its last work reference.

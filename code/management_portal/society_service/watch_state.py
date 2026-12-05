@@ -25,7 +25,9 @@ SOCIETY_STATE = with_snapshot_sources(StateDeclaration(
         Notification("society.lineages", "lineage", maintained_by="snapshot_lineages_changed"),
         Notification("society.trigger_paths", "trigger_path", "trigger_path_id", ("revision", "status"), "revision"),
         Notification("society.trigger_path_work", "trigger_path", "trigger_path_id", ("checkpoint_json",)),
-        Notification("society.blackboard_entries", "board", "board_id"),
+        Notification("society.blackboard_entries", "board", "board_id",
+                     ("seq", "entry_id", "author_id", "created_at", "kind", "body", "data_json", "refs_json",
+                      "supersedes", "expires_at", "retracted", "retracted_at", "size_bytes")),
     ),
 ))
 

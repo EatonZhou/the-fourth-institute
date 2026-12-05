@@ -4,7 +4,6 @@ from __future__ import annotations
 from management_portal.society_service.resident import conversation_stream as resident_conversation_stream
 import pytest
 from management_portal.execution.agent_data.data_store import AgentDataStore
-from management_portal.society_service import invariant_locks
 from management_portal.society_service.resident.conversation_stream import ResidentConversationRepository
 from management_portal.society_service.state_store import LineageDataStore
 
@@ -12,7 +11,6 @@ from management_portal.society_service.state_store import LineageDataStore
 @pytest.fixture
 def repository(tmp_path, monkeypatch):
     from tests.support.society_service_test_support import publish_registered_lineage_members
-    monkeypatch.setattr(invariant_locks, "_ROOT_PROVIDER", lambda: tmp_path)
     repo = ResidentConversationRepository(
         LineageDataStore(), AgentDataStore(),
     )

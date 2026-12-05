@@ -2,7 +2,7 @@
 from management_common.portal.database import portal_database_url
 from management_common.runtime_configuration import configuration
 from functools import lru_cache
-from management_common.state.registry import ObjectKind, Reading, StateDeclaration, Stream, Table
+from management_common.state.registry import ObjectKind, Reading, StateDeclaration, StreamSource, Table
 from management_common.domain_database import DomainDatabase
 from management_common.relational_rows import read_rows as sql_rows, sync_rows as sql_sync
 from management_common.database.time import encode_times, decode_times
@@ -13,7 +13,8 @@ STATE = StateDeclaration(
             Table("portal_notice.replies", "business", "keep")),
     objects=(ObjectKind("notice", "portal_notice.posts",
                         cascade=("portal_notice.replies",), explicit_delete=("portal_ui.conversation_states",)),),
-    streams=(Stream("mailbox", ("portal_notice.posts", "portal_notice.replies"), "mentioned reader", "notice-board:<post_id>"),),
+    stream_sources=tuple(StreamSource("mailbox", "portal_notice." + table, "notice_mailbox_changed")
+                         for table in ("posts", "replies")),
     reads=(Reading("notice-board:", "notification_revision"),),
 )
 
@@ -167,9 +168,4 @@ def install_mailbox_triggers(conn):
             RETURN NULL;
         END $$;
     """)
-    for table in ("posts", "replies"):
-        conn.execute(f"DROP TRIGGER IF EXISTS notice_mailbox_changed ON {schema}.{table}")
-        conn.execute(f"""CREATE CONSTRAINT TRIGGER notice_mailbox_changed
-                         AFTER INSERT OR UPDATE OR DELETE ON {schema}.{table}
-                         DEFERRABLE INITIALLY DEFERRED FOR EACH ROW
-                         EXECUTE FUNCTION {schema}.notice_mailbox_changed()""")
+    changes.install_sources(conn, STATE, "portal_notice")

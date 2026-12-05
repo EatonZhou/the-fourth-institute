@@ -18,7 +18,7 @@ def resume_resident_lifecycle_operation(operation_id: str) -> bool:
     return bool(resident_id)
 
 
-def _execution_ack(operation_id: str, step: dict[str, Any]) -> None:
+def acknowledge_execution(operation_id: str, step: dict[str, Any]) -> None:
     try:
         execution_port.service().acknowledge(step["execution_id"], actor=step["actor"])
     except KeyError:
@@ -55,7 +55,7 @@ def _archive(operation_id: str, step: dict[str, Any]) -> None:
         source.rename(target)
 
 
-def _release(operation_id: str, step: dict[str, Any]) -> None:
+def release_binding(operation_id: str, step: dict[str, Any]) -> None:
     record = dict(step.get("record") or {})
     expected = step["binding"]
     binding = resident_backend.session_record(record, expected_binding=expected)
@@ -76,14 +76,6 @@ def _release(operation_id: str, step: dict[str, Any]) -> None:
     )
 
 
-def _forget_deleted(operation_id: str, step: dict[str, Any]) -> None:
-    # What other stores keep for deleted Residents goes with them.
-    from management_portal.society_service.workflow.workflow_bindings_store import get_workflow_binding_store
-
-    execution_port.forget_binding_quota_overrides(list(step["binding_ids"]))
-    get_workflow_binding_store().forget_residents(list(step["resident_ids"]))
-
-
 def _discard_unattached_branch(operation_id: str, step: dict[str, Any]) -> None:
     from ..lineage.branches import _discard_unattached_branch
     _discard_unattached_branch(step["lineage_id"], step["resident_id"], step["actor"],
@@ -95,7 +87,7 @@ def _resident_detach(operation_id: str, step: dict[str, Any]) -> None:
 
 
 def _workspace_document(operation_id: str, step: dict[str, Any]) -> None:
-    with resident_record_domain.state_lock(step["resident_id"]):
+    with resident_record_domain.state_lock(step["resident_id"], transactional=False):
         current = resident_record_domain.find_resident(step["resident_id"])
         if current:
             resident_workspace_domain.refresh_resident_workspace_document(current)
@@ -169,11 +161,10 @@ def resident_execution_session_key(record: dict[str, Any]) -> str:
 STEPS: dict[str, Callable[[str, dict[str, Any]], None]] = {
     "registration_abort": _compensate_resident_registration,
     "session_restart": _session_restart,
-    "execution_ack": _execution_ack,
+    "execution_ack": acknowledge_execution,
     "context_archive": _context_archive,
     "archive": _archive,
-    "release": _release,
-    "forget_deleted": _forget_deleted,
+    "release": release_binding,
     "discard_unattached_branch": _discard_unattached_branch,
     "resident_detach": _resident_detach,
     "workspace_document": _workspace_document,

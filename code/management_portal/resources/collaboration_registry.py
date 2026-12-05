@@ -5,12 +5,13 @@ import json
 from contextlib import nullcontext
 import threading
 import time
-from datetime import datetime
 from typing import Any, Iterable, Mapping
 
 from management_common.clock import utc_now_offset_seconds as _now_iso
 from .registry_store import RegistryStore, get_registry_store, registry_change_key
 from .schema import normalize_resource_attributes
+from .deleted_identity_boundary import deleted_resource_keys
+from .discovery_store import validate_fields
 from . import timing
 from .portal import portal_url_for_resource
 from management_common.resource.identity import ResourceTypeRegistry, get_resource_type_registry
@@ -19,24 +20,17 @@ from management_common.text_values import stripped_text
 
 COLLABORATION_DESCRIPTOR_SCHEMA = "tfi.collaboration-descriptor.v2"
 RESOURCE_TYPES = frozenset({"resident", "lineage", "workspace", "family"})
-STATUSES = frozenset({"active", "creating", "running", "deleted"})
 
 
 def descriptor_attributes(descriptor: Mapping[str, Any]) -> dict[str, Any]:
     """Project current domain fields without retaining removed index fields."""
+    validate_fields(descriptor)
     attributes = dict(descriptor.get("attributes") or {})
-    if (stripped_text(descriptor.get("resource_id")).startswith("workspace_")
-            and descriptor.get("status") == "deleted"):
-        # Keep the lifecycle tombstone, without advertising its deleted location.
-        # The authoritative Workspace row retains its history.
-        attributes.pop("path", None)
     return {
         **attributes,
-        "status": descriptor.get("status", ""),
         "project_ids": list(descriptor.get("project_ids") or []),
         "relations": list(descriptor.get("relations") or []),
         "updated_at": descriptor.get("updated_at", ""),
-        "deleted_at": descriptor.get("deleted_at", ""),
     }
 
 
@@ -115,6 +109,11 @@ class CollaborationDescriptorStore:
             )
         return resource_type
 
+    def _retired_ids(self, ids):
+        """A cleanup task may still be waiting after its owner's deletion commits."""
+        keys = ((rid.partition("_")[0], rid) for rid in ids)
+        return {rid for _, rid in deleted_resource_keys(keys, database=self._registry.database)}
+
     def change_key(self, resource_id: str) -> str:
         """The key a registry change of this descriptor is announced under."""
         clean_id = stripped_text(resource_id)
@@ -166,13 +165,11 @@ class CollaborationDescriptorStore:
             "resource_id",
             "title",
             "summary",
-            "status",
             "project_ids",
             "relations",
             "attributes",
             "created_at",
             "updated_at",
-            "deleted_at",
         }
         if unknown:
             raise ValueError(
@@ -189,14 +186,13 @@ class CollaborationDescriptorStore:
             )
         if identity.resource_type not in RESOURCE_TYPES:
             raise ValueError(f"unsupported collaboration resource type: {identity.resource_type}")
-        status = stripped_text(raw.get("status") or "active").casefold()
-        if status not in STATUSES:
-            raise ValueError(f"invalid collaboration descriptor status: {status!r}")
         attributes = raw.get("attributes") or {}
         if not isinstance(attributes, Mapping):
             raise ValueError("collaboration descriptor attributes must be an object")
         forbidden_attributes = set(attributes) & {
             "resource_type",
+            "status",
+            "deleted_at",
             "portal_url",
             "owner_service",
             "capabilities",
@@ -225,13 +221,11 @@ class CollaborationDescriptorStore:
             "resource_id": resource_id,
             "title": stripped_text(raw.get("title")) or resource_id,
             "summary": stripped_text(raw.get("summary")),
-            "status": status,
             "project_ids": _dedupe(raw.get("project_ids") or []),
             "relations": relations,
             "attributes": copy.deepcopy(dict(attributes)),
             "created_at": stripped_text(raw.get("created_at")),
             "updated_at": stripped_text(raw.get("updated_at")) or _now_iso(),
-            "deleted_at": stripped_text(raw.get("deleted_at")),
         }
 
     def get(self, resource_id: str) -> dict[str, Any]:
@@ -242,14 +236,18 @@ class CollaborationDescriptorStore:
             stored = get_workspace_store().descriptors([clean_id]).get(clean_id)
         else:
             stored = self._registry.get(resource_type, clean_id)
-        if stored is None:
+        if stored is None or (resource_type != "workspace" and self._retired_ids([clean_id])):
             raise KeyError(resource_id)
         return self.normalize(stored, expected_id=clean_id)
 
     def resident_descriptors(self, ids):
         """Read the requested Resident descriptors with their current owner and title."""
         records = {}
-        for rid, raw in self._registry.get_many("resident", ids).items():
+        documents = self._registry.get_many("resident", ids)
+        retired = self._retired_ids(documents)
+        for rid, raw in documents.items():
+            if rid in retired:
+                continue
             try:
                 records[rid] = self.normalize(raw, expected_id=rid)
             except (KeyError, TypeError, ValueError):
@@ -315,10 +313,12 @@ class CollaborationDescriptorStore:
                 available.update(fetched)
             projected.update(available)
             timing.lap("descriptor_copy", mark)
+        for rid in self._retired_ids(rid for rid in projected if not rid.startswith("workspace_")):
+            projected.pop(rid)
         return projected
 
     def workspace_attributes(self, ids: Iterable[str]) -> dict[str, dict[str, Any]]:
-        """Current ownership and lifecycle from the same typed rows, including tombstones."""
+        """Attributes of currently registered Workspaces."""
         from .workspace.store import get_workspace_store
 
         mark = time.perf_counter()
@@ -340,8 +340,6 @@ class CollaborationDescriptorStore:
         descriptor = self.normalize(raw)
         resource_id = descriptor["resource_id"]
         resource_type = self._resource_type(resource_id)
-        if descriptor["status"]=="deleted":
-            raise ValueError("Deletion must use the owner deletion transaction")
         if resource_type == "workspace":
             raise ValueError("Workspace mutations must use WorkspaceStore")
         with (self._registry.writer(resource_type) if writer is None else nullcontext(writer)) as writer:
@@ -350,6 +348,11 @@ class CollaborationDescriptorStore:
             if existing is not None and not stripped_text(raw.get("updated_at")):
                 descriptor["updated_at"] = existing["updated_at"]
             if existing == descriptor:
+                # Cleanup is asynchronous. An unchanged retry is a live
+                # observation and must not return the remaining retired row.
+                from management_common.state import deletions
+                if deletions.get(writer.connection, resource_type, resource_id):
+                    raise PermissionError("Cannot project deleted identity: " + resource_id)
                 return copy.deepcopy(existing), False
             writer.put(resource_type, resource_id, descriptor)
         # An ambient writer may roll back. The registry revision invalidates
@@ -404,8 +407,10 @@ class CollaborationDescriptorStore:
         from management_common.postgres.database import has_enlisted_connection
         if has_enlisted_connection():
             _, documents = self._registry.snapshot(clean_type)
-            return [self.normalize(documents[rid], expected_id=rid) for rid in sorted(documents)]
+            return [self.normalize(documents[rid], expected_id=rid)
+                    for rid in sorted(documents.keys() - self._retired_ids(documents))]
         with self._cache_lock:
             self._refresh_type_locked(clean_type)
             records = self._records.get(clean_type, {})
-            return [copy.deepcopy(records[resource_id]) for resource_id in sorted(records)]
+            documents = records.copy()
+        return [copy.deepcopy(documents[rid]) for rid in sorted(documents.keys() - self._retired_ids(documents))]

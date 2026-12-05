@@ -12,7 +12,6 @@ from management_portal.society_service import invariant_locks as locks
 
 
 def test_retired_scope_records_are_collectible_and_hits_do_not_allocate(monkeypatch, tmp_path):
-    monkeypatch.setattr(locks, "_ROOT_PROVIDER", lambda: tmp_path)
     created = []
     original = locks._LockRecord
     class CountedRecord(original):
@@ -33,7 +32,6 @@ def test_retired_scope_records_are_collectible_and_hits_do_not_allocate(monkeypa
 
 
 def test_waiter_keeps_the_same_record_after_the_previous_holder_leaves(monkeypatch, tmp_path):
-    monkeypatch.setattr(locks, "_ROOT_PROVIDER", lambda: tmp_path)
     obtained, proceed, entered = threading.Event(), threading.Event(), threading.Event()
     original = locks._record
     records = []
@@ -77,7 +75,6 @@ def test_waiter_keeps_the_same_record_after_the_previous_holder_leaves(monkeypat
 
 
 def test_exception_and_deferred_reentry_release_the_record(monkeypatch, tmp_path):
-    monkeypatch.setattr(locks, "_ROOT_PROVIDER", lambda: tmp_path)
     calls = []
     with pytest.raises(ValueError):
         with locks.resident_lock("lifetime-failure"):
@@ -94,3 +91,25 @@ def test_exception_and_deferred_reentry_release_the_record(monkeypatch, tmp_path
     gc.collect()
     assert calls == ["reentered"]
     assert failed() is None and record() is None
+
+
+def test_effects_follow_the_enclosing_write_transaction():
+    db = locks._database()
+    calls = []
+    with locks.resident_lock("default-write"):
+        connection = db._current_connection()
+        assert connection.in_transaction
+        assert connection.execute(
+            "SELECT EXISTS (SELECT FROM pg_locks WHERE pid=pg_backend_pid() "
+            "AND locktype='advisory' AND mode='ExclusiveLock' AND granted)"
+        ).fetchone()[0]
+    with pytest.raises(ValueError, match="discard"):
+        with db.transaction():
+            with locks.resident_lock("outer-write"):
+                locks.defer_until_state_unlock(lambda: calls.append("rollback"))
+            raise ValueError("discard")
+    with db.transaction():
+        with locks.resident_lock("outer-write"):
+            locks.defer_until_state_unlock(lambda: calls.append("commit"))
+        assert calls == []
+    assert calls == ["commit"]

@@ -2,17 +2,15 @@
 
 from __future__ import annotations
 
-import hashlib
 import logging
 import json
 import time
 import threading
 from ..invariant_locks import sample_lock_stack
 from contextlib import ExitStack, contextmanager
-from pathlib import Path
 from typing import Iterator
 
-from management_portal.runtime.shared_state import exclusive_file_lock
+from ..invariant_locks import external_lock
 
 
 _LOCKS_GUARD = threading.Lock()
@@ -59,7 +57,7 @@ def _thread_authority(lineage_id: str) -> Iterator[None]:
 
 
 @contextmanager
-def execution_authority(lineage_id: str, *, root: Path) -> Iterator[None]:
+def execution_authority(lineage_id: str) -> Iterator[None]:
     """Keep typed Program takeover serialized with external enqueue.
 
     The authority lock is separate from the aggregate state lock so an
@@ -76,11 +74,8 @@ def execution_authority(lineage_id: str, *, root: Path) -> Iterator[None]:
             _LOCAL.states = states
         state = states.get(normalized_id)
         if not isinstance(state, dict):
-            lock_root = root / ".execution-authority"
-            lock_root.mkdir(parents=True, exist_ok=True)
-            lock_name = hashlib.sha256(normalized_id.encode("utf-8")).hexdigest()[:24]
             stack = ExitStack()
-            stack.enter_context(exclusive_file_lock(lock_root / f"{lock_name}.lock"))
+            stack.enter_context(external_lock("execution-authority:" + normalized_id))
             state = {"depth": 0, "stack": stack}
             states[normalized_id] = state
         state["depth"] = int(state.get("depth") or 0) + 1
@@ -97,11 +92,11 @@ def execution_authority(lineage_id: str, *, root: Path) -> Iterator[None]:
 
 @contextmanager
 def execution_authorities(
-    lineage_ids: list[str] | set[str] | tuple[str, ...], *, root: Path,
+    lineage_ids: list[str] | set[str] | tuple[str, ...],
 ) -> Iterator[None]:
     with ExitStack() as stack:
         for lineage_id in sorted({
             str(item or "").strip() for item in lineage_ids if str(item or "").strip()
         }):
-            stack.enter_context(execution_authority(lineage_id, root=root))
+            stack.enter_context(execution_authority(lineage_id))
         yield

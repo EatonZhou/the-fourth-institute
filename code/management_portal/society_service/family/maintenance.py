@@ -5,7 +5,6 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from hashlib import sha256
 from .. import background_tasks as tasks
-from management_common.json_columns import json_text
 
 from . import maintenance_store as storage
 from ..state_store import get_lineage_data_store
@@ -324,8 +323,7 @@ def process(database, item):
             proposed = envelope(identifier, task_text(family, "queue", {"resident_id": rid, "queue_length": count}))
             def freeze(c):
                 if owns(c, item):
-                    c.execute(f"UPDATE {tasks.table()} SET payload=jsonb_set(payload,'{{frozen_notice}}',%s::jsonb) "
-                              "WHERE kind=%s AND task_id=%s", (json_text(proposed), tasks.DUTY, item["task_id"]))
+                    tasks.store.record(c, tasks.DUTY, item["task_id"], merge={"payload": {"frozen_notice": proposed}}, touch=False)
                     return proposed
             notice = database.write(freeze)
             if not notice:
@@ -387,9 +385,8 @@ def run(task_id, payload):
             slot = tasks.current(c, tasks.NOTICE, key[:1], writing=True)
             notice = slot["payload"] if slot else {}
             if result in {"requested", "progressing"} and (notice.get("resident_id"), notice.get("message_id")) == tuple(key[1:3]):
-                c.execute(f"UPDATE {tasks.table()} SET progress=jsonb_set(progress,'{{recovery_notices}}',to_jsonb(%s::integer)) "
-                          "WHERE kind=%s AND task_id=%s",
-                          (max(item["recovery_notices"], notice["attempt"]), tasks.DUTY, task_id))
+                tasks.store.record(c, tasks.DUTY, task_id, touch=False,
+                                   merge={"progress": {"recovery_notices": max(item["recovery_notices"], notice["attempt"])}})
             if result in {"closed", "progressing"}:
                 storage.release_slot(c, key, progressing=result == "progressing")
         if result in {"closed", "reviewed"}:

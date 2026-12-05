@@ -188,26 +188,22 @@ def _descriptor(
     *,
     title: object,
     summary: object = "",
-    status: object = "active",
     project_ids: Iterable[object] = (),
     relations: Iterable[dict[str, str] | None] = (),
     attributes: Mapping[str, Any] | None = None,
     created_at: object = "",
     updated_at: object = "",
-    deleted_at: object = "",
 ) -> dict[str, Any]:
     return {
         "schema": COLLABORATION_DESCRIPTOR_SCHEMA,
         "resource_id": resource_id,
         "title": stripped_text(title) or resource_id,
         "summary": stripped_text(summary),
-        "status": stripped_text(status) or "active",
         "project_ids": unique_texts(project_ids),
         "relations": [item for item in relations if item is not None],
         "attributes": copy.deepcopy(dict(attributes or {})),
         "created_at": stripped_text(created_at),
         "updated_at": stripped_text(updated_at),
-        "deleted_at": stripped_text(deleted_at),
     }
 
 
@@ -271,8 +267,7 @@ def _resident_resource_projection(
     resident_id = stripped_text(record.get("resident_id"))
     identity_contract.validate_id(resident_id, "resident")
     lineage_id = stripped_text(record.get("lineage_id"))
-    if lineage_id or not stripped_text(record.get("deleted_at")):
-        identity_contract.validate_id(lineage_id, "lineage")
+    identity_contract.validate_id(lineage_id, "lineage")
     source_resident_id = stripped_text(record.get("source_resident_id"))
     workspace_ids = unique_texts(
         [
@@ -291,25 +286,22 @@ def _resident_resource_projection(
         else None,
         *[_relation("workspace", workspace_id) for workspace_id in workspace_ids],
     ]
-    status = "deleted" if stripped_text(record.get("deleted_at")) else "active"
     descriptor = _descriptor(
         resident_id,
         title=record.get("title"),
         summary=record.get("description"),
-        status=status,
         project_ids=[record.get("project_id")],
         relations=relations,
         attributes={
             "principal_hierarchy": dict(record.get("principal_hierarchy") or {}),
             "personal_owner_id": stripped_text(record.get("personal_owner_id")),
-            "backend": stripped_text(record.get("backend") or ("" if record.get("deleted_at") else "codex")),
+            "backend": stripped_text(record.get("backend") or "codex"),
             "created_by": stripped_text(record.get("created_by")),
             # The permission trees keep a Resident's own Workspace under it.
             "owned_workspace_id": stripped_text(record.get("owned_workspace_id")),
         },
         created_at=record.get("created_at"),
         updated_at=record.get("updated_at"),
-        deleted_at=record.get("deleted_at"),
     )
     return {"descriptor": descriptor}
 
@@ -331,7 +323,6 @@ def _lineage_resource_projection(
         lineage_id,
         title=lineage.get("title"),
         summary=lineage.get("description"),
-        status="deleted" if stripped_text(lineage.get("deleted_at")) else "active",
         project_ids=[lineage.get("project_id")],
         relations=relations,
         attributes={
@@ -349,7 +340,6 @@ def _lineage_resource_projection(
         },
         created_at=lineage.get("created_at"),
         updated_at=lineage.get("updated_at"),
-        deleted_at=lineage.get("deleted_at"),
     )
     return {"descriptor": descriptor}
 
@@ -364,7 +354,6 @@ def _family_resource_projection(family: Mapping[str, Any]) -> dict[str, Any]:
     relations.extend(_relation(role, family[role]) for role in ("facade", "router", "steward") if family.get(role))
     return {"descriptor": _descriptor(
         resource_id, title=family["title"], summary=family.get("goal"),
-        status="deleted" if family.get("deleted_at") else "active",
         project_ids=[family.get("project_id")], relations=relations,
         attributes={
             "family_id": family["family_id"], "function_block_id": family["family_id"],
@@ -378,11 +367,10 @@ def _family_resource_projection(family: Mapping[str, Any]) -> dict[str, Any]:
             "route_threshold": family.get("route_threshold", 60),
             "review_interval_seconds": family.get("review_interval_seconds", 86400),
         }, created_at=family.get("created_at"), updated_at=family.get("updated_at"),
-        deleted_at=family.get("deleted_at"),
     )}
 
 
-def sync_families(resource_ids: Iterable[str], *, include_deleted: bool = False) -> list[dict[str, Any]]:
+def sync_families(resource_ids: Iterable[str]) -> list[dict[str, Any]]:
     """Publish the queued Family facts and reread after a concurrent change."""
     from .errors import ResourceProjectionConflict
     from .state_store import get_lineage_data_store
@@ -401,8 +389,6 @@ def sync_families(resource_ids: Iterable[str], *, include_deleted: bool = False)
 
 def sync_lineage(lineage: Mapping[str, Any], *, updated_by: object = "") -> dict[str, Any]:
     projection = _lineage_resource_projection(lineage, updated_by=updated_by)
-    if lineage.get("deleted_at"):
-        raise ValueError("A retired Lineage cannot publish a resource descriptor")
     return _sync_many([projection])[0]
 
 
@@ -412,51 +398,7 @@ def _resident_resource_bundle_projections(
     *,
     updated_by: object = "",
 ) -> list[dict[str, dict[str, Any]]]:
-    resident_id = stripped_text(record.get("resident_id"))
-    deleted_at = stripped_text(record.get("deleted_at"))
-    projections = [
-        _resident_resource_projection(record, updated_by=updated_by)
-    ]
-    # Workspace lifecycle is committed in its typed store by the deletion
-    # owner, never replayed from an asynchronous Resident snapshot.
-    return projections
-
-
-def _merge_collaboration_projection(
-    current: dict[str, dict[str, Any]],
-    incoming: dict[str, dict[str, Any]],
-) -> dict[str, dict[str, Any]]:
-    descriptor = dict(current["descriptor"])
-    incoming_descriptor = incoming["descriptor"]
-    active = (
-        stripped_text(descriptor.get("status")) != "deleted"
-        or stripped_text(incoming_descriptor.get("status")) != "deleted"
-    )
-    if active and stripped_text(descriptor.get("status")) == "deleted":
-        descriptor.update(incoming_descriptor)
-    descriptor["status"] = "active" if active else "deleted"
-    descriptor["deleted_at"] = "" if active else max(
-        stripped_text(descriptor.get("deleted_at")),
-        stripped_text(incoming_descriptor.get("deleted_at")),
-    )
-    descriptor["updated_at"] = max(
-        stripped_text(descriptor.get("updated_at")),
-        stripped_text(incoming_descriptor.get("updated_at")),
-    )
-    relations: dict[tuple[str, str], dict[str, str]] = {}
-    for relation in [
-        *(descriptor.get("relations") or []),
-        *(incoming_descriptor.get("relations") or []),
-    ]:
-        if not isinstance(relation, Mapping):
-            continue
-        kind = stripped_text(relation.get("kind"))
-        target_id = stripped_text(relation.get("target_id"))
-        if kind and target_id:
-            relations[(kind, target_id)] = {"kind": kind, "target_id": target_id}
-    descriptor["relations"] = list(relations.values())
-
-    return {"descriptor": descriptor}
+    return [_resident_resource_projection(record, updated_by=updated_by)]
 
 
 def sync_resident_resource_bundles(
@@ -464,7 +406,7 @@ def sync_resident_resource_bundles(
     *,
     updated_by: object = "society-service",
 ) -> int:
-    """Project canonical Resident snapshots and their Workspace children."""
+    """Publish each distinct canonical Resident descriptor once per batch."""
 
     resident_count = 0
     projections_by_id: dict[str, dict[str, dict[str, Any]]] = {}
@@ -474,12 +416,9 @@ def sync_resident_resource_bundles(
             updated_by=updated_by,
         ):
             resource_id = stripped_text(projection["descriptor"].get("resource_id"))
-            current = projections_by_id.get(resource_id)
-            projections_by_id[resource_id] = (
-                _merge_collaboration_projection(current, projection)
-                if current is not None
-                else projection
-            )
+            if projections_by_id.setdefault(resource_id, projection) != projection:
+                from .errors import ResourceProjectionConflict
+                raise ResourceProjectionConflict('Conflicting Resident snapshots in publication: ' + resource_id)
         resident_count += 1
     projections = list(projections_by_id.values())
     for offset in range(0, len(projections), 100):

@@ -1,6 +1,8 @@
 """SocietyService task handlers for an admitted native unit. Recovery never relaunches it."""
 
-from datetime import datetime, timezone
+from management_common.tasks import store as task_store
+
+from datetime import datetime, timedelta, timezone
 import json
 import sys
 import time
@@ -41,12 +43,7 @@ def reconcile(identifier, payload):
             }
         elif state == "running" and record.get("timeout_seconds") is None:
             with store.domain().transaction() as c:
-                c.execute(
-                    f"""UPDATE {tasks.table()} SET deadline_at=now()+interval '1 day'
-                              WHERE kind=%s AND task_id=%s AND ended_at IS NULL
-                              AND deadline_at < now()+interval '1 hour'""",
-                    (tasks.RUN, identifier),
-                )
+                task_store.extend_observation(c, tasks.RUN, identifier, threshold=timedelta(hours=1), horizon=timedelta(days=1))
     if update:
         with store.edit(identifier) as row:
             if row and row["status"] == "running":
@@ -145,12 +142,8 @@ def expire_retention(identifier, payload, reason):
     # Cleanup succeeded even if the service was offline until after the deadline.
     with store.domain().transaction() as c:
         tasks.require_current_attempt(c, identifier)
-        c.execute(
-            f"""UPDATE {tasks.table()} SET state='succeeded',ended_at=now(),updated_at=now(),
-                   lease_owner=NULL,lease_until=NULL,last_error=''
-                   WHERE kind=%s AND task_id=%s AND ended_at IS NULL""",
-            (tasks.RETENTION, identifier),
-        )
+        task_store.record(c, tasks.RETENTION, identifier, terminal="succeeded", states=task_store.OPEN_STATES,
+                          values={"last_error": ""})
 
 
 def register_handlers():

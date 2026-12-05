@@ -7,7 +7,7 @@ import pytest
 
 from management_portal.resources.creation import Creation
 from management_portal.resources.errors import WorkspaceRetired
-from management_portal.resources.registry_store import get_registry_store
+from management_portal.resources import project_registry
 from management_portal.resources.server import ResourceServiceServer
 from management_portal.resources.service import ResourceService
 from management_portal.resources.transport import ResourceServiceClient
@@ -34,7 +34,7 @@ def test_workspace_with_unknown_deletion_date_hides_retired_path(tmp_path, monke
         client = ResourceServiceClient(server.socket_path)
         monkeypatch.setattr(resources, 'get_resource_service', lambda: client)
         record = {'resource_id': wid, 'resource_type': 'workspace', 'attributes': {'path': '/old'}}
-        assert project_resources([record])[0]['attributes'] == {'status': 'deleted', 'deleted_at': ''}
+        assert project_resources([record]) == []
         assert record['attributes'] == {'path': '/old'}
     finally:
         server.shutdown()
@@ -50,10 +50,12 @@ def test_society_reads_owner_over_signed_socket(tmp_path, monkeypatch):
     path = str(tmp_path / 'files')
     workspaces = get_workspace_store()
     workspaces.ensure(wid, path, title='Files')
-    write_projects({'projects': [{'id': 'Example', 'path': str(tmp_path / 'Example')}]})
-    receipt = {'project_id': 'Retired', 'deleted_by': 'alice'}
-    with get_registry_store().writer('project_deletions') as writer:
-        writer.put('project_deletions', 'Retired', receipt)
+    write_projects({'projects': [{'id': name, 'path': str(tmp_path / name)}
+                                 for name in ('Example', 'Retired')]})
+    receipt = {'project_id': 'Retired', 'deleted_by': 'alice', 'deleted_at': '2026-01-01T00:00:00Z'}
+    with workspaces.database.transaction() as connection:
+        with project_registry.deleting_project('Retired', connection=connection) as (_, retire):
+            retire(receipt)
     service = ResourceService()
     service._collaboration.put({'resource_id': lid, 'title': 'Lineage', 'attributes': {'created_by': 'alice'}})
     with Creation(rid, actor='alice', payload={'lineage_id': lid}, operation_id='create').prepare([(tmp_path / 'new-resident', 'directory')]):
@@ -72,7 +74,9 @@ def test_society_reads_owner_over_signed_socket(tmp_path, monkeypatch):
         assert client.registered_projects('Example')[0]['id'] == 'Example'
         assert client.registered_projects('missing') == []
         assert client.project_deletion_receipt('Retired', 'bob') is None
-        assert client.project_deletion_receipt('Retired', 'alice') == receipt
+        observed = client.project_deletion_receipt('Retired', 'alice')
+        assert {key: observed[key] for key in receipt} == receipt
+        assert observed['effects']['status'] == 'pending'
         observation = client.resident_creation_status(rid)
         assert observation['request'] == {'lineage_id': lid}
         assert observation['status']['completed'] is False
@@ -84,7 +88,7 @@ def test_society_reads_owner_over_signed_socket(tmp_path, monkeypatch):
             assert resource_client.workspace_paths_many([wid], include_deleted=True, connection=conn) == {wid: ''}
             assert resource_client.workspace_paths_many([wid]) == {wid: path}
         assert resource_client.workspace_paths_many([wid], include_deleted=True) == {wid: ''}
-        assert client.workspace_lifecycle([wid])[wid]['deleted_at'] == '2026-01-01T00:00:00Z'
+        assert client.workspace_rows([wid], include_deleted=True)[wid]['deleted_at'] == '2026-01-01T00:00:00Z'
         with pytest.raises(WorkspaceRetired) as retired:
             client.creation_workspace_dependencies(rid, **selection)
         assert retired.value.details['action'] == 'reselect_workspace'
@@ -102,14 +106,13 @@ def test_society_reads_owner_over_signed_socket(tmp_path, monkeypatch):
 
 
 def test_project_removal_and_receipt_rollback_together(tmp_path):
-    from management_portal.resources import project_registry
     from management_portal.society_service.state_store import get_lineage_data_store
 
     write_projects({'projects': [{'id': 'Pending', 'path': str(tmp_path / 'Pending')}]})
     with pytest.raises(RuntimeError, match='later registration failed'):
         with get_lineage_data_store().database.transaction() as connection:
             with project_registry.deleting_project('Pending', connection=connection) as (record, retire):
-                retire({'project_id': record['id'], 'deleted_by': 'alice'})
+                retire({'project_id': record['id'], 'deleted_by': 'alice', 'deleted_at': '2026-01-01T00:00:00Z'})
             raise RuntimeError('later registration failed')
     assert project_registry.project('Pending')['id'] == 'Pending'
     assert ResourceService().project_deletion_receipt('Pending', 'alice') is None

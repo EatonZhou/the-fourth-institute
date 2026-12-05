@@ -270,11 +270,12 @@ def test_reassignment_ownership_is_nonblocking_across_processes(tmp_path):
     import subprocess
     import sys
     from management_portal.society_service import invariant_locks
-    root = str(invariant_locks._ROOT_PROVIDER())
+    from management_common.runtime_configuration import configuration
     script = (
-        "from pathlib import Path\n"
+        "from management_common.runtime_configuration import RuntimeConfiguration, bind_configuration\n"
         "from management_portal.society_service import invariant_locks as locks\n"
-        f"locks.configure_root_provider(lambda: Path({root!r}))\n"
+        f"bind_configuration(RuntimeConfiguration(database_url={configuration().database_url!r}, "
+        f"database_namespace={configuration().database_namespace!r}))\n"
         "with locks.family_reassignment_lock('facade', 'request') as owned:\n"
         " print(owned)\n"
     )

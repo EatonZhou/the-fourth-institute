@@ -107,7 +107,7 @@ def _register_resident_and_lineage(
         record, committed_revision=int(registered_lineage["revision"]),
     )
     _prepare_registered_context(record, actor_id)
-    with resident_record_domain.state_lock(record["resident_id"]):
+    with resident_record_domain.state_lock(record["resident_id"], transactional=False):
         current = resident_lineage.find(record["resident_id"])
         if current is None:
             raise KeyError("Resident deleted after registration")
@@ -147,10 +147,6 @@ def _prepare_registration_record(payload, actor_id, lineage_node, project_princi
     # Enrollment provisions an identity and mailbox before a user chooses an account.
     backend = str(payload.get("backend") or "codex").strip() or "codex"
     mode = str(payload.get("mode") or "new_session").strip().lower()
-    if not intent.snapshot.get("record") and not intent.snapshot.get("resident_id"):
-        # A pre-cutover rejection could have committed the request before allocating IDs.
-        intent.snapshot.update(_registration_ids(payload))
-        intent.save()
     resident_execution_provider.validate_registration(backend, mode)
     backend_route_id = "" if unconfigured else _registration_route(payload, backend)
     _refuse_supplied_session_ids(payload)
@@ -559,7 +555,7 @@ def _commit_registration(
 
     with invariant_locks.lineage_scope(lineage_id, operation="resident.register.commit"):
         # Serialize only this identity; unrelated registrations remain independent.
-        with invariant_locks.catalog_lock(f"resident-registration:{resident_id}", operation="resident.register.commit"):
+        with invariant_locks.catalog_lock(f"resident-registration:{resident_id}", operation="resident.register.commit", transactional=True):
             store = resident_catalog.get_catalog().state_store
             with store.database.transaction() as connection, directory_creation_scope(creation.key), \
                     creation.identity_registration(connection):

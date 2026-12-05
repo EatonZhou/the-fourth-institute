@@ -24,7 +24,7 @@ def test_terminal_io_allows_another_real_input(input_delivery, monkeypatch, tmp_
     blocked, release, admitted = Event(), Event(), Event()
 
     def authority(_):
-        return locks.execution_authority(lid, root=tmp_path)
+        return locks.execution_authority(lid)
 
     def slow(which):
         assert lid not in locks._OWNERS, f"{which} retained Lineage authority"

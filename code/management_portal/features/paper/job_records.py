@@ -1,12 +1,13 @@
 """Paper's SQL projection of shared task rows and domain results."""
 
+from management_common.tasks import store as task_store
+
 from contextlib import contextmanager
 from uuid import uuid4
 
 from management_common.tasks.attempts import attempt_scope
 from management_common.tasks.store import current_attempt
 
-from psycopg.types.json import Jsonb
 
 from management_common.portal.database import _database_schema
 from management_common.database.time import instant
@@ -34,7 +35,6 @@ TERMINAL = {
     "failed": "failed",
     "interrupted": "failed",
     "cancelled": "cancelled",
-    "deleted": "cancelled",
 }
 
 
@@ -100,43 +100,22 @@ def change(connection, kind, identity, patch):
     if kind == "collection" and "process_owner" in patch:
         result["collector_process_owner"] = patch["process_owner"]
     new_state = TERMINAL.get(patch.get("status"))
-    fields = []
-    args = []
-    if new_state:
-        fields += [
-            "state=%s",
-            "lease_owner=NULL",
-            "lease_until=NULL",
-            "ended_at=COALESCE(ended_at,%s,now())",
-        ]
-        args += [
-            new_state,
-            instant(patch["updated_at"]) if patch.get("updated_at") else None,
-        ]
+    values = {}
+    merge = {}
     if kind == "review" and "process_owner" in patch:
-        fields.append("payload=payload || %s")
-        args.append(Jsonb({"handoff": patch["process_owner"]}))
+        merge["payload"] = {"handoff": patch["process_owner"]}
     if progress:
-        fields.append("progress=progress || %s")
-        args.append(Jsonb(progress))
+        merge["progress"] = progress
     if result:
-        fields.append("result_ref=result_ref || %s")
-        args.append(Jsonb(result))
-    for key, column in (
-        ("error", "last_error"),
-        ("created_at", "created_at"),
-        ("created_by", "actor"),
-    ):
+        merge["result_ref"] = result
+    for key, column in (("error", "last_error"), ("created_at", "created_at"), ("created_by", "actor")):
         if key in patch:
-            fields.append(column + "=%s")
-            args.append(instant(patch[key]) if key == "created_at" else patch[key])
-    if fields or "updated_at" in patch:
-        fields.append("updated_at=COALESCE(%s,clock_timestamp())")
-        args.append(instant(patch["updated_at"]) if patch.get("updated_at") else None)
-        connection.execute(
-            f"UPDATE {tasks()} SET {','.join(fields)} WHERE kind=%s AND task_id=%s",
-            [*args, "paper-" + kind, identity],
-        )
+            values[column] = instant(patch[key]) if key == "created_at" else patch[key]
+    if patch.get("updated_at"):
+        values["updated_at"] = instant(patch["updated_at"])
+    if values or merge or new_state or "updated_at" in patch:
+        task_store.record(connection, "paper-" + kind, identity, values=values, merge=merge,
+                          terminal=new_state, finished_at=values.get("updated_at"))
 
 
 def lock_attempt(connection, attempt):
@@ -213,15 +192,4 @@ def claim_now(connection, kind, identity, lease_seconds, *, expired=False):
 
 
 def release(connection, attempt, delay=0):
-    connection.execute(
-        f"""UPDATE {tasks()} SET state='queued',lease_owner=NULL,lease_until=NULL,
-        next_attempt_at=least(deadline_at,clock_timestamp()+%s*interval '1 second'),updated_at=clock_timestamp()
-        WHERE kind=%s AND task_id=%s AND lease_owner=%s AND attempts=%s AND state='running' AND lease_until>clock_timestamp()""",
-        (
-            delay,
-            attempt["kind"],
-            attempt["task_id"],
-            attempt["lease_owner"],
-            attempt["attempts"],
-        ),
-    )
+    task_store.release_attempt(connection, attempt, delay)

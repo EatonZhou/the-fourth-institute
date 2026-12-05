@@ -162,8 +162,8 @@ class ChatActivity:
             with self.database.read() as connection:
                 rows = activity_rows(connection, actor, None)
         else:
+            traces = self.chat.chat_traces(list(requested))
             with self.database.read() as connection:
-                traces = self.chat.chat_traces(list(requested))
                 for chunk in in_batches(list(traces.values())):
                     rows.extend(activity_rows(connection, actor, list(chunk)))
         ordered = sorted(((str(row["agent_id"]), (iso_time(row["latest_at"]) or "")) for row in rows), key=lambda item: item[0])
@@ -233,8 +233,8 @@ class ChatActivity:
         """Count, newest time and sender of each Agent's user messages, in one pass over its trace."""
 
         summaries = {agent_id: {"count": 0, "last_at": "", "last_actor": ""} for agent_id in agent_ids}
+        traces = self.chat.chat_traces(list(agent_ids))
         with self.database.read() as connection:
-            traces = self.chat.chat_traces(list(agent_ids))
             owners = {sequence_id: agent_id for agent_id, sequence_id in traces.items()}
             floors = chat_floors(connection, traces.values())
             for chunk in in_batches(list(traces.values())):
@@ -359,8 +359,8 @@ class ChatActivity:
         if selected_ids == []:
             return []
         rows: list[dict[str, Any]] = []
+        traces = self.chat.chat_traces(requested)
         with self.database.read() as connection:
-            traces = self.chat.chat_traces(requested)
             owners = {sequence_id: agent_id for agent_id, sequence_id in traces.items()}
             floors = chat_floors(connection, traces.values())
             for chunk in in_batches(list(traces.values())):

@@ -3,34 +3,54 @@
 :module: workflow.paper
 """
 import pytest
-from management_portal.features.paper.reader_service import ReaderService
-from management_portal.features.paper.reader_annotations import Conflict
 
 
-@pytest.mark.parametrize("state,expected", [("unknown","pending"),("active","active"),("deleted","done")])
-def test_recover_committed_gate(tmp_path,state,expected):
-    pdf = tmp_path / "paper.pdf"
-    pdf.write_bytes(b"%PDF reader")
-    paper = "paper_fixture"
-    authority = ["active"]
-    def make():
-        return ReaderService(locate=lambda _: (tmp_path,pdf),authorize=lambda *_:None,
-                             deleted=lambda _:authority[0]=="deleted", lifecycle_state=lambda _:authority[0])
-    reader = make()
-    document = reader.open("a",paper)["document"]
-    with reader.database.transaction() as db:
-        db.execute("UPDATE reader_attachment_heads SET deleting=true WHERE paper_id=%s",(paper,))
-    authority[0] = state
-    recovered = make()
-    assert recovered.recover_pending_deletions() == [{"paper_id":paper,"state":expected}]
-    if expected == "pending":
-        with pytest.raises(Conflict):
-            recovered.open("a",paper)
-    if expected == "active":
-        assert recovered.open("a",paper)["document"] == document
-    if expected == "done":
-        assert not recovered.has_data(paper)
-    assert pdf.exists()
+def test_inflight_annotation_and_unregister_share_paper_lock(tmp_path, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from contextvars import copy_context
+    from threading import Event
+
+    from management_portal.features.paper.reader_service import production_service
+    from management_portal.features.paper import reader_documents
+    from tests.support.paper_reader_hooks_test_support import reader_cleanup, setup_paper
+    from tests.support.paper_reader_annotations_test_support import batch
+
+    paper, _, store = setup_paper(tmp_path, monkeypatch)
+    reader = production_service()
+    doc = reader.open('user_fixture', paper)['document']
+    locked, deleting, resume = Event(), Event(), Event()
+    original_lock = reader.annotations._locked
+    original_gate = reader_documents.reader_gate
+
+    def pause_writer(*args):
+        result = original_lock(*args)
+        locked.set()
+        assert resume.wait(10)
+        return result
+
+    def observe_delete(paper_id, database=None):
+        deleting.set()
+        return original_gate(paper_id, database)
+
+    monkeypatch.setattr(reader.annotations, '_locked', pause_writer)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        write = pool.submit(copy_context().run, reader.commit, 'user_fixture', {**batch(), **doc})
+        try:
+            assert locked.wait(10)
+            monkeypatch.setattr(reader_documents, 'reader_gate', observe_delete)
+            delete = pool.submit(copy_context().run, store.delete_paper, paper)
+            assert deleting.wait(10)
+            assert not delete.done()
+        finally:
+            resume.set()
+        assert write.result(timeout=10)['revision'] == '1'
+        assert delete.result(timeout=10)['paper_id'] == paper
+
+    route, objects, cause = reader_cleanup(paper)
+    route.handler(objects, cause)
+    with pytest.raises(KeyError):
+        reader.commit('user_fixture', {**batch(), **doc})
+    assert not reader.has_data(paper)
 
 
 def test_production_lookup_is_registered_only(tmp_path, monkeypatch):

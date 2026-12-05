@@ -46,9 +46,9 @@ def test_list_projects_work_and_visibility(monkeypatch, record_property, case):
                                           'personal_owner_id': 'bob' if row['resource_id'] == private else ''}
         return result
 
-    def lifecycle(records):
+    def retired_keys(records):
         counts['lifecycle_rows'] += len(records)
-        return {deleted: {'deleted_at': '2026-06-01'}}
+        return {('resident', deleted)} & set(records)
 
     def permitted(actor, instruction, parameter, ids, **kwargs):
         assert (actor, instruction, parameter) == ('alice', 'ResolveResource', 'address')
@@ -62,7 +62,7 @@ def test_list_projects_work_and_visibility(monkeypatch, record_property, case):
         return {rid for rid, owner in owners.items() if owner != actor}
 
     service = ResourceService(index_provider=store, collaboration_store=SimpleNamespace(attributes_for_records=attributes))
-    monkeypatch.setattr(business_fact_views, '_lifecycle_facts', lifecycle)
+    monkeypatch.setattr(business_fact_views, 'deleted_resource_keys', retired_keys)
     monkeypatch.setattr(personal_ama, 'hidden', hidden)
     monkeypatch.setattr(permission_system, 'permitted', permitted)
     projects = ['active', 'shared']
@@ -97,7 +97,7 @@ def test_canonical_family_can_change_time_and_project_without_index_write(monkey
     assert store.project_changes(['now', 'old'], actor='alice') == {'now': '2026-06-01'}
     current['updated_at'] = '2026-01-01'
     assert store.project_changes(['now'], actor='alice') == {'now': '2026-05-01'}
-    current.update(project_id='new', deleted_at='2026-07-01')
+    monkeypatch.setattr(business_fact_views, 'read_records', lambda ids: {})
     assert store.project_changes(['now', 'new'], actor='alice') == {'now': '2026-05-01'}
 
 
@@ -155,5 +155,7 @@ def test_stored_collaboration_move_and_personal_owner(isolated_portal_case):
         assert service.project_changes(projects, actor='alice') == {'after': '2026-05-01'}
         descriptors.put_with_change({**descriptor, 'project_ids': ['moved']})
         assert service.project_changes(projects, actor='alice') == {'moved': '2026-05-01'}
-        descriptors.put_with_change({**descriptor, 'status': 'deleted', 'deleted_at': '2026-06-01'})
+        from management_common.state import deletions
+        with descriptors._registry.database.transaction() as conn:
+            deletions.record(conn, 'resident', resident['resource_id'], cause='retirement', deleted_by='alice')
         assert service.project_changes(projects, actor='alice') == {}

@@ -15,7 +15,6 @@ from tests.support.isa_test_support import isolated_instruction_store, run  # no
 @pytest.fixture
 def projection_fixture(isolated_instruction_store, isolate_portal_databases, tmp_path, monkeypatch):
     configure_runtime(component='society' if str('0') == '1' else '')
-    monkeypatch.setattr(invariant_locks, "_ROOT_PROVIDER", lambda: tmp_path / "locks")
 
     def reject(*args, **kwargs):
         raise AssertionError("projection regression prohibits external effects")

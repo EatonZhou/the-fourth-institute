@@ -121,7 +121,7 @@ def save(connection, record):
     generation = int(record.get("run_generation") or 0)
     identity = task_id(search, generation)
     existing = connection.execute(
-        f"SELECT state, progress, cancel_requested_at, lease_owner, attempts, lease_until>clock_timestamp() AS leased FROM {table()} WHERE kind=%s AND task_id=%s FOR UPDATE",
+        f"SELECT state, progress, last_error, cancel_requested_at, lease_owner, attempts, lease_until>clock_timestamp() AS leased FROM {table()} WHERE kind=%s AND task_id=%s FOR UPDATE",
         (KIND, identity),
     ).fetchone()
     attempt = current_attempt()
@@ -192,28 +192,11 @@ def save(connection, record):
             force=progress.get("step") != existing["progress"].get("step"),
         )
         return
-    connection.execute(
-        f"""UPDATE {table()} SET progress=%s,last_error=%s,updated_at=now(),
-        cancel_requested_at=CASE WHEN %s THEN coalesce(cancel_requested_at,now()) ELSE cancel_requested_at END,
-        state=coalesce(%s,state),ended_at=CASE WHEN %s THEN coalesce(ended_at,now()) ELSE ended_at END,
-        lease_owner=CASE WHEN %s THEN NULL ELSE lease_owner END,
-        lease_until=CASE WHEN %s THEN NULL ELSE lease_until END,
-        result_ref=CASE WHEN %s THEN %s ELSE result_ref END WHERE kind=%s AND task_id=%s
-        AND (progress,last_error,state) IS DISTINCT FROM (%s,%s,coalesce(%s,state))""",
-        (
-            Jsonb(progress),
-            record.get("error", ""),
-            terminal == "cancelled",
-            terminal,
-            bool(terminal),
-            bool(terminal),
-            bool(terminal),
-            terminal == "succeeded",
-            Jsonb({"search_id": search}),
-            KIND,
-            identity,
-            Jsonb(progress),
-            record.get("error", ""),
-            terminal,
-        ),
-    )
+    error = record.get("error", "")
+    if existing and existing["progress"] == progress and existing["last_error"] == error and terminal in (None, existing["state"]):
+        return
+    values = {"progress": progress, "last_error": error}
+    if terminal == "succeeded":
+        values["result_ref"] = {"search_id": search}
+    tasks.record(connection, KIND, identity, values=values, terminal=terminal,
+                 cancelled_at=tasks.NOW if terminal == "cancelled" else None)

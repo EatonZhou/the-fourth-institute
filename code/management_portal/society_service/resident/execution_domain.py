@@ -518,7 +518,7 @@ def _claim_job(resident_id: str, continuation_id: str, claimed: _ContinuationJob
     """Read the continuation's Job and bind its backend; False when the continuation has nothing to run."""
 
     from .deferred_restart import blocks_new_execution
-    with resident_record_domain.state_lock(resident_id):
+    with resident_record_domain.state_lock(resident_id, transactional=False):
         record = resident_record_domain.find_resident(resident_id) or {}
         if not record:
             return False
@@ -974,7 +974,7 @@ def _settle_failed_job(
         return {}
     error_message = resident_backend_failure_message(claimed.record, str(exc))
     terminal_applied_job: dict[str, Any] = {}
-    with resident_record_domain.state_lock(resident_id):
+    with resident_record_domain.state_lock(resident_id, transactional=False):
         record = resident_record_domain.find_resident(resident_id) or {}
         if not record:
             return terminal_applied_job
@@ -1304,7 +1304,7 @@ def text_only_input_snapshot(resident_id, actor, *, text):
     """
     from management_portal.execution.prompt.agent_prompt_context import system_parts_revision
     current = read_resident_runtime_settings(resident_id, actor)
-    with resident_record_domain.state_lock(resident_id):
+    with resident_record_domain.state_lock(resident_id, transactional=False):
         record = resident_record_domain.resolve_resident_runtime_target(resident_id, actor, require_visible=True).record
         settings = resident_runtime_domain.read_resident_runtime_settings(record)
         if resident_runtime_domain.resident_settings_revision(record, settings) != current['settings_revision']:
@@ -1385,7 +1385,7 @@ def _build_resident_execution_request_unrestricted(
             rid = resident_domain_common.record_resident_id(record)
             mid = str(job["user_message_id"])
             repository = resident_conversation_stream.get_repository()
-            with resident_record_domain.state_lock(rid):
+            with resident_record_domain.state_lock(rid, transactional=False):
                 waiting = repository.state_store.mailbox_entry(rid, mid)
                 if waiting and waiting["place"] == "pending":
                     current = resident_execution_work.read(record)
@@ -1415,7 +1415,7 @@ def _retain_request_inputs(record, job, carried_infos):
     from ..state_store import get_lineage_data_store
     resident_id = resident_domain_common.record_resident_id(record)
     repository = resident_conversation_stream.get_repository()
-    with repository.events.protocol_scope(resident_id), get_lineage_data_store().database.transaction():
+    with repository.events.protocol_scope(resident_id, transactional=True), get_lineage_data_store().database.transaction():
         resident_execution_work.retain_input_checkpoint(record, job, carried_infos)
         resident_held_infos.consume(record, carried_infos, request_message_id=str(job.get("user_message_id") or ""))
 
@@ -1942,7 +1942,7 @@ def finish_resident_continuation(
     """Release one waiter and re-wake work persisted during its shutdown."""
 
     should_wake = False
-    with resident_record_domain.state_lock(resident_id):
+    with resident_record_domain.state_lock(resident_id, transactional=False):
         record = resident_execution_engine_domain.resident_record_for_execution(resident_id)
         record_for_key = record or {
             "resident_id": resident_id,
@@ -1989,7 +1989,7 @@ def cancel_resident_execution_for_target(
     if not record:
         raise KeyError("resident not found")
     held_continuation = ""
-    with resident_record_domain.state_lock(resident_id):
+    with resident_record_domain.state_lock(resident_id, transactional=False):
         control = dict(resident_execution_work.read_control(resident_id).get("state") or {})
         if str(control.get("user_message_id") or "") != message_id:
             raise ValueError("message is not the active Resident input")
@@ -2009,7 +2009,7 @@ def cancel_resident_execution_for_target(
     # Withdrawing held inputs/clearing their queue also needs immutable input
     # materialization. Prepare its Workspace before reacquiring the Job lock.
     record = resident_record_domain.find_resident(resident_id)
-    with resident_record_domain.state_lock(resident_id):
+    with resident_record_domain.state_lock(resident_id, transactional=False):
         if not record:
             raise KeyError("resident not found")
         job = resident_execution_work.read(record)

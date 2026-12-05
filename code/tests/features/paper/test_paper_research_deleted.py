@@ -80,3 +80,20 @@ def test_catalog_never_mistakes_owner_or_permission_failure_for_deletion(owners,
     assert error.value.code==code
     with research.presentation_store.database().read() as connection:
         assert research._get(connection,ACTOR,research.SELECTION,'active')['slot_id']==slot['slot_id']
+
+
+def test_missing_without_deletion_preserves_selection(owners, monkeypatch):
+    _, create = prepare(owners, monkeypatch)
+    slot = create('Temporarily unavailable')
+    research.select_slot(actor=ACTOR, slot_id=slot['slot_id'])
+    call = research.isa_client.call
+
+    def missing(actor, instruction, arguments, **kwargs):
+        if instruction == 'GetResident' and arguments.get('resident_id') == slot['resident_id']:
+            raise InstructionError('instruction.not_found', 'missing')
+        return call(actor, instruction, arguments, **kwargs)
+
+    monkeypatch.setattr(research.isa_client, 'call', missing)
+    result = research.catalog({}, actor=ACTOR)
+    assert result['deleted'] == []
+    assert result['selected'] == {'slot_id': slot['slot_id'], 'state': 'unavailable'}

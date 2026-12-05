@@ -31,7 +31,7 @@ def ensure_schema(connection: Any) -> None:
     connection.execute("""
         CREATE TABLE IF NOT EXISTS resident_prepared_inputs (
             message_id TEXT PRIMARY KEY,
-            resident_id TEXT NOT NULL,
+            resident_id TEXT NOT NULL REFERENCES residents(resident_id) ON DELETE CASCADE,
             issuer TEXT NOT NULL,
             intent_json JSONB NOT NULL,
             intent_identity TEXT NOT NULL,

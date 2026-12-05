@@ -707,9 +707,9 @@ class PaperStore:
         manifest_path, manifest = found
         paper_dir = self.paper_dir_from_manifest(manifest, manifest_path)
         from ...resources.directory.registrations import unregister_owned
-        from .reader_documents import reader_for_store
-        result = reader_for_store(self).delete_if_used(paper_id,
-            lambda: unregister_owned('paper', paper_id, actor=actor, projection_ids=projection_ids))
+        from .reader_documents import reader_gate
+        with reader_gate(paper_id):
+            result = unregister_owned('paper', paper_id, actor=actor, projection_ids=projection_ids)
         self.rebuild_fingerprint_index()
         return {
             "paper_id": str(manifest.get("paper_id") or paper_id),

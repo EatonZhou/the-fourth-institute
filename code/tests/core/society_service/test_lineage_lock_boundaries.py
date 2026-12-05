@@ -43,7 +43,6 @@ def test_effects_wait_for_all_state_scopes_and_discard_failed_transitions_contra
     with subtests.test(contract='test_reentered_scope_discards_only_its_failed_callbacks'), isolated_portal_case() as case_path:
         with monkeypatch.context() as monkeypatch:
             tmp_path = case_path
-            monkeypatch.setattr(invariant_locks, "_ROOT_PROVIDER", lambda: tmp_path)
             calls = []
 
             def record(label):
@@ -68,7 +67,6 @@ def test_effects_wait_for_all_state_scopes_and_discard_failed_transitions_contra
             tmp_path = case_path
             from management_portal.society_service import changes
 
-            monkeypatch.setattr(invariant_locks, "_ROOT_PROVIDER", lambda: tmp_path)
             with changes.collect_changes() as collected:
                 with pytest.raises(RuntimeError, match="rollback"):
                     with invariant_locks.resident_lock("resident_111111111111"):
@@ -345,7 +343,6 @@ def test_resident_mutation_lock_does_not_hold_an_identity_snapshot_contracts(mon
     with subtests.test(contract='test_resident_continuation_lock_is_process_exclusive'), isolated_portal_case() as case_path:
         with monkeypatch.context() as monkeypatch:
             tmp_path = case_path
-            monkeypatch.setattr(invariant_locks, "_ROOT_PROVIDER", lambda: tmp_path)
 
             with invariant_locks.resident_continuation_lock(
                 "resident_aaaaaaaaaaaa"
@@ -472,7 +469,6 @@ def test_resident_recovery_does_not_prepare_a_peer_owned_waiter(tmp_path, monkey
     :design: decision_1b2bdf5c33d6
     :design-point:
     """
-    monkeypatch.setattr(invariant_locks, "_ROOT_PROVIDER", lambda: tmp_path)
     record = {"resident_id": "resident_aaaaaaaaaaaa"}
     other = {"resident_id": "resident_bbbbbbbbbbbb"}
     job = {'execution_id': "job-peer-owner", "outcome": ""}
@@ -490,7 +486,6 @@ def test_execution_work_and_conversation_writer_scopes_are_independent(
     monkeypatch,
 ) -> None:
     """执行工作锁与会话写入锁相互独立"""
-    monkeypatch.setattr(invariant_locks, "_ROOT_PROVIDER", lambda: tmp_path)
     resident_id = "resident_aaaaaaaaaaaa"
     job_entered = threading.Event()
     release_job = threading.Event()
@@ -523,7 +518,6 @@ def test_execution_work_and_conversation_scopes_do_not_form_a_lock_convoy(
     monkeypatch,
 ) -> None:
     """执行与会话作用域可并发进入"""
-    monkeypatch.setattr(invariant_locks, "_ROOT_PROVIDER", lambda: tmp_path)
     resident_id = "resident_aaaaaaaaaaaa"
     job_entered = threading.Event()
     release_job = threading.Event()
@@ -556,7 +550,6 @@ def test_slow_hold_diagnostics_and_all_deferred_effects_run_after_unlock(
     monkeypatch, capsys,
 ) -> None:
     """慢锁诊断与后续副作用在解锁后全部执行"""
-    monkeypatch.setattr(invariant_locks, "_ROOT_PROVIDER", lambda: tmp_path)
     from types import SimpleNamespace
     import json
 

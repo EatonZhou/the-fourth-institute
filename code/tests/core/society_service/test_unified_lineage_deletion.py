@@ -243,22 +243,27 @@ def test_lineage_deletion_projection_precedes_blocked_provider_release(
     folder = data_root / "lineages" / LINEAGE_ID
     _write_lineage(folder)
     _write_resident_facts([_resident_record(ROOT_ID, folder)])
-    apply_step = resident_lifecycle_steps_domain.apply_resident_lifecycle_step
-    applied = []
-
-    def blocked_release(operation_id: str, step: dict) -> None:
-        applied.append(step["kind"])
-        if step["kind"] == "release":
-            raise TimeoutError("Provider release is unavailable")
-        apply_step(operation_id, step)
-
-    monkeypatch.setattr(resident_lifecycle_steps_domain, "apply_resident_lifecycle_step", blocked_release)
+    from management_common.state import deletions
+    from management_common.tasks import store as tasks
+    from management_portal.society_service.resident import retirement
+    monkeypatch.setattr(resident_workspace_domain.resident_backend, "session_record",
+                        lambda record: {"provider_session_ref": "captured-session"})
     lineage_lifecycle.delete_lineage(LINEAGE_ID, "sample_admin")
-    for operation_id in resident_domain.ready_resident_lifecycle_operations():
-        assert not resident_domain.resume_resident_lifecycle_operation(operation_id)
+    store = resident_catalog.get_catalog().state_store
+    with store.database.read() as c:
+        marker = deletions.get(c, "resident", ROOT_ID)
+        job = c.execute(f"SELECT payload FROM {tasks.schema()}.tasks WHERE kind='deletion-cleanup.society' "
+                        "AND task_id=%s", (marker["cause"],)).fetchone()
+        assert deletions.get(c, "lineage", LINEAGE_ID)["cause"] == marker["cause"]
+    objects = [o for o in job["payload"]["objects"] if o["kind"] == "resident"]
+    def blocked_release(operation_id, effect):
+        assert effect["binding"]["provider_session_ref"] == "captured-session"
+        assert operation_id == marker["cause"] + ":" + ROOT_ID
+        raise TimeoutError("Provider release is unavailable")
 
-    assert resource_records[LINEAGE_ID]["status"] == "deleted"
-    assert 'release' in applied
+    monkeypatch.setattr(retirement, "release_binding", blocked_release)
+    with pytest.raises(TimeoutError, match="Provider release is unavailable"):
+        deletions.cleanup_routes()["SocietyService:resident"].handler(objects, marker["cause"])
     assert folder.exists()
     assert lineage_reads.list_lineages("sample_admin")["lineages"] == []
 

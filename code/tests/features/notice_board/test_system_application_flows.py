@@ -91,7 +91,7 @@ def test_effect_preserves_candidate_context_and_authenticated_service(applicatio
     }}}
     flows.submit("resident_discovery", actor=ACTOR, prompt="route", request_id="candidate-context", content_parts=[context])
     assert context in received[0][0]["message"]["content_parts"]
-    flows.submit("resident_discovery", actor="portal", entry="system", prompt="classify", request_id="service")
+    flows.submit("resident_discovery", actor="portal", entry="system", prompt="recommend", request_id="service")
     assert str(received[1][1]) == "portal"
 
 
@@ -213,7 +213,7 @@ def test_pending_recommendation_retry_and_refresh_reuse_original_request(monkeyp
 
 
 def test_failed_path_stays_pending_and_rejected_submission_is_terminal(monkeypatch):
-    """Effect 失败的触发路径不能证明未投递，保持待确认；原指令明确未提交时工作流失败，公告分类记录拒绝原因"""
+    """Effect 失败的触发路径不能证明未投递，保持待确认；原指令明确未提交时工作流失败"""
     binding = {"lineage_id": "lineage_a", "resident_id": WORK_A, "event_source_id": "event_a", "effect_id": "effect_a"}
     failed_path = {**binding, "event_id": "event1", "trigger_path_id": "path1"}
     def read_failed_path(actor, instruction, args, **options):

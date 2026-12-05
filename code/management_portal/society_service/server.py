@@ -13,7 +13,6 @@ import inspect
 import json
 import multiprocessing
 import os
-import secrets
 import socket
 import socketserver
 from management_common import loaded_modules
@@ -289,12 +288,6 @@ def _terminate_executor(executor: concurrent.futures.ProcessPoolExecutor) -> Non
         process.join(timeout=0.2)
 
 
-# Identifies this process as the holder of the Lineage timer lease.
-_TIMER_LEASE_HOLDER = (
-    f"{load_instance().name}:{socket.gethostname()}:{os.getpid()}:{secrets.token_hex(4)}"
-)
-
-
 def _domain_module(domain: str) -> Any:
     if domain == "resident":
         from .resident import domain as resident_domain
@@ -500,6 +493,7 @@ class SocietyServiceServer(LocalServiceSocketMixin, DrainingStreamServer):
 
         from .resident_quota_intake import QuotaIntakeObserver
 
+        from management_portal.resources.business_tasks_runtime import holds_scanner_lease
         self.coordinator = LineageCoordinator(
             observe_quota_intake=QuotaIntakeObserver(),
             resume_residents=lambda: _domain_module(
@@ -524,9 +518,7 @@ class SocietyServiceServer(LocalServiceSocketMixin, DrainingStreamServer):
                 "lineage"
             ).dispatch_message_arrival(lineage_id, resident_id, message_id),
             wake_for_due_sources=True,
-            timer_lease=lambda: get_lineage_data_store().hold_lineage_timer_lease(
-                _TIMER_LEASE_HOLDER, ttl_seconds=270,
-            ),
+            timer_lease=lambda: holds_scanner_lease("SocietyService"),
             sync_templates=_sync_template_structure,
         )
         set_execution_cancellation_handler(self.coordinator.notify_execution_cancellation)
@@ -565,7 +557,7 @@ class SocietyServiceServer(LocalServiceSocketMixin, DrainingStreamServer):
 
         restore()
         from management_portal.resources.business_tasks_runtime import service_lifespan
-        self._stop_business_tasks = service_lifespan("SocietyService")
+        self._stop_business_tasks = service_lifespan("SocietyService", leadership_changed=self.coordinator.notify_scanner_election)
         self.instruction_maintenance.start()
         if self.projections_enabled:
             # Establish the durable event-log tail before any coordinator work

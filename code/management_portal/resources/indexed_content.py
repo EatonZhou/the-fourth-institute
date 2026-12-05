@@ -14,6 +14,7 @@ from typing import Any
 
 from management_common.text_values import stripped_text
 from management_common.filesystem_paths import filesystem_path
+from .deleted_identity_boundary import deleted_resource_keys
 from .address import contained_file_path
 
 
@@ -31,10 +32,8 @@ def resolve_indexed_resource_address(
         return knowledge_backend.resolve_knowledge_address(clean_address, actor=actor)
     source = record.get("source") if isinstance(record.get("source"), dict) else {}
     attributes = record.get("attributes") if isinstance(record.get("attributes"), dict) else {}
-    deleted = any(
-        stripped_text(value.get("status")) == "deleted" or stripped_text(value.get("deleted_at"))
-        for value in (record, attributes)
-    )
+    if deleted_resource_keys([(record["resource_type"], root_id)]):
+        raise KeyError(root_id)
     source_path = Path(stripped_text(source.get("path"))).expanduser().resolve(strict=False)
     result: dict[str, Any] = {
         "schema": "tfi.resource_resolution.v2",
@@ -45,7 +44,7 @@ def resolve_indexed_resource_address(
         "record": record,
         "portal_url": stripped_text(record.get("url")),
         "resolved_path": str(source_path) if stripped_text(source.get("path")) else "",
-        "exists": not deleted and (filesystem_path(source_path).exists() if stripped_text(source.get("path")) else True),
+        "exists": filesystem_path(source_path).exists() if stripped_text(source.get("path")) else True,
     }
     if not separator:
         return result
@@ -63,7 +62,7 @@ def resolve_indexed_resource_address(
             "target_kind": "file",
             "relative_path": relative_path,
             "resolved_path": str(target),
-            "exists": not deleted and filesystem_path(target).is_file(),
+            "exists": filesystem_path(target).is_file(),
         }
     )
     return result

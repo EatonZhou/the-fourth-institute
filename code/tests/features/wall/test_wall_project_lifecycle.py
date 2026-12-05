@@ -229,7 +229,7 @@ def test_scoped_wall_cleanup_uses_owner_audit_before_dependents(monkeypatch, tmp
     assert wall.project(other, 'bob')['project_id'] == 'Other'
 
 
-def test_legacy_wall_scope_requires_scoped_admin_unregister_and_live_absence(tmp_path, monkeypatch, permissions):
+def test_orphan_wall_scope_requires_scoped_admin_unregister_and_live_absence(tmp_path, monkeypatch, permissions):
     import json
     from management_common.resource.lifecycle import LifecycleStore, lifecycle_scope, record_allocation
     from management_portal.features.test_framework import paths, tau_fixture_paths, tau_fixtures, tau_residents, web
@@ -269,7 +269,7 @@ def test_legacy_wall_scope_requires_scoped_admin_unregister_and_live_absence(tmp
     with project_registry.mutate() as registry:
         registry['projects'] = [p for p in registry['projects'] if p['id'] != 'Example']
     monkeypatch.setattr(tau_fixtures, '_release_resource',
-                        lambda *args: pytest.fail(f'Legacy WALL key reached generic owner: {args}'))
+                        lambda *args: pytest.fail(f'WALL key reached generic owner: {args}'))
     historical = b'{"complete":false,"error":"old fixture"}\n'
     (case / 'framework-helper-cleanup.json').write_bytes(historical)
     assert http.retry_tau_team_cleanup(None, None, 'wrong')[0] == 403
@@ -280,10 +280,9 @@ def test_legacy_wall_scope_requires_scoped_admin_unregister_and_live_absence(tmp
     with pytest.raises(PermissionError):
         wall.unregister({'project': key, 'orphaned_project_id': 'Example'}, 'alice')
     assert wall.unregister({'project': key, 'orphaned_project_id': 'Example'}, 'admin') == {'removed': True}
-    (case / 'wall-registration.json').write_text(json.dumps({'project': {**original, 'project_id': 'Other'}}))
-    with pytest.raises(ValueError, match='unregister audit'):
-        tau_fixtures.cleanup(case)
-    (case / 'wall-registration.json').write_text(evidence)
+    # The receipt comes from WALL. Removing a helper's local copy cannot
+    # invalidate or replace the recorded project, scope or deleting actor.
+    (case / 'wall-registration.json').unlink()
     # Terminal Run cleanup may have marked the allocation released first.
     # The Case must still return the original WALL audit after that transition.
     finished = finish_run(run)
@@ -298,4 +297,13 @@ def test_legacy_wall_scope_requires_scoped_admin_unregister_and_live_absence(tmp
     assert proof['audit_id'] and proof['scope_id'] == scope and proof['wall_id'] == key
     assert proof['project_id'] == 'Example' and proof['registered'] is False
     assert lifecycle.scope(scope)['state'] == 'complete' and not lifecycle.pending(scope)
-    assert not content.exists() and (case / 'wall-registration.json').read_text() == evidence
+    assert not content.exists() and not (case / 'wall-registration.json').exists()
+    # The original report is immutable. A completed recovery can retrieve
+    # the owner's proof even if the report saved no per-WALL attachment.
+    receipt = case / 'framework-helper-cleanup.json'
+    archived = json.loads(receipt.read_bytes())
+    archived['fixtures'].pop('wall_unregister_receipts')
+    receipt.write_text(json.dumps(archived))
+    code, retried = http.retry_tau_team_cleanup(None, None, 'scheduler')
+    assert code == 200 and retried['wall_unregister_receipts'] == [proof]
+    assert json.loads(receipt.read_bytes()) == archived

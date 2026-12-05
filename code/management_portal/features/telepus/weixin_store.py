@@ -199,15 +199,16 @@ class WeixinStore:
                 # A reply to the user takes precedence over that rendering (a
                 # question card may itself satisfy the outstanding reminder).
                 # Retire the obsolete request and accept a new one after the reply.
-                superseded = c.execute(f"""UPDATE {outbound.table()} SET
-                        state=CASE WHEN state='queued' THEN 'cancelled' ELSE state END,
-                        ended_at=CASE WHEN state='queued' THEN now() END,
-                        cancel_requested_at=now(), updated_at=now(), next_attempt_at=now(),
-                        last_error='Reminder superseded by a chat reply'
-                        WHERE kind=? AND order_key=? AND state IN ('queued','running')
-                        AND cancel_requested_at IS NULL AND NOT jsonb_exists(progress,'sending_keys')
-                        AND jsonb_exists(payload->'item','notification_actor')""",
-                        (outbound.WEIXIN, chat)).rowcount
+                reminders = c.execute(f"""SELECT task_id,state FROM {outbound.table()} WHERE kind=? AND order_key=?
+                        AND state IN ('queued','running') AND cancel_requested_at IS NULL
+                        AND NOT jsonb_exists(progress,'sending_keys') AND jsonb_exists(payload->'item','notification_actor')
+                        ORDER BY task_id FOR UPDATE""", (outbound.WEIXIN, chat)).fetchall()
+                superseded = bool(reminders)
+                for reminder in reminders:
+                    outbound.tasks.record(c.raw, outbound.WEIXIN, reminder["task_id"],
+                                          terminal="cancelled" if reminder["state"] == "queued" else None,
+                                          cancelled_at=outbound.tasks.NOW, values={"next_attempt_at": outbound.tasks.NOW,
+                                          "last_error": "Reminder superseded by a chat reply"})
                 if superseded:
                     self.enqueue(chat, {'notification_actor': account[0]})
             return task_id
@@ -230,9 +231,8 @@ class WeixinStore:
             if not rows:
                 return
             row = rows[0]
-            updated = c.execute(f"UPDATE {outbound.table()} SET progress=progress || jsonb_build_object('more_claimed', true) "
-                                "WHERE kind=? AND task_id=? AND NOT jsonb_exists(progress,'more_claimed')",
-                                (outbound.WEIXIN, row['id'])).rowcount
+            updated = outbound.tasks.record(c.raw, outbound.WEIXIN, row["id"], missing=("progress", "more_claimed"),
+                                            merge={"progress": {"more_claimed": True}}, touch=False)
             if updated:
                 ref = row['result_ref']
                 self.enqueue(chat, {**row['item'], 'part': ref['next_part'],
@@ -240,8 +240,8 @@ class WeixinStore:
 
     def wake(self, chat):
         with self.router.transaction() as c:
-            c.execute(f"UPDATE {outbound.table()} SET next_attempt_at=now() WHERE kind=? AND order_key=? "
-                      "AND state='queued' AND last_error='Waiting for a Weixin message'", (outbound.WEIXIN, chat))
+            outbound.tasks.record(c.raw, outbound.WEIXIN, order_key=chat, states=("queued",),
+                                  last_error="Waiting for a Weixin message", values={"next_attempt_at": outbound.tasks.NOW}, touch=False)
 
     def processed(self, local_id):
         with self.router.connect() as c:

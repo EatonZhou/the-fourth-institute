@@ -4,9 +4,13 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from importlib import import_module
 from hashlib import blake2s
+from typing import TYPE_CHECKING
 import re
 
 from management_common.portal.database import _database_schema
+
+if TYPE_CHECKING:
+    from .derived import Reference
 
 
 @dataclass(frozen=True)
@@ -21,6 +25,8 @@ class Table:
 class DerivedRows:
     table: str
     foreign_id: str
+    json_key: str = ""
+    object_prefix: str = ""
 
 
 @dataclass(frozen=True)
@@ -35,9 +41,21 @@ class ObjectKind:
 @dataclass(frozen=True)
 class Stream:
     name: str
-    sources: tuple[str, ...]
     scope: str
     key: str
+
+
+@dataclass(frozen=True)
+class StreamSource:
+    stream: str
+    table: str
+    name: str
+    events: str = "INSERT OR UPDATE OR DELETE"
+    function: str = ""
+    condition: str = ""
+    # Inline functions are installed in the source schema with a pinned search path.
+    body: str = ""
+    args: tuple[str | None, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -65,6 +83,7 @@ class Notification:
     columns: tuple[str, ...] = ()
     revision_column: str | None = None
     maintained_by: str | None = None
+    update_trigger: str | None = None
 
 
 @dataclass(frozen=True)
@@ -74,9 +93,11 @@ class StateDeclaration:
     objects: tuple[ObjectKind, ...] = ()
     notifications: tuple[Notification, ...] = ()
     streams: tuple[Stream, ...] = ()
+    stream_sources: tuple[StreamSource, ...] = ()
     reads: tuple[Reading, ...] = ()
     tasks: tuple[str, ...] = ()
     cleanups: tuple[Cleanup, ...] = ()
+    references: tuple[Reference, ...] = ()
 
 
 def declarations(*services):
@@ -119,9 +140,25 @@ def declarations(*services):
             if task not in KINDS:
                 raise ValueError(f"Undeclared business task {task}")
     for entry in result:
-        for rule in (*entry.objects, *entry.notifications):
+        for rule in (*entry.objects, *entry.notifications, *entry.references):
             if owners.get(rule.table) != entry.owner:
                 raise ValueError(f"{entry.owner} does not own {rule.table}")
+    streams = set()
+    triggers = set()
+    sourced = set()
+    for entry in result:
+        for stream in entry.streams:
+            if stream.name in streams:
+                raise ValueError(f"Duplicate stream declaration for {stream.name}")
+            streams.add(stream.name)
+        for source in entry.stream_sources:
+            key = (source.table, source.name)
+            if key in triggers:
+                raise ValueError(f"Duplicate stream source {key}")
+            triggers.add(key)
+            sourced.add(source.stream)
+    if streams != sourced:
+        raise ValueError(f"Unmatched stream declarations or sources: {sorted(streams ^ sourced)}")
     return result
 
 
@@ -138,7 +175,7 @@ def physical_name(table):
 
 def trigger_names(rule):
     if rule.maintained_by:
-        return (_identifier(rule.maintained_by),)
+        return tuple(_identifier(name) for name in (rule.maintained_by, rule.update_trigger) if name)
     digest = blake2s(f"{rule.table}:{rule.domain}".encode(), digest_size=8).hexdigest()
     prefix = f"notify_{digest}"
     return (prefix,) if not rule.key_column else (prefix, prefix + "_update")
@@ -181,10 +218,8 @@ def install_notifications(conn, entries):
             columns = dict.fromkeys((rule.key_column, *rule.columns))
             if rule.revision_column:
                 columns[rule.revision_column] = None
-            condition = "WHEN (to_jsonb(OLD) IS DISTINCT FROM to_jsonb(NEW))"
-            if rule.columns:
-                comparisons = [f'OLD."{_identifier(c)}" IS DISTINCT FROM NEW."{c}"' for c in columns]
-                condition = "WHEN (" + " OR ".join(comparisons) + ")"
+            comparisons = [f'OLD."{_identifier(c)}" IS DISTINCT FROM NEW."{c}"' for c in columns]
+            condition = "WHEN (" + " OR ".join(comparisons) + ")"
             body = f"""IF TG_OP='DELETE' THEN
                   {notify}OLD.{key}::text); RETURN NULL;
                 END IF;

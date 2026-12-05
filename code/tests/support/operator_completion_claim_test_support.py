@@ -26,7 +26,7 @@ def completion(lineage_id, tmp_path, monkeypatch):
                          'wires': [{'id': 'wire_output', 'source': OPERATOR_ID,
                                     'target': TARGET_ID, 'kind': 'route', 'config': {}}]}}
     def gate(_):
-        return locks.execution_authority(lineage_id, root=tmp_path)
+        return locks.execution_authority(lineage_id)
     def resume(*_):
         assert locks._OWNERS[lineage_id] == get_ident()
         return 'sample_admin'

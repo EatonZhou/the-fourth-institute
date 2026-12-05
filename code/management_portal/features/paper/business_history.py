@@ -62,7 +62,7 @@ def _resolve(*, actor, target_resident_id, reference):
     elif subject.startswith('collector:'):
         from .state_store import collection_job
         job = collection_job(subject[10:])
-        if not job or job.get('deleted'):
+        if not job:
             raise KeyError('Collection history not found')
         if job.get('created_by') != actor:
             raise PermissionError('Collection history belongs to another caller')

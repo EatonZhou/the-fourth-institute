@@ -51,17 +51,16 @@ class HumanNotificationRecords:
         """The one record of human notifications that belong to no Lineage."""
         with self.database.transaction() as connection:
             connection.execute(
-                "SELECT pg_advisory_xact_lock(hashtextextended(current_schema() || ':portal_human_notifications', 0))"
+                "INSERT INTO lineage_human_notifications(lineage_id,notifications_json) VALUES(NULL,'{}') ON CONFLICT DO NOTHING"
             )
             row = connection.execute(
-                "SELECT notifications_json FROM lineage_human_notifications WHERE lineage_id IS NULL"
+                "SELECT notifications_json FROM lineage_human_notifications WHERE lineage_id IS NULL FOR UPDATE"
             ).fetchone()
             original = stored_object(row["notifications_json"], "portal_human_notifications") if row else {}
             state = deepcopy(original)
             yield state
             if state != original:
                 connection.execute(
-                    "INSERT INTO lineage_human_notifications(lineage_id,notifications_json) VALUES (NULL,%s) "
-                    "ON CONFLICT((coalesce(lineage_id,''))) DO UPDATE SET notifications_json=excluded.notifications_json",
+                    "UPDATE lineage_human_notifications SET notifications_json=%s WHERE lineage_id IS NULL",
                     (json_text(state, ensure_ascii=False, sort_keys=True, separators=(',', ':'), allow_nan=False),),
                 )

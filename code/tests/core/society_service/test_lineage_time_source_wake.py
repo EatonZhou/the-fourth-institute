@@ -149,6 +149,7 @@ def _coordinator(**overrides) -> LineageCoordinator:
         resume_resident=lambda _resident_id: {},
         reconcile_all=overrides.get("reconcile_all", lambda: {}),
         reconcile_lineage=overrides.get("reconcile_lineage", lambda _lineage_id: {}),
+        timer_lease=overrides.get("timer_lease"),
         housekeeping_seconds=60,
     )
 
@@ -215,6 +216,18 @@ def test_a_past_due_time_does_not_spin_the_coordinator() -> None:
 
 
 
+def test_reacquired_scanner_lease_rescans_when_election_notifications_coalesce(monkeypatch):
+    coordinator = _coordinator(timer_lease=lambda: True)
+    scans = []
+    monkeypatch.setattr(coordinator, "_submit", lambda key, fn: scans.append(key))
+    coordinator._refresh_timer_owner()
+    coordinator.notify_scanner_election()
+    coordinator.notify_scanner_election()
+    coordinator._refresh_timer_owner()
+    coordinator._refresh_timer_owner()
+    assert scans == [("maintenance", "reconcile")] * 2
+
+
 def test_only_the_timer_lease_holder_wakes_lineages_and_a_new_holder_looks_again() -> None:
     """只有定时器租约持有者唤醒 Lineage，新取得租约时重新扫描到期事件源"""
     soon = (datetime.now(timezone.utc) + timedelta(seconds=30)).isoformat().replace("+00:00", "Z")
@@ -228,13 +241,14 @@ def test_only_the_timer_lease_holder_wakes_lineages_and_a_new_holder_looks_again
     coordinator = LineageCoordinator(
         resume_residents=lambda: {}, resume_resident=lambda _resident_id: {},
         reconcile_all=reconcile_all, reconcile_lineage=lambda _lineage_id: {}, housekeeping_seconds=60,
-        timer_lease=lambda: holds["value"], timer_lease_seconds=0.1,
+        timer_lease=lambda: holds["value"],
     )
     coordinator.start()
     try:
         time.sleep(0.3)
         assert coordinator.snapshot()["wake_lineage_ids"] == []  # another instance holds the lease
         holds["value"] = True
+        coordinator.notify_scanner_election()
         deadline = time.monotonic() + 2
         while "lineage_dddddddddddd" not in coordinator.snapshot()["wake_lineage_ids"] and time.monotonic() < deadline:
             time.sleep(0.02)

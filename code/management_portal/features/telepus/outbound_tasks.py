@@ -44,10 +44,12 @@ def release_delivery(store, chat, item):
     prefix = delivery_prefix(chat, item["delivery"])
     with store.transaction() as c:
         c.execute("SELECT pg_advisory_xact_lock(hashtextextended(?,0))", (kind + prefix,))
-        c.execute(f"UPDATE {table()} SET progress=progress || '{{\"delivery_released\":true}}'::jsonb "
-                  "WHERE kind=? AND order_key=? AND payload->'item'->>'delivery'=? AND state IN ('failed','cancelled') "
-                  "AND (payload->'item'->>'generation')::integer=?",
-                  (kind, chat, item["delivery"], item["generation"]))
+        rows = c.execute(f"""SELECT task_id FROM {table()} WHERE kind=? AND order_key=?
+            AND payload->'item'->>'delivery'=? AND (payload->'item'->>'generation')::integer=?
+            AND state IN ('failed','cancelled') ORDER BY task_id FOR UPDATE""",
+            (kind, chat, item["delivery"], item["generation"])).fetchall()
+        for row in rows:
+            tasks.record(c.raw, kind, row["task_id"], merge={"progress": {"delivery_released": True}}, touch=False)
 
 
 def wake_web(store):

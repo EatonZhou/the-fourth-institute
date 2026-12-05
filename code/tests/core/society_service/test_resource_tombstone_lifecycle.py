@@ -20,7 +20,7 @@ from management_portal.workbench.integration import resource_index_backend
 from management_portal.workbench.integration import resource_index_registries
 from management_portal.execution.agent_data.data_store import AgentDataStore
 from management_portal.execution.session.manager import SessionManager
-from management_portal.society_service import domain_ports, execution_client, invariant_locks, resource_client; from management_portal.society_service.resident import backend as resident_backend, lifecycle_steps_domain as resident_lifecycle_steps_domain
+from management_portal.society_service import domain_ports, execution_client, resource_client; from management_portal.society_service.resident import backend as resident_backend, lifecycle_steps_domain as resident_lifecycle_steps_domain
 from management_portal.society_service.resident import lifecycle_domain as resident_lifecycle_domain
 from management_portal.society_service.resident import runtime_domain as resident_runtime_domain
 from management_portal.society_service.resident.lifecycle import LifecycleAttemptFailed, ResidentLifecycleOperations
@@ -51,7 +51,6 @@ def integration(tmp_path, monkeypatch):
 
     monkeypatch.setattr(socket.socket, "connect", forbidden)
     monkeypatch.setattr(subprocess, "Popen", forbidden)
-    monkeypatch.setattr(invariant_locks, "_ROOT_PROVIDER", lambda: tmp_path / "locks")
     configure_runtime(component='resource' if str('0') == '1' else '')
     descriptors = CollaborationDescriptorStore()
     access = PortalAccessStore()

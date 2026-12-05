@@ -425,9 +425,6 @@ class ResourceServiceClient:
     def workspace_ancestors(self, path):
         return self._exchange("resource.society.workspace_ancestors", {"actor": "society-service", "path": str(path)})
 
-    def workspace_lifecycle(self, workspace_ids):
-        return self._exchange("resource.society.workspace_lifecycle", {"actor": "society-service", "workspace_ids": list(workspace_ids)})
-
     def registered_projects(self, project_id=None):
         return self._exchange("resource.society.registered_projects", {
             "actor": "society-service", "project_id": project_id,

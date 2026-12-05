@@ -1,201 +1,134 @@
-"""
+"""Project discovery across committed deletion and asynchronous index cleanup.
+
 :module: resource.service
 """
-from tests.support.resource_tombstone_query_consistency_test_support import ACTOR, OTHER, OTHER_PROJECT, PROJECT, publish, query_owner
-from tests.support.runtime_configuration_support import configure_service_mode, configure_socket, configure_option
-from management_common.runtime_configuration import configuration
-from pathlib import Path
-
 import pytest
 
-from management_portal.resources import resource_index_records
-from management_portal.resources import ResourceService
-from management_portal.resources.providers import collaboration
-from management_portal.resources.registration import ResourceRegistrationStore
+from management_common.directory.cleanup_store import get_directory_cleanup_store
+from management_common.directory.dependencies import prepare_write
+from management_common.state import deletions
+from management_portal.resources.workspace.store import get_workspace_store
+from management_portal.society_service.state_store import get_lineage_data_store
+from tests.support.resource_tombstone_query_consistency_test_support import (
+    ACTOR, OTHER, OTHER_PROJECT, PROJECT, publish, query_owner,
+)
 
 
-QUERY_SCOPE = "0303185000"  # ID fragment shared only by this module's subjects.
-POINT = "decision_1b2bdf5c33d6#dbbefb8a37de798d"
-DELETED_AT = "2026-09-12T14:00:00Z"
+def retire(rid):
+    kind = rid.partition("_")[0]
+    if kind == "workspace":
+        store = get_workspace_store()
+        with store.database.transaction() as conn:
+            store.mark_deleted(rid, deleted_by=ACTOR, deleted_at="2026-09-12T14:00:00Z", connection=conn)
+    else:
+        # Leave the descriptor and index waiting for their cleanup task.
+        state = get_lineage_data_store()
+        with state.database.transaction() as conn:
+            get_directory_cleanup_store().lock(conn)
+            prepare_write(conn)
+            deletions.record(conn, kind, rid, cause="fixture-retirement", deleted_by=ACTOR)
+            assert conn.execute(f"DELETE FROM {kind}s WHERE {kind}_id=%s", (rid,)).rowcount == 1
 
 
-
-
-
-
-def set_status(target, resource_id, status):
-    if resource_id.startswith("workspace_") and status == "deleted":
-        from management_portal.resources.workspace.store import get_workspace_store
-        workspaces = get_workspace_store()
-        with workspaces.database.transaction() as connection:
-            workspaces.mark_deleted(resource_id, deleted_at=DELETED_AT, deleted_by=ACTOR, connection=connection)
-        return
-    from management_portal.society_service.state_store import get_lineage_data_store
-    kind = resource_id.split('_', 1)[0]
-    # The domain owns lifecycle. A descriptor is an independently lagging
-    # projection, not another lifecycle authority.
-    commit_domain_status(resource_id, DELETED_AT if status == 'deleted' else None)
-    descriptor = target.descriptors.get(resource_id)
-    descriptor.update(status=status, deleted_at=DELETED_AT if status == "deleted" else "")
-    target.descriptors.put(descriptor)
-
-
-def commit_domain_status(resource_id, deleted_at):
-    # Deliberately leave descriptor/index publication behind, but obey the
-    # owner's cleanup-before-Resident-row lock order during lifecycle writes.
-    from management_common.directory.cleanup_store import DirectoryCleanupStore
-    from management_portal.society_service.state_store import get_lineage_data_store
-    kind = resource_id.split('_', 1)[0]
-    assert kind in {'resident', 'lineage'}
-    with get_lineage_data_store().database.transaction() as connection:
-        if kind == 'resident':
-            DirectoryCleanupStore().lock(connection)
-        connection.execute(f'UPDATE {kind}s SET deleted_at=%s WHERE {kind}_id=%s',
-                           (deleted_at, resource_id))
-
-
-def ids(result):
-    return [record["resource_id"] for record in result["resources"]]
-
-
-@pytest.mark.parametrize('kind', ['resident', 'lineage'])
-def test_domain_tombstone_precedes_descriptor_publication(query_owner, kind, monkeypatch):
-    """领域提交而描述/索引均滞后时，搜索、建议和分页立即排除已删除对象。"""
-    from management_portal.society_service.state_store import get_lineage_data_store
+@pytest.mark.parametrize("kind", ["resident", "lineage", "workspace"])
+def test_domain_tombstone_precedes_descriptor_publication(query_owner, kind):
     target = query_owner
-    deleted, live = [f'{kind}_03031850000{i}' for i in [1, 2]]
-    publish(target, deleted, 'Lifecycle A')
-    publish(target, live, 'Lifecycle B')
-    target.index.adapter_layer.refresh_now('collaboration', force=True)
-    descriptor = target.descriptors.get(deleted)
-    snapshot = target.store.internal_get(deleted)
-    state = get_lineage_data_store()
-    commit_domain_status(deleted, DELETED_AT)
-    # Current facts must not assemble full Resident/Lineage payloads.
-    monkeypatch.setattr(state, 'residents_by_id', lambda *_a, **_k: pytest.fail('full Resident read'))
-    monkeypatch.setattr(state, 'lineage_definition', lambda *_a, **_k: pytest.fail('full graph read'))
-    result = target.resource.query(q='Lifecycle', actor=ACTOR, resource_types=[kind], limit=1)
-    assert result['total'] == 1 and ids(result) == [live]
-    assert ids(target.resource.suggest(q='Lifecycle', actor=ACTOR, resource_type=kind)) == [live]
-    assert ids(target.resource.query(q='Lifecycle', actor=ACTOR, statuses=['deleted'])) == [deleted]
-    assert target.resource.get(deleted, actor=ACTOR)['attributes']['status'] == 'deleted'
-    assert target.descriptors.get(deleted) == descriptor
-    assert target.store.internal_get(deleted) == snapshot
-
-
-@pytest.mark.parametrize("resource_type", ["lineage", "resident", "workspace"])
-def test_authoritative_status_precedes_pagination_and_facet_filters(query_owner, resource_type, record_property):
-    """已删除的 Lineage、Resident 或 Workspace 在分页和分面过滤前就被排除，索引快照不被改写"""
-    target = query_owner
-    deleted, first, second = [f"{resource_type}_03031850000{number}" for number in range(1, 4)]
-    for resource_id, title in [(deleted, "A target"), (first, "B neighbor"), (second, "C neighbor")]:
-        publish(target, resource_id, title)
+    gone, first, second = [f"{kind}_03031850000{n}" for n in (1, 2, 3)]
+    for rid, title in [(gone, "Lifecycle A"), (first, "Lifecycle B"), (second, "Lifecycle C")]:
+        publish(target, rid, title)
     target.index.adapter_layer.refresh_now("collaboration", force=True)
-    before = target.store.internal_get(deleted)
-    set_status(target, deleted, "deleted")
+    snapshot = target.store.internal_get(gone)
+    retire(gone)
+
     for offset, expected in [(0, [first]), (1, [second]), (2, [])]:
-        result = target.resource.query(q=QUERY_SCOPE, actor=ACTOR, resource_types=[resource_type], facets=["collaboration", resource_type], limit=1, offset=offset, include_attributes=True)
-        assert result["total"] == 2
-        assert ids(result) == expected
-        assert all(record["attributes"]["status"] == "active" for record in result["resources"])
-    assert target.resource.query(q=f"{QUERY_SCOPE}01", actor=ACTOR, resource_types=[resource_type], facets=["collaboration"])["total"] == 0
-    assert target.resource.query(q=QUERY_SCOPE, actor=ACTOR, facets=["knowledge"])["total"] == 0
-    assert target.resource.query(q=QUERY_SCOPE, actor=ACTOR, resource_types=["unregistered-type"])["resources"] == []
-    assert target.store.internal_get(deleted) == before
-    assert target.resource.get(deleted, actor=ACTOR)["attributes"]["status"] == "deleted"
-    record_property("point_id", POINT)
-    record_property("assertion", "lifecycle overlay precedes facet filtering, total and every page; active neighbors stay stable; index snapshot is not rewritten")
+        page = target.resource.query(q="Lifecycle", actor=ACTOR, resource_types=[kind],
+                                     facets=["collaboration"], limit=1, offset=offset, include_attributes=True)
+        assert page["total"] == 2
+        assert [r["resource_id"] for r in page["resources"]] == expected
+        assert all({"deleted_at", "status"}.isdisjoint(r["attributes"]) for r in page["resources"])
+    suggestions = target.resource.suggest(q="Lifecycle", actor=ACTOR, resource_type=kind)
+    assert {r["resource_id"] for r in suggestions["resources"]} == {first, second}
+    for reader, project in [(ACTOR, OTHER_PROJECT), (OTHER, PROJECT)]:
+        assert target.resource.query(actor=reader, projects=[project], statuses=["deleted"])["total"] == 0
+    with pytest.raises(KeyError):
+        target.resource.get(gone, actor=ACTOR)
+    with pytest.raises(KeyError):
+        target.descriptors.get(gone)
+    assert target.store.internal_get(gone) == snapshot
 
 
-@pytest.mark.parametrize("scoped", [True, False], ids=["project-access", "no-project-access"])
-def test_explicit_deleted_query_keeps_authorization_and_project_filters(query_owner, scoped, record_property):
-    """显式查询已删除资源时仍按状态、Project 和属性条件过滤"""
-    target = query_owner
-    deleted = "lineage_030318500011"
-    hidden = "lineage_030318500012"
-    publish(target, deleted, "Visible deleted")
-    publish(target, hidden, "Other project deleted", project_id=OTHER_PROJECT)
-    target.index.adapter_layer.refresh_now("collaboration", force=True)
-    set_status(target, deleted, "deleted")
-    set_status(target, hidden, "deleted")
-    if not scoped:
+def test_index_only_and_other_resource_types_retain_existing_query_behavior(query_owner):
+    from management_portal.resources.resource_index_records import resource_record
 
-        target.resource = ResourceService(index_provider=target.index,  collaboration_store=target.descriptors, registration_store=ResourceRegistrationStore(), resolver_loader=collaboration.install_resolver)
-    # In open mode every valid User reads; the status, Project and attribute
-    # filters still select exactly the requested deleted records.
-    result = target.resource.query(q=QUERY_SCOPE, actor=ACTOR, statuses=["deleted"], include_attributes=True)
-    assert sorted(ids(result)) == sorted([deleted, hidden])
-    assert {record["attributes"]["deleted_at"] for record in result["resources"]} == {DELETED_AT}
-    assert target.resource.query(q=QUERY_SCOPE, actor=ACTOR, statuses=["active"])["total"] == 0
-    assert ids(target.resource.query(q=QUERY_SCOPE, actor=ACTOR, statuses=["deleted"], projects=[OTHER_PROJECT])) == [hidden]
-    assert ids(target.resource.query(q=QUERY_SCOPE, actor=OTHER, statuses=["deleted"], projects=[PROJECT])) == [deleted]
-    assert all("owner_ids" not in record["attributes"] for record in result["resources"])
-    record_property("point_id", POINT)
-    record_property("authorization_mode", "open mode with Project store" if scoped else "open mode, no Project store")
+    resident, concept = "resident_030318500031", "concept_030318500032"
+    records = [
+        resource_record(resource_id=resident, resource_type="resident", title="Index only", adapter="fixture",
+                        attributes={"project_ids": [PROJECT]}, facets=["collaboration"]),
+        resource_record(resource_id=concept, resource_type="concept", title="Knowledge", adapter="fixture",
+                        attributes={"project_ids": [PROJECT], "status": "published"}, facets=["knowledge"]),
+    ]
+    query_owner.store.publish_snapshot("fixture", records, {})
+    for rid, filters in ((resident, {"resource_types": ["resident"]}),
+                         (concept, {"facets": ["knowledge"], "statuses": ["published"]})):
+        page = query_owner.resource.query(q="03031850003", actor=ACTOR, **filters)
+        assert [r["resource_id"] for r in page["resources"]] == [rid]
 
 
-def test_restore_overrides_a_stale_deleted_index_without_refresh(query_owner, record_property):
-    """资源恢复后无需刷新索引即可在默认查询中出现"""
-    target = query_owner
-    resource_id = "lineage_030318500021"
-    publish(target, resource_id, "Restored")
-    set_status(target, resource_id, "deleted")
-    target.index.adapter_layer.refresh_now("collaboration", force=True)
-    assert target.resource.query(q=QUERY_SCOPE, actor=ACTOR)["total"] == 0
-    before = target.store.internal_get(resource_id)
-    set_status(target, resource_id, "active")
-    assert ids(target.resource.query(q=QUERY_SCOPE, actor=ACTOR)) == [resource_id]
-    assert target.resource.query(q=QUERY_SCOPE, actor=ACTOR, statuses=["deleted"])["total"] == 0
-    assert target.resource.get(resource_id, actor=ACTOR)["attributes"]["status"] == "active"
-    assert target.store.internal_get(resource_id) == before
-    record_property("point_id", POINT)
-    record_property("assertion", "authoritative restoration is applied before default deleted exclusion; no query mutates the lagged index")
+def test_missing_workspace_is_filtered_with_a_tombstone_of_another_kind(query_owner):
+    from management_portal.resources.resource_index_records import resource_record
+
+    missing, live = "workspace_030318500041", "workspace_030318500042"
+    publish(query_owner, live, "Window B")
+    query_owner.index.adapter_layer.refresh_now("collaboration", force=True)
+    row = resource_record(resource_id=missing, resource_type="workspace", title="Window A",
+                          adapter="fixture", facets=["collaboration"])
+    query_owner.store.publish_snapshot("fixture", [row], {})
+    with get_workspace_store().database.transaction() as conn:
+        deletions.record(conn, "project", live, cause="other-kind", deleted_by=ACTOR)
+    page = query_owner.resource.query(q="Window", actor=ACTOR, resource_types=["workspace"], limit=1)
+    assert page["total"] == 1
+    assert [r["resource_id"] for r in page["resources"]] == [live]
+    assert [r["resource_id"] for r in query_owner.resource.suggest(
+        q="Window", actor=ACTOR, resource_type="workspace", limit=1
+    )["resources"]] == [live]
 
 
-def test_index_only_and_other_resource_types_retain_existing_query_behavior(query_owner, record_property):
-    """没有权威描述符的仅索引记录和其他资源类型保持原有查询过滤"""
-    target = query_owner
-    legacy = "resident_030318500031"
-    concept = "concept_030318500032"
-    records = [resource_index_records.resource_record(resource_id=resource_id, resource_type=resource_type, title=title, adapter="fixture", attributes={"project_ids": [PROJECT], "status": "active"}, facets=facets) for resource_id, resource_type, title, facets in [(legacy, "resident", "Legacy", ["collaboration"]), (concept, "concept", "Known non-collaboration", ["knowledge"])]]
-    target.store.publish_snapshot("fixture", records, {})
-    assert ids(target.resource.query(q=QUERY_SCOPE, actor=ACTOR, resource_types=["resident"])) == [legacy]
-    assert ids(target.resource.query(q=QUERY_SCOPE, actor=ACTOR, facets=["knowledge"])) == [concept]
-    assert target.resource.query(q=QUERY_SCOPE, actor=OTHER)["total"] == 2  # open mode: every valid User reads
-    assert target.resource.query(q=QUERY_SCOPE, actor=ACTOR, resource_types=["not-a-resource-type"])["total"] == 0
-    record_property("point_id", POINT)
-    record_property("assertion", "missing authoritative descriptors preserve legacy projection; unrelated types and unknown requested types retain filtering semantics")
+@pytest.mark.parametrize("kind", ["resident", "lineage"])
+def test_society_event_replay_against_canonical_record_and_retirement(query_owner, kind):
+    from management_portal.society_service.errors import ResourceProjectionConflict
+    from tests.support.canonical_domain_fixture import canonical_projection
+
+    rid = f"{kind}_030318500051"
+    event = canonical_projection(rid, title="Original", updated_at="2026-10-05T00:00:00Z")
+    doc = event["descriptor"]
+    assert {"status", "deleted_at"}.isdisjoint(doc)
+    assert {"status", "deleted_at"}.isdisjoint(doc["attributes"])
+    service = query_owner.resource
+    first = service.sync_collaboration_resources([event], domain_identity="society-service")
+    assert service.sync_collaboration_resources([event], domain_identity="society-service") == first
+    newer = canonical_projection(rid, title="Replacement", updated_at="2026-10-06T00:00:00Z")
+    service.sync_collaboration_resources([newer], domain_identity="society-service")
+    with pytest.raises(ResourceProjectionConflict):
+        service.sync_collaboration_resources([event], domain_identity="society-service")
+    assert query_owner.descriptors.get(rid)["title"] == "Replacement"
+    retire(rid)
+    with pytest.raises((ResourceProjectionConflict, PermissionError)):
+        service.sync_collaboration_resources([newer], domain_identity="society-service")
+    with pytest.raises(KeyError):
+        query_owner.descriptors.get(rid)
 
 
-def test_resident_tombstone_fixture_obeys_concurrent_directory_fence(query_owner):
-    from concurrent.futures import ThreadPoolExecutor
-    from threading import Event
-    import psycopg
-    from management_common.directory.cleanup_store import DirectoryCleanupStore
-    from management_portal.society_service.state_store import get_lineage_data_store
+def test_conflicting_versions_in_resident_bundle_cannot_publish_a_mixed_event(query_owner, monkeypatch):
+    from management_portal.society_service import resource_client
+    from management_portal.society_service.errors import ResourceProjectionConflict
+    from tests.support.canonical_domain_fixture import canonical_projection
 
-    rid = 'resident_030318500099'
-    publish(query_owner, rid, 'Concurrent tombstone')
-    state = get_lineage_data_store()
-    cleanup = DirectoryCleanupStore()
-    entered = Event()
-
-    def write_tombstone():
-        entered.set()
-        commit_domain_status(rid, DELETED_AT)
-
-    with ThreadPoolExecutor(max_workers=1) as executor:
-        with cleanup.database.transaction() as owner_connection:
-            cleanup.lock(owner_connection)
-            # The unchanged production fence still rejects an unordered writer.
-            with pytest.raises(psycopg.errors.SerializationFailure, match='Concurrent Workspace move decision'):
-                with state.database.transaction() as connection:
-                    connection.execute('UPDATE residents SET deleted_at=%s WHERE resident_id=%s',
-                                       (DELETED_AT, rid))
-            future = executor.submit(write_tombstone)
-            assert entered.wait(5)
-            assert not future.done()
-            assert not state.resident_record(rid).get('deleted_at')
-        future.result(timeout=10)
-    assert state.resident_record(rid, include_deleted=True)['deleted_at'] == DELETED_AT
-    assert query_owner.descriptors.get(rid)['status'] == 'active'
+    rid = 'resident_030318500052'
+    canonical_projection(rid)
+    record = get_lineage_data_store().resident_record(rid)
+    monkeypatch.setattr(resource_client, 'get_resource_service', lambda: query_owner.resource)
+    assert resource_client.sync_resident_resource_bundles([record, record]) == 2
+    before = query_owner.descriptors.get(rid)
+    with pytest.raises(ResourceProjectionConflict, match='Conflicting Resident snapshots'):
+        resource_client.sync_resident_resource_bundles([record, {**record, 'title': 'Different'}])
+    assert query_owner.descriptors.get(rid) == before

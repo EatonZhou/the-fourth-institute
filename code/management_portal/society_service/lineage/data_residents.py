@@ -387,6 +387,12 @@ class ResidentRecords:
                 self.outbox.enqueue(
                     connection, resident_id, residents_from_rows(connection, [row])[0],
                 )
+            # An immediate registration read on this server can precede LISTEN delivery.
+            def invalidate_committed_record():
+                with self._record_cache_lock:
+                    self._record_cache.pop(resident_id, None)
+
+            self.database.after_commit(invalidate_committed_record)
             return record["registration_state"]
         return self.database.write(write)
 
@@ -463,13 +469,15 @@ class ResidentRecords:
                     self.outbox.cancel_for_deletion(connection, rid)
                     record_removal(connection, "resident", rid, actor=actor, title=prior["title"], parent_id=lid,
                                    owner_id=prior["personal_owner_id"] or "", project_id=project["project_id"] or "",
-                                   deleted_at=record["deleted_at"])
+                                   deleted_at=record["deleted_at"], cleanup={key: record[key] for key in
+                                       ("execution_ack", "release_binding") if key in record})
                     plan = delete_folder(connection, table="residents", identity=rid,
                                          folder=Path(folder) / "residents" / rid, actor=actor,
                                          deleted_at=record["deleted_at"])
                     workspace_paths.extend(plan["workspace_paths"])
                     relay_storage.purge_resident(connection, rid)
                     remove_graph_objects(connection, lid, [rid], actor=actor, at=record["deleted_at"], include_residents=True)
+                    connection.execute("DELETE FROM resident_creation_operations WHERE operation_json->>'resident_id'=%s", (rid,))
                     connection.execute("DELETE FROM residents WHERE resident_id=%s", (rid,))
             return list(dict.fromkeys(workspace_paths))
         return self.database.write(write)

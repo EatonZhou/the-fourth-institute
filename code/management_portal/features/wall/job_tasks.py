@@ -1,7 +1,8 @@
 """Project the WALL action API from the shared task and its business record."""
+from management_common.tasks import store as task_store
+
 from datetime import timedelta
 
-from psycopg.types.json import Jsonb
 
 from management_common.database.time import instant
 from management_common.portal.database import _database_schema
@@ -81,21 +82,16 @@ def save(connection, job, previous):
                 deadline_at=created + LIFETIME, subject=job.get("project") or "", actor=job.get("actor") or "")
     terminal = TERMINAL.get(job["status"])
     updated = instant(job.get("updated_at")) or created
-    changed = connection.execute(f"""
-        UPDATE {table()} SET progress=%s, state=coalesce(%s,state),
-            created_at=CASE WHEN %s THEN %s ELSE created_at END, updated_at=%s,
-            cancel_requested_at=CASE WHEN %s THEN coalesce(cancel_requested_at,%s) ELSE cancel_requested_at END,
-            ended_at=%s, last_error=%s,
-            lease_owner=CASE WHEN %s THEN NULL ELSE lease_owner END,
-            lease_until=CASE WHEN %s THEN NULL ELSE lease_until END,
-            result_ref=%s
-        WHERE kind=%s AND task_id=%s AND state IN ('queued','running','expiring')
-        """, (Jsonb(progress(job)), terminal, previous is None, created, updated,
-              bool(job.get("cancel_requested")), updated,
-              (instant(job.get("completed_at")) or updated) if terminal else None,
-              (job.get("error") or "") if job["status"] != "blocked" else "",
-              bool(terminal), bool(terminal), Jsonb({"wall_job_id": job["id"]}),
-              KIND, job["id"])).rowcount
+    values = {"progress": progress(job), "updated_at": updated,
+              "last_error": (job.get("error") or "") if job["status"] != "blocked" else "",
+              "result_ref": {"wall_job_id": job["id"]}}
+    if previous is None:
+        values["created_at"] = created
+    if terminal:
+        values["ended_at"] = instant(job.get("completed_at")) or updated
+    changed = task_store.record(connection, KIND, job["id"], states=task_store.OPEN_STATES,
+                                terminal=terminal, cancelled_at=updated if job.get("cancel_requested") else None,
+                                values=values)
     if not changed:
         raise RuntimeError("WALL task has already ended")
 

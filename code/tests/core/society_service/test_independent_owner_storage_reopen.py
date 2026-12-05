@@ -20,7 +20,6 @@ from tests.support.isa_test_support import isolated_instruction_store  # noqa: F
 @pytest.fixture(autouse=True)
 def no_external_actions(tmp_path, monkeypatch, isolate_portal_databases):
     configure_runtime(component='society' if str('0') == '1' else '')
-    monkeypatch.setattr(invariant_locks, "_ROOT_PROVIDER", lambda: tmp_path / "locks")
 
     def reject(*args, **kwargs):
         raise AssertionError("round6 prohibits network, Provider and subprocess effects")

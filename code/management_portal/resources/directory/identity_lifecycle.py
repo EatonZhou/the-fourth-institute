@@ -187,7 +187,7 @@ def migrate_dependencies(connection, *, identities=None, identity_source=None, c
     initialize_move_schema(connection, queue.database.schema)
     comparison = DirectoryComparison()
     examined = augmented = added = 0
-    for row in connection.execute(f"SELECT cleanup_id,location,preserved_locations FROM {queue.rows} WHERE state IN ('queued','running','expiring')").fetchall():
+    for row in connection.execute(f"SELECT kind,cleanup_id,location,preserved_locations FROM {queue.rows} WHERE state IN ('queued','running','expiring')").fetchall():
         check_budget()
         examined += 1
         path = cleanup_path(row['location'])

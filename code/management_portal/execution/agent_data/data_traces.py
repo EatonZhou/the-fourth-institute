@@ -101,14 +101,26 @@ def ensure_agent_row(connection: Any, agent_id: str, *, actor_ref: str,
     row = connection.execute('SELECT * FROM agent_trace_ids WHERE agent_id = %s', (agent_id,)).fetchone()
     if row is not None:
         if _needs_agent_parent_update(row, sequence_kind, parent_agent_id):
-            connection.execute("SELECT pg_advisory_xact_lock(hashtextextended('agent-parent-edges', 0))")
-            cycle = connection.execute(
-                'WITH RECURSIVE ancestors AS ('
-                'SELECT agent_id, parent_agent_id FROM agent_trace_ids WHERE agent_id=%s UNION '
-                'SELECT a.agent_id, a.parent_agent_id FROM agent_trace_ids a JOIN ancestors p ON a.agent_id=p.parent_agent_id) '
-                'SELECT 1 FROM ancestors WHERE agent_id=%s', (parent_agent_id, agent_id),
-            ).fetchone()
-            if cycle:
+            # A parent path can only grow at its unparented root. Lock the two
+            # roots in stable order, then re-read under READ COMMITTED if a
+            # concurrent merge advanced the path before we obtained the locks.
+            root_query = """
+                WITH RECURSIVE path AS (
+                    SELECT agent_id,parent_agent_id FROM agents WHERE agent_id=%s
+                    UNION SELECT a.agent_id,a.parent_agent_id FROM agents a
+                    JOIN path p ON a.agent_id=p.parent_agent_id
+                ) SELECT agent_id FROM path WHERE parent_agent_id IS NULL
+            """
+            root = connection.execute(root_query, (parent_agent_id,)).fetchone()
+            if not root:
+                raise ValueError("Agent parent has no registered root")
+            connection.execute("SELECT agent_id FROM agents WHERE agent_id=ANY(%s) "
+                               "ORDER BY agent_id FOR NO KEY UPDATE", ([root["agent_id"], agent_id],)).fetchall()
+            current = connection.execute(root_query, (parent_agent_id,)).fetchone()
+            if not current or current["agent_id"] != root["agent_id"]:
+                from psycopg.errors import SerializationFailure
+                raise SerializationFailure("Agent parent changed during attachment")
+            if root["agent_id"] == agent_id:
                 raise ValueError("Agent parent would form a cycle")
             connection.execute('UPDATE agents SET parent_agent_id=%s, updated_at=%s WHERE agent_id=%s',
                                (parent_agent_id, utc_now(), agent_id))

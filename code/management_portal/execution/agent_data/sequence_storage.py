@@ -24,6 +24,52 @@ CREATE OR REPLACE VIEW sequence_segments AS
     JOIN sequences s USING(sequence_key);
 """
 
+BLOCK_FUNCTIONS = """
+CREATE OR REPLACE FUNCTION lock_sequence_blocks(blocks bigint[]) RETURNS void LANGUAGE plpgsql AS $body$
+DECLARE candidate bigint;
+BEGIN
+    FOR candidate IN SELECT DISTINCT k FROM unnest(blocks) AS k ORDER BY k LOOP
+        PERFORM pg_advisory_xact_lock(hashtextextended(current_schema() || ':sequence-block:' || candidate, 0));
+    END LOOP;
+END $body$;
+
+CREATE OR REPLACE FUNCTION delete_sequence_blocks() RETURNS trigger LANGUAGE plpgsql AS $body$
+DECLARE
+    candidates bigint[];
+BEGIN
+    SELECT ARRAY(SELECT block_key FROM sequence_prefixes WHERE sequence_key=OLD.sequence_key
+                 UNION SELECT OLD.tail_key) INTO candidates;
+    PERFORM lock_sequence_blocks(candidates);
+    DELETE FROM sequence_prefixes WHERE sequence_key=OLD.sequence_key;
+    -- In an AFTER trigger the deleted tail no longer claims its physical block.
+    PERFORM discard_unreferenced_members(candidates);
+    RETURN OLD;
+END $body$;
+
+CREATE OR REPLACE FUNCTION writable_sequence_block(trace text) RETURNS bigint LANGUAGE plpgsql AS $body$
+DECLARE
+    owner sequences%ROWTYPE;
+    old_blocks bigint[];
+    dest bigint;
+BEGIN
+    SELECT * INTO STRICT owner FROM sequences WHERE sequence_id=trace FOR UPDATE;
+    SELECT ARRAY(SELECT block_key FROM sequence_prefixes WHERE sequence_key=owner.sequence_key
+                 UNION SELECT owner.tail_key) INTO old_blocks;
+    PERFORM lock_sequence_blocks(old_blocks);
+    IF NOT EXISTS (SELECT FROM sequence_prefixes WHERE sequence_key=owner.sequence_key)
+       AND NOT EXISTS (SELECT FROM sequence_prefixes WHERE block_key=owner.tail_key) THEN
+        RETURN owner.tail_key;
+    END IF;
+    dest := nextval('sequence_block_ids');
+    INSERT INTO sequence_members
+        SELECT dest, ordinal, segment_key FROM sequence_member_keys WHERE sequence_key=owner.sequence_key;
+    UPDATE sequences SET tail_key=dest WHERE sequence_key=owner.sequence_key;
+    DELETE FROM sequence_prefixes WHERE sequence_key=owner.sequence_key;
+    PERFORM discard_unreferenced_members(old_blocks);
+    RETURN dest;
+END $body$;
+"""
+
 DDL = """
 CREATE TABLE sequence_members (
     block_key bigint NOT NULL,
@@ -61,45 +107,9 @@ CREATE FUNCTION discard_unreferenced_members(candidates bigint[]) RETURNS void L
                       AND m.ordinal >= p.block_first AND m.ordinal < p.block_first+p.member_count);
 $body$;
 
-CREATE FUNCTION delete_sequence_blocks() RETURNS trigger LANGUAGE plpgsql AS $body$
-DECLARE
-    candidates bigint[];
-BEGIN
-    PERFORM pg_advisory_xact_lock(hashtextextended(current_schema() || ':fork-ranges', 0));
-    SELECT ARRAY(SELECT block_key FROM sequence_prefixes WHERE sequence_key=OLD.sequence_key
-                 UNION SELECT OLD.tail_key) INTO candidates;
-    DELETE FROM sequence_prefixes WHERE sequence_key=OLD.sequence_key;
-    -- In an AFTER trigger the deleted tail no longer claims its physical block.
-    PERFORM discard_unreferenced_members(candidates);
-    RETURN OLD;
-END $body$;
+""" + BLOCK_FUNCTIONS + """
 CREATE TRIGGER clean_sequence_blocks AFTER DELETE ON sequences
 FOR EACH ROW EXECUTE FUNCTION delete_sequence_blocks();
-
-CREATE FUNCTION writable_sequence_block(trace text) RETURNS bigint LANGUAGE plpgsql AS $body$
-DECLARE
-    owner sequences%ROWTYPE;
-    old_blocks bigint[];
-    dest bigint;
-BEGIN
-    SELECT * INTO STRICT owner FROM sequences WHERE sequence_id=trace FOR UPDATE;
-    -- Serialize changes to the small set of range descriptors and their GC.
-    -- Normal appends take only the trace row lock.
-    PERFORM pg_advisory_xact_lock(hashtextextended(current_schema() || ':fork-ranges', 0));
-    IF NOT EXISTS (SELECT FROM sequence_prefixes WHERE sequence_key=owner.sequence_key)
-       AND NOT EXISTS (SELECT FROM sequence_prefixes WHERE block_key=owner.tail_key) THEN
-        RETURN owner.tail_key;
-    END IF;
-    SELECT ARRAY(SELECT block_key FROM sequence_prefixes WHERE sequence_key=owner.sequence_key
-                 UNION SELECT owner.tail_key) INTO old_blocks;
-    dest := nextval('sequence_block_ids');
-    INSERT INTO sequence_members
-        SELECT dest, ordinal, segment_key FROM sequence_member_keys WHERE sequence_key=owner.sequence_key;
-    UPDATE sequences SET tail_key=dest WHERE sequence_key=owner.sequence_key;
-    DELETE FROM sequence_prefixes WHERE sequence_key=owner.sequence_key;
-    PERFORM discard_unreferenced_members(old_blocks);
-    RETURN dest;
-END $body$;
 
 CREATE FUNCTION edit_sequence_member() RETURNS trigger LANGUAGE plpgsql AS $body$
 DECLARE
@@ -134,7 +144,12 @@ def fork_ranges(connection: Any, source: str, target: str, selection: list[str])
     positioned notices, or come from a non-prefix selection. Unmatched members
     are local. A nested Fork resolves to the original physical block directly.
     """
-    connection.execute("SELECT pg_advisory_xact_lock(hashtextextended(current_schema() || ':fork-ranges', 0))")
+    # The caller holds both Sequence rows. Their physical ranges cannot
+    # move while we serialize publication against last-reference GC.
+    connection.execute("""SELECT lock_sequence_blocks(ARRAY(
+        SELECT tail_key FROM sequences WHERE sequence_id=ANY(%s)
+        UNION SELECT p.block_key FROM sequence_prefixes p JOIN sequences s USING(sequence_key)
+        WHERE s.sequence_id=%s))""", ([source, target], source))
     connection.execute(
         """WITH parent AS (SELECT sequence_key FROM sequences WHERE sequence_id=%s),
            child AS (SELECT sequence_key,tail_key FROM sequences WHERE sequence_id=%s),

@@ -108,7 +108,7 @@ def _source(service, actor, arguments):
 def _target(service, actor, arguments):
     project = service.get(arguments['project_id'], actor=actor)
     attributes = project.get('attributes') or {}
-    if project.get('resource_type') != 'project' or attributes.get('status') == 'deleted':
+    if project.get('resource_type') != 'project':
         raise ValueError('Target must be a live registered Project')
     raw_root = attributes.get('path')
     if not isinstance(raw_root, str) or not Path(raw_root).is_absolute():

@@ -155,7 +155,6 @@ def test_completion_waiters_exceed_coordinator_capacity_without_blocking_command
 
     Long waits have one owner per Resident, not a slot in the shared pool."""
 
-    monkeypatch.setattr(invariant_locks, "_ROOT_PROVIDER", lambda: tmp_path)
     release = threading.Event()
     all_started = threading.Event()
     reconciled = threading.Event()

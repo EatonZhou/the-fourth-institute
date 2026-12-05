@@ -1,4 +1,6 @@
 """Native script inputs and results, projected with their permanent task rows."""
+from management_common.tasks import store as task_store
+
 from management_common.portal.database import portal_database_url
 from management_common.runtime_configuration import configuration
 from contextlib import contextmanager
@@ -137,8 +139,7 @@ def edit(identifier):
         yield row
         if row is not None and row != before:
             if row.get("cancel_requested") and not before.get("cancel_requested"):
-                c.execute(f"""UPDATE {tasks.table()} SET cancel_requested_at=now(), updated_at=now()
-                              WHERE kind=%s AND task_id=%s AND ended_at IS NULL""", (tasks.RUN, identifier))
+                task_store.record(c, tasks.RUN, identifier, states=task_store.OPEN_STATES, cancelled_at=task_store.NOW)
             if row["status"] != before["status"] and row["status"] in tasks.TERMINAL:
                 tasks.record_outcome(c, row)
             assignments = ','.join('"' + k + '"=%s' for k in COLUMNS)

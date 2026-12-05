@@ -96,17 +96,11 @@ def test_deleted_workspace_helpers_do_not_create_bindings_or_directories(tmp_pat
     assert record == before
 
 
-def test_deleted_descriptor_does_not_invent_unknown_lineage_or_backend():
-    """已删除 Resident 的资源描述标为 deleted，不编造 Lineage、后端或创建时间
-
-    :design-point:"""
-    record = {"resident_id": RID, "deleted_at": "2026-10-08T00:00:00Z"}
-    projection = resource_client._resident_resource_projection(record)
-    descriptor = projection["descriptor"]
-    assert descriptor["status"] == "deleted"
-    assert descriptor["relations"] == []
-    assert descriptor["attributes"]["backend"] == ""
-    assert descriptor["created_at"] == ""
-    assert set(projection) == {"descriptor"}
+def test_resident_projection_has_no_lifecycle_fields():
+    """当前 Resident 的资源描述只包含业务字段。"""
+    record = {"resident_id": RID, "lineage_id": "lineage_123456789abc"}
+    descriptor = resource_client._resident_resource_projection(record)["descriptor"]
+    assert "status" not in descriptor
+    assert "deleted_at" not in descriptor
     with pytest.raises(ValueError):
         resource_client._resident_resource_projection({"resident_id": RID})

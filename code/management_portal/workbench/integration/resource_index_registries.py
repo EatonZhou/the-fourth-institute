@@ -172,7 +172,7 @@ class CollaborationRegistryAdapter(_PathsAdapter):
 
     name = "collaboration"
     # Bump only the contract of a type whose projected rows have changed.
-    projection_versions = {"resident": "1", "lineage": "1", "workspace": "1", "family": "1"}
+    projection_versions = {"resident": "2", "lineage": "2", "workspace": "2", "family": "2"}
     resource_types = frozenset(projection_versions)
     registry_collections = resource_types - {"workspace"}
 
@@ -354,7 +354,7 @@ class _RepoRegistryProjection:
 
 class ResourceRegistryAdapter(_PathsAdapter):
     name = "resource_registry"
-    _V1_MEMBERS = frozenset({"repo", "tool", "article", "report", "deliverable"})
+    _V1_MEMBERS = frozenset({"repo", "tool", "article", "report"})
 
     def __init__(self) -> None:
         self.roots = ()

@@ -1,6 +1,7 @@
 """One task for the complete, frozen batch plan of one search generation."""
 
-from psycopg.types.json import Jsonb
+from management_common.tasks import store as task_store
+
 
 from management_common.canonical_json import canonical_json_digest
 from management_common.portal.database import _database_schema
@@ -46,35 +47,22 @@ def admit(connection, key):
 
 
 def update(connection, key, status, cancel=False, *, reason="", fenced=False):
-    table = f'"{_database_schema("business_tasks")}".tasks'
+    task_id = identifier(key)
     state = OUTCOME.get(status)
     progress = {"step": status}
     result = {"search_id": key[2], "generation": key[3], "surface": key[1]}
-    connection.execute(
-        f"""UPDATE {table} SET progress=%s, updated_at=now(),
-            result_ref=%s, last_error=%s,
-            state=COALESCE(%s,state), ended_at=CASE WHEN %s THEN now() ELSE ended_at END,
-            lease_owner=CASE WHEN %s THEN NULL ELSE lease_owner END,
-            lease_until=CASE WHEN %s THEN NULL ELSE lease_until END,
-            cancel_requested_at=CASE WHEN %s THEN COALESCE(cancel_requested_at,now()) ELSE cancel_requested_at END
-            WHERE kind=%s AND task_id=%s AND (ended_at IS NULL OR %s)
-              AND (progress IS DISTINCT FROM %s OR (%s AND cancel_requested_at IS NULL))""",
-        (
-            Jsonb(progress),
-            Jsonb(result),
-            reason or ("Service invocation failed" if state == "failed" else ""),
-            state,
-            bool(state),
-            bool(state),
-            bool(state),
-            cancel,
-            KIND,
-            identifier(key),
-            fenced,
-            Jsonb(progress),
-            cancel,
-        ),
-    )
+    row = connection.execute(f"""SELECT progress, cancel_requested_at, ended_at FROM {task_store.schema()}.tasks
+        WHERE kind=%s AND task_id=%s FOR UPDATE""", (KIND, task_id)).fetchone()
+    if not row or (row["ended_at"] is not None and not fenced):
+        return
+    if row["progress"] == progress and not (cancel and row["cancel_requested_at"] is None):
+        return
+    values = {"progress": progress, "result_ref": result,
+              "last_error": reason or ("Service invocation failed" if state == "failed" else "")}
+    if state:
+        values["ended_at"] = task_store.NOW
+    task_store.record(connection, KIND, task_id, terminal=state, values=values,
+                      cancelled_at=task_store.NOW if cancel else None)
 
 
 def read(connection, key):

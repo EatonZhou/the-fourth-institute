@@ -27,6 +27,8 @@ def cleanup_resources(objects, cause):
 def apply_cleanup(service, cause, kind, attempt, actor):
     from management_common.state import deletions
     from management_common.tasks import store
+    from .creation import retire_deleted_creation
+    from management_portal.permission_system.user_authorization import forget_resident
     from .registry_store import get_registry_store
     from management_portal import permission_system
 
@@ -60,6 +62,9 @@ def apply_cleanup(service, cause, kind, attempt, actor):
             marker = deletions.get(conn, object_kind, rid)
             if not marker or marker["cause"] != cause:
                 continue
+            retire_deleted_creation(conn, object_kind, rid, cause)
+            if object_kind == "resident":
+                forget_resident(conn, rid)
             if object_kind in ("lineage", "resident", "family"):
                 with registry.writer(
                     object_kind, "domain_live_sources", connection=conn
@@ -95,7 +100,8 @@ REGISTRY_REVISION = Notification(
 )
 
 PROJECT_HINT = Notification("resource_registry.project_registration_records", "project", maintained_by="project_registration_changed")
-WORKSPACE_HINT = Notification("workspace.workspaces", "workspace", "workspace_id")
+WORKSPACE_HINT = Notification("workspace.workspaces", "workspace", "workspace_id",
+                              ("path", "title", "summary", "owner_id", "operation_id", "updated_at", "created_by", "created_for", "created_at"))
 
 
 def install_hint(connection, rule):

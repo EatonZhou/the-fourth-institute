@@ -39,7 +39,7 @@ class SchedulerViews:
         # reverse: a reader that stops at a terminal row has every event.
         with self.changes.connect() as connection:
             row = connection.execute(
-                'SELECT * FROM executions WHERE execution_id = %s',
+                "SELECT * FROM executions WHERE execution_id = %s AND status <> 'preparing'",
                 (execution_id,),
             ).fetchone()
             if row is None or (actor is not None and row["actor"] != actor):
@@ -156,7 +156,7 @@ class SchedulerViews:
                 "checkpoint_json #>> '{abandoned,status}' AS abandoned_status,"
                 "CASE WHEN status='queued' THEN checkpoint_json END AS scheduling_checkpoint,"
                 f"CASE WHEN status='queued' THEN {SCHEDULING_REQUEST_SQL} END AS scheduling_request "
-                "FROM executions WHERE execution_id=ANY(%s)", (list(executions),),
+                "FROM executions WHERE execution_id=ANY(%s) AND status <> 'preparing'", (list(executions),),
             ).fetchall()
             rows = [row for row in rows if row['actor'] == executions[row['execution_id']]]
             queued = [row for row in rows if row['status'] == 'queued']
@@ -181,7 +181,7 @@ class SchedulerViews:
         """The submitting actor, without reading the whole row."""
         with self.changes.connect() as connection:
             row = connection.execute(
-                'SELECT actor FROM executions WHERE execution_id = %s',
+                "SELECT actor FROM executions WHERE execution_id = %s AND status <> 'preparing'",
                 (execution_id,),
             ).fetchone()
         if row is None:

@@ -462,7 +462,6 @@ def command_scan_resident(args: argparse.Namespace, registry: dict) -> int:
         resource_type = resource_id.partition("_")[0]
         if (
             resource_type in {"resident", "lineage"}
-            and str(descriptor.get("status") or "active") != "deleted"
             and resource_id not in facts
         ):
             _add_violation(

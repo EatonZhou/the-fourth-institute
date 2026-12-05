@@ -226,6 +226,6 @@ def initialize_agent_data(connection: Any) -> None:
     for sql in (*CHAT_READ_INDEX_SQL.values(), *CHAT_STATISTICS_SQL.values()):
         connection.execute(sql)
     from management_common.state import changes
-    from management_portal.notifications.stream_sources import install_for
+
     changes.install(connection)
-    install_for(connection, "agent", source_schema=connection.execute("SELECT current_schema()").fetchone()[0])
+    changes.install_sources(connection, changes.STATE, "agent", connection.execute("SELECT current_schema()").fetchone()[0])

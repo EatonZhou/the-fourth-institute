@@ -53,14 +53,10 @@ class ResourceService(SocietyFacts):
         self._resolver_loader = resolver_loader
         self._mutation_provider_loader = mutation_provider_loader
         self._access = access_policy or ResourceAccessPolicy()
-        self._project_workspace_attributes = None
         if collaboration_store is None:
             from .collaboration_registry import CollaborationDescriptorStore
 
             collaboration_store = CollaborationDescriptorStore()
-            # Only this owner read also supplies authoritative Workspace tombstones.
-            # Injected projections still go through the independent lifecycle filter.
-            self._project_workspace_attributes = collaboration_store.workspace_attributes
         self._collaboration = collaboration_store
         self._registrations = registration_store or ResourceRegistrationStore()
         self._loaded_provider_types: dict[str, set[str]] = {"resolver": set(), "mutation": set()}
@@ -85,8 +81,7 @@ class ResourceService(SocietyFacts):
     def disk_workspace_paths(self):
         from .workspace.store import get_workspace_store
 
-        return [record["attributes"]["path"] for record in get_workspace_store().descriptors().values()
-                if record["status"] == "active"]
+        return [record["attributes"]["path"] for record in get_workspace_store().descriptors().values()]
 
     def delete_knowledge_detail(self, kb_id, *, actor):
         from knowledge_board_lan import knowledge_backend
@@ -530,7 +525,6 @@ class ResourceService(SocietyFacts):
             records_projector=self._collaboration_descriptors,
             records_projector_types=COLLABORATION_RESOURCE_TYPES,
             projector_preserves_modified_at=True,
-            workspace_attributes=self._project_workspace_attributes,
         )
 
     def suggest(self, *, actor: str = "", q: str = "", limit: int = 30, resource_type: str = "") -> dict[str, Any]:
@@ -551,7 +545,10 @@ class ResourceService(SocietyFacts):
         self,
         record: dict[str, Any],
     ) -> dict[str, Any]:
-        return self._with_collaboration_descriptors((record,))[0]
+        visible = self._with_collaboration_descriptors((record,))
+        if not visible:
+            raise KeyError(record["resource_id"])
+        return visible[0]
 
     def _with_collaboration_descriptors(
         self,

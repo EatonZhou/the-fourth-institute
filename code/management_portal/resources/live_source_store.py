@@ -5,6 +5,8 @@ The projection boundary owns provenance and validation; transfer does not
 normalize historical payloads.
 """
 
+from .discovery_store import validate_fields
+
 TABLE = 'domain_live_records'
 KINDS = ('domain_live_sources',)
 
@@ -12,6 +14,7 @@ KINDS = ('domain_live_sources',)
 def validate(document):
     if not isinstance(document, dict):
         raise ValueError("Live event record must be an object")
+    validate_fields(document)
 
 
 def initialize(connection, schema):

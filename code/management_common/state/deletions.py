@@ -39,6 +39,7 @@ def initialize(conn):
         kind text NOT NULL, resource_id text NOT NULL, title text NOT NULL DEFAULT '',
         parent_id text NOT NULL DEFAULT '', project_id text NOT NULL DEFAULT '', owner_id text NOT NULL DEFAULT '',
         deleted_at timestamptz, deleted_by text NOT NULL DEFAULT '', cause text NOT NULL,
+        CONSTRAINT deleted_identity_nonempty CHECK (resource_id <> ''),
         PRIMARY KEY(kind,resource_id))""")
     conn.execute(
         f"CREATE INDEX IF NOT EXISTS deleted_identities_id ON {table()} (resource_id)"
@@ -261,24 +262,28 @@ def directory_plan(conn, identity):
 
 def freeze_directory(conn, identity, root, plan):
     """Enlist the paths and their protections only while the delete transaction owns the task."""
-    from psycopg.types.json import Jsonb
-
-    jobs = f'"{_database_schema("business_tasks")}".tasks'
-    changed = conn.execute(
-        f"""UPDATE {jobs} j SET payload=jsonb_set(j.payload,'{{directories}}',
-          coalesce(j.payload->'directories','{{}}'::jsonb)||%s::jsonb)
-        FROM {table()} d WHERE d.resource_id=%s AND d.cause=j.task_id
-          AND j.kind=ANY(%s) AND j.state='queued' AND j.attempts=0 AND j.xmin=pg_current_xact_id()::xid
-          AND NOT coalesce(j.payload->'directories','{{}}'::jsonb) ? %s""",
-        (
-            Jsonb({identity: {"root": root, "plan": plan}}),
-            identity,
-            ["deletion-cleanup." + s for s in SERVICES.values()],
-            identity,
-        ),
-    )
-    if changed.rowcount != 1 and directory_plan(conn, identity) != {
-        "root": root,
-        "plan": plan,
-    }:
+    jobs = f'{store.schema()}.tasks'
+    frozen = {"root": root, "plan": plan}
+    row = _directory_task(conn, identity, jobs)
+    changed = 0
+    if row is not None:
+        kind, task_id, directories = row
+        if identity not in directories:
+            changed = store.record(conn, kind, task_id, admitted_here=True, touch=False,
+                                   merge={"payload": {"directories": {**directories, identity: frozen}}})
+    if changed != 1 and directory_plan(conn, identity) != frozen:
         raise ValueError("Directory plan conflicts with the committed deletion")
+
+
+def _directory_task(conn, identity, jobs):
+    cursor = conn.execute(f"""SELECT j.kind,j.task_id,coalesce(j.payload->'directories','{{}}'::jsonb) AS directories
+        FROM {jobs} j JOIN {table()} d ON d.cause=j.task_id WHERE d.resource_id=%s AND j.kind=ANY(%s)
+        AND j.state='queued' AND j.attempts=0 AND j.xmin=pg_current_xact_id()::xid FOR UPDATE OF j""",
+        (identity, ["deletion-cleanup." + s for s in SERVICES.values()]))
+    rows = cursor.fetchall()
+    if len(rows) > 1:
+        raise ValueError("Multiple pending directory tasks for one deletion")
+    if not rows:
+        return None
+    row = rows[0]
+    return (row["kind"], row["task_id"], row["directories"]) if isinstance(row, dict) else tuple(row)

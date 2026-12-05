@@ -660,7 +660,7 @@ def _admit_input(request: ResidentInput) -> dict[str, Any]:
     has_media = bool(request.input_media or resident_media_domain.RESIDENT_IMAGE_MARKER_RE.search(request.message))
     environment = _execution_environment(request, has_media)
     resident_id, message_id = request.resident_id, request.message_id
-    with resident_intake_admission.scope(resident_id, message_id), resident_record_domain.state_lock(resident_id):
+    with resident_intake_admission.scope(resident_id, message_id), resident_record_domain.state_lock(resident_id, transactional=False):
         record = _deliverable_record(request)
         if record.get("deleted_at"):
             raise ValueError("该 Resident 已删除，不能接收消息")
@@ -1012,7 +1012,7 @@ def _queue_input(
     prepared = _prepared_input(request, input_record, environment, has_media)
     recheck_quota_closed_intake(input_record)
     resident_id, message_id = request.resident_id, request.message_id
-    with resident_intake_admission.scope(resident_id, message_id), resident_record_domain.state_lock(resident_id):
+    with resident_intake_admission.scope(resident_id, message_id), resident_record_domain.state_lock(resident_id, transactional=False):
         record = _deliverable_record(request)
         if prepared.environment is not None:
             # Keep current admission facts, adding only the prepared filesystem view.

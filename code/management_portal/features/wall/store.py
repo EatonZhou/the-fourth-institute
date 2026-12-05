@@ -1,4 +1,6 @@
 """WALL projects, work items and reading state have separate domain tables."""
+from management_common.tasks import store as task_store
+
 from management_common.portal.database import portal_database_url
 from management_common.runtime_configuration import configuration
 from contextlib import contextmanager
@@ -188,8 +190,7 @@ class WallState:
                                 (*values, job_id, handle["request_id"], handle["message_id"])).rowcount
             if changed:
                 receipt = {"submission_state": "submitted", "submission_reason": ""}
-                c.execute(f"UPDATE {job_tasks.table()} SET progress=progress || %s, updated_at=clock_timestamp() "
-                          "WHERE kind=%s AND task_id=%s", (Jsonb(receipt), job_tasks.KIND, job_id))
+                task_store.record(c, job_tasks.KIND, job_id, merge={"progress": receipt})
 
     def read_projects(self):
         with database().read() as c:

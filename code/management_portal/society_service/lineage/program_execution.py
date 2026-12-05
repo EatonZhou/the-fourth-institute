@@ -867,26 +867,27 @@ def _deliver_packet_to_agent(
     from .event_dispatch_rules import _program_event_delivery_profile
     wire = next((wire for wire in _compiled_program(lineage)["wires"] if wire["id"] == source_wire_id), {})
     lineage_id = str(lineage["lineage_id"])
+    facade = facade_speaking_to(lineage, target_id)
+    context = lineage_instruction_context.resident_context(lineage_id, event, actor, target_id, sender=facade)
     receipt = wire_delivery_budget.reserve(
         lineage_id, source_wire_id, delivery_message_id,
-        normalize_optional_limit((wire.get("config") or {}).get("max_messages")),
+        normalize_optional_limit((wire.get("config") or {}).get("max_messages")), context.caller,
     )
     if receipt["status"] == "limited":
         return {"status": "dropped", "reason": "message_limit_reached", "target_id": target_id}
     profile = _program_event_delivery_profile(event, {"config": wire.get("config") or {}})
     if profile:
         lineage_program_resident_inputs.record_delivery_profile(str(lineage["lineage_id"]), delivery_message_id, profile)
-    facade = facade_speaking_to(lineage, target_id)
     expected_execution_id = receipt.get("accepted_message_id")
     if receipt["status"] != "sent":
+        if not receipt["instruction_id"]:
+            raise RuntimeError("Unresolved historic DeliverMessage reservation")
         try:
             response = ports.resident.send_node_message(
                 target, prompt, facade or actor,
-                message_id=delivery_message_id,
+                message_id=delivery_message_id, instruction_id=receipt["instruction_id"],
                 input_media=(packet.get("message") or {}).get("content_parts"),
-                instruction_context=lineage_instruction_context.resident_context(
-                    lineage_id, event, actor, target_id, sender=facade,
-                ),
+                instruction_context=context,
             )
         except Exception as exc:
             if getattr(exc, "commit_state", "unknown") == "not_committed":

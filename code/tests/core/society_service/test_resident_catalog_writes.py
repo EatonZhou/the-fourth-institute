@@ -106,7 +106,8 @@ def test_resident_record_label_keeps_session_ownership(tmp_path):
 
     catalog = ResidentCatalog(tmp_path, None)
     record = dict(schema="writer-label", resident_id=A, lineage_id="lineage_cccccccccccc",
-                  owned_workspace={"status": "deleted"})
+                  owned_workspace_id="workspace_cccccccccccc",
+                  owned_workspace={"workspace_id": "workspace_cccccccccccc", "path": ""})
     assert catalog._normalize(record) == record
     with pytest.raises(ValueError, match="session fields"):
         catalog._normalize({**record, "session_id": "unowned"})

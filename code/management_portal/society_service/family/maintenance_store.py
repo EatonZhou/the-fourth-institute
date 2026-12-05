@@ -22,7 +22,7 @@ def install_membership_cleanup(c):
     """Rows formerly removed by the membership FK terminate in the removal transaction."""
     c.execute(f"""CREATE OR REPLACE FUNCTION retire_family_member_tasks() RETURNS trigger
         LANGUAGE plpgsql AS $$ BEGIN
-        UPDATE {tasks.table()} SET state='cancelled',lease_owner=NULL,lease_until=NULL,ended_at=now(),updated_at=now()
+        PERFORM {tasks.store.schema()}.cancel_active_task(kind,task_id) FROM {tasks.table()}
         WHERE subject=OLD.family_id AND state IN {tasks.ACTIVE}
           AND ((kind='{tasks.DUTY}' AND payload->'key'->>1=OLD.resident_id)
             OR (kind='{tasks.NOTICE}' AND payload->>'resident_id'=OLD.resident_id));
@@ -206,8 +206,7 @@ def observe(c, rid, mid, state, cursor=None):
 def wake(c, key, *, first=False):
     row = tasks.current(c, tasks.DUTY, key, writing=True)
     if row and row["state"] == "queued" and (not first or not row["progress"].get("recovery_notices")):
-        c.execute(f"UPDATE {tasks.table()} SET next_attempt_at=now() WHERE kind=%s AND task_id=%s",
-                  (tasks.DUTY, row["task_id"]))
+        tasks.store.record(c, tasks.DUTY, row["task_id"], values={"next_attempt_at": tasks.store.NOW}, touch=False)
 
 
 def release_slot(c, key, *, progressing=False):

@@ -43,11 +43,21 @@ def _decode(row):
 def registrations(provider=None):
     # Within a provider, owned login/service accounts list before api_profile
     # routes, so a later-added login account sits next to its siblings.
-    with database().read() as c:
-        rows = c.execute("SELECT * FROM registrations WHERE (%s::text IS NULL OR provider=%s) "
-                         "ORDER BY kind='api_profile',created_at,account_id",
-                         (provider, provider))
-        return [_decode(row) for row in rows]
+    owner = database()
+    db = owner.database
+
+    def read():
+        with owner.read() as c:
+            rows = c.execute("SELECT * FROM registrations WHERE (%s::text IS NULL OR provider=%s) "
+                             "ORDER BY kind='api_profile',created_at,account_id", (provider, provider))
+            return [_decode(row) for row in rows]
+
+    if db._current_connection() is not None:
+        return read()
+    value = _registrations_cache.read(("list", db.dsn, provider), (f"{db.schema}:account_catalog:*",),
+                                      read, clock=generations(db.dsn))
+    return deepcopy(value)
+
 
 
 _registrations_cache = GenerationCache()

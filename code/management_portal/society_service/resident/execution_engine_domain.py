@@ -403,6 +403,7 @@ def durable_resident_execution_request(
             raise resident_domain_common.ResidentTurnCancelled(
                 "Resident turn was stopped before Execution submission"
             )
+        job["request_admitted"] = current.get("request_admitted", False)
         existing_payload = current.get("execution_request")
         if isinstance(existing_payload, dict):
             durable_request = ExecutionRequest.from_payload(existing_payload)
@@ -863,7 +864,7 @@ def bind_or_resume_resident_execution(
     resident_id = resident_domain_common.record_resident_id(record)
     # Same ordering as directory mutations: Resident state, then admission.
     # Keep the guard through recording submission, including recovery/resume.
-    with resident_record_domain.state_lock(resident_id):
+    with resident_record_domain.state_lock(resident_id, transactional=False):
         current = resident_record_domain.find_resident(resident_id)
         if not current:
             raise RuntimeError('Resident disappeared before Execution submission')
@@ -895,7 +896,9 @@ def _bind_or_resume_resident_execution(
         getattr(request, "provider", "")
         or resident_execution_request_backend(record, job)
     )
-    if execution_id:
+    if execution_id or job.get("request_admitted"):
+        # Scheduler admission may have committed just before Society lost the reply.
+        execution_id = execution_id or request.execution_id
         service.resume(
             execution_id,
             actor=actor,
@@ -903,6 +906,9 @@ def _bind_or_resume_resident_execution(
             service_type=service_type,
             provider=provider,
         )
+        if not resident_execution_work.submitted_execution_id(job):
+            _record_resident_execution(record, job, execution_id)
+            bind_execution(job, execution_id=execution_id, now=resident_domain_common.now_iso())
         return execution_id
     if resident_execution_cancellation_requested(
         resident_domain_common.record_resident_id(record),

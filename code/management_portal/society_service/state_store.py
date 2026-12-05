@@ -1,9 +1,7 @@
 from __future__ import annotations
 
-import json
 import logging
 import threading
-import time
 from collections.abc import Callable, Iterable, Mapping, MutableMapping
 from contextlib import AbstractContextManager
 from typing import Any
@@ -24,7 +22,6 @@ LOGGER = logging.getLogger(__name__)
 
 
 LINEAGE_DATA_SCHEMA = "tfi.lineage-data.v66"
-LINEAGE_TIMER_LEASE_KEY = "lineage_timer_lease"
 DEFINITION_COLUMN_FIELDS = frozenset({
     "schema",
     "schema_version",
@@ -114,9 +111,9 @@ def create_lineage_data_schema(connection: Any) -> None:
     connection.executescript('\n        CREATE TABLE lineage_meta (\n            key TEXT PRIMARY KEY,\n            value TEXT NOT NULL\n        );\n\n        CREATE TABLE lineage_layout_positions (\n            lineage_id TEXT NOT NULL REFERENCES lineages(lineage_id) ON DELETE CASCADE,\n            object_id TEXT NOT NULL, x DOUBLE PRECISION NOT NULL, y DOUBLE PRECISION NOT NULL,\n            PRIMARY KEY(lineage_id,object_id)\n        );\n\n        ')
     program_work_storage.create_schema(connection)
     wire_delivery_storage.create_schema(connection)
-    domain_work_storage.create_schema(connection)
     relation_work_storage.create_schema(connection)
     resident_storage.create_schema(connection)
+    domain_work_storage.create_schema(connection)
     relay_storage.install(connection)
     application_targets.create_schema(connection)
     resident_execution_storage.create_schema(connection)
@@ -335,10 +332,10 @@ class LineageDataStore:
         resident_prepared_input_storage.ensure_schema(connection)
         if not has_any_table:
             from management_common.state import changes
-            from management_portal.notifications.stream_sources import install_for
+
             changes.install(connection)
             schema = connection.execute("SELECT current_schema()").fetchone()[0]
-            install_for(connection, "society", source_schema=schema)
+            changes.install_sources(connection, changes.STATE, "society", schema)
             from management_common.state.registry import install_notifications
             from .state_inventory import STATE as SOCIETY_STATE
             install_notifications(connection, (SOCIETY_STATE,))
@@ -539,39 +536,6 @@ class LineageDataStore:
     def mailbox_entry(self, resident_id: str, message_id: str) -> dict[str, Any] | None:
         rows = self.mailbox_entries([resident_id], message_ids=[message_id])
         return rows[0] if rows else None
-
-    def hold_lineage_timer_lease(self, holder: str, ttl_seconds: float) -> bool:
-        """Acquire or renew the lease to run Lineage timers; True while ``holder`` owns it.
-
-        Dev and Release share Lineage data, so one coordinator at a time wakes
-        Lineages for due time sources.  A lease that is not renewed expires,
-        and then another coordinator takes over.
-        """
-
-        clean_holder = str(holder or "").strip()
-        if not clean_holder:
-            return False
-        now = time.time()
-
-        def write(connection: Any) -> bool:
-            row = connection.execute(
-                "SELECT value FROM lineage_meta WHERE key=%s FOR UPDATE", (LINEAGE_TIMER_LEASE_KEY,),
-            ).fetchone()
-            try:
-                current = json.loads(str(row["value"])) if row else {}
-            except ValueError:
-                current = {}
-            owner = str(current.get("holder") or "")
-            if owner and owner != clean_holder and float(current.get("expires_at") or 0) > now:
-                return False
-            connection.execute(
-                "INSERT INTO lineage_meta(key, value) VALUES (%s, %s) "
-                "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-                (LINEAGE_TIMER_LEASE_KEY, json.dumps({"holder": clean_holder, "expires_at": now + float(ttl_seconds)})),
-            )
-            return True
-
-        return bool(self.database.write(write))
 
     def health(self) -> dict[str, Any]:
         with self.database.read() as connection:

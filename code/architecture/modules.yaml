@@ -2023,6 +2023,7 @@ modules:
   code_paths:
   - management_common/state/__init__.py
   - management_common/state/audit.py
+  - management_common/state/task_write_audit.py
   - management_common/state/changes.py
   - management_common/state/deletions.py
   - management_common/state/notifications.py

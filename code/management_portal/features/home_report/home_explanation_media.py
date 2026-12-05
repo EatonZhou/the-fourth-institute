@@ -34,9 +34,8 @@ from management_portal.features.home_report.home_explanation_quality import qual
 from management_portal.web.views.quality_review_transfer import selection
 
 from management_portal.resources import business_tasks
-from management_portal.resources.registry_store import get_registry_store
+from management_common.tasks import store as tasks
 
-JOBS = 'explanation_media_job'
 TASK_KIND = 'home_report.explanation_media'
 
 
@@ -44,18 +43,47 @@ def job_key(ctx):
     return canonical_json_digest([ctx['root_id'], *ctx['output']])
 
 
+def current_job(key, workspace, connection=None):
+    """The newest admission for this output, under the original Workspace subject."""
+    if connection is None:
+        with tasks.database().read() as connection:
+            return current_job(key, workspace, connection)
+    job = connection.execute("""
+        SELECT task_id,actor,payload,created_at,ended_at,cancel_requested_at,progress FROM tasks
+        WHERE subject=%s AND kind=%s AND payload->>'key'=%s
+        ORDER BY created_at DESC,task_id DESC LIMIT 1""", (workspace, TASK_KIND, key)).fetchone()
+    if (not job or job['cancel_requested_at'] or job['progress'].get('saved')
+            or job['ended_at'] and not job['progress']):
+        return None
+    state = {'status': 'generating', 'job_id': job['task_id'], 'generation_actor': job['actor'],
+             'updated_at': job['created_at'].timestamp(), 'previous_review_id': job['payload'].get('previous_review_id'),
+             'authoring_proof': job['payload'].get('authoring_proof')}
+    progress = job['progress']
+    if 'ready_digest' in progress:
+        state.update(status='ready', ready_digest=progress['ready_digest'])
+        if progress.get('error'):
+            state['review_error'] = progress['error']
+    elif progress.get('error') or job['ended_at']:
+        state.update(status='failed', error=progress.get('error') or '生成任务已结束，请重试。',
+                     updated_at=progress.get('failed_at') or job['ended_at'].timestamp())
+    return state
+
+
 def fail_job(task_id, payload, reason):
-    with get_registry_store().writer(JOBS) as writer:
-        state = writer.get(JOBS, payload['key'])
+    attempt = tasks.current_attempt()
+    if not attempt or attempt['task_id'] != task_id or attempt['kind'] != TASK_KIND:
+        return
+    with tasks.database().transaction() as connection:
+        state = current_job(payload['key'], attempt['subject'], connection)
         if not state or state['job_id'] != task_id:
             return
         if state['status'] == 'generating':
-            state.update(status='failed', error=reason, updated_at=time.time())
-        elif state['status'] == 'ready' and (state.get('review') or {}).get('status') == 'pending':
-            state['review'] = {**state['review'], 'status': 'submission_failed', 'error': reason}
+            progress = {'error': reason, 'failed_at': time.time()}
+        elif 'ready_digest' in state and not state.get('review_error'):
+            progress = {'ready_digest': state['ready_digest'], 'error': reason}
         else:
             return
-        writer.put(JOBS, payload['key'], state)
+        tasks.update_progress(connection, attempt, progress, force=True)
 
 
 def run_job(task_id, payload):
@@ -231,9 +259,21 @@ class Media:
             raise PermissionError('生成讲解视频需要此Workspace的文件写权限')
 
     def _state(self, ctx, actor):
-        job = get_registry_store().get(JOBS, job_key(ctx))
         saved = self._file_state(ctx, actor)
-        return job or saved
+        job = current_job(job_key(ctx), ctx['root_id'])
+        if not job or 'ready_digest' not in job:
+            return job or saved
+        if not saved:
+            raise ValueError('固定媒体状态与任务提交版本不符')
+        if canonical_json_digest(saved) != job['ready_digest']:
+            pending = {**saved, 'review': {'status': 'pending', 'requested_by': job['generation_actor']}}
+            if job.get('review_error') and canonical_json_digest(pending) == job['ready_digest']:
+                return saved  # An explicit review retry updated only its receipt.
+            raise ValueError('固定媒体状态与任务提交版本不符')
+        if job.get('review_error'):
+            return {**saved, 'review': {**saved['review'], 'status': 'submission_failed',
+                                       'error': job['review_error']}}
+        return saved
 
     def _file_state(self, ctx, actor):
         address = ctx['root_id'] + '/file/' + '/'.join((*ctx['output'], 'state.json'))
@@ -324,21 +364,28 @@ class Media:
             try:
                 lock_descriptor(fd)
                 key = job_key(ctx)
-                with get_registry_store().writer(JOBS) as writer:
-                    job = writer.get(JOBS, key)
+                with tasks.database().transaction() as connection:
+                    job = current_job(key, ctx['root_id'], connection)
                     if job and (job.get('job_id') != state.get('job_id') or
                                 job['status'] in {'failed', 'cancelled'} and state['status'] == 'ready'):
                         return False
                     old = self._file_state(ctx, actor)
                     if old and old.get('status') == 'cancelled' and old.get('job_id') == state.get('job_id') and state['status'] != 'cancelled':
                         return False
+                    attempt = tasks.current_attempt()
+                    if attempt and attempt['kind'] == TASK_KIND:
+                        if not job or attempt['task_id'] != state['job_id']:
+                            return False
+                        pending = (state['status'] == 'ready' and ctx['quality'] == 'high'
+                                   and state['review']['status'] == 'pending')
+                        progress = {'ready_digest': canonical_json_digest(state)} if pending else {'saved': True}
+                        if not tasks.update_progress(connection, attempt, progress, force=True):
+                            return False
+                    elif job and (state['status'] == 'cancelled' or
+                                  ('ready_digest' in job and state['status'] == 'ready')):
+                        # Explicit cancellation or review retry settles the remaining queued work.
+                        tasks.request_cancel(connection, TASK_KIND, state['job_id'])
                     self._write(ctx, actor, 'state.json', json.dumps(state, ensure_ascii=False).encode())
-                    if job:
-                        # Keep the trusted attempt until its high-quality review has been submitted.
-                        if state['status'] == 'ready' and ctx['quality'] == 'high' and state['review']['status'] == 'pending':
-                            writer.put(JOBS, key, state)
-                        else:
-                            writer.delete(JOBS, key)
                     return True
             finally:
                 os.close(fd)
@@ -430,11 +477,11 @@ class Media:
             raise RuntimeError('视频生成请求正在登记，请稍后重试')
         try:
             key = job_key(ctx)
-            with get_registry_store().writer(JOBS) as writer:
-                job = writer.get(JOBS, key)
+            with tasks.database().transaction() as connection:
+                job = current_job(key, ctx['root_id'], connection)
                 state = job or self._file_state(ctx, actor)
                 if state and state['status'] in {'ready', 'cancelled'}:
-                    return self.response(ctx, state, actor)
+                    return self.response(ctx, self._state(ctx, actor), actor)
                 if job and job['status'] == 'generating':
                     return self.response(ctx, state, actor)
                 if state and state.get('status') == 'failed' and time.time()-state.get('updated_at', 0) < 10:
@@ -443,32 +490,42 @@ class Media:
                          'generation_actor': actor, 'previous_review_id': previous_review_id,
                          'authoring_proof': {k: authored[k] for k in ('id','resident_id','quality','source_digest','plan_digest')
                                              if k in authored} if authored else None}
-                writer.put(JOBS, key, state)
-                business_tasks.enqueue(writer.connection, kind=TASK_KIND, task_id=state['job_id'],
+                business_tasks.enqueue(connection, kind=TASK_KIND, task_id=state['job_id'],
                                        subject=ctx['root_id'], actor=actor,
-                                       payload={'key': key, **ctx['ref'], 'quality': quality},
+                                       payload={'key': key, **ctx['ref'], 'quality': quality,
+                                                'previous_review_id': previous_review_id,
+                                                'authoring_proof': state['authoring_proof']},
                                        deadline_at=datetime.now(timezone.utc) + timedelta(hours=2))
             return self.response(ctx, state)
         finally:
             os.close(lease)
 
     def run(self, task_id, payload):
-        state = get_registry_store().get(JOBS, payload['key'])
+        attempt = tasks.current_attempt()
+        if not attempt or attempt['kind'] != TASK_KIND or attempt['task_id'] != task_id or attempt['payload'] != payload:
+            return
+        state = current_job(payload['key'], attempt['subject'])
         if not state or state['job_id'] != task_id or state['status'] not in {'generating', 'ready'}:
             return
         actor = state['generation_actor']
         try:
             ctx = self.context(payload['address'], payload['sha256'], actor, payload['quality'])
-            if job_key(ctx) != payload['key']:
+            if ctx['root_id'] != attempt['subject'] or job_key(ctx) != payload['key']:
                 raise ValueError('固定媒体目标已变化')
             self.writable(ctx, actor)
             from .explanations import registered_responsible
             registered_responsible(ctx['ref'], actor)
             if state['status'] == 'ready':
+                if state.get('review_error'):
+                    return
+                saved = self._file_state(ctx, actor)
+                if not saved or canonical_json_digest(saved) != state['ready_digest']:
+                    raise ValueError('固定媒体状态与任务提交版本不符')
+                state = saved
                 if (state.get('review') or {}).get('status') != 'pending':
                     return
                 self._submit_review(ctx, actor, state)
-                return 5 if get_registry_store().get(JOBS, payload['key']) else None
+                return 5 if current_job(payload['key'], attempt['subject']) else None
             if ctx['quality'] != 'low' and not self.require_authored(ctx, state, actor):
                 raise ValueError('分镜创作未完成')
             audio = self.read(ctx['plan']['audio'], actor, 64*1024*1024)
@@ -487,8 +544,8 @@ class Media:
         except (ValueError, PermissionError, FileNotFoundError):
             fail_job(task_id, payload, '固定媒体来源或权限已变化')
         # A transient review-write error leaves the trusted ready job for replay.
-        current = get_registry_store().get(JOBS, payload['key'])
-        if current and current['job_id'] == task_id and current['status'] == 'ready':
+        current = current_job(payload['key'], attempt['subject'])
+        if current and current['job_id'] == task_id and current['status'] == 'ready' and not current.get('review_error'):
             return 5
 
     def require_authored(self, ctx, state, actor):
@@ -560,7 +617,10 @@ class Media:
                 # Reauthorize original sources after expensive work; revoked
                 # read/write access cannot publish a completed bundle.
                 self.context(ctx['ref']['address'], ctx['ref']['sha256'], actor, ctx['quality'])
-                current = get_registry_store().get(JOBS, job_key(ctx))
+                with tasks.database().read() as connection:
+                    if not tasks.owned_attempt(connection, tasks.current_attempt()):
+                        return
+                    current = current_job(job_key(ctx), ctx['root_id'], connection)
                 if not current or current['job_id'] != state['job_id'] or current['status'] != 'generating':
                     return
                 if ctx['quality'] != 'low' and not self.require_authored(ctx, state, actor):

@@ -118,7 +118,7 @@ def test_read_projection_follows_location_without_copying_paths(tmp_path):
     paths[OWNED]=''
     value = storage.project_records(records, relations, paths, {LID: str(folder)})[0]
     assert value['default_cwd'] == ''
-    assert value['owned_workspace']['status'] == 'deleted'
+    assert value['owned_workspace'] == {'workspace_id': OWNED, 'path': ''}
     assert 'path' not in relations[RID][0]
 
 

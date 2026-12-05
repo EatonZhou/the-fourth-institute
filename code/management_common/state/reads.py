@@ -85,8 +85,7 @@ def database():
 def install_stream(conn):
     from management_common.state import changes
     changes.install(conn)
-    changes.track(conn, _database_schema("portal_ui"), "conversation_states", stream="mailbox",
-                  key="conversation_key", scope="actor", lower_scope=True)
+    changes.install_sources(conn, changes.STATE, "portal_ui")
 
 
 def install():
@@ -493,6 +492,20 @@ def cleanup_residents(objects, cause):
             if item["kind"] == "resident":
                 delete_actor(connection, item["resource_id"])
                 forget_conversation(connection, "resident:" + item["resource_id"])
+
+
+def cleanup_lineages(objects, cause):
+    states, _ = _names()
+    with database().transaction() as connection:
+        for obj in objects:
+            connection.execute(f"DELETE FROM {states} WHERE starts_with(conversation_key,%s)",
+                               (notification_key(obj["resource_id"], ""),))
+
+
+def cleanup_users(objects, cause):
+    with database().transaction() as connection:
+        for obj in objects:
+            delete_actor(connection, obj["resource_id"])
 
 
 STATE = StateDeclaration(

@@ -1,5 +1,7 @@
 """Recover the Web admission and observe stage reports from the release Family."""
 
+from management_common.tasks import store as task_store
+
 from management_common.portal.database import _database_schema
 from management_common.tasks.store import current_attempt
 
@@ -16,7 +18,7 @@ def runs():
                 FROM runs r JOIN {tasks()} t ON t.kind='distribution.run' AND t.task_id=r.task_id)"""
 
 
-def write_stage(connection, task_id, step, *, reason=""):
+def write_stage(connection, task_id, step, *, run_id, reason=""):
     attempt = current_attempt()
     if attempt and attempt["kind"] == KIND and attempt["task_id"] == task_id:
         held = connection.execute(
@@ -28,17 +30,10 @@ def write_stage(connection, task_id, step, *, reason=""):
             raise RuntimeError("Distribution task lease expired")
     terminal = step in TERMINALS
     state = step if step in {"succeeded", "cancelled"} else "failed"
-    connection.execute(
-        f"""UPDATE {tasks()} SET progress=jsonb_build_object('step',%s::text),
-          updated_at=now(), last_error=%s,
-          state=CASE WHEN %s THEN %s ELSE state END,
-          ended_at=CASE WHEN %s THEN now() ELSE ended_at END,
-          lease_owner=CASE WHEN %s THEN NULL ELSE lease_owner END,
-          lease_until=CASE WHEN %s THEN NULL ELSE lease_until END,
-          result_ref=jsonb_build_object('run_id',payload->>'run_id')
-          WHERE kind=%s AND task_id=%s""",
-        (step, reason, terminal, state, terminal, terminal, terminal, KIND, task_id),
-    )
+    values = {"progress": {"step": step}, "last_error": reason, "result_ref": {"run_id": run_id}}
+    if terminal:
+        values["ended_at"] = task_store.NOW
+    task_store.record(connection, KIND, task_id, terminal=state if terminal else None, values=values)
 
 
 def dispatch_pending(run):
@@ -56,11 +51,8 @@ def dispatch_pending(run):
     dispatch_run(run)
     # A lost acknowledgement reuses the Family message identity derived from run_id.
     with database().transaction() as connection:
-        connection.execute(
-            f"""UPDATE {tasks()} SET progress=progress || '{{"dispatched":true}}'::jsonb
-                              WHERE kind=%s AND task_id=%s AND ended_at IS NULL""",
-            (KIND, run["task_id"]),
-        )
+        task_store.record(connection, KIND, run["task_id"], states=task_store.OPEN_STATES,
+                          merge={"progress": {"dispatched": True}}, touch=False)
 
 
 def advance(identifier, payload):

@@ -60,7 +60,7 @@ print(json.dumps({
               for hook in ("web.routes", "web.lifespan", "watchboard.application", "isa.instructions",
                            "web.instructions", "web.native_view", "web.home_panel", "web.navigation",
                            "workbench.builtin", "application.targets")},
-    "applications": {name: known_application(name) for name in ("tau", "notice_classifier", "resident_summary")},
+    "applications": {name: known_application(name) for name in ("tau", "resident_summary")},
     "lineage_tables": sorted(state_store.POSTGRES_LINEAGE_DATA_COLUMNS),
     "paths": sorted({route.path for route in shell._portal_route_definitions()}),
     "instructions": sorted(instruction_catalog()),
@@ -141,7 +141,7 @@ def test_web_starts_without_any_feature(tmp_path):
                             "application.targets": []}
     assert web["loaded"] == [] and web["watchboard_applications"] == 0
     # Feature applications are unknown; the Lineage schema holds the same core tables either way.
-    assert web["applications"] == {"tau": False, "notice_classifier": False, "resident_summary": True}
+    assert web["applications"] == {"tau": False, "resident_summary": True}
     from management_portal.society_service import state_store
     assert web["lineage_tables"] == sorted(state_store.POSTGRES_LINEAGE_DATA_COLUMNS)
     # The development projection page offers no WALL or Test view.
@@ -187,7 +187,7 @@ def test_web_lifespan_registers_durable_work_on_every_start(monkeypatch):
         stop()
 
     expected = {"paper-summary", "paper-assets", "paper-deep-read", "paper-exp", "paper-review",
-                "paper-figure", "wall-job", "home_report.media", "notice_board.classify",
+                "paper-figure", "wall-job", "home_report.media",
                 "chatroom.delivery", "telepus-telegram-reply", "tau-input-cancellation",
                 "workbench.generation", "workbench.projection_release"}
     assert started[0] == started[1]
