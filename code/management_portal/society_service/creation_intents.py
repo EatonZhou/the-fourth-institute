@@ -135,6 +135,28 @@ class CreationIntent:
                     raise ValueError('Creation operation was cancelled')
                 if not self.snapshot.get('completed') and row['scope_id'] != current_lifecycle():
                     raise ValueError('Unfinished creation belongs to another resource lifecycle')
+                # Preserve the original caller's retry right until its existing deadline.
+                # self.key binds this actor and operation, and the request and lifecycle matched above.
+                if (row["kind"] == RESIDENT_TASK and row["state"] == "queued" and not row["actor"]
+                        and not row["subject"] and row["journal_id"] is None
+                        and set(self.snapshot) <= {"workspace_preclaim_failed"}):
+                    def resume(connection):
+                        self._lock_workspace_dependencies(connection)
+                        initial = allocate()
+                        rid = subject(initial)
+                        if not rid:
+                            raise ValueError("Resident allocation returned no identity")
+                        journal = creation_operation_key(self.actor, self.key)
+                        changed = store.record(connection, RESIDENT_TASK, self.key, subjects=[""],
+                            actor="", states=["queued"], unexpired=True, uncancelled=True,
+                            values={"actor": self.actor, "subject": rid},
+                            merge={"payload": {"journal_id": journal, "allocation": initial}},
+                            remove={"progress": [("society_checkpoint",)]})
+                        if changed != 1:
+                            raise ValueError("Creation operation is no longer available for retry")
+                        return read_intent(connection, self.key)
+                    row = self.db.write(resume)
+                    self.snapshot = row["snapshot"]
                 if not self.snapshot.get("completed") and (
                     row["actor"] != self.actor
                     or row["journal_id"] != creation_operation_key(self.actor, self.key)
