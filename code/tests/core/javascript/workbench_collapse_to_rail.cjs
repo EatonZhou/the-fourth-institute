@@ -121,6 +121,16 @@ test('the rail reports view hover and leave, and its pin toggles between rules',
     view('agents').dispatchEvent(pointer('pointerleave', 'mouse'));
     view('favorites').dispatchEvent(pointer('pointerenter', 'touch'));
     const pin = host.querySelector('[data-activity-pin]');
+    const agents = view('agents');
+    pin.focus();
+    rail.setActiveView('favorites');
+    rail.setActiveView('agents');
+    rail.setActiveView('agents');
+    assert.equal(view('agents'), agents, 'synchronizing the flyout keeps the hovered view mounted');
+    assert.equal(host.querySelector('[data-activity-pin]'), pin, 'the pin remains the same click target');
+    assert.equal(window.document.activeElement, pin);
+    assert.equal(agents.getAttribute('aria-pressed'), 'true');
+    assert.equal(view('favorites').getAttribute('aria-pressed'), 'false');
     assert.ok(pin.parentElement.classList.contains('portalActivityRailPin'), 'the pin has its own ruled slot');
     assert.ok(pin.parentElement.nextElementSibling.matches('[data-activity-rail-items]'), 'the items follow the pin');
     assert.equal(pin.getAttribute('aria-pressed'), 'false');

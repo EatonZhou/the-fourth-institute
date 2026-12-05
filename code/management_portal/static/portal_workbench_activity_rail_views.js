@@ -28,6 +28,21 @@ window.PortalWorkbenchActivityRailViews ??= (function (global) {
       const byId = new Map(railState.views.map(view => [String(view.id), view]));
       return normalizeOrder(railState.order).map(viewId => byId.get(viewId));
     };
+    const setActiveView = value => {
+      const next = String(value || "");
+      if (railState.activeView === next) return railState.controller;
+      railState.activeView = next;
+      // Hovering a view can open its flyout. Keep the hovered button and
+      // the neighboring pin mounted while the host synchronizes selection.
+      for (const button of root.querySelectorAll("[data-activity-view]")) {
+        const active = button.dataset.activityView === next;
+        button.classList.toggle("active", active);
+        if (button.getAttribute("aria-pressed") !== String(active)) {
+          button.setAttribute("aria-pressed", String(active));
+        }
+      }
+      return railState.controller;
+    };
     const persistOrder = () => {
       railState.order = normalizeOrder(railState.order);
       storage?.replace?.({ order: railState.order.slice() });
@@ -54,8 +69,7 @@ window.PortalWorkbenchActivityRailViews ??= (function (global) {
           // rail owns a collapsible panel close it, others reselect the view.
           const view = String(button.dataset.activityView || "");
           const repeated = view === railState.activeView;
-          railState.activeView = view;
-          railState.controller.render();
+          setActiveView(view);
           options.onViewSelect?.(view, railState.controller, { repeated });
         });
         // Mouse hover announces the view; touch and pen keep click only.
@@ -98,7 +112,7 @@ window.PortalWorkbenchActivityRailViews ??= (function (global) {
     };
 
     return {
-      normalizeOrder, persistOrder, render,
+      normalizeOrder, persistOrder, render, setActiveView,
     };
   }
 

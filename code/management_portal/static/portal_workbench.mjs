@@ -404,7 +404,7 @@ export default (function (global) {
       escapeHtml, options, railState, root,
     });
     const {
-      normalizeOrder, persistOrder, render,
+      normalizeOrder, persistOrder, render, setActiveView,
     } = PortalWorkbenchActivityRailViews.createActivityRailViews({
       escapeHtml, itemsAction, options, railState, renderItems, root, storage,
     });
@@ -417,7 +417,7 @@ export default (function (global) {
         return height ? Math.min(limit, Math.max(1, Math.floor((height + 7) / 39))) : limit;
       },
       render,
-      setActiveView(value) { railState.activeView = String(value || ""); return render(); },
+      setActiveView,
       isPinned: () => railState.pinned === true,
       setPinned(value) { railState.pinned = value === true; return render(); },
       setItems(value) { railState.items = Array.isArray(value) ? value.slice() : []; return renderItems(); },
