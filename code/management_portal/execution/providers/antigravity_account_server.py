@@ -169,6 +169,7 @@ class WorkerConnection:
         self.busy = None
         self.method = ""
         self.steers = set()
+        self.accepting_steers = False
         self.initialized = False
 
     def deliver(self, message):
@@ -196,7 +197,7 @@ class WorkerConnection:
                     if method == "session/cancel" and self.sid and params.get("sessionId") == self.sid:
                         self.native.answer(message)
                 elif method == "portal/steer":
-                    if (self.busy and not self.busy.done() and self.method == "session/prompt"
+                    if (self.accepting_steers
                             and self.sid and params.get("sessionId") == self.sid):
                         task = asyncio.create_task(self.forward(identifier, "session/prompt", params))
                         self.steers.add(task)
@@ -258,7 +259,8 @@ class WorkerConnection:
         native = self.native
         sid = params.get("sessionId")
         try:
-            if asyncio.current_task() in self.steers and (self.busy.done() or self.method != "session/prompt"):
+            steering = asyncio.current_task() in self.steers
+            if steering and not self.accepting_steers:
                 self.deliver(error(identifier, -32600))
                 return
             if method == "initialize":
@@ -294,7 +296,18 @@ class WorkerConnection:
                 if not native.creating:
                     native.initial_updates.clear()
             elif self.sid and self.sid == sid and method in {"session/set_config_option", "session/close", "session/prompt"}:
-                reply = await self.close_session() if method == "session/close" else await native.request(method, params)
+                if method == "session/prompt" and not steering:
+                    self.accepting_steers = True
+                    try:
+                        reply = await native.request(method, params)
+                    finally:
+                        self.accepting_steers = False
+                    # A prompt reply lets the Worker close this session. Drain
+                    # the receipts for prompts already forwarded on its behalf.
+                    if self.steers:
+                        await asyncio.gather(*self.steers)
+                else:
+                    reply = await self.close_session() if method == "session/close" else await native.request(method, params)
             else:
                 self.deliver(error(identifier, -32602))
                 return

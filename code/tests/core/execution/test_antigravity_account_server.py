@@ -85,6 +85,11 @@ for line in sys.stdin:
         if sid in endpoints:
             threading.Thread(target=call_portal, args=(sid, identifier), daemon=True).start()
             continue
+        if sid in prompts and params.get('prompt') == 'delayed':
+            send(id=prompts[sid], result={'stopReason': 'end_turn'})
+            prompts[sid] = identifier
+            send(method='session/update', params={'sessionId': sid, 'primaryEnded': True})
+            continue
         if sid in prompts and params.get('prompt'):
             send(id=identifier, result={'stopReason':'end_turn', 'received':params['prompt']})
             continue
@@ -199,6 +204,37 @@ def test_steering_targets_only_the_owning_workers_active_prompt(tmp_path):
                 finally:
                     owner.notify("session/cancel", {"sessionId": sid})
                 assert prompt.result()["stopReason"] == "cancelled"
+    asyncio.run(with_host(tmp_path, exercise))
+
+
+def test_primary_reply_preserves_session_for_pending_steer(tmp_path):
+    def exercise(path):
+        started, primary_ended = threading.Event(), threading.Event()
+
+        def update(params):
+            if params.get("primaryEnded"):
+                primary_ended.set()
+            elif "update" not in params:
+                started.set()
+
+        with connect(path, on_update=update) as owner:
+            sid = open_session(owner)["sessionId"]
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                primary = pool.submit(owner.call, "session/prompt", {"sessionId": sid}, timeout=6)
+                assert started.wait(3)
+                steer = pool.submit(owner.call, "portal/steer", {"sessionId": sid, "prompt": "delayed"}, timeout=6)
+                assert primary_ended.wait(3)
+                try:
+                    with pytest.raises(TimeoutError):
+                        primary.result(timeout=0.2)
+                    with pytest.raises(AcpError):
+                        owner.call("session/close", {"sessionId": sid}, timeout=2)
+                    with pytest.raises(AcpError):
+                        owner.call("portal/steer", {"sessionId": sid, "prompt": "late"}, timeout=2)
+                finally:
+                    owner.notify("session/cancel", {"sessionId": sid})
+                assert steer.result()["stopReason"] == "cancelled"
+                assert primary.result()["stopReason"] == "end_turn"
     asyncio.run(with_host(tmp_path, exercise))
 
 
