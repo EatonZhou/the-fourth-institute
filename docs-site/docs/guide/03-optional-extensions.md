@@ -84,17 +84,12 @@
 
 </details>
 
-### 4. 自然语言语义搜索 & 随身语音灵感转写
-- **它们是干嘛的**：
-  - **语义搜索嵌入模型**：让 Portal 的搜索不再只能死板匹配关键词，你用自然语言描述“上次聊过的那个显存优化方案”，也能直接捞出对应的知识条目、论文或 Resident。
-  - **本地语音转文字（Whisper）**：配合手机随身录音和内置的“录音整理为知识库条目”模板，把散步或开会时随口录的音频直接离线转写并整理成规范的项目知识文档。
-- **什么时候需要**：知识库与论文越攒越多，或者你习惯用嘴说而不是打字记灵感时。
-- **怎么装**：找 **`Portal 开发`**（装语义嵌入模型）或你的 **`Ask Me Anything`**（帮你配本地 Whisper 环境）。
+### 4. 随身语音灵感转写
+配合手机随身录音和“录音整理为知识库条目”模板，本地 Whisper 可将音频离线转写成项目知识文档。需要配置时可找你的 **Ask Me Anything**。
 
 <details>
-<summary>🤖 人类可跳过｜给 AI Agent 的语义嵌入模型与本地 Whisper 准备说明</summary>
+<summary>给 AI Agent 的本地 Whisper 准备说明</summary>
 
-- **嵌入模型（ONNX）**：运行仓库自带脚本 `python3 code/scripts/install_portal_embedding_model.py`，脚本会按固定提交和 SHA-256 校验拉取 `Qdrant/paraphrase-multilingual-MiniLM-L12-v2-onnx-Q`；离线环境可先将模型镜像到内网再安装。
 - **本地离线语音转写**：在主机上预缓存 `faster-whisper`（例如 `large-v3`）并通过 `uv` 固定兼容的 `faster-whisper` 与 `av` 版本；团队可在 Society 模板里直接复用“录音整理为知识库条目”提示词模板。
 
 </details>

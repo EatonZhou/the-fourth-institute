@@ -20,12 +20,11 @@ import venv
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from management_common.embedding_feature import platform_issue as embeddings_platform_issue  # noqa: E402
 from management_common.process.runtime import run_process  # noqa: E402
 from management_common.native_output import run_native_capture, run_utf8_capture  # noqa: E402
 from management_common.installation_progress import report  # noqa: E402
 
-PROFILES = ("core", "test", "tau", "provider", "article", "embeddings")
+PROFILES = ("core", "test", "tau", "provider", "article")
 DSH_PACKAGE = ROOT / "management_portal" / "dsh_runtime"
 TAU_PACKAGE = ROOT / "management_portal" / "features" / "test_framework" / "tau_runtime"
 
@@ -130,10 +129,6 @@ def install(args: argparse.Namespace) -> int:
     version = interpreter_version(python) if python.is_file() else sys.version_info[:3]
     if version[:2] != (3, 12):
         raise RuntimeError("Portal currently requires Python 3.12")
-    if "embeddings" in profiles:
-        issue = embeddings_platform_issue()
-        if issue:
-            raise RuntimeError(issue)
     if ("test" in profiles or "tau" in profiles or "provider" in profiles) and not args.dry_run:
         major = node_major()
         if major is None or major < 20 or not shutil.which("npm"):
@@ -187,14 +182,6 @@ def install(args: argparse.Namespace) -> int:
         report("Article 排版工具由用户自行安装；缺少 TeX 不影响 Portal 启动。"
                "编译时需可用的 TeX 编译器和 latexmk，语言服务需 TexLab。")
 
-    if "embeddings" in profiles:
-        report("正在准备语义检索模型")
-        run(pip_install_command(python, "requirements-society-service.txt",
-                                only_binary=only_binary), dry_run=args.dry_run)
-        run([str(python), str(ROOT / "scripts" / "install_portal_embedding_model.py")],
-            dry_run=args.dry_run)
-        print("Embedding packages and model are ready; to turn Resident semantic search on, write "
-              '{"enabled": true} to settings/resident_embeddings.json under the Portal instances root.')
 
     return 0
 
@@ -219,9 +206,7 @@ def doctor(args: argparse.Namespace) -> int:
         except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired, ValueError, KeyError) as exc:
             check("pip package inventory", False, str(exc))
             installed = {}
-        for filename in ("requirements.txt", "requirements-test.txt", "requirements-society-service.txt"):
-            profile = {"requirements.txt": "core", "requirements-test.txt": "test",
-                       "requirements-society-service.txt": "embeddings"}[filename]
+        for profile, filename in (("core", "requirements.txt"), ("test", "requirements-test.txt")):
             if profile not in profiles:
                 continue
             for name, specifier in declared_requirements(ROOT / filename).items():
@@ -259,14 +244,6 @@ def doctor(args: argparse.Namespace) -> int:
     if "article" in profiles:
         from scripts.article_dependencies import inventory
         checks.extend(inventory())
-    if "embeddings" in profiles:
-        issue = embeddings_platform_issue()
-        check("embedding platform", issue is None, issue or "available")
-        sys.path.insert(0, str(ROOT))
-        from management_common.embedding_feature import model_directory
-        model = model_directory()
-        for filename in ("model_optimized.onnx", "tokenizer.json", "config.json", "tokenizer_config.json", "special_tokens_map.json"):
-            check(f"embedding model: {filename}", (model / filename).is_file(), str(model))
 
     if args.json:
         print(json.dumps(checks, indent=2))

@@ -8,15 +8,13 @@ const draft={version:'optional',source:'Release',destination:'/out'};
 
 test('release capability choices keep unset, excluded and included distinct through normalization',()=>{
   assert.equal(normalizeChecklist(draft).optional_features,null);
-  assert.ok(OPTIONAL_FEATURES.some(v=>v.id==='resident_semantic_search'));
-  for(const optional_features of [null,{}, {resident_semantic_search:false}, {resident_semantic_search:true,wall_scheduling:null}, {future_capability:true}]){
+  assert.ok(OPTIONAL_FEATURES.some(v=>v.id==='model_request_timing'));
+  for(const optional_features of [null,{}, {model_request_timing:false}, {model_request_timing:true,wall_scheduling:null}, {future_capability:true}]){
     const value=normalizeChecklist({...draft,optional_features});
     assert.deepEqual(value.optional_features,optional_features);
     assert.deepEqual(normalizeChecklist(JSON.parse(JSON.stringify(value))),value);
     const request=requestFor('workbench_test',value);
     assert.deepEqual(JSON.parse(request.text.split('发布清单：\n')[1]).optional_features,optional_features);
-    assert.match(request.text,/普通关键词搜索继续保留/);
-    assert.match(request.text,/开关、模型状态和一键安装入口/);
     assert.match(request.text,/不向缺失功能发起请求/);
     assert.match(request.text,/已包含但运行时关闭/);
     assert.match(request.text,/前后端、测试与文档/);
@@ -27,7 +25,7 @@ test('release capability choices keep unset, excluded and included distinct thro
 test('existing TAU and Telepus choices and original submission remain separate and intact',()=>{
   const submission={key:'original',text:'original request',message_id:'original-message'};
   const saved={checklist:{...draft,categories:{tests:['TAU 功能'],tools:['Telepus']}},submission};
-  const updated={...saved,checklist:normalizeChecklist({...saved.checklist,optional_features:{resident_semantic_search:false}})};
+  const updated={...saved,checklist:normalizeChecklist({...saved.checklist,optional_features:{model_request_timing:false}})};
   assert.deepEqual(updated.submission,submission);
   assert.deepEqual(updated.checklist.categories.tests,['TAU 功能']);
   assert.deepEqual(updated.checklist.categories.tools,['Telepus']);

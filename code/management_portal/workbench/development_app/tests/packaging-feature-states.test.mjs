@@ -11,8 +11,8 @@ test('legacy absence remains distinct; canonical false and null survive checklis
  saved.feature_states.tau.included=true;assert.equal(raw.feature_states.tau.included,false);
 });
 test('canonical intent overrides stale aliases while dependencies remain included',()=>{
- const f=releaseFeatures({feature_states:{tau:{included:false,default_enabled:true},harness_recording:{included:true,default_enabled:false}},test_view:true,categories:{tests:['TAU 功能']},optional_features:{resident_semantic_search:true}});
- assert(!f.included.includes('test_view'));assert(!f.included.includes('tau'));assert(!f.included.includes('resident_semantic_search'));assert(f.included.includes('harness_recording'));
+ const f=releaseFeatures({feature_states:{tau:{included:false,default_enabled:true},harness_recording:{included:true,default_enabled:false}},test_view:true,categories:{tests:['TAU 功能']},optional_features:{model_request_timing:true}});
+ assert(!f.included.includes('test_view'));assert(!f.included.includes('tau'));assert(!f.included.includes('model_request_timing'));assert(f.included.includes('harness_recording'));
  assert(releaseFeatures({feature_states:{tau:{included:true,default_enabled:false}}}).included.includes('test_framework'));
 });
 

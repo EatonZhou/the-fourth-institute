@@ -211,16 +211,17 @@ def _registry_reference(collection, document_id, document, change):
 
 def _rename_registry(connection, change, changes, *, apply):
     from contextlib import nullcontext
-    from management_portal.resources.registry_store import get_registry_store, collection_table
+    from management_portal.resources.registry_store import get_registry_store, collection_tables
     registry = get_registry_store()
-    collections = (project_registry.COLLECTION, *_REGISTRY_PROJECT_LISTS)
+    tables = collection_tables()
+    collections = (project_registry.COLLECTION, *(kind for kind in _REGISTRY_PROJECT_LISTS if kind in tables))
     # Use the same collection locks and revision allocator as ordinary writers;
     # re-read after acquiring them, so concurrent unrelated edits are retained.
     with (registry.writer(*collections, connection=connection) if apply else nullcontext(None)) as writer:
         for collection in collections:
             if writer is None:
                 rows = connection.execute(
-                    f"SELECT document_id,document_json FROM {_quote(registry.database.schema)}.{_quote(collection_table(collection))} WHERE collection=%s",
+                    f"SELECT document_id,document_json FROM {_quote(registry.database.schema)}.{_quote(tables[collection])} WHERE collection=%s",
                     (collection,)).fetchall()
                 documents = {row["document_id"]: json.loads(row["document_json"]) if isinstance(row["document_json"], str) else row["document_json"] for row in rows}
             else:
@@ -234,32 +235,35 @@ def _rename_registry(connection, change, changes, *, apply):
                 if after == before:
                     continue
                 changes.registry.setdefault(collection, set()).add(document_id)
-                name = "resource_registry." + collection_table(collection)
+                name = "resource_registry." + tables[collection]
                 changes.tables[name] = changes.tables.get(name, 0) + 1
                 if writer:
                     writer.put(collection, document_id, after)
 
 
 def _rename_workbench(connection, change, changes, *, apply):
-    table = _table(connection, "workbenches", "projects")
-    if not table:
+    versions = _table(connection, "workbenches", "versions")
+    if not versions:
         return
     schema = _quote(_database_schema("workbenches"))
+    live = "v.app_id=a.id AND v.revision IN (a.revision,a.published) AND %s=ANY(v.project_ids)"
     if apply:
-        # Coordinate with Workbench deletion under the directory queue lock. Only the
-        # draft/current and published relationships are live; archived versions
-        # and their HTML/application/package content retain their original facts.
+        # Take the same lock as Workbench deletion and lock matching apps before
+        # resolving their current and published revisions for the update.
         connection.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", (_database_schema("workbenches"),))
-        connection.execute(f"SELECT id FROM {schema}.apps a WHERE EXISTS (SELECT 1 FROM {table} p "
-                           "WHERE p.app_id=a.id AND p.revision IN (a.revision,a.published) AND p.project_id=%s) "
-                           "ORDER BY id FOR UPDATE", (change.old_id,)).fetchall()
-    where = f"project_id=%s AND EXISTS (SELECT 1 FROM {schema}.apps a WHERE a.id=t.app_id AND t.revision IN (a.revision,a.published))"
-    if apply:
-        count = connection.execute(f"UPDATE {table} t SET project_id=%s WHERE {where}", (change.new_id, change.old_id)).rowcount
+        connection.execute(f"""SELECT a.id FROM {schema}.apps a
+            WHERE EXISTS (SELECT 1 FROM {versions} v WHERE {live})
+            ORDER BY a.id FOR UPDATE""", (change.old_id,)).fetchall()
+        # Workbench stores a sorted set of IDs on each version.
+        count = connection.execute(f"""UPDATE {versions} v SET project_ids=ARRAY(
+            SELECT DISTINCT id COLLATE "C" FROM unnest(array_replace(v.project_ids,%s,%s)) AS ids(id)
+            ORDER BY 1)
+            FROM {schema}.apps a WHERE {live}""", (change.old_id, change.new_id, change.old_id)).rowcount
     else:
-        count = connection.execute(f"SELECT count(*) FROM {table} t WHERE {where}", (change.old_id,)).fetchone()[0]
+        count = connection.execute(f"SELECT count(*) FROM {schema}.apps a JOIN {versions} v ON {live}",
+                                   (change.old_id,)).fetchone()[0]
     if count:
-        changes.tables["workbenches.projects"] = count
+        changes.tables["workbenches.versions"] = count
 
 
 def rewrite_database(change: ProjectRename, rewriter: Rewriter, *, apply: bool, preserve_tables=()) -> DatabaseChanges:

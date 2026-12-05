@@ -1,8 +1,7 @@
 """Runtime dependency contract shared by engineering and installation."""
 SCHEMA = 'tfi.release-runtime-dependencies.v1'
 STARTUP_PROFILES = ('core',)
-FEATURE_PROFILES = {'article': 'article', 'test_framework': 'test', 'tau': 'tau',
-                    'resident_semantic_search': 'embeddings'}
+FEATURE_PROFILES = {'article': 'article', 'test_framework': 'test', 'tau': 'tau'}
 
 
 def declaration(features, resource_types=()):
@@ -26,7 +25,7 @@ def profiles(manifest):
     if value is None:
         return []  # Historical bundles retain their original preflight contract.
     selected = value.get('profiles')
-    allowed = {'core', 'article', 'test', 'tau', 'provider', 'embeddings'}
+    allowed = {'core', 'article', 'test', 'tau', 'provider'}
     if (not isinstance(selected, list)
             or any(not isinstance(p, str) or p not in allowed for p in selected)
             or 'core' not in selected or len(selected) != len(set(selected))):

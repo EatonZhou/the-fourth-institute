@@ -279,7 +279,7 @@ class _ExportScope:
                               if row['node_id'] not in selected_residents}
         rows[reference_key] = [row for row in rows.get(reference_key, [])
                                if (row['lineage_id'], row['node_id']) not in omitted_references]
-        for name in ('lineage_layout_positions', 'lineage_edges', 'lineage_observation_targets'):
+        for name in ('lineage_layout_positions', 'lineage_edges'):
             key = ('society', name)
             if key in rows:
                 rows[key] = [row for row in rows[key] if not any(

@@ -116,12 +116,6 @@ def chat_projection(inv):
         web_clients.resident_api.get_resident_session_projection(inv.argument("resident_id"), inv.caller), inv.caller)
 
 
-def submit_correction(inv):
-    return ResidentDiscoveryClient().submit_routing_eval_correction(
-        actor=inv.caller, query=inv.argument("query"), predicted=inv.argument("predicted", []),
-        ground_truth_resident_id=inv.argument("ground_truth_resident_id", ""),
-        ground_truth_action=inv.argument("ground_truth_action", ""), rationale=inv.argument("rationale", ""))
-
 
 
 HANDLERS.update({
@@ -146,8 +140,6 @@ HANDLERS.update({
     "StartResidentRecommendation": lambda inv: resident_recommendation_backend.start_recommendation(actor=inv.caller, query=inv.argument("query"), limit=inv.argument("limit", 5), resident_ids=inv.argument("resident_ids"), client=ResidentDiscoveryClient()),
     "GetLatestResidentRecommendation": lambda inv: resident_recommendation_backend.latest_recommendation(actor=inv.caller),
     "GetResidentRecommendationResult": lambda inv: resident_recommendation_backend.recommendation_result(actor=inv.caller, **inv.arguments),
-    "SearchRoutingEvalResidents": lambda inv: ResidentDiscoveryClient().search_directory(actor=inv.caller, query=inv.argument("query", ""), limit=inv.argument("limit", 30)),
-    "SubmitRoutingEvalCorrection": submit_correction,
 })
 
 

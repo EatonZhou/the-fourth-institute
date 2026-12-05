@@ -53,8 +53,6 @@ window.PortalResidentDiscoveryService ??= (function () {
       recommend: payload => execute("StartResidentRecommendation", payload, { idempotencyKey: window.PortalUIPrimitives.randomUUID() }),
       latestRecommendation: () => execute("GetLatestResidentRecommendation", {}),
       loadRecommendationResult: payload => execute("GetResidentRecommendationResult", payload),
-      searchRoutingEvalResidents: payload => execute("SearchRoutingEvalResidents", payload),
-      submitRoutingEval: payload => execute("SubmitRoutingEvalCorrection", payload, { idempotencyKey: window.PortalUIPrimitives.randomUUID() }),
     });
   }
 

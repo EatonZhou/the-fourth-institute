@@ -54,7 +54,7 @@ or transactionally read-only operation.
 | Published Workbenches | Prepare owner tables; check published build receipt, entry bytes and indexed asset presence/size | Missing immutable builds block update; no silent rebuild from a different Git revision |
 | Paper, Article, Repo, Projects, WALL, Test, notices, chatrooms, reports, presentation | Code/dependencies and hosting services update together; existing domain-owned additive preparation remains authoritative | User resources, publications, histories and drafts are not replaced with examples |
 | Permission schemes | Existing permission owner reads code-provided schemes and retains instance scheme edits | Updater does not activate a different scheme or overwrite custom permissions |
-| Python/Node/native code dependencies | Prepare via existing code environment and native dependency owners | Optional Article/Test/Tau/provider/embedding tools retain the documented user-managed, check-on-use policy; receipt exposes this boundary |
+| Python/Node/native code dependencies | Prepare via existing code environment and native dependency owners | Optional Article/Test/Tau/provider tools retain the documented user-managed, check-on-use policy; receipt exposes this boundary |
 | OS integration | Linux user systemd, macOS launchd, Windows user/SCM adapters | Native platform acceptance remains separate from mocked adapter tests |
 
 All registered components are inventoried, including components not named in

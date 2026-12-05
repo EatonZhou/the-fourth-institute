@@ -360,11 +360,11 @@ try {
   await page.getByText('原 Test Workbench 选择待核对：',{exact:false}).waitFor();
   await projectionsGroup.getByLabel('测试工作台',{exact:true}).check();
   const optionalGroup=page.getByRole('group',{name:'可选功能',exact:true});
-  const semantic=optionalGroup.getByLabel('Resident 向量／语义搜索',{exact:true});
-  assert.equal(await semantic.evaluate(input=>input.indeterminate),true);
-  await semantic.check();
-  const semanticDefault=optionalGroup.getByLabel('安装后默认开启 · Resident 向量／语义搜索',{exact:true});
-  await semanticDefault.selectOption('false');await semantic.uncheck();
+  const timing=optionalGroup.getByLabel('模型请求时间记录',{exact:true});
+  assert.equal(await timing.evaluate(input=>input.indeterminate),true);
+  await timing.check();
+  const timingDefault=optionalGroup.getByLabel('安装后默认开启 · 模型请求时间记录',{exact:true});
+  await timingDefault.selectOption('false');await timing.uncheck();
   await optionalGroup.getByLabel('TAU 功能',{exact:true}).check();
   await optionalGroup.getByLabel('Telepus',{exact:true}).check();
   assert.equal(await testsGroup.getByLabel('TAU 功能',{exact:true}).count(),0);
@@ -381,8 +381,8 @@ try {
   assert.equal(stored.checklist.test_view,true);assert.equal(stored.checklist.pending_test_view,false);
   assert.ok(stored.checklist.categories.tests.includes('TAU 功能'));
   assert.ok(stored.checklist.categories.tools.includes('Telepus'));
-  assert.deepEqual(stored.checklist.optional_features,{resident_semantic_search:false});
-  assert.deepEqual(stored.checklist.feature_states.resident_semantic_search,{included:false,default_enabled:false});
+  assert.deepEqual(stored.checklist.optional_features,{model_request_timing:false});
+  assert.deepEqual(stored.checklist.feature_states.model_request_timing,{included:false,default_enabled:false});
   assert.deepEqual(stored.checklist.projections.map(p=>p.id),[testProjection]);
   await projectionsGroup.getByLabel('测试工作台',{exact:true}).uncheck();
   await page.getByRole('button',{name:'保存清单',exact:true}).click();await page.getByText('清单已保存',{exact:true}).waitFor();
@@ -397,8 +397,8 @@ try {
   await open();
   assert.equal(await projectionsGroup.getByLabel('测试工作台',{exact:true}).isChecked(),true);
   assert.equal(await optionalGroup.getByLabel('TAU 功能',{exact:true}).isChecked(),true);
-  assert.equal(await semantic.isChecked(),false);assert.equal(await semanticDefault.inputValue(),'false');assert.equal(await semanticDefault.isDisabled(),true);
-  assert.equal(await semantic.evaluate(input=>input.indeterminate),false);
+  assert.equal(await timing.isChecked(),false);assert.equal(await timingDefault.inputValue(),'false');assert.equal(await timingDefault.isDisabled(),true);
+  assert.equal(await timing.evaluate(input=>input.indeterminate),false);
   assert.deepEqual(stored.submission,original);
   const flows=page.getByRole('group',{name:'Portal System 功能与流程',exact:true});
   await flows.getByLabel('实际成员 · resident',{exact:true}).check();

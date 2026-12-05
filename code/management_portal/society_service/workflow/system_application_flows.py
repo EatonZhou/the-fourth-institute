@@ -1,4 +1,4 @@
-"""Lineage admission for Portal's classification and Resident recommendation.
+"""Lineage admission for Portal's Resident recommendation.
 
 ApplicationTarget owns the worker identity. The worker's Lineage owns the
 Event, Effect and wires, located by client_key; no second enable flag is kept.
@@ -12,7 +12,6 @@ from .lineage_workflows import WorkflowBindings
 
 
 APPLICATIONS = {
-    "notice_classifier": "Notice Board 自动分类",
     "resident_discovery": "Which Resident 推荐",
 }
 

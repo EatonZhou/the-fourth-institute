@@ -77,14 +77,13 @@ def test_visibility_reactivation_and_family_responsibility_are_not_skipped_by_di
     assert physical(store, A) == stable
 
 
-def test_metadata_changes_still_write_once_and_trigger_summary_and_embedding():
+def test_metadata_changes_still_write_once_and_trigger_summary():
     """Identity/location changes update the projection and retain existing job triggers.
 
     :risk: no-external-side-effects
     :profiles: local.fixture
     """
     store = ResidentContextStore()
-    store.embedding_model = lambda: "test-model"
     record = {'resident_id': A, 'title': 'before', 'lineage_id': 'lineage_aaaaaaaaaaaa'}
     store.upsert_catalog([record])
     before = physical(store, A)

@@ -190,62 +190,6 @@ def test_portal_discovery_unavailable_uses_service_error_contract(monkeypatch):
     assert response["code"] == "operation.unavailable"
 
 
-def test_portal_routing_eval_submit_uses_session_actor(monkeypatch):
-    """提交路由纠正时按会话用户记录提交者"""
-    captured = {}
-
-    class FakeClient:
-        def submit_routing_eval_correction(self, **kwargs):
-            captured.update(kwargs)
-            return {
-                "submission": {"submission_id": "routing_eval_123", "dataset_case_id": "case_123"},
-                "dataset_added": True,
-            }
-
-    body = json.dumps({
-        "query": "preview is slow",
-        "predicted": [{"resident_id": "resident_bbbbbbbbbbbb"}],
-        "ground_truth_resident_id": "resident_aaaaaaaaaaaa",
-        "ground_truth_action": "open",
-        "rationale": "direct owner",
-    }).encode("utf-8")
-    handler = _ResponseHarness(body)
-    handler.path = "/api/agent-workbench/resident-discovery/routing-evals/submit"
-    monkeypatch.setattr(http_agent_workbench, "ResidentDiscoveryClient", FakeClient)
-
-    _dispatch_discovery_post(handler, "sample_peer")
-
-    assert handler.status == 200
-    assert captured["actor"] == "sample_peer"
-    assert captured["ground_truth_resident_id"] == "resident_aaaaaaaaaaaa"
-    assert captured["ground_truth_action"] == "open"
-
-
-def test_portal_routing_eval_directory_search_uses_session_actor(monkeypatch):
-    """路由评测的 Resident 目录搜索按会话用户执行"""
-    captured = {}
-
-    class FakeClient:
-        def search_directory(self, **kwargs):
-            captured.update(kwargs)
-            return {"results": [{"resident_id": "resident_aaaaaaaaaaaa"}]}
-
-    body = json.dumps({
-        "query": "Lineage Preview",
-        "limit": 30,
-    }).encode("utf-8")
-    handler = _ResponseHarness(body)
-    handler.path = "/api/agent-workbench/resident-discovery/routing-evals/residents/search"
-    monkeypatch.setattr(http_agent_workbench, "ResidentDiscoveryClient", FakeClient)
-
-    _dispatch_discovery_post(handler, "sample_peer")
-
-    assert handler.status == 200
-    assert captured == {
-        "actor": "sample_peer",
-        "query": "Lineage Preview",
-        "limit": 30,
-    }
 
 
 @pytest.mark.parametrize("recommendations,expected_status", [

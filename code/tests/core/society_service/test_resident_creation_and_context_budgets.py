@@ -23,7 +23,7 @@ from tests.support.agent_context_selection_test_support import select_context_ar
 
 @pytest.mark.parametrize("case", [
     "card_lineage_fallback", "independent_fork_advice", "query_state", "result_states",
-    "correction_controls", "navigation", "reset_success", "reset_failure",
+    "navigation", "reset_success", "reset_failure",
 ])
 def test_node_only_ui_contract(case, record_property):
     """节点界面覆盖卡片回退、查询状态、导航与重置反馈"""

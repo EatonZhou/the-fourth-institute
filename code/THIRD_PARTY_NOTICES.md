@@ -168,9 +168,6 @@ determines which upstream terms and notices apply.
 | [uvicorn](https://pypi.org/project/uvicorn/0.35.0/) | 0.35.0 | BSD-3-Clause | [Portal runtime](requirements-portal-runtime.txt) |
 | [webauthn](https://pypi.org/project/webauthn/3.0.0/) | 3.0.0 | BSD-3-Clause | [Portal runtime](requirements-portal-runtime.txt) |
 | [cryptography](https://pypi.org/project/cryptography/50.0.1/) | 50.0.1 | Apache-2.0 OR BSD-3-Clause | [Portal runtime](requirements-portal-runtime.txt) |
-| [numpy](https://pypi.org/project/numpy/2.5.4/) | 2.5.4 | BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0 | [optional embeddings](requirements-society-service.txt) |
-| [onnxruntime](https://pypi.org/project/onnxruntime/1.29.0/) | 1.29.0 | MIT; bundled components have additional notices | [optional embeddings](requirements-society-service.txt) |
-| [tokenizers](https://pypi.org/project/tokenizers/0.23.1/) | 0.23.1 | Apache-2.0 | [optional embeddings](requirements-society-service.txt) |
 | [claude-agent-sdk](https://pypi.org/project/claude-agent-sdk/0.2.111/) | 0.2.111 | MIT for SDK source; see SDK/CLI terms below | [Claude backend](requirements-claude-code.txt) |
 | [pytest](https://pypi.org/project/pytest/9.1.1/) | 9.1.1 | MIT | [Python tests](requirements-test.txt) |
 
@@ -179,8 +176,7 @@ determines which upstream terms and notices apply.
 [original release license](https://raw.githubusercontent.com/lincolnloop/python-qrcode/v8.2/LICENSE).
 Psycopg, its binary package and its connection pool are LGPL-3.0-only, not
 Apache-2.0. The [binary installation](https://www.psycopg.org/psycopg3/docs/basic/install.html#binary-installation)
-also supplies client libraries with their own terms. NumPy and ONNX Runtime
-similarly include additional notices for bundled code. When redistributing an
+also supplies client libraries with their own terms. When redistributing an
 installed runtime, retain these packages' complete license/notice material and
 meet the source and other redistribution requirements of the actual artifacts;
 the table's top-level package names do not replace those requirements.
@@ -226,8 +222,7 @@ External AI backends, downloaded model weights, browser binaries, host tools
 (such as Git, PostgreSQL, NATS, Poppler and TeX), and user-imported papers,
 repositories, skills or other data keep their own licenses and usage terms.
 Declaring, calling or importing them does not relicense their contents as Portal
-code. The optional embedding requirements cover the Python runtime packages,
-not a license grant for model weights.
+code.
 
 The release installer can download private native tools from its pinned
 [catalog](config/release-native-dependencies.json). PostgreSQL binaries are

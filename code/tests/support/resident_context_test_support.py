@@ -1,7 +1,6 @@
 """Shared test fixtures for resident context."""
 
 from __future__ import annotations
-import math
 import pytest
 from management_portal.society_service.resident_context.service import ResidentContext, Settings
 from management_portal.society_service.resident_context.store import ResidentContextStore
@@ -56,22 +55,6 @@ class FakeSource:
         return {rid for rid in resident_ids if self.visible is None or rid in self.visible}
 
 
-class FakeEmbedder:
-    """Bag-of-characters vectors: deterministic, normalized, topic-sensitive."""
-
-    model_version = "test-embedder"
-
-    def embed_query(self, text: str) -> list[float]:
-        return self.embed_document(text)
-
-    def embed_document(self, text: str) -> list[float]:
-        vector = [0.0] * 64
-        for character in str(text or "").casefold():
-            vector[ord(character) % 64] += 1.0
-        norm = math.sqrt(sum(value * value for value in vector)) or 1.0
-        return [value / norm for value in vector]
-
-
 def claim_tasks(store, kind, limit):
     from management_common.tasks import store as tasks
     with store.transaction() as connection:
@@ -86,19 +69,6 @@ def claim_tasks(store, kind, limit):
 def prepare_due(context, limit=10):
     from management_portal.society_service.resident_context import tasks as work
     return [context.prepare(work.project(row)) for row in claim_tasks(context.store,work.SUMMARY,limit)]
-
-
-def process_one_embedding(context):
-    from management_portal.society_service.resident_context import tasks as work
-    if not context.embeddings_available:
-        return None
-    jobs = claim_tasks(context.store,work.EMBEDDING,1)
-    if not jobs:
-        return None
-    result = context.embed(jobs[0]['payload'])
-    with context.store.transaction() as connection:
-        work.tasks.finish(connection,jobs[0])
-    return result
 
 
 @pytest.fixture

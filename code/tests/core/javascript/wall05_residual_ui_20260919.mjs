@@ -54,7 +54,7 @@ function extract(part, name, method = false) {
   return node.getText(source);
 }
 
-const state = { whichResident: { open: true, query: "draft", submittedQuery: "submitted", correctionSearchResults: [] } };
+const state = { whichResident: { open: true, query: "draft", submittedQuery: "submitted" } };
 const saved = [];
 const context = vm.createContext({
   state, URL, URLSearchParams, Date,
@@ -69,7 +69,7 @@ const context = vm.createContext({
 vm.runInContext(fs.readFileSync(new URL("portal_text.js", sourceRoot), "utf8"), context);
 
 if (!resetSelected) {
-  for (const name of ["whichResidentPanelHtml", "whichResidentCorrectionSearchHtml", "compactWhichResidentResult",
+  for (const name of ["whichResidentPanelHtml", "compactWhichResidentResult",
     "persistWhichResidentState", "restoreWhichResidentState", "initialResidentIdFromUrl",
     "initialLineageIdFromUrl", "syncChatTargetLocation"]) {
     vm.runInContext(extract("lineage", name), context);
@@ -116,19 +116,6 @@ const cases = {
     state.whichResident.error = "";
     state.whichResident.result = { recommendations: [] };
     assert.match(context.whichResidentPanelHtml(), /没有足够匹配/);
-  },
-  correction_controls() {
-    Object.assign(state.whichResident, { correctionOpen: true, correctionResidentId: candidate.resident_id,
-      correctionResidentTitle: "Target", correctionSaving: true, correctionAction: "fork",
-      correctionSearchResults: [candidate] });
-    const html = context.whichResidentPanelHtml();
-    assert.match(html, /name="resident_search" maxlength="300"/);
-    assert.match(html, /搜索名称、Lineage 或 Resident ID/);
-    assert.match(html, /已选择：.*Target.*resident_111111111111/);
-    assert.match(html, /option value="fork" selected/);
-    assert.match(html, /option value="open"/);
-    assert.match(html, /name="rationale" rows="2" maxlength="1200"/);
-    assert.match(html, /disabled>提交中/);
   },
   navigation() {
     assert.equal(context.initialResidentIdFromUrl(), "old");

@@ -5,7 +5,7 @@ export default (() => {
 
   // Which Resident at the top of the Resident list: the recommendation request,
   // its progress and result, the recommended Residents' cards and conversations,
-  // forks it advises, routing corrections, and the request state the page keeps
+  // forks it advises, and the request state the page keeps
   // across reloads.
   const DEPENDENCIES = Object.freeze([
     "appendChatWorkspaceDraft", "currentLineageWorkbench", "esc",
@@ -62,35 +62,9 @@ export default (() => {
       selectResident, state, writeLineageUiState, writeLineageUiStateSoon,
     } = dependencies;
 
-    let whichResidentCorrectionSearchTimer = 0;
-
     let whichResidentInputWatch = null;
 
     let whichResidentRetryTimer = 0;
-
-    function whichResidentCorrectionSearchHtml() {
-      const finder = state.whichResident;
-      if (finder.correctionSearchLoading) {
-        return window.PortalI18n.markup('<div class="whichResidentCorrectionSearchState">正在搜索可访问的完整 Resident 目录…</div>');
-      }
-      if (finder.correctionSearchError) {
-        return window.PortalI18n.html`<div class="whichResidentCorrectionSearchState error">${esc(finder.correctionSearchError)}</div>`;
-      }
-      const results = Array.isArray(finder.correctionSearchResults)
-        ? finder.correctionSearchResults : [];
-      if (!results.length) {
-        return window.PortalI18n.markup('<div class="whichResidentCorrectionSearchState">没有匹配的可访问 Resident。</div>');
-      }
-      return window.PortalI18n.html`<div class="whichResidentCorrectionResults" role="listbox">${results.map(item => {
-          const residentId = String(item?.resident_id || "");
-          const selected = residentId === finder.correctionResidentId;
-          return window.PortalI18n.html`<button type="button" role="option" aria-selected="${selected ? "true" : "false"}" class="${selected ? "selected" : ""}" data-routing-eval-resident-id="${esc(residentId)}">
-            <strong>${esc(item?.title || residentId)}</strong>
-            <small>${esc(item?.lineage_title || item?.lineage_id || "")}</small>
-            <span>${esc(residentId)}</span>
-          </button>`;
-        }).join("")}</div>`;
-    }
 
     function whichResidentPanelHtml() {
       const finder = state.whichResident;
@@ -151,25 +125,6 @@ export default (() => {
           ${finder.result?.summary && !finder.result?.fallback ? window.PortalI18n.html`<p>${esc(finder.result.summary)}</p>` : ""}
           ${resultHtml}
           ${requestHtml ? window.PortalI18n.html`<details class="whichResidentRequestDetails"><summary>请求详情</summary>${requestHtml}</details>` : ""}
-          ${recommendations.length ? window.PortalI18n.html`<div class="whichResidentCorrectionControls">
-            <button type="button" data-which-resident-correction-toggle>${finder.correctionOpen ? window.PortalI18n.t("取消纠正") : window.PortalI18n.t("纠正并加入评测集")}</button>
-          </div>` : ""}
-          ${finder.correctionOpen ? window.PortalI18n.html`<form data-which-resident-correction-form class="whichResidentCorrectionForm">
-            <strong>提交路由 Ground Truth</strong>
-            <label>正确的 Resident
-              <input type="search" name="resident_search" maxlength="300" autocomplete="off" placeholder="搜索名称、Lineage 或 Resident ID" value="${esc(finder.correctionSearchQuery || "")}">
-            </label>
-            <input type="hidden" name="ground_truth_resident_id" value="${esc(finder.correctionResidentId || "")}">
-            ${finder.correctionResidentId ? window.PortalI18n.html`<div class="whichResidentCorrectionSelected">已选择：<strong>${esc(finder.correctionResidentTitle || finder.correctionResidentId)}</strong><span>${esc(finder.correctionResidentId)}</span></div>` : ""}
-            ${whichResidentCorrectionSearchHtml()}
-            <select name="ground_truth_action">
-              <option value="open" ${finder.correctionAction === "open" ? "selected" : ""}>打开现有 Resident</option>
-              <option value="fork" ${finder.correctionAction === "fork" ? "selected" : ""}>创建分支并加入 HATG</option>
-            </select>
-            <textarea name="rationale" rows="2" maxlength="1200" placeholder="可选：为什么这是正确路由">${esc(finder.correctionRationale || "")}</textarea>
-            <button type="submit" ${finder.correctionSaving ? "disabled" : ""}>${finder.correctionSaving ? window.PortalI18n.t("提交中…") : window.PortalI18n.t("提交并加入评测集")}</button>
-          </form>` : ""}
-          ${finder.evalMessage ? window.PortalI18n.html`<div class="whichResidentStatus">${esc(finder.evalMessage)}</div>` : ""}
         </section>`;
     }
 
@@ -603,105 +558,6 @@ export default (() => {
       bindWhichResidentInputWatch(latest, requestSeq);
     }
 
-    async function searchRoutingEvalResidents(query = "") {
-      const requestSeq = Number(state.whichResident.correctionSearchRequestSeq || 0) + 1;
-      state.whichResident = {
-        ...state.whichResident,
-        correctionSearchRequestSeq: requestSeq,
-        correctionSearchLoading: true,
-        correctionSearchError: "",
-      };
-      renderAgentList();
-      try {
-        const result = await residentDiscovery.searchRoutingEvalResidents({
-          query: String(query || "").trim(),
-          limit: 30,
-        });
-        if (requestSeq !== state.whichResident.correctionSearchRequestSeq) return;
-        state.whichResident = {
-          ...state.whichResident,
-          correctionSearchLoading: false,
-          correctionSearchResults: Array.isArray(result.results) ? result.results : [],
-        };
-      } catch (error) {
-        if (requestSeq !== state.whichResident.correctionSearchRequestSeq) return;
-        state.whichResident = {
-          ...state.whichResident,
-          correctionSearchLoading: false,
-          correctionSearchError: error.message || String(error),
-        };
-      }
-      renderAgentList();
-      window.requestAnimationFrame(() => {
-        const input = document.querySelector("[data-which-resident-correction-form] input[name='resident_search']");
-        if (!input || !state.whichResident.correctionOpen) return;
-        input.focus();
-        const end = String(input.value || "").length;
-        input.setSelectionRange?.(end, end);
-      });
-    }
-
-    function scheduleRoutingEvalResidentSearch(query) {
-      window.clearTimeout(whichResidentCorrectionSearchTimer);
-      whichResidentCorrectionSearchTimer = window.setTimeout(() => {
-        searchRoutingEvalResidents(query).catch(() => {});
-      }, 220);
-    }
-
-    async function submitRoutingEvalCorrection(form) {
-      if (state.whichResident.correctionSaving) return;
-      const data = new FormData(form);
-      const residentId = String(data.get("ground_truth_resident_id") || "").trim();
-      const action = String(data.get("ground_truth_action") || "open").trim();
-      if (!residentId) {
-        window.PortalUI.toast(window.PortalI18n.t("请选择正确的 Resident。"), "warning");
-        return;
-      }
-      state.whichResident = { ...state.whichResident, correctionSaving: true, evalMessage: "" };
-      renderAgentList();
-      try {
-        const recommendations = Array.isArray(state.whichResident.result?.recommendations)
-          ? state.whichResident.result.recommendations : [];
-        const result = await residentDiscovery.submitRoutingEval({
-            query: String(state.whichResident.result?.query || state.whichResident.submittedQuery || "").trim(),
-            predicted: recommendations.map(item => ({
-              resident_id: item.resident_id,
-              title: item.title,
-              recommended_action: item.recommended_action,
-              reason: item.reason,
-            })),
-            ground_truth_resident_id: residentId,
-            ground_truth_action: action,
-            rationale: String(data.get("rationale") || "").trim(),
-        });
-        const caseId = String(result.submission?.dataset_case_id || "");
-        const datasetAdded = result.dataset_added === true;
-        state.whichResident = {
-          ...state.whichResident,
-          correctionSaving: false,
-          correctionOpen: false,
-          correctionResidentId: "",
-          correctionResidentTitle: "",
-          correctionSearchQuery: "",
-          correctionSearchResults: [],
-          correctionSearchError: "",
-          correctionAction: "open",
-          correctionRationale: "",
-          evalMessage: datasetAdded
-            ? `已加入评测集${caseId ? `：${caseId}` : ""}。`
-            : `该 Ground Truth 已存在${caseId ? `：${caseId}` : ""}，已记录本次纠正。`,
-        };
-        window.PortalUI.toast(datasetAdded ? window.PortalI18n.t("已加入路由评测集。") : window.PortalI18n.t("评测集已有相同 Ground Truth。"), "success");
-      } catch (error) {
-        state.whichResident = {
-          ...state.whichResident,
-          correctionSaving: false,
-          evalMessage: error.message || String(error),
-        };
-      }
-      renderAgentList();
-    }
-
     const boundRecommendationCards = new WeakSet();
 
     function whichResidentDetailsKey(finder = state.whichResident) {
@@ -735,49 +591,6 @@ export default (() => {
         button.addEventListener("click", () => openWhichResidentFork(
           button.dataset.forkSourceResidentId || "",
         ).catch(error => window.PortalUI.toast(error.message || error, "error")));
-      });
-      root.querySelector("[data-which-resident-correction-toggle]")?.addEventListener("click", () => {
-        const opening = !state.whichResident.correctionOpen;
-        state.whichResident = {
-          ...state.whichResident,
-          correctionOpen: opening,
-          correctionSearchQuery: opening ? "" : state.whichResident.correctionSearchQuery,
-          correctionSearchResults: opening ? [] : state.whichResident.correctionSearchResults,
-          correctionSearchError: "",
-          evalMessage: "",
-        };
-        renderAgentList();
-        if (opening) searchRoutingEvalResidents("").catch(() => {});
-      });
-      const correctionForm = root.querySelector("[data-which-resident-correction-form]");
-      correctionForm?.addEventListener("submit", event => {
-        event.preventDefault();
-        submitRoutingEvalCorrection(event.currentTarget).catch(() => {});
-      });
-      correctionForm?.querySelector("input[name='resident_search']")?.addEventListener("input", event => {
-        const query = String(event.currentTarget.value || "").slice(0, 300);
-        state.whichResident.correctionSearchQuery = query;
-        state.whichResident.correctionResidentId = "";
-        state.whichResident.correctionResidentTitle = "";
-        scheduleRoutingEvalResidentSearch(query);
-      });
-      correctionForm?.querySelectorAll("[data-routing-eval-resident-id]").forEach(button => {
-        button.addEventListener("click", () => {
-          const residentId = String(button.dataset.routingEvalResidentId || "").trim();
-          const resident = state.whichResident.correctionSearchResults.find(item => (
-            String(item?.resident_id || "") === residentId
-          )) || {};
-          state.whichResident.correctionResidentId = residentId;
-          state.whichResident.correctionResidentTitle = String(resident.title || residentId);
-          state.whichResident.correctionSearchQuery = String(resident.title || residentId);
-          renderAgentList();
-        });
-      });
-      correctionForm?.querySelector("select[name='ground_truth_action']")?.addEventListener("change", event => {
-        state.whichResident.correctionAction = String(event.currentTarget.value || "open");
-      });
-      correctionForm?.querySelector("textarea[name='rationale']")?.addEventListener("input", event => {
-        state.whichResident.correctionRationale = String(event.currentTarget.value || "").slice(0, 1200);
       });
     }
 

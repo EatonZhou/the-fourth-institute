@@ -282,23 +282,6 @@
           }
         ]
       },
-      "resident_semantic_search": {
-        "included": false,
-        "requested_included": false,
-        "default_applicable": true,
-        "kind": "runtime_feature",
-        "default_enabled": null,
-        "resolved_default_enabled": null,
-        "default_source": "not_included",
-        "effective_enabled": null,
-        "readiness": "not_included",
-        "missing_requirements": [],
-        "code_required_by": [],
-        "runtime_required_by": [],
-        "code_requires": [],
-        "runtime_requires": [],
-        "code_required_by_details": []
-      },
       "robolab": {
         "included": false,
         "requested_included": false,

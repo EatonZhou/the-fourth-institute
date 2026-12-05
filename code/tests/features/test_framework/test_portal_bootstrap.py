@@ -23,7 +23,7 @@ def test_dry_run_lists_profiles_and_does_not_create_environment(tmp_path):
     """安装 dry-run 列出组件准备步骤，不创建虚拟环境"""
     environment = tmp_path / "portal-venv"
     result = subprocess.run(
-        [sys.executable, str(BOOTSTRAP), "install", "test", "provider", "embeddings",
+        [sys.executable, str(BOOTSTRAP), "install", "test", "provider", "article",
          "--venv", str(environment), "--dry-run"],
         cwd=ROOT, text=True, capture_output=True, check=True,
     )
@@ -31,9 +31,8 @@ def test_dry_run_lists_profiles_and_does_not_create_environment(tmp_path):
     assert "requirements.txt" in result.stdout
     assert "requirements-test.txt" in result.stdout
     assert "npm run setup:js" in result.stdout
-    assert "install_portal_embedding_model.py" in result.stdout
     assert "prepare_agent_runtimes.py" in result.stdout
-    assert "requirements-society-service.txt" in result.stdout
+    assert "latexmk" in result.stderr
 
 
 def test_windows_and_macos_provider_dry_run_uses_runtime_preparation(tmp_path, monkeypatch, capsys):
@@ -243,18 +242,6 @@ def test_windows_install_requires_wheels_unless_source_builds_requested(tmp_path
     assert "--only-binary=:all:" in capsys.readouterr().out
     assert script["main"]([*args, "--allow-source-builds"]) == 0
     assert "--only-binary=:all:" not in capsys.readouterr().out
-    assert not environment.exists()
-
-
-def test_macos_embeddings_attempts_current_wheels(tmp_path, monkeypatch, capsys):
-    """不按历史 ONNX 版本预先拒绝 macOS；由 pip 判断可安装性。"""
-    script = runpy.run_path(str(BOOTSTRAP))
-    monkeypatch.setattr(script["platform"], "system", lambda: "Darwin")
-    environment = tmp_path / "portal-venv"
-    args = ["install", "embeddings", "--venv", str(environment), "--dry-run"]
-
-    assert script["main"](args) == 0
-    assert "requirements-society-service.txt" in capsys.readouterr().out
     assert not environment.exists()
 
 

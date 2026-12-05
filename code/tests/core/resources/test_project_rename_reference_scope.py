@@ -24,7 +24,7 @@ def rename(world):
 
 def registry_rows():
     with portal_database(schema='resource_registry').snapshot() as c:
-        tables={'registry_documents',*collection_tables().values()}
+        tables=set(collection_tables().values())
         rows=[tuple(row) for table in sorted(tables) for row in c.execute(
             f'SELECT collection,document_id,document_json,xmin::text FROM {table}').fetchall()]
         return sorted(rows,key=lambda row:row[:2])
@@ -34,11 +34,11 @@ def test_real_registry_fields_and_opaque_tool_remain_distinct(world):
     registry = get_registry_store()
     record = {'id': 'article_eeeeeeeeeeee', 'title': 'Old', 'project_ids': ['Old', 'OldX'],
               'config': {'project_ids': ['Old'], 'Old': 'Old'}, 'description': 'Old', 'roots': []}
-    with registry.writer('article','repo','opaque_extension') as w:
+    with registry.writer('article','repo','article_restorations') as w:
         w.put('article', record['id'], record)
         w.put('repo','repo_eeeeeeeeeeee', {**record, 'id':'repo_eeeeeeeeeeee', 'checkouts':[]})
         w.put('article','article_ffffffffffff', {**record, 'id':'article_ffffffffffff', 'project_ids':['OldX']})
-        w.put('opaque_extension','Old', record)
+        w.put('article_restorations','Old', record)
     from management_portal.resources.tool_storage import get_tool_store
     tools = get_tool_store()
     tool = {'resource_id':'tool_eeeeeeeeeeee','resource_type':'tool','name':'Old','version':1,
@@ -58,7 +58,7 @@ def test_real_registry_fields_and_opaque_tool_remain_distinct(world):
         assert after['title'] == after['description'] == 'Old'
         assert after['config'] == record['config']
     assert tools.get('tool',tool['resource_id']) == tool
-    stable = lambda rows: [r for r in rows if r[:2] in [('article','article_ffffffffffff'),('opaque_extension','Old')]]
+    stable = lambda rows: [r for r in rows if r[:2] in [('article','article_ffffffffffff'),('article_restorations','Old')]]
     assert stable(registry_rows()) == stable(before)  # includes xmin
     assert result.tables['resource_registry.article_registration_records'] == 1
     assert result.tables['resource_registry.project_registration_records'] == 1
@@ -70,20 +70,46 @@ def test_real_registry_fields_and_opaque_tool_remain_distinct(world):
     assert stable(registry_rows()) == stable(before)
 
 
+def test_rename_without_article_registry_owner(world, monkeypatch):
+    from management_portal.resources import registry_store
+
+    owners = [(feature, owner) for feature, owner in registry_store.feature_registry_owners()
+              if 'article' not in owner['tables']]
+    monkeypatch.setattr(registry_store, 'feature_registry_owners', lambda: owners)
+    change = project_rename.ProjectRename('Old', 'New', world['old_root'], world['old_root'])
+    preview = project_rename.rewrite_database(change, project_rename.Rewriter(change), apply=False)
+    assert 'article' not in preview.registry
+    assert preview.registry[project_registry.COLLECTION] == {project_registry.DOCUMENT_ID}
+    assert rename(world).tables == preview.tables
+
+
 def test_workbench_current_and_published_relations_leave_version_content_and_archive(world):
     from management_portal.workbench.store import Store
     store = Store()
     store.install()
+    def snapshot():
+        with store.database.snapshot() as c:
+            return {r['revision']: (r['project_ids'], r['content'], r['xmin'])
+                    for r in c.execute("""SELECT revision,project_ids,to_jsonb(v)-'project_ids' AS content,
+                        xmin::text AS xmin FROM versions v WHERE app_id='app-e2'""")}
+
     with store.database.transaction() as c:
-        c.execute("INSERT INTO apps VALUES ('app-e2','alice','e2',3,2,now(),now(),'menu')")
-        for rev in (1,2,3):
-            c.execute("INSERT INTO versions VALUES ('app-e2',%s,'Old','Old','Old','',now())",(rev,))
-            c.execute("INSERT INTO projects VALUES ('app-e2',%s,'Old')",(rev,))
-        before = [tuple(r) for r in c.execute("SELECT *,xmin::text FROM versions WHERE app_id='app-e2' ORDER BY revision")]
-    rename(world)
-    with store.database.snapshot() as c:
-        assert [tuple(r) for r in c.execute("SELECT revision,project_id FROM projects WHERE app_id='app-e2' ORDER BY revision")] == [(1,'Old'),(2,'New'),(3,'New')]
-        assert [tuple(r) for r in c.execute("SELECT *,xmin::text FROM versions WHERE app_id='app-e2' ORDER BY revision")] == before
+        c.execute("""INSERT INTO apps(id,actor,builtin,revision,published,created_at,updated_at,navigation)
+                     VALUES ('app-e2','alice','e2',3,1,now(),now(),'menu')""")
+        for rev, ids in [(1, ['OA', 'Old', 'OldX']), (2, ['Old']), (3, ['New', 'Old', 'OldX'])]:
+            c.execute("""INSERT INTO versions(app_id,revision,title,description,html,path,updated_at,project_ids)
+                         VALUES ('app-e2',%s,'Old','Old','Old','',now(),%s)""", (rev, ids))
+    before = snapshot()
+    change = project_rename.ProjectRename('Old', 'New', world['old_root'], world['old_root'])
+    preview = project_rename.rewrite_database(change, project_rename.Rewriter(change), apply=False)
+    assert preview.tables['workbenches.versions'] == 2
+    assert snapshot() == before
+    assert rename(world).tables == preview.tables
+    after = snapshot()
+    assert after[1][0] == ['New', 'OA', 'OldX']
+    assert after[3][0] == ['New', 'OldX']
+    assert after[2] == before[2]  # Even the archived row's xmin stays unchanged.
+    assert {rev: row[1] for rev, row in after.items()} == {rev: row[1] for rev, row in before.items()}
 
 
 def test_permission_owner_preserves_principals_evidence_and_unrelated_scheme(world):

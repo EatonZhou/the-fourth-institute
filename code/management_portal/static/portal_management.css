@@ -6,7 +6,7 @@
 .managementCreationPermissions { border-top:1px solid var(--border); padding-top:12px; }
 .managementExecutionGroup { display:grid; gap:14px; margin-top:16px; }
 .managementExecutionGroup h3 { margin:0; color:var(--muted); font-size:12px; font-weight:650; }
-.managementExecutionGroup [data-embeddings-status], .managementExecutionGroup [data-telepus-status], .managementExecutionGroup [data-wall-scheduling-status] { margin:0; color:var(--muted); font-size:12px; line-height:1.5; overflow-wrap:anywhere; }
+.managementExecutionGroup [data-telepus-status], .managementExecutionGroup [data-wall-scheduling-status] { margin:0; color:var(--muted); font-size:12px; line-height:1.5; overflow-wrap:anywhere; }
 [data-management-telepus] { display:grid; gap:8px; }
 [data-management-telepus][hidden] { display:none; }
 .managementDays { display:inline-flex; align-items:center; gap:6px; flex:0 0 auto; font-size:13px; }

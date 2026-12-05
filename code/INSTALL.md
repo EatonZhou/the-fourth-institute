@@ -170,7 +170,6 @@ Linux 退役先对照[服务账号清单](docs/deployment-configuration.md#linux
 | DeepSeek DSH 运行时 | npm 的 `@deepseek-ai/dsh`、`@deepseek-ai/dsh-llm` 和 `@deepseek-ai/cordis` | Provider 更新器分别解析前两包的 `next` 版本，按选定 LLM 包的 peer dependency 安装 Cordis，将版本写入运行时清单 | 制备或更新 DSH 账号运行时时 |
 | Claude Code | PyPI 的 `claude-agent-sdk`，以及 GitHub 上 `anthropics/claude-agent-sdk-python` 同一发布标签里记录的命令行版本 | 随所选的 SDK 发布版本 | 添加 Claude 账号，或执行 Provider 更新时 |
 | OpenCode | GitHub `anomalyco/opencode` 的发布标签源码压缩包，以及 npm 的构建编译器 | 版本和压缩包的 SHA-256 写在 `execution/providers/opencode_sdk_build.py` 里，摘要不符时构建失败 | 启用 OpenCode Provider 并构建运行时时 |
-| Resident 搜索使用的嵌入模型 | HuggingFace 的 `Qdrant/paraphrase-multilingual-MiniLM-L12-v2-onnx-Q` | 提交版本和模型文件的 SHA-256 写在 `scripts/install_portal_embedding_model.py` 里 | 运行该脚本时；没有安装模型时 Resident 搜索不启用嵌入检索 |
 | 论文阅读器前端 | npm，按目录里的 `package-lock.json` 安装 | 锁文件 | 在 `management_portal/features/paper/reader_app` 里重新构建时；仓库已带构建输出，不重新构建就不下载 |
 | 浏览器自动化测试运行时（TAU） | npm 的 Playwright 包及其匹配的 Chromium | `management_portal/features/test_framework/tau_runtime/package-lock.json` | 在服务测试工作台的实例里安装该可选运行时时；基础安装和普通 `test` 安装不包含它 |
 

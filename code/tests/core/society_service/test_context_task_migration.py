@@ -41,6 +41,10 @@ def test_claim_input_and_terminal_history_survive_offline_cutover(monkeypatch):
             )
             connection.execute(f"""CREATE TABLE {ctx}.embedding_jobs AS SELECT resident_id,'failed'::text AS status,
                 reason,attempts,created_at,updated_at,available_at,'model error'::text AS last_error FROM {ctx}.summary_jobs""")
+            connection.execute(
+                f"INSERT INTO {ctx}.embedding_jobs SELECT 'pending', 'queued', reason, attempts, "
+                f"created_at, updated_at, available_at, '' FROM {ctx}.embedding_jobs"
+            )
             connection.execute(f"""CREATE TABLE {search}.jobs(search_id text PRIMARY KEY,surface text,status text,
                 deleted boolean,created_by text,created_at timestamptz,updated_at timestamptz,refreshed_at timestamptz,
                 run_generation bigint,error text,step text,progress bigint,batch_count bigint,
@@ -75,14 +79,19 @@ def test_claim_input_and_terminal_history_survive_offline_cutover(monkeypatch):
             connection.execute(f"UPDATE {search}.jobs SET created_by='alice'")
             assert migration.migrate(connection) == {
                 work.SUMMARY: 1,
-                work.EMBEDDING: 1,
+                migration.LEGACY_EMBEDDING: 2,
                 searches.KIND: 1,
             }
             assert migration.migrate(connection) == {searches.KIND: 0}
+            pending = connection.execute(
+                f"SELECT * FROM {schema('business_tasks')}.tasks WHERE task_id='pending:legacy'"
+            ).fetchone()
+            assert pending["state"] == "cancelled" and pending["ended_at"] is not None
+            assert pending["kind"] == "resident-embedding"
             rows = {
                 r["kind"]: r
                 for r in connection.execute(
-                    f"SELECT * FROM {schema('business_tasks')}.tasks"
+                    f"SELECT * FROM {schema('business_tasks')}.tasks WHERE task_id <> 'pending:legacy'"
                 )
             }
             assert len(rows) == 3
@@ -94,7 +103,7 @@ def test_claim_input_and_terminal_history_survive_offline_cutover(monkeypatch):
                 claim["progress"]["claim_id"],
             ) == ("running", 3, "holder", "claim")
             assert claim["payload"]["evidence"] == {"source": {}}
-            embedding = rows[work.EMBEDDING]
+            embedding = rows[migration.LEGACY_EMBEDDING]
             assert (
                 embedding["state"],
                 embedding["ended_at"],
@@ -146,37 +155,3 @@ def test_current_holder_can_extend_unexpired_claim(context):
 
 
 from tests.support.resident_context_test_support import context as context
-
-
-def test_disabled_embeddings_leave_no_queue_and_enabling_recovers_changed_fingerprint(
-    context, monkeypatch
-):
-    from tests.support.resident_context_test_support import A, process_one_embedding
-
-    context.source.records = context.source.records[:1]
-    monkeypatch.setattr(
-        type(context), "embeddings_available", property(lambda self: False)
-    )
-    context.sync_catalog()
-    context.store.write_work_summary(A, A, {"current_focus": "first"}, [], {})
-    assert context.store.enqueue_embedding_backfill() == 0
-    with context.store.read() as c:
-        assert work.latest(c, work.EMBEDDING, A) is None
-    monkeypatch.setattr(
-        type(context), "embeddings_available", property(lambda self: True)
-    )
-    assert context.store.enqueue_embedding_backfill() == 1
-    assert process_one_embedding(context)["result"] == "embedded"
-    assert context.store.enqueue_embedding_backfill() == 0
-    with context.store.transaction() as c:
-        c.execute(
-            "UPDATE resident_embeddings SET source_fingerprint='old' WHERE resident_id=%s",
-            (A,),
-        )
-    assert context.store.enqueue_embedding_backfill() == 1
-    with context.store.read() as c:
-        rows = c.execute(
-            f"SELECT state FROM {work.table()} WHERE kind=%s ORDER BY created_at",
-            (work.EMBEDDING,),
-        ).fetchall()
-    assert [row["state"] for row in rows] == ["succeeded", "queued"]

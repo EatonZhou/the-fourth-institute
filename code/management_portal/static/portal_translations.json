@@ -3939,10 +3939,6 @@
     "en": "Apply the reviewed business changes before rebuilding projections",
     "zh-CN": "在重建投影之前应用已审核的业务变更"
   },
-  "Apply 到知识库": {
-    "en": "Apply to knowledge base",
-    "zh-CN": "Apply 到知识库"
-  },
   "ApplyLineageChanges 需要至少一项修改": {
     "en": "ApplyLineageChanges requires at least one change",
     "zh-CN": "ApplyLineageChanges 需要至少一项修改"
@@ -13919,10 +13915,6 @@
     "en": "archive id required",
     "zh-CN": "需要 archive id"
   },
-  "archive job not found": {
-    "en": "archive job not found",
-    "zh-CN": "未找到 archive 任务"
-  },
   "arguments 必须是最大 64 KB 的 JSON 对象": {
     "en": "arguments must be a JSON object of at most 64 KB",
     "zh-CN": "arguments 必须是最大 64 KB 的 JSON 对象"
@@ -16058,14 +16050,6 @@
   "invalid Knowledge file address": {
     "en": "invalid Knowledge file address",
     "zh-CN": "无效的 Knowledge 文件地址"
-  },
-  "invalid KnowledgeArchiveAgent payload": {
-    "en": "invalid KnowledgeArchiveAgent payload",
-    "zh-CN": "无效的 KnowledgeArchiveAgent 载荷"
-  },
-  "invalid KnowledgeArchiveAgent response": {
-    "en": "invalid KnowledgeArchiveAgent response",
-    "zh-CN": "无效的 KnowledgeArchiveAgent 响应"
   },
   "invalid Lineage id": {
     "en": "invalid Lineage id",
@@ -24947,10 +24931,6 @@
     "en": "Cancel registration failed: {p0}",
     "zh-CN": "取消登记失败：{p0}"
   },
-  "取消纠正": {
-    "en": "Cancel correction",
-    "zh-CN": "取消纠正"
-  },
   "取消编辑": {
     "en": "Cancel editing",
     "zh-CN": "取消编辑"
@@ -27062,10 +27042,6 @@
   "已刷新合同": {
     "en": "Contract refreshed",
     "zh-CN": "已刷新合同"
-  },
-  "已加入路由评测集。": {
-    "en": "Added to the routing evaluation set.",
-    "zh-CN": "已加入路由评测集。"
   },
   "已加载": {
     "en": "Loaded",
@@ -29607,10 +29583,6 @@
     "en": "Submission failed:",
     "zh-CN": "提交失败："
   },
-  "提交并加入评测集": {
-    "en": "Submit and add to evaluation set",
-    "zh-CN": "提交并加入评测集"
-  },
   "提交当前内容": {
     "en": "Submit current content",
     "zh-CN": "提交当前内容"
@@ -29622,10 +29594,6 @@
   "提交记录": {
     "en": "Commit history",
     "zh-CN": "提交记录"
-  },
-  "提交路由 Ground Truth": {
-    "en": "Submit routing Ground Truth",
-    "zh-CN": "提交路由 Ground Truth"
   },
   "提供手动事件“{p0}”。": {
     "en": "Provide the manual event “{p0}”.",
@@ -29682,10 +29650,6 @@
   "搜索名称、ID、路径或描述": {
     "en": "Search name, ID, path, or description",
     "zh-CN": "搜索名称、ID、路径或描述"
-  },
-  "搜索名称、Lineage 或 Resident ID": {
-    "en": "Search name, Lineage, or Resident ID",
-    "zh-CN": "搜索名称、Lineage 或 Resident ID"
   },
   "搜索工作台名称或描述": {
     "zh-CN": "搜索工作台名称或描述",
@@ -31879,10 +31843,6 @@
     "en": "View this Resident's Menu",
     "zh-CN": "查看此 Resident 的 Menu"
   },
-  "查看此归档任务": {
-    "en": "View this archived task",
-    "zh-CN": "查看此归档任务"
-  },
   "查看此知识条目": {
     "en": "View this knowledge entry",
     "zh-CN": "查看此知识条目"
@@ -32431,10 +32391,6 @@
     "en": "Submitting, waiting for acceptance receipt",
     "zh-CN": "正在提交，等待受理回执"
   },
-  "正在搜索可访问的完整 Resident 目录…": {
-    "en": "Searching accessible full Resident directory…",
-    "zh-CN": "正在搜索可访问的完整 Resident 目录…"
-  },
   "正在更新 ·": {
     "en": "Updating ·",
     "zh-CN": "正在更新 ·"
@@ -32703,10 +32659,6 @@
     "en": "Body",
     "zh-CN": "正文"
   },
-  "正确的 Resident": {
-    "en": "Correct Resident",
-    "zh-CN": "正确的 Resident"
-  },
   "此 Resident 当前没有连接的时间或文件 Event；运行状态仍来自所属 Lineage。": {
     "en": "This Resident currently has no connected time or file Events; running status still comes from its Lineage.",
     "zh-CN": "此 Resident 当前没有连接的时间或文件 Event；运行状态仍来自所属 Lineage。"
@@ -32902,10 +32854,6 @@
   "没有匹配的下游": {
     "en": "No matching downstream",
     "zh-CN": "没有匹配的下游"
-  },
-  "没有匹配的可访问 Resident。": {
-    "en": "No matching accessible Resident.",
-    "zh-CN": "没有匹配的可访问 Resident。"
   },
   "没有匹配的工作台": {
     "zh-CN": "没有匹配的工作台",
@@ -33578,10 +33526,6 @@
   "生命周期": {
     "en": "Lifecycle",
     "zh-CN": "生命周期"
-  },
-  "生成/更新草稿": {
-    "en": "Generate/update draft",
-    "zh-CN": "生成/更新草稿"
   },
   "生成中…": {
     "en": "Generating…",
@@ -34419,10 +34363,6 @@
     "en": "Remove this workspace without deleting disk files",
     "zh-CN": "移除此工作区，不删除磁盘文件"
   },
-  "移除此归档附件": {
-    "en": "Remove this archive attachment",
-    "zh-CN": "移除此归档附件"
-  },
   "移除附件": {
     "en": "Remove attachment",
     "zh-CN": "移除附件"
@@ -34822,10 +34762,6 @@
   "纠正内容（可留空）": {
     "en": "Correction (optional)",
     "zh-CN": "纠正内容（可留空）"
-  },
-  "纠正并加入评测集": {
-    "en": "Correct and add to evaluation set",
-    "zh-CN": "纠正并加入评测集"
   },
   "组件": {
     "en": "Component",
@@ -36063,10 +35999,6 @@
     "en": "Evidence",
     "zh-CN": "证据"
   },
-  "评测集已有相同 Ground Truth。": {
-    "en": "The evaluation set already has the same Ground Truth.",
-    "zh-CN": "评测集已有相同 Ground Truth。"
-  },
   "诊断未完整取得，请查看各段错误。": {
     "en": "Diagnosis was not fully obtained, please check the errors in each section.",
     "zh-CN": "诊断未完整取得，请查看各段错误。"
@@ -36474,14 +36406,6 @@
   "请选择有效日期": {
     "en": "Choose a valid date",
     "zh-CN": "请选择有效日期"
-  },
-  "请选择正确的 Resident。": {
-    "en": "Please select the correct Resident.",
-    "zh-CN": "请选择正确的 Resident。"
-  },
-  "请选择要写入的草稿。": {
-    "en": "Please select the draft to write to.",
-    "zh-CN": "请选择要写入的草稿。"
   },
   "请选择项目": {
     "en": "Please select a project",

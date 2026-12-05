@@ -61,13 +61,9 @@
       .residentEntryRunning .portalNavRowStatus { display: inline-block; width: 6px; height: 6px; margin: 0 1px 1px; vertical-align: middle; box-shadow: none; }
       .whichResidentPanel { display: grid; gap: 8px; padding: 9px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel-2); }
       .whichResidentPanel[hidden] { display: none; }
-      .whichResidentPanel form { display: grid; gap: 7px; }
-      .whichResidentPanel textarea { width: 100%; resize: vertical; min-height: 60px; border: 1px solid var(--border); border-radius: 7px; background: var(--panel); color: var(--text); padding: 8px; font: inherit; font-size: 11px; }
-      .whichResidentPanel form > button,
       .whichResidentActions button,
       .whichResidentAdviceActions button,
-      .whichResidentForkAdvice button,
-      .whichResidentCorrectionControls button {
+      .whichResidentForkAdvice button {
         border: 1px solid var(--border);
         border-radius: 6px;
         background: var(--panel);
@@ -78,7 +74,6 @@
         line-height: 1.25;
         cursor: pointer;
       }
-      .whichResidentPanel form > button { background: var(--accent); color: var(--on-accent); border-color: transparent; }
       .whichResidentStatus { color: var(--muted); font-size: 10.5px; line-height: 1.45; }
       .whichResidentStatus.error { color: var(--danger); }
       .whichResidentRequest { display: grid; gap: 3px; min-width: 0; color: var(--muted); font-size: 10.5px; line-height: 1.45; overflow-wrap: anywhere; }
@@ -93,19 +88,6 @@
       .whichResidentAdviceActions button.recommended { border-color: var(--accent); color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, var(--panel)); }
       .whichResidentForkAdvice { display: grid; gap: 3px; padding: 7px; border-left: 3px solid var(--accent-2); background: color-mix(in srgb, var(--accent-2) 8%, transparent); font-size: 10px; }
       .whichResidentForkAdvice small { color: var(--muted); }
-      .whichResidentCorrectionControls { display: flex; gap: 6px; }
-      .whichResidentCorrectionForm { display: grid; gap: 7px; padding: 8px; border: 1px solid var(--border); border-radius: 7px; background: var(--panel); }
-      .whichResidentCorrectionForm strong { font-size: 11px; }
-      .whichResidentCorrectionForm label { display: grid; gap: 4px; color: var(--muted); font-size: 9px; }
-      .whichResidentCorrectionForm select, .whichResidentCorrectionForm input[type="search"] { width: 100%; min-width: 0; border: 1px solid var(--border); border-radius: 7px; background: var(--panel-2); color: var(--text); padding: 7px; font: inherit; font-size: 10px; }
-      .whichResidentCorrectionSelected { display: flex; flex-wrap: wrap; gap: 4px; align-items: baseline; color: var(--muted); font-size: 9px; }
-      .whichResidentCorrectionSelected span { overflow-wrap: anywhere; }
-      .whichResidentCorrectionResults { display: grid; gap: 4px; max-height: 210px; overflow: auto; }
-      .whichResidentCorrectionResults button { display: grid; gap: 2px; width: 100%; min-width: 0; padding: 7px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel-2); color: var(--text); text-align: left; cursor: pointer; }
-      .whichResidentCorrectionResults button.selected { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, var(--panel)); }
-      .whichResidentCorrectionResults strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      .whichResidentCorrectionResults small, .whichResidentCorrectionResults span, .whichResidentCorrectionSearchState { color: var(--muted); font-size: 9px; line-height: 1.35; overflow-wrap: anywhere; }
-      .whichResidentCorrectionSearchState.error { color: var(--danger); }
       /* Chatroom (decision_a6bebf4ac283) */
       .chatroomCardWrap { min-width: 0; }
       .chatroomCardMenu {

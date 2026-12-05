@@ -3,10 +3,11 @@
 from datetime import timedelta
 
 from psycopg.types.json import Jsonb
-from management_common import embedding_feature
 from management_common.portal.database import _database_schema
 from management_portal.resources import semantic_search_storage as searches
-from management_portal.society_service.resident_context.tasks import SUMMARY, EMBEDDING
+from management_portal.society_service.resident_context.tasks import SUMMARY
+
+LEGACY_EMBEDDING = "resident-embedding"
 
 
 def _exists(c, name):
@@ -65,9 +66,8 @@ def _insert(
 
 
 def _residents(c, schema, now):
-    embeddings_enabled = embedding_feature.enabled()
     converted = {}
-    for kind, old in ((SUMMARY, "summary_jobs"), (EMBEDDING, "embedding_jobs")):
+    for kind, old in ((SUMMARY, "summary_jobs"), (LEGACY_EMBEDDING, "embedding_jobs")):
         source = f"{schema}.{old}"
         if not _exists(c, source):
             continue
@@ -111,12 +111,11 @@ def _residents(c, schema, now):
             if phase in ("preparing", "running"):
                 error = error or "interrupted by task migration"
                 due = now
-            if kind == EMBEDDING and state == "queued" and not embeddings_enabled:
-                # Legacy rows also acted as invalidation flags while embedding was disabled.
-                # On enable, the owner compares the actual embedding model and source revision.
+            if kind == LEGACY_EMBEDDING and state == "queued":
+                # Preserve unprocessed legacy work as terminal history.
                 progress["previous_updated_at"] = updated.isoformat()
                 state, updated, due = "cancelled", now, now
-                error = error or "Embedding disabled at migration"
+                error = error or "Resident embedding retired"
             _insert(
                 c,
                 kind,

@@ -6201,7 +6201,6 @@ modules:
   - tests/core/society_service/test_resident_deletion_record.py
   - tests/core/society_service/test_resident_delivery_receipts.py
   - tests/core/society_service/test_resident_discovery_internal_contract.py
-  - tests/core/society_service/test_resident_embeddings_optional.py
   - tests/core/society_service/test_resident_event_scope.py
   - tests/core/society_service/test_resident_execution_completion.py
   - tests/core/society_service/test_resident_execution_forks.py

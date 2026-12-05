@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Show or change which Resident or Lineage a Portal application gives its work to.
 
-Applications: knowledge_archive, resident_discovery, resident_summary, notice_classifier,
+Applications: knowledge_archive, resident_discovery, resident_summary,
 semantic_search:<surface>, resource_chat:<resource_type> and tau. Every change
 names the revision it was read at, so two maintainers cannot overwrite each
 other. TAU must be paused before its target Lineage changes and is resumed

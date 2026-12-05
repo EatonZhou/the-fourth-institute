@@ -184,11 +184,8 @@ def test_instruction_records_read_and_write_both_column_types(column_type):
 
 
 RESIDENT_CONTEXT_COLUMNS = {
-    "work_summaries": ("source_versions",),
-    "work_summary_layers": ("layers", "maintenance"),
-    "snapshots": ("message_ids_json",),
-    "routing_eval_cases": ("ground_truth_json", "tags_json"),
-    "routing_eval_submissions": ("predicted_json",),
+    "work_summaries": ("source_versions", "layers", "maintenance"),
+    "residents": ("message_ids_json",),
     "service_state": ("value_json",),
 }
 
@@ -207,7 +204,7 @@ def test_resident_context_documents_read_and_write_native_json():
                         "branch_delta": "", "route_when": [], "avoid_when": []}
     assert (summary["revision"], summary["summary"], summary["source_versions"]) == (1, expected_summary, {"m": "3"})
     with store.read() as connection:
-        layers = connection.execute("SELECT layers FROM work_summary_layers WHERE resident_id=%s", (RESIDENT,)).fetchone()[0]
+        layers = connection.execute("SELECT layers FROM work_summaries WHERE resident_id=%s", (RESIDENT,)).fetchone()[0]
         assert layers["recent"]["current_focus"] == "a�b"
         assert "summary_json" not in column_types(connection, "work_summaries", ("summary_json",))
 
@@ -232,13 +229,6 @@ def test_resident_context_documents_read_and_write_native_json():
     store.fail_job(job, "failed", retry_at="2026-10-16T00:00:00Z")
     assert store.summary_job(RESIDENT)["evidence_json"] == {}
 
-    case = {"case_id": "case_a", "query": "q", "ground_truth": {"resident_id": RESIDENT}, "tags": ["t"]}
-    assert store.add_routing_eval_case(case)["added"] is True
-    assert store.add_routing_eval_case({**case, "case_id": "case_b"}) == {"case_id": "case_a", "added": False}
-    store.record_routing_eval_submission({
-        "submission_id": "sub_a", "query": "q", "predicted": [RESIDENT], "ground_truth_resident_id": RESIDENT,
-        "ground_truth_action": "deliver", "submitted_by": "tester",
-    })
     assert store.hold_worker_lease("one", ttl_seconds=60) is True
     assert store.hold_worker_lease("two", ttl_seconds=60) is False
     assert store.worker_lease()["holder"] == "one"

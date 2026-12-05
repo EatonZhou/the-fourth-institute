@@ -3,7 +3,7 @@
 :module: resident.identity
 """
 
-from tests.support.resident_context_test_support import prepare_due, process_one_embedding
+from tests.support.resident_context_test_support import prepare_due
 from tests.support.family_work_summaries_test_support import SUMMARY, setup_work
 import pytest
 

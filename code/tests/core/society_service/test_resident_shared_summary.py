@@ -4,7 +4,7 @@
 """
 import pytest
 
-from tests.support.resident_context_test_support import prepare_due, process_one_embedding
+from tests.support.resident_context_test_support import prepare_due
 from tests.support.resident_context_test_support import context, A, B, C, WRITER, _summarize
 from tests.support.family_work_summaries_test_support import SUMMARY, setup_work
 from tests.support.family_familize_test_support import lineage, charters, future_creation_store, resident
@@ -49,14 +49,9 @@ def test_facade_and_internal_search_use_authored_summary_without_global_rewrite(
     internal = context.search(actor="caller", query="登录", resident_ids=[A])["results"]
     assert internal[0]["summary"] == authored["summary"]
     assert "登录" in internal[0]["summary_text"]
-    for _ in range(10):
-        if process_one_embedding(context) is None:
-            break
-    assert C in context.store.vectors(context.embedder.model_version)
     work.update_facade_summary(roles["steward"][0], C,
                                      summary={**SUMMARY, "current_focus": "紫晶导出完成"},
                                      source_versions=inputs["source_versions"])
-    assert C not in context.store.vectors(context.embedder.model_version)
     assert context.search_directory(actor="caller", query="紫晶")["results"][0]["resident_id"] == C
     with pytest.raises(ValueError, match="Steward"):
         context.request_rebuild(actor="caller", resident_id=C)
@@ -121,23 +116,6 @@ def test_family_roles_separate_discovery_visibility_from_summary_writers(lineage
     assert source.global_summary_resident_ids(ids) == {outsider}
     ok("Unfamilize", {"lineage_id": lineage, "family_id": family["family_id"]})
     assert source.global_summary_resident_ids([member, outsider]) == {member, outsider}
-
-
-def test_summary_changed_while_embedding_is_reindexed_instead_of_losing_update(context, monkeypatch):
-    """生成向量期间摘要被修改时本次结果作废并重新索引，更新不丢失"""
-    context.source.records = context.source.records[:1]
-    context.sync_catalog()
-    context.store.write_work_summary(A, A, SUMMARY, [], {})
-    embed = context.embedder.embed_document
-    def change_during_embedding(text):
-        context.store.write_work_summary(A, A, {**SUMMARY, "current_focus": "新进展"}, [], {})
-        return embed(text)
-    monkeypatch.setattr(context.embedder, "embed_document", change_during_embedding)
-    assert process_one_embedding(context)["result"] == "superseded"
-    assert A not in context.store.vectors(context.embedder.model_version)
-    monkeypatch.setattr(context.embedder, "embed_document", embed)
-    assert process_one_embedding(context)["result"] == "embedded"
-    assert A in context.store.vectors(context.embedder.model_version)
 
 
 def test_discovery_forgets_only_recorded_removals(lineage, monkeypatch):

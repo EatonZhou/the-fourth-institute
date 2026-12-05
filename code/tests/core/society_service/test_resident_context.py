@@ -3,8 +3,7 @@
 The worker syncs the catalog, notices conversation changes and prepares
 evidence; the ``resident-summary`` duty holder claims prepared jobs, reads
 their evidence and submits summaries; searches answer with the caller's
-read access.  Real PostgreSQL; SocietyService reads and the embedding model
-are replaced.
+read access.  Real PostgreSQL; SocietyService reads are replaced.
 
 :module: resident.identity
 :importance: P2
@@ -68,9 +67,9 @@ def test_expired_catalog_worker_cannot_upsert_or_purge_after_takeover(context: R
 
 
 def test_catalog_sync_queues_new_residents_and_deletes_missing_ones(context: ResidentContext) -> None:
-    """Resident 目录同步为新 Resident 排队摘要与向量，移除消失的 Resident
+    """Resident 目录同步为新 Resident 排队摘要，移除消失的 Resident
 
-    首次同步为每个 Resident 排一份完整摘要和一份向量任务；目录不变时不再排队；目录中消失的 Resident 变为非活动并丢弃其任务。
+    首次同步为每个 Resident 排一份完整摘要；目录不变时不再排队；目录中消失的 Resident 变为非活动并丢弃其任务。
 
     :design: decision_d19b9909a674
     """
@@ -140,7 +139,7 @@ def test_resident_projection_rebuild_preserves_summary_version_until_authoritati
 def test_a_removed_resident_is_forgotten_at_once_and_an_unreadable_one_kept(context: ResidentContext) -> None:
     """已删除的Resident立即清除摘要，未删除但无法读取的Resident保留
 
-    删除的Resident在下一次发现同步时清除摘要及向量；仅无法读取但未删除的Resident保留。
+    删除的Resident在下一次发现同步时清除摘要；仅无法读取但未删除的Resident保留。
 
     :design: decision_8fe87d812a4c
     """
@@ -158,7 +157,7 @@ def test_a_removed_resident_is_forgotten_at_once_and_an_unreadable_one_kept(cont
     context.source.records.append(_record(B, "Chat composer"))
     context.sync_catalog()
     assert (context.store.resident(B)["active"], context.store.resident(B)["generation"]) == (True, 1)
-    # Deleted: its summary and vector go at the next sync.
+    # Deleted: its summary goes at the next sync.
     context.source.records = context.source.records[:1]
     context.source.removed.add(B)
     assert context.sync_catalog()["purged"] == 1
@@ -527,10 +526,10 @@ def test_one_worker_holds_the_lease_until_it_expires() -> None:
     assert store.worker_lease() == {}
 
 
-def test_the_worker_pass_syncs_prepares_and_embeds(context: ResidentContext) -> None:
-    """发现 worker 一轮完成目录同步、证据准备与向量计算
+def test_the_worker_pass_syncs_and_prepares(context: ResidentContext) -> None:
+    """发现 worker 一轮完成目录同步与证据准备
 
-    一轮执行同步目录、检查对话、准备证据并计算一个向量。
+    一轮执行同步目录、检查对话、准备证据。
 
     :design: decision_d19b9909a674
     """

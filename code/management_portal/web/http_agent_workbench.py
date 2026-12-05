@@ -90,21 +90,6 @@ class AgentWorkbenchHttp:
         resident_ids = payload.get("resident_ids") if isinstance(payload.get("resident_ids"), list) else []
         return self._json_result(request, lambda: ResidentDiscoveryClient().contexts(actor=actor, resident_ids=resident_ids))
 
-    def discovery_routing_residents_search(self, request, payload, actor):
-        return self._json_result(request, lambda: ResidentDiscoveryClient().search_directory(
-            actor=actor, query=str(payload.get("query") or ""), limit=int(payload.get("limit") or 30),
-        ))
-
-    def discovery_routing_submit(self, request, payload, actor):
-        return self._json_result(request, lambda: ResidentDiscoveryClient().submit_routing_eval_correction(
-            actor=actor,
-            query=str(payload.get("query") or ""),
-            predicted=payload.get("predicted") if isinstance(payload.get("predicted"), list) else [],
-            ground_truth_resident_id=str(payload.get("ground_truth_resident_id") or ""),
-            ground_truth_action=str(payload.get("ground_truth_action") or ""),
-            rationale=str(payload.get("rationale") or ""),
-        ))
-
     def discovery_recommend_latest(self, request, payload, actor):
         return self._json_result(request, lambda: resident_recommendation_backend.latest_recommendation(actor=actor))
 
@@ -340,8 +325,6 @@ class AgentWorkbenchHttp:
             http_auth._principal_route("POST", "/api/agent-workbench/resident-discovery/recommend", self.post_route(self.discovery_recommend), "agent-workbench-resident-discovery"),
             http_auth._principal_route("POST", "/api/agent-workbench/resident-discovery/recommend/latest", self.post_route(self.discovery_recommend_latest), "agent-workbench-resident-discovery"),
             http_auth._principal_route("POST", "/api/agent-workbench/resident-discovery/recommend/result", self.post_route(self.discovery_recommend_result), "agent-workbench-resident-discovery"),
-            http_auth._principal_route("POST", "/api/agent-workbench/resident-discovery/routing-evals/residents/search", self.post_route(self.discovery_routing_residents_search), "agent-workbench-resident-discovery"),
-            http_auth._principal_route("POST", "/api/agent-workbench/resident-discovery/routing-evals/submit", self.post_route(self.discovery_routing_submit), "agent-workbench-resident-discovery"),
             http_auth._principal_route("POST", "/api/agent-workbench/resident-discovery/search", self.post_route(self.discovery_search), "agent-workbench-resident-discovery"),
             RouteDefinition("POST", "/api/agent-workbench/local-terminal/start", self.post_route(self.post_local_terminal_start), "agent-workbench-local-terminal"),
             RouteDefinition("POST", "/api/agent-workbench/local-terminal/input", self.post_route(self.post_local_terminal_input), "agent-workbench-local-terminal"),
