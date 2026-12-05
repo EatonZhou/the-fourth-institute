@@ -56,10 +56,14 @@ def collector_state(monkeypatch, tmp_path):
     monkeypatch.setattr(paper_collection_jobs, "PAPER_COLLECTOR_WORK_ROOT", tmp_path)
     monkeypatch.setattr(paper_collection_jobs, "_paper_collection_job_by_id", lambda _: deepcopy(job))
 
-    def save(_, patch):
+    def save(job_id, patch):
+        updated_at = paper_collection_jobs._now()
+        # The observation copy captures the business payload. Persist the
+        # same transition for the real lease and retention readers.
+        paper_state_store.merge("collector_jobs", job_id, {**patch, "updated_at": updated_at})
         updates.append(deepcopy(patch))
         job.update(deepcopy(patch))
-        job["updated_at"] = paper_collection_jobs._now()
+        job["updated_at"] = updated_at
         return deepcopy(job)
 
     monkeypatch.setattr(paper_collection_jobs, "_set_paper_collection_job", save)
@@ -105,8 +109,13 @@ def install_native(monkeypatch, message, before_return=None):
     return mock
 
 
-def test_canonical_full_request_receipt_and_existing_count(monkeypatch, collector):
+def test_canonical_full_request_receipt_and_existing_count(monkeypatch, collector, tmp_path):
     """论文收集发送完整未截断的请求，完成后记录实际输入、回复和用量消息回执"""
+    from datetime import timedelta
+    from management_common.database.time import instant
+    from management_common.tasks.store import read_task
+    from tests.support.retention_consumers_test_support import artifact
+
     job, updates, _, index = collector
     job["direction"] += "约束" * 700 + "尾部禁止联网"
     native = install_native(monkeypatch, json.dumps(output(job)))
@@ -115,6 +124,12 @@ def test_canonical_full_request_receipt_and_existing_count(monkeypatch, collecto
     request = json.loads(native.call_args.kwargs["prompt"].split("本次请求 JSON：\n")[1])
     assert request == {k: job[k] for k in ("job_id", "direction", "max_papers")}
     assert job["status"] == "done" and job["registered_count"] == 0
+    with paper_state_store.database().read() as connection:
+        task = read_task(connection, "paper-collection", job["job_id"])
+    assert task["state"] == "succeeded" and task["lease_owner"] is None
+    stored = paper_state_store.collection_job(job["job_id"])
+    assert task["ended_at"] == instant(stored["updated_at"])
+    assert artifact(tmp_path / job["job_id"])["eligible_at"] == task["ended_at"] + timedelta(days=7)
     assert job["results"][0]["title"] == "Attention Is All You Need"
     assert job["invocation"]["input_message_id"] == "msg_actual"
     assert job["invocation"]["reply_message_ids"] == ["msg_reply"]
@@ -222,12 +237,29 @@ def test_terminal_job_is_not_replayed(monkeypatch, collector, status):
     assert not updates
 
 
-def test_deleted_while_running_is_not_marked_done(monkeypatch, collector):
+def test_deleted_while_running_is_not_marked_done(monkeypatch, collector, tmp_path):
     """运行中被删除的论文收集任务不会被标为完成"""
-    job, *_ = collector
-    install_native(monkeypatch, json.dumps(output(job)), lambda _: job.update(status="deleted", deleted=True))
+    from datetime import timedelta
+    from management_common.database.time import instant
+    from management_common.tasks.attempts import attempt_scope
+    from management_portal.features.paper.job_records import claim_now
+    from tests.support.retention_consumers_test_support import artifact
+
+    job, updates, *_ = collector
+    path = tmp_path / job["job_id"]
+    install_native(monkeypatch, json.dumps(output(job)),
+                   lambda _: paper_collection_jobs.delete_paper_collection_job({"job_id": job["job_id"]}, ACTOR))
     paper_collection_jobs._run_paper_collection_job(job["job_id"])
-    assert job["status"] == "deleted"
+    assert not any(patch.get("status") == "done" for patch in updates)
+    assert artifact(path)["eligible_at"] is None
+    with paper_state_store.database().transaction() as connection:
+        attempt = claim_now(connection, "paper-collection", job["job_id"], 30)
+    assert attempt and attempt["cancel_requested_at"]
+    with attempt_scope(attempt):
+        paper_collection_jobs.cancel_task(job["job_id"], attempt["payload"])
+    stored = paper_state_store.collection_job(job["job_id"])
+    assert stored["deleted"] and stored["status"] == "cancelled"
+    assert artifact(path)["eligible_at"] == instant(stored["updated_at"]) + timedelta(days=7)
 
 
 def test_resume_observes_confirmed_input_without_new_turn(monkeypatch, collector):
