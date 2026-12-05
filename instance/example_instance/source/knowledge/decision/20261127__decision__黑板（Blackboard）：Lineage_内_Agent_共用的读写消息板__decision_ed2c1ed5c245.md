@@ -4,19 +4,20 @@ type: decision
 project: AI员工
 created_at: '2026-11-27'
 version:
-  number: 1
+  number: 3
   created_at: "2026-11-27"
   created_by:
     user: ""
     agent: "resident_9edb49ed68fb"
-  updated_at: "2026-11-26T18:10:03Z"
+  updated_at: "2026-12-05T05:12:49Z"
   updated_by:
     user: ""
-    agent: "resident_9edb49ed68fb"
+    agent: "resident_e8b66d1ae69d"
 importance: 7
 ai_generated: false
 links:
-  source: []
+  source:
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/blackboard_storage.py
   related:
   - decision_4adcc1ff2f2c
   - decision_71ba0494b93e
@@ -47,6 +48,8 @@ Agent 之间已有两类直接通信：`DeliverMessage` 把一条消息交给某
 黑板是 Lineage 图中的一种对象（种类 `blackboard`），由 `ApplyLineageChanges` 创建、配置和删除，随 Lineage 保存、迁移和删除（decision_4adcc1ff2f2c 的扩展约束：先定义端口、内容结构、编译产物和恢复边界）。它没有输入输出端口，不参与 Packet 传播。
 
 对象配置：`title`、`description`（说明这块黑板用来放什么、什么时候该读；黑板的存在不自动进入 Resident 的上下文，Resident 通过 `GetLineage` 读取 Lineage 定义中的黑板对象与 `attach` 连线，或由任务说明指明 `board_id`，再用 `ListBoardEntries` 读取）、`retention`（见下）。
+
+黑板定义由 lineage_nodes 中的 blackboard 节点与 lineage_components 行保存，attach、watch 由 lineage_edges 保存。blackboard_entries 按 board_id 随节点级联删除。写入按黑板取得事务级 advisory lock，再计算序号、条目数和总字节数。读者位置经公共阅读状态接口保存在 board:<id> 键下。
 
 ## 连接
 

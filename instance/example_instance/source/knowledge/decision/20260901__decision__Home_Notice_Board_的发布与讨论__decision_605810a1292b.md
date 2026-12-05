@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-01'
 version:
-  number: 26
+  number: 28
   created_at: "2026-09-01"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T13:38:38Z"
+  updated_at: "2026-12-05T05:12:50Z"
   updated_by:
     user: ""
-    agent: "resident_6199a7a36480"
+    agent: "resident_e8b66d1ae69d"
 importance: 8
 metaness: 1
 ai_generated: false
@@ -20,7 +20,6 @@ links:
   source:
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/isa.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/notice_board/backend.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/notice_board/classifier.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/notice_board/templates/notice_board_home.html
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/notice_board/static/notice_board_home.js
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/notice_board/static/notice_board_home.css
@@ -36,6 +35,7 @@ links:
   supersedes: []
   derived_from: []
 ---
+
 # Home Notice Board 的发布与讨论
 
 Notice Board 是 Portal 所有登录用户共享的公告与讨论区，位于 Home 首页 Get Me Aligned 区域的一个子面板中。用户在这里发布 Bug、需求、发布说明和闲谈，其他人阅读、回复，并通过未读标记知道哪些帖子有新动态。
@@ -87,7 +87,7 @@ Notice Board 是 Portal 所有登录用户共享的公告与讨论区，位于 H
 | `chat` | 闲谈 |
 | `other` | 其他 |
 
-- 用户发布时选择的分类立即生效。后台分类器还会读取帖子内容并给出自动分类；它只更新分类字段，不改标题、正文、作者或通知版本。
+- 用户发布时选择的分类立即生效。作者可以手动修改分类。
 
 - 页面用 `notification_revision` 表示当前读到的帖子版本；版本生成与已读位置推进遵循 decision_3e063aac15b3。Home 只在读取详情后回报实际展示的版本，不提供“标为未读”按钮；Agent 可使用 `UpdatePostReadVersion` 的该项能力。
 
@@ -102,7 +102,6 @@ Notice Board 是 Portal 所有登录用户共享的公告与讨论区，位于 H
 | Home 面板片段（`notice_board_home.html`、`static/notice_board_home.{css,js}`） | 分类筛选、详情与发帖对话框、未提交的草稿；作为 Notice Board 功能的 `web.home_panel` 插入 Home，登记为 Get Me Aligned 的子面板（decision_00546e28e1e0） |
 | Notice Board 后端（`management_portal/features/notice_board/backend.py`） | 帖子、回复、已读记录、置顶与精华标记 |
 | 上传服务 | 保存帖子图片的字节 |
-| 自动分类器（`management_portal/features/notice_board/classifier.py`） | 在后台读取帖子内容并修改分类 |
 | User Mailbox | 接收帖子和回复中的提及事件 |
 
 发布一篇帖子的流程：
@@ -111,28 +110,15 @@ Notice Board 是 Portal 所有登录用户共享的公告与讨论区，位于 H
 2. 每张图片先通过 Portal 的通用上传通道上传，用途标为 `post_image`。上传服务校验格式、大小和像素数，返回图片地址 `/api/uploads/<upload_id>`，页面把它写进正文。
 3. 页面调用 `CreatePost`。后端校验长度，在一个数据库事务中保存帖子，并把作者的已读版本设为当前版本。
 4. 页面收到新帖子后刷新列表并打开详情。
-5. 后端把分类任务放进队列，任务带着帖子内容的指纹。分类完成时，只有指纹仍与帖子当前内容一致才写入结果，这样作者在分类期间修改过的帖子保留新内容对应的分类。
-6. 后端扫描正文中的提及，为每个被提及的用户生成事件，交给这位用户的 Mailbox。
+5. 后端扫描正文中的提及，为每个被提及的用户生成事件，交给这位用户的 Mailbox。
 
-帖子、回复、管理标记和已读记录保存在 PostgreSQL 的 `notice` schema 中，每个业务动作在一个事务内提交或整体回滚。帖子创建、修改和删除提交后，ResourceService 同步统一资源登记，并通知权限系统：创建时把帖子放到 R 树“共享”下并记录作者为创建者，删除时把它移出权限树。同步失败明确返回 `resource.mutation_post_commit_failed`、`domain_committed: true` 和帖子 ID，原业务记录已经提交，调用者须先核对原对象再恢复投影，不能重复创建帖子。分类任务在 `pending`（等待）或 `claiming`（已被领取）状态时遇到进程重启，会被重新领取；每个任务最多尝试 5 次，之后标为失败。自动分类由经过认证的 Portal 服务主体（kind=service、id=portal）在系统入口触发 Portal System 中“Notice Board 自动分类”Function Block 的 Event，再由 Effect 调用 DeliverMessage 交给配置的分类 Resident；结果继续由同一服务主体观察，不借用帖子作者或指定用户名的权限。
-
-分类 Event 与 Effect 的关闭状态由 Lineage 持久保存，均通过 SetComponentPaused 的 `paused: true|false` 控制。关闭任一节点，或绑定、连线缺失时，分类任务保留在 durable 队列中等待，不消耗五次尝试额度；帖子仍能正常发布和手工选分类。恢复开启后处理原任务，内容指纹仍须匹配。触发过程中遇到暂停，已产生的 Event 和 Trigger Path 保存到任务中，恢复只观察这一条流程，不重复触发。流程已投递的消息继续按原 message_id 等待；流程终态失败则保留错误和路径，供检查。
-
-分类任务取得流程句柄或输入消息 ID 后，使用原句柄观察进展。输入仍在执行或回复投影尚未就绪时保持等待状态，不将正常等待记成超时错误，也不重新提交输入。传输异常保留错误；错误变化、恢复正常等待以及确定终态时更新任务，流程失败同时保存最新失败回执。成功完成或因帖子内容变化而放弃应用分类时清除此前观察错误。
-
-分类任务由 Notice Board 的专属任务存储保存，以帖子 ID 标识；任务状态、内容指纹、租约、重试信息与原流程/输入句柄共同构成持久进度。已完成、失败和取消记录保留，不因状态终结删除；帖子已不存在也不抹去任务证据。任务领取及状态合并在同一属主事务内串行化，恢复使用原句柄，不重投已经提交的请求。只读导出保留所选任务的完整状态与原修订信息，导出动作不改变任务或重新提交调用。存储由显式安装准备，普通构造、查询和观察不补建表。
-
-任务业务字段未变化时不写任务存储，也不刷新 updated_at。
-
-任务修订事实由Notice Board自行保存，与任务更新在同一事务提交；只读导出读取该属主事实。临时维护机制不属于安装声明或发行内容。观察节拍保存在进程内的单调时钟中，每条任务分别控制；默认每五秒观察一次，环境配置最小两秒。其间继续推进其他就绪任务；新请求与停止信号可唤醒等待。进程重启可以立即观察原句柄，仍不重放输入。实际领取租约、提交重试次数和必要恢复期限继续持久化；这些有业务含义的变化不按无变化写入处理。该节拍不构成跨进程单次观察保证。
-
-应用配置只指定承担者，图中的组件以 client_key `system:notice_classifier:event`、`system:notice_classifier:effect` 定位。Event 必须经唯一 route 进入该 Effect，Effect 的 target 端点必须指向当前配置的 Resident；改标题不改变绑定，切换承担者时须显式更新图中连线。不在应用配置中另存一个开关。
+帖子、回复及帖子上的管理标记和初始已读版本由 Notice 保存，个人的已读版本经公共阅读状态接口保存，每个业务动作在一个事务内提交或整体回滚。帖子创建、修改和删除提交后，ResourceService 同步统一资源登记，并通知权限系统：创建时把帖子放到 R 树“共享”下并记录作者为创建者，删除时把它移出权限树。同步失败明确返回 `resource.mutation_post_commit_failed`、`domain_committed: true` 和帖子 ID，原业务记录已经提交，调用者须先核对原对象再恢复投影，不能重复创建帖子。分类由作者在发帖或编辑时选择。
 
 ## 指令与限制
 
 页面和 Agent 都通过 HATG 指令读写 Notice Board。指令清单、参数、结果、默认授权及已读版本更新规则统一见 decision_3e063aac15b3；本 Design 保留面板反馈、分类流程、存储和图片边界。
 
-图片通过通用上传通道写入，页面通过 `/api/uploads/<upload_id>` 读取。所有登录用户都能读取用途为 `post_image` 的上传，因为帖子本身对所有登录用户可见。较早帖子中的图片地址 `/api/notice-board/image?image_id=<图片 ID>` 继续可以读取。Notice 将这些历史图片的原始文档、单行修订和集合修订保存在自己的数据库表中。选集导出跟随所选帖子及其回复中实际引用的本站历史图片。离线恢复旧备份时，安装事务核对重复副本的内容和修订，遇到冲突即终止并保留来源。
+图片通过通用上传通道写入，页面通过 `/api/uploads/<upload_id>` 读取。所有登录用户都能读取用途为 `post_image` 的上传，因为帖子本身对所有登录用户可见。迁移时，无法恢复的历史图片引用标为“原图已丢失”。
 
 数量和长度限制：
 

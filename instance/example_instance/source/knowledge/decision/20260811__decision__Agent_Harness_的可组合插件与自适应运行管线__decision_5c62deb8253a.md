@@ -4,22 +4,21 @@ type: decision
 project: AI员工
 created_at: '2026-08-11'
 version:
-  number: 46
+  number: 47
   created_at: "2026-08-11"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T08:29:16Z"
+  updated_at: "2026-12-05T05:12:47Z"
   updated_by:
     user: ""
-    agent: "resident_6199a7a36480"
+    agent: "resident_e8b66d1ae69d"
 importance: 9
 metaness: 3
 ai_generated: true
 links:
   source:
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/harness/settings.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/harness/effectiveness.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/harness/early_compaction.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/harness/jev.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/harness/isa_tool.py
@@ -51,6 +50,9 @@ links:
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/providers/kimi_code_client.py
   - /opt/tfi/the-fourth-institute-dev/code/tests/core/execution/test_turn_input_during_turn.py
   - /opt/tfi/the-fourth-institute-dev/code/tests/core/test_claude_turn_steer.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/harness/turn.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/harness/retention.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/harness/reference_index.py
   related:
   - decision_6c2f91a7d84e
   - decision_91eb3626d323
@@ -62,7 +64,6 @@ links:
   - decision_3e8c2a7f91d4
   - decision_b3cf5f83de9b
   - decision_6ad0384e020d
-  - decision_fd760e898f9a
   supersedes: []
   derived_from: []
 ---
@@ -94,7 +95,7 @@ Agent Harness 是包在一次模型生成外面的一组可选插件。Portal �
 
 - **Resident 的 Harness 设置只有 `mode` 和 `features` 两个字段。** `mode` 为 `auto`（自动策略）或 `manual`（固定计划）；`features` 以插件 ID 为键，保存每个插件的配置。设置通过 `UpdateResidentSettings` 的 `agent_harness` 字段修改（decision_d19b9909a674），其他顶层字段会被拒绝。整个设置缺失时按 `auto` 处理。
 - **插件用 `enabled` 开关启用。** 某个插件的配置省略 `enabled` 时，按它是否在默认启用集合中决定。`timing` 指定运行时机：`before_turn`（turn 前）、`after_tool_batch`（Portal 工具批次之后）或 `both`。空插件 ID、非对象配置、未登记的插件 ID 和未知参数都被拒绝。只提供 turn 前钩子的插件固定在调用 Provider 前运行；去重、卸载和工具图片治理固定在 `after_tool_batch`；`early_context_compaction` 不保存 `timing` 设置。
-- **执行层收到的配置必须写明 `mode`。** 这份配置还可以带内部字段 `policy_overrides`（策略参数的覆盖值），用户设置中不出现这个字段；只有带完整实验标记的配对实验请求才能使用它，并且每个值都要在可调参数的安全范围内（decision_fd760e898f9a）。出现其他未知字段时拒绝执行。
+- **执行层收到的配置必须写明 `mode`。** `features` 保存本次插件配置。配置校验拒绝未知字段。
 - **`manual` 模式直接使用用户配置。** 用户没有写到的默认启用插件自动补为启用。
 - **`auto` 模式由自动策略决定本 turn 的计划。** 规则见下文“自动策略怎样选择插件”。自动策略出错时，本 turn 按 `manual` 规则运行。
 - **两种模式都受能力约束。** 见下一节。
@@ -104,7 +105,7 @@ Agent Harness 是包在一次模型生成外面的一组可选插件。Portal �
 - **每个 Provider 声明自己的能力。** 声明写在 Provider 目录的 `AgentProvider.harness` 中，另有两项由目录里已有的字段推出（见“能力一览”）。能力的名字说的是能力本身，例如 `portal_tools`、`native_tool_events`，不带 Provider 的名字。
 - **每个插件声明自己需要的能力。** 插件类上的 `requires` 是一组备选，每个备选是一组必须同时具备的能力；任一备选满足，插件就可以进入计划。没有声明的插件在所有 Provider 上都可用。有几个独立部分的插件（例如既处理工具图片、又限定输入图片清晰度的媒体插件）把每个部分写成一个备选，运行时各部分再各自检查。
 - **协调器统一按能力取舍。** 计划里启用了某个插件、而当前 Adapter 不具备它需要的能力时，这个插件不运行，计划中保留它并写明原因 `requires_<能力名>`，例如 `requires_portal_tools`。原因取插件第一个备选（它的主要工作方式）里缺的那项能力。`manual` 和 `auto` 两种模式都这样处理。
-- **原因出现在三个地方。** `agent_harness_prepared` 与 `agent_harness_completed` 事件的插件报告里（`lifecycle` 为 `plan`，`status` 为 `skipped`）；自动策略决定的 `unavailable_features` 中；效果账本这次观察的信号里。两个事件还带上本次 Adapter 的能力列表 `capabilities`。这类原因每个 turn 都一样，活动记录里不重复显示。
+- **能力不足的原因写入计划和运行报告。** 自动策略用 `unavailable_features` 记录缺少的能力。`agent_harness_prepared` 与 `agent_harness_completed` 的插件报告记录 `lifecycle=plan` 和 `status=skipped`，两个事件也带有本次 Adapter 的 `capabilities`。
 - **Harness 的代码里没有任何 Provider 名称判断。** 只有某一个 Provider 具备的能力，也通过能力声明表达。测试会扫描 `harness*.py`，出现 Provider 名称的字符串即失败；唯一的例外是下文的策略参数表，它按 Provider 存放数值。
 - **设置页显示的可用插件由能力推出。** `runtime_capabilities` 中的 `harness_features` 等于“需要的能力都已具备的插件”，同时给出 `harness_capabilities`。没有任何 Provider 手写插件清单。Resident Menu Harness 分栏里的“允许开启 sub agent”开关同样只在 `harness_capabilities` 含 `subagents` 时出现。
 
@@ -171,7 +172,7 @@ Agent Harness 是包在一次模型生成外面的一组可选插件。Portal �
 
 ## 自动策略怎样选择插件
 
-自动策略的接口是 `AdaptiveHarnessPolicy`，当前实现是 `AdaptiveHarnessController`。它读取本 turn 的信号，给出计划，并在 turn 结束后记录效果。**所有 Provider 走同一条选择路径**：先按信号选出想用的插件，再去掉当前 Adapter 做不到的，并记下原因。
+自动策略的接口是 `AdaptiveHarnessPolicy`，当前实现是 `AdaptiveHarnessController`。它读取本 turn 的信号并给出计划，在 turn 结束时更新后续轮次的冷启动提示。**所有 Provider 走同一条选择路径**：先按信号选出想用的插件，再去掉当前 Adapter 做不到的，并记下原因。
 
 **策略使用的信号**：上下文压力、上一 turn 的工具调用数和输出量、是否刚开一个新会话、提示长度（约 24,000 token 以上算长提示）、提示中是否出现统一资源地址、工作目录是否是代码仓库且任务像是改代码、本 turn 的输入图片、本 turn 会不会有 Portal 工具，以及前几个 turn 留下的“保持”标记（例如大输出、重复读取、图片或探索碎片化还需要继续关注几个 turn）。
 
@@ -179,7 +180,7 @@ Agent Harness 是包在一次模型生成外面的一组可选插件。Portal �
 - **工具调用数、输出量、重复读取和碎片化来自循环治理插件的账本。** 所以各 Provider 都要有 `native_tool_events`，这些信号才不是空的。
 - **“本 turn 会有 Portal 工具”按能力和 turn 的性质判断。** 计划是在工具挂载之前做的；Adapter 具备 `portal_tools`、并且这是一个 Resident turn（总会挂载 `hatg_instruction`）或会话已经见过 Harness 工具时，就算有。
 
-**选择规则**（所有单元格相同；单元格只改变下文“各 Provider 的策略参数”中的取值）：
+**自动选择规则**如下。
 
 | 插件 | 何时选用 |
 | --- | --- |
@@ -213,7 +214,7 @@ Agent Harness 是包在一次模型生成外面的一组可选插件。Portal �
 | `high_tool_load_calls` | 32 | 上一 turn 的工具调用数达到多少算工具负载高 |
 | `granularity_reminders_during_turn` | 开 | 能在运行中提醒的 Provider，合并读取的建议是否由循环治理在发现碎片化读取时提醒（关时用常驻提示）。只管合并读取；失败循环、上下文压力、Provider 无进展等提醒照常在运行中发出 |
 
-**参数按日常使用演化。** 每个 Provider 与负载族的组合是一个单元格，单元格可以在一小部分会话上试用改了一个参数的版本，每天比较后回滚、拒绝或建议采用，采用由人确认；见 decision_fd760e898f9a。卸载阈值（`offload_trigger_bytes`，64 KiB）、降低推理强度的压力（`reasoning_downgrade_pressure_percent`，52%）也是这张表里的参数。下面的取值是各 Provider 的起点，单元格的冠军在它之上覆盖。
+**自动计划沿用内置默认策略。** 卸载阈值和推理强度调整阈值由默认策略给出。当前轮的上下文压力和工具使用信号参与选择。
 
 当前单独取值的有两项。`compaction_max_context_tokens`：Claude Code 40 万、DSH 20 万。`granularity_reminders_during_turn`：Claude Code、DSH、Kimi Code 为关，Codex 为开。参数依据保留在策略参数表注释中。
 
@@ -237,7 +238,7 @@ Agent Harness 是包在一次模型生成外面的一组可选插件。Portal �
 | 组件 | 职责 |
 | --- | --- |
 | `AgentHarness` 协调器 | 规范配置，按能力取舍，恢复工具入口，按顺序运行插件，保存计划，汇总报告 |
-| 自动策略 | 根据本 turn 的信号和 Adapter 的能力给出计划，turn 结束后记录效果 |
+| 自动策略 | 根据本 turn 的信号和 Adapter 的能力给出计划，turn 结束后更新后续轮次的冷启动提示 |
 | 策略参数表 | 存放各 Provider 的策略参数和依据 |
 | 插件 | 完成一项局部修改或观察，不提交业务终态 |
 | 工具批次处理 | 在 Portal 工具结果送回模型之前，按顺序经过各插件 |
@@ -316,7 +317,7 @@ Provider 结束，发布报告，异步记录策略效果
 - **Codex 新会话发送完整的工具说明，续接的会话只保留工具入口。** 报告中的指标 `jev_tool_added` 表示本 turn 新挂载的数量，`tool_schema_exposed_this_turn` 表示本 turn 是否发送了说明。
 - JEV 服务的登记方式见 decision_6c2f91a7d84e。
 
-自动策略只处理 `turn` 操作。会话的创建、分叉、释放与显式压缩不会更新自动策略的轮次状态。实验参数在配置入口校验；缺少实验身份、字段未知或值越界时直接拒绝，不会静默改为手动模式。
+自动策略只处理 `turn` 操作。会话的创建、分叉、释放与显式压缩不会更新自动策略的轮次状态。
 
 ## 原生循环治理
 
@@ -356,17 +357,11 @@ Provider 错误续跑由插件配置、Adapter 执行。用户可以关闭 `prov
 
 工具批次治理只覆盖 Portal 执行的工具。要改写 Provider 原生工具的结果，需要对应的 Adapter 先提供明确的协议；只用于展示的事件不能当作可以改写的工具结果。
 
-## 策略效果账本
+## 冷启动提示、运行报告与产物保留
 
-自动策略把效果写入 PostgreSQL 的 `harness_effectiveness` schema，Dev 与 Release 共用。完整的 `agent_harness_completed` 报告同时保存在执行活动 JSONL 中；效果账本提供可查询的插件结果、成本和质量标签。
-
-- `action_outcomes_json` 按插件及阶段记录 `applied`、`no_action`、`skipped` 或失败，以及有限的数字和布尔指标；`actual_actions_json` 只列实际采取动作的插件。批次中曾应用的动作不会被后续无事可做的原因覆盖。
-- 原生早压缩插件设置了压缩位置就算应用；实际压缩由 Provider 执行，见 AgentData 的压缩记录。
-- 手动计划记为 `production_variant=manual`、`load_family=manual`，不进入自动策略的单元格与质量信号。没有运行插件的手动轮次没有插件观察。
-- token 使用本轮增量。最新上下文和会话累计不能当成本轮消耗；明确为零不回退到累计值，缺失值需标明缺失。记录带计量版本，比较时须采用相同口径。
-- 账本按执行 ID 保留最近一次观察。重试同时更新计划、任务类别、信号、状态、成本和动作；它不表示一次执行全部尝试的总成本。终态与排队指标需结合执行记录解释。
-- 信号保存能力列表和因缺少能力未运行的插件；自动策略的跨轮状态首次写入及随后按时间清理，保留 30 天。
-- 测试使用 `PORTAL_DATABASE_NAMESPACE` 隔离数据库，不能写生产账本。观察表和 artifact 的保留期是管理员设置的 Harness 保留天数（默认 30 天，decision_25eb93d803a4）；artifact 超过保留期且没有任何对话或 operation 引用才清理，被引用的继续保留。PostgreSQL 索引记录对话载荷和 operation 中的 artifact 引用。每批最多复核 32 个过期候选，复核与文件删除期间阻止引用并发写入。索引尚未就绪、写入繁忙或查询超时时保留文件，等待下次清理。put、grant、read、search 刷新访问时间。清理由系统演化 Lineage 的产物保留 Event 触发，分批执行（decision_fd760e898f9a）。
+- **冷启动提示由 ExecutionService 持有。** 自动策略按作用域保存轮次压力、工具使用等信号的摘要，后续轮次可以用它初始化选择。写入方清理超过 45 天未更新的提示。已确定的插件计划继续由执行恢复点保存。
+- **逐轮报告随执行活动保存。** `agent_harness_completed` 在执行活动 JSONL 中保留本轮计划、能力、插件结果和观测信号。停止、失败及最终状态从执行记录读取。
+- **ExecutionService 定期清理到期的工具产物。** 保留期取执行设置 `harness_retention_days`，默认 30 天。每批最多复核 32 个候选，只删除超过保留期且没有对话载荷或 operation 引用的文件。引用索引不可用、复核超时或无法确认引用时保留文件，待下次维护。产物访问更新时间继续参与到期计算。
 
 ## 历史测试证据
 

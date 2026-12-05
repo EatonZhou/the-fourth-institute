@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-01'
 version:
-  number: 50
+  number: 53
   created_at: "2026-09-01"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T04:31:36Z"
+  updated_at: "2026-12-05T05:12:50Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_e8b66d1ae69d"
 importance: 7
 metaness: 2
 ai_generated: false
@@ -22,7 +22,6 @@ links:
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_context/store.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_context/evidence.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_context/worker.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/resident_context/embedder.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/isa/residents.py
   - resident_fbaf22f40dc6/file/workspace/duties/resident-summary.md
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/home.js
@@ -51,9 +50,10 @@ links:
   supersedes: []
   derived_from: []
 ---
-# Which Resident 的候选发现、推荐、输入预算与纠正
 
-Portal 中有大量长期存在的 Resident，每个都带着自己的对话历史和工作上下文。用户有新问题时，常常不知道该找哪一个。**Which Resident** 帮用户在自己能看到的现有 Resident 中挑选协作者：用户用一句话描述任务，Portal 先找出一组候选，再交给一个专门负责推荐的 Resident 判断应该直接打开哪一个（Open），或者从哪一个 Fork 出新的 Resident 来隔离这项任务（Fork）。推荐不准时，用户可以指出正确答案，这条纠正进入路由评测集，用来改进推荐。
+# Which Resident 的候选发现、推荐与输入预算
+
+Portal 中有大量长期存在的 Resident，每个都带着自己的对话历史和工作上下文。用户有新问题时，常常不知道该找哪一个。**Which Resident** 帮用户在自己能看到的现有 Resident 中挑选协作者：用户用一句话描述任务，Portal 先找出一组候选，再交给一个专门负责推荐的 Resident 判断应该直接打开哪一个（Open），或者从哪一个 Fork 出新的 Resident 来隔离这项任务（Fork）。
 
 推荐只在用户已经能看到的 Resident 中进行，不扩大任何可见范围；Open 和 Fork 由用户点击后通过正式入口执行，推荐本身不创建 Resident。
 
@@ -62,12 +62,11 @@ Portal 中有大量长期存在的 Resident，每个都带着自己的对话历�
 ## 基本概念
 
 - **推荐 Resident**：负责分析查询、给出推荐的普通 Resident。它由应用配置 `application_targets` 中 `resident_discovery` 一行指定（decision_6591e7793116），用户在导航中看到的 Which Resident 卡片就是它。它使用自己的运行设置（模型、推理强度、账号），推荐流程不另外覆盖。
-- **Resident 发现（Discovery）**：SocietyService 的 `resident_context` 模块，数据存于 PostgreSQL 的同名 schema。它为 Resident 保存候选摘要，按调用者权限搜索，并保存路由评测集。向量属于可选索引；默认关闭语义嵌入时，发现服务仍提供词法检索。它自己不调用模型。
+- **Resident 发现（Discovery）**：SocietyService 的 `resident_context` 模块，数据存于 PostgreSQL 的同名 schema。它为 Resident 保存候选摘要，按调用者权限搜索，使用词法检索。它自己不调用模型。
 - **候选摘要**：直接使用 Resident 的累计摘要，包括 current_focus、branch_delta、active_threads、durable_expertise、recent_results、primary_ownership、supporting_expertise、route_when、avoid_when 九个语义字段。GetResidentSummaries 读取这份内容，带 include_maintenance 时另给出内容版本；Family 成员本人维护，门面由本 Family Steward 汇总，独立 Resident 由 society.resident_summary_configuration 指定的全局摘要职责根据已完成对话维护。不把成员或门面的内容再交全局写作者改写。
 - **候选快照**：一次推荐开始时固定下来的一组候选身份、显示名称与简短职责说明，用于结果校验和刷新恢复。推荐 Resident 的提示词另带有预算的职责摘要，模型只能从本次候选 ID 中选择。
 - **Open 建议**：直接打开现有 Resident，在它当前的对话和上下文中继续。
 - **Fork 建议**：以某个候选为来源 Fork 出新 Resident，继承它有价值的上下文，同时让新任务有独立的身份和工作分支。
-- **Ground Truth 与路由评测集**：用户纠正时提交的正确 Resident 和正确动作称为 Ground Truth；发现模块把它和本次查询、推荐结果一起存入路由评测集。
 
 ## 用户看到什么
 
@@ -83,7 +82,7 @@ Portal 中有大量长期存在的 Resident，每个都带着自己的对话历�
 - **用户在普通输入框中描述任务，最多 4000 字符，后端同样检查这一上限。** 超长查询在候选搜索前拒绝，并保留原文供用户修改。 发送快捷键与普通聊天相同；这个视图中附件和资源引用入口关闭。发送被拒绝时草稿保留。
 - **一次推荐完成前不能再次发送。** 等待期间输入区显示“正在寻找合适的 Resident，请等待本次推荐完成。”，这条状态由推荐视图给出，不会显示成权限或接单问题。
 - **查询和结果以消息形式出现在消息区。** 请求 ID、消息 ID 和状态收在可展开的“请求详情”中。同一请求更新状态或出现结果时，当前面板保持用户选择的展开或收起状态；新请求重新使用默认的收起状态。展开选择只保存在当前页面内存中。加载中、没有足够匹配、失败和目录检索回退都在消息区给出反馈。这些消息是推荐请求的展示，不会写回推荐 Resident 的对话记录。
-- **刷新页面后恢复当前用户最近一次请求。** 草稿和已提交的查询分开保存；纠正始终针对已提交的那次查询。
+- **刷新页面后恢复当前用户最近一次请求。** 草稿和已提交的查询分开保存。
 
 ### 结果卡片
 
@@ -91,18 +90,8 @@ Portal 中有大量长期存在的 Resident，每个都带着自己的对话历�
 - **模型单独建议 Fork 时，另显示一张 Fork 建议卡片。** 卡片说明来源 Resident、来源 Lineage、理由和建议的新名称，并提供“Fork（推荐）”按钮。
 - **“打开”直接进入该 Resident 的对话；“Fork”打开正式的 Fork 表单。** 用户可以在 Fork 表单中检查名称和上下文方式后再创建（decision_5bf5bfbd52cb）。候选在推荐之后被删除或权限变化时，打开和 Fork 的正式入口会重新检查权限并报告失败。
 - **推荐 Resident 不能接单时，结果来自目录检索。** 消息区以“目录检索回退”标明，说明这些结果按目录匹配给出，没有经过模型分析；刷新后仍保持这一标记。
-- **按钮使用统一的紧凑样式。** 查询提交、结果动作、Fork 建议和纠正入口的按钮文字与正文同一大小；推荐状态用颜色、边框和背景区分，较长的动作名称在窄窗口中自然换行。
+- **按钮使用统一的紧凑样式。** 查询提交、结果动作和 Fork 建议的按钮文字与正文同一大小；推荐状态用颜色、边框和背景区分，较长的动作名称在窄窗口中自然换行。
 
-### 纠正
-
-- **有推荐结果时，消息区出现“纠正并加入评测集”按钮。** 展开后的表单包含：
-  - Resident 搜索框（最多 300 字符，按名称、Lineage 或 Resident ID 查找，每次最多返回 30 条）；
-  - 搜索结果列表和已选卡片（显示名称和完整 Resident ID）；
-  - 动作选择：“打开现有 Resident”（`open`）或“Fork 到 HATG”（`fork`）；
-  - 可选理由（最多 1200 字符）；
-  - “提交并加入评测集”按钮，提交中显示“提交中…”并禁用。
-- **提交结果区分两种情况。** 评测集中还没有相同 Ground Truth 时提示“已加入路由评测集”；已经存在时提示“评测集已有相同 Ground Truth”，只记录本次纠正。
-- **推荐系统不会把用户的点击当作 Ground Truth。** 只有用户主动提交纠正才会写入评测集。
 
 ### 已读确认
 
@@ -212,16 +201,14 @@ Portal 中有大量长期存在的 Resident，每个都带着自己的对话历�
 | `/recommend/result` | `resident_id`、`message_id` | 读取一次推荐的结果 |
 | `/search` | `query`、可选 `limit`、可选 `resident_ids` | 在当前用户可见范围内搜索 Resident |
 | `/contexts` | `resident_ids` | 读取指定 Resident 的候选摘要（Home 的 Agent Access 面板也用它显示摘要） |
-| `/routing-evals/residents/search` | `query`、可选 `limit` | 为纠正表单搜索 Resident |
-| `/routing-evals/submit` | `query`、`predicted`、`ground_truth_resident_id`、`ground_truth_action`、`rationale` | 提交 Ground Truth 和本次推荐结果 |
 
 应用配置只保存推荐 Resident 的稳定 ID。读取绑定时通过 `lineage_nodes` 取得它当前所属的 Lineage；Resident 转移后立即沿用新关系，不在 Resident 记录或应用配置中复制 Lineage ID。Resident、成员关系或 Lineage 已删除时，入口按不可用处理。读取这一配置不初始化或迁移整个 Lineage schema。
 
 ### 与发现模块通信
 
-Portal 通过 `ResidentDiscoveryClient` 调用 SocietyService 的 `resident` 领域：`search_residents`、`resident_routing_candidates`、`search_resident_directory`、`get_resident_contexts`、`request_resident_summary_rebuild` 与 `submit_routing_eval_correction`，每次携带调用者身份并按可见范围作答。搜索在 SocietyService 主进程执行；模型仅在安装开启了可选嵌入且依赖齐备时按需加载。SocietyService 不可用或繁忙时客户端抛出 `ResidentDiscoveryUnavailable`，页面保留查询并显示原因。
+Portal 通过 `ResidentDiscoveryClient` 调用 SocietyService 的 `resident` 领域：`search_residents`、`resident_routing_candidates`、`search_resident_directory`、`get_resident_contexts`、`request_resident_summary_rebuild`，每次携带调用者身份并按可见范围作答。搜索在 SocietyService 主进程执行；SocietyService 不可用或繁忙时客户端抛出 `ResidentDiscoveryUnavailable`，页面保留查询并显示原因。
 
-搜索默认使用词法排序，不要求本机安装 `numpy`、`onnxruntime`、`tokenizers` 或模型。语义嵌入在安装时决定：发行包带出“Resident 向量／语义搜索”时，安装程序写入 `settings/resident_embeddings.json` 开启它；源码安装用 `bootstrap_portal install embeddings` 安装依赖与模型后，在实例根目录的同一文件写入 `{"enabled": true}`。Portal Management 不提供开关或安装入口。开启后词法与向量结果融合；向量模型是 `paraphrase-multilingual-MiniLM-L12-v2` 的量化 ONNX 版本，平均池化并做 L2 归一化。模型不可用时查询退回词法结果，摘要变化后向量可重建。
+搜索使用词法排序；候选须对当前用户可见。
 
 ### 摘要怎样写成
 
@@ -237,17 +224,17 @@ Family 成员用 GetResidentSummaries（include_maintenance）读取版本与漏
 
 摘要不写测试或检查的数量，例如“28 项测试通过”“97 passed、3 skipped”。这类数字对寻找合适 Resident 的人没有帮助，摘要应写改了什么、交付了什么；实验与评测指标（成功率、延迟、样本数等）照常保留。写作说明中写明这一条，`SubmitResidentSummary` 还会检查提交内容：出现“数字 + 项/个 + 测试/用例/检查 + 通过/失败”或“数字 passed/failed/skipped”这类片段时拒绝提交，并在错误中列出这些片段，承担者删去后用同一份认领重新提交。
 
-目录只收录能接收工作的 Resident：已删除 Resident 不出现在搜索和推荐候选中，也不再更新摘要；删除后不提供恢复入口。从目录消失的 Resident 立即标为不活跃，退出搜索和推荐。每次目录同步时，发现模块再向 SocietyService 查询这些不活跃 Resident 是否已有删除记录（内部服务方法 `list_removed_discovery_residents`）：Resident 本身已删除、所在 Lineage 已删除，或者已没有它的记录，就在这次同步中删除它的摘要和向量，Portal 不保留存档。没有删除记录的 Resident 只是因为所在 Lineage 这一次读取失败才没出现在目录里，它的摘要和向量一直保留，Lineage 恢复可读后它重新出现，摘要可以继续使用。
+目录只收录能接收工作的 Resident：已删除 Resident 不出现在搜索和推荐候选中，也不再更新摘要；删除后不提供恢复入口。从目录消失的 Resident 立即标为不活跃，退出搜索和推荐。每次目录同步时，发现模块再向 SocietyService 查询这些不活跃 Resident 是否已有删除记录（内部服务方法 `list_removed_discovery_residents`）：Resident 本身已删除、所在 Lineage 已删除，或者已没有它的记录，就在这次同步中删除它的摘要，Portal 不保留存档。没有删除记录的 Resident 只是因为所在 Lineage 这一次读取失败才没出现在目录里，它的摘要一直保留，Lineage 恢复可读后它重新出现，摘要可以继续使用。
 
-`resident_context.residents` 只投影摘要检索需要的身份、标题、Lineage 名称/简介、项目、状态及调度字段；元数据指纹由这组明确字段计算。目录不保存重复的 `metadata_json`，也不保留已删除的 `goal`、`deliverable`、`origin_seed_id`。摘要、向量、证据与认领任务继续由各自的表保存，目录精简不清除已有摘要。
+`resident_context.residents` 只投影摘要检索需要的身份、标题、Lineage 名称/简介、项目、状态及调度字段；元数据指纹由这组明确字段计算。目录不保存重复的 `metadata_json`，也不保留已删除的 `goal`、`deliverable`、`origin_seed_id`。摘要、证据与认领任务继续由各自的表保存，目录精简不清除已有摘要。
 
-目录同步只为真正变化的投影生成新行版本。身份元数据、active、discovery_visible及global_summary_managed在同一UPSERT中比较并更新；全部相同的再次刷新不执行物理UPDATE。可见性或重新激活即使元数据指纹未变也须生效，不能用指纹相等提前跳过这些字段；元数据及全局摘要归属变化继续按原规则排摘要/向量任务，Family归属取消全局摘要任务。调度检查时间、租约和真实新事实仍由各自流程按需要记录。
+目录同步只为真正变化的投影生成新行版本。身份元数据、active、discovery_visible及global_summary_managed在同一UPSERT中比较并更新；全部相同的再次刷新不执行物理UPDATE。可见性或重新激活即使元数据指纹未变也须生效，不能用指纹相等提前跳过这些字段；元数据及全局摘要归属变化继续按原规则排摘要任务，Family归属取消全局摘要任务。调度检查时间、租约和真实新事实仍由各自流程按需要记录。
 
 每份全局认领有 30 分钟租约，到期未提交的退回队列。放弃或失败稍后重试，连续 6 次失败后搁置，直到该 Resident 的对话再次变化。认领记录其依据的摘要内容版本；提交时若该版本已变，拒绝旧结果并重新排队。写作运行的 Provider、模型、推理强度和账号等证据元数据保存在 snapshots，累计正文保存在 work_summary_layers，实际作者与内容修订保存在 work_summaries；换写作模型仍通过承担者运行设置或更换承担者完成。
 
 ### 权限
 
-- 候选搜索、摘要读取、打开、Fork 和纠正时的 Resident 搜索，都按当前用户分别检查权限。
+- 候选搜索、摘要读取、打开和 Fork，都按当前用户分别检查权限。
 - 推荐 Resident 只看到本次候选快照，用户对候选的可见性不会让推荐 Resident 获得更大的目录权限。
 
 ## 个人助手中的交接卡片
@@ -261,7 +248,6 @@ Family 成员用 GetResidentSummaries（include_maintenance）读取版本与漏
 - **打开对话**：进入该 Resident 的对话页面（`/lineage?resident=…&lineage=…`），适合持续合作。
 - **替我问一下**：只在有 `ask_message` 时显示。点击后在当前对话中发送一条普通用户消息，固定格式为“替我问一下 <title>（<resident_id>）：<ask_message>”，不附带当前草稿、附件或引用，草稿保留。成员收到这条明确授权后才以门面署名用 `DeliverMessage` 投递，对方的回复回到个人对话并标明来源。
 
-**纠正分流。** 纠正某个 Resident 能力描述的，沿用上文纠正流程进入共享摘要和路由评测集；属于个人习惯的，只写入个人偏好，不进入评测集。
 
 ## 相邻 Design
 
@@ -273,6 +259,6 @@ Family 成员用 GetResidentSummaries（include_maintenance）读取版本与漏
 
 ### 共享摘要的职责范围
 
-Which Resident 使用 Resident 的累计摘要作为候选资料；内容存储、历史迁移和版本防覆盖规则见 decision_d19b9909a674。本篇继续负责候选可见范围、推荐、纠正和输入预算，不另维护一份发现画像正文。
+Which Resident 使用 Resident 的累计摘要作为候选资料；内容存储、历史迁移和版本防覆盖规则见 decision_d19b9909a674。本篇继续负责候选可见范围、推荐和输入预算，不另维护一份发现画像正文。
 
 写作提示的标签随摘要记录保存。摘要维护根据对话内容、来源游标、累计增量和显式重建请求排队。提交时核对认领与摘要修订号。
