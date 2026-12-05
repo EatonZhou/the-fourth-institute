@@ -97,8 +97,24 @@ def test_slow_registration_preparation_does_not_block_other_residents(
     future_creation_store, monkeypatch, member,
 ):
     """一次注册的工作区准备很慢时不持有锁，其他 Resident 的注册照常完成"""
+    from management_portal.society_service import followup_tasks
+    from management_portal.society_service.shared.resource_index_refresh import AdapterLayer
+
+    init_index = AdapterLayer.__init__
+
+    def init_without_scanner(self, *args, **kwargs):
+        # Keep explicit registration publication while excluding periodic
+        # full-index refresh from the two registration threads' timing.
+        init_index(self, *args, **{**kwargs, "start_worker": False})
+
+    monkeypatch.setattr(AdapterLayer, "__init__", init_without_scanner)
     monkeypatch.setattr(project_folders, "project_root_for_id", lambda _: future_creation_store)
     parent = resident_domain.register_resident(_new_session_payload("Parent"), "sample_admin")
+
+    # Exercise registration with the durable scanner idle. Eager, post-commit
+    # membership work reads graph projections unrelated to preparation locks.
+    followups = []
+    monkeypatch.setattr(followup_tasks, "wake", followups.append)
     entered, release = threading.Event(), threading.Event()
     prepare = resident_workspace_domain.ensure_resident_workspace
 
@@ -124,7 +140,17 @@ def test_slow_registration_preparation_does_not_block_other_residents(
                 first.result(timeout=1)
                 pytest.fail("Registration did not reach workspace preparation")
             second = pool.submit(register, "Independent preparation")
-            assert second.result(timeout=2)["resident_id"]
+            independent_id = second.result(timeout=2)["resident_id"]
+            assert independent_id
+            if member:
+                db = resident_catalog.get_catalog().state_store.database
+                with db.read() as connection:
+                    staged = [followup_tasks.tasks.store.read_task(connection, followup_tasks.KIND, key)
+                              for key in followups]
+                assert any(row and row["state"] == "queued"
+                           and row["payload"]["operation"] == "membership"
+                           and independent_id in row["payload"]["facts"]["residents"]
+                           for row in staged)
         finally:
             release.set()
         assert first.result(timeout=3)["resident_id"]
