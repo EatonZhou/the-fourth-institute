@@ -46,6 +46,11 @@ def test_failed_branch_compensation_survives_worker_restart(future_creation_stor
     source = resident_nodes.create_lineage_resident(lid, _new_session_payload("source"), "sample_admin")["resident"]
     _append_conversation_turn(source["resident_id"], 0)
     children = []
+    inline_attempts = []
+    if error is RuntimeError:
+        # Stop at the durable handoff, after the failing fork has committed
+        # compensation but before its best-effort post-commit runner consumes it.
+        monkeypatch.setattr(lifecycle_steps_domain, "resume_resident_lifecycle_operation", inline_attempts.append)
     def fail(*args, **kwargs):
         children.append(args[5])
         raise error("attachment interrupted")
@@ -59,6 +64,8 @@ def test_failed_branch_compensation_survives_worker_restart(future_creation_stor
     assert ops.pending(rid)
     with ops.store.database.read() as c:
         key = c.execute("SELECT operation_id FROM resident_lifecycle_operations WHERE resident_id=%s", (rid,)).fetchone()[0]
+    if error is RuntimeError:
+        assert inline_attempts == [key]
     errors = []
     def apply(step_id, step):
         try:
@@ -70,6 +77,8 @@ def test_failed_branch_compensation_survives_worker_restart(future_creation_stor
     if errors:
         raise errors[0]
     assert result == rid
+    if error is RuntimeError:
+        assert not ops.pending(rid)
     assert record_domain.find_resident(rid) is None
     assert record_domain.find_resident(source["resident_id"])
 
