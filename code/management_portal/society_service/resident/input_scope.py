@@ -72,10 +72,9 @@ def select_snapshot(snapshot: dict, message_id: str, repository, resident_id: st
     state = repository.input_state(resident_id, message_id)
     final_ids = state.get("reply_message_ids", [])
     # Input state records terminal replies only. Query the durable reply relation
-    # so live intermediate messages remain visible even outside the latest page.
+    # so intermediate replies and cards recorded after the final answer are visible.
     replies = repository.replies(
         resident_id, message_id,
-        until_message_id=final_ids[-1] if final_ids else "",
         limit=max(1, min(int(history_limit or DEFAULT_HISTORY_LIMIT), MAX_HISTORY_LIMIT)),
     )
     seen = {item["message_id"] for item in replies}

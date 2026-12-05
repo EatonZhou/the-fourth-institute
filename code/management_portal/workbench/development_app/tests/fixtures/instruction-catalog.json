@@ -11,7 +11,8 @@
       "Applied plan_1e95f54595a4 stage 1: separate Resident reporting and runtime settings.",
       "Applied plan_1e95f54595a4 stage 3: provider-owned register/update field contracts.",
       "Moved the 14 notice_board and research_map capabilities to their tool modules (plan_4749d9159953).",
-      "Refreshed Resident creation, execution account and model API declarations for the unified state and AI backend use scopes."
+      "Refreshed Resident creation, execution account and model API declarations for the unified state and AI backend use scopes.",
+      "Applied the joint cutover changes to Family request routing and the CreateResident account description."
     ]
   },
   "catalog": {
@@ -2376,13 +2377,46 @@
         "streaming": false
       },
       {
-        "instruction": "RelayMessage",
+        "instruction": "RelayRequest",
         "category": "family_internal",
         "category_title": "Family 内部机制",
         "discovery_group": "internal",
         "owner": "lineage",
         "owner_title": "SocietyService",
-        "description": "转交门面请求、收下告知、改派或回复门面外发的消息。",
+        "description": "将门面已收到的原请求交给成员。",
+        "mutates": true,
+        "streaming": false
+      },
+      {
+        "instruction": "KeepFacadeNotice",
+        "category": "family_internal",
+        "category_title": "Family 内部机制",
+        "discovery_group": "internal",
+        "owner": "lineage",
+        "owner_title": "SocietyService",
+        "description": "由门面收下告知。",
+        "mutates": true,
+        "streaming": false
+      },
+      {
+        "instruction": "ReassignRequest",
+        "category": "family_internal",
+        "category_title": "Family 内部机制",
+        "discovery_group": "internal",
+        "owner": "lineage",
+        "owner_title": "SocietyService",
+        "description": "将可改派的门面请求交给新成员。",
+        "mutates": true,
+        "streaming": false
+      },
+      {
+        "instruction": "ReplyToFacadeMessage",
+        "category": "family_internal",
+        "category_title": "Family 内部机制",
+        "discovery_group": "internal",
+        "owner": "lineage",
+        "owner_title": "SocietyService",
+        "description": "回复门面的外发消息。",
         "mutates": true,
         "streaming": false
       },
@@ -3698,7 +3732,7 @@
             "name": "account_id",
             "type": "string",
             "required": false,
-            "description": "所选后端的账号路线；省略时使用命名 Backend 角色或注册默认配置，不读取调用者偏好"
+            "description": "用于执行该 Resident 的已登记账号路线"
           },
           {
             "name": "settings",
@@ -16071,141 +16105,6 @@
         ],
         "target": "lineage_id"
       },
-      "RelayMessage": {
-        "instruction": "RelayMessage",
-        "category": "family_internal",
-        "category_title": "Family 内部机制",
-        "discovery_group": "internal",
-        "owner": "lineage",
-        "owner_title": "SocietyService",
-        "description": "转交门面请求、收下告知、改派或回复门面外发的消息。",
-        "mutates": true,
-        "streaming": false,
-        "parameters": [
-          {
-            "name": "resident_id",
-            "type": "string",
-            "required": true,
-            "description": "门面 Resident"
-          },
-          {
-            "name": "message_id",
-            "type": "string",
-            "required": false,
-            "description": "门面中的原请求"
-          },
-          {
-            "name": "member_id",
-            "type": "string",
-            "required": false,
-            "description": "转交或改派的成员"
-          },
-          {
-            "name": "notice",
-            "type": "boolean",
-            "required": false,
-            "description": "由门面收下结果报告或告知"
-          },
-          {
-            "name": "continue_previous",
-            "type": "boolean",
-            "required": false,
-            "description": "附带已核定的上一轮背景"
-          },
-          {
-            "name": "reassign",
-            "type": "boolean",
-            "required": false,
-            "description": "把尚可改派的工作交给新成员"
-          },
-          {
-            "name": "reason",
-            "type": "string",
-            "required": false,
-            "description": "转交、收下告知或改派的理由"
-          },
-          {
-            "name": "reply_to_message_id",
-            "type": "string",
-            "required": false,
-            "description": "要回复的门面外发消息 ID"
-          },
-          {
-            "name": "message",
-            "type": "object",
-            "required": false,
-            "description": "回复内容，含正文或附件 content_parts",
-            "properties": {
-              "metadata": {
-                "type": "object",
-                "description": "可选business_context导航元数据，不授予权限"
-              },
-              "message_id": {
-                "type": "string"
-              },
-              "role": {
-                "type": "string",
-                "enum": [
-                  "user"
-                ]
-              },
-              "content_parts": {
-                "type": "array"
-              },
-              "quote": {
-                "type": "object",
-                "properties": {
-                  "message_id": {
-                    "type": "string"
-                  }
-                }
-              }
-            }
-          },
-          {
-            "name": "business_ref",
-            "type": "string",
-            "required": false,
-            "description": "回复的调用方业务记录"
-          }
-        ],
-        "result": [
-          {
-            "name": "status",
-            "type": "string",
-            "required": true,
-            "description": "转交结果"
-          },
-          {
-            "name": "message_id",
-            "type": "string",
-            "required": false,
-            "description": "承接或收到的消息 ID"
-          },
-          {
-            "name": "member_id",
-            "type": "string",
-            "required": false,
-            "description": "实际承接的成员"
-          },
-          {
-            "name": "previous_member_id",
-            "type": "string",
-            "required": false,
-            "description": "改派前的成员"
-          }
-        ],
-        "target": "resident_id",
-        "one_of": [
-          [
-            "message_id"
-          ],
-          [
-            "reply_to_message_id",
-            "message"
-          ]
-        ]
-      },
       "ResolveRelayedRequest": {
         "instruction": "ResolveRelayedRequest",
         "category": "family_internal",
@@ -17448,6 +17347,258 @@
           }
         ],
         "target": "api_id"
+      },
+      "RelayRequest": {
+        "instruction": "RelayRequest",
+        "category": "family_internal",
+        "category_title": "Family 内部机制",
+        "discovery_group": "internal",
+        "owner": "lineage",
+        "owner_title": "SocietyService",
+        "description": "将门面已收到的原请求交给成员。",
+        "mutates": true,
+        "streaming": false,
+        "parameters": [
+          {
+            "name": "resident_id",
+            "type": "string",
+            "required": true,
+            "description": "门面 Resident"
+          },
+          {
+            "name": "message_id",
+            "type": "string",
+            "required": true,
+            "description": "原请求"
+          },
+          {
+            "name": "member_id",
+            "type": "string",
+            "required": true,
+            "description": "承接成员"
+          },
+          {
+            "name": "continue_previous",
+            "type": "boolean",
+            "required": false,
+            "description": "附带已核定的上一轮背景"
+          },
+          {
+            "name": "reason",
+            "type": "string",
+            "required": false,
+            "description": "转交理由"
+          }
+        ],
+        "result": [
+          {
+            "name": "status",
+            "type": "string",
+            "required": true,
+            "description": "转交结果"
+          },
+          {
+            "name": "message_id",
+            "type": "string",
+            "required": false,
+            "description": "成员输入"
+          },
+          {
+            "name": "member_id",
+            "type": "string",
+            "required": false,
+            "description": "承接成员"
+          }
+        ],
+        "target": "resident_id"
+      },
+      "KeepFacadeNotice": {
+        "instruction": "KeepFacadeNotice",
+        "category": "family_internal",
+        "category_title": "Family 内部机制",
+        "discovery_group": "internal",
+        "owner": "lineage",
+        "owner_title": "SocietyService",
+        "description": "由门面收下告知。",
+        "mutates": true,
+        "streaming": false,
+        "parameters": [
+          {
+            "name": "resident_id",
+            "type": "string",
+            "required": true,
+            "description": "门面 Resident"
+          },
+          {
+            "name": "message_id",
+            "type": "string",
+            "required": true,
+            "description": "原请求"
+          },
+          {
+            "name": "reason",
+            "type": "string",
+            "required": false,
+            "description": "收下理由"
+          }
+        ],
+        "result": [
+          {
+            "name": "status",
+            "type": "string",
+            "required": true,
+            "description": "收下结果"
+          },
+          {
+            "name": "message_id",
+            "type": "string",
+            "required": false,
+            "description": "原请求"
+          }
+        ],
+        "target": "resident_id"
+      },
+      "ReassignRequest": {
+        "instruction": "ReassignRequest",
+        "category": "family_internal",
+        "category_title": "Family 内部机制",
+        "discovery_group": "internal",
+        "owner": "lineage",
+        "owner_title": "SocietyService",
+        "description": "将可改派的门面请求交给新成员。",
+        "mutates": true,
+        "streaming": false,
+        "parameters": [
+          {
+            "name": "resident_id",
+            "type": "string",
+            "required": true,
+            "description": "门面 Resident"
+          },
+          {
+            "name": "message_id",
+            "type": "string",
+            "required": true,
+            "description": "原请求"
+          },
+          {
+            "name": "member_id",
+            "type": "string",
+            "required": true,
+            "description": "新的承接成员"
+          },
+          {
+            "name": "reason",
+            "type": "string",
+            "required": false,
+            "description": "改派理由"
+          }
+        ],
+        "result": [
+          {
+            "name": "status",
+            "type": "string",
+            "required": true,
+            "description": "改派结果"
+          },
+          {
+            "name": "message_id",
+            "type": "string",
+            "required": false,
+            "description": "成员输入"
+          },
+          {
+            "name": "member_id",
+            "type": "string",
+            "required": false,
+            "description": "承接成员"
+          },
+          {
+            "name": "previous_member_id",
+            "type": "string",
+            "required": false,
+            "description": "原承接成员"
+          }
+        ],
+        "target": "resident_id"
+      },
+      "ReplyToFacadeMessage": {
+        "instruction": "ReplyToFacadeMessage",
+        "category": "family_internal",
+        "category_title": "Family 内部机制",
+        "discovery_group": "internal",
+        "owner": "lineage",
+        "owner_title": "SocietyService",
+        "description": "回复门面的外发消息。",
+        "mutates": true,
+        "streaming": false,
+        "parameters": [
+          {
+            "name": "resident_id",
+            "type": "string",
+            "required": true,
+            "description": "门面 Resident"
+          },
+          {
+            "name": "reply_to_message_id",
+            "type": "string",
+            "required": true,
+            "description": "门面外发消息 ID"
+          },
+          {
+            "name": "message",
+            "type": "object",
+            "required": true,
+            "description": "回复内容",
+            "properties": {
+              "metadata": {
+                "type": "object",
+                "description": "可选business_context导航元数据，不授予权限"
+              },
+              "message_id": {
+                "type": "string"
+              },
+              "role": {
+                "type": "string",
+                "enum": [
+                  "user"
+                ]
+              },
+              "content_parts": {
+                "type": "array"
+              },
+              "quote": {
+                "type": "object",
+                "properties": {
+                  "message_id": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "name": "business_ref",
+            "type": "string",
+            "required": false,
+            "description": "调用方业务记录"
+          }
+        ],
+        "result": [
+          {
+            "name": "status",
+            "type": "string",
+            "required": true,
+            "description": "回复结果"
+          },
+          {
+            "name": "message_id",
+            "type": "string",
+            "required": false,
+            "description": "回复 ID"
+          }
+        ],
+        "target": "resident_id"
       }
     }
   }

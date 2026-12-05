@@ -580,6 +580,15 @@ def test_reply_lookup_does_not_scan_other_agents_notices(monkeypatch):
     store.display_chat_message(agent, {**message("msg_notice_reply", "visible reply"),
         "role": "agent", "reply_to_message_id": "msg_request"})
     expected.append("msg_notice_reply")
+    card = {"type": "resource_changes", "segment_id": "segment_scope_card", "execution_id": "e",
+            "changes": [], "diff": "verified change"}
+    for reply_to, identity in (("msg_request", "msg_scoped_card"), ("msg_other", "msg_other_card")):
+        card = {**card, "segment_id": "segment_" + identity}
+        store.put_operation_record(segment_id=card["segment_id"], created_by_agent_id=agent,
+                                   segment_type="artifact", content=card, content_type="application/json")
+        store.display_chat_message(agent, {**message(identity, ""), "role": "agent",
+            "reply_to_message_id": reply_to, "content_parts": [card]})
+    expected.append("msg_scoped_card")
     # Forks may answer the same inherited input. A reply-ID index alone cannot
     # replace constraining the lookup to this conversation's occurrences.
     unrelated = json.dumps({"segment_type": "model", "content": "x" * 2048, "metadata": {

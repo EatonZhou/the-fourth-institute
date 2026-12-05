@@ -113,12 +113,12 @@ class ChatReplies:
         """
 
         return self.chat_replies_many(
-            {agent_id: {message_id: until_message_id}}, limit=limit,
+            {agent_id: {message_id: until_message_id}}, limit=limit, _include_resource_cards=True,
         ).get(agent_id, {}).get(message_id, [])
 
     def chat_replies_many(
         self, requests: Mapping[str, Mapping[str, str]], *, limit: int = 20,
-        _display_blocks: bool = False,
+        _display_blocks: bool = False, _include_resource_cards: bool = False,
     ) -> dict[str, dict[str, list[dict[str, Any]]]]:
         """Read bounded reply windows together; each input keeps its own limit and order.
 
@@ -163,6 +163,10 @@ class ChatReplies:
                 windows = [(*window, window[1]) for window in windows]
             for chunk in in_batches(windows):
                 context_predicate = "OR position.segment_type IN ('input','harness')" if _display_blocks else ""
+                resource_card = (
+                    f"OR (position.source_kind='notice' AND ({POSITION_METADATA})#>>'{{message,parts,0,type}}'='resource_changes')"
+                    if _include_resource_cards else ""
+                )
                 # Each input's newest replies by chat_message_positions_reply_idx.
                 rows = connection.execute(
                     f"""
@@ -175,7 +179,7 @@ class ChatReplies:
                         FROM chat_positions position
                         WHERE position.sequence_id=requested.sequence_id AND ((position.reply_to=requested.reply_to
                           AND position.segment_type='model'
-                          AND (position.reply_candidate OR EXISTS (
+                          AND (position.reply_candidate {resource_card} OR EXISTS (
                               SELECT 1 FROM jsonb_array_elements(
                                   COALESCE(({POSITION_METADATA})#>'{{message,parts}}', '[]'::jsonb)
                               ) part WHERE part->>'type' IN ('tool_call','tool_result')
