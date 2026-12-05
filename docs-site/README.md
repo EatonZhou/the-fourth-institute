@@ -7,13 +7,16 @@
 ```text
 docs-site/
 ├── docs/
-│   ├── index.md                     # 文档站首页（产品介绍与快速入口）
-│   ├── guide/                       # 单一事实源：9 篇标准 Markdown 指南（GitHub 直看完全正常）
+│   ├── index.md                     # 中文文档站首页（/）
+│   ├── guide/                       # 中文单一事实源：9 篇标准 Markdown 指南
+│   ├── en/
+│   │   ├── index.md                 # 英文文档站首页（/en/）
+│   │   └── guide/                   # 英文单一事实源：9 篇标准 Markdown 指南
 │   └── .vitepress/
-│       ├── config.mts               # 导航、侧边栏、中文全文搜索、Mermaid 渲染与 base 配置
-│       └── theme/                   # 人机双轨控制栏、🤖 折叠块一键复制给 AI、Mermaid 深浅色组件
+│       ├── config.mts               # 中英双语导航、侧边栏、本地全文搜索、Mermaid 渲染与 base 配置
+│       └── theme/                   # 双语人机双轨控制栏、🤖 折叠块一键复制给 AI、Mermaid 深浅色组件
 └── scripts/
-    └── generate-ai-assets.mjs       # 构建前自动生成 llms.txt、llms-full.txt 与每页 /raw/guide/*.md
+    └── generate-ai-assets.mjs       # 构建前自动生成中英文 llms.txt、llms-full.txt 与每页 /raw/**/*.md
 ```
 
 ## 内置特性

@@ -5,4 +5,5 @@ docs/.vitepress/theme/generated/
 docs/public/raw/
 docs/public/llms.txt
 docs/public/llms-full.txt
+docs/public/en/
 .DS_Store

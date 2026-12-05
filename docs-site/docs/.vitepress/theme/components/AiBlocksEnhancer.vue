@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, onMounted, watch } from 'vue'
+import { computed, nextTick, onMounted, watch } from 'vue'
 import { useData, useRoute } from 'vitepress'
 import {
   copyTextToClipboard,
@@ -8,8 +8,10 @@ import {
 } from '../composables/useDualTrack'
 
 const route = useRoute()
-const { site, frontmatter } = useData()
+const { site, frontmatter, lang } = useData()
 const { expandAllAi } = useDualTrack()
+
+const isEn = computed(() => lang.value.toLowerCase().startsWith('en'))
 
 function enhanceDetailsBlocks() {
   if (typeof window === 'undefined' || frontmatter.value.layout === 'home') return
@@ -18,6 +20,14 @@ function enhanceDetailsBlocks() {
 
   const meta = getPageAiMeta(route.path, site.value.base)
   const detailsEls = Array.from(docEl.querySelectorAll('details'))
+  const en = isEn.value
+
+  const copyLabel = en ? '📋 Copy for AI' : '📋 复制给 AI'
+  const copiedLabel = en ? '✓ Copied for AI' : '✓ 已复制给 AI'
+  const failedLabel = en ? 'Copy failed' : '复制失败'
+  const copyTitle = en
+    ? 'Copy clean Markdown of this block for your AI agent'
+    : '复制本段纯净 Markdown 给 AI Agent'
 
   detailsEls.forEach((detailsEl, idx) => {
     const summaryEl = detailsEl.querySelector('summary')
@@ -47,8 +57,8 @@ function enhanceDetailsBlocks() {
     const copyBtn = document.createElement('button')
     copyBtn.type = 'button'
     copyBtn.className = 'tfi-ai-copy-btn'
-    copyBtn.textContent = '📋 复制给 AI'
-    copyBtn.title = '复制本段纯净 Markdown 给 AI Agent'
+    copyBtn.textContent = copyLabel
+    copyBtn.title = copyTitle
 
     let timer: number | undefined
     copyBtn.addEventListener('click', async (event) => {
@@ -57,16 +67,19 @@ function enhanceDetailsBlocks() {
 
       const title = meta?.title || document.title
       const rawBody = blockMeta?.markdown?.trim() || ''
+      const sectionHeading = blockMeta?.summary || summaryText
       const payload = rawBody
-        ? `> 来源：TFI Portal 文档《${title}》\n> 章节：${blockMeta?.summary || summaryText}\n\n${rawBody}\n`
+        ? en
+          ? `> Source: TFI Portal Guide "${title}"\n> Section: ${sectionHeading}\n\n${rawBody}\n`
+          : `> 来源：TFI Portal 文档《${title}》\n> 章节：${sectionHeading}\n\n${rawBody}\n`
         : detailsEl.innerText
 
       const ok = await copyTextToClipboard(payload)
-      copyBtn.textContent = ok ? '✓ 已复制给 AI' : '复制失败'
+      copyBtn.textContent = ok ? copiedLabel : failedLabel
       copyBtn.classList.toggle('copied', ok)
       if (timer) window.clearTimeout(timer)
       timer = window.setTimeout(() => {
-        copyBtn.textContent = '📋 复制给 AI'
+        copyBtn.textContent = copyLabel
         copyBtn.classList.remove('copied')
       }, 2000)
     })

@@ -1,0 +1,158 @@
+# 1. Quick Start
+
+> This page focuses on one goal: **getting a personal local TFI Portal running on your own machine**, connecting your first AI account, and chatting with your personal assistant.  
+> Don't worry about servers, domains, HTTPS, or team networking yet—once you're comfortable and ready to bring your team onboard, head to [Team Deployment](02-team-deployment.md).
+>
+> If your end goal is team usage, we actually recommend deploying directly on a server from the start. Personal and team Portal share the exact same codebase; the only extra piece for a team is setting up a virtual network so everyone can reach the same Portal instance.
+
+---
+
+## Step 1: Before Calling In Your Agent
+
+Prepare just two prerequisites:
+
+1. **One host machine to run Portal** (installers exist for Linux, Windows, and macOS, with Linux offering the best support and fewest bugs). A personal workstation, lab server, or VM all work fine.
+2. **At least one working AI account**—either a subscription CLI account or an API key:
+   - **Subscription CLI accounts**: such as OpenAI Codex (ChatGPT subscription), Claude Code (Claude subscription), Kimi Code, Google Antigravity, etc.;
+   - **Model API keys**: any provider supporting OpenAI Chat Completions, OpenAI Responses, or Anthropic Messages (for example, a DeepSeek API key).
+
+> The installer automatically sets up an isolated Python virtual environment, PostgreSQL 16 database, NATS message bus, and Node.js right alongside the code directory—**no manual system-level database setup** and zero pollution of your global OS environment.
+>
+> Our ecosystem is very open, and we include thorough architecture documentation right inside the release's bundled knowledge base. For virtually any issue you hit during setup, you can ask your agent to read the relevant knowledge entries and fix or adapt things directly (we even encourage vibe-coding improvements to Portal as you use it). Feel free to report any issues you run into as well.
+
+---
+
+## Step 2: Install a Local Instance & Create the First Admin
+
+If you already use a local AI coding assistant (such as Claude Code, Codex, or OpenCode), the easiest route is: **paste this page URL directly to your agent and say: “Help me install a TFI Portal instance named `XXX` on this machine and generate the first-admin setup link.”**
+
+Of course, you can also run the few commands inside the collapsible block yourself.
+
+<details>
+<summary>🤖 Humans can skip | Installation and initialization commands for your AI agent (or manual setup)</summary>
+
+### 1. Assemble the Install Engineering Bundle & Create an Instance
+
+Run from the repository root using a **regular non-root user**. Instance data is automatically placed outside the code directory at `~/.local/share/tfi/instances/<name>` and registered in `~/.config/tfi/instances.json`:
+
+```bash
+# 1) Assemble and verify the example install engineering bundle
+python3 prepare_install.py
+
+# 2) Create and start a local instance (listens on localhost only by default)
+python3 code/scripts/install_tfi_release create \
+  --engineering .build/example_instance/engineering/manifest.json \
+  --name my_portal
+```
+
+- To choose a custom data directory, pass `--root <absolute_path>` (must be outside the code directory).
+- The installer automatically selects free local ports (Web, PostgreSQL, NATS) and registers isolated `systemd` user services prefixed with `tfi-<name>`.
+
+### 2. Check Service Status & Generate the First-Admin Link
+
+```bash
+# View instance status and listening port
+python3 code/scripts/install_tfi_release status --instance my_portal
+
+# Create the first administrator (public self-signup is disabled; the first user becomes Portal Admin)
+python3 code/scripts/install_tfi_release first-admin \
+  --instance my_portal --username yourname
+```
+
+- `first-admin` writes a one-time setup link into `secrets/first-admin-link.txt` under the instance root (for security, the full link is not printed to shared terminal logs).
+- If invoking the lower-level `scripts/portal_setup.py first-admin`, you can also pass `--display-name` and `--url`.
+
+### 3. Everyday Lifecycle Quick Reference
+
+```bash
+python3 code/scripts/install_tfi_release list
+python3 code/scripts/install_tfi_release stop   --instance my_portal
+python3 code/scripts/install_tfi_release start  --instance my_portal
+
+# Stop the instance before changing ports
+python3 code/scripts/install_tfi_release configure-ports --instance my_portal --release-port 28300
+
+# Update code only (preserves all data; database schema migrates automatically)
+python3 code/scripts/install_tfi_release update-code --instance my_portal
+
+# Retire and remove an instance (preserves external directories and host AI account dirs by default)
+python3 code/scripts/install_tfi_release retire --instance my_portal
+```
+
+</details>
+
+### First Sign-In & Account Hardening in the Browser
+
+1. Open the one-time setup link generated by `first-admin` (stored in `secrets/first-admin-link.txt` under your instance directory) in your local browser.
+2. On the “Join Portal” page, choose **Myself**, set a strong password, and sign in.
+3. **(If exposing over a network) Recommended security step**: click your top-right avatar → **Menu** → **Account Security**, add a **Passkey** (biometrics or security key) or enable **Two-Factor Authentication (TOTP)**, and store the one-time recovery codes safely.
+
+---
+
+## Step 3: Register Your First AI Account (Powering the Station)
+
+Right after signing in, the UI is live—but messaging an agent won't get a reply yet, because a **Resident is only the persistent desk and identity; it needs an AI backend attached as its brain**.
+
+On the **Home** page, click **Add AI Backend** and follow whichever path matches your account:
+
+### Path A: Connect a Subscription Account
+
+1. Choose **Connect Subscription Account**, pick the Provider, and give the account a recognizable name.
+2. **If you haven't logged into this CLI on this machine yet**: leave reuse unchecked and save. Portal automatically prepares that runtime and guides you through authorization:
+   - **Codex**: displays a device code and verification URL to authorize in your browser;
+   - **Claude Code**: open the authorization link and paste the one-time callback code back into the dialog;
+   - **Kimi Code**: select the account region (**China / International**) and complete device authorization;
+   - **Antigravity**: follow the on-screen callback authorization flow.
+3. **If you are already signed into this CLI in your local terminal**:
+   - Check **Use existing local login**. Portal scans unregistered local account directories (or lets you browse manually)—select it and save to reuse immediately.
+   - **⚠️ Avoid this pitfall**: **always point directly to the original account directory—never copy the credential folder for Portal!** Copying creates two separate refresh tokens; the moment one side refreshes, the other side gets logged out. Sharing the same directory lets both coexist peacefully.
+4. Registering an AI backend can occasionally feel sluggish or appear unresponsive—that's just our UI still being rough around the edges while work runs normally in the background. Give it a moment; if something genuinely breaks, feel free to report it to us (or our agents).
+
+### Path B: Connect a Model API
+
+1. Choose **Add Model API**, fill in the connection name, Base URL, and API Key, then add models to the list along with defaults and supported reasoning effort levels.
+2. Unsure which protocols your provider supports? Expand **Advanced Settings** and click **Detect API Protocols**—Portal sends a tiny probe and checks the upstream's native protocols (only keep protocols the upstream truly supports).
+3. **Built-in local cross-protocol conversion**: Portal can translate protocols locally so **Claude Code can run on an OpenAI API** and **Codex can run on an Anthropic API**, while all file and shell tools still run natively inside the chosen harness. Even with a single provider's API key, you can try multiple agent runtimes.
+4. If you're not sure how to fill any of these fields, just let your agent fill them in for you.
+
+### Test the Account & Assign It to a Resident
+
+Once saved:
+1. Click **Test & Finish** in the modal (or **Configure & Test** on an existing account in the list).
+2. After the connectivity test passes, select that authorized account in your Resident's execution settings.
+
+<details>
+<summary>🤖 Humans can skip | Account directories, secret boundaries, and HATG registration details for AI agents</summary>
+
+- **Registering backends via an agent**: instead of clicking through the UI, a local agent can configure everything through HATG ISA instructions:
+  - `ListProviders` (`include_runtime=false` for fast catalog reads; `refresh=true` to check available versions)
+  - `RegisterProviderAccount`, `UpdateProviderAccountRegistration`, `DeleteProviderAccount`
+  - `OpenProviderAccountLogin`, `GetProviderAccountLogin`, `UpdateProviderAccountLogin`, `CancelProviderAccountLogin`
+  - `CreateModelApi`, `UpdateModelApi`, `ListModelApis`, `CheckModelApi`
+  - `SetBackendUseScope` to adjust who can use an account or model API.
+- **Directory & secret boundaries**:
+  - Subscription directories live at `config.account_dir` (canonical absolute path, symlinks rejected) outside the removable instance directory; unregistering an account or retiring an instance never deletes host CLI account folders.
+  - API keys are submitted once via `secret` and atomically written with mode `0600` to `secrets/<api_id>.key` under the instance root; the database stores only the path and never echoes keys into chats, logs, or frontend state.
+- **LAN self-hosted model API pitfall**: if you connect a self-hosted LAN endpoint (vLLM / SGLang / Ollama) while an outbound proxy is configured, be sure to add its host/subnet to `NO_PROXY` under **Portal Management → Network Settings**.
+- **Debugging failed tests**: failed checks show a sanitized failure category and a “Show detailed log” button (HTTP status & timing, no keys or payloads) that you can copy straight to an AI to diagnose.
+
+</details>
+
+You can manage all registered backends anytime from the top-right avatar menu → **Portal Management → AI Backend**.
+
+---
+
+## Step 4: Say Your First “Hello”
+
+Your local Portal is now alive! Spend five minutes trying these four things to feel how it differs from a regular chat app:
+
+1. **Greet your personal assistant**: hover over the bottom-most of the three draggable floating icons on the right edge (the little octopus) to slide out its chat panel, and send “Hi, what can I do in this Portal right now?”. Getting a reply confirms the entire pipeline works!
+2. **Try instant “Archive to Knowledge Base”**: click `+` next to “My Projects” on the left of **Society** to create your first Project. After brainstorming with a Resident, say “Archive that conclusion into this project's knowledge base.” It previews the entry and, once confirmed, assigns a permanent Unified Resource ID (like `decision_xxxxxxxxxxxx` or `insight_xxxxxxxxxxxx`) that you can reuse and update long-term.
+3. **Try `Ctrl+K` (`⌘K` on macOS) global search**: paste any Resource ID to jump straight to that knowledge entry, paper, repo, or workbench—or paste that ID into a message to any Resident so it reads the exact source itself without you copying walls of text.
+4. **Get used to async messaging**: messaging a Resident is like messaging a colleague—if it's idle it starts immediately; if it's busy your message queues automatically. Feel free to switch pages; the top-most of the three floating edge icons (**Message List**, also called User Mailbox) alerts you whenever a Resident replies—much like WeChat/Slack between you and your Residents.
+
+---
+
+**🎉 Local solo setup complete!**  
+Ready to let your whole team use it 24/7? Continue to 👉 **[2. Team Deployment: Servers, Networking & Multi-User Access](02-team-deployment.md)**.  
+If you'd rather enjoy it solo first, jump straight to 👉 **[4A. Everyday Collaboration (Part 1): Personal Assistant & Beyond the Browser](04a-personal-and-communication.md)**.

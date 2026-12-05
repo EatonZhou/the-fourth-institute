@@ -9,9 +9,11 @@ export interface AiBlockItem {
 }
 
 export interface PageAiMeta {
+  locale?: string
   file: string
   title: string
   rawPath: string
+  llmsPath?: string
   aiBlockCount: number
   blocks: AiBlockItem[]
 }
@@ -61,7 +63,7 @@ export function normalizeGuideRoute(routePath: string, base: string): string {
     clean = '/' + clean.slice(base.length)
   }
   clean = clean.replace(/\.html$/, '')
-  if (clean.length > 1 && clean.endsWith('/') && clean !== '/guide/') {
+  if (clean.length > 1 && clean.endsWith('/') && clean !== '/guide/' && clean !== '/en/guide/') {
     clean = clean.slice(0, -1)
   }
   return clean

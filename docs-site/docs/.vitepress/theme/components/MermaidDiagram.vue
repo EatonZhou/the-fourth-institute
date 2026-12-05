@@ -6,7 +6,8 @@ const props = defineProps<{
   code: string
 }>()
 
-const { isDark } = useData()
+const { isDark, lang } = useData()
+const isEn = computed(() => lang.value.toLowerCase().startsWith('en'))
 const svg = ref('')
 const errorMessage = ref('')
 const renderId = `tfi-mermaid-${Math.random().toString(36).slice(2, 10)}`
@@ -54,9 +55,14 @@ watch([isDark, decodedCode], () => {
   <div class="tfi-mermaid-card">
     <div v-if="svg && !errorMessage" class="tfi-mermaid-svg" v-html="svg" />
     <div v-else-if="errorMessage" class="tfi-mermaid-fallback">
-      <div class="tfi-mermaid-error">Mermaid 渲染失败，已回退显示源码：{{ errorMessage }}</div>
+      <div class="tfi-mermaid-error">
+        {{ isEn ? 'Mermaid render failed; showing source:' : 'Mermaid 渲染失败，已回退显示源码：' }}
+        {{ errorMessage }}
+      </div>
       <pre><code>{{ decodedCode }}</code></pre>
     </div>
-    <div v-else class="tfi-mermaid-loading">正在渲染架构图…</div>
+    <div v-else class="tfi-mermaid-loading">
+      {{ isEn ? 'Rendering diagram…' : '正在渲染架构图…' }}
+    </div>
   </div>
 </template>
