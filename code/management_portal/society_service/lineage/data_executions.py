@@ -238,6 +238,7 @@ class ResidentExecutions:
             )
         if value.get("user_message_id") and value.get("outcome") in resident_execution_storage.TERMINAL:
             resident_delivery_storage.enqueue_terminal(connection, resident_id, value["user_message_id"], str(value.get("actor") or ""), confirm=True)
+            error["execution_id"] = identity
         status = value.get("outcome")
         # The Resident's submission timestamp can precede scheduler admission.
         # Check the durable admission while releasing its last work reference.
@@ -269,18 +270,19 @@ class ResidentExecutions:
         with self.database.read() as connection:
             rows = connection.execute(
                 "WITH requested AS (SELECT * FROM unnest(%s::text[],%s::text[]) AS p(resident_id,message_id)) "
-                "SELECT input.resident_id,input.message_id,e.execution_id,e.status,e.finished_at,e.actor_ref "
+                "SELECT input.resident_id,input.message_id,e.execution_id,e.status,greatest(e.finished_at,input.updated_at) AS finished_at,e.actor_ref "
                 "FROM requested JOIN conversation_input_states input USING(resident_id,message_id) "
                 f"JOIN LATERAL (SELECT e.* FROM {transaction_facts.input_facts()} i "
                 f"JOIN {transaction_facts.execution_facts()} e USING(execution_id) "
                 "WHERE i.message_id=input.message_id AND e.agent_id=input.resident_id "
                 "ORDER BY e.created_at DESC,e.execution_id DESC LIMIT 1) e ON TRUE "
                 f"WHERE input.state IN ('queued','running') AND e.status IN {TERMINAL_STATUS_SQL} "
-                "AND input.group_id IS NULL AND e.finished_at>=input.updated_at "
+                "AND input.group_id IS NULL AND (e.finished_at>=input.updated_at OR (e.status='failed' AND input.error_json->>'execution_id'=e.execution_id)) "
                 "AND NOT EXISTS (SELECT 1 FROM resident_execution_work active WHERE active.resident_id=input.resident_id "
                 "AND active.input_message_id=input.message_id) "
                 "AND NOT EXISTS (SELECT 1 FROM resident_mailbox mailbox WHERE mailbox.resident_id=input.resident_id "
-                "AND mailbox.message_id=input.message_id)",
+                "AND mailbox.message_id=input.message_id AND (mailbox.place<>'pending' OR "
+                "e.status<>'failed' OR input.error_json->>'execution_id' IS DISTINCT FROM e.execution_id))",
                 ([rid for rid,_ in pairs],[mid for _,mid in pairs]),
             ).fetchall()
         return {(row['resident_id'],row['message_id']): {

@@ -120,7 +120,7 @@ window.PortalManagementAccounts ??= (function () {
       $("create-open-credentials").dataset.principalId = "";
       remember($("create-user-form"));
       openAccountDialog($("create-user-dialog"));
-      creationMessage(panelState.permissionsOff ? "" : window.PortalI18n.t("新账号的权限由启用的权限方案决定：本人对自己的账号和个人空间有 admin，其余按方案规则。"));
+      creationMessage(window.PortalI18n.t("新账号的权限由启用的权限方案决定：本人对自己的账号和个人空间有 admin，其余按方案规则。"));
     };
     const createUser = async event => {
       event.preventDefault();
@@ -138,11 +138,10 @@ window.PortalManagementAccounts ??= (function () {
         if (!result.user) throw new Error("服务端没有确认账号已创建，请核对后再操作。");
         creationSubmitted = true; $("create-password").value = "";
         const username = payload.user_id;
-        const message = panelState.permissionsOff ? window.PortalI18n.text`账号 ${username} 已创建。`
-          : window.PortalI18n.text`账号 ${username} 已创建；需要方案规则以外的权限时，在它的权限表项中添加。`;
+        const message = window.PortalI18n.text`账号 ${username} 已创建；需要方案规则以外的权限时，在它的权限表项中添加。`;
         creationMessage(message);
         $("create-open-credentials").dataset.principalId = username;
-        $("create-open-credentials").hidden = panelState.permissionsOff;
+        $("create-open-credentials").hidden = false;
         remember($("create-user-form"));
         try { await loadAccess(username); }
         catch (error) { notice(window.PortalI18n.text`${message} 账户目录刷新失败：${error.message}`, "error"); }

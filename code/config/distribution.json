@@ -4,7 +4,6 @@
     "article",
     "backup",
     "chatroom",
-    "harness_recording",
     "model_request_timing",
     "notice_board",
     "paper",
@@ -103,23 +102,6 @@
         "runtime_requires": [],
         "code_required_by_details": []
       },
-      "harness_recording": {
-        "included": true,
-        "requested_included": true,
-        "default_applicable": true,
-        "kind": "runtime_feature",
-        "default_enabled": false,
-        "resolved_default_enabled": false,
-        "default_source": "explicit",
-        "effective_enabled": false,
-        "readiness": "ready",
-        "missing_requirements": [],
-        "code_required_by": [],
-        "runtime_required_by": [],
-        "code_requires": [],
-        "runtime_requires": [],
-        "code_required_by_details": []
-      },
       "model_request_timing": {
         "included": true,
         "requested_included": true,
@@ -182,12 +164,12 @@
       "permission_system": {
         "included": true,
         "requested_included": null,
-        "default_applicable": true,
-        "kind": "runtime_feature",
+        "default_applicable": false,
+        "kind": "code_support",
         "default_enabled": true,
-        "resolved_default_enabled": true,
-        "default_source": "explicit",
-        "effective_enabled": true,
+        "resolved_default_enabled": null,
+        "default_source": "not_applicable",
+        "effective_enabled": null,
         "readiness": "ready",
         "missing_requirements": [],
         "code_required_by": [],
@@ -490,7 +472,6 @@
       "article",
       "backup",
       "chatroom",
-      "harness_recording",
       "model_request_timing",
       "notice_board",
       "paper",
@@ -512,27 +493,12 @@
       "schema": "tfi.release-feature-states.v1",
       "actions": [
         {
-          "id": "harness_recording",
-          "adapter": "execution_setting",
-          "desired_enabled": false,
-          "effective_enabled": false,
-          "missing_requirements": [],
-          "field": "harness_recording_enabled"
-        },
-        {
           "id": "model_request_timing",
           "adapter": "execution_setting",
           "desired_enabled": false,
           "effective_enabled": false,
           "missing_requirements": [],
           "field": "model_request_timing_enabled"
-        },
-        {
-          "id": "permission_system",
-          "adapter": "permission_setting",
-          "desired_enabled": true,
-          "effective_enabled": true,
-          "missing_requirements": []
         },
         {
           "id": "tau",

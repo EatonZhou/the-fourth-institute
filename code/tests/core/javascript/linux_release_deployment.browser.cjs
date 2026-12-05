@@ -41,27 +41,8 @@ async function exerciseDeviceCatalog(context, origin, getJson, username) {
     assert.equal(reply.status, 'committed', `${instruction}: ${reply.error?.code || "missing receipt"} ${reply.error?.message || ""}`);
     return reply.result;
   }
-  // Only the runner's newly installed loopback instance reaches this mode.
-  // Give its disposable administrator the actual Device scope before testing
-  // normal authorization. Changing the Portal account category alone doesn't grant it.
-  await instruction('SetPermissionSystemEnabled', {enabled: false});
-  try {
-    const grant = {p: username, a: '@admin', r: '@shared'};
-    const deadline = Date.now() + 20000;
-    let ready = false;
-    do {
-      const decision = await call('CheckInstructionPermission', {
-        principal_id: username, instruction: 'CreatePermissionEntry', arguments: grant,
-      });
-      ready = decision.status === 'committed' && decision.result?.allowed === true;
-      if (!ready) await new Promise(resolve => setTimeout(resolve, 300));
-    } while (!ready && Date.now() < deadline);
-    assert.ok(ready, 'disposable permission management owner must recognize fixture initialization mode');
-    await instruction('CreatePermissionEntry', grant);
-  } finally {
-    const enabled = await instruction('SetPermissionSystemEnabled', {enabled: true});
-    assert.equal(enabled.settings.permission_system_enabled, true);
-  }
+  // Bootstrap materializes the selected permission scheme before this grant.
+  await instruction('CreatePermissionEntry', {p: username, a: '@admin', r: '@shared'});
   const catalog = '/api/resource-index/query?' + new URLSearchParams({q: titleFragment, facet: 'device', limit: '20'});
   const registered = await instruction('RegisterResource', {resource_type: 'device', fields: {name}});
   const address = registered.resource_id;
@@ -167,6 +148,8 @@ async function main() {
     await page.screenshot({path: path.join(evidence, 'home.png')});
     if (process.argv.includes('--device-catalog')) {
       assert.equal(phase, 'bootstrap');
+      const {exercise} = require('./linux_release_session_recovery.cjs');
+      result.checks.push(await exercise({context, origin, state, scenario: 'initialize-permissions'}));
       result.checks.push(await exerciseDeviceCatalog(context, origin, getJson, account.username));
       assert.deepEqual(result.page_errors, [], 'Browser must have no uncaught errors');
       result.passed = true;

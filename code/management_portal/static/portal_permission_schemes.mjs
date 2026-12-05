@@ -416,7 +416,7 @@ export default (() => {
   // gets an arrow forwarding the call.
 
 
-  function mount({container, onSystemChange}) {
+  function mount({container}) {
     const state = {
       loading: true, busy: false, destroyed: false, notice: "", noticeTone: "",
       system: null, schemes: [], vocabulary: {}, current: null, base: "", draft: null,
@@ -445,7 +445,7 @@ export default (() => {
     // system's read revision, the compile timer and serial, the last check and
     // the node search timer.
     const mountState = {
-      systemRevision: 0, compileTimer: 0, compileSerial: 0, lastCheck: null, searchTimer: 0,
+      compileTimer: 0, compileSerial: 0, lastCheck: null, searchTimer: 0,
     };
     const root = document.createElement("div");
     root.className = "permSchemePage";
@@ -454,13 +454,13 @@ export default (() => {
     container.replaceChildren(root);
 
     const {
-      activeLabel, dirty, editable, elementMap, elementsOf, enabled, instructionInfo, instructionNames, isFixed, may,
+      activeLabel, dirty, editable, elementMap, elementsOf, instructionInfo, instructionNames, isFixed, may,
       principalLabel, relationTitle, setNotice, unmappedNames, unmappedText,
     } = PortalPermissionSchemesLookups.createLookups({ state, t, tx, unmappedCallers });
     const {
       busy, confirmDiscard, load, open, refreshSystem,
     } = PortalPermissionSchemesLoading.createLoading({
-      clone, dirty, freshInstanceState, mountState, nodeTitles, onSystemChange, render: (...args) => render(...args),
+      clone, dirty, freshInstanceState, mountState, nodeTitles, render: (...args) => render(...args),
       run, scheduleCompile: (...args) => scheduleCompile(...args), setNotice, state, t, tx,
     });
     const {
@@ -509,10 +509,10 @@ export default (() => {
       render: (...args) => render(...args), root, run, state, t, tx,
     });
     const { checkHtml, tryDecide } = PortalPermissionSchemesCheck.createCheck({
-      dirty, elementsOf, enabled, esc, instructionNames, render: (...args) => render(...args), run, state, t, tx,
+      dirty, elementsOf, esc, instructionNames, render: (...args) => render(...args), run, state, t, tx,
     });
     const { entryInvalid, render, renderStatus } = PortalPermissionSchemesRender.createRender({
-      SCHEME_WRITES, activeLabel, checkHtml, dirty, editable, enabled, entriesHtml, esc, instanceHtml,
+      SCHEME_WRITES, activeLabel, checkHtml, dirty, editable, entriesHtml, esc, instanceHtml,
       instructionsHtml, lastMergeHtml, may, mergeHtml, pendingActivateHtml, pendingSaveHtml, releaseNoteHtml, root,
       sourceNoteHtml, state, t, treesHtml, tx, validationHtml,
     });
@@ -523,7 +523,7 @@ export default (() => {
       setNotice, settlePlacement, side, state, switchEntryKind, t, tryDecide, tx, typesOf,
     });
     const { act, copyScheme } = PortalPermissionSchemesActions.createActions({
-      DIFF_LIMIT, applyChange, automatic, busy, changed, checkRules, clone, confirmDiscard, enabled,
+      DIFF_LIMIT, applyChange, automatic, busy, changed, checkRules, clone, confirmDiscard,
       freshInstanceState, load, mountState, open, previewDiff, render, run, setNotice, sourceChanges, state, t, tx,
     });
 
@@ -538,13 +538,6 @@ export default (() => {
       },
       refresh: async () => { if (dirty() || state.busy) return false; await load(); return true; },
       refreshSystem,
-      setSystemEnabled(value) {
-        if (state.destroyed || typeof value !== "boolean") return;
-        mountState.systemRevision++;
-        const changed = state.system?.enabled !== value;
-        state.system = {...state.system, enabled: value, mode: value ? "par" : "open"};
-        if (changed) { state.pendingActivate = null; state.checkResult = null; render(); }
-      },
       isBusy: () => state.busy,
       hasUnsavedChanges: () => dirty() || Boolean(state.merged),
       getPrincipalId: () => null,

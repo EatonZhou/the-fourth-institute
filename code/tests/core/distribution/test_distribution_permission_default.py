@@ -11,3 +11,12 @@ def test_authorization_has_no_disable_switch(intent):
     assert 'permission_system' in result['included_features']
     assert result['states']['permission_system']['default_applicable'] is False
     assert all(action['id'] != 'permission_system' for action in result['initialization']['actions'])
+
+
+def test_new_release_drops_retired_harness_choice_without_changing_saved_selection():
+    snapshot = {'feature_states': {'harness_recording': {'included': True, 'default_enabled': True}}}
+    result = resolve_features(snapshot)
+    assert 'harness_recording' not in result['states']
+    assert 'harness_recording' not in result['included_features']
+    assert all(action['id'] != 'harness_recording' for action in result['initialization']['actions'])
+    assert snapshot['feature_states']['harness_recording'] == {'included': True, 'default_enabled': True}

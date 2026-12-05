@@ -27,3 +27,14 @@ def attempt_scope(job):
 class TaskRetry:
     delay: float
     reason: str
+
+
+@dataclass(frozen=True)
+class TaskFailure:
+    reason: str
+
+
+def observation_delay():
+    """Bound polling by the current durable claim, including after a restart."""
+    attempt = current_attempt() or {}
+    return 2 ** min(max(1, int(attempt.get("attempts", 1))), 8)

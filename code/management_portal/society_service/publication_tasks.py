@@ -4,7 +4,7 @@ import threading
 from uuid import uuid4
 
 from management_common.tasks import store
-from management_common.tasks.attempts import attempt_scope
+from management_common.tasks.attempts import TaskFailure, attempt_scope
 from management_portal.resources import business_tasks
 
 PROJECTION = "society.resident_projection"
@@ -54,7 +54,10 @@ def run_inline(kind, task_id, handler):
         db.write(lambda c: store.finish(c, job, delay=2, error=reason))
         raise
     else:
-        db.write(lambda c: store.finish(c, job, delay=delay))
+        if isinstance(delay, TaskFailure):
+            db.write(lambda c: store.finish(c, job, state="failed", error=delay.reason))
+        else:
+            db.write(lambda c: store.finish(c, job, delay=delay))
     finally:
         done.set()
         worker.join()

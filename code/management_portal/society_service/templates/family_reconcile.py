@@ -86,6 +86,8 @@ def reconcile_in_body(body: dict, block: dict, actor: str, *, installing=False) 
             if interval:
                 family["review_interval_seconds"] = interval
     previous_tasks = family_tasks.configured(body, block)
+    if "recruit" in previous_tasks:
+        previous_tasks["recruit"] = family_tasks.refresh_recruit_guide(previous_tasks["recruit"])
     family_review_duty.adopt(body, block)
     with family_role_composition.bound_duties(body, block, installing=installing):
         _reconcile_family_program(body, block, actor)
@@ -132,7 +134,10 @@ def _reconcile_family_program(body: dict, block: dict, actor: str) -> None:
             saved = next((p.get("arguments", {}).get("family_tasks", {}).get("value", {})
                           for p in old_profiles.values() if "family_tasks" in p.get("arguments", {})), {})
             for trigger, task in tasks.items():
-                task.update(family_tasks.saved_fields(saved.get(trigger, {})))
+                previous_task = saved.get(trigger, {})
+                if trigger == "recruit":
+                    previous_task = family_tasks.refresh_recruit_guide(previous_task)
+                task.update(family_tasks.saved_fields(previous_task))
             profile = next(iter(fields["config"]["invoke_profiles"].values()))
             profile.setdefault("arguments", {})["family_tasks"] = {"value": tasks}
         item.update(fields)

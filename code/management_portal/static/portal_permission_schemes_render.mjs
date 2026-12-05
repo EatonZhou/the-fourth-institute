@@ -8,7 +8,7 @@ export default (() => {
   // actions, and redrawing only the status while the user types.
 
   const DEPENDENCIES = Object.freeze([
-    "SCHEME_WRITES", "activeLabel", "checkHtml", "dirty", "editable", "enabled", "entriesHtml", "esc", "instanceHtml",
+    "SCHEME_WRITES", "activeLabel", "checkHtml", "dirty", "editable", "entriesHtml", "esc", "instanceHtml",
     "instructionsHtml", "lastMergeHtml", "may", "mergeHtml", "pendingActivateHtml", "pendingSaveHtml",
     "releaseNoteHtml", "root", "sourceNoteHtml", "state", "t", "treesHtml", "tx", "validationHtml",
   ]);
@@ -17,7 +17,7 @@ export default (() => {
     const missing = DEPENDENCIES.filter(name => dependencies?.[name] === undefined);
     if (missing.length) throw new Error(`PortalPermissionSchemesRender is missing: ${missing.join(", ")}`);
     const {
-      SCHEME_WRITES, activeLabel, checkHtml, dirty, editable, enabled, entriesHtml, esc, instanceHtml,
+      SCHEME_WRITES, activeLabel, checkHtml, dirty, editable, entriesHtml, esc, instanceHtml,
       instructionsHtml, lastMergeHtml, may, mergeHtml, pendingActivateHtml, pendingSaveHtml, releaseNoteHtml, root,
       sourceNoteHtml, state, t, treesHtml, tx, validationHtml,
     } = dependencies;
@@ -59,9 +59,7 @@ export default (() => {
     function listHtml() {
       const system = state.system;
       const title = system?.scheme?.title || system?.scheme?.scheme_id || "";
-      const status = !system ? "" : typeof system.enabled !== "boolean"
-        ? `<p class="permSchemeMuted" data-system-status>${esc(t("权限系统状态未读取"))}</p>`
-        : title && !state.schemes.some(item => item.active && item.scheme_id === system.scheme?.scheme_id) ? `<p class="permSchemeMuted" data-system-status>${esc(enabled() ? tx`当前启用：${title}` : tx`开启时使用：${title}`)}</p>` : "";
+      const status = title && !state.schemes.some(item => item.active && item.scheme_id === system.scheme?.scheme_id) ? `<p class="permSchemeMuted" data-system-status>${esc(tx`当前启用：${title}`)}</p>` : "";
       const items = state.schemes.map(item => {
         const selected = item.scheme_id === state.current?.scheme_id;
         const badges = [item.builtin ? `<span class="permSchemeBadge">${esc(t("内置"))}</span>` : "",
@@ -139,7 +137,7 @@ export default (() => {
       }
       buttons.push(`<button type="button" class="portalButton is-compact" data-action="copy" ${allowed("CreatePermissionScheme") && !dirty() ? "" : "disabled"}>${esc(t("复制为新方案"))}</button>`);
       if (!current.active) {
-        const label = enabled() ? (dirty() ? t("保存后才能启用") : t("启用")) : (dirty() ? t("保存后才能设为开启时使用") : t("设为开启时使用"));
+        const label = dirty() ? t("保存后才能启用") : t("启用");
         buttons.push(`<button type="button" class="portalButton is-compact" data-action="activate" ${allowed("ActivatePermissionScheme") && !dirty() && !state.pendingActivate ? "" : "disabled"}>${esc(label)}</button>`);
       }
       if (!current.builtin && !current.active) buttons.push(`<button type="button" class="portalButton is-compact is-danger" data-action="delete" ${allowed("DeletePermissionScheme") ? "" : "disabled"}>${esc(t("删除方案"))}</button>`);

@@ -9,7 +9,7 @@ export default (() => {
   // activating and deleting a scheme.
 
   const DEPENDENCIES = Object.freeze([
-    "DIFF_LIMIT", "applyChange", "automatic", "busy", "changed", "checkRules", "clone", "confirmDiscard", "enabled",
+    "DIFF_LIMIT", "applyChange", "automatic", "busy", "changed", "checkRules", "clone", "confirmDiscard",
     "freshInstanceState", "load", "mountState", "open", "previewDiff", "render", "run", "setNotice", "sourceChanges",
     "state", "t", "tx",
   ]);
@@ -18,7 +18,7 @@ export default (() => {
     const missing = DEPENDENCIES.filter(name => dependencies?.[name] === undefined);
     if (missing.length) throw new Error(`PortalPermissionSchemesActions is missing: ${missing.join(", ")}`);
     const {
-      DIFF_LIMIT, applyChange, automatic, busy, changed, checkRules, clone, confirmDiscard, enabled,
+      DIFF_LIMIT, applyChange, automatic, busy, changed, checkRules, clone, confirmDiscard,
       freshInstanceState, load, mountState, open, previewDiff, render, run, setNotice, sourceChanges, state, t, tx,
     } = dependencies;
 
@@ -122,7 +122,7 @@ export default (() => {
         await busy(async () => {
           const preview = await run("GetPermissionSchemeActivationPreview", {scheme_id: current.scheme_id, diff_limit: DIFF_LIMIT});
           if (state.destroyed) return;
-          state.pendingActivate = {scheme_id: current.scheme_id, preview, on: enabled()};
+          state.pendingActivate = {scheme_id: current.scheme_id, preview};
         });
       } else if (action === "confirm-activate") {
         const pending = state.pendingActivate;
@@ -130,7 +130,7 @@ export default (() => {
         await busy(async () => {
           await run("ActivatePermissionScheme", {scheme_id: pending.scheme_id}, "permission-scheme-activate");
           state.pendingActivate = null;
-          setNotice(pending.on ? t("方案已启用。") : t("开启权限系统时将使用这套方案。"));
+          setNotice(t("方案已启用。"));
           await load(pending.scheme_id);
         });
       } else if (action === "cancel-activate") {

@@ -223,6 +223,7 @@ class Scanner:
         handlers = self.handlers.get(job["kind"])
         delay = None
         error = ""
+        terminal_state = None
         try:
             if job.get("cancel_requested_at"):
                 if cancel is not None:
@@ -237,8 +238,10 @@ class Scanner:
             else:
                 with attempt_scope(job):
                     delay = handlers[0](job["task_id"], job["payload"])
-            from management_common.tasks.attempts import TaskRetry
-            if isinstance(delay, TaskRetry):
+            from management_common.tasks.attempts import TaskFailure, TaskRetry
+            if isinstance(delay, TaskFailure):
+                terminal_state, error, delay = "failed", delay.reason, None
+            elif isinstance(delay, TaskRetry):
                 delay, error = delay.delay, delay.reason
             if delay is not None and (
                 isinstance(delay, bool) or not isinstance(delay, (int, float))
@@ -253,7 +256,7 @@ class Scanner:
                          job["kind"], job["task_id"], job["attempts"], error)
         try:
             with self.database.transaction() as connection:
-                store.finish(connection, job, delay=delay, error=error,
+                store.finish(connection, job, state=terminal_state, delay=delay, error=error,
                              defer_cancel=cancel is not None and (not job["cancel_requested_at"] or delay is not None))
         except Exception as exc:
             _LOG.error("Could not acknowledge business task %s/%s (%s)",

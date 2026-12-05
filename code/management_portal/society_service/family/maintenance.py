@@ -15,7 +15,7 @@ from ..lineage.human_notifications import create_notification
 
 
 def context(c, item):
-    return c.execute(
+    row = c.execute(
         f"""SELECT f.lineage_id,f.human_familizer_id,front.resident_id AS facade,
         steward.resident_id AS steward,router.resident_id AS router,l.created_by AS lineage_creator, f.policy_enabled AS enabled, coalesce(f.policy_queue_threshold,1) AS queue_threshold
         FROM families f JOIN lineages l USING(lineage_id)
@@ -32,6 +32,7 @@ def context(c, item):
         (tasks.DUTY, item["task_id"], item["lease"], item["generation"],
          item["family_id"], item["resident_id"], item["kind"], item["message_id"]),
     ).fetchone()
+    return dict(row) if row is not None else None
 
 
 def identity(item, attempt):
@@ -180,7 +181,7 @@ def recover(database, repo, item, family, states):
             return "progressing"
     with database.read() as c:
         slot = tasks.current(c, tasks.NOTICE, [item["family_id"]])
-        notice = storage.live_notice(c, slot)
+        notice = storage.live_notice(slot)
     if notice and (notice["resident_id"], notice["message_id"]) != (rid, mid):
         # Only a member asking for the Steward's review needs the Family slot.
         # An unrelated review may stay open for days.
@@ -193,7 +194,7 @@ def recover(database, repo, item, family, states):
         receipt = repo.input_statuses_by_id([key]).get(key, {}).get("state")
         if receipt in {"queued", "running"} and notice["steward"] == family["steward"]:
             return "waiting"
-    attempts = max(item["attempts"], notice["attempt"] if notice and receipt else 0)
+    attempts = max(item["recovery_notices"], notice["attempt"] if notice and receipt else 0)
     replay = notice and receipt is None and notice["steward"] == family["steward"]
     reviewed = (receipt == "completed" and source.get("state") == status == "failed"
                 and notice["steward"] == family["steward"] and reviewed_failure(repo, notice, source))
@@ -364,11 +365,20 @@ def run(task_id, payload):
     job = tasks.store.current_attempt()
     key = payload["key"]
     item = {**payload, **dict(zip(storage.KEY_FIELDS, key)), "task_id": task_id,
+            "recovery_notices": job["progress"].get("recovery_notices", 0),
             "generation": job["attempts"], "lease": job["lease_owner"]}
     if item.get("review_until"):
         item["review_until"] = datetime.fromisoformat(item["review_until"])
     database = get_lineage_data_store().database
-    result = process(database, item)
+    from management_common.operation.errors import OperationError
+    try:
+        result = process(database, item)
+    except (OperationError, ValueError, AttributeError) as exc:
+        # Keep the domain reason on the fenced attempt, also for inline callers.
+        reason = f"{getattr(exc, 'code', type(exc).__name__)}: {exc}"
+        delay = min(300, 2 ** min(job["attempts"], 9))
+        database.write(lambda c: tasks.store.finish(c, job, delay=delay, error=reason))
+        raise
 
     def settle(c):
         if not owns(c, item):
@@ -377,9 +387,9 @@ def run(task_id, payload):
             slot = tasks.current(c, tasks.NOTICE, key[:1], writing=True)
             notice = slot["payload"] if slot else {}
             if result in {"requested", "progressing"} and (notice.get("resident_id"), notice.get("message_id")) == tuple(key[1:3]):
-                c.execute(f"UPDATE {tasks.table()} SET payload=jsonb_set(payload,'{{attempts}}',to_jsonb(%s::integer)) "
+                c.execute(f"UPDATE {tasks.table()} SET progress=jsonb_set(progress,'{{recovery_notices}}',to_jsonb(%s::integer)) "
                           "WHERE kind=%s AND task_id=%s",
-                          (max(item["attempts"], notice["attempt"]), tasks.DUTY, task_id))
+                          (max(item["recovery_notices"], notice["attempt"]), tasks.DUTY, task_id))
             if result in {"closed", "progressing"}:
                 storage.release_slot(c, key, progressing=result == "progressing")
         if result in {"closed", "reviewed"}:

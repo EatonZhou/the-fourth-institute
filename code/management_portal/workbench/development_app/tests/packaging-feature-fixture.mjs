@@ -1,7 +1,7 @@
 // Controlled release-service contract for page tests, not production defaults.
 export function resolveFeatureFixture(snapshot={}){
- const features=[...['model_request_timing','harness_recording','wall_scheduling','telepus','tau','test_framework','test_view','projects','society_templates'].map(id=>({id,title:id,initial_default:false,default_source:'fixture:init',code_requires:id==='tau'||id==='test_view'?['test_framework']:[],system_flow_ids:id==='model_request_timing'?['fbi_111111111111']:[]})),{id:'flow:resident_111111111111',title:'实际成员',initial_default:null,default_source:'fixture:unset',code_requires:[],system_flow_ids:['resident_111111111111']}];
- features.push({id:'permission_system',title:'权限系统',mandatory:true,initial_default:true,default_applicable:true,kind:'runtime_feature',default_source:'fixture:init',code_requires:[],system_flow_ids:[]});
+ const features=[...['chatroom','model_request_timing','wall_scheduling','telepus','tau','test_framework','test_view','projects','society_templates'].map(id=>({id,title:id,initial_default:false,default_source:'fixture:init',code_requires:id==='tau'||id==='test_view'?['test_framework']:[],system_flow_ids:id==='model_request_timing'?['fbi_111111111111']:[]})),{id:'flow:resident_111111111111',title:'实际成员',initial_default:null,default_source:'fixture:unset',code_requires:[],system_flow_ids:['resident_111111111111']}];
+ features.push({id:'permission_system',title:'权限系统',mandatory:true,initial_default:null,default_applicable:false,kind:'code_support',default_source:'fixture:init',code_requires:[],system_flow_ids:[]});
  features.find(f=>f.id==='test_view').projection_builtin='test';
  let request=snapshot.feature_states;
  if(!request){request=Object.fromEntries(Object.entries(snapshot.optional_features||{}).map(([id,included])=>[id,{included,default_enabled:null}]));

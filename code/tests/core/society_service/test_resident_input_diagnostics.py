@@ -281,3 +281,76 @@ def test_current_input_diagnostics_reads_reserve_gate_without_starting_work(boun
     assert result["reserve_admission"] == {"migration_status": "waiting"}
     assert result["continuation_running"] is False
     read.assert_called_once_with(record)
+
+
+def test_failed_reservation_can_close_its_pending_input_after_rounded_timestamp(tmp_path, monkeypatch, request):
+    from tests.support.execution_layer_test_support import bind_test_execution_owner
+    bind_test_execution_owner(tmp_path, monkeypatch, request)
+    from tests.support.conversation_projection_authority_test_support import RESIDENT, _repository
+    repo = _repository(tmp_path)
+    store = repo.state_store
+    execution = "execution-" + "1" * 24
+    key = (RESIDENT, "input-one")
+    job = dict(execution_id=execution, user_message_id=key[1], actor="sample_admin",
+               enqueued_at="2026-11-14T17:49:08Z")
+    store.put_resident_execution_record(RESIDENT, job)
+    with store.database.transaction() as c:
+        c.execute("INSERT INTO resident_mailbox(resident_id,message_id,place,accepted_at,updated_at,message_json) "
+                  "VALUES(%s,%s,'pending',now(),now(),'{}')", key)
+    repo.set_input_state(*key, "queued", updated_at="2026-11-14T17:49:08.020Z")
+    store.put_resident_execution_record(RESIDENT, {**job, "outcome": "failed", "error": "尚未选择执行账号",
+        "runtime_error": {"code": "execution_account_required", "message": "尚未选择执行账号"},
+        "finished_at": "2026-11-14T17:49:08Z"})
+    repo.publish_archived_input_state(*key)
+    result = repo.input_statuses_by_id([key])[key]
+    assert result["state"] == "failed" and result["error"]["execution_id"] == execution
+    repo.reopen_input(*key)
+    repo.publish_archived_input_state(*key)
+    assert repo.input_statuses_by_id([key])[key]["state"] == "queued"
+
+
+def test_reservation_waits_for_trace_before_locking_execution(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    from queue import Queue
+    from time import monotonic, sleep
+    from tests.support.conversation_projection_authority_test_support import RESIDENT, _repository
+    from management_portal.execution import execution_lifecycle
+
+    repo = _repository(tmp_path)
+    execution_id = "execution-" + "c" * 24
+    db = repo.state_store.database
+    args = dict(agent_id=RESIDENT, actor="sample_admin", provider="codex",
+                execution_id=execution_id, created_at="2026-11-14T17:49:08Z")
+    db.write(lambda c: execution_lifecycle.reserve(c, **args))
+    pids = Queue()
+
+    def reserve():
+        with db.transaction() as c:
+            pids.put(c.execute("SELECT pg_backend_pid()").fetchone()[0])
+            execution_lifecycle.reserve(c, **args)
+
+    with ThreadPoolExecutor(1) as workers:
+        with repo.agent_data.database.transaction() as chat:
+            chat.execute("SET LOCAL lock_timeout='2s'")
+            chat.execute("SELECT s.sequence_key FROM agents a JOIN sequences s ON a.trace_sequence_key=s.sequence_key "
+                         "WHERE a.agent_id=%s FOR UPDATE OF s", (RESIDENT,))
+            future = workers.submit(reserve)
+            pid = pids.get(timeout=5)
+            until = monotonic() + 5
+            while not chat.execute("SELECT pg_backend_pid()=ANY(pg_blocking_pids(%s))", (pid,)).fetchone()[0]:
+                assert monotonic() < until, "reservation did not wait on the trace"
+                sleep(0.01)
+            chat.execute("SELECT status FROM executions WHERE execution_id=%s FOR NO KEY UPDATE", (execution_id,))
+        future.result(timeout=5)
+
+
+def test_permanent_account_failure_ends_publication_with_reason(monkeypatch):
+    from management_common.tasks.attempts import TaskFailure
+    from management_portal.society_service.resident import conversation_stream, delivery_work
+    repo = SimpleNamespace(publish_archived_input_state=lambda *key: None,
+                           input_statuses_by_id=lambda keys: {keys[0]: {"state": "failed",
+                               "error": {"code": "execution_account_required"}}})
+    monkeypatch.setattr(conversation_stream, "get_repository", lambda: repo)
+    monkeypatch.setattr(delivery_work.resident_catalog, "get_catalog", lambda: {})
+    result = delivery_work.run("test", {"resident_id": "r", "message_id": "m", "terminal_pending": True})
+    assert isinstance(result, TaskFailure) and "账号" in result.reason

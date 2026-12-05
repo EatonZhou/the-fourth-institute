@@ -139,7 +139,7 @@ test('resource type page uses the dedicated capability, preserves CAS and omits 
   assert.equal(root.querySelector('[data-type-toggle]').textContent, '启用');
 });
 
-test('permission management previews before activation and uses the dedicated system switch', async t => {
+test('permission management previews before activation', async t => {
   const { window, load } = setup(t, '<section><select data-permission-scheme></select></section>');
   load('portal_management_permission_system.js');
   const calls = [];
@@ -147,17 +147,11 @@ test('permission management previews before activation and uses the dedicated sy
   window.PortalInstructionClient = { execute: async (name, args) => {
     calls.push([name, copy(args)]);
     if (name === 'ListPermissionSchemes') return { schemes: [{ scheme_id: 'initial', active: true }, { scheme_id: 'next' }] };
-    if (name === 'SetPermissionSystemEnabled' || name === 'UpdateExecutionSettings') {
-      return { settings: { permission_system_enabled: args.enabled ?? args.permission_system_enabled } };
-    }
     return { title: 'Next' };
   } };
   const section = window.document.querySelector('section');
   const permission = window.PortalManagementPermissionSystem.createPermissionSystem({
-    $: noop, acceptExecution: settings => Object.assign(panelState.savedExecution, settings),
-    entries: new Map(), executionSection: section, executionStatus: {}, maySwitch: true, me: {},
-    panelState, permissionStatus: {}, permissionSwitches: [], root: section, showSetting: noop,
-    switchMessages: { permission_system_enabled: String }, tabs: section,
+    executionSection: section, executionStatus: {}, panelState,
   });
   permission.readSchemes();
   await new Promise(resolve => setImmediate(resolve));
@@ -165,13 +159,10 @@ test('permission management previews before activation and uses the dedicated sy
   select.value = 'next';
   select.dispatchEvent(new window.Event('change'));
   await new Promise(resolve => setImmediate(resolve));
-  await permission.savePermissionSystem(false);
-  assert.deepEqual(calls.slice(1, 4), [
+  assert.deepEqual(calls.slice(1), [
     ['GetPermissionSchemeActivationPreview', { scheme_id: 'next', diff_limit: 8 }],
     ['ActivatePermissionScheme', { scheme_id: 'next' }],
-    ['SetPermissionSystemEnabled', { enabled: false }],
   ]);
-  assert.equal(panelState.savedExecution.permission_system_enabled, false);
   assert.equal(panelState.pending, 0);
 });
 

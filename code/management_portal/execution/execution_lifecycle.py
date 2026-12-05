@@ -14,6 +14,7 @@ from management_common.location_records import located_record
 from management_common.portal.database import _database_schema
 from management_common.postgres.database import PostgresConnection
 
+from .execution_inputs import lock_agent_trace
 from .turn_continuation import ProviderTurnEnded
 from .agent_data.execution_facts import put_fact
 from .submission_identity import SubmissionIdentity
@@ -54,6 +55,8 @@ def reserve(connection: Any, *, execution_id: str, agent_id: str, actor: str, pr
     """Use the admitting owner's transaction for the single execution identity."""
     if not all((execution_id, agent_id, actor, provider, created_at)):
         raise ValueError("Execution reservation requires identity and provenance")
+    prefix = '"' + _database_schema("agent") + '".'
+    lock_agent_trace(connection, agent_id, prefix=prefix)
     table = '"' + _database_schema("agent") + '".executions'
     connection.execute(
         f"INSERT INTO {table}(execution_id,agent_id,actor_ref,provider,provider_turn_id,created_at,"
@@ -127,6 +130,7 @@ def record_unstarted_handoff(connection: Any, *, agent_id: str, receipt: dict,
 
 
 def scheduler_transition(connection: Any, execution_id: str, event_type: str, at: str) -> None:
+    lock_agent_trace(connection, agent_id, prefix=prefix)
     if event_type not in TERMINAL_STATUSES | {'queued'}:
         return
     # Initialization is strict/versioned and cached by the domain owner.

@@ -103,31 +103,6 @@ def test_indexed_point_check_and_terminal_removal(db):
     assert store.claim(db) is None and count(db, "review") == 0
 
 
-@pytest.mark.parametrize("column_type", ["text", "jsonb"])
-def test_three_legacy_ledgers_replay(db, column_type):
-    cells = {"unrelated": 7}
-    for n in range(3):
-        rid = f"resident_{n}"
-        incidents = {}
-        for state in ["completed", "missing", "failed", "queued", "cancelled"]:
-            if state != "missing":
-                db.execute("INSERT INTO conversation_input_states VALUES (%s,%s,%s)", (rid, state, state))
-            incidents[state] = {"resident_id": rid, "message_id": state, "attempts": "2"}
-        cells[f"family.fbi_{n}.recovery"] = {"incidents": incidents}
-        cells[f"family.fbi_{n}.dispatch_receipts"] = {}
-        cells[f"family.fbi_{n}.routing"] = {}
-    db.execute("INSERT INTO lineage_shared_state VALUES ('lineage',%s)", (Jsonb({"cells": cells}),))
-    db.execute(
-        f"ALTER TABLE lineage_shared_state ALTER COLUMN cells_json TYPE {column_type} USING cells_json::{column_type}"
-    )
-    store.migrate(db)
-    store.migrate(db)
-    assert count(db, "recovery") == 6
-    assert db.execute("SELECT DISTINCT attempts FROM family_input_duties").fetchall() == [{"attempts": 2}]
-    assert db.execute("SELECT cells_json::jsonb AS cells_json FROM lineage_shared_state").fetchone()[
-        "cells_json"
-    ]["cells"] == {"unrelated": 7}
-
 
 def test_template_size_is_constant():
     def keys(count):
@@ -356,37 +331,6 @@ def test_recovery_uses_family_delivery_and_survives_lost_ack(configured_family, 
             == retry["lease"]
         )
 
-
-def test_legacy_review_notice_and_unrelated_cells_survive_upgrade(db):
-    db.execute("INSERT INTO family_residents VALUES ('fbi_0','steward','steward')")
-    newer = [9, "m9"]
-    frozen = {"message_id": "notice", "content_parts": [{"type": "text", "text": "旧版冻结的回顾请求"}]}
-    ledger = {
-        "activity": {"resident_0": newer},
-        "reviewed": {},
-        "pending": {
-            "activity": {"resident_0": [7, "m7"]},
-            "message_id": "notice",
-            "steward": "steward",
-            "envelope": frozen,
-        },
-    }
-    key = "family.fbi_0.review"
-    untouched = "family.some-other-owner.review"
-    db.execute(
-        "INSERT INTO lineage_shared_state VALUES ('lineage',%s)",
-        (Jsonb({"cells": {key: ledger, untouched: {"value": 1}}}),),
-    )
-    store.migrate(db)
-    store.migrate(db)
-    jobs = db.execute(
-        "SELECT message_id,frozen_notice,expires_at FROM family_input_duties ORDER BY message_id"
-    ).fetchall()
-    assert [r["message_id"] for r in jobs] == ["m9", "notice"]
-    assert jobs[1]["frozen_notice"] == frozen and all(r["expires_at"] for r in jobs)
-    assert db.execute("SELECT cells_json::jsonb AS cells_json FROM lineage_shared_state").fetchone()[
-        "cells_json"
-    ]["cells"] == {untouched: {"value": 1}}
 
 
 @pytest.mark.parametrize("disposition", ["verified", "legacy", "blocked", "other-request", "other-author"])

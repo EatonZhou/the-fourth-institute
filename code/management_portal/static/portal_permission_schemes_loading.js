@@ -9,30 +9,26 @@ window.PortalPermissionSchemesLoading ??= (() => {
   // one action at a time while the page shows it is busy.
 
   const DEPENDENCIES = Object.freeze([
-    "clone", "dirty", "freshInstanceState", "mountState", "nodeTitles", "onSystemChange", "render", "run",
+    "clone", "dirty", "freshInstanceState", "mountState", "nodeTitles", "render", "run",
     "scheduleCompile", "setNotice", "state", "t", "tx",
   ]);
-  // mount's onSystemChange, which a caller may leave out.
-  const OPTIONAL = Object.freeze(["onSystemChange"]);
 
   function createLoading(dependencies) {
-    const missing = DEPENDENCIES.filter(name => !OPTIONAL.includes(name) && dependencies?.[name] === undefined);
+    const missing = DEPENDENCIES.filter(name => dependencies?.[name] === undefined);
     if (missing.length) throw new Error(`PortalPermissionSchemesLoading is missing: ${missing.join(", ")}`);
     const {
-      clone, dirty, freshInstanceState, mountState, nodeTitles, onSystemChange, render, run, scheduleCompile,
+      clone, dirty, freshInstanceState, mountState, nodeTitles, render, run, scheduleCompile,
       setNotice, state, t, tx,
     } = dependencies;
 
     // ---- loading ------------------------------------------------------------------
     async function load(selectId = "") {
-      const revision = mountState.systemRevision;
       state.loading = true;
       render();
       try {
         const [system, list] = await Promise.all([run("GetPermissionSystem"), run("ListPermissionSchemes")]);
         if (state.destroyed) return;
-        state.system = revision === mountState.systemRevision ? system : {...system, enabled: state.system?.enabled};
-        onSystemChange?.(state.system.enabled);
+        state.system = system;
         state.schemes = list.schemes || [];
         if (!Array.isArray(list.schemes)) setNotice(t("服务端没有返回方案列表。"), "error");
         const target = selectId || state.current?.scheme_id || system.scheme?.scheme_id || state.schemes[0]?.scheme_id;
@@ -42,7 +38,6 @@ window.PortalPermissionSchemesLoading ??= (() => {
       } catch (error) {
         if (state.destroyed) return;
         state.loading = false;
-        if (error?.details?.permission_system === "open") state.system = {enabled: false};
         setNotice(tx`读取权限方案失败：${error.message}`, "error");
         render();
       }
@@ -50,12 +45,10 @@ window.PortalPermissionSchemesLoading ??= (() => {
 
     // Refresh only runtime state so a tab revisit never discards a rules draft.
     async function refreshSystem() {
-      const revision = mountState.systemRevision;
       try {
         const system = await run("GetPermissionSystem");
-        if (state.destroyed || revision !== mountState.systemRevision) return;
+        if (state.destroyed) return;
         state.system = system;
-        onSystemChange?.(system.enabled);
         render();
       } catch (error) {
         if (!state.destroyed) { setNotice(error.message, "error"); render(); }

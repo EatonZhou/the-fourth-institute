@@ -89,7 +89,7 @@ window.PortalPermissionSchemesReview ??= (() => {
     }
 
     // Activating: what bringing the saved instance up to date does, and what principals gain and lose against
-    // the scheme in use (授权差). With the permission system off it only records the choice.
+    // the scheme in use (授权差).
     function pendingActivateHtml() {
       const pending = state.pendingActivate;
       if (!pending || pending.scheme_id !== state.current?.scheme_id) return "";
@@ -104,15 +104,14 @@ window.PortalPermissionSchemesReview ??= (() => {
           tx`生成 ${preview.added_nodes ?? 0} 个节点、${preview.added_entries ?? 0} 条表项${preview.removed_entries ? tx`，替换原有 ${preview.removed_entries} 条表项` : ""}。`]
         : [t("Portal 加载这套方案保存的实例并补齐：停用期间新增的对象按规则加入，删除的对象及引用它们的表项删除；实例中修改过的部分保持原样。"),
           fill ? tx`补齐：${fill}。` : t("实例不需要补齐。")];
-      const message = pending.on ? [...effect, t("所有判定立即按这套方案进行。")]
-        : [t("权限系统仍保持关闭，现在不影响任何判定；在“执行设置”中开启权限系统时，Portal 补齐这套方案的实例后按它判定。"), ...effect];
-      const compared = pending.on ? t("对比启用中的方案：") : t("对比开启时原本使用的方案：");
-      return `<section class="permSchemePendingSave" data-pending-activate role="alertdialog" aria-label="${esc(pending.on ? tx`启用 ${title}？` : tx`开启权限系统时使用 ${title}？`)}">
-        <p><strong>${esc(pending.on ? tx`启用 ${title}？` : tx`开启权限系统时使用 ${title}？`)}</strong></p>
+      const message = [...effect, t("所有判定立即按这套方案进行。")];
+      const compared = t("对比启用中的方案：");
+      return `<section class="permSchemePendingSave" data-pending-activate role="alertdialog" aria-label="${esc(tx`启用 ${title}？`)}">
+        <p><strong>${esc(tx`启用 ${title}？`)}</strong></p>
         <p>${esc(message.join(" "))}</p>
         ${preview.auth_diff ? `<p class="permSchemeMuted">${esc(compared)}</p>${authDiffHtml(preview.auth_diff, state.draft)}` : ""}
         <div class="permSchemeButtons">
-          <button type="button" class="portalButton ${pending.on ? "is-danger" : "is-primary"} is-compact" data-action="confirm-activate" ${state.busy ? "disabled" : ""}>${esc(pending.on ? t("启用") : t("设为开启时使用"))}</button>
+          <button type="button" class="portalButton is-danger is-compact" data-action="confirm-activate" ${state.busy ? "disabled" : ""}>${esc(t("启用"))}</button>
           <button type="button" class="portalButton is-compact" data-action="cancel-activate">${esc(t("取消"))}</button>
         </div></section>`;
     }

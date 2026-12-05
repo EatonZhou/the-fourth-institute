@@ -10,18 +10,17 @@ export default (function () {
   // that open them.
 
   const DEPENDENCIES = Object.freeze([
-    "$", "accessUser", "entries", "me", "mountNetwork", "notice", "options", "panelState", "permissionViews",
+    "$", "accessUser", "entries", "me", "mountNetwork", "notice", "options", "panelState",
     "portalAdmin", "readExecutionSettings", "readPaths", "renderEditor", "renderUserList", "root", "saveUserDraft",
-    "state", "syncPermissionSystem",
+    "state",
   ]);
 
   function createSections(dependencies) {
     const missing = DEPENDENCIES.filter(name => dependencies?.[name] === undefined);
     if (missing.length) throw new Error(`PortalManagementSections is missing: ${missing.join(", ")}`);
     const {
-      $, accessUser, entries, me, mountNetwork, notice, options, panelState, permissionViews, portalAdmin,
+      $, accessUser, entries, me, mountNetwork, notice, options, panelState, portalAdmin,
       readExecutionSettings, readPaths, renderEditor, renderUserList, root, saveUserDraft, state,
-      syncPermissionSystem,
     } = dependencies;
 
     let currentView = "users";
@@ -51,7 +50,7 @@ export default (function () {
           if (view === "instances") return (await import("/static/portal_management_instances.js")).mount(entry.container);
           if (view === "resource-types") return (await import("/static/portal_management_resource_types.js")).mount(entry.container, {me});
           if (view === "backend") return (await import("/static/portal_management_backend.js")).mount(entry.container, {me, accountId: options.accountId});
-          return window.PortalNav.mountPermissionManagement({container: entry.container, principalId, view, onSystemChange: syncPermissionSystem});
+          return window.PortalNav.mountPermissionManagement({container: entry.container, principalId, view});
         }).then(instance => {
           if (panelState.destroyed) { instance?.destroy?.(); return null; }
           entry.instance = instance;
@@ -86,7 +85,6 @@ export default (function () {
       if (!entries.has(view)) throw new Error("Unknown Portal Management view.");
       if (["network", "instances"].includes(view) && !portalAdmin) return false;
       if (view === "execution" && root.querySelector('[data-management-tab="execution"]').hidden) return false;
-      if (panelState.permissionsOff && permissionViews.has(view)) { view = "users"; principalId = undefined; }
       if (panelState.destroyed || panelState.confirming) return false;
       const current = entries.get(currentView);
       const targetPrincipal = principalId === undefined

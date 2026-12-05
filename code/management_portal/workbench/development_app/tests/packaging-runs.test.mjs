@@ -62,7 +62,7 @@ test('artifact URLs reject script, credentials and non-http schemes',()=>{
 });
 
 test('configuration edits, save as, lost receipts and restored retries',async()=>{
-  let state={},draft={version:'v1',notes:'original',feature_states:{harness_recording:{included:true,default_enabled:false},telepus:{included:false,default_enabled:null}}},lost=false,starts=0;
+  let state={},draft={version:'v1',notes:'original',feature_states:{chatroom:{included:true,default_enabled:false},telepus:{included:false,default_enabled:null}}},lost=false,starts=0;
   const configs=new Map(),runs=new Map();
   const api={
     saveConfig:async request=>{

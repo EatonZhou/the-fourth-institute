@@ -322,28 +322,51 @@ def next_wakeup(connection, owner_service):
     return 60.0 if value is None else min(60.0, max(0.0, float(value)))
 
 
+def _due_kinds(connection, owner_service, kinds, expired):
+    # Walk the owner/time index before testing the other lane's timestamp.
+    # A page containing only blocked or uninstalled kinds cannot hide later work.
+    ready = "coalesce(lease_until,next_attempt_at)"
+    when = "deadline_at" if expired else ready
+    eligible = f"{ready} <= scan.cutoff" if expired else "deadline_at > scan.cutoff"
+    registered = set(kinds)
+    found = set()
+    resume = ()
+    scan_time = ()
+    page_size = 64
+    while True:
+        after = f"AND ({when},kind,task_id) > (%s,%s,%s)" if resume else ""
+        cutoff = "%s::timestamptz" if resume else "statement_timestamp()"
+        rows = connection.execute(
+            f"""SELECT kind, task_id, {when} AS due_at, ({eligible}) AS eligible, scan.cutoff
+                FROM {schema()}.tasks CROSS JOIN (SELECT {cutoff} AS cutoff) scan
+                WHERE owner_service=%s AND state IN {ACTIVE} AND {when} <= scan.cutoff {after}
+                ORDER BY {when},kind,task_id LIMIT %s""",
+            (*scan_time, owner_service, *resume, page_size),
+        ).fetchall()
+        for row in rows:
+            kind, task_id, due_at, eligible_now, as_of = row if isinstance(row, tuple) else (
+                row["kind"], row["task_id"], row["due_at"], row["eligible"], row["cutoff"]
+            )
+            if eligible_now and (expired or kind in registered):
+                found.add(kind)
+        if len(rows) < page_size or (not expired and found == registered):
+            return found
+        resume = (due_at, kind, task_id)
+        scan_time = (as_of,)
+
+
 def claim(connection, owner, kinds, *, expired, limit, lease_seconds, owner_service="Web"):
     if limit <= 0:
         return []
     s = schema()
     cursor = "expiry_cursor" if expired else "run_cursor"
-    # Find due kinds from unfinished rows, including uninstalled kinds on the expiry lane.
-    kind_filter = "" if expired else "AND kind=ANY(%s)"
-    params = (owner_service,) if expired else (owner_service, list(kinds))
-    rows = connection.execute(
-        f"""SELECT DISTINCT kind FROM {s}.tasks WHERE owner_service=%s AND state IN {ACTIVE}
-        AND deadline_at {"<=" if expired else ">"} statement_timestamp()
-        AND coalesce(lease_until,next_attempt_at)<=statement_timestamp() {kind_filter}""",
-        params,
-    ).fetchall()
-    if not rows:
+    due = _due_kinds(connection, owner_service, kinds, expired)
+    if not due:
         return []
     last = _row(
         connection.execute(f"SELECT {cursor} FROM {s}.scanner WHERE owner_service=%s", (owner_service,))
     )[cursor]
-    remaining = sorted(
-        (r[0] if isinstance(r, tuple) else r["kind"] for r in rows), key=lambda kind: (kind <= last, kind)
-    )
+    remaining = sorted(due, key=lambda kind: (kind <= last, kind))
     jobs = []
     while remaining and len(jobs) < limit:
         another = []

@@ -106,3 +106,15 @@ def test_cancel_attempt_waits_for_native_launch_and_delivers_only_after_confirma
         assert queue.read_task(c,tasks.RUN,'stop')['state'] == 'cancelled'
         assert queue.read_task(c,tasks.DELIVERY,'stop')['state'] == 'queued'
     assert store.get('stop')['status'] == 'cancelled'
+
+
+def test_live_script_observation_backs_off_by_claim_age(monkeypatch, tmp_path):
+    from datetime import datetime, timezone
+    from management_common.tasks.attempts import attempt_scope
+    from management_portal.society_service.script_runs import worker
+    record = {"status": "running", "started_at": datetime.now(timezone.utc).isoformat()}
+    monkeypatch.setattr(worker.store, "get", lambda task: record)
+    monkeypatch.setattr(worker.runtime, "RUN_ROOT", tmp_path)
+    for n, delay in [(1, 2), (3, 8), (50000, 256)]:
+        with attempt_scope({"attempts": n}):
+            assert worker.reconcile("test", {}) == delay

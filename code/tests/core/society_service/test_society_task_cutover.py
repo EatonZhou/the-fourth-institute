@@ -159,16 +159,22 @@ def test_facade_replays_one_frozen_queue_message():
     count = 2
     repo.state_snapshots.side_effect = lambda ids: {i:{"state":{"queued_count":count}} for i in ids}
     repo.message_business_ref.return_value = ""
+    from management_portal.hatg.contracts import InstructionError
     sent = []
     def send(family, target, ref, envelope):
         sent.append(envelope)
         if len(sent) == 1:
-            raise RuntimeError("reply lost")
+            raise InstructionError("instruction.unknown", "reply lost")
     with (patch.object(maintenance.conversation_stream, "get_repository", return_value=repo),
           patch.object(maintenance,"send",side_effect=send),
           patch.object(maintenance,"task_text",side_effect=lambda f,k,fields: str(fields["queue_length"]))):
-        with TestCase().assertRaisesRegex(RuntimeError, "reply lost"):
+        with TestCase().assertRaisesRegex(InstructionError, "reply lost"):
             run_inline(tasks.DUTY, job["task_id"], maintenance.run)
+        with society.database.read() as c:
+            current = tasks.current(c, tasks.DUTY, (family,rid,"head","queue"))
+            assert current["last_error"] == "instruction.unknown: reply lost"
+            assert "attempts" not in current["payload"]
+            assert "status" not in current["payload"]
         count = 9
         society.database.write(lambda c: duties.wake(c, (family,rid,"head","queue")))
         assert run_inline(tasks.DUTY, job["task_id"], maintenance.run)

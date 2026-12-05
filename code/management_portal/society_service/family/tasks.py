@@ -121,6 +121,14 @@ TASKS = {
 }
 
 
+def refresh_recruit_guide(saved):
+    current = TASKS["recruit"][3]
+    old = current.replace("RelayRequest(member_id=承接成员", "RelayMessage(scope_reviewed=true")
+    if saved.get("guide") == old:
+        return {**saved, "guide": current}
+    return saved
+
+
 def saved_fields(saved: dict) -> dict:
     return {field: saved[field] for field in ("guide", "prompt") if field in saved}
 

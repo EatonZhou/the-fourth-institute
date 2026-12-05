@@ -8,14 +8,14 @@ window.PortalPermissionSchemesCheck ??= (() => {
   // and the decision on the active scheme's instance.
 
   const DEPENDENCIES = Object.freeze([
-    "dirty", "elementsOf", "enabled", "esc", "instructionNames", "render", "run", "state", "t", "tx",
+    "dirty", "elementsOf", "esc", "instructionNames", "render", "run", "state", "t", "tx",
   ]);
 
   function createCheck(dependencies) {
     const missing = DEPENDENCIES.filter(name => dependencies?.[name] === undefined);
     if (missing.length) throw new Error(`PortalPermissionSchemesCheck is missing: ${missing.join(", ")}`);
     const {
-      dirty, elementsOf, enabled, esc, instructionNames, render, run, state, t, tx,
+      dirty, elementsOf, esc, instructionNames, render, run, state, t, tx,
     } = dependencies;
 
     // -- try-decide view
@@ -50,9 +50,6 @@ window.PortalPermissionSchemesCheck ??= (() => {
         ? `<p class="permSchemeNotice" data-tone="error">${esc(result.error)}</p>`
         : `<div class="permSchemeCheckResult" data-allowed="${Boolean(result.allowed)}"><strong>${esc(result.allowed ? t("允许") : t("拒绝"))}</strong>
             <ul>${(result.requests || []).map(item => `<li><code>${esc(item.action || "")}</code> · <code>${esc(item.resource || "")}</code>：${esc(reason(item))}${item.permit ? ` · permit <code>${esc(item.permit.entry_id || "")}</code>` : ""}${item.deny ? ` · deny <code>${esc(item.deny.entry_id || "")}</code>` : ""}</li>`).join("")}</ul></div>`;
-      if (!enabled()) {
-        return `<div class="permSchemeCheckView"><p class="permSchemeHelp">${esc(t("权限系统已关闭，没有可判定的权限实例。在“执行设置”中开启权限系统后才能试判定。"))}</p></div>`;
-      }
       if (!active) {
         return `<div class="permSchemeCheckView"><p class="permSchemeHelp">${esc(t("试判定在当前启用方案的实例上进行。启用这套方案（并保存全部修改）后才能在这里试判定。"))}</p></div>`;
       }

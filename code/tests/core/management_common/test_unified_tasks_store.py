@@ -123,6 +123,21 @@ def test_owner_rotation_expiry_and_fencing(database_environment):
         assert final["ended_at"] and final["attempts"] == 3
 
 
+def test_owner_scan_continues_past_unregistered_kinds(database_environment):
+    store.install()
+    with store.database().transaction() as c:
+        c.execute("""INSERT INTO tasks(kind,task_id,owner_service,payload,deadline_at,next_attempt_at)
+                     SELECT 'removed.kind', i::text, 'Web', '{}', now()+interval '1 hour',
+                            now()-interval '5 minutes' FROM generate_series(1,80) i""")
+        c.execute("""INSERT INTO tasks(kind,task_id,owner_service,payload,deadline_at,next_attempt_at)
+                     VALUES ('registered.kind','due','Web','{}',now()+interval '1 hour',now()),
+                            ('removed.kind','expired','Web','{}',now()-interval '1 hour',now())""")
+        jobs = store.claim(c, "fixture", ["registered.kind"], expired=False, limit=2, lease_seconds=30)
+        assert [(j["kind"], j["task_id"]) for j in jobs] == [("registered.kind", "due")]
+        expired = store.claim(c, "fixture", ["registered.kind"], expired=True, limit=2, lease_seconds=30)
+        assert [(j["kind"], j["task_id"]) for j in expired] == [("removed.kind", "expired")]
+
+
 def test_skip_locked_progress_cancellation_and_commit_notifications(database_environment):
     dsn, _ = database_environment
     store.install()

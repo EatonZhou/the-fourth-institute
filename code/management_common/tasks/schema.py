@@ -45,6 +45,7 @@ def install_schema(c):
             f"(owner_service,coalesce(lease_until,next_attempt_at),kind,task_id) WHERE state IN {ACTIVE}",
         ),
         ("tasks_owner_deadline", f"(owner_service,deadline_at,kind,task_id) WHERE state IN {ACTIVE}"),
+        ("tasks_owner_cancel", f"(owner_service,cancel_requested_at,kind,task_id) WHERE state IN {ACTIVE} AND cancel_requested_at IS NOT NULL"),
         ("tasks_owner_active", f"(owner_service,state,kind) WHERE state IN {ACTIVE}"),
         ("tasks_subject_history", "(subject,created_at DESC,kind,task_id)"),
         ("tasks_actor_history", "(actor,created_at DESC,kind,task_id)"),

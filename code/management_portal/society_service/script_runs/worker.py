@@ -5,6 +5,8 @@ import json
 import sys
 import time
 
+from management_common.tasks.attempts import observation_delay
+
 from . import events, runtime, service, store, tasks
 
 
@@ -19,7 +21,7 @@ def reconcile(identifier, payload):
         update = json.loads(result_file.read_text(encoding="utf-8"))
     elif record.get("cancel_requested"):
         service.cancel(identifier, record["caller_id"], lineage_id=record["lineage_id"])
-        return None if store.get(identifier)["status"] in service.TERMINAL else 2
+        return None if store.get(identifier)["status"] in service.TERMINAL else observation_delay()
     elif age > 20:
         # Linux owns the deterministic unit name even when the process died
         # before persisting its launch acknowledgement. Allow launch to return first.
@@ -52,7 +54,7 @@ def reconcile(identifier, payload):
                     json.loads(result_file.read_text(encoding="utf-8")) if result_file.is_file() else update
                 )
         return None
-    return 2
+    return observation_delay()
 
 
 def expire_run(identifier, payload, reason):

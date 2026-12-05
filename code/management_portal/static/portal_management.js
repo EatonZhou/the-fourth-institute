@@ -79,12 +79,6 @@ window.PortalManagementPanel ??= (function () {
         <div class="managementExecutionGroup">
           <h3>权限</h3>
           <label class="settingsPreferenceRow">
-            <span class="settingsPreferenceCopy"><strong>权限系统</strong> <span class="accessBadge" data-permission-system-state hidden></span>
-              <small>勾选即开启：每次调用都按启用的权限方案检查权限；开启时先把方案的实例补齐到 Portal 现有对象。不勾选即关闭：已登录的 User 与 Resident 可以查看、使用、修改和删除所有对象，“权限表项”分栏隐藏，权限方案不参与判定；个人 AMA、个人秘密、撤回自己的消息和个人待办仍只属于本人。全系统生效，几秒内到达所有 Portal 服务。</small>
-            </span>
-            <input type="checkbox" role="switch" data-execution-setting="permission_system_enabled" disabled />
-          </label>
-          <label class="settingsPreferenceRow">
             <span class="settingsPreferenceCopy"><strong>权限方案</strong>
               <small>权限系统按启用的方案判定。每个方案保存自己的实例（权限树和表项）；换用其他方案时先把它的实例补齐到 Portal 现有对象，再切换，各方案实例中的修改都原样保留。方案内容在“权限方案”分栏查看和编辑。</small>
             </span>
@@ -98,12 +92,6 @@ window.PortalManagementPanel ??= (function () {
               <small>全系统生效。记录可以可靠取得的请求时间，未知时间留空。开关不改变模型请求路径，也不会中断正在进行的请求。</small>
             </span>
             <input type="checkbox" role="switch" data-execution-setting="model_request_timing_enabled" disabled />
-          </label>
-          <label class="settingsPreferenceRow">
-            <span class="settingsPreferenceCopy"><strong>Harness 记录</strong>
-              <small>全系统生效。记录每轮使用的 Harness 策略和结果，并每小时收集已结束轮次的模型调用，供 Harness 评估与演化使用。关闭后不再写入新记录，已有记录按保留天数清理。</small>
-            </span>
-            <input type="checkbox" role="switch" data-execution-setting="harness_recording_enabled" disabled />
           </label>
         </div>
         <div class="managementExecutionGroup">
@@ -143,8 +131,8 @@ window.PortalManagementPanel ??= (function () {
         <div class="managementExecutionGroup">
           <h3>保留天数</h3>
           <label class="settingsPreferenceRow">
-            <span class="settingsPreferenceCopy"><strong>Harness 记录与产物</strong>
-              <small>超过这个天数的 Harness 策略记录、模型调用记录，以及没有被对话引用的 Harness 产物，在下次清理时删除。至少 21 天，覆盖 Harness 评估使用的最长时间窗口。</small>
+            <span class="settingsPreferenceCopy"><strong>Harness 产物</strong>
+              <small>超过这个天数且没有被对话引用的 Harness 产物，在下次清理时删除。</small>
             </span>
             <span class="managementDays"><input type="number" inputmode="numeric" min="21" max="365" step="1" data-execution-setting="harness_retention_days" disabled /><span>天</span></span>
           </label>
@@ -383,7 +371,7 @@ window.PortalManagementPanel ??= (function () {
     const me = options.me || await window.PortalIdentity.load();
     const allows = me.access?.allows || {};
     const portalAdmin = me.access?.user_category === "portal_admin";
-    const canOpenExecution = ["GetExecutionSettings", "UpdateExecutionSettings", "SetPermissionSystemEnabled"].some(name => allows[name] === true);
+    const canOpenExecution = ["GetExecutionSettings", "UpdateExecutionSettings"].some(name => allows[name] === true);
     if (!portalAdmin && !canOpenExecution && !["CreateUser", "ListResourceTypes", "ListProviders", "RegisterProviderAccount"].some(name => allows[name] === true)) {
       throw new Error("Portal Management needs permission for CreateUser or GetExecutionSettings.");
     }
@@ -398,32 +386,24 @@ window.PortalManagementPanel ??= (function () {
     };
     const state = { access: null, selectedUsername: "" };
     const userDrafts = new Map();
-    // The state the parts share: whether the panel is destroyed, how many
-    // account and settings actions are in flight, whether a discard is being
-    // confirmed, the principal of the current view, whether the permission
-    // system is off, the execution settings last read or saved, and whether
-    // and how often the permission switch changed. The part that computes a
-    // field's first value sets it; each part keeps the rest of its state to
-    // itself.
     const panelState = {
-      destroyed: false, pending: 0, confirming: false, currentPrincipalId: "", permissionsOff: null,
-      savedExecution: {}, permissionSaving: false, permissionRevision: 0,
+      destroyed: false, pending: 0, confirming: false, currentPrincipalId: "",
+      savedExecution: {},
     };
 
     const {
-      entries, executionSection, permissionStatus, permissionViews, tabs,
+      entries, executionSection, tabs,
     } = PortalManagementLayout.createLayout({ $, allows, me, panelState, portalAdmin, root });
     const { readPaths } = PortalManagementPaths.createPaths({ panelState, root });
     const {
-      acceptExecution, executionStatus, included, maySwitch, permissionSwitches, readExecutionSettings, showSetting,
-      startExecutionInputs, switchMessages,
+      executionStatus, included, readExecutionSettings,
+      startExecutionInputs,
     } = PortalManagementExecution.createExecution({
       allows, executionSection, me, panelState,
       readFeatureSwitches: (...args) => readFeatureSwitches(...args), readSchemes: (...args) => readSchemes(...args),
       readTelepus: (...args) => readTelepus(...args), readWallScheduling: (...args) => readWallScheduling(...args),
-      root, savePermissionSystem: (...args) => savePermissionSystem(...args),
+      root,
       showReadNote: (...args) => showReadNote(...args),
-      syncPermissionSystem: (...args) => syncPermissionSystem(...args),
     });
     const {
       readFeatureSwitches, readTelepus, readWallScheduling,
@@ -431,10 +411,9 @@ window.PortalManagementPanel ??= (function () {
       allows, executionSection, included, panelState, portalAdmin,
     });
     const {
-      readSchemes, savePermissionSystem, showReadNote, syncPermissionSystem,
+      readSchemes, showReadNote,
     } = PortalManagementPermissionSystem.createPermissionSystem({
-      $, acceptExecution, entries, executionSection, executionStatus, maySwitch, me, panelState, permissionStatus,
-      permissionSwitches, root, showSetting, switchMessages, tabs,
+      executionSection, executionStatus, panelState,
     });
     startExecutionInputs();
     const noticeElement = $("notice"); root.prepend(noticeElement);
@@ -448,9 +427,9 @@ window.PortalManagementPanel ??= (function () {
       disposePermission, invalidate, openInitialSection, openSection, showView,
     } = PortalManagementSections.createSections({
       $, accessUser: (...args) => accessUser(...args), entries, me, mountNetwork,
-      notice: (...args) => notice(...args), options, panelState, permissionViews, portalAdmin, readExecutionSettings,
+      notice: (...args) => notice(...args), options, panelState, portalAdmin, readExecutionSettings,
       readPaths, renderEditor: (...args) => renderEditor(...args),
-      renderUserList: (...args) => renderUserList(...args), root, saveUserDraft, state, syncPermissionSystem,
+      renderUserList: (...args) => renderUserList(...args), root, saveUserDraft, state,
     });
     const {
       accessUser, loadAccess, notice, renderEditor, renderUserList, saveAccess, userInstruction,

@@ -24,8 +24,7 @@ from management_portal.web.views import resident_workspace_adapter
 # Instructions /api/me answers for the current User (access.allows), so pages
 # show account management, execution settings and scheduler forms only to
 # those the permission system lets through.  Changing the administrator list is for
-# Portal 管理员 (access.user_category).  SetPermissionSystemEnabled, together with
-# ActivatePermissionScheme, is always true for a
+# Portal 管理员 (access.user_category).  ActivatePermissionScheme is always true for a
 # Portal 管理员 (decision_b820faf42218 §3.1).
 PAGE_INSTRUCTIONS = ("CreateUser", "GetExecutionSettings", "UpdateExecutionSettings", "ActivatePermissionScheme",
                      "CreateTerminal", "ListResourceTypes", "SetResourceTypeEnabled",

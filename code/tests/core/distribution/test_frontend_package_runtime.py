@@ -42,7 +42,7 @@ def test_selected_archive_boots_login_and_generated_assets(source_checkout, tmp_
     from playwright.sync_api import sync_playwright, expect
 
     available = {feature.key for feature in installed_features(source_checkout / 'management_portal/features')}
-    features = sorted(available | {'portal_core', 'permission_system', 'model_request_timing', 'harness_recording'}) if selection == 'full' else ['portal_core', 'permission_system']
+    features = sorted(available | {'portal_core', 'permission_system', 'model_request_timing'}) if selection == 'full' else ['portal_core', 'permission_system']
     engineering = tmp_path / 'engineering'
     manifest = generate(source_root=source_checkout, destination=engineering,
                         snapshot={'target_platforms': ['linux']}, resolved={'features': features},

@@ -15,14 +15,11 @@ try{
   window.editor=FeatureUI.featureStateEditor(document.querySelector('section'),{sdk:{release:async(_,args)=>resolveFeatures(args.arguments.snapshot)},signal:controller.signal,value:saved,getSnapshot:()=>saved,onChange:()=>{saved={...saved,...editor.read()};}});
   editor.bind('model_request_timing',document.querySelector('#a'),'计时 A');editor.bind('model_request_timing',document.querySelector('#b'),'计时 B');await editor.ready();
  });
- // Required permission code still exposes its native installation default.
+ // Permission checks are included in every installation.
  await page.evaluate(()=>{const label=document.createElement('label'),input=document.createElement('input');input.type='checkbox';input.id='permission';label.append(input,'权限系统');document.querySelector('main').append(label);editor.bind('permission_system',input,'权限系统');});
  const permission=page.locator('#permission'),permissionDefault=page.getByLabel('安装后默认开启 · 权限系统',{exact:true});
- assert(await permission.isChecked());assert(await permission.isDisabled());assert(await permissionDefault.isEnabled());
- await permissionDefault.selectOption('false');await page.waitForFunction(()=>editor.read().feature_states.permission_system.default_enabled===false);
- assert(await permission.isChecked());assert(await permission.isDisabled());assert.equal(await permissionDefault.inputValue(),'false');
- await editorRefresh();
- async function editorRefresh(){await page.evaluate(async()=>{await editor.refresh();});assert.equal(await permissionDefault.inputValue(),'false');}
+ assert(await permission.isChecked());assert(await permission.isDisabled());assert(await permissionDefault.isHidden());
+ await page.evaluate(()=>editor.refresh());assert(await permissionDefault.isHidden());
  assert(await page.getByLabel('计时 A',{exact:true}).isChecked());assert(await page.getByLabel('计时 B',{exact:true}).isChecked());
  const a=page.getByLabel('安装后默认开启 · 计时 A',{exact:true}),b=page.getByLabel('安装后默认开启 · 计时 B',{exact:true});assert.equal(await a.inputValue(),'');
  await a.selectOption('false');await page.waitForFunction(()=>editor.read().feature_states.model_request_timing.default_enabled===false);assert.equal(await b.inputValue(),'false');

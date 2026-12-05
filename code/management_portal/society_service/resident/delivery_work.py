@@ -1,6 +1,8 @@
 """Publish one accepted input or control revision using its fenced task attempt."""
 import logging
 
+from management_common.tasks.attempts import TaskFailure, observation_delay
+
 from .. import publication_tasks as tasks
 from ..lineage import message_events as lineage_message_events
 from . import catalog as resident_catalog, execution_work as resident_execution_work
@@ -13,12 +15,15 @@ def run(task_id, payload):
     from ..state_store import get_lineage_data_store
     from .conversation_stream import get_repository
     resident_id, message_id = payload["resident_id"], payload["message_id"]
+    failure = None
     outstanding = False
     if payload["terminal_pending"]:
         repo = get_repository()
         key = (resident_id, message_id)
         repo.publish_archived_input_state(*key)
         state = repo.input_statuses_by_id([key]).get(key, {})
+        if state.get("state") == "failed" and state.get("error", {}).get("code") == "execution_account_required":
+            failure = TaskFailure("该输入无法执行，需配置可用执行账号")
         if state.get("state") in {"running", "queued"}:
             with get_lineage_data_store().database.read() as c:
                 # A reopened input supersedes the previous archive observation.
@@ -48,8 +53,8 @@ def run(task_id, payload):
         from . import media_domain as resident_media_domain
         resident_media_domain.cleanup_expired_input_images(record)
         if not settled:
-            return 1
-    return 1 if outstanding else None
+            return observation_delay()
+    return observation_delay() if outstanding else failure
 
 
 def recover():
@@ -61,7 +66,8 @@ def recover():
             "SELECT i.resident_id,i.message_id FROM conversation_input_states i "
             "WHERE i.state IN ('running','queued') AND i.group_id IS NULL "
             "AND NOT EXISTS (SELECT FROM resident_mailbox m WHERE (m.resident_id,m.message_id)="
-            "(i.resident_id,i.message_id)) AND NOT EXISTS (SELECT FROM resident_execution_work w "
+            "(i.resident_id,i.message_id) AND (m.place<>'pending' OR NOT i.error_json ? 'execution_id')) "
+            "AND NOT EXISTS (SELECT FROM resident_execution_work w "
             "WHERE w.resident_id=i.resident_id AND w.input_message_id=i.message_id)"
         ).fetchall()
     for resident_id, message_id in store.terminal_input_receipts([(r["resident_id"], r["message_id"]) for r in active]):

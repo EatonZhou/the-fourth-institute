@@ -12,7 +12,8 @@
       "Applied plan_1e95f54595a4 stage 3: provider-owned register/update field contracts.",
       "Moved the 14 notice_board and research_map capabilities to their tool modules (plan_4749d9159953).",
       "Refreshed Resident creation, execution account and model API declarations for the unified state and AI backend use scopes.",
-      "Applied the joint cutover changes to Family request routing and the CreateResident account description."
+      "Applied the joint cutover changes to Family request routing and the CreateResident account description.",
+      "Removed retired permission and Harness recording switches from the teaching catalogue."
     ]
   },
   "catalog": {
@@ -1757,7 +1758,7 @@
         "discovery_group": "operations",
         "owner": "lineage",
         "owner_title": "SocietyService",
-        "description": "管理员修改全系统执行设置：请求时间记录和 Harness 记录通过系统 Event 开关，另有 Harness 保留天数；至少提供一项。",
+        "description": "管理员修改全系统执行设置：请求时间记录和 Harness 保留天数；至少提供一项。",
         "mutates": true,
         "streaming": false
       },
@@ -2461,17 +2462,6 @@
         "owner": "web",
         "owner_title": "Portal Web",
         "description": "设置调用者自己的聊天室免打扰；直接 @ 自己的消息仍提醒。",
-        "mutates": true,
-        "streaming": false
-      },
-      {
-        "instruction": "SetPermissionSystemEnabled",
-        "category": "permission",
-        "category_title": "权限",
-        "discovery_group": "general",
-        "owner": "lineage",
-        "owner_title": "SocietyService",
-        "description": "切换权限系统；Portal 管理员保底放行，开启前按原 owner 生命周期补齐实例。",
         "mutates": true,
         "streaming": false
       },
@@ -12649,7 +12639,7 @@
         "discovery_group": "operations",
         "owner": "lineage",
         "owner_title": "SocietyService",
-        "description": "管理员修改全系统执行设置：请求时间记录和 Harness 记录通过系统 Event 开关，另有 Harness 保留天数；至少提供一项。",
+        "description": "管理员修改全系统执行设置：请求时间记录和 Harness 保留天数；至少提供一项。",
         "mutates": true,
         "streaming": false,
         "parameters": [
@@ -12658,12 +12648,6 @@
             "type": "boolean",
             "required": false,
             "description": "打开或关闭模型请求时间记录"
-          },
-          {
-            "name": "harness_recording_enabled",
-            "type": "boolean",
-            "required": false,
-            "description": "打开或关闭 Harness 调用记录"
           },
           {
             "name": "harness_retention_days",
@@ -12679,7 +12663,7 @@
             "name": "settings",
             "type": "object",
             "required": true,
-            "description": "修改后的执行设置：model_request_timing_enabled、harness_recording_enabled、permission_system_enabled、harness_retention_days"
+            "description": "修改后的执行设置：model_request_timing_enabled、harness_retention_days"
           }
         ],
         "target": ""
@@ -16307,40 +16291,6 @@
           }
         ],
         "target": "chatroom_id"
-      },
-      "SetPermissionSystemEnabled": {
-        "instruction": "SetPermissionSystemEnabled",
-        "category": "permission",
-        "category_title": "权限",
-        "discovery_group": "general",
-        "owner": "lineage",
-        "owner_title": "SocietyService",
-        "description": "切换权限系统；Portal 管理员保底放行，开启前按原 owner 生命周期补齐实例。",
-        "mutates": true,
-        "streaming": false,
-        "parameters": [
-          {
-            "name": "enabled",
-            "type": "boolean",
-            "required": true,
-            "description": ""
-          }
-        ],
-        "result": [
-          {
-            "name": "settings",
-            "type": "object",
-            "required": true,
-            "description": ""
-          },
-          {
-            "name": "reconciled",
-            "type": "object",
-            "required": false,
-            "description": ""
-          }
-        ],
-        "target": ""
       },
       "SetResourceTypeEnabled": {
         "instruction": "SetResourceTypeEnabled",

@@ -814,7 +814,7 @@
     return backpack.mount({ container, principalId });
   }
 
-  async function mountPermissionManagement({ container, principalId, view = "entries", onSystemChange }) {
+  async function mountPermissionManagement({ container, principalId, view = "entries" }) {
     if (!["entries", "schemes"].includes(view)) throw new TypeError("Unknown permission management view");
     const backpack = await loadPrincipalDetails();
     if (!container.isConnected) return null;
@@ -825,7 +825,7 @@
       ]);
       if (!container.isConnected) return null;
       container.replaceChildren();
-      return schemes.mount({ container, onSystemChange });
+      return schemes.mount({ container });
     }
     container.replaceChildren();
     return backpack.mount({ container, principalId, mode: "management", managementView: view });
@@ -1166,7 +1166,7 @@
     // The management page holds accounts and execution settings; show it to whoever may use either.
     const allows = data.access?.allows || {};
     const canManage = [
-      "CreateUser", "GetExecutionSettings", "UpdateExecutionSettings", "SetPermissionSystemEnabled",
+      "CreateUser", "GetExecutionSettings", "UpdateExecutionSettings",
       "ListResourceTypes", "ListProviders", "RegisterProviderAccount",
     ].some(name => allows[name] === true);
     if (data.preferences?.appearance) currentUserPreferences = normalizeUserPreferences(data.preferences);

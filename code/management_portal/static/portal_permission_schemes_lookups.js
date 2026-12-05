@@ -23,10 +23,9 @@ window.PortalPermissionSchemesLookups ??= (() => {
 
     const dirty = () => Boolean(state.draft) && JSON.stringify(state.draft) !== state.base;
     // With the permission system off the schemes stay editable; the active one is the scheme used when it is turned on.
-    const enabled = () => state.system?.enabled === true;
     // Each button asks for the one instruction it runs (GetPermissionSystem.allows).
     const may = name => state.system?.allows?.[name] === true;
-    const activeLabel = () => typeof state.system?.enabled !== "boolean" ? t("已选择") : enabled() ? t("启用中") : t("开启时使用");
+    const activeLabel = () => t("启用中");
     const editable = () => may("UpdatePermissionScheme") && !state.busy && Boolean(state.current) && !state.current.builtin;
     const instructionNames = () => (state.vocabulary.instructions || []).map(item => item.name);
     const instructionInfo = name => (state.vocabulary.instructions || []).find(item => item.name === name);
@@ -59,7 +58,7 @@ window.PortalPermissionSchemesLookups ??= (() => {
     const setNotice = (message, tone = "") => { state.notice = message; state.noticeTone = tone; };
 
     return {
-      activeLabel, dirty, editable, elementMap, elementsOf, enabled, instructionInfo, instructionNames, isFixed, may,
+      activeLabel, dirty, editable, elementMap, elementsOf, instructionInfo, instructionNames, isFixed, may,
       principalLabel, relationTitle, setNotice, unmappedNames, unmappedText,
     };
   }

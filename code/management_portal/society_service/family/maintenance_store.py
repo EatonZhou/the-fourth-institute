@@ -16,7 +16,6 @@ def install(c):
         PRIMARY KEY(family_id,resident_id,account_id),
         FOREIGN KEY(family_id,resident_id) REFERENCES family_residents ON DELETE CASCADE)""")
     install_membership_cleanup(c)
-    migrate(c)
 
 
 def install_membership_cleanup(c):
@@ -68,96 +67,7 @@ def save_policies(c, body, blocks):
         )
 
 
-def migrate(c):
-    """Consume old cells in the install transaction. Preserve unrelated state and expiry."""
-    for row in c.execute(r"""SELECT lineage_id,cells_json::jsonb AS cells_json FROM lineage_shared_state
-        WHERE EXISTS (SELECT 1 FROM jsonb_object_keys(cells_json::jsonb->'cells') k
-          WHERE k ~ '^family\.[^.]+\.(recovery|review|routing|dispatch_receipts)$') FOR UPDATE""").fetchall():
-        state = row["cells_json"]
-        removed = []
-        for key, value in state["cells"].items():
-            parts = key.split(".")
-            if (
-                len(parts) != 3
-                or parts[0] != "family"
-                or parts[2] not in {"recovery", "review", "routing", "dispatch_receipts"}
-            ):
-                continue
-            fid, kind = parts[1:]
-            family = c.execute(
-                "SELECT family_id FROM families WHERE lineage_id=%s AND family_id=%s",
-                (row["lineage_id"], fid),
-            ).fetchone()
-            if not family:
-                continue
-            if kind == "recovery":
-                migrate_incidents(c, fid, value)
-            elif kind == "review":
-                migrate_review(c, fid, value)
-            removed.append(key)
-        if not removed:
-            continue
-        for key in removed:
-            del state["cells"][key]
-            state.get("expires_at", {}).pop(key, None)
-        state["revision"] = state.get("revision", 0) + len(removed)
-        c.execute(
-            "UPDATE lineage_shared_state SET cells_json=%s WHERE lineage_id=%s",
-            (json_text(state), row["lineage_id"]),
-        )
-
-
-def migrate_review(c, fid, ledger):
-    reviewed = dict(ledger.get("reviewed") or {})
-    pending = ledger.get("pending") or {}
-    if pending:
-        steward, mid = pending["steward"], pending["message_id"]
-        receipt = c.execute(
-            "SELECT state FROM conversation_input_states WHERE resident_id=%s AND message_id=%s",
-            (steward, mid),
-        ).fetchone()
-        if receipt:
-            reviewed.update(
-                (ledger.get("pending_checkpoint") or {}).get("positions") or pending.get("activity") or {}
-            )
-        elif pending.get("envelope", {}).get("message_id") == mid:
-            # Retain the exact accepted-or-replay identity across the upgrade.
-            preserved = enqueue(c, fid, steward, mid, "review", roles=["steward"],
-                                frozen_notice=pending["envelope"])
-            if preserved:
-                reviewed.update(pending.get("activity") or {})
-    for rid, position in (ledger.get("activity") or {}).items():
-        if reviewed.get(rid) != position and isinstance(position, list) and len(position) == 2:
-            enqueue_review(c, fid, rid, position[1], 1)
-
-
-def migrate_incidents(c, fid, ledger):
-    facade = c.execute(
-        "SELECT resident_id FROM family_residents WHERE family_id=%s AND role='facade'", (fid,)
-    ).fetchone()
-    notice = ledger.get("notice") or {}
-    for key, item in (ledger.get("incidents") or {}).items():
-        if item.get("status") in {"completed", "cancelled", "resolved", "escalated"}:
-            continue
-        rid, mid = item.get("resident_id"), item.get("message_id")
-        if item.get("request_message_id") and facade:
-            rid, mid = facade["resident_id"], item["request_message_id"]
-        attempts = int(item.get("attempts") or 0)
-        source = c.execute("SELECT state FROM conversation_input_states WHERE resident_id=%s AND message_id=%s",
-                           (rid, mid)).fetchone()
-        kept = source and source["state"] in {"queued", "failed"} and enqueue(
-            c, fid, rid, mid, "recovery", attempts=attempts)
-        if (
-            kept
-            and key in (notice.get("incident_keys") or [])
-            and notice.get("message_id")
-            and notice.get("steward")
-        ):
-            reserve(c, fid, rid, mid, notice["message_id"], notice["steward"], attempts,
-                    ((notice.get("envelope") or {}).get("content_parts") or [{}])[0].get("text", ""))
-
-
-def enqueue(c, fid, rid, mid, kind, seconds=0, *, review=False, roles=None, attempts=0, frozen_notice=None):
+def enqueue(c, fid, rid, mid, kind, seconds=0, *, review=False, roles=None, frozen_notice=None):
     key = (fid, rid, mid, kind)
     if tasks.current(c, tasks.DUTY, key, writing=True):
         return False
@@ -175,28 +85,27 @@ def enqueue(c, fid, rid, mid, kind, seconds=0, *, review=False, roles=None, atte
     due = now + timedelta(seconds=seconds)
     if review:
         due = datetime.fromtimestamp((int(now.timestamp()) // seconds + 1) * seconds, timezone.utc)
-    tasks.admit(c, tasks.DUTY, key, {"attempts": attempts, "frozen_notice": frozen_notice,
+    tasks.admit(c, tasks.DUTY, key, {"frozen_notice": frozen_notice,
                 "review_until": due.isoformat() if review else None},
                 due=due, deadline=(due if review else now) + timedelta(days=7))
     return True
 
 
-def live_notice(c, slot):
+def live_notice(slot):
     if not slot or slot["deadline_at"] <= datetime.now(timezone.utc):
         return None
-    facts = slot["payload"]
-    # Historical membership removals may precede the offline task conversion.
-    if c.execute("SELECT 1 FROM family_residents WHERE family_id=%s AND resident_id=%s",
-                 (slot["subject"], facts["resident_id"])).fetchone():
-        return facts
-    return None
+    return slot["payload"]
 
 
 def reserve(c, fid, rid, mid, notice_id, steward, attempt, brief):
+    # Membership removal terminates its notices in the same transaction.
+    if not c.execute("SELECT 1 FROM family_residents WHERE family_id=%s AND resident_id=%s FOR KEY SHARE",
+                     (fid, rid)).fetchone():
+        return None
     task = tasks.current(c, tasks.NOTICE, [fid], writing=True)
     now = c.execute("SELECT now() AS stamp").fetchone()["stamp"]
     if task:
-        previous = live_notice(c, task)
+        previous = live_notice(task)
         if previous:
             if (previous["resident_id"], previous["message_id"]) != (rid, mid):
                 return None
@@ -296,7 +205,7 @@ def observe(c, rid, mid, state, cursor=None):
 
 def wake(c, key, *, first=False):
     row = tasks.current(c, tasks.DUTY, key, writing=True)
-    if row and row["state"] == "queued" and (not first or not row["payload"]["attempts"]):
+    if row and row["state"] == "queued" and (not first or not row["progress"].get("recovery_notices")):
         c.execute(f"UPDATE {tasks.table()} SET next_attempt_at=now() WHERE kind=%s AND task_id=%s",
                   (tasks.DUTY, row["task_id"]))
 

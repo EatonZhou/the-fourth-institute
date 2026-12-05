@@ -6,6 +6,8 @@ from management_portal.execution.providers.catalog import AGENT_PROVIDERS
 class AccountChoiceRequired(DefaultAccountUnavailable):
     """No account was configured for this input."""
 
+    error_code = "execution_account_required"
+
 
 class BackendUseDenied(AccountChoiceRequired):
     """The Resident may not use the AI backend of the account it is set to run on."""
