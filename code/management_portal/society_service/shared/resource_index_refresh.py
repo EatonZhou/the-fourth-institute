@@ -12,7 +12,7 @@ import sys
 import tempfile
 import threading
 import time
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager, nullcontext
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Iterable, Sequence
@@ -441,10 +441,17 @@ class AdapterLayer:
             }, forced=True)
             return result
 
-    def project_unregistered(self, resource_type: str, resource_id: str) -> dict[str, Any]:
+    def project_unregistered(
+        self, resource_type: str, resource_id: str, *, guard: AbstractContextManager[bool] | None = None,
+    ) -> dict[str, Any]:
         from management_portal.resources.locking import mutation_projection_scope
-        with mutation_projection_scope(resource_id):
-            return self._project_unregistered_locked(resource_type, resource_id)
+        # Wait for the publisher before opening the deletion guard's database
+        # transaction. The current publisher may need that same registry pool.
+        with mutation_projection_scope(resource_id), self._publish_lock:
+            with (guard if guard is not None else nullcontext(True)) as current:
+                if not current:
+                    return {}
+                return self._project_unregistered_locked(resource_type, resource_id)
 
     def _project_unregistered_locked(self, resource_type: str, resource_id: str) -> dict[str, Any]:
         """Remove a committed identity before callers query the derived list.
@@ -470,15 +477,14 @@ class AdapterLayer:
             owners.sort(key=lambda adapter: adapter.name != owner)
         results = []
         for adapter in owners:
-            with self._publish_lock:
-                result = self.store.apply(ChangeSet(
-                    adapter.name, deletes=(resource_id,),
-                    source_state=self.store.adapter_source_state(adapter.name),
-                ), direct=True)
-                self._completed_refresh(adapter.name, {
-                    **result, "changed": True, "scanned": False, "incremental": True,
-                }, forced=True)
-                results.append(result)
+            result = self.store.apply(ChangeSet(
+                adapter.name, deletes=(resource_id,),
+                source_state=self.store.adapter_source_state(adapter.name),
+            ), direct=True)
+            self._completed_refresh(adapter.name, {
+                **result, "changed": True, "scanned": False, "incremental": True,
+            }, forced=True)
+            results.append(result)
         return {
             **results[0],
             "adapters": [adapter.name for adapter in owners],

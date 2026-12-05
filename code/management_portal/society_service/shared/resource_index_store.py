@@ -550,6 +550,8 @@ class IndexStore:
         An invalid or duplicated record becomes a resource error; its ID stays
         protected so that the same ChangeSet cannot delete it either.
         """
+        if not changes.upserts:
+            return {}, set()
         validated: dict[str, dict[str, Any]] = {}
         enabled_types = self.resource_types.enabled_types()
         protected_ids: set[str] = set()

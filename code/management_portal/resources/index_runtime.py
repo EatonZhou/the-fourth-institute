@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import time
+from contextlib import AbstractContextManager
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
@@ -196,8 +197,12 @@ class ResourceIndexRuntime:
     ) -> dict[str, Any]:
         return self.adapter_layer.project_registered(resource_type, record)
 
-    def project_unregistered(self, resource_type: str, resource_id: str) -> dict[str, Any]:
-        return self.adapter_layer.project_unregistered(resource_type, resource_id)
+    def project_unregistered(
+        self, resource_type: str, resource_id: str, *, guard: AbstractContextManager[bool] | None = None,
+    ) -> dict[str, Any]:
+        if guard is None:
+            return self.adapter_layer.project_unregistered(resource_type, resource_id)
+        return self.adapter_layer.project_unregistered(resource_type, resource_id, guard=guard)
 
     def project_updated(self, resource_type: str, record: dict[str, Any]) -> dict[str, Any]:
         return self.adapter_layer.project_updated(resource_type, record)

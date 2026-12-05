@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from contextlib import AbstractContextManager
 from typing import Any, Callable, Iterable, Protocol
 
 
@@ -68,7 +69,9 @@ class ResourceIndex(Protocol):
         self, resource_type: str, record: dict[str, Any],
     ) -> dict[str, Any]: ...
 
-    def project_unregistered(self, resource_type: str, resource_id: str) -> dict[str, Any]: ...
+    def project_unregistered(
+        self, resource_type: str, resource_id: str, *, guard: AbstractContextManager[bool] | None = None,
+    ) -> dict[str, Any]: ...
 
     def project_updated(self, resource_type: str, record: dict[str, Any]) -> dict[str, Any]: ...
 

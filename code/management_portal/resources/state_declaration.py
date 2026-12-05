@@ -1,5 +1,7 @@
 """Resource-owned deletion state and cleanup contributions."""
 
+from contextlib import contextmanager
+
 from management_common.directory.dependencies import READINESS
 from management_common.state.cleanup_rpc import SERVICE_ACTORS
 from management_common.state.registry import (
@@ -69,16 +71,18 @@ def apply_cleanup(service, cause, kind, attempt, actor):
             permission_system.unregister_resources(
                 [rid for _, rid in targets], connection=conn
             )
-    from .locking import mutation_projection_scope
 
-    for object_kind, rid in targets:
-        # A lease may expire after domain cleanup. Recheck the generation while
-        # holding the same identity fence used by the recovery/recreation path.
-        with mutation_projection_scope(rid), registry.database.transaction() as conn:
+    @contextmanager
+    def current_deletion(object_kind, rid):
+        with registry.database.transaction() as conn:
             deletions._lock(conn, rid)
             marker = deletions.get(conn, object_kind, rid)
-            if marker and marker["cause"] == cause and store.owned_attempt(conn, job):
-                service._index().project_unregistered(object_kind, rid)
+            yield bool(marker and marker["cause"] == cause and store.owned_attempt(conn, job))
+
+    for object_kind, rid in targets:
+        service._index().project_unregistered(
+            object_kind, rid, guard=current_deletion(object_kind, rid)
+        )
     return {"processed": len(targets)}
 
 
