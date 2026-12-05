@@ -48,8 +48,10 @@ class RuntimeConfigurationTests(unittest.TestCase):
     def test_modes_are_owner_specific(self):
         for component in self.document['services']['components']:
             current = replace(self.config, component=component)
-            for owner in ('resource', 'society'):
-                self.assertEqual(current.service_mode(owner), 'local' if component == owner else 'client')
+            for owner in ('web', 'resource', 'society', 'execution'):
+                owns = component == owner or (component == 'dev-web' and owner == 'web')
+                self.assertEqual(current.owns_service(owner), owns)
+                self.assertEqual(current.service_mode(owner), 'local' if owns else 'client')
             self.assertEqual(current.isa_routing, 'socket')
 
     def test_local_test_service_does_not_claim_process_authority(self):

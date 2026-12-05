@@ -45,7 +45,7 @@ def socket_worker(config, pipe):
     from contextlib import ExitStack
     from functools import partial
 
-    service = config.component
+    service = "web" if config.component == "dev-web" else config.component
     with using_configuration(config), ExitStack() as fixture:
         register_receipts(service)
         if service == "execution":
@@ -594,7 +594,8 @@ def test_cascade_and_pending_route_migration(configured):
         assert job["progress"] == {"completed": ["web:user"]}
 
 
-def test_remote_web_cleans_resident_tokens_and_reading(configured, monkeypatch):
+@pytest.mark.parametrize("component", ["web", "dev-web"])
+def test_remote_web_cleans_resident_tokens_and_reading(configured, monkeypatch, component):
     from management_common.state import reads
 
     store.install()
@@ -647,7 +648,7 @@ def test_remote_web_cleans_resident_tokens_and_reading(configured, monkeypatch):
             serving(
                 replace(
                     common,
-                    component="web",
+                    component=component,
                     database_url=make_conninfo(common.database_url, user=web),
                 )
             ),

@@ -126,10 +126,10 @@ class RuntimeConfiguration:
         return selected
 
     def service_mode(self, owner: str) -> str:
-        return 'local' if owner == self.component or owner in self.local_services else 'client'
+        return 'local' if self.owns_service(owner) or owner in self.local_services else 'client'
 
     def owns_service(self, owner: str) -> bool:
-        return self.component == owner
+        return self.component == owner or (owner == 'web' and self.component == 'dev-web')
 
     def service_socket(self, owner: str) -> Path:
         overrides = dict(self.socket_paths)
