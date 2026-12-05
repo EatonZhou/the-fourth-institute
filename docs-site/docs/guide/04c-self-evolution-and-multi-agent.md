@@ -83,4 +83,4 @@ TFI Portal 里，论文、知识条目、代码仓、实验记录、论文手稿
 
 ---
 
-下一篇 👉 **[5. 设计哲学与系统架构：为什么这样设计？](05-philosophy-and-architecture.md)**；或者直接跳到最后一篇看上手阶梯和排障 FAQ 👉 **[6. 团队能力演进阶梯与避坑 FAQ](06-maturity-roadmap-and-faq.md)**！
+下一篇 👉 **[5. 设计哲学与系统架构：为什么这样设计？](05-philosophy-and-architecture.md)**；或者直接跳到最后一篇看排障速查 👉 **[6. 常见问题 FAQ](06-faq.md)**！

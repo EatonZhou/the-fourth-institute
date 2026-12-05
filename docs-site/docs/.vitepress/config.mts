@@ -95,7 +95,7 @@ export default defineConfig({
         text: '深潜与排障',
         items: [
           { text: '🧠 5. 设计哲学与系统架构', link: '/guide/05-philosophy-and-architecture' },
-          { text: '🪜 6. 能力演进阶梯与避坑 FAQ', link: '/guide/06-maturity-roadmap-and-faq' }
+          { text: '❓ 6. 常见问题 FAQ', link: '/guide/06-faq' }
         ]
       }
     ],

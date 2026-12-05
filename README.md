@@ -38,7 +38,7 @@ Once running, browse the **[Online Wiki (中文)](https://eatonzhou.github.io/th
 
 - **Scale to a team**: Move from a single machine to a shared team server, pool multiple AI accounts, and enable extra tools or compute on demand ([Team Deployment](https://eatonzhou.github.io/the-fourth-institute/guide/02-team-deployment) · [Optional Extensions](https://eatonzhou.github.io/the-fourth-institute/guide/03-optional-extensions)).
 - **Everyday workflows**: Collaborate with your team's agents from mobile chat, run scheduled background briefings and checks, and let the software fix its own bugs or build custom interfaces ([Playbooks](https://eatonzhou.github.io/the-fourth-institute/guide/04a-personal-and-communication)).
-- **Design & troubleshooting**: Understand why Portal is built this way and look up common setup issues ([Philosophy & Architecture](https://eatonzhou.github.io/the-fourth-institute/guide/05-philosophy-and-architecture) · [Roadmap & FAQ](https://eatonzhou.github.io/the-fourth-institute/guide/06-maturity-roadmap-and-faq)).
+- **Design & troubleshooting**: Understand why Portal is built this way and look up common setup issues ([Philosophy & Architecture](https://eatonzhou.github.io/the-fourth-institute/guide/05-philosophy-and-architecture) · [FAQ](https://eatonzhou.github.io/the-fourth-institute/guide/06-faq)).
 
 ## What You Can Do
 

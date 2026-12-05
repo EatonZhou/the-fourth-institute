@@ -40,7 +40,7 @@
 
 - **给整个团队用**：怎么把单机版升级成全员随时可连的服务器版，让多人多 Agent 自由协作共享信息/进度，并按需接入更多工具与算力（[团队部署](https://eatonzhou.github.io/the-fourth-institute/guide/02-team-deployment) · [按需扩展](https://eatonzhou.github.io/the-fourth-institute/guide/03-optional-extensions)）。
 - **自由构建与迭代**：怎样在微信上随时指挥 Portal 团队、让后台 Resident 每天自动收集情报和巡检任务，以及让软件自己修 Bug 并按任务长出你想要的专属界面（[日常协作实践](https://eatonzhou.github.io/the-fourth-institute/guide/04a-personal-and-communication)）。
-- **理念与排障**：了解系统为什么这样设计，新手最常遇到问题的速查解法， bug 修理和更新（[设计哲学与架构](https://eatonzhou.github.io/the-fourth-institute/guide/05-philosophy-and-architecture) · [上手路线与 FAQ](https://eatonzhou.github.io/the-fourth-institute/guide/06-maturity-roadmap-and-faq)）。
+- **理念与排障**：了解系统为什么这样设计，新手最常遇到问题的速查解法， bug 修理和更新（[设计哲学与架构](https://eatonzhou.github.io/the-fourth-institute/guide/05-philosophy-and-architecture) · [常见问题 FAQ](https://eatonzhou.github.io/the-fourth-institute/guide/06-faq)）。
 
 ## 你可以用它做什么
 

@@ -40,5 +40,5 @@
 ### 随时可查的深潜与排障资料
 5. **[设计哲学与系统架构：为什么这样设计？](05-philosophy-and-architecture.md)**  
    想知道为什么 Portal 要做 Resident、Lineage、Family、HATG ISA 和个性化投影？这里讲设计者的五大理念与整体架构。
-6. **[团队能力演进阶梯与避坑 FAQ](06-maturity-roadmap-and-faq.md)**  
-   由“最小运行单位 → 按需扩展 → 进阶自我迭代”三步路线构成，外加新团队最容易遇到的一些问题和速查解法。
+6. **[常见问题 FAQ](06-faq.md)**  
+   新团队最容易遇到的一些常见问题和速查解法。

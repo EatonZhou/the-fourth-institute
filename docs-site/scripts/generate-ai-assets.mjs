@@ -73,10 +73,10 @@ const CANONICAL_PAGES = [
     summary: '五大设计哲学（AI Society、Meta of Meta、HATG ISA、稳定语义内核+个性化投影、边使用边开发）、核心对象全景图与微服务/目录架构。'
   },
   {
-    file: '06-maturity-roadmap-and-faq.md',
-    route: '/guide/06-maturity-roadmap-and-faq',
+    file: '06-faq.md',
+    route: '/guide/06-faq',
     section: '深潜与排障',
-    summary: '不焦虑的三阶段团队能力演进阶梯，以及 8 个新团队高频踩坑问题的双轨排障速查。'
+    summary: '新团队部署与日常使用中最常遇到的 8 个问题及人机双轨排障速查。'
   }
 ]
 

@@ -129,4 +129,4 @@ flowchart TD
 
 ---
 
-最后一篇👉 **[6. 团队能力演进阶梯与避坑 FAQ](06-maturity-roadmap-and-faq.md)**！
+最后一篇 👉 **[6. 常见问题 FAQ](06-faq.md)**！
