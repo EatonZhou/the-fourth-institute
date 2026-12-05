@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-08-25'
 version:
-  number: 83
+  number: 84
   created_at: "2026-08-25"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-12-05T05:12:49Z"
+  updated_at: "2026-12-05T09:26:02Z"
   updated_by:
     user: ""
-    agent: "resident_e8b66d1ae69d"
+    agent: "resident_6199a7a36480"
 importance: 10
 metaness: 3
 ai_generated: true
@@ -64,10 +64,10 @@ LineageData 是 SocietyService（decision_1b2bdf5c33d6）的数据层：它把 L
 - **revision（Lineage 版本）**：Lineage 定义每次成功修改后推进的计数，用于页面失效、WatchLineage 游标及定义提交的可选版本前提。比较、并发合并与回滚合同统一见 decision_d918ebebc062。
 - **layout_revision 与 runtime_revision**：节点坐标和运行状态各自的版本号。拖动节点只推进 `layout_revision`，运行推进只推进 `runtime_revision`，都不改变 revision。
 - **图对象身份**：节点、连线和组件使用永久稳定 ID。已删除的 ID 不得复用；重新创建的对象取得新 ID。
-- **删除标记**：组件和连线在原身份行保存 deleted_at；Resident 的删除只由 residents.deleted_at 表达。历史身份保留，移除跨 Lineage 引用只移除引用关系。
+- **删除事实**：主身份及有效引用从当前图移除。统一删除记录保存原 ID、原归属、操作者和起因。跨 Lineage 移除引用只解除引用关系。
 - **比较后写入（CAS）**：提交时核对当前运行状态与调用方读取的状态，并检查目标仍属于当前 Lineage 且未删除。
 - **游标（cursor）**：Resident 对话事件的位置，每个 Resident 单调递增。读取方可以请求某个游标之后的事件。
-- **待发件箱（outbox）**：与业务修改在同一个数据库事务中写入的“待同步”记录。后台投递器随后取出，把结果同步给另一个服务。
+- **发布任务（outbox）**：与业务修改在同一个数据库事务中写入的“待同步”记录。后台投递器随后取出，把结果同步给另一个服务。
 - **租约（lease）**：带截止时间的独占领取。领取时生成的 `lease_token` 证明完成或失败的回报来自当前领取者。
 
 ## 组件与所有权
@@ -80,9 +80,9 @@ LineageData 是 SocietyService（decision_1b2bdf5c33d6）的数据层：它把 L
 | 各运行领域的写入者 | 推进所属领域的待处理工作，并提交 Trigger Path 的进度和结果 | 各领域工作表与 Trigger Path 表 |
 | Resident 对话流（`management_portal/society_service/resident/conversation_stream.py`） | 提交对话状态、输入状态和对话事件 | 每个 Resident 的对话游标与事件；消息正文和模型对话记录归 AgentData（decision_b1ab45c4b3ec） |
 | 对话事件转发器（`management_portal/society_service/resident/conversation_event_relay.py`） | 把新提交的对话事件发布为变化通知 | 本进程已发布到哪里；不保存业务事实 |
-| 资源投影投递器（`management_portal/society_service/resident/resource_projection.py`） | 从待发件箱取出 Resident 的资源投影，同步给 ResourceService | 待发件箱的领取与重试状态；资源登记本身归 ResourceService |
+| 资源投影发布者（society_service/resident/resource_projection.py） | 持有统一任务租约后重读当前身份，同步给 ResourceService | Society 拥有发布任务，ResourceService 拥有登记 |
 | 指令内核（`hatg/store.py`） | 保存 SocietyService 写操作的恢复记录和过期请求的防重摘要 | `instruction_executions` 的 SocietyService 分区 |
-| Effect 恢复维护者 | 在终态提交后释放恢复依赖并完成清理；不依赖图仍然存在 | `effect_recovery_cleanup`；跨 owner 的释放通过受认证内部确认，不直接写对方表 |
+| Effect 恢复维护者 | 终态提交后释放原 ISA owner 的恢复依赖 | 统一任务 society.effect_cleanup，按原 caller、指令 ID 和恢复键核验 |
 
 ## 设计点
 
@@ -94,15 +94,15 @@ LineageData 是 SocietyService（decision_1b2bdf5c33d6）的数据层：它把 L
 - **运行状态只保存当前值。** 同一命名空间、同一对象的成功写入覆盖当前状态并推进代次；需要历史或审计的领域使用自己的日志。
 - **对话事件与游标在同一个事务中提交。** 事件写入 `conversation_events` 的同时推进 `conversation_states.cursor`，读取某个游标之后的事件总能得到稳定、有序的结果。
 - **Resident 的修改与待同步记录一起提交或一起回滚。** 事务成功后，即使 ResourceService 暂时不可用，待同步记录也保留下来，稍后重试。
-- **每个 Resident 在待发件箱中只保留最新的目标状态。** 同一 Resident 再次入队时覆盖内容、推进版本、清除旧租约并恢复为立即可领取；旧版本的完成回报不能删除新记录。
+- **发布确认核对当前代次。** 领取者按任务租约完成，确认事务比较当前任务 ID、修订和 Resident 身份，并发的新修订仍须发布。
 
 ## 数据位置与结构版本
 
 LineageData 通过 `PORTAL_DATABASE_URL` 连接 Portal 统一的 PostgreSQL 服务，使用其中的 `society` schema；这个 schema 只包含 LineageData 的表。测试环境设置 `PORTAL_DATABASE_NAMESPACE` 后，schema 名加上这个前缀，例如 `<namespace>_lineage`。连接池大小由 `PORTAL_POSTGRES_DOMAIN_POOL_SIZE` 决定，默认 8。Dev 与 Release 两个实例共用同一份 LineageData。
 
-`lineage_meta` 保存描述性结构标签，新库写当前 `tfi.lineage-data.v66`。初始化在 schema-init 咨询锁内判断是否完全空库：空库创建当前结构；现存库直接由具体功能使用，不以版本标签或全表、列、索引、触发器、外键集合相等作为启动条件。标签缺失或不同不补写为当前值，启动也不隐式执行目录归属升级。实际操作缺少必需表列时返回对应数据库错误；局部结构演化走所属领域的显式维护入口。
+结构标识由代码提供，各负责者初始化和检查自己的存储。当前对象只保存业务事实。
 
-这个 schema 保存核心领域表；各操作按自身实际使用的结构访问。可选功能的表放在功能自己的 schema 里，由功能首次使用时自行建表（`DomainDatabase`，decision_15aab18c0ab3）；打包时去掉哪些功能，lineage schema 的表都相同。v60 把原先按应用分开、在 CHECK 中写死 Paper、WALL、公告板分类器和 TAU 的七张配置表合并为通用表 `application_targets`（decision_6591e7793116），并把不属于任何 Lineage 的人类通知从公告板的 schema 移入 `portal_human_notifications`。
+Society 保存核心领域表。可选功能使用各自 schema，按自身的状态声明维护表。应用配置由 application_targets 按应用名保存目标，跨 Lineage 的人类通知归 lineage_human_notifications。
 
 Family 个人设置中，family_chat_preferences 分开保存 muted_member_ids（通知）、excluded_member_ids（自动路由）和 solo_member_id（对话）；family_chat_inputs 仅冻结原输入的 excluded_member_ids/solo_member_id。显式 v65→v66 转换保留旧 M 的路由约束并迁为 Exclude，新通知 Mute 默认关闭；不删除消息或更改既有输入目标。预演完整执行并回滚，正式转换校验身份与路由快照一致；代码与 Dev/Release 共用结构协调切换，不在服务初始化内兼容旧结构。
 
@@ -112,14 +112,11 @@ Family 个人设置中，family_chat_preferences 分开保存 muted_member_ids�
 
 | 表 | 内容 |
 | --- | --- |
-| `lineage_meta` | 结构版本标识 |
-| `lineages` | 名称、说明、所属 Project、成员类型、Leader、revision、layout_revision、创建更新信息及 deleted_at/deleted_by；不存自由属性容器 |
-| `project_lineage_entries` | 每个 Project 唯一的入口 Lineage |
-| `lineage_nodes` | Resident、组件和 Function Block 实例的统一身份；node_id 全局唯一，lineage_id 是唯一归属；非 Resident 对象在原行保存 deleted_at |
+| lineages | 名称、说明、Project、Leader、修订、布局修订及项目入口标志。每个 Project 仅一个入口。 |
+| lineage_nodes | 节点稳定身份、唯一归属及控制配置。Resident 身份由 residents 保存。 |
 | `lineage_node_references` | Project 画布等对其他 Lineage 节点的引用，不改变节点归属 |
-| `lineage_resident_nodes` / `lineage_components` | Resident 图信息与各类组件的明确配置；Resident 名称/backend 从身份表读取 |
-| `lineage_edges` / `lineage_observation_targets` | 关系和 Program wires 的统一身份、端口、明确的 note 与有边界的调用配置；原行保存 deleted_at；观察其他边的目标单独保存 |
-| `lineage_edge_observations` | Inspect 的有序观察项：资源、路径、读取方式、查询和数量限制 |
+| lineage_components | 组件配置。Resident 名称与 backend 读取当前身份。 |
+| lineage_edges | 连线身份、端口、note、调用配置及观察目标边 target_edge_id。 |
 | `lineage_handoff_items` | Workspace 交接项：来源、目标、传输方式及方式所属参数 |
 | `lineage_handoff_invocations` | 交接后的调用配置：启用、提示词、上下文引用、技能和工作目录 |
 | `function_blocks` / `function_block_elements` | Lineage 自有的 Function Block：名称、来源模板和位置，以及块直接包含的 Resident、组件、连线和子块（decision_5b5653c3eaa5） |
@@ -136,25 +133,19 @@ Family 个人设置中，family_chat_preferences 分开保存 muted_member_ids�
 
 | 表 | 唯一职责 |
 | --- | --- |
-| `event_source_progress` | 每个 Event 源的消费位置与下一次触发进度 |
-| `component_work` | Operator 尚未完成的计算状态 |
-| `resident_delivery_profiles` | Program 投递所需的 Resident 运行档案 |
-| `pending_event_deliveries` | 尚待投递的 Event |
-| `pending_expiry_notices` | 尚待完成的过期通知 |
-| `workspace_handoff_work` / `context_absorption_work` | Workspace 交接与上下文吸收各自的未完成进度 |
+| lineage_program_work | 按 Lineage、集合及对象键保存事件源游标、算子状态、投递档案、待送事件及到期通知。 |
+| workspace_handoff_work | 以 kind 区分 Workspace 交接和上下文吸收进度。 |
 | `effect_work` | Effect 的未完成执行检查点 |
-| `lineage_drafts` / `lineage_move_operations` / `resident_creation_operations` | 草案、跨 Lineage 迁移、Resident 登记各自的工作 |
+| lineage_move_operations / resident_creation_operations | 当前跨 Lineage 移动与 Resident 创建工作。 |
 | `family_relays` / `family_quota_reviews` / `family_quota_migrations` | Family 转交、额度审查与迁移各自的当前工作 |
 | `resident_mailbox_progress` | Mailbox 消费与输入组装进度；消息仍只在 Mailbox |
 | `lineage_shared_state` | 显式共享状态单元 |
-| `lineage_human_notifications` | 当前待处理的人类通知 |
-| `portal_human_notifications` | 不属于任何 Lineage 的人类通知，整份保存在一行中 |
-| `lineage_deletion_operations` | 删除操作的未完成进度 |
+| lineage_human_notifications | 待处理的人类通知。无所属 Lineage 时归属为空。 |
 | `lineage_resource_projection` | 资源描述发布水位 |
 
 不存在通用 namespace/record_key 存储入口，也不持久化整份 Program 快照。运行器按领域提交变化的对象行。
 
-Program 工作状态按对象加锁和读取。每个事件源、连线、算子和投递档案各有一把事务级咨询锁，过期投递列表整体一把。一次事务只读取并锁定它实际用到的对象，提交时只写变化的行；同一 Lineage 中处理不同对象的工作互不等待，例如一个定时事件源在推进时，另一个事件源的投递照常提交。需要一组对象时一次性加锁，类别按“事件源 → 连线 → 过期投递 → 算子 → 投递档案”的顺序，同一类别内按对象 ID 排序，避免互相等待成环；违反这个顺序的加锁会记录带调用栈的警告。过期投递的清理按连线进行，处理积压时才扫过全部连线。只读的投递档案和算子状态查询直接读取单个对象，不加锁。Resident 最近执行从 agent.executions 读取，Effect 最近结果从 trigger_path_steps 读取，不保存第二份结果缓存。查询按 Lineage、Resident 或组件身份及发生时间索引定位，不能扫描全部历史。Lineage 的 runtime_revision 只用于当前运行状态的失效通知与并发控制，不表达历史图版本。
+Program 工作状态按对象加锁和读取。每个事件源、连线、算子和投递档案各有一把事务级咨询锁，过期投递列表整体一把。一次事务只读取并锁定它实际用到的对象，提交时只写变化的行；同一 Lineage 中处理不同对象的工作互不等待，例如一个定时事件源在推进时，另一个事件源的投递照常提交。需要一组对象时一次性加锁，类别按“事件源 → 连线 → 过期投递 → 算子 → 投递档案”的顺序，同一类别内按对象 ID 排序，避免互相等待成环；违反这个顺序的加锁会记录带调用栈的警告。过期投递的清理按连线进行，处理积压时才扫过全部连线。只读的投递档案和算子状态查询直接读取单个对象，不加锁。Resident 最近执行从 execution_runtime.executions 读取，Effect 最近结果从 trigger_path_steps 读取，不保存第二份结果缓存。查询按 Lineage、Resident 或组件身份及发生时间索引定位，不能扫描全部历史。Lineage 的 runtime_revision 只用于当前运行状态的失效通知与并发控制，不表达历史图版本。
 
 Program 工作对象在写入时规范化。事务仅处理触及的对象，校验 ID，去重并截断游标列表，将计数限制为非负整数，并按限额整理待投递内容。整组与单对象查询直接读取已存字段。连线恢复继续使用持久的 `owner_recovery_checked` 标记。
 
@@ -168,15 +159,12 @@ SocietyService 启动时恢复待办、执行协调与日常维护，并在配�
 | `resident_workspace_bindings` | Resident 与 Workspace 的多对多绑定及用途说明；权限由权限系统负责，自有 Workspace 由 Workspace 身份表表达 |
 | `families` / `family_residents` | Family 以 Function Block 实现，独立存储实例配置及成员关系 |
 | `resident_sessions` | 会话连续性、上下文重置与压缩、重启、工具刷新、当前恢复进度以及用量与错误等观察值。观察值不决定调度。 |
-| `resident_execution_work` | 每个 Resident 至多一项未完成的执行协调工作：execution_id、准备请求、事件游标、停止意图与确认进度；执行事实归 agent.executions |
-| `resident_execution_release_work` | 尚未确认完成的执行释放工作，确认后清理 |
-| `resident_resource_projection_outbox` | 每个 Resident 最新的待同步资源投影：内容、版本、入队时间、尝试次数、可领取时间、租约和最近错误；`resident_resource_projection_outbox_available_idx` 按可领取时间和租约截止时间加速领取 |
+| resident_execution_work | 当前执行协调、准备进度、游标和停止意图。按执行 ID 读取 Execution 拥有的原请求。 |
+| business_tasks.tasks | Society 的 Resident 投递、资源发布、执行释放和生命周期工作，按任务种类、原身份与代次区分。 |
 | `resident_mailbox` | 等待执行、合并和重新排队的输入；接纳后的输入归属由 agent.execution_inputs 记录 |
 | `trigger_paths` | 一次 Event 或独立 Effect 启动的身份、起因、时间、最终分发结果与汇总状态，删除 Lineage 后保留 |
 | `trigger_path_steps` | 本次触发中的 Effect、Operator、Resident 目标步骤及未送达的连线；每步记录前驱、经过的连线、时间与结果 |
 | `trigger_path_work` | 尚在推进的步骤、排队投递、事件分发进度和待发通知；路径结算并送完通知后移除此行 |
-| `resident_lifecycle_operations` | 每个 Resident 当前未完成的生命周期操作：操作 ID、步骤与进度、可重试时间和最近错误 |
-| `resident_workspace_transfers` | 每个 Resident 最近一次跨 Lineage 迁移的操作 ID、源与目标 Lineage 以及发起它的指令 ID；下一次迁移覆盖，Resident 删除时移除 |
 | `input_scopes` | 业务调用为某条 Resident 输入登记的发起者和授权描述，用于允许该发起者读取或取消这条输入；登记后不可修改 |
 
 Resident 的当前归属以 `lineage_nodes.lineage_id` 为唯一事实，通过 node_id=resident_id 关联；当前 Project 与 Workspace 投影从各自负责者读取。来源、配置、绑定与运行观察分别持久化，Fork 初始化上下文由 Agent trace 保存，API 返回的聚合 record 不能整份作为 JSON 回写。普通状态保存保留数据库中最新配置，配置 owner 才显式提交配置修改（decision_8b2fa224616b）。删除字段只能由删除领域更新，未知历史字段保留为空，不凭缺失内容虚构身份或权限；旧独立删除表已移除，不提供恢复入口（decision_0f57656a2acd）。
@@ -187,10 +175,9 @@ Resident 的当前归属以 `lineage_nodes.lineage_id` 为唯一事实，通过 
 
 | 表 | 内容 |
 | --- | --- |
-| `conversation_states` | 每个 Resident 已发布到界面的游标、状态快照、当前活动和运行设置（等待队列读取时从 Mailbox 组成，decision_15f7df737ed5）；当前活动只保存在这里，不进入 `conversation_events` |
+| conversation_states | 已发布的界面游标、状态及当前活动。运行配置和排队输入分别按身份配置和 Mailbox 读取。 |
 | `conversation_input_states` | 每条输入的状态（`queued`、`running`、`completed`、`failed`、`cancelled`）、错误和更新时间；`conversation_input_states_state_idx` 按状态读取。回复不在这里保存：读取时从 trace 的消息投影推出最终回复（AgentData `chat_message_positions` 按 `reply_to` 查找，decision_b1ab45c4b3ec、decision_c524c775e0be；LineageData v29 删除了 `reply_message_ids_json`，ET 10-07） |
 | `conversation_events` | 以“Resident + 游标”唯一的对话事件：事件类型、所指对象 ID、发生时间和内容；`conversation_events_type_idx` 按 Resident、类型、对象和游标查询。消息事件只保存消息头（ID、`role`、`reply_to_message_id`），正文在读取时由聊天服务从当前 trace 或运行通知填入（ET 10-07；10-07 一次性去掉了旧事件中的正文） |
-| `conversation_event_delivery` | 对话事件的全局发布顺序；`conversation_events` 每插入一行，触发器在这里追加一行。它是转发器的工作项：事件发生满 1 小时后由 SocietyService 例行维护删除，事件本身保留 |
 
 ### 指令记录
 
@@ -198,29 +185,21 @@ Resident 的当前归属以 `lineage_nodes.lineage_id` 为唯一事实，通过 
 | --- | --- |
 | `instruction_executions` | SocietyService 执行的写操作恢复记录，新增 `recovery_key` 保存可信 Lineage 运行依赖；各 ISA owner 的同名表遵循同一契约 |
 | `instruction_executions` 中的 `expired` 行 | 按服务保存请求摘要与原回收时刻，在剩余保护期内拦截重试，按指令 ID 查状态时隐藏 |
-| `effect_recovery_cleanup` | 持久的终态后清理队列，列为 `lineage_id`、`activation_key`、`instructions_json`、`created_at`；以 `(lineage_id, activation_key)` 为主键，无 Lineage 外键 |
 
 ### ISA 恢复窗口与保护归属
 
 四个 ISA 服务各自在 `instruction_receipts.instruction_executions` 的所属分区保存写操作回执。LineageData 访问 SocietyService 分区。只读调用跳过回执写入。活动锁、中断判定、投影恢复、保留期及旧键重试遵循 decision_898b8911a2ff。
 
-到期回收带键记录时，删除执行记录与写入防重栅栏在同一事务提交。栅栏只保存请求身份摘要和回收时间，不复制调用正文、响应或可读身份，不能作为永久审计。`recovery_key` 由可信运行上下文提供；Effect 的长期事实提交与依赖释放之间由下述持久清理队列衔接，不直接更新其他 owner 的执行表。
+到期回收带键记录时，删除执行记录与写入防重栅栏在同一事务提交。栅栏只保存请求身份摘要和回收时间，不复制调用正文、响应或可读身份，不能作为永久审计。`recovery_key` 由可信运行上下文提供；Effect 的长期事实提交与依赖释放之间由统一任务衔接，不直接更新其他 owner 的执行表。
 
-### Effect 清理队列的事务与维护
+### Effect 终态与恢复依赖释放
 
-`effect_recovery_cleanup.instructions_json` 只保存 `{原 caller: [指令 ID, ...]}`，用于向原 ISA owner 释放对应激活的恢复依赖；不复制参数、结果、模型消息或 artifact 内容。重复入队在行锁内合并同一 caller 的指令 ID。激活键是恢复身份，Lineage ID 是保留的归属标识，不要求该 Lineage 当前仍存在。
+Society 提交 Effect 终态与长期 Trigger Path 时，在同一事务受理 society.effect_cleanup。载荷保留原 caller、激活身份及指令 ID，不复制调用参数或结果。
 
-已确认的 Effect 终态与必要调用摘要持久写入 `trigger_path_steps`、恢复 journal 清空、清理任务 enqueue 在同一 PostgreSQL 事务中提交。任一步失败，整笔回滚；仍未确认的指令结果不能被强行终结。外层投递事务仍未提交时，禁止提前释放 ISA 保护或清理恢复产物。
-
-事务提交后，独立 `EffectRecoveryWorker` 按持久队列有界分页维护，不依赖新 Event、新 Effect 或现存图来唤醒；遇到失败任务仍推进本轮扫描，保留该任务供下一轮重试。维护者使用原 caller、对应 `recovery_key` 和指令 ID，通过受认证的内部 release ack 请求各 ISA owner 释放匹配保护，不能改用 system 身份或直接更新其他 owner 的执行表。跨 owner 确认与产物清理可重复执行；未完成时保留队列证据。
-
-完成后以 `(lineage_id, activation_key, expected instructions_json)` 做比较后删除（CAS）；本轮处理期间若任务已并入新指令 ID，旧处理者不能把新任务删掉。该表没有指向 Lineage 的外键，不随 Lineage 删除级联移除；独立维护者仍可 drain 已删除 Lineage 的任务。该队列由 Effect 清理领域独立管理。
-
-Artifact 使用正式 Lineage owner namespace；临时 recovery 产物与保留 output 的归属、引用与清理规则由 Effect 规范 decision_4adcc1ff2f2c 定义。本篇只规定队列和事务边界，不复制 artifact 文件协议。长期 Trigger Path 事实与 Agent trace 不受 ISA 恢复窗口清理影响，不要求引入历史图版本。Trigger Path 不设保留期：已结束的流程连同目标步骤及其前驱、连线和结果长期保留，是 Lineage 运行的完整轨迹，SocietyService 不删除它们（decision_68215b3a825b）。
-
+提交后，持有任务租约的处理者请原 ISA owner 核验并释放对应恢复依赖。清理失败重试，已删除 Lineage 的任务仍须履行。原指令尚未确认时继续保护。
 ## Lineage 定义、布局和删除
 
-图写入 owner 在定义事务内比较现有关系的完整值，只为新增或变化的关系发出批量写入；无变化的成员关系不逐条提交 UPSERT。连线、观察目标和交接项共用稳定身份与同一次定义提交，普通连线只清除实际存在的旧交接或观察关系。批处理保留唯一性、对象归属、墓碑及 revision 检查，不改变定义事务的原子性。
+图写入 owner 在定义事务内比较现有关系的完整值，只为新增或变化的关系发出批量写入；无变化的成员关系不逐条提交 UPSERT。连线、观察目标和交接项共用稳定身份与同一次定义提交，普通连线只清除实际存在的旧交接或观察关系。批处理保留唯一性、对象归属、删除记录及 revision 检查，不改变定义事务的原子性。
 
 
 ```mermaid
@@ -231,13 +210,13 @@ sequenceDiagram
     participant L as 坐标
     C->>D: 提交规范化后的定义
     D->>G: 新对象建立稳定身份，拒绝复用已删除 ID
-    D->>G: 被删除的对象在原行标记 deleted_at
+    D->>G: 移除主行，登记删除身份并受理清理任务
     D->>L: 保留仍存在对象的坐标，清理失效坐标
     D->>D: 推进当前 revision
     D-->>C: 新的 revision
 ```
 
-`put_lineage_definition` 在一个事务中按稳定 ID 比较并更新发生变化的记录，更新原行删除状态并推进当前 revision。未改变的行不做 DELETE/INSERT 或无意义 UPDATE。`remove_lineage` 在同一事务中标记原身份行的 deleted_at/deleted_by、移除当前入口关系并清除已完成的 `lineage_deletion_operations`，保留历史身份和长期 Trigger Path 事实。失败重试期间，删除操作记录继续保存。已经删除的 Lineage 不接受迟到的定义重写。 Resident 身份写入已经建立节点行时，成员投影仍须在同一事务中为缺少坐标的新节点分配初始布局；已有坐标保持不变，Fork 以来源节点作为布局锚点。为已有身份节点补齐初始布局只写入缺失的布局记录，不重复推进图定义 revision；后续位置变更由布局接口提交。
+未改变的行不做无意义写入。删除 Lineage 在同一事务中登记稳定身份与代次，冻结跨服务清理信息并移除当前定义。永久 Trigger Path 保留。重试以原删除和任务身份为准。
 
 `upsert_layout_positions` 读取当前的 revision 与 `layout_revision`，只为仍存在的对象写坐标。至少一个坐标确实变化时，Lineage 的 `layout_revision` 加一。返回当前 revision、新的 `layout_revision`、更新时间和排好序的 `missing_object_ids`。
 
@@ -247,59 +226,34 @@ sequenceDiagram
 
 Resident 的人工输入开关只由输入控制领域提交；普通记录保存必须保留数据库中最新的开关。工作状态由该开关、当前轮次、Mailbox 和 Execution Scheduler 组成，空闲无需建立工作行。停止先持久化当前轮次的意图，不依赖远端服务是否可达。
 
-resident_execution_work 在终态投影与 Execution 确认完成后清理；未确认的释放工作保存在 resident_execution_release_work。执行的状态、时间和输入归属长期保留在 AgentData。工作行 CAS revision 使用全局递增值，事件游标按 execution_id 单调推进。请求正文与小进度分列保存，运行中的服务不读取旧轮次表。
+终态投影及 Execution 确认完成后回收 resident_execution_work。未完成的释放由统一任务 society.resident_execution_release 负责。执行及输入归属按原 ID 保存。CAS 比较工作修订，事件游标在同一执行内单调推进。
 
 `conversation_states` 是与事件游标配套的已发布界面快照。控制查询读取实际负责者，不能拿界面快照判定是否可启动或取消工作。Execution 批量控制读取最多 500 个执行，按提交者校验，不返回请求、结果正文或完整事件。
 
 ## 对话事件与通知
 
-Execution 结束后，对话投影提交其输入的终态；重新排队与终态投影共用对话事务边界。输入状态统一关联 agent.execution_inputs 和 agent.executions，准备阶段失败也有执行记录。当前 Mailbox 或执行协调工作优先于旧的终态；迟到的 running 投影不能覆盖已完成执行。显式重新执行分配新 execution_id，传输重试沿用原 execution_id。单条输入、筛选、快照和通知使用同一规则，分页前完成状态合并；查询按输入与执行索引读取，不解析完整历史正文。
+Execution 结束后，对话投影提交其输入的终态；重新排队与终态投影共用对话事务边界。输入状态统一关联 agent.execution_inputs 和 execution_runtime.executions，准备阶段失败也有执行记录。当前 Mailbox 或执行协调工作优先于旧的终态；迟到的 running 投影不能覆盖已完成执行。显式重新执行分配新 execution_id，传输重试沿用原 execution_id。单条输入、筛选、快照和通知使用同一规则，分页前完成状态合并；查询按输入与执行索引读取，不解析完整历史正文。
 
 Resident 对话流在一个事务中提交状态、输入状态和新事件；事件游标取这个 Resident 当前游标加一。业务事务在提交时记录对话变化，永久对话事件保留自己的连续游标。
 
 转发器订阅本进程的公共监听，按变化游标读取。首次连接和游标过期时，从一致快照取得当前状态及变化头部。成员 Resident 的事件属于 Family 门面转来的消息（回复、输入状态、运行状态或活动）时，转发器同时向门面 Resident 发布 `portal.resident.changed.<门面 ID>.projection`（`kind: "facade_projection"`，带成员 ID 和游标），查看门面对话的页面据此重新读取（decision_44cf587c1721）。转发器出错时记录最近错误，至少等待 0.5 秒后重试。通知只让页面更快发现变化，页面仍以对话快照和游标补读为准（decision_abaedeefca6f）。
 
-Resident 的当前活动（正在执行的命令、工具调用等）是观察数据，不是记录，不写入 `conversation_events`，也不推进游标。活动变化只更新 `conversation_states.activity_json`，并在同一事务中向 PostgreSQL 通道 `tfi_conversation_live` 发送 `<schema>:<Resident ID>`。每个实例的转发器监听这个通道，读取该 Resident 当前的活动列表，作为带 `live: true` 的 `resident.activity.changed` 通知发布，其中的游标是对话当前游标。页面收到后直接替换活动列表；快照加载期间收到的，在快照装入后应用；超过 64 KB 的通知省略内容，页面改为重新读取快照。游标补读和 `WatchConversationEvents` 不包含活动。
+当前活动作为界面观察值更新，读取者经公共变化通知重读活动快照。活动不写永久 conversation_events，也不推进对话游标。WatchConversationEvents 和游标补读只返回已记录事件。
 
 LineageData 保存事件的外层结构（类型、所指对象、时间和内容）与对话状态。完整的消息正文和模型对话记录归 AgentData 保存：事件记录发生了什么和先后顺序，模型内容正文以当前 trace 为准，纯 UI 通知归运行记录。转发器和游标补读在送出事件前，按消息 ID 一次批量通过聊天服务取当前的内容消息或运行通知填进事件，结束的输入同时填上最终回复；trace 中已经没有的消息，事件不带内容、标 `payload_omitted`，读取方改读快照（ET 10-07）。
 
-## 待发件箱的领取、确认与重试
+## Resident 投影任务的领取、确认与重试
 
-Resident 已有待发布记录时，身份、配置或 Session 的保存必须在同一事务内合并当前完整事实并推进待发版本，旧版本的确认不能删掉新工作。领取时按身份行、待发件箱的顺序加锁，并从当前事实重建投递快照，使服务恢复后遗留的旧快照也能完成发布。投递之后仍须经过 ResourceService 的当前事实校验，标题、归属、作用域或生命周期不符时不得提交。没有待发记录的普通保存不新增发布任务。
+Resident 修改事务同时受理发布任务。Society 领取 society.resident_projection 后按当前身份读取一致快照，向 ResourceService 同步。只有持有本次租约并匹配当前任务 ID 和修订才能完成、推进登记状态为 ready。失败由统一任务存储按租约重试。
 
 资源发布时，Resident 的组织层级 `principal_hierarchy.level` 根据当前所属 Lineage 与 Leader 关系重新计算。成员迁移或 Leader 变更可能发生在投影内容入队之后，旧内容携带的层级不作为发布依据；类别、作用域、名称、归属和生命周期仍与当前事实严格核对。
-
-```mermaid
-sequenceDiagram
-    participant T as Resident 修改事务
-    participant O as 待发件箱
-    participant P as 投递器
-    participant R as ResourceService
-    T->>O: 同一事务写入最新内容与版本
-    P->>O: 领取可用记录
-    O-->>P: 版本与 lease_token
-    P->>R: 更新 Resident 的资源投影
-    alt 成功
-        P->>O: 完成（版本, lease_token）
-    else 失败
-        P->>O: 失败（版本, lease_token, 错误）
-        O->>O: 清除租约，推迟可领取时间
-    end
-```
-
-- **领取**：每批最多 500 条（默认 50），生成 32 位十六进制的随机 `lease_token`，租约默认 90 秒；只选择已到可领取时间、没有有效租约的记录，并把尝试次数加一。
-- **完成**：只有 Resident ID、版本和 `lease_token` 全部匹配时才删除记录。
-- **失败**：条件相同；保存最近错误、清除租约，按“尝试次数 × 2 秒”推迟下次领取，最短 1 秒、最长 60 秒。
-- **期间有新修改**：新的入队推进版本、替换内容并清除旧租约，旧领取者随后完成时删不掉新记录。
-
-待发件箱保证“LineageData 提交之后，一定会尝试把结果同步给 ResourceService”，不把两个独立的服务当成一个原子事务。资源访问规则和最终的资源记录仍由 ResourceService 决定。
 
 ## 生命周期操作的持久恢复
 
 - **Resident 身份提交之后，未完成的清理仍然可以继续。** 删除、清空上下文或释放会话需要跨文件、Provider 或服务执行时，先在业务事务中记录操作 ID 和待执行步骤，再由恢复者在状态锁之外执行。这条记录独立于 Resident 的身份行，删除身份不会连带丢掉尚未完成的清理。
-- **同一 Resident 同时只保留一项未完成的生命周期操作。** `resident_lifecycle_operations` 以 `operation_id` 为主键，并对 `resident_id` 设唯一约束；步骤内容和下一步游标保存在 `payload_json` 中，`available_at` 决定何时可以重试，`last_error` 保存最近失败。成功完成后删除记录，失败时保留进度以便继续。
+生命周期工作按业务身份和任务 ID 受理，保留恢复所需的步骤、原会话和目标身份。领取者在原对象约束下推进，并核对并发替换。
 
-数据库保存的是当前的恢复意图，外部动作本身没有数据库事务的原子性。恢复者通过操作级的独占权（decision_0e043d5f81be）和可重复执行的步骤避免并发重复执行，并核对当时记下的会话身份，避免清理已经替换的新会话。`GetMoveOperation` 从 `resident_workspace_transfers` 与生命周期操作读取迁移进度，批量迁移还读取 `move_operation` 运行记录；生命周期记录完成删除后，仍可确认这次迁移已经完成。
+外部动作逐步幂等执行。GetMoveOperation 按业务操作标识读取迁移事实，释放旧会话须核对冻结身份。
 
 ## PostgreSQL 事务与并发
 
@@ -311,13 +265,13 @@ LineageData 通过显式事务、行锁和条件更新保护领域提交，外�
 
 ## 删除、恢复与健康
 
-删除流程按数据职责清理当前可执行关系、配置、绑定和待运行状态，不以通用外键级联抹掉历史。Resident 身份在 `residents` 同一行标记 `deleted_at`、`deleted_by`，保留已知历史归属；删除后停止接单和调度，对话与 Agent trace、Execution 及长期 Trigger Path 事实仍按原稳定 ID 读取。需要表示删除的 ResourceService 投影由删除流程协调（decision_0f57656a2acd、decision_1b2bdf5c33d6）。
+删除移除当前身份、关系、配置与绑定，按统一协议保存删除事实和清理任务。删除后停止接单和调度。对话、Agent trace、Execution 和长期 Trigger Path 继续按原稳定 ID 和权限读取。
 
-删除 Lineage 不删除长期 Trigger Path 表，也不删除无 Lineage 外键的 `effect_recovery_cleanup`；这些流程同样长期保留，不随 Lineage 的删除而删除。待确认的 Effect 调用先核对结果，不能用删除动作逃过恢复保护；已经提交的终态清理继续由独立维护者推进，原 Lineage 不存在不构成清理完成。
+删除 Lineage 后保留永久 Trigger Path 与已受理的清理任务。待确认的 Effect 调用仍须到原 owner 核对结果。
 
-进程重启后，服务从结构版本、当前表记录、未完成的待发件箱、生命周期操作与独立 Effect 清理队列恢复，不需要通知历史。
+重启后按领域当前事实及统一任务恢复未完成的工作。通知用于唤醒。
 
-`health` 只返回结构版本标识和数据库显示名，只读 `lineage_meta` 一行，不报告任何表的行数。Portal 没有功能读取各表行数；需要了解数据量时直接查询数据库。
+健康读取报告代码定义的结构标识与数据库显示名，避免逐表计数。
 
 消息正文以 AgentData 当前 Segment 版本为准。Portal 包装只增加外层，不改写用户正文；Mailbox 保存包装后的待投递内容，交付后不保留第二份未包装正文。Harness 创建新版本、替换当前 trace 引用并另存转换关系。LineageData 的输入状态和事件头记录业务经过，不决定某条内容是否显示或是否发给模型。纯 UI 卡片、统计及清空动作由 AgentData 运行记录保存，不占据内容 trace。
 

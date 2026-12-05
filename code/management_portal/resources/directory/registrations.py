@@ -70,7 +70,7 @@ def excluded_from_scan(resource_id, path):
 
 
 def unregister_identity(resource_id, *, connection, actor='', preserved_paths=()):
-    """Identity tombstones contain no paths and prevent disk rediscovery."""
+    """A deletion record prevents rediscovery of the same resource ID on disk."""
     from management_common.directory.retention import RetentionStore
     RetentionStore().release_owner(resource_id, connection=connection,
                                                        preserved_paths=preserved_paths)
@@ -100,7 +100,7 @@ def record_removal(conn, kind, resource_id, *, actor, title="", parent_id="", ow
 
 
 def _unregister_identity_metadata(resource_id, *, connection, actor='', release_projections=True):
-    """Enlist tombstone/projection/permissions after the directory owner decision."""
+    """Record the directory deletion and retire its permissions and projections."""
     from management_common.resource.identity import get_resource_type_registry
     try:
         kind = get_resource_type_registry().parse(resource_id).resource_type

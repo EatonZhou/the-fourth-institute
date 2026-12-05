@@ -5,14 +5,16 @@ import pytest
 from psycopg.rows import dict_row
 
 from management_common.state import deletions
-from scripts.migrations import state_cutover_resource as cutover
 from tests.support.feature_storage_installation_support import configured, runtime
 
 
 def test_original_deletion_record_survives_retries_and_cannot_be_reused(configured):
     rid = "resident_123456abcdef"
     with psycopg.connect(configured.database_url, row_factory=dict_row) as conn:
-        cutover.prepare_deletions(conn)
+        from management_common.portal.database import _database_schema
+        from psycopg import sql
+        conn.execute(sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(_database_schema("resource_registry"))))
+        deletions.initialize(conn)
         assert deletions.record(
             conn,
             "resident",
@@ -32,5 +34,4 @@ def test_original_deletion_record_survives_retries_and_cannot_be_reused(configur
         )
         with pytest.raises(ValueError, match="does not permit identity reuse"):
             deletions.reuse(conn, "resident", rid)
-        cutover.migrate(conn)
         assert deletions.get(conn, "resident", rid) == original

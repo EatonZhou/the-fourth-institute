@@ -92,7 +92,7 @@ class ExplanationReports:
         from management_portal.features.home_report.store import COLLECTION, ORIGINS, EXPLANATIONS
         payload = fields(value)
         origin = self.store.origin_id(actor, payload['origin_key'])
-        # Only this actor's explicit POST binding can carry a deletion tombstone.
+        # Look up the origin bound by this actor’s creation request.
         if self.store.registry.get(ORIGINS, origin):
             return self.store.origin(actor, payload['origin_key'])
         indexed = self.store.registry.get(EXPLANATIONS, payload['origin_key']) or {}

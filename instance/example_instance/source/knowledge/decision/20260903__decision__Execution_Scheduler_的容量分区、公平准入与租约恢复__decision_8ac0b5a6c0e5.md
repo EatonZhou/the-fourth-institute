@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 27
+  number: 28
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T04:31:36Z"
+  updated_at: "2026-12-02T16:10:48Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_5ef30d311db9"
 importance: 10
 metaness: 2
 ai_generated: false
@@ -169,6 +169,12 @@ Worker 等待领取、调用方等待执行结果、Worker 等待控制消息时
 流式文本、恢复点和心跳只更新执行记录，不会让空闲 Worker 反复查询队列。每个服务进程在有人等待时开一个监听线程接收这些通知；Dev 和 Release 两个进程都能收到对方提交的变化。等待者另外每 5 秒复查一次数据库，通知连接中断或消息丢失时也能发现已经提交的状态。通知只负责缩短等待，数据库记录负责恢复。
 
 ## 恢复点、交接与恢复
+
+一次 turn 执行调用一次适配器，最多观察一个 Provider 轮次。Worker 交接或延后重新领取时，新 Worker 可以凭恢复点继续观察同一轮次，沿用原执行 ID 和租约领取规则。
+
+轮次结束且仍需续跑时，Worker 提交 failed 终态，并报告原因、Provider 是否已接收输入和已知的后继轮次身份。Scheduler 释放该执行占用的容量。Resident 执行引擎按能力声明、停止状态和该输入累计的策略次数决定是否再提交一次执行。等待 Provider 恢复或网络恢复发生在下一次提交前，等待期间释放 Worker。
+
+后续执行有自己的 ID、租约和用量，并沿用原会话绑定。Provider 已收到输入时，Harness 发送 continue；尚未收到时重发原输入。如果 Provider 已自行开启后继轮次（包括原生目标推进），新执行直接接管该轮次，从 Provider 读回交接期间产生的条目，再继续观察。
 
 Worker 可以保存恢复点，说明哪些外部步骤已经完成、执行能否恢复。Provider 已完成的恢复点让 Runtime 在重试时跳过再次调用 Provider，直接补写 AgentData 并收尾。
 

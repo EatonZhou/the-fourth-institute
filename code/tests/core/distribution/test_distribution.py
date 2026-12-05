@@ -729,9 +729,6 @@ def test_legacy_archive_repair_only_materializes_top_level_owner_trigger_ddl():
               'EXECUTE FUNCTION "source_directory_lifecycle".fence_lineages();')
     data = f"INSERT INTO payload VALUES ('kept'' text\n{legacy}\n');\n"
     function = f"CREATE FUNCTION other() RETURNS text AS $body$\n{legacy}\n$body$ LANGUAGE sql;\n"
-    old_registry = ('CREATE TRIGGER directory_dependency_guard AFTER INSERT ON resource_registry.registry_documents '
-                    'FOR EACH ROW EXECUTE FUNCTION "source_directory_lifecycle".guard_resource();')
-    assert portable_restore_sql(old_registry) == ''
     unrelated = legacy.replace("society.lineages", "workspace.workspaces") + '\n'
     assert portable_restore_sql(data + function + unrelated + legacy + '\n') == data + function + unrelated + '\n'
 

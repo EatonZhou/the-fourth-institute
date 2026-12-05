@@ -902,3 +902,27 @@ def test_runtime_ids_reject_only_empty_long_or_control_characters():
     for rejected in ("", "   ", None, "a" * 241, "event\x00", "event\x1fx", "line\nbreak", "tab\there"):
         with pytest.raises(ValueError):
             lineage_program_runtime._item_id(rejected, field="id")
+
+
+def test_reservation_uses_its_assigned_instruction(lineage_id):
+    from management_portal.society_service import state_store
+    from management_portal.society_service.graph import delivery_budget
+
+    db = state_store.get_lineage_data_store().database
+    wire, mid = "wire_exact_receipt", "msg_exact_receipt"
+    with db.transaction() as c:
+        c.execute("INSERT INTO lineage_nodes(node_id,lineage_id,node_type) VALUES ('source',%s,'event_source')",
+                  (lineage_id,))
+        c.execute("INSERT INTO lineage_edges(edge_id,lineage_id,edge_type,source_node_id,target_node_id) "
+                  "VALUES(%s,%s,'route','source','source')", (wire, lineage_id))
+    first = delivery_budget.reserve(lineage_id, wire, mid, None)
+    assert delivery_budget.reserve(lineage_id, wire, mid, None)["instruction_id"] == first["instruction_id"]
+    with db.transaction() as c:
+        statement = """INSERT INTO instruction_executions(instruction_id,instruction,scope_kind,scope_id,
+            caller,entry,request_key,fingerprint,status,created_at,updated_at,references_json,error_json)
+            VALUES(%s,'DeliverMessage','caller',%s,%s,'lineage',%s,'fp','failed',now(),now(),'{}',
+            '{"commit_state":"not_committed"}')"""
+        c.execute(statement, ("inst_lin_0123456789abcdef0123", "other", "other", "lineage-delivery:" + mid))
+        assert delivery_budget.reservation_outcome(c, lineage_id, wire, mid) == "held"
+        c.execute(statement, (first["instruction_id"], "sender", "sender", "lineage-delivery:" + mid))
+        assert delivery_budget.reservation_outcome(c, lineage_id, wire, mid) == "release"

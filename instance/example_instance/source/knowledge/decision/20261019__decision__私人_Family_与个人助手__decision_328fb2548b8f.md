@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-10-19'
 version:
-  number: 5
+  number: 6
   created_at: "2026-10-19"
   created_by:
     user: ""
     agent: "resident_4b1da6140cf2"
-  updated_at: "2026-11-10T12:28:37Z"
+  updated_at: "2026-12-05T09:25:52Z"
   updated_by:
     user: ""
-    agent: "resident_6d2f1e2db936"
+    agent: "resident_6199a7a36480"
 importance: 7
 ai_generated: true
 links:
@@ -87,4 +87,4 @@ metaness: 3
 
 ## 私有保护
 
- 私人 Lineage 中新建的 Resident 都登记 `personal_owner_id` 为 Lineage 所有者，门面、Router、steward 和后加入的成员因此与 AMA 一样只对所有者可见，权限系统关闭时和管理员也不例外。私人 Family 的所有角色不进入任何人的找人候选，包括所有者本人的默认检索和显式限定检索。
+ 私人 Lineage 中新建的 Resident 都登记 `personal_owner_id` 为 Lineage 所有者，门面、Router、steward 和后加入的成员因此与 AMA 一样只对所有者可见，管理员也遵循这一私有边界。私人 Family 的所有角色不进入任何人的找人候选，包括所有者本人的默认检索和显式限定检索。

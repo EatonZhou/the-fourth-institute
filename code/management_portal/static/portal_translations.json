@@ -3831,14 +3831,6 @@
     "en": "AgentHarness features must be an object",
     "zh-CN": "AgentHarness features 必须是对象"
   },
-  "AgentHarness policy_overrides are only accepted in a controlled experiment": {
-    "en": "AgentHarness policy_overrides are only accepted in a controlled experiment",
-    "zh-CN": "AgentHarness policy_overrides 仅在受控实验中接受"
-  },
-  "AgentHarness policy_overrides must be an object": {
-    "en": "AgentHarness policy_overrides must be an object",
-    "zh-CN": "AgentHarness policy_overrides 必须是对象"
-  },
   "AgentHarness settings must be an object": {
     "en": "AgentHarness settings must be an object",
     "zh-CN": "AgentHarness settings 必须是对象"
@@ -5454,10 +5446,6 @@
   "Domain record changed: {p0}": {
     "en": "Domain record changed: {p0}",
     "zh-CN": "域记录已更改：{p0}"
-  },
-  "Domain tombstone requires deleted status and deleted_at": {
-    "en": "Domain tombstone requires deleted status and deleted_at",
-    "zh-CN": "域墓碑需要 deleted 状态和 deleted_at"
   },
   "Done": {
     "en": "Done",
@@ -7087,53 +7075,13 @@
     "en": "Harness artifact was not found",
     "zh-CN": "Harness artifact 未找到"
   },
-  "Harness effectiveness store does not match its schema": {
-    "en": "Harness effectiveness store does not match its schema",
-    "zh-CN": "Harness effectiveness store 与其 schema 不匹配"
-  },
-  "Harness effectiveness store is closed": {
-    "en": "Harness effectiveness store is closed",
-    "zh-CN": "Harness effectiveness store 已关闭"
-  },
-  "Harness effectiveness writer did not flush": {
-    "en": "Harness effectiveness writer did not flush",
-    "zh-CN": "Harness effectiveness writer 未 flush"
-  },
-  "Harness effectiveness writer did not stop": {
-    "en": "Harness effectiveness writer did not stop",
-    "zh-CN": "Harness effectiveness writer 未停止"
-  },
   "Harness must preserve one tool result": {
     "en": "Harness must preserve one tool result",
     "zh-CN": "Harness 必须保留一个 tool result"
   },
-  "Harness parameter {p0} out of range: {p1}": {
-    "en": "Harness parameter {p0} out of range: {p1}",
-    "zh-CN": "Harness 参数 {p0} 超出范围：{p1}"
-  },
-  "Harness policy overrides must be an object": {
-    "en": "Harness policy overrides must be an object",
-    "zh-CN": "Harness policy overrides 必须是对象"
-  },
   "Harness tool name required": {
     "en": "Harness tool name required",
     "zh-CN": "Harness tool name 为必填项"
-  },
-  "Harness 记录": {
-    "en": "Harness recording",
-    "zh-CN": "Harness 记录"
-  },
-  "Harness 记录与产物": {
-    "en": "Harness records and artifacts",
-    "zh-CN": "Harness 记录与产物"
-  },
-  "Harness 记录已关闭，已有记录按保留天数清理。": {
-    "en": "Harness recording is off; existing records are cleaned up after the retention period.",
-    "zh-CN": "Harness 记录已关闭，已有记录按保留天数清理。"
-  },
-  "Harness 记录已开启。": {
-    "en": "Harness recording is on.",
-    "zh-CN": "Harness 记录已开启。"
   },
   "Harness 设置读取失败：{p0}": {
     "en": "Failed to read Harness settings: {p0}",
@@ -10935,14 +10883,6 @@
     "en": "Resident Resource confirmation cannot hold state locks",
     "zh-CN": "Resident Resource 确认无法持有状态锁"
   },
-  "Resident Resource deletion points to a non-tombstone projection": {
-    "en": "Resident Resource deletion points to a non-tombstone projection",
-    "zh-CN": "Resident Resource 删除指向非 tombstone 投影"
-  },
-  "Resident Resource tombstone confirmation is pending": {
-    "en": "Resident Resource tombstone confirmation is pending",
-    "zh-CN": "Resident Resource tombstone 确认待处理"
-  },
   "Resident State queued_count must be an integer": {
     "en": "Resident State queued_count must be an integer",
     "zh-CN": "Resident State queued_count 必须为整数"
@@ -12311,9 +12251,9 @@
     "en": "Settings",
     "zh-CN": "设置"
   },
-  "Shared Lineage and Project resources, conversation history, audit records, and a non-reusable username tombstone will be retained.": {
-    "en": "Shared Lineage and Project resources, conversation history, audit records, and a non-reusable username tombstone will be retained.",
-    "zh-CN": "共享的 Lineage 和 Project 资源、对话历史、审计记录以及不可复用的用户名墓碑将被保留。"
+  "Shared Lineage and Project resources, conversation history, audit records, and a deletion record reserving the username will be retained.": {
+    "en": "Shared Lineage and Project resources, conversation history, audit records, and a deletion record reserving the username will be retained.",
+    "zh-CN": "共享的 Lineage 和 Project 资源、对话历史、审计记录以及保留原用户名的删除记录将被保留。"
   },
   "Shell Live 只读检查": {
     "en": "Shell Live read-only check",
@@ -12426,10 +12366,6 @@
   "Staged": {
     "en": "Staged",
     "zh-CN": "已暂存"
-  },
-  "Stale domain tombstone: {p0}": {
-    "en": "Stale domain tombstone: {p0}",
-    "zh-CN": "过期域墓碑：{p0}"
   },
   "Standard (default)": {
     "en": "Standard (default)",
@@ -15411,10 +15347,6 @@
     "en": "execution was cancelled before provider retry",
     "zh-CN": "execution 在 provider 重试前被取消"
   },
-  "execution_id required for Harness quality evidence": {
-    "en": "execution_id required for Harness quality evidence",
-    "zh-CN": "Harness 质量证据需要 execution_id"
-  },
   "existing Codex session requires backend_route_id": {
     "en": "existing Codex session requires backend_route_id",
     "zh-CN": "现有 Codex session 需要 backend_route_id"
@@ -15430,10 +15362,6 @@
   "exit 只表示提前成功结束；以失败结束请用 fail": {
     "en": "exit only indicates early successful termination; to end with failure use fail",
     "zh-CN": "exit 只表示提前成功结束；以失败结束请用 fail"
-  },
-  "expected <tunable>=<value>, one of {p0}: {p1}": {
-    "en": "expected <tunable>=<value>, one of {p0}: {p1}",
-    "zh-CN": "期望 <tunable>=<value>，{p0} 之一：{p1}"
   },
   "expected turn id is too long": {
     "en": "expected turn id is too long",
@@ -15614,10 +15542,6 @@
   "formal member projection requires a canonical lineage_id": {
     "en": "formal member projection requires a canonical lineage_id",
     "zh-CN": "正式成员投影需要规范的 lineage_id"
-  },
-  "fragments 必须是数组": {
-    "en": "fragments must be an array",
-    "zh-CN": "fragments 必须是数组"
   },
   "frame JSON must be an object": {
     "en": "frame JSON must be an object",
@@ -17082,10 +17006,6 @@
   "not a file: {p0}": {
     "en": "not a file: {p0}",
     "zh-CN": "不是文件：{p0}"
-  },
-  "not a tunable Harness parameter: {p0}": {
-    "en": "not a tunable Harness parameter: {p0}",
-    "zh-CN": "不是可调 Harness 参数：{p0}"
   },
   "not a way to delete a challenger: {p0}": {
     "en": "not a way to delete a challenger: {p0}",
@@ -23051,10 +22971,6 @@
     "en": "Applies to the whole system. Request times are recorded when they can be obtained reliably; unknown times stay empty. The switch does not change how model requests are routed and does not interrupt requests in progress.",
     "zh-CN": "全系统生效。记录可以可靠取得的请求时间，未知时间留空。开关不改变模型请求路径，也不会中断正在进行的请求。"
   },
-  "全系统生效。记录每轮使用的 Harness 策略和结果，并每小时收集已结束轮次的模型调用，供 Harness 评估与演化使用。关闭后不再写入新记录，已有记录按保留天数清理。": {
-    "en": "Applies to the whole system. Records the Harness strategy and outcome of each turn and collects the model calls of finished turns every hour for Harness evaluation and evolution. When off, nothing new is recorded; existing records are cleaned up after the retention period.",
-    "zh-CN": "全系统生效。记录每轮使用的 Harness 策略和结果，并每小时收集已结束轮次的模型调用，供 Harness 评估与演化使用。关闭后不再写入新记录，已有记录按保留天数清理。"
-  },
   "全选": {
     "en": "Select all",
     "zh-CN": "全选"
@@ -23358,10 +23274,6 @@
   "关闭未就绪详情": {
     "en": "Close not-ready details",
     "zh-CN": "关闭未就绪详情"
-  },
-  "关闭权限系统？": {
-    "en": "Turn off the permission system?",
-    "zh-CN": "关闭权限系统？"
   },
   "关闭注册窗口": {
     "en": "Close registration window",
@@ -27538,10 +27450,6 @@
   "开启后在每个新 Turn 前移除历史 reasoning item，保留用户/助手对话和工具证据，并重建 Provider thread，以实现 reasoning.context=current_turn 的等价语义。当前 app-server 尚未暴露原生 reasoning.context 参数，因此该模式会有一次历史重建开销。": {
     "en": "When enabled, removes historical reasoning items before each new Turn, retains user/assistant conversation and tool evidence, and rebuilds the Provider thread to achieve semantics equivalent to reasoning.context=current_turn. The current app-server does not yet expose the native reasoning.context parameter, so this mode incurs a one-time history rebuild overhead.",
     "zh-CN": "开启后在每个新 Turn 前移除历史 reasoning item，保留用户/助手对话和工具证据，并重建 Provider thread，以实现 reasoning.context=current_turn 的等价语义。当前 app-server 尚未暴露原生 reasoning.context 参数，因此该模式会有一次历史重建开销。"
-  },
-  "开启权限系统？": {
-    "en": "Turn on the permission system?",
-    "zh-CN": "开启权限系统？"
   },
   "开始": {
     "en": "Started",
@@ -32187,10 +32095,6 @@
     "en": "Stopping the current task",
     "zh-CN": "正在停止当前任务"
   },
-  "正在关闭权限系统…": {
-    "en": "Turning off the permission system…",
-    "zh-CN": "正在关闭权限系统…"
-  },
   "正在准备": {
     "en": "Preparing",
     "zh-CN": "正在准备"
@@ -33350,10 +33254,6 @@
   "源码 → PDF：{p0}": {
     "en": "Source → PDF: {p0}",
     "zh-CN": "源码 → PDF：{p0}"
-  },
-  "演化任务执行失败，请检查 ExecutionService 日志；策略可能已部分生效。": {
-    "en": "Evolution task execution failed; check the ExecutionService logs. The policy may have partially taken effect.",
-    "zh-CN": "演化任务执行失败，请检查 ExecutionService 日志；策略可能已部分生效。"
   },
   "演示 Splitter": {
     "en": "Demo Splitter",
@@ -36779,10 +36679,6 @@
     "en": "Not updated for over 30 minutes",
     "zh-CN": "超过 30 分钟未更新"
   },
-  "超过这个天数的 Harness 策略记录、模型调用记录，以及没有被对话引用的 Harness 产物，在下次清理时删除。至少 21 天，覆盖 Harness 评估使用的最长时间窗口。": {
-    "en": "Harness strategy records, model call records and Harness artifacts no conversation references are deleted at the next cleanup once older than this. At least 21 days, the longest window Harness evaluation reads.",
-    "zh-CN": "超过这个天数的 Harness 策略记录、模型调用记录，以及没有被对话引用的 Harness 产物，在下次清理时删除。至少 21 天，覆盖 Harness 评估使用的最长时间窗口。"
-  },
   "跟随气泡": {
     "zh-CN": "跟随气泡",
     "en": "Match bubble"
@@ -39335,17 +39231,9 @@
     "en": "Use when turned on",
     "zh-CN": "设为开启时使用"
   },
-  "权限系统已关闭，没有可判定的权限实例。在“执行设置”中开启权限系统后才能试判定。": {
-    "en": "The permission system is off, so there is no permission instance to decide on. Turn it on in Execution settings to try decisions.",
-    "zh-CN": "权限系统已关闭，没有可判定的权限实例。在“执行设置”中开启权限系统后才能试判定。"
-  },
   "开启时使用：{p0}": {
     "en": "Used when on: {p0}",
     "zh-CN": "开启时使用：{p0}"
-  },
-  "开启权限系统时使用 {p0}？": {
-    "en": "Use {p0} when the permission system is turned on?",
-    "zh-CN": "开启权限系统时使用 {p0}？"
   },
   "开启时将丢弃：{p0}。": {
     "en": "Discarded when turned on: {p0}.",
@@ -39515,10 +39403,6 @@
     "en": "Solid boxes are class nodes; dashed boxes are rule nodes: every Portal resource of that type sits there, under related objects by its placement (a Lineage under its Project); resources without that relation sit under the class node it names, or the default position when none is named. Object types the scheme does not place sit under the default position.",
     "zh-CN": "实线框是分类节点；虚线框是规则节点，Portal 中这一类的每个资源都放在它那里，并按放置关系放在相关对象之下（例如 Lineage 在所属 Project 之下）；没有这个关系的资源放在指定的分类节点下，没有指定时放在默认位置。方案没有放置的对象类型都在默认位置下。"
   },
-  "权限系统已关闭。刷新页面后隐藏“权限表项”分栏。": {
-    "en": "The permission system is off. Reload the page to hide the Permission entries tab.",
-    "zh-CN": "权限系统已关闭。刷新页面后隐藏“权限表项”分栏。"
-  },
   "正在重建权限实例…": {
     "en": "Rebuilding the permission instance…",
     "zh-CN": "正在重建权限实例…"
@@ -39667,10 +39551,6 @@
     "en": "permission changes: {p0}",
     "zh-CN": "授权差：{p0}"
   },
-  "{p0} 权限系统开关仍可使用。": {
-    "en": "{p0} The permission system switch can still be used.",
-    "zh-CN": "{p0} 权限系统开关仍可使用。"
-  },
   "不能取消、停用或删除自己的 Portal 管理员身份；需要时由另一位 Portal 管理员操作。": {
     "en": "You cannot remove, disable or delete your own Portal administrator role; another Portal administrator can do it if needed.",
     "zh-CN": "不能取消、停用或删除自己的 Portal 管理员身份；需要时由另一位 Portal 管理员操作。"
@@ -39703,10 +39583,6 @@
     "en": "A new account's permissions come from the active permission scheme: the user has admin on their own account and personal space, and the scheme rules decide the rest.",
     "zh-CN": "新账号的权限由启用的权限方案决定：本人对自己的账号和个人空间有 admin，其余按方案规则。"
   },
-  "权限系统已开启，启用方案的实例已补齐。刷新页面后显示“权限表项”分栏。": {
-    "en": "The permission system is on and the active scheme's instance is up to date. Refresh the page to show the Permission entries tab.",
-    "zh-CN": "权限系统已开启，启用方案的实例已补齐。刷新页面后显示“权限表项”分栏。"
-  },
   "这份方案还没有按当前规则生成的实例，将按 Portal 现有对象生成：{p0} 个节点、{p1} 条表项。": {
     "en": "This scheme has no instance generated from its current rules; one will be generated from the Portal's current objects: {p0} nodes, {p1} entries.",
     "zh-CN": "这份方案还没有按当前规则生成的实例，将按 Portal 现有对象生成：{p0} 个节点、{p1} 条表项。"
@@ -39714,10 +39590,6 @@
   "先把这份方案的实例补齐到 Portal 现有对象：新增 {p0} 条、删除 {p1} 条表项，移动 {p2} 个节点；实例中的修改原样保留。": {
     "en": "The scheme's instance is first brought up to date with the Portal's current objects: {p0} entries added, {p1} removed, {p2} nodes moved; changes in the instance are kept as they are.",
     "zh-CN": "先把这份方案的实例补齐到 Portal 现有对象：新增 {p0} 条、删除 {p1} 条表项，移动 {p2} 个节点；实例中的修改原样保留。"
-  },
-  "权限系统仍保持关闭，现在不影响任何判定；在“执行设置”中开启权限系统时，Portal 按这份方案判定。": {
-    "en": "The permission system stays off and no decision changes now; once it is turned on in Execution settings, the Portal decides with this scheme.",
-    "zh-CN": "权限系统仍保持关闭，现在不影响任何判定；在“执行设置”中开启权限系统时，Portal 按这份方案判定。"
   },
   "启用权限方案「{p0}」？": {
     "en": "Activate permission scheme “{p0}”?",
@@ -39730,10 +39602,6 @@
   "正在补齐权限实例…": {
     "en": "Bringing the permission instance up to date…",
     "zh-CN": "正在补齐权限实例…"
-  },
-  "开启权限系统时将使用这份方案。": {
-    "en": "This scheme will be used when the permission system is turned on.",
-    "zh-CN": "开启权限系统时将使用这份方案。"
   },
   "权限方案已切换。": {
     "en": "Permission scheme switched.",
@@ -39826,10 +39694,6 @@
   "一套权限方案由规则和实例组成：规则规定 Portal 的主体、动作和资源怎样放进三棵权限树、新对象带来哪些表项；实例是按规则生成的树和权限表，判定只查实例，可以逐行编辑。内置方案的规则只读，要改规则先复制为新方案；内置方案本身可以直接启用，实例可以直接编辑。": {
     "en": "A permission scheme is its rules and its instance. The rules state how the Portal's principals, actions and resources are placed in the three permission trees and which entries a new object brings; the instance is the trees and permission table generated from the rules. Decisions read only the instance, which can be edited row by row. Built-in schemes' rules are read-only; to change them, copy the scheme to a new one first. A built-in scheme itself can be activated as it is, and its instance edited directly.",
     "zh-CN": "一套权限方案由规则和实例组成：规则规定 Portal 的主体、动作和资源怎样放进三棵权限树、新对象带来哪些表项；实例是按规则生成的树和权限表，判定只查实例，可以逐行编辑。内置方案的规则只读，要改规则先复制为新方案；内置方案本身可以直接启用，实例可以直接编辑。"
-  },
-  "权限系统已关闭：方案暂不参与判定，规则和实例可以照常查看和编辑，开启权限系统后生效。": {
-    "en": "The permission system is off: schemes take no part in decisions for now. Their rules and instances can be viewed and edited as usual and take effect once the permission system is turned on.",
-    "zh-CN": "权限系统已关闭：方案暂不参与判定，规则和实例可以照常查看和编辑，开启权限系统后生效。"
   },
   "实例 {p0} 条表项": {
     "en": "Instance: {p0} entries",
@@ -40375,17 +40239,9 @@
     "en": "The instance is already up to date.",
     "zh-CN": "实例不需要补齐。"
   },
-  "权限系统仍保持关闭，现在不影响任何判定；在“执行设置”中开启权限系统时，Portal 补齐这套方案的实例后按它判定。": {
-    "en": "The permission system stays off and nothing is decided differently now; when the permission system is turned on under \"Execution settings\", the Portal brings this scheme's instance up to date and decides by it.",
-    "zh-CN": "权限系统仍保持关闭，现在不影响任何判定；在“执行设置”中开启权限系统时，Portal 补齐这套方案的实例后按它判定。"
-  },
   "方案已启用。": {
     "en": "Scheme activated.",
     "zh-CN": "方案已启用。"
-  },
-  "开启权限系统时将使用这套方案。": {
-    "en": "This scheme will be used when the permission system is turned on.",
-    "zh-CN": "开启权限系统时将使用这套方案。"
   },
   "删除方案 {p0}？": {
     "en": "Delete scheme {p0}?",
@@ -40622,10 +40478,6 @@
   "层级尚未登记": {
     "en": "Hierarchy not registered",
     "zh-CN": "层级尚未登记"
-  },
-  "管理账户资料与业务关联；权限系统关闭时不限制访问。": {
-    "en": "Manage account details and business links; while the permission system is off, access is not restricted.",
-    "zh-CN": "管理账户资料与业务关联；权限系统关闭时不限制访问。"
   },
   "A 节点": {
     "en": "A node",
@@ -41562,18 +41414,6 @@
   "关闭时方案不参与权限判定；开启时使用下方选定方案。": {
     "en": "When off, schemes do not enforce permissions. When on, the selected scheme is used.",
     "zh-CN": "关闭时方案不参与权限判定；开启时使用下方选定方案。"
-  },
-  "权限系统已开启，启用方案的实例已补齐。": {
-    "en": "The permission system is on and the selected scheme instance is up to date.",
-    "zh-CN": "权限系统已开启，启用方案的实例已补齐。"
-  },
-  "权限系统已关闭，方案暂不参与判定。": {
-    "en": "The permission system is off. Schemes do not enforce permissions.",
-    "zh-CN": "权限系统已关闭，方案暂不参与判定。"
-  },
-  "权限系统状态未读取": {
-    "en": "Permission system status unavailable",
-    "zh-CN": "权限系统状态未读取"
   },
   "已选择": {
     "en": "Selected",

@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 52
+  number: 53
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-12-02T12:00:16Z"
+  updated_at: "2026-12-05T09:25:52Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_6199a7a36480"
 importance: 9
 metaness: 2
 ai_generated: false
@@ -68,11 +68,10 @@ Portal Management 是 Portal 的管理页面，从页面右上角的账号菜单
 | 用户 | 用户名册、资料编辑、新建用户、邀请、登录恢复、删除、最近 50 条审计 | 本文 |
 | 权限表项 | User 与 Resident 名册，选中主体名下的表项和临时凭证（GetEffectivePermissions）；用户分栏的“查看权限表项”按钮打开这里 | decision_5bc3fdfc7eec |
 | 权限方案 | 内置与自定义权限方案的列表，以及规则的可视化编辑、保存与启用 | decision_ea13b85216d0 |
-| 执行设置 | 全系统的执行设置，分三组：“权限”组是“权限系统”开关和当前权限模板的选择；“记录”组是“模型请求时间记录”和“Harness 记录”两个开关；“保留天数”组是“Harness 记录与产物”（21–365 天，默认 30） | decision_25eb93d803a4、decision_b820faf42218 |
+| 执行设置 | 选择权限方案、设置模型请求计时和未被引用的 Harness 工具产物保留天数（21–365，默认 30） | decision_25eb93d803a4、decision_b820faf42218 |
 
 全系统设置只放在管理页面；账号菜单（Menu）只放个人设置。
 
-权限系统关闭时（decision_b820faf42218），任何已登录 User 都可以打开管理页面，权限表项分栏隐藏，直接打开权限表项分栏的地址会转到用户分栏；权限方案分栏保留，方案照常可以查看和编辑，只是暂不参与判定，并可以选定开启时使用的方案（decision_ea13b85216d0）。“权限系统”开关勾选表示开启，说明文字先讲勾选和不勾选各自的效果，开关旁标出“当前：已开启”或“当前：已关闭”。切换前弹出确认，说明关闭或开启的后果。切换后刷新页面才会显示或隐藏权限表项分栏。“权限”组的方案选择用 ListPermissionSchemes 列出内置方案与自定义方案；换用其他方案时先以 ActivatePermissionScheme 的 `dry_run` 报告目标方案实例的补齐数量和授权差，确认后再调用 ActivatePermissionScheme 切换（decision_22227d0ad075）。
 
 执行设置分栏第一次打开时用 GetExecutionSettings 读取全部设置，之后每个控件单独保存：开关切换后立即调用 UpdateExecutionSettings；天数输入在回车或失去焦点时检查，不是范围内整数时恢复已保存的值并提示允许范围，不发送请求，合法且有变化时才保存。保存失败时只恢复这一个控件，并显示服务端错误；保存成功只重画这一个控件，其他输入框里尚未提交的内容保留。
 

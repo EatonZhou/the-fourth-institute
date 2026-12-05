@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-08-05'
 version:
-  number: 69
+  number: 71
   created_at: "2026-08-05"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-12-04T19:10:17Z"
+  updated_at: "2026-12-05T09:25:49Z"
   updated_by:
     user: ""
-    agent: "resident_9edb49ed68fb"
+    agent: "resident_6199a7a36480"
 importance: 10
 metaness: 3
 ai_generated: false
@@ -38,6 +38,8 @@ links:
   - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_resident_folder_creation_contract.py
   - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_resident_store.py
   - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_lineage_workbench_membership.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/state_inventory.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_common/state/deletions.py
   related:
   - decision_b820faf42218
   - decision_600ae27b0538
@@ -55,6 +57,7 @@ links:
   supersedes: []
   derived_from: []
 ---
+
 # Resident 稳定身份、成员归属与字段边界
 
 Resident 是 Portal 中可以被反复找到、继续对话和重新运行的 Agent。本篇说明一个 Resident 的身份由什么决定、它怎样属于一个 Lineage、换了模型会话或工作目录之后为什么仍是同一个 Resident，以及创建、打开、修改和删除 Resident 时身份与成员关系怎样变化。
@@ -144,13 +147,13 @@ Lineages 导航展示 Project 和 Lineage，卡片打开其 Leader 对话与画�
 | 删除记录里的项目 | 删除时有证据的 Project ID 记在删除记录里，原 Lineage 清理后历史仍能关联 Project；正常 `project_id` 由当前 Lineage 派生。 |
 | `backend` | `residents` 的身份列；Provider 配置和执行读取同一份 Backend 身份。 |
 | `principal_hierarchy`、`personal_owner_id` | `residents` 的明确列；组织身份及个人 AMA 归属。个人入口用 `personal_owner_id` 保存明确关联。权限判定由权限领域负责。 |
-| `backend_route_id`、`execution_settings`、`harness_config`、`quota_reserve_override` | `resident_execution_configuration`；配置领域。所有后端通过同一配置接口读写；账号或模型 API 路由使用 `backend_route_id`，模型只存于 `execution_settings.model`。业务提示上下文 `prompt_context` 和后端专用参数 `backend_options` 是 execution_settings 内的有界结构；未知字段和不支持的能力拒绝，见 decision_8b2fa224616b。 |
-| source_resident_id、context_source_resident_id、forked_from_at、fork_mode、source_message_id | resident_derivations；直接来源、上下文来源及初始化方式的事实。 |
+| `backend_route_id`、`execution_settings`、`harness_config`、`quota_reserve_override` | `residents`；配置领域。所有后端通过同一配置接口读写；账号或模型 API 路由使用 `backend_route_id`，模型只存于 `execution_settings.model`。业务提示上下文 `prompt_context` 和后端专用参数 `backend_options` 是 execution_settings 内的有界结构；未知字段和不支持的能力拒绝，见 decision_8b2fa224616b。 |
+| source_resident_id、context_source_resident_id、forked_from_at、fork_mode、source_message_id | residents；直接来源、上下文来源及初始化方式的事实。 |
 | Fork 冻结上下文及继承窗口 | AgentData；按来源轨迹和消息引用保存，不建立第二份 resident_initializations 容器。 |
 | registration_state、intake_open、intake_transition_id | residents；登记阶段与人工输入开关由各自 owner 显式提交。 |
 | session_state、会话重启、工具刷新、上下文重置或压缩进度 | resident_sessions；会话连续性领域。 |
-| 最近错误、用量、模型窗口与交互时间 | resident_observation_cache；可更新的观察缓存，不控制排队或运行。 |
-| work_recovery | resident_recovery；当前恢复工作。 |
+| 最近错误、用量、模型窗口与交互时间 | resident_sessions；可更新的观察缓存，不控制排队或运行。 |
+| work_recovery | resident_sessions；当前恢复工作。 |
 | 当前输入/执行关联、提交准备、取消、事件消费及确认进度 | resident_active_turns；未完成轮次工作；等待队列属于 Mailbox，长期内容属于 AgentData。 |
 | `workspace_bindings` | `resident_workspace_bindings`；Workspace 领域。关系只保存 `resident_id`、`workspace_id`、`purpose`；路径由 Workspace 资源解析。自有归属单独保存在 `residents.owned_workspace_id`，默认 cwd 从自有 Workspace 推导。 |
 | Watchboard 页面投影 | 安装事实来自所属 Lineage 的面板标识组件，清单、配置和状态读取 Resident 自有工作区；Watchboard 领域按需投影，不写入 Resident 记录。Fork 复制独立文件，目标显式安装自己的组件。 |
@@ -163,7 +166,7 @@ Resident 不保存通用 `extensions` 字段。
 
 可选字段使用对应列的空值表达未提供的事实。读取按同一数据库 snapshot 批量装配 Resident 字段和 Workspace Binding，路径解析使用该次读取的资源事实。每次读取都能从明确字段重建记录，不依赖任意附加键或目录投影恢复身份。
 
-Resident 和 Lineage 都不保存所有者列表：`lineage.residents.owner_ids_json` 列于 2026-10-17 删除，注册、Fork 和派生 Resident 不再复制任何 owner 字段。谁能管理 Resident 只由权限系统回答；关闭时任何有效登录的 User 和 Resident 都能管理，个人 AMA 除外。开启时按当前模板判定，其中 Resident 所在的 Lineage 和 Project 决定它在 P、R 两棵树上的位置（decision_b820faf42218、decision_600ae27b0538）。
+Resident 和 Lineage 都不保存所有者列表：`lineage.residents.owner_ids_json` 列于 2026-10-17 删除，注册、Fork 和派生 Resident 不再复制任何 owner 字段。谁能管理 Resident 只由权限系统回答；按当前模板判定，个人 AMA 另受本人身份约束，其中 Resident 所在的 Lineage 和 Project 决定它在 P、R 两棵树上的位置（decision_b820faf42218、decision_600ae27b0538）。
 
 ### 登记必须建立同 ID Agent 与主 trace
 
@@ -221,7 +224,7 @@ ResourceService 保存的协作描述按当前领域事实投影关系：Residen
 
 - **单项或批量删除 Resident 均通过 `ApplyLineageChanges` 提交。**删除记录、身份行、活动成员节点、相关连线和引用在一个事务中提交，自有工作区的删除和模型会话的释放由这次删除的清理任务完成，中断后可以继续（decision_a09704861d9f）。任一目标不能删除时，整批保持原样。
 - **Resident 还有排队或执行中的消息、或还有未完成的 Fork 时不能删除。** 报错“Resident … 仍有消息任务或 Fork 创建任务正在排队/处理，完成或停止后再删除”。
-- **删除时 Mailbox 一起关闭。** 等待随下一条请求送达的 info，以及没有任何工作在处理、只留在 Mailbox 的请求（例如早期版本队列丢下的请求，decision_15f7df737ed5），不算排队中的工作，不阻止删除；删除后也没有人能再处理或撤回它们。所有删除路径都经过 `ResidentCatalog.remove`，它在写入删除标记的同一事务中、写入之前，把这个 Resident 仍为 `queued` 或 `running` 的输入结束为 `cancelled`（错误码 `resident_deleted`，说明“Resident 已删除，这条消息不会被处理”），并删除它在 `resident_mailbox` 中的全部行（decision_15f7df737ed5）。重复删除时 Mailbox 已经关闭。10-10 之前删除留下的 33 行已用一次性脚本按同样语义处理。
+- **删除时 Mailbox 一起关闭。** 等待随下一条请求送达的 info，以及没有任何工作在处理、只留在 Mailbox 的请求（例如早期版本队列丢下的请求，decision_15f7df737ed5），不算排队中的工作，不阻止删除；删除后也没有人能再处理或撤回它们。所有删除路径都经过 `ResidentCatalog.remove`，它在写入统一删除记录的同一事务中、写入之前，把这个 Resident 仍为 `queued` 或 `running` 的输入结束为 `cancelled`（错误码 `resident_deleted`，说明“Resident 已删除，这条消息不会被处理”），并删除它在 `resident_mailbox` 中的全部行（decision_15f7df737ed5）。重复删除时 Mailbox 已经关闭。10-10 之前删除留下的 33 行已用一次性脚本按同样语义处理。
 - **删除 Leader 时自动选出新的 Leader。** 服务从该 Lineage 剩下的 Resident 中随机选一个（担任算子执行者的 Resident 除外）作为新 Leader；`ApplyLineageChanges` 调用者通过 `GetLineage` 读取当前 Leader；没有剩下的 Resident 时，Lineage 暂时没有 Leader。需要指定继任者时，先用 `UpdateLineage` 更换 Leader，再删除原 Leader。
 - **Family 门面、steward 与 Router 不能单独删除。** Resident 删除领域统一检查内置角色；完整实例一并删除时按实例规则处理（decision_44cf587c1721）。
 - **删除整个 Lineage 使用 `DeleteLineage`**（decision_4637ca4a69e2）。

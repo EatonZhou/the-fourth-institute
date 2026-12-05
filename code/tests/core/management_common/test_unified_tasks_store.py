@@ -12,7 +12,7 @@ from psycopg.rows import dict_row
 from management_common.tasks import store
 from management_common.tasks.kinds import KINDS, TaskKind
 from management_common.tasks.schema import schema
-from scripts.migrations.unified_tasks_core import migrate, verify
+
 from tests.support import feature_storage_installation_support
 
 database_environment = feature_storage_installation_support.database_environment
@@ -186,61 +186,6 @@ CREATE TABLE tasks (
 CREATE TABLE scanner(singleton boolean PRIMARY KEY CHECK(singleton),owner text,lease_until timestamptz);
 INSERT INTO scanner VALUES(true,'old-web',now()+interval '10 minutes')
 """
-
-
-def test_upgrade_unknown_rollback_history_and_nested_transaction(database_environment):
-    dsn, _ = database_environment
-    with psycopg.connect(dsn, autocommit=True, row_factory=dict_row) as c:
-        s = schema()
-        c.execute(f"CREATE SCHEMA {s}")
-        c.execute(f"SET search_path TO {s}")
-        c.execute(LEGACY)
-        c.execute("""INSERT INTO tasks(kind, task_id, payload, deadline_at, next_attempt_at, state,
-                    attempts, lease_owner, lease_until, last_error) VALUES
-                    ('fixture.a','active','{"action":"original"}',now()+interval '1 hour',now(),
-                     'running',3,'previous',now()+interval '2 minutes','old error'),
-                    ('fixture.delivery','expired','{}',now(),now()+interval '5 minutes','expiring',2,NULL,NULL,'retry'),
-                    ('unknown','history','{}',now(),now(),'failed',4,NULL,NULL,'historical error')""")
-        original = c.execute("SELECT * FROM tasks WHERE task_id='active'").fetchone()
-        with pytest.raises(ValueError, match="Undeclared"):
-            migrate(c)
-        assert c.execute("SELECT * FROM tasks WHERE task_id='active'").fetchone() == original
-        c.execute("UPDATE tasks SET kind='fixture.b' WHERE kind='unknown'")
-        with pytest.raises(RuntimeError, match="outer rollback"), c.transaction():
-            migrate(c)
-            raise RuntimeError("outer rollback")
-        assert c.execute("SELECT * FROM tasks WHERE task_id='active'").fetchone() == original
-        report = migrate(c)
-        assert report["routing_requires_domain_backfill"] == {"fixture.delivery": 1}
-        active = store.read_task(c, "fixture.a", "active")
-        assert all(active[key] == value for key, value in original.items())
-        history = store.read_task(c, "fixture.b", "history")
-        assert (history["ended_at"], history["last_error"], history["attempts"]) == (
-            history["next_attempt_at"],
-            "historical error",
-            4,
-        )
-        expired = store.read_task(c, "fixture.delivery", "expired")
-        assert expired["state"] == "queued" and expired["next_attempt_at"] > expired["deadline_at"]
-        assert (
-            c.execute("SELECT owner FROM scanner WHERE owner_service='Web'").fetchone()["owner"] == "old-web"
-        )
-        assert c.execute("SELECT count(*) AS n FROM scanner").fetchone()["n"] == 4
-        with pytest.raises(ValueError, match="missing_routing"):
-            verify(c)
-        c.execute("""UPDATE tasks SET subject='resident-A',payload='{"message":"m"}',
-                    order_key='resident-A',merge_key='["resident-A","m"]' WHERE task_id='expired'""")
-        assert verify(c)["verified"]
-        assert migrate(c)["mapped"] == {}
-        assert store.read_task(c, "fixture.a", "active") == active
-
-
-def test_empty_database_migration_is_repeatable(database_environment):
-    with psycopg.connect(database_environment[0], autocommit=True, row_factory=dict_row) as c:
-        assert migrate(c)["mapped"] == {}
-        assert migrate(c)["mapped"] == {}
-        assert verify(c)["verified"]
-        assert not store.list_tasks(c)
 
 
 def test_concurrent_merge_and_rollback_preserve_action_identity(database_environment):

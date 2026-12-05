@@ -20,14 +20,6 @@ _REBUILT_TRIGGERS = {
 }
 
 
-
-# Old, already generated SQL can contain this guard. Remove only its DDL when
-# materializing such an archive; the current source catalog has no such table.
-_ARCHIVE_TRIGGERS = _REBUILT_TRIGGERS | {
-    ("resource_registry", "registry_documents", "directory_dependency_guard", "guard_resource"),
-}
-
-
 def rebuilt_trigger_oids(connection, schemas, directory_schema):
     """Find source-local declarations by catalog identity in the export snapshot."""
     logical = {physical: name for name, physical in schemas.items()}
@@ -102,7 +94,7 @@ def portable_restore_sql(text: str) -> str:
         elif value == "CREATE TRIGGER " and (trigger := _TRIGGER.match(text, token.start())):
             fields = {key: _identifier(field) for key, field in trigger.groupdict().items()}
             rule = tuple(fields[key] for key in ("schema", "relation", "trigger", "function"))
-            if rule in _ARCHIVE_TRIGGERS and re.fullmatch(_DIRECTORY, fields["directory"]):
+            if rule in _REBUILT_TRIGGERS and re.fullmatch(_DIRECTORY, fields["directory"]):
                 pieces.append(text[emitted:token.start()])
                 position = emitted = trigger.end()
         elif value == "CREATE FUNCTION " and (fence := _FENCE.match(text, token.start())):

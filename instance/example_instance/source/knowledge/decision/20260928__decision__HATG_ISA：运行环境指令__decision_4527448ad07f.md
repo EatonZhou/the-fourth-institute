@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-28'
 version:
-  number: 82
+  number: 83
   created_at: "2026-09-28T10:45:00Z"
   created_by:
     user: "weihao"
     agent: "resident_2a1fc6cd272d"
-  updated_at: "2026-12-01T03:17:22Z"
+  updated_at: "2026-12-05T09:25:56Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -39,7 +39,6 @@ links:
   - decision_99bb5dc0f96b
   - decision_ed57c4ad1001
   - decision_6c2f91a7d84e
-  - decision_fd760e898f9a
   - decision_b820faf42218
   supersedes: []
   derived_from:
@@ -64,7 +63,7 @@ links:
 | 指令 | 改变状态 | 作用 | 默认方案要求 |
 | --- | --- | --- | --- |
 | `GetExecutionSettings` | 否 | 管理员读取全系统执行设置 | 对“共享”有 @admin |
-| `UpdateExecutionSettings` | 是 | 管理员修改全系统执行设置：请求时间记录和 Harness 记录通过系统 Event 开关，另有 Harness 保留天数；至少提供一项。 | 对“共享”有 @admin |
+| `UpdateExecutionSettings` | 是 | 设置模型请求计时或未引用的 Harness 工具产物保留天数，至少一项。 | 对“共享”有 @admin |
 | `GetPortalOperationBinding` | 否 | 读取已安装运维操作对应的脚本绑定 | 入口免检；调用者须能对绑定的 Lineage 执行 RunScript |
 | `GetPortalStatus` | 否 | 读取 Portal 实例与组件的运行状态 | 对“共享”有 @viewer |
 | `GetRuntimeCapacity` | 否 | 读取数据库连接、主机磁盘和执行队列的容量快照 | 对“共享”有 @viewer |
@@ -72,30 +71,28 @@ links:
 | `GetDeviceStatus` | 否 | 读取 GPU 或磁盘状态 | 对“共享”有 @viewer |
 | `CreateTerminal` | 是 | 为调用者打开 Portal 主机 shell 或 Device 的 SSH 终端 | 对“共享”有 @admin |
 | `ListModelApis` | 否 | 列出已登记的模型接口 | 对“共享”有 @viewer |
-| `CreateModelApi` | 是 | 登记一个模型接口 | 免检；登记人为新接入的管理者 |
-| `UpdateModelApi` | 是 | 修改一个模型接口的登记 | 对模型 API 所属的 AI 接入有 @admin |
-| `DeleteModelApi` | 是 | 删除一个模型接口的登记 | 对模型 API 所属的 AI 接入有 @admin |
-| `CompleteChat` | 是 | 调用一次模型接口生成文本 | 对模型 API 所属的 AI 接入有 @use_backend |
-| `CheckModelApi` | 是 | 检测模型接口为 Agent Harness 提供哪些协议 | 临时接口免检；提供已登记的 api_id 时还需对该 AI 接入有 @admin |
+| `CreateModelApi` | 是 | 登记一个模型接口 | 对“Portal 运维”有 @admin |
+| `UpdateModelApi` | 是 | 修改一个模型接口的登记 | 对“Portal 运维”有 @admin |
+| `DeleteModelApi` | 是 | 删除一个模型接口的登记 | 对“Portal 运维”有 @admin |
+| `CompleteChat` | 是 | 调用一次模型接口生成文本 | 免检 |
+| `CheckModelApi` | 是 | 检测模型接口为 Agent Harness 提供哪些协议 | 对“Portal 运维”有 @admin |
 | `ListProviderAccounts` | 否 | 读取执行账号的额度、余额和调度设置 | 对“共享”有 @viewer |
-| `UpdateProviderAccount` | 是 | 修改一个执行账号的调度设置 | 对执行账号所属的 AI 接入有 @admin |
-| `GetProviderAccountSetup` | 否 | 读取运行环境、授权、模型与声明能力 | 对执行账号所属的 AI 接入有 @use_backend |
-| `GetProviderAccountConfiguration` | 否 | 读取 Provider 声明的账号原生配置摘要与版本；声明支持时按需检查定义的持久会话引用 | 对执行账号所属的 AI 接入有 @admin |
-| `UpdateProviderAccountConfiguration` | 是 | 按 Provider 声明的原生配置 schema 条件更新账号配置，不重启或改写已有会话 | 对执行账号所属的 AI 接入有 @admin |
-| `CheckProviderAccount` | 是 | 通过 ExecutionService 提交最小模型回复测试 | 对执行账号所属的 AI 接入有 @use_backend |
-| `GetProviderAccountCheck` | 否 | 读取测试结果与配置有效性 | 对执行账号所属的 AI 接入有 @use_backend |
+| `UpdateProviderAccount` | 是 | 修改一个执行账号的调度设置 | 对“共享”有 @admin |
+| `GetProviderAccountSetup` | 否 | 读取运行环境、授权、模型与声明能力 | 对“共享”有 @viewer |
+| `GetProviderAccountConfiguration` | 否 | 读取 Provider 声明的账号原生配置摘要与版本；声明支持时按需检查定义的持久会话引用 | 对“共享”有 @admin |
+| `UpdateProviderAccountConfiguration` | 是 | 按 Provider 声明的原生配置 schema 条件更新账号配置，不重启或改写已有会话 | 对“共享”有 @admin |
+| `CheckProviderAccount` | 是 | 通过 ExecutionService 提交最小模型回复测试 | 对“共享”有 @viewer |
+| `GetProviderAccountCheck` | 否 | 读取测试结果与配置有效性 | 对“共享”有 @viewer |
 | `ListProviders` | 否 | 列出 Provider、账号种类、能力与运行时状态 | 对“共享”有 @viewer |
-| `RegisterProviderAccount` | 是 | 登记执行账号并创建 Provider 目录与服务 | 免检；登记人为新接入的管理者 |
-| `UpdateProviderAccountRegistration` | 是 | 修改执行账号的登记 | 对执行账号所属的 AI 接入有 @admin |
-| `DeleteProviderAccount` | 是 | 删除空闲账号及其主机目录与服务实例 | 对执行账号所属的 AI 接入有 @admin |
-| `CreateProviderAccountLogin` | 是 | 打开订阅账号的登录会话 | 对执行账号所属的 AI 接入有 @admin |
-| `UpdateProviderAccountLogin` | 是 | 向已有的登录会话提交登录流程回填的一次性授权材料 | 对执行账号所属的 AI 接入有 @admin |
-| `GetProviderAccountLogin` | 否 | 读取登录会话与账号认证状态 | 对执行账号所属的 AI 接入有 @admin |
-| `CancelProviderAccountLogin` | 是 | 取消订阅账号登录并结束登录进程 | 对执行账号所属的 AI 接入有 @admin |
-| `ListBackendRoles` | 否 | 读取 Backend 角色映射 | 对“共享”有 @viewer |
-| `UpdateBackendRole` | 是 | 设置一个 Backend 角色指向的账号、模型与推理强度 | 对“共享”有 @admin |
+| `RegisterProviderAccount` | 是 | 登记执行账号并创建 Provider 目录与服务 | 对“共享”有 @admin |
+| `UpdateProviderAccountRegistration` | 是 | 修改执行账号的登记 | 对“共享”有 @admin |
+| `DeleteProviderAccount` | 是 | 删除空闲账号及其主机目录与服务实例 | 对“共享”有 @admin |
+| `CreateProviderAccountLogin` | 是 | 打开订阅账号的登录会话 | 对“共享”有 @admin |
+| `UpdateProviderAccountLogin` | 是 | 向已有的登录会话提交登录流程回填的一次性授权材料 | 对“共享”有 @admin |
+| `GetProviderAccountLogin` | 否 | 读取登录会话与账号认证状态 | 对“共享”有 @admin |
+| `CancelProviderAccountLogin` | 是 | 取消订阅账号登录并结束登录进程 | 对“共享”有 @admin |
 | `GetUsage` | 否 | 读取 token 用量统计 | 对“共享”有 @viewer |
-| `GetProviderUsageEvents` | 否 | 分页读取脱敏的 Provider 用量与额度观察 | 对执行账号所属的 AI 接入有 @use_backend |
+| `GetProviderUsageEvents` | 否 | 分页读取脱敏的 Provider 用量与额度观察 | 对“共享”有 @viewer |
 | `BrowseProviderAccountDirectories` | 否 | 分页选择本机账号目录，沿用账号注册权限。 | 对“共享”有 @admin；按 RegisterProviderAccount 的实际授权核验 |
 | `DiscoverProviderAccountDirectories` | 否 | 查找指定 Provider 的本机订阅目录，沿用账号注册权限。 | 对“共享”有 @admin；按 RegisterProviderAccount 的实际授权核验 |
 | `GetAccountResidentOverview` | 否 | 读取单个执行或 Model API 账户上的 Resident 摘要。 | 免检；核验同源网页登录与领域权限 |
@@ -114,31 +111,29 @@ links:
 | `MeasurePortalDataDirectory` | 否 | 测量清单中具名数据目录的用量，限网页登录管理员。 | 对“Portal 运维”有 @admin；仅限登录的 Portal 管理员 |
 | `RefreshAgentStatusSummary` | 否 | 立即刷新当前用户的代理状态摘要。 | 免检；核验同源网页登录与领域权限 |
 | `SetPortalFeatureSwitch` | 是 | 修改具名 Portal 功能开关，限网页登录管理员。 | 对“Portal 运维”有 @admin；仅限登录的 Portal 管理员 |
-| `SetPortalWallScheduling` | 是 | 切换 WALL 调度，限网页登录管理员。 | 对“Portal 运维”有 @admin；仅限登录的 Portal 管理员 |
 | `SubmitPortalDataAreaMove` | 是 | 受理本实例数据区域移动任务，限网页登录管理员。 | 对“Portal 运维”有 @admin；仅限登录的 Portal 管理员 |
 | `SubmitPortalInstanceAction` | 是 | 受理实例启动或停止任务，限网页登录管理员。 | 对“Portal 运维”有 @admin；仅限登录的 Portal 管理员 |
 | `UpdatePortalNetworkProxy` | 是 | 按版本保存代理设置，限网页登录管理员。null 恢复继承。 | 对“Portal 运维”有 @admin；仅限登录的 Portal 管理员 |
 
 ## 全系统执行设置
 
-执行设置由 ExecutionService 保存本地投影并执行。`GetExecutionSettings` 属于 execution owner，`UpdateExecutionSettings` 属于 lineage owner，将修改路由到已安装的 Event 开关。两条指令按启用权限方案判定，默认方案要求“共享”上的 `@admin`；`SetPermissionSystemEnabled` 的权限与权限系统关闭时的边界见 decision_b820faf42218。
+执行设置由 ExecutionService 保存本地投影并执行。`GetExecutionSettings` 属于 execution owner，`UpdateExecutionSettings` 属于 lineage owner，将修改路由到已安装的 Event 开关。两条指令按启用权限方案判定，默认方案要求“共享”上的 `@admin`。
 
 ### `GetExecutionSettings`
 
 **读取全系统执行设置。**
 
 - 参数：无。
-- 结果：`settings`，包含 `model_request_timing_enabled`、`harness_recording_enabled`、`permission_system_enabled` 三个布尔值和 `harness_retention_days`。
+- 结果：settings，含 model_request_timing_enabled 和 harness_retention_days。
 
 ### `UpdateExecutionSettings`
 
-**修改模型请求时间记录或 Harness 运行证据记录开关。**
+**修改模型请求计时或工具产物保留期。**
 
-- 参数：`model_request_timing_enabled`、`harness_recording_enabled`，可选布尔值；`harness_retention_days`，可选整数（21–365，默认 30），Harness 证据、调用记录和未被引用的产物的保留天数。至少提供一个。
-- 结果：保存后的 `settings`。开启权限系统时另有 `reconciled`：本次重建权限实例的报告。
-- 权限系统开关不经过 Event：关闭后各服务在 3 秒内改用开放实现、不再加载权限代码；开启前，在开关仍关闭时由 ResourceService 按当前模板和全部现有对象重建权限实例（创建者、Family steward、聊天室成员等规则表项随之展开），再写入开关。规则见 decision_b820faf42218。
-- 已安装流程以 Event runtime.paused 为真值：请求计时绑定 Portal System 的 `system:request-timing:enabled`，Harness 记录绑定系统演化的 `system:harness-recording:enabled`。修改设置调用同一 SetComponentPaused 实现，并在返回前更新 Execution 本地投影。删除已绑定 Event 后投影关闭，再修改设置返回 conflict，要求恢复图；未安装过的功能兼容原设置写入。
-- 计时使用旁路观察，关闭停止后续时间记录，不改变 Provider 请求路径，不终止在途请求。Harness 关闭停止新增运行证据，重开不补写暂停期间排队证据，已有历史及显式质量评审保留。
+- 参数：可选布尔值 model_request_timing_enabled，可选整数 harness_retention_days（21–365，默认 30）。至少提供一项。
+- 结果：保存后的 settings。
+- 计时 Event 为 system:request-timing:enabled，按 runtime.paused 切换。修改返回前更新 Execution 的设置投影。
+- 计时采用旁路观察。关闭计时停止新增计时记录，保留在途模型请求。
 
 ## Portal 服务
 
@@ -203,7 +198,7 @@ Portal 服务指令由 Portal Web 执行。Dev 与 Release 两个部署各有自
 
 - 参数：`device_id`（可选；省略时打开 Portal 主机 shell）、`cwd`（主机 shell 的起始目录）、`cols`、`rows`（终端尺寸）。
 - 结果：`session_id`、`alive` 与 `cwd`。会话之后由 Portal 页面通过 Terminal 的读写路由使用，会话只属于打开它的 User；Resident 不能打开 Terminal。
-- Terminal 等于主机上的 shell。权限系统开启时按启用方案判定，默认方案要求“共享”上的 `@admin`；权限系统关闭时任何已登录的 User 均可打开。User 会话归属与 Resident 不可打开的限制继续由领域实现执行，不因权限系统关闭而取消。
+- Terminal 提供主机 shell。默认方案要求对共享有 @admin；领域继续核验 User 会话归属并拒绝 Resident 打开终端。
 - 页面上的所有启动方式都是这条指令：Society 工作台的终端面板（`/api/agent-workbench/local-terminal/start`）、新建 shell（`control` 的 `restart`）和 Device 详情页的“打开 Terminal”（`/api/terminal/start`）都先判定 CreateTerminal，没有权限时返回 403。`/api/me` 的 `access.allows.CreateTerminal` 为假时，Society 页面不提供终端组件，Device 页面不显示打开按钮。
 
 ## 执行账号与用量
@@ -227,32 +222,28 @@ Portal 服务指令由 Portal Web 执行。Dev 与 Release 两个部署各有自
 - 结果：`settings` 为保存后的调度设置，包含 `allow_credits`、`credits_supported`、操作者与更新时间。ListProviderAccounts 的设置及 Home 摘要同步这两个字段。支持账号允许 credits、原生额度确已耗尽且有有效认证及正 credits/unlimited 观测时，可免于观察者的阈值关闭；used_up 如实记录，人工 Closed 与 Session scoped 授权各自保留。详见 decision_d40f59f5508f。
 - 更新保存在对应账号的容量键。容量与间隔用于后续派发；阈值和偏好由后台观察者消费。两者均不打断在途执行。
 
-### 账号登记、登录与 Backend 角色
+### 账号登记、登录与账号选择
 
-执行账号的登记、页面内登录和 Backend 角色由 ExecutionService 执行，设计见 decision_7956d7cb4bde。调度设置仍由 `UpdateProviderAccount` 修改。
+执行账号的登记、页面内登录由 ExecutionService 执行，设计见 decision_7956d7cb4bde。调度设置仍由 `UpdateProviderAccount` 修改。
 
 - `ListProviders`：参数 `refresh`（可选，检查可用版本并保存观察，不安装或激活运行时）。结果 `providers`：声明的 Provider、账号种类、能力摘要、运行时安装状态与可用版本。
 - `RegisterProviderAccount`：参数 `account_id`、`provider`、`kind`（`subscription_login`、`api_profile` 或 `service`）、`route_id`（可选）、`config`（可选；`api_profile` 用 `config.api_id` 引用已有模型接口）、`max_concurrency`（可选，整数 2–256，省略时初始并发为 10）、`enabled`（可选）、`secret`（可选，`api_profile` 的一次性密钥，只写入密钥文件，不回显）。结果 `registration`。
 - `UpdateProviderAccountRegistration`：参数 `account_id`、`changes`（配置、`enabled` 与初始并发 `max_concurrency`，显式提供并发时须为 2–256 的整数，省略保留）。结果 `registration`。调用信封的 `expected_version` 给出登记版本（`ListProviderAccounts` 每个账号的 `registration_version`）时按它比较，版本不符以 `instruction.version_conflict` 失败；省略时直接更新。
-- `DeleteProviderAccount`：参数 `account_id`。账号仍有绑定会话或排队、运行中的执行时以 `instruction.conflict` 失败，`details` 给出 `reason: account.busy`、会话数 `session_count` 和执行数 `execution_count`；仍被 Backend 角色引用时以 `instruction.conflict`（`reason: account.role_in_use`）失败。结果为被删除的 `account_id`。
+- `DeleteProviderAccount`：参数 `account_id`。账号仍有绑定会话或排队、运行中的执行时以 `instruction.conflict` 失败，`details` 给出 `reason: account.busy`、会话数 `session_count` 和执行数 `execution_count`。结果为被删除的 `account_id`。
 - `CreateProviderAccountLogin`、`UpdateProviderAccountLogin`、`GetProviderAccountLogin`、`CancelProviderAccountLogin`：参数都以 `account_id` 指定订阅账号；`UpdateProviderAccountLogin` 另有 `authorization_code`（登录流程回填的授权材料，授权码或完整回调地址，所需形式由 Provider 声明；只送到当前登录进程，不保存或回显）；`CreateProviderAccountLogin` 另有可选 `options`（对象，键与取值由 Provider 声明的登录选项决定，`GetProviderAccountLogin` 的 `login_options.schema` 给出允许的键和值，`login_options.values` 给出当前选项；例如 Kimi 声明 `region`：`mainland-cn` 为中国区、`global` 为国际区，切换区域会替换未完成的授权流程，省略时沿用原生选择）。Open、Update、Cancel 返回 `session`；Get 返回 `session`（尚未开始时为 null）与 `login_state`。每个账号同一时间只有一个登录会话。
 - 账号相关的失败使用通用错误码，`details.reason` 给出具体原因，页面按 `reason` 选择提示：
 
 | 情形 | 错误码 | `details.reason` |
 | --- | --- | --- |
 | 账号仍有会话或执行（`DeleteProviderAccount`） | `instruction.conflict` | `account.busy` |
-| 账号仍被 Backend 角色引用（`DeleteProviderAccount`） | `instruction.conflict` | `account.role_in_use` |
 | 上一次登录进程正在结束（Open、Delete），可稍后重试 | `instruction.conflict`，`retryable` | `account.login_busy` |
 | 没有等待授权材料的登录会话（Update） | `instruction.conflict` | `account.login_not_awaiting` |
 | 登录进程已不接收授权码，需要取消后重新开始（Update） | `instruction.conflict` | `account.login_unavailable` |
 | 尚无认证观察且原生状态查询无法执行（Get、List），可稍后重试 | `instruction.owner_unavailable`，`retryable` | `account.login_unavailable` |
 | 无法启动登录进程（Open） | `instruction.failed` | `account.login_unavailable` |
-| 站点尚未设置 default Backend 角色，又没有给出其他可用角色 | `instruction.conflict` | `backend_role.default_missing` |
-- `ListBackendRoles`：参数无，结果 `roles`。
-- `UpdateBackendRole`：参数 `backend_role`（角色名，与 `CreateResident` 的 `backend_role` 同名）、`account_id`、`model`（可选）、`reasoning_effort`（可选）。结果 `role`。调用信封的 `expected_version` 给出角色版本时按它比较，新建角色时为 0；省略时直接写入。
 
 
-接入流程先调用 `GetProviderAccountSetup(account_id)`，分别展示运行环境、授权状态、模型目录与声明的工具能力。运行时的安装与准备由系统脚本 `install_provider_runtime`（参数 `provider`，由真实调用者经固定 Portal 运维 Lineage 的 `RunScript` 运行并返回 `preparation`，见 decision_5ff0cb51ed84）完成：复用已安装程序，缺失时通过运行时 owner 准备，脚本在本次运行内等待结果，状态不是 `ready`、`pending` 或 `busy` 时以失败结束；状态也可从 `ListProviders` 或 `GetProviderAccountSetup` 观察。`CheckProviderAccount(account_id, model?)` 创建普通持久 Execution，返回 execution_id；`GetProviderAccountCheck(account_id, execution_id)` 只读取调用者可访问的执行，核对账号、登记与模型 API 版本、完成状态和预期回复。测试不调用工具，不能据此宣称工具已实测。UpdateBackendRole 可带 `verification_execution_id`；接入页面必须带此回执，只有匹配当前账号与模型的成功测试才能完成默认设置。已有高级角色编辑保持可用。
+接入流程先调用 `GetProviderAccountSetup(account_id)`，分别展示运行环境、授权状态、模型目录与声明的工具能力。运行时的安装与准备由系统脚本 `install_provider_runtime`（参数 `provider`，由真实调用者经固定 Portal 运维 Lineage 的 `RunScript` 运行并返回 `preparation`，见 decision_5ff0cb51ed84）完成：复用已安装程序，缺失时通过运行时 owner 准备，脚本在本次运行内等待结果，状态不是 `ready`、`pending` 或 `busy` 时以失败结束；状态也可从 `ListProviders` 或 `GetProviderAccountSetup` 观察。`CheckProviderAccount(account_id, model?)` 创建普通持久 Execution，返回 execution_id；`GetProviderAccountCheck(account_id, execution_id)` 只读取调用者可访问的执行，核对账号、登记与模型 API 版本、完成状态和预期回复。测试不调用工具，不能据此宣称工具已实测。
 
 已配置且启用账号的最小探针及本人探针结果读取属于账号使用，默认要求共享 @viewer；结果 owner 继续核对真实调用者、账号、登记与模型 API 版本和执行终态。账号原生配置读取/修改、登记与登录仍要求共享 @admin。探针处理器仅在当前调用者具备 UpdateProviderAccountConfiguration 权限时执行既有服务启动或原生配置刷新；普通使用者不触发这些管理动作。运行环境未准备、账号禁用、目录或实际执行失败仍返回真实失败，不伪造就绪或测试通过。
 
@@ -343,12 +334,6 @@ Portal 服务指令由 Portal Web 执行。Dev 与 Release 两个部署各有自
 
 `reuse_existing`：默认 false；为 true 时仅复用显式指定的现有订阅登录目录，禁止空值落到默认新建目录。
 
-### `UpdateBackendRole` 的参数补充
-
-`account_selection`：auto（默认）：按后端种类顺序及可用额度选择；fixed：固定账号。
-
-`backend_priority`：有序账号种类 ID，用于默认选择及自动切换；跨种类使用目标默认模型，API/服务种类须明确列入；省略保留原值，空数组限制在参考账号同类。
-
 Telepus 绑定、提醒及服务控制改用工具，见 decision_692a484e9bea，不属于 ISA。
 
 ## 参数名契约
@@ -358,7 +343,7 @@ Telepus 绑定、提醒及服务控制改用工具，见 decision_692a484e9bea�
 | 指令名 | arguments 参数名 |
 | --- | --- |
 | `GetExecutionSettings` | 无 |
-| `UpdateExecutionSettings` | `model_request_timing_enabled`、`harness_recording_enabled`、`harness_retention_days` |
+| `UpdateExecutionSettings` | `model_request_timing_enabled`、`harness_retention_days` |
 | `GetPortalOperationBinding` | `operation` |
 | `GetPortalStatus` | `deployment` |
 | `GetRuntimeCapacity` | `include_disks` |
@@ -366,7 +351,7 @@ Telepus 绑定、提醒及服务控制改用工具，见 decision_692a484e9bea�
 | `GetDeviceStatus` | `kind`、`device_id`、`refresh` |
 | `CreateTerminal` | `device_id`、`cwd`、`cols`、`rows` |
 | `ListModelApis` | 无 |
-| `CreateModelApi` | `api_id`、`base_url`、`kind`、`default_model`、`secret_file`、`secret`、`provider`、`routes`、`models`、`protocols`、`default_parameters`、`use_scope`、`timeout_seconds`、`retries`、`headers`、`enabled` |
+| `CreateModelApi` | `api_id`、`base_url`、`kind`、`default_model`、`secret_file`、`secret`、`provider`、`routes`、`models`、`protocols`、`default_parameters`、`timeout_seconds`、`retries`、`headers`、`enabled` |
 | `UpdateModelApi` | `api_id`、`changes`、`secret` |
 | `DeleteModelApi` | `api_id` |
 | `CompleteChat` | `api_id`、`model`、`messages`、`options`、`response_schema` |
@@ -380,15 +365,13 @@ Telepus 绑定、提醒及服务控制改用工具，见 decision_692a484e9bea�
 | `UpdateProviderAccountConfiguration` | `account_id`、`changes` |
 | `CheckProviderAccount` | `account_id`、`model` |
 | `GetProviderAccountCheck` | `account_id`、`execution_id` |
-| `RegisterProviderAccount` | `account_id`、`provider`、`kind`、`route_id`、`config`、`max_concurrency`、`reuse_existing`、`enabled`、`secret`、`use_scope` |
+| `RegisterProviderAccount` | `account_id`、`provider`、`kind`、`route_id`、`config`、`max_concurrency`、`reuse_existing`、`enabled`、`secret` |
 | `UpdateProviderAccountRegistration` | `account_id`、`changes` |
 | `DeleteProviderAccount` | `account_id` |
 | `CreateProviderAccountLogin` | `account_id`、`options` |
 | `UpdateProviderAccountLogin` | `account_id`、`authorization_code` |
 | `GetProviderAccountLogin` | `account_id` |
 | `CancelProviderAccountLogin` | `account_id` |
-| `ListBackendRoles` | 无 |
-| `UpdateBackendRole` | `backend_role`、`account_id`、`account_selection`、`backend_priority`、`model`、`reasoning_effort`、`verification_execution_id` |
 | `GetUsage` | `period`、`group_by`、`provider`、`account_id`、`include_cached` |
 | `BrowseProviderAccountDirectories` | `path`、`cursor`、`limit` |
 | `DiscoverProviderAccountDirectories` | `provider` |
@@ -408,7 +391,6 @@ Telepus 绑定、提醒及服务控制改用工具，见 decision_692a484e9bea�
 | `MeasurePortalDataDirectory` | `name` |
 | `RefreshAgentStatusSummary` | 无 |
 | `SetPortalFeatureSwitch` | `name`、`enabled` |
-| `SetPortalWallScheduling` | `enabled` |
 | `SubmitPortalDataAreaMove` | `area`、`target` |
 | `SubmitPortalInstanceAction` | `name`、`action` |
 | `UpdatePortalNetworkProxy` | `proxy`、`expected_revision` |

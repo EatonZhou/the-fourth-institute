@@ -51,7 +51,7 @@ def installed(record):
 
 
 def component_id(record, kind, key, revision):
-    # A removed object's identity remains tombstoned. Each installation gets
+    # Removed objects retain their IDs in the deletion ledger. Each installation gets
     # identities scoped to the definition revision used by its guarded plan.
     token = hashlib.sha256((prefix(record) + str(revision) + ":" + key).encode()).hexdigest()[:20]
     return kind + "_" + token

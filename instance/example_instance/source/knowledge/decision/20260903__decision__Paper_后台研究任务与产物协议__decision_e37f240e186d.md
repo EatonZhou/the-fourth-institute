@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 69
+  number: 71
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T04:31:41Z"
+  updated_at: "2026-12-05T09:26:16Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_6199a7a36480"
 importance: 9
 metaness: 2
 ai_generated: true
@@ -143,7 +143,7 @@ Dev 已实现显式 `quota_switch_strategy=legacy|same_provider_model`；缺省 
 - **成功状态**写作 `done`，表示对应 Paper job 已保存长期产物。
 - **失败状态**写作 `error`。错误保留在运行记录或 metadata 中，调用方可以区分失败和无结果。
 - **跳过状态** `skipped` 用于自动提取在缺少本地 PDF 时没有执行。
-- **删除状态** `deleted` 用于语义搜索或 Collector 的软删除记录。
+- 删除从当前对象集合中移除对象，历史任务仍按原身份读取。
 - **陈旧运行**是长时间没有更新、已经无法当作活动工作的记录。只有明确声明 stale 处理的动作才会把它改为 `error` 并允许新运行。
 - **Usage** 是一次模型或执行消耗的公开统计。部分动作把它与结果一起保存在 job 或 metadata 中。
 
@@ -383,7 +383,7 @@ Contributor 可用 `POST /paper/api/deep-read/provenance` 提交 `{paper_id, job
 - 只对该 Actor 可见的 Paper 排序。模型返回的 ID 必须属于本轮 catalog，未知或越权 ID 被丢弃。
 - `done` 保存 results、result_count、query interpretation 和 notes。List 和 get 向有效登录身份返回最近或指定搜索。
 - 活动搜索 refresh 只返回现状，不重复启动搜索。终态 refresh 复用同一 search ID，并把既有结果与新排序合并。
-- Delete 软删除记录。记录不存在返回 404。deleted 为终态；任务存储拒绝在途成功、失败、进度或刷新写入覆盖删除记录。
+- Delete 删除当前记录。记录不存在返回 404。在途成功、失败、进度和刷新不得重新创建已删除对象。
 - 搜索执行、完整候选输入、历史已冻结多批次运行的恢复，以及重启后按原消息继续观察，统一遵循 decision_eb066fbea4ed。Paper 使用应用配置 `semantic_search:paper`；候选仍按创建者权限选取，结果按查看者权限再次过滤。
 
 ### Collector：共享收集 Resident 与受控执行工具

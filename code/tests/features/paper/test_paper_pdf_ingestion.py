@@ -134,19 +134,16 @@ def test_registration_tasks_rollback_and_replay(store, monkeypatch):
     assert all(row['payload']['paper_id'] == paper_id for row in rows)
 
 
-def test_migration_preserves_admitted_task_and_its_actor(store):
-    from management_portal.features.paper import state_store, task_migration, task_queue
+def test_repeated_collection_admission_preserves_actor(store):
+    from management_portal.features.paper import task_queue
     from management_portal.resources import business_tasks_store
 
     business_tasks_store.install()
-    state_store.append("collector_jobs", {
-        "job_id": "collector-admitted", "created_at": 1, "created_by": "alice", "status": "running",
-    })
-    task_queue.enqueue("collection", "collector-admitted", {"actor": "alice"})
-    assert task_migration.migrate(apply=True)["inserted"] == {}
+    for _ in range(2):
+        task_queue.enqueue("collection", "collector-admitted", {"actor": "alice"})
     with business_tasks_store.database().read() as conn:
-        row = conn.execute("SELECT payload FROM tasks WHERE kind='paper-collection' AND task_id='collector-admitted'").fetchone()
-    assert row["payload"] == {"actor": "alice"}
+        job = business_tasks_store.read_task(conn, "paper-collection", "collector-admitted")
+    assert job["actor"] == "alice" and job["payload"] == {"actor": "alice"}
 
 
 def test_migrated_passive_jobs_wait_until_their_original_deadline(store):

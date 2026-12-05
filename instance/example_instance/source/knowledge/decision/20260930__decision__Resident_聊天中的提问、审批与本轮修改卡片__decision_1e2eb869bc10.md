@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-30'
 version:
-  number: 38
+  number: 39
   created_at: "2026-09-30T11:45:00Z"
   created_by:
     user: "weihao"
     agent: "resident_57f585eb8ae9"
-  updated_at: "2026-12-02T09:15:33Z"
+  updated_at: "2026-12-03T02:21:56Z"
   updated_by:
     user: ""
-    agent: "resident_7baaf84c7ae9"
+    agent: "resident_2e9ea0072551"
 importance: 8
 metaness: 2
 ai_generated: false
@@ -116,7 +116,7 @@ Resident 工作时，除了用文字回复，还会遇到需要用户参与或�
 
 - **轮次终态与步骤状态分别展示。** `native_turn.status` 为 completed 时显示“本轮已结束”，failed、interrupted、cancelled 分别显示本轮失败、中断或取消。终态卡片中，步骤的 inProgress 显示“未完成”，pending 显示“未执行”，completed 仍显示“已完成”；正在运行的计划保持“进行中”和“待处理”。展示转换不改写保存的步骤状态，不把轮次完成等同于计划全部完成；同一会话后续有新工作时也不重新激活历史计划。受阻、缺少规则或等待用户确认的具体原因沿用 Agent 的计划说明与回复，不由 Portal 猜测。
 
-- **Codex 在一轮中制定的计划和改动，在这一轮结束时保存为一张卡片。** 计划来自 `item/plan/delta` 和 `turn/plan/updated`，步骤保留 Codex 给出的 `pending`、`inProgress`、`completed` 状态；改动来自 `turn/diff/updated` 的最后一份 Diff。这一轮结束时，Portal 把计划正文、最后的步骤状态、说明和 Diff 保存为 `native_turn` 内容，并关联到这一轮的模型回复。未完成的步骤保持未完成。
+- **Codex 在一轮中制定的计划和改动，在这一轮结束时保存为一张卡片。** 计划来自 `item/plan/delta` 和 `turn/plan/updated`，步骤保留 Codex 给出的 `pending`、`inProgress`、`completed` 状态；改动来自 `turn/diff/updated` 的最后一份 Diff。这一轮结束时，Portal 把计划正文、最后的步骤状态、说明和 Diff 保存为 `native_turn` 内容，并关联到这一轮的模型回复。聊天中，“本轮修改”卡片排在这一轮最后一条模型回复之后。未完成的步骤保持未完成。
 - **卡片标题按实际内容显示：“本轮计划”、“本轮修改”或“本轮计划与修改”。** 计划、说明和 Diff 都为空时不生成卡片。最后一份 Diff 为空时，它覆盖之前的 Diff。卡片只展示 Codex 提供的 Diff；Resident 通过 shell 或脚本写的文件可能不在其中。
 - **Claude、Kimi、DSH 没有原生的计划和 Diff 通知，它们的“本轮修改”由这一轮成功的文件工具调用生成。** 这些工具是 Claude Code 的 Edit/Write、Kimi Code 的 Edit/Write 和 DSH 的 edit/write。Portal 在一轮中记下这些调用的参数，在这一轮的 `turn/completed` 之前生成同样的 `native_turn` 内容，标记 `diff_source=tool_calls`，因此卡片、文件选择器、Preview 和审查都与 Codex 相同。Diff 按文件分块，同一文件的多次调用按调用顺序排列，相对路径按这一轮的工作目录展开。Edit 只提供被替换的片段，hunk 的行号从片段第一行起算，标注“Edit（行号从被替换片段起算）”；Write 只提供写入的内容，hunk 只列出写入的全文，标注“写入全文（写入前的内容未记录）”或“追加到文件末尾”。失败的调用、通过 shell 或脚本写的文件、子 agent 的修改都不在其中；这一轮中途由另一个 Worker 接手时，只包含接手后看到的调用。这一轮没有成功的文件工具调用时不生成卡片。
 - **Diff 默认折叠，展开后用只读代码查看器显示。** 删除行用红色文字和底色，新增行用绿色，同时保留 `-`、`+` 符号；文件头和 hunk 标记单独区分，深浅主题都可读。短 Diff 按内容定高，长 Diff 在限定高度内滚动。

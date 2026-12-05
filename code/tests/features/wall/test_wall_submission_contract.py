@@ -156,44 +156,6 @@ def test_expiry_fences_late_result(wall_project, monkeypatch):
     assert saved["status"] == "failed" and saved["error"] == "deadline exceeded"
 
 
-def test_migrate_all_wall_history(wall_project):
-    from scripts.migrations.unified_tasks_wall import migrate
-    from management_common.tasks.store import read_task
-
-    with wall_store.database().transaction() as c, c.raw.transaction(force_rollback=True):
-        c.execute("ALTER TABLE wall_jobs ADD COLUMN actor text, ADD COLUMN status text, ADD COLUMN submission_state text, "
-                  "ADD COLUMN created_at timestamptz, ADD COLUMN error text, ADD COLUMN cancel_requested boolean")
-        for status in (*sorted(wall.ACTIVE), "blocked", "completed", "failed", "cancelled", "error"):
-            c.execute("INSERT INTO wall_jobs(id, action, project, actor, request_id, status, submission_state, "
-                      "created_at,error,cancel_requested) VALUES (%s,'analyse','portal','owner',%s,%s,'pending',"
-                      "to_timestamp(100),'original',true)", (status, "request-" + status, status))
-        c.execute("INSERT INTO wall_jobs(id,status) VALUES ('unknown','invalid')")
-        with pytest.raises(ValueError, match="Unknown WALL status"):
-            migrate(c.raw)
-        assert c.execute("SELECT status FROM wall_jobs WHERE id='unknown'").fetchone()
-        assert not read_task(c, wall.JOB_KIND, "blocked")
-        c.execute("DELETE FROM wall_jobs WHERE id='unknown'")
-        task_table = wall_store.job_tasks.table()
-        c.execute(f"""INSERT INTO {task_table}(kind,task_id,owner_service,actor,payload,deadline_at,attempts)
-                      VALUES (%s,'running','Web','different-actor','{{}}'::jsonb,to_timestamp(7200),4)""", (wall.JOB_KIND,))
-        with pytest.raises(ValueError, match="Conflicting WALL task identity"):
-            migrate(c.raw)
-        c.execute(f"UPDATE {task_table} SET actor='' WHERE kind=%s AND task_id='running'", (wall.JOB_KIND,))
-        assert migrate(c.raw) == 9
-        assert migrate(c.raw) == 0
-        jobs = wall_store.WallState().read()["jobs"]
-        for key, job in jobs.items():
-            assert job["status"] == key and job["request_id"] == "request-" + key
-            assert job["cancel_requested"] and job["submission_state"] == "pending"
-            task = read_task(c, wall.JOB_KIND, key)
-            assert task["actor"] == "owner" and task["subject"] == "portal"
-            assert task["state"] == wall_store.job_tasks.TERMINAL.get(key, "queued")
-            assert task["deadline_at"].timestamp() == (7200 if key == "running" else 86500)
-            if key == "running":
-                assert task["attempts"] == 4
-        assert wall_store.job_tasks.FIELDS.isdisjoint(dict(c.execute("SELECT * FROM wall_jobs LIMIT 1").fetchone()))
-
-
 def test_stop_reconciles_original_submission_after_scanner_settles_job(submission, monkeypatch):
     from management_common.tasks import store
     from management_portal.resources.business_tasks_runtime import Scanner

@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 33
+  number: 34
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T04:31:30Z"
+  updated_at: "2026-12-05T09:25:55Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_6199a7a36480"
 importance: 10
 metaness: 3
 ai_generated: false
@@ -147,7 +147,7 @@ Lineage、Resident、Workspace、Family steward 与聊天室成员等事实由�
 2. 页面和领域入口检查身份、对象状态与业务数据；账号写入统一调用 ISA。领域内部检查具体操作时（例如 Workspace 文件读写），同样通过权限端口询问对应指令及参数，不另问抽象等级。
 3. 资源列表与搜索隐藏个人 AMA 的私有记录；Mailbox、收藏、活跃 Resident 等聚合视图按调用者能读的条目过滤；读取单个资源正文时按模板要求的 viewer 判定。附件路径等数据完整性约束保留。
 
-以上三处都只通过权限端口 `management_portal/permission_system` 提问。管理员在执行设置中关闭权限系统后，端口改用开放实现，不加载也不调用 PAR 代码；身份认证、防冒充、个人秘密和个人 AMA 的归属照常检查，见 decision_b820faf42218。
+以上三处通过 management_portal/permission_system 核验当前权限。身份认证、防冒充、个人秘密和个人 AMA 归属由相应领域核验，见 decision_b820faf42218。
 
 ## 组件与状态
 

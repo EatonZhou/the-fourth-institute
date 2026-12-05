@@ -240,8 +240,7 @@ DELETED_ERROR = {"code": "resident_deleted", "message": "Resident 已删除，�
 def close_mailbox(resident_id: str, deleted_at: str) -> list[str]:
     """End what still waits for a Resident being deleted; returns the inputs it cancelled.
 
-    The deletion runs this in its own transaction, before the tombstone: after
-    it nothing can process or withdraw these messages.  Every input still
+    The deletion transaction closes the Mailbox before recording the deletion.  Every input still
     queued or running ends ``cancelled`` (``resident_deleted``) and the Mailbox
     is emptied, waiting info and requests the queue dropped included.
     """

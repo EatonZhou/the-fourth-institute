@@ -931,7 +931,7 @@ def test_instruction_reconciliation_uses_owner_registrations():
     result = check.observe_reconciliation()
     assert result['unavailable'] == {}
     assert result['without_reconciliation']
-    assert not {'RelayMessage', 'RelayRequest', 'ReadResource'}.intersection(result['without_reconciliation'])
+    assert not {'RelayRequest', 'ReadResource'}.intersection(result['without_reconciliation'])
 
 
 def test_followup_observations_use_owner_task_schema_and_business_facts(monkeypatch):

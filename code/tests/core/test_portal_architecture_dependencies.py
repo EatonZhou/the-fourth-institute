@@ -64,11 +64,11 @@ def test_recognizes_dynamic_providers_deferred_names_worker_paths_scripts_and_co
         'pyproject.toml': '[project.scripts]\nrestore = "management_portal.resources.cli:main"',
         'management_portal/features/paper/resource_types/paper.json': '{"provider":"management_portal.features.paper.resolver:install"}',
         'management_portal/features/paper/resolver.py': '',
-        'management_portal/resources/tombstone_maintenance.py': '',
-        'tests/test_tombstone.py': 'from management_portal.resources import tombstone_maintenance',
+        'management_portal/resources/sample_maintenance.py': '',
+        'tests/test_maintenance.py': 'from management_portal.resources import sample_maintenance',
     }
     observed = report(tmp_path, files)['unreferenced_candidates']
-    assert observed == ['management_portal.resources.tombstone_maintenance', 'management_portal.society_service.wiring']
+    assert observed == ['management_portal.resources.sample_maintenance', 'management_portal.society_service.wiring']
 
 
 def test_storage_reports_aliases_injected_handles_and_same_owner_exclusion(tmp_path):

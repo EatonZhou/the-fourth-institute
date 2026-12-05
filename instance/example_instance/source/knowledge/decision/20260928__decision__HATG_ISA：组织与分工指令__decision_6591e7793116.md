@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-28'
 version:
-  number: 56
+  number: 57
   created_at: "2026-09-28T10:45:00Z"
   created_by:
     user: "weihao"
     agent: "resident_2a1fc6cd272d"
-  updated_at: "2026-11-30T12:08:59Z"
+  updated_at: "2026-12-05T09:26:01Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -46,7 +46,7 @@ links:
 - **Project**：一个项目，拥有稳定的项目 ID、类型（`company`、`academic`、`personal` 或 `other`）、状态、截止日期、标签、说明和位于 projects 区域 `<项目 ID>/` 的项目目录。项目目录包含知识库、源码等种子目录和一份自由撰写的摘要 `summary.md`。见 decision_4648f7fa3295。
 - **Principal 层级**：Portal 按 Portal Admin、User、Project、Lineage、Resident 五层组织持续协作。Project 层 Lineage 由 Project Resident 担任 Leader，并引用同项目各子 Lineage 的 Leader。层级在 Lineage 和 Resident 创建时确定（CreateProject 建立 Project 层 Lineage），没有事后修改层级的指令。层级规则与导航见 decision_3e07c6d35cac。
 - **跨 Lineage 迁移**：把一个 Resident，或一组对象（Resident、组件及它们之间的连线），从一个 Lineage 移到另一个 Lineage，保留身份、会话和运行游标。迁移是可恢复的操作，有自己的操作 ID。
-各应用通过自己的结构化配置选择接收 Resident 或 Lineage。语义搜索、资源聊天、摘要、Notice 分类和 TAU 不共享任意职责名登记。接收目标改变不授予权限，执行仍使用认证身份，由权限系统按执行者自身的权限判定（decision_b820faf42218）。配置缺失或目标删除时返回明确错误，不回退到 Leader。
+各应用通过自己的结构化配置选择接收 Resident 或 Lineage。语义搜索、资源聊天、摘要和 TAU 不共享任意职责名登记。接收目标改变不授予权限，执行仍使用认证身份，由权限系统按执行者自身的权限判定（decision_b820faf42218）。配置缺失或目标删除时返回明确错误，不回退到 Leader。
 
 ## 指令一览
 
@@ -178,12 +178,12 @@ Project 的资源操作由 ResourceService 执行（decision_898b8911a2ff 的“
 
 DeliverMessage 使用明确的 resident_id。Family 路由读取 Family 的结构化成员关系。
 
-应用配置保存各应用把工作交给谁：`resident_discovery`、`resident_summary`、`notice_classifier`、`semantic_search:<surface>`、`resource_chat:<resource_type>` 和 `tau`。应用按明确类型读取自己的配置，不按职责名解析。
+应用配置保存各应用把工作交给谁：`resident_discovery`、`resident_summary`、`semantic_search:<surface>`、`resource_chat:<resource_type>` 和 `tau`。应用按明确类型读取自己的配置，不按职责名解析。
 
 所有应用的配置都保存在 lineage schema 的核心表 `application_targets` 中，每个应用一行，以应用名为键。每行在 `resident_id` 或 `lineage_id` 中填一个，指向该应用的目标 Resident 或 Lineage；另外记录修订号、是否暂停接收、原因、修改者和修改时间。表本身不限定应用名，也不限定检索范围或资源类型，允许哪些应用由代码声明：
 
 - 核心应用由 `application_targets.py` 声明，包括 `resident_discovery`、`resident_summary`、`semantic_search:<surface>` 和 `resource_chat:<resource_type>`。资源聊天覆盖知识条目、Skill、仓库、文章、实验和设备；Project 没有资源聊天，项目对话是 Project Resident（decision_46c37026e8ea）。
-- 功能应用由功能通过 `application.targets` 接入点声明（decision_15aab18c0ab3）：Notice Board 声明 `notice_classifier`，目标是 Resident；Test 声明 `tau`，目标是 Lineage，并支持暂停接收。
+- 功能应用由功能通过 `application.targets` 接入点声明（decision_15aab18c0ab3）：Test 声明 `tau`，目标是 Lineage，并支持暂停接收。
 
 声明里写明目标类型，读取时也按这个类型取值，Lineage 应用不能当作 Resident 读取。打包时去掉某个功能后，它的应用名不再被接受，但它在表里的行保留，只是没人再读；去掉功能不需要改 schema。
 
@@ -194,7 +194,7 @@ DeliverMessage 使用明确的 resident_id。Family 路由读取 Family 的结�
 - 暂停接收（`--pause`）表示应用暂停接收新工作：应用在登记新工作前检查它并明确拒绝，已经接收的工作照常完成和恢复。只有声明了支持暂停的应用实现这一检查，目前只有 `tau`：暂停后新的 TAU Campaign 在登记前拒绝（decision_c953eab654cd）。其他应用只能读取和按版本切换目标，要求暂停时明确报错。
 - 支持暂停的应用切换目标前必须已经暂停接收，恢复接收另行提交；暂停、恢复和切换在同一条配置记录上串行提交，切换不会与正在登记的新工作交错。
 
-Notice Board 分类与 Which Resident 推荐的功能开关由当前目标 Resident 所属 Lineage 中的 Event 和 Effect 负责。两项应用不支持暂停接收：应用配置只选择承担者，SetComponentPaused（`paused: true|false`）控制图中组件，不在应用配置复制关闭状态。应用按 `system:<application>:event|effect` 的 client_key 定位组件，核验 Event → Effect → 当前承担者的完整连接，再触发真实 Event。修改承担者后，连接不一致的请求拒绝派发，管理者须显式修复目标连线。分类保持经过认证的 portal 服务主体，推荐保持网页请求者，后续 Effect 使用该发起身份检查权限。
+Which Resident 推荐的功能开关由当前目标 Resident 所属 Lineage 中的 Event 和 Effect 负责。该应用不支持暂停接收：应用配置只选择承担者，SetComponentPaused（`paused: true|false`）控制图中组件，不在应用配置复制关闭状态。应用按 `system:<application>:event|effect` 的 client_key 定位组件，核验 Event → Effect → 当前承担者的完整连接，再触发真实 Event。修改承担者后，连接不一致的请求拒绝派发，管理者须显式修复目标连线。推荐保持网页请求者，后续 Effect 使用该发起身份检查权限。
 
 由人或 Resident 触发的 Event 保留原请求者作为 initiated_by；没有发起者的自动 Event（定时、文件、发布等）以 Lineage 登记的运行身份 `run_as_principal` 执行（decision_4adcc1ff2f2c）。Effect 按这个身份检查权限。Family 消息可以由明确的门面路由发出，这不改变执行身份。系统不借用 Leader、owner 或其他 Resident 的身份。
 

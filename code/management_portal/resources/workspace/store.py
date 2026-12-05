@@ -385,8 +385,7 @@ class WorkspaceStore:
             workspace_id = preferred_id or new_id()
             get_resource_type_registry().validate(workspace_id, "workspace")
             # The location decision above already covered all live identities.
-            # Check a supplied ID as well, including tombstones, without making
-            # ensure scan the same registry for a second time.
+            # Check whether the supplied ID already points to another location.
             existing = conn.execute(f"SELECT path FROM {self.table} "
                                     "WHERE workspace_id=%s FOR UPDATE", (workspace_id,)).fetchone()
             if existing:

@@ -115,7 +115,7 @@ def scope_for(arguments, tool, inheritance):
 
 
 class _ArticleRecoveryCreation(Creation):
-    """Private owner integration. No generic API can enable tombstone reuse."""
+    """Private owner integration. No generic API can authorize reusing a deleted Article ID."""
     def __init__(self, *args, verify_identity, **kwargs):
         self.verify_identity = verify_identity
         super().__init__(*args, **kwargs)

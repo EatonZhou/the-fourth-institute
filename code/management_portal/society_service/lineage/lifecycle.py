@@ -20,7 +20,7 @@ from . import state as lineage_state, resident_nodes as lineage_resident_nodes
 
 
 def _read_lineage_for_deletion(lineage_id: str, actor: str) -> dict[str, Any]:
-    # An interrupted deletion may already have tombstoned its descriptor.
+    # An interrupted deletion may already have removed the descriptor.
     # The still-existing domain aggregate and revision remain the recovery truth.
     from ..business_fact_views import canonical_view
     return canonical_view(lineage_aggregate.read_lineage_state(lineage_id), resource_id=lineage_id, actor=_text(actor, 120))

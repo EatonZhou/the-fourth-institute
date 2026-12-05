@@ -23,8 +23,7 @@ from tests.support.permission_test_support import Fact, enable
 
 
 TIMING = "system:request-timing:enabled"
-HARNESS = "system:harness-recording:enabled"
-FIELDS = {TIMING: "model_request_timing_enabled", HARNESS: "harness_recording_enabled"}
+FIELDS = {TIMING: "model_request_timing_enabled"}
 
 
 def switch_values(settings):
@@ -93,7 +92,7 @@ def delete_switch(system, component_id):
     ]}).raise_for_error()
 
 
-@pytest.mark.parametrize("workflow", [TIMING, HARNESS])
+@pytest.mark.parametrize("workflow", [TIMING])
 def test_public_switch_projects_before_return_and_definition_edits_keep_pause(system, workflow):
     """暂停或恢复工作流组件在返回前同步开关，编辑组件定义不改变暂停状态"""
     lineage_id, call, settings = system
@@ -114,7 +113,7 @@ def test_public_switch_projects_before_return_and_definition_edits_keep_pause(sy
     assert settings.get()[field] is True
 
 
-@pytest.mark.parametrize("workflow", [TIMING, HARNESS])
+@pytest.mark.parametrize("workflow", [TIMING])
 def test_delete_disables_setting_and_requires_restoring_event_before_direct_update(system, workflow):
     """删除工作流事件源后开关变为关闭，重新安装前 UpdateExecutionSettings 返回冲突"""
     lineage_id, call, settings = system
@@ -149,11 +148,12 @@ def test_uninstalled_settings_remain_compatible_and_both_fields_route_once_insta
     states = lineage_program_runtime.read_runtime(lineage_id)["event_sources"]
     assert all(states[component_id]["paused"] for component_id in components)
     # Preflight the whole request: a missing binding must not partially update
-    # another, still valid switch, nor a retention period sent with it.
-    delete_switch(system, components[1])
+    # the retention period sent with it.
+    delete_switch(system, components[0])
+    before = settings.get()
     assert call("UpdateExecutionSettings", {**{field: True for field in FIELDS.values()},
                                             "harness_retention_days": 90}).status == "failed"
-    assert settings.get() == {**changes, "harness_retention_days": 30, "permission_system_enabled": True}
+    assert settings.get() == before
 
 
 def test_harness_retention_updates_without_switches(system):
@@ -286,5 +286,5 @@ def test_missing_lineage_recovery_closes_only_previously_installed_setting(syste
         key: ("lineage_000000000099", field) for key, field in FIELDS.items()
     })
     switches.restore()
-    assert switch_values(settings.get()) == {FIELDS[TIMING]: False, FIELDS[HARNESS]: True}
+    assert switch_values(settings.get()) == {FIELDS[TIMING]: False}
     assert settings.managed_workflow_keys() == {TIMING}

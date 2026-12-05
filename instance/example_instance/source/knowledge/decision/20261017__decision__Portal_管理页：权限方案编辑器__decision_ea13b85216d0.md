@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: 2026-10-17
 version:
-  number: 21
+  number: 22
   created_at: "2026-10-16T16:30:21Z"
   created_by:
     user: "weihao"
     agent: "resident_81d042763436"
-  updated_at: "2026-10-27T12:58:05Z"
+  updated_at: "2026-12-05T09:26:18Z"
   updated_by:
     user: ""
-    agent: "resident_73cb83291316"
+    agent: "resident_6199a7a36480"
 importance: 6
 metaness: 2
 ai_generated: false
@@ -38,8 +38,7 @@ links:
 ## 位置与权限
 
 - 编辑器位于 Portal 管理的“权限方案”分栏，管理页整体职责见 decision_30528aff7035。资源的归属关系、指令判定槽（A 元素）的归类都写在方案规则里，因此都在“权限方案”分栏中查看和修改。
-- 每个按钮只问它实际调用的指令。GetPermissionSystem 的 `allows` 给出当前调用者能否调用编辑器用到的七条指令：编辑规则和“保存规则”看 UpdatePermissionScheme，“复制为新方案”看 CreatePermissionScheme，“启用”看 ActivatePermissionScheme，删除方案看 DeletePermissionScheme；实例表的添加行看 CreatePermissionEntry，停用和编辑看 UpdatePermissionEntry，勾选、删除和批量删除看 DeletePermissionEntry。某条指令不允许时只禁用对应按钮；四条方案写入指令都不允许时标出“你只能查看方案”。权限系统关闭时，已登录主体的 `allows` 全为真。
-- 权限系统关闭时，方案照常可以查看、复制、编辑、保存和删除，只是暂不参与判定。此时“启用中”标记改为“开启时使用”，指开启权限系统时 Portal 使用哪套方案；“启用”按钮改为“设为开启时使用”，只记录这套方案，开启时再补齐它的实例。试判定需要开启的权限系统，关闭时不可用。
+- 每个按钮只问它实际调用的指令。GetPermissionSystem 的 `allows` 给出当前调用者能否调用编辑器用到的七条指令：编辑规则和“保存规则”看 UpdatePermissionScheme，“复制为新方案”看 CreatePermissionScheme，“启用”看 ActivatePermissionScheme，删除方案看 DeletePermissionScheme；实例表的添加行看 CreatePermissionEntry，停用和编辑看 UpdatePermissionEntry，勾选、删除和批量删除看 DeletePermissionEntry。某条指令不允许时只禁用对应按钮；四条方案写入指令都不允许时标出“你只能查看方案”。
 
 ## 方案列表
 

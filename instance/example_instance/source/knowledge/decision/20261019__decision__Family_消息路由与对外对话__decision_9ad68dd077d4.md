@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-10-19'
 version:
-  number: 42
+  number: 43
   created_at: "2026-10-19"
   created_by:
     user: ""
     agent: "resident_4b1da6140cf2"
-  updated_at: "2026-11-30T04:31:37Z"
+  updated_at: "2026-12-05T09:26:08Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_6199a7a36480"
 importance: 8
 ai_generated: true
 links:
@@ -64,7 +64,7 @@ Router 选人输入另外保存 `family-route/<门面ID>/message/<原消息ID>`�
 
 ### 个人门面的手机消息
 
-带可信 `origin.channel.kind=weixin/telegram` 的个人门面输入按 [Telepus 手机助手](/r/decision_d09c55133f12) 直达：问答交回提问成员，引用交回回复成员，其余交手机助手；首次需要时通过正式 Family 生命周期创建唯一成员。此分支先于网页 Solo/Mute 和接续规则，不经过 Router 或 steward 选人，仍走正常 RelayMessage 校验与门面回复投影。网页 Solo/Mute 仅限制网页消息，手机请求及其回复保持可见。Solo 切换后的手机请求由 Telepus 提示一次；精准 `/route` 仍直接发给目标 Resident。
+带可信 `origin.channel.kind=weixin/telegram` 的个人门面输入按 [Telepus 手机助手](/r/decision_d09c55133f12) 直达：问答交回提问成员，引用交回回复成员，其余交手机助手；首次需要时通过正式 Family 生命周期创建唯一成员。此分支先于网页 Solo/Mute 和接续规则，不经过 Router 或 steward 选人，仍走正常 RelayRequest 校验与门面回复投影。网页 Solo/Mute 仅限制网页消息，手机请求及其回复保持可见。Solo 切换后的手机请求由 Telepus 提示一次；精准 `/route` 仍直接发给目标 Resident。
 
 个人门面的输入 `relay`、回复 `family_reply` 及协作 `family_context` 用 `request_channel` 投影已保存原请求的渠道。服务端过滤、浏览器增量显示和可见请求的停止统计共用该事实，使手机往来不被网页 Solo/Mute 再次隐藏；它不改变原消息署名或权限。
 
@@ -91,7 +91,7 @@ Solo 一次一个；点另一成员的 S 切换，点亮着的 S 或头部“退
 
 `family_chat_preferences` 保存个人 Mute/Solo，读取已有分离设置时将旧 Mute 与旧 Exclude 的成员并入 Mute；修改后清除旧 Exclude 值，解除 Mute 可完整撤销两种来源。`family_chat_inputs` 保留每个已受理输入的不可变路由约束。路由读取边界将旧 `excluded_member_ids` 快照映射为当前 `muted_member_ids`；未设置偏好的空快照提供明确默认值，已存在但格式错误的排除列表须拒绝，不能按空偏好放行。共享代码激活期间仍由旧存储 owner 返回的快照也遵守这一边界，不重算或放宽原请求约束。LineageData v66 的私有旧字段仅承载兼容读取与原快照，不再作为独立功能或公开合同；本次无需破坏性 DDL 或重写历史请求。
 
-到达事件中的 `direct_member_id` 由平台根据持久原输入的偏好与合法问题回答归属计算。生成的 router Effect 仅在原消息作者、事件主体、目标与平台重算值一致时取得有限转交身份；不信任单独提供的目标字段。普通路由同时约束 Router 的候选 facts 与 `RelayMessage` 的最终成员检查，不能仅靠 prompt 绕过 Solo/Mute。Conversation、翻页及浏览器增量显示均使用当前查看者偏好；原消息与权限本身不被删除或收紧。
+到达事件中的 `direct_member_id` 由平台根据持久原输入的偏好与合法问题回答归属计算。生成的 router Effect 仅在原消息作者、事件主体、目标与平台重算值一致时取得有限转交身份；不信任单独提供的目标字段。普通路由同时约束 Router 的候选 facts 与 `RelayRequest` 的最终成员检查，不能仅靠 prompt 绕过 Solo/Mute。Conversation、翻页及浏览器增量显示均使用当前查看者偏好；原消息与权限本身不被删除或收紧。
 
 | 条件 | 行动 |
 | --- | --- |
@@ -113,7 +113,7 @@ Solo 一次一个；点另一成员的 S 切换，点亮着的 S 或头部“退
 
 Router 分别判断执行成员与是否延续上一轮，`continue_previous` 缺省为 false，证据不足时倾向独立任务。时间相近、主题相似或选择同一成员本身不足以正判；只有当前请求明确依赖上一轮的方案、结果或尚未展开的指代时才为 true。不得从更早记录另选延续对象。用户引用与 Solo 的既有直达规则不变，也不因此启动 Router。
 
-`RelayMessage(continue_previous=true)` 只启用已冻结的上一轮候选，不接受任意上下文 ID 或模型改写的背景。平台在来源授权和成员校验后保存独立的关系判断；确认延续后，受理 owner 从经核验的原样转交链读取冻结的上一轮原请求与答复，作为单独的运行背景保存并送达执行成员。原用户消息、作者、正文和引用保持不变。背景注明真实来源 ID、原承接者与截断情况，不包含工具日志、加密思考或更早递归历史，也不授予新的资源权限；截断部分无法读取时说明缺失。跨成员执行仍携带同一背景，嵌套 Family 保留外层的单一关系，不逐层累积各自历史。
+`RelayRequest(continue_previous=true)` 只启用已冻结的上一轮候选，不接受任意上下文 ID 或模型改写的背景。平台在来源授权和成员校验后保存独立的关系判断；确认延续后，受理 owner 从经核验的原样转交链读取冻结的上一轮原请求与答复，作为单独的运行背景保存并送达执行成员。原用户消息、作者、正文和引用保持不变。背景注明真实来源 ID、原承接者与截断情况，不包含工具日志、加密思考或更早递归历史，也不授予新的资源权限；截断部分无法读取时说明缺失。跨成员执行仍携带同一背景，嵌套 Family 保留外层的单一关系，不逐层累积各自历史。
 
 续谈候选与关系在同一原请求下冻结；迟到消息不替换候选。历史额度复核、职责复核与失败恢复的缺省重试不抹掉已确认关系，已经按独立任务受理的请求也不能改写为续谈。显式改派沿原请求携带已确认背景；取消检查与副本幂等规则仍先于受理。
 
@@ -125,9 +125,9 @@ Router 每轮输入不预装成员名册、职责摘要、能力、状态或纠�
 
 一条请求交一个当前业务成员或本 Family Steward。Route Packet 的格式、解析、target/confidence/scope/gap 以及 Effect 分支见角色工作流。缺 target 或目标既不在名册也不是本 Family Steward 时保留原请求，派发诊断复核并以失败结束；不按固定候选兜底。
 
-直达、引用直交、延续直交和模型选人都经过 `RelayMessage`，核对成员归属、来源授权、媒体能力、撤回状态和接单状态。成员 Open 时沿原请求转交；成员 Closed 时保留原请求，按实际接单状态安排承接。
+直达、引用直交、延续直交和模型选人都经过 `RelayRequest`，核对成员归属、来源授权、媒体能力、撤回状态和接单状态。成员 Open 时沿原请求转交；成员 Closed 时保留原请求，按实际接单状态安排承接。
 
-scope=in 表示职责覆盖；寒暄或成员顺手可答的问题也属于 in。真正无职责覆盖才 scope=out，gap 写缺口、target 写最接近成员。忙碌或队列长不是职责缺口。scope=out 保留原输入，向 Steward 投递 recruit，由它招募、调整分工或交现有成员；安排后由 Steward 调用 RelayMessage（写明理由）继续同一请求，转交前核对成员归属、接单和生命周期。私人 Family 先遵守组织变更确认要求。
+scope=in 表示职责覆盖；寒暄或成员顺手可答的问题也属于 in。真正无职责覆盖才 scope=out，gap 写缺口、target 写最接近成员。忙碌或队列长不是职责缺口。scope=out 保留原输入，向 Steward 投递 recruit，由它招募、调整分工或交现有成员；安排后由 Steward 调用 RelayRequest 转交或 ReassignRequest 改派（写明理由）继续同一请求，转交前核对成员归属、接单和生命周期。私人 Family 先遵守组织变更确认要求。
 
 低置信度表示覆盖候选之间不确定。Effect 先尝试转交，再按 route_threshold 派发 route_review；已转交的任务不能因为复核通知再次派发。缺置信度按 0 处理。原请求已撤回则返回 withdrawn，不再转交或复核。
 

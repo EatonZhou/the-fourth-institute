@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 40
+  number: 41
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T05:38:40Z"
+  updated_at: "2026-12-05T09:25:50Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -243,13 +243,12 @@ started_at 表示本地实际发送模型请求的时间。Portal 直接调用�
 
 管理员可以在 Portal System（lineage_ed619225d417）打开或关闭 client_key 为 `system:request-timing:enabled` 的 Event，也可以在 Portal Management 的“执行设置”分栏切换“模型请求时间记录”（decision_30528aff7035）。GetExecutionSettings 返回 `model_request_timing_enabled` 投影；UpdateExecutionSettings 由 Lineage owner 将修改转为对同一 Event 的 SetComponentPaused（关闭传 `paused: true`，打开传 `paused: false`）。开关默认开启，关闭只停止后续持久化的可选请求时间副本；模型请求、已有 segment、原生完成事件和传输诊断继续遵循原有生命周期。手动触发开关所连的状态 Effect 只读取 GetExecutionSettings，不启动代理进程。
 
-Lineage 在 Event 开关、定义变化和启动恢复时，把有效状态写到 ExecutionSettings 的共享数据库单行投影。投影接口只写本地数据库，Execution 不反向调用 Lineage。`managed_workflow_keys` 只记录哪些开关曾被图接管：从未安装时保留原有设置，已安装后删除 Event 则投影为关闭，Execution 内部直接修改已接管字段会被拒绝。`harness_recording_enabled` 采用同一机制，来源是站点配置 `deployment.system_workflow.harness_recording_lineage_id` 所指 Lineage 中的 `system:harness-recording:enabled` Event，同样可以在“执行设置”分栏切换，记录范围见 decision_fd760e898f9a。开关被图接管后，删除部署绑定不会让它变回可直接修改的设置：UpdateExecutionSettings 返回“系统开关部署绑定缺失”。本站两个开关都装在 Portal System（lineage_ed619225d417）：模型请求计时在“模型请求计时”Function Block，Harness 记录在“Harness 记录”Function Block，后者当前关闭。滚动升级期间计时投影沿用 `provider_timing_proxy_enabled` 物理列，避免旧代进程读列失败；模型完成时持久化计时副本的路径只读这一列，新增设置列尚未升级完成时也不会丢弃计时。
+Lineage 在 Event 开关、定义变化和启动恢复时，把有效状态写到 ExecutionSettings 的共享数据库单行投影。投影接口只写本地数据库，Execution 不反向调用 Lineage。`managed_workflow_keys` 只记录哪些开关曾被图接管：从未安装时保留原有设置，已安装后删除 Event 则投影为关闭，Execution 内部直接修改已接管字段会被拒绝。
 
-同一行还保存 Harness 保留天数 `harness_retention_days`（21–365 天，默认 30）。它没有 Event 开关，由管理员直接设置；Harness 产物保留清理和每小时调用收集读取它，删除超过天数的 Harness 策略观察、`harness_turn_calls` 调用记录和未被对话或 operation 引用的 Harness 产物。下限是 21 天：挑战者最长运行 21 天，离线重放读取最近 14 天的调用，更短的保留期会让评估缺少数据。
+harness_retention_days 规定未被引用的 Harness 工具产物的保留期（21–365 天，默认 30）。维护任务删除前核验引用。
 
-同一行的 `permission_system_enabled`（默认开启）是权限系统开关。它同样没有 Event，由管理员直接切换；每个 Portal 进程最多 3 秒后按新值选择凭证模式或开放模式，开启前先补登关闭期间的变化，规则见 decision_b820faf42218。
 
-UpdateExecutionSettings 接受两项开关、保留天数和权限系统开关中的任意组合，至少一项；先校验全部参数，再切换开关，然后写入天数，最后切换权限系统；开关绑定失效时整个请求失败，天数和权限系统开关也不变。天数修改不经过 Lineage Event，也不进入 `managed_workflow_keys`。保留期只在清理运行时生效：Harness 清理由安装 Harness 工作流的 Lineage 中的手动 Event 或每日定时 Event 触发，两者暂停或未安装时到期数据不会被删除。
+UpdateExecutionSettings 接受 model_request_timing_enabled 和 harness_retention_days，至少提供一项。前者通过已安装的 Event 切换，后者由执行设置保存。
 
 ### ExecutionService 的更新
 

@@ -1570,7 +1570,7 @@
         "category_title": "权限",
         "owner": "resource",
         "owner_title": "ResourceService",
-        "description": "读取权限系统的开关状态、启用中的权限方案及其实例；关闭时 scheme 是开启时将使用的方案。",
+        "description": "读取启用中的权限方案、实例及调用者可执行的操作。",
         "mutates": false,
         "streaming": false
       },
@@ -1633,7 +1633,7 @@
         "discovery_group": "operations",
         "owner": "resource",
         "owner_title": "ResourceService",
-        "description": "补齐并启用方案；权限关闭时只记录选择，管理员保底放行。",
+        "description": "补齐并启用方案；管理员保底放行。",
         "mutates": true,
         "streaming": false
       },
@@ -2962,7 +2962,7 @@
             "name": "contracts",
             "type": "object",
             "required": true,
-            "description": "实际提供者的 register/update JSON Schema 副本；不支持的操作省略，未安装为空。integer 仅接受整数，排除布尔和浮点；legacy-replay-only 分支仅可重放原已提交登记，领域权限与版本条件仍须满足"
+            "description": "实际提供者的 register/update JSON Schema 副本；不支持的操作省略，未安装为空。integer 仅接受整数，排除布尔和浮点，登记仍须满足领域权限与版本条件"
           },
           {
             "name": "type",
@@ -7694,7 +7694,7 @@
             "name": "changes",
             "type": "object",
             "required": true,
-            "description": "title、description、project_id、leader_resident_id、fragments、avatar；avatar 为 {sprite_index: 0–41}、{upload_id}（CreateUpload purpose=avatar 的已完成上传）或 null（恢复为名称首字）；fragments 是碎片的完整新列表，每项 {id?, content, attachments?}，省略 id 的项是新碎片，列表中没有的碎片被删除"
+            "description": "title、description、project_id、leader_resident_id、avatar；avatar 为 {sprite_index: 0–41}、{upload_id}（CreateUpload purpose=avatar 的已完成上传）或 null（恢复为名称首字）"
           }
         ],
         "result": [
@@ -7702,7 +7702,7 @@
             "name": "lineage",
             "type": "object",
             "required": true,
-            "description": "修改后的元数据与碎片"
+            "description": "修改后的元数据"
           }
         ],
         "target": "lineage_id"
@@ -11378,7 +11378,7 @@
         "category_title": "权限",
         "owner": "resource",
         "owner_title": "ResourceService",
-        "description": "读取权限系统的开关状态、启用中的权限方案及其实例；关闭时 scheme 是开启时将使用的方案。",
+        "description": "读取启用中的权限方案、实例及调用者可执行的操作。",
         "mutates": false,
         "streaming": false,
         "parameters": [],
@@ -11393,7 +11393,7 @@
             "name": "mode",
             "type": "string",
             "required": true,
-            "description": "par（开启，PAR 引擎判定）或 open（关闭）"
+            "description": "par（PAR 引擎判定）"
           },
           {
             "name": "scheme",
@@ -11417,7 +11417,7 @@
             "name": "can_manage",
             "type": "boolean",
             "required": true,
-            "description": "调用者能否通过 UpdatePermissionScheme 的判定；关闭时已登录主体都可以"
+            "description": "调用者能否通过 UpdatePermissionScheme 的判定"
           }
         ],
         "target": "Leader Resident，须是 definition 中的成员节点；有成员时自动补齐；整条 Family 的门面即 Leader，自动任务使用其身份及权限"
@@ -11762,7 +11762,7 @@
         "discovery_group": "operations",
         "owner": "resource",
         "owner_title": "ResourceService",
-        "description": "补齐并启用方案；权限关闭时只记录选择，管理员保底放行。",
+        "description": "补齐并启用方案；管理员保底放行。",
         "mutates": true,
         "streaming": false,
         "parameters": [
@@ -12653,7 +12653,7 @@
             "name": "harness_retention_days",
             "type": "integer",
             "required": false,
-            "description": "Harness 证据、调用记录和未被引用的产物保留天数",
+            "description": "未被引用的 Harness 工具产物保留天数",
             "minimum": 21,
             "maximum": 365
           }
@@ -17133,7 +17133,7 @@
             "name": "config",
             "type": "object",
             "required": false,
-            "description": "Provider 专属设置：api_profile 为 api_id；账号选择由 Backend 角色的 account_selection 管理；claude 为 models、default_model；subscription_login 的 account_dir 可省略或留空，由系统按实例/provider/account_id 生成并创建默认目录；显式路径须是主机规范绝对路径，允许尚未创建"
+            "description": "Provider 专属设置：api_profile 为 api_id；Resident 按账号用途和使用权限选择可用账号；claude 为 models、default_model；subscription_login 的 account_dir 可省略或留空，由系统按实例/provider/account_id 生成并创建默认目录；显式路径须是主机规范绝对路径，允许尚未创建"
           },
           {
             "name": "max_concurrency",

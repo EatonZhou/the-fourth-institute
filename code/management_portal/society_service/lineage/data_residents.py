@@ -116,7 +116,7 @@ class ResidentRecords:
             rows = connection.execute(
                 # Identity and owned Workspace outlive graph attachment. Keep
                 # every live identity in the catalog (including directory users
-                # undergoing membership repair), without hydrating tombstones.
+                # undergoing membership repair).
                 resident_select("WHERE TRUE ORDER BY r.resident_id", include_deleted=True)
             ).fetchall()
             facts = _ResidentRows.read(connection, rows)

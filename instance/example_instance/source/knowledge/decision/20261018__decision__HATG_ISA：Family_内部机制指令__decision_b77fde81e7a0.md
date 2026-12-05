@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-10-18'
 version:
-  number: 35
+  number: 36
   created_at: "2026-10-18"
   created_by:
     user: ""
     agent: "resident_7765faecc45a"
-  updated_at: "2026-12-01T09:06:23Z"
+  updated_at: "2026-12-05T09:26:13Z"
   updated_by:
     user: ""
-    agent: "resident_f47a0dd1be92"
+    agent: "resident_6199a7a36480"
 importance: 5
 ai_generated: false
 links:
@@ -40,7 +40,6 @@ Family 门面接收对外请求。从仍有效的 Family 名册中，以门面�
 | `ReplyToFacadeMessage` | 是 | 按指定外发消息把回复交给其原写作者 | 对 `resident_id` 有 @message |
 | `CheckRelayTarget` | 否 | 判定一个转交对象现在能否承接：可承接或不可用 | 对 `resident_id` 有 @viewer，领域再次核验门面可读 |
 | `GetRelayContext` | 否 | 按需读取转交所需的候选对象、原请求或冻结的上一轮 | 对 `resident_id` 有 @viewer，领域再次核验门面可读 |
-| `RelayMessage` | 是 | 兼容已保存的转交、收下告知、改派及回复调用 | 普通转交、收下告知和改派对 `resident_id` 要求 @contributor，回复外发消息要求 @message |
 | `ResolveRelayedRequest` | 是 | 将已经完成的复核成果归档到原失败请求，保留原失败回执且不重新执行 | 对 `resident_id` 有 @contributor |
 | `GetFacadeSummaryStatus` | 否 | 读取门面汇总状态、材料与来源版本 | 对 `resident_id` 有 @viewer，领域另核验读取身份 |
 | `GetFacadeSummaryInputs` | 否 | 已保存程序使用的兼容名称，与 GetFacadeSummaryStatus 共用读取入口 | 对 `resident_id` 有 @viewer，领域另核验读取身份 |
@@ -78,15 +77,12 @@ Family 门面接收对外请求。从仍有效的 Family 名册中，以门面�
 
 ### 改派原请求
 
-`ReassignRequest` 用门面、原请求和新成员的 ID 发起改派，可附 `reason`。领域核验调用者为原发送者、该门面的管理者或本 Family 的 Steward，并检查新成员及原承接者的状态。原承接者正在执行时须先停止该轮。改派保留旧承接者、来源和理由；同一原请求同时只有一个当前承接者。
+`ReassignRequest` 用门面、原请求和新成员的 ID 发起改派，可附 `reason`。领域核验调用者为原发送者、该门面的管理者或本 Family 的 Steward，并检查新成员及原承接者的状态。原承接者正在执行时须先停止该轮。撤回原成员的排队副本时核对改派权限、原消息、承接者和已登记意图。改派保留旧承接者、来源和理由；同一原请求同时只有一个当前承接者。
 
 ### 回复门面发出的消息
 
 `ReplyToFacadeMessage` 使用门面 `resident_id`、`reply_to_message_id` 和 `message`。原外发消息决定承接者，服务按当前身份校验消息与门面的关系，写入回复正文或附件并返回 `status=replied`。可用 `business_ref` 关联业务记录。
 
-### 兼容调用
-
-已保存的程序可继续使用 `RelayMessage`。指定原请求与成员执行普通转交，`notice=true` 收下告知，`reassign=true` 改派请求。`continue_previous` 仅用于普通转交。回复分支提供 `reply_to_message_id` 和 `message`，可附 `business_ref`，并与原请求转交参数互斥。默认方案对两种权限分支与对应专用指令要求相同的权限级别。改派撤回原成员排队副本时，平台核对发起本次改派的指令权限，并检查原消息、当前承接者和已登记的改派意图。
 
 ## 读取转交材料
 
@@ -133,7 +129,6 @@ Router 根据原请求和候选成员选择转交或收下告知。Steward 可�
 | `ReplyToFacadeMessage` | `resident_id`、`reply_to_message_id`、`message`、`business_ref` |
 | `CheckRelayTarget` | `resident_id`、`member_id` |
 | `GetRelayContext` | `resident_id`、`message_id`、`section` |
-| `RelayMessage` | `resident_id`、`message_id`、`member_id`、`notice`、`continue_previous`、`reassign`、`reason`、`reply_to_message_id`、`message`、`business_ref` |
 | `ResolveRelayedRequest` | `resident_id`、`message_id`、`review_message_id`、`reason` |
 | `GetFacadeSummaryStatus` | `resident_id`、`overview_only` |
 | `GetFacadeSummaryInputs` | `resident_id`、`overview_only` |

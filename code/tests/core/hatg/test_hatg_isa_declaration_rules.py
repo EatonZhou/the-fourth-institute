@@ -336,17 +336,12 @@ def test_changes_to_an_existing_object_declare_it_as_target():
     创建与登记指令给出新对象的位置，“恰好给一个”的指令每种对象一个参数；其余修改指令的 target 指向它作用的对象，调用信封的标量 expected_version 按它比较。
     """
     catalog = instruction_catalog()
-    # This delete is a transaction over multiple entries, while the switch
-    # updates the single installation setting. Neither has a scalar object CAS.
     batch = catalog["DeletePermissionEntry"]
-    switch = catalog["SetPermissionSystemEnabled"]
     assert batch.parameter_map["entry_ids"].required and batch.parameter_map["entry_ids"].type == "array"
-    assert switch.parameter_map["enabled"].required and switch.parameter_map["enabled"].type == "boolean"
-    assert set(switch.parameter_map) == {"enabled"}
     missing = {name for name, declaration in catalog.items()
                if declaration.mutates and not declaration.target and not declaration.one_of
                and not name.startswith(("Create", "Register"))}
-    assert missing == WITHOUT_TARGET | {batch.name, switch.name}
+    assert missing == WITHOUT_TARGET | {batch.name}
 
 
 def test_watch_instructions_resume_after_the_returned_cursor():
@@ -450,7 +445,7 @@ def test_d066_dry_run_matches_the_documented_exceptions():
     ("DeliverMessage", ("user_id", "temporary_credentials", "reply_to_message_id")),
     ("InstallStoreTemplate", ("mode", "target_template_id")),
     ("ListTemplateStore", ("store_id",)),
-    ("RelayMessage", ("quota_reviewed", "scope_gap", "scope_reviewed", "recover")),
+    ("RelayRequest", ("quota_reviewed", "scope_gap", "scope_reviewed", "recover")),
     ("ResolveRelayedRequest", ("steward_message_id",)),
     ("RestartSession", ("operation", "context_strategy", "active_execution_policy")),
     ("RunWorkspaceHandoff", ("source_resident_id", "target_resident_id")),

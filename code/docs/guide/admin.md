@@ -27,7 +27,7 @@ Portal 创建的第一个账号自动成为 Portal 管理员，账号和管理�
 
 ### 2.1 确认管理员身份
 
-登录后打开右上角的账号菜单，进入“Portal 管理”。可见分栏随权限显示，包括用户、权限表项、权限方案、资源类型、AI Backend、执行设置和路径。在“用户”分栏中，你的账号标着“Portal 管理员”。权限系统开启时，默认方案只让 Portal 管理员在 Society 页面打开终端。
+登录后打开右上角的账号菜单，进入“Portal 管理”。可见分栏随权限显示，包括用户、权限表项、权限方案、资源类型、AI Backend、执行设置和路径。在“用户”分栏中，你的账号标着“Portal 管理员”。默认方案只让 Portal 管理员在 Society 页面打开终端。
 
 ### 2.2 保护管理员账号
 
@@ -88,7 +88,7 @@ Project 名称就是它的 ID，创建后会出现在顶栏“项目”的列表
 - **用户邀请**：填写用户名、显示名称和过期天数，选择“邀请对象”（人类或 Agent），点“创建邀请”。复制转交说明发给对方。转交说明中有一次性链接和对应的指引地址，人类对方按 [新用户指引](human.md) 加入，agent 按 [Agent 指引](agent.md) 领取凭据。
 - **新用户**：直接填写用户名和初始密码创建账号，再把密码告诉对方。
 
-权限系统开启时，新账号能读取全部共享内容，修改公共内容和自己创建的 Project；要修改别人的 Project 或 Lineage，按第 4 节给它写入表项。邀请可以在同一处查看状态、撤销未领取的邀请（`ListUserInvitations`、`RevokeUserInvitation`）。
+在默认方案中，新账号能读取全部共享内容，修改公共内容和自己创建的 Project；要修改别人的 Project 或 Lineage，按第 4 节给它写入表项。邀请可以在同一处查看状态、撤销未领取的邀请（`ListUserInvitations`、`RevokeUserInvitation`）。
 
 ## 3. 个性化
 
@@ -128,9 +128,9 @@ PostgreSQL 程序的位置写在清单 `instance.json` 的 `dependencies.postgre
 
 ## 4. 权限
 
-### 开关
+### 权限判定
 
-“执行设置”分栏中的“权限系统”开关决定 Portal 是否做权限判定。关闭就是没有权限系统：已登录的 User 和 Resident 可以查看、使用、修改和删除所有对象，包括打开终端。每位用户的 Ask Me Anything 只属于本人，管理员也看不到，这是 Ask Me Anything 自己的规定，不属于权限系统，开关开或关都生效；任何人都可以给别人的 Ask Me Anything 发消息，但读不到它的对话。开启时，Portal 先把启用方案保存的实例补齐到现有对象，再开始判定。关闭期间仍可以查看和编辑方案，写入、修改和删除表项，签发临时凭证，它们在开启时生效。
+Portal 按启用方案及对应对象的表项判定请求。个人 Ask Me Anything 的对话只对本人可读。其他人可以向它发消息，管理员同样受这条隐私规则约束。
 
 ### 权限方案
 
@@ -153,7 +153,7 @@ PostgreSQL 程序的位置写在清单 `instance.json` 的 `dependencies.postgre
 
 - `CreatePermissionScheme` 复制一个已有方案（连同它的实例），或按新规则为现有对象生成实例；
 - `UpdatePermissionScheme` 修改规则后重新生成实例，实例中手工增删和停用的表项都会丢失；先用 `GetPermissionSchemeUpdatePreview` 查看将新增、删除的表项和将丢失的修改。只改标题、说明或指令映射时不重新生成；
-- `ActivatePermissionScheme` 先把方案的实例补齐到现有对象（期间新建、移动、删除的对象），再切换；实例中已有的表项和修改都保留。权限系统关闭时只记录选择，开启时再补齐。
+- `ActivatePermissionScheme` 先把方案的实例补齐到现有对象（期间新建、移动、删除的对象），再切换；实例中已有的表项和修改都保留。
 
 保存规则、合并来源的修改和启用方案时，确认区先列出授权差（`auth_diff`）：按现有对象比较前后两份实例，哪些主体在哪些资源上获得或失去哪一级动作。每组一行，写明主体节点、资源节点、变化前后的最高动作分类，以及涉及的主体数和资源数，并按收紧、放宽、混合着色；改指令映射就是在 A 树上移动 A 元素：即使实例的表项不变，移动的元素也按现有实例计入授权差，每组写成“P 在 R 上：DeleteLineage 从 管理 改到 查看（得到）”，固定槽改了 R 节点时另写“R：旧 → 新”。下面另外列出归类改变的指令：每条指令下每个 A 元素一行，只写变了的部分，例如“A：查看 → 管理”，固定槽另有“R：Portal → 共享”；只在一边出现的元素标“新增元素”或“去掉的元素”。计算超过 2 秒时标注“未算完”，计数是下限。授权差只供核对，不阻止确认。Portal 启动时自动合并来源方案的修改后，“上次自动合并”面板也显示这次合并的授权差。
 
@@ -169,9 +169,9 @@ PostgreSQL 程序的位置写在清单 `instance.json` 的 `dependencies.postgre
 
 ### User 分类与增加管理员
 
-每个 User 属于一个分类：Portal 管理员、一般用户或实习用户，新账号是一般用户。在“Portal 管理”→“用户”分栏选中用户，改“User 分类”后保存；对应指令为 `UpdateUserCategory`（`user_id`，`category` 取 `portal_admin`、`member` 或 `intern`）。管理员名单不论权限系统开关和启用哪套方案，都只有 Portal 管理员能改：把其他 User 设为或取消 Portal 管理员，停用、启用或删除管理员账号；不能取消、停用自己。用户表单按这条规则停用控件：不是管理员时“Portal 管理员”选项不可选，管理员那一行的状态、分类不可改，也没有“Delete user”；管理员自己那一行同样如此。账号状态和 User 分类由 Portal 管理员通过 `UpdateUserStatus`、`UpdateUserCategory` 管理。资料字段使用 `UpdateUser`。对方下次打开账号菜单就会看到“Portal 管理”。分类只属于人类用户的账号，Resident 不能成为管理员；Resident 通过所在 Project 管理自己的工作范围，需要更多权限时由 Portal 管理员写表项或签发临时凭证。管理员不能取消自己，Portal 因此始终至少有一位启用中的 Portal 管理员，建议保留至少两位。
+每个 User 属于一个分类：Portal 管理员、一般用户或实习用户，新账号是一般用户。在“Portal 管理”→“用户”分栏选中用户，改“User 分类”后保存；对应指令为 `UpdateUserCategory`（`user_id`，`category` 取 `portal_admin`、`member` 或 `intern`）。管理员名单不论启用哪套方案，都只有 Portal 管理员能改：把其他 User 设为或取消 Portal 管理员，停用、启用或删除管理员账号；不能取消、停用自己。用户表单按这条规则停用控件：不是管理员时“Portal 管理员”选项不可选，管理员那一行的状态、分类不可改，也没有“Delete user”；管理员自己那一行同样如此。账号状态和 User 分类由 Portal 管理员通过 `UpdateUserStatus`、`UpdateUserCategory` 管理。资料字段使用 `UpdateUser`。对方下次打开账号菜单就会看到“Portal 管理”。分类只属于人类用户的账号，Resident 不能成为管理员；Resident 通过所在 Project 管理自己的工作范围，需要更多权限时由 Portal 管理员写表项或签发临时凭证。管理员不能取消自己，Portal 因此始终至少有一位启用中的 Portal 管理员，建议保留至少两位。
 
-Portal 管理员永远可以开关权限系统（“执行设置”中的权限系统开关，使用 `SetPermissionSystemEnabled`），也永远可以读取方案列表（`ListPermissionSchemes`）和启用方案（`ActivatePermissionScheme`），不论启用中的方案怎样写。这是方案之外的保底：方案写错把管理员也挡在外面时，管理员不用关开关，直接在“执行设置”的方案下拉框里选一套可用的方案启用即可；需要所有人都不受限时，关闭权限系统。方案不让管理员读取执行设置时，“Portal 管理”仍然打开“执行设置”分栏，权限系统开关和方案下拉框照常可用，其余设置停用。
+Portal 管理员始终可以用 ListPermissionSchemes 列出方案、用 ActivatePermissionScheme 启用可用方案。即使当前方案挡住了其他管理操作，管理员仍能通过方案选择恢复管理权限。
 
 ## 5. 日常运维
 

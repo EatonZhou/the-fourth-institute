@@ -1,4 +1,4 @@
-"""WALL cutover runs on a disposable cluster, through the public domain stores."""
+"""WALL schedules, reading state and cleanup."""
 import psycopg
 import pytest
 from psycopg.rows import dict_row
@@ -7,48 +7,7 @@ from management_common.portal.database import _database_schema
 from management_common.state import deletions, reads
 from management_common.tasks import schema
 from management_portal.features.wall import cleanup_tasks, store
-from scripts.migrations.state_cutover_native_wall import migrate, verify
 from tests.support.feature_storage_installation_support import configured, runtime  # noqa: F401
-
-
-def test_cutover_requires_matching_allocation_then_preserves_proof_and_digests(configured):
-    wall, ui, life, registry, tasks = map(_database_schema, (
-        "portal_wall", "portal_ui", "resource_lifecycle", "resource_registry", "business_tasks"))
-    with psycopg.connect(configured.database_url, row_factory=dict_row) as c:
-        for name in (wall, ui, life, registry, tasks):
-            c.execute(f"CREATE SCHEMA {name}")
-        c.execute(f"SET LOCAL search_path={ui}")
-        c.execute(reads.DDL)
-        deletions.initialize(c)
-        schema.install_schema(c)
-        c.execute(f"SET LOCAL search_path={wall}")
-        c.execute(store.DDL)
-        c.execute(f"CREATE TABLE {life}.allocations(resource_id text,scope_id text)")
-        c.execute("""CREATE TABLE wall_unregister_audit(audit_id bigint primary key,wall_id text,
-                  project_id text,actor text,authority text,removed_at timestamptz);
-                  CREATE TABLE wall_fixture_registrations(wall_id text,scope_id text,project_id text,
-                  unregister_audit_id bigint references wall_unregister_audit);
-                  CREATE TABLE wall_readers(actor text,project text);
-                  CREATE TABLE wall_reads(actor text,project text,block text,revision text);
-                  CREATE TABLE wall_reviews(LIKE wall_reads);
-                  INSERT INTO wall_unregister_audit VALUES(2,'gone','project','admin','UpdateProject',now());
-                  INSERT INTO wall_fixture_registrations VALUES('gone','scope','project',2);
-                  INSERT INTO wall_readers VALUES('ALICE','p'),('Bob','p');
-                  INSERT INTO wall_reads VALUES('Alice','p','card','rev');
-                  INSERT INTO wall_reviews VALUES('alice','p','card','rev')""")
-        with pytest.raises(ValueError, match="provenance"):
-            with c.transaction():
-                migrate(c)
-        c.execute(f"INSERT INTO {life}.allocations VALUES('gone','scope')")
-        migrate(c)
-        verify(c)
-        migrate(c)
-        assert deletions.get(c, "wall", "gone")["deleted_by"] == "admin"
-        assert reads.read_data(c, "ALICE", "wall:p") == {"reads":{"card":"rev"}, "reviews":{"card":"rev"}}
-        assert reads.read_data(c, "bob", "wall:p") == {"reads":{}}
-        assert cleanup_tasks.active(c) == {}
-        assert c.execute("""SELECT 1 FROM pg_trigger WHERE tgrelid='wall_projects'::regclass
-                            AND NOT tgisinternal""").fetchone()
 
 
 def test_schedule_notification_after_commit_and_actor_scoped_board(configured, monkeypatch):
@@ -101,13 +60,9 @@ def test_cleanup_retry_and_scope_receipt(configured, tmp_path, monkeypatch):
         c.execute(f"CREATE TABLE {life}.allocations(resource_id text PRIMARY KEY,scope_id text,released boolean)")
         c.execute(f"INSERT INTO {life}.allocations VALUES('fixture','scope',false)")
         c.execute("INSERT INTO wall_projects(id,title) VALUES('p','Example')")
-        c.execute("""CREATE TABLE wall_resident_cleanup(cleanup_key text,project text,block text,actor text,
-                    resident_ids text[],removed boolean,attempt bigint,retry_at timestamptz,error text);
-                    INSERT INTO wall_resident_cleanup VALUES('job','p','block','Alice','{resident_A}',true,2,
-                                                            now(),'busy')""")
-        migrate(c)
-        job = read_task(c, cleanup_tasks.KIND, "job")
-        assert job["attempts"] == 2 and job["last_error"] == "busy"
+        key = cleanup_tasks.enqueue(c, "p", "block", "Alice", ["resident_A"])
+        cleanup_tasks.mark(c, key, "removed")
+        job = read_task(c, cleanup_tasks.KIND, key)
         assert job["progress"]["removed"] and job["payload"]["resident_ids"] == ["resident_A"]
         fixture_lifecycle.record_removal(c, "fixture", "parent", "admin", "orphan_shared_admin")
         proof = deletions.get(c, "wall", "fixture")
@@ -119,8 +74,8 @@ def test_cleanup_retry_and_scope_receipt(configured, tmp_path, monkeypatch):
         releases.append((actor, blocks))
         return {"resident_A"}
     monkeypatch.setattr(residents, "release", release)
-    assert backend._run_cleanup("job", job["payload"]) is None
-    assert backend._run_cleanup("job", job["payload"]) is None
+    assert backend._run_cleanup(key, job["payload"]) is None
+    assert backend._run_cleanup(key, job["payload"]) is None
     assert releases == [("Alice", {"block"})]
 
 

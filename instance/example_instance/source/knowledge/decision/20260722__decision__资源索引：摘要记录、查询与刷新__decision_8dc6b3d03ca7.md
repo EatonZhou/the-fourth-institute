@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-07-22'
 version:
-  number: 53
+  number: 54
   created_at: "2026-07-22"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-12-01T15:20:50Z"
+  updated_at: "2026-12-05T09:26:06Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -136,7 +136,7 @@ Portal 的资源列表、资源选择器、全局搜索框和语义搜索，需�
 
 Resident、Lineage 和工作区的删除与恢复由协作领域（SocietyService）记录，索引可能稍后才更新。
 
-- **普通查询使用协作领域中当前的 `status` 与 `deleted_at`。** 协作领域已经标记删除时，默认查询立即隐藏这个资源，即使索引中仍是旧的活动摘要；恢复为活动状态后，索引中旧的删除记录也不会阻止它显示。
+- 普通查询依据领域当前的登记和状态确定可见性。删除成功后隐藏该对象，即使索引仍持有旧的活动摘要。
 - **精确读取与发现索引分开。** `get` 的描述优先、Resident/Lineage 旧索引兼容及 Workspace 描述缺失时拒绝读取路径，统一见 decision_b6e74d78f7b6。`resolve` 与 `reference` 按领域当前存在性处理；这些直接读取不修改索引或推进适配器进度。
 - **查询中的生命周期替换发生在完整筛选、授权、计数和分页之前。** 删除排在前面的对象，不会出现“当前页少了一项、总数不变”或漏掉后面仍然活动的对象。
 - **显式查询 `deleted` 状态时照常授权。** 仍要遵守当前指令授权、业务可见性与查询条件；查询中的 Project 是筛选条件，不授予权限。`get` 返回已删除的摘要时，这个对象已经不能作为活动对象解析或操作；`resolve`、`reference` 和先按地址解析的查询把它视为不存在。
@@ -171,7 +171,7 @@ Resident、Lineage 和工作区的删除与恢复由协作领域（SocietyServic
 | `paper_review` | review（Paper 评审） | Paper 评审记录 |
 | `project` | project | Project 登记表 |
 | `collaboration` | resident、lineage、workspace、family | 协作登记记录 |
-| `resource_registry` | repo、article，以及功能通过 `resource.registry_projection` 增加的登记类型（如 deliverable、report） | Repo 与 Article 的资源登记表（`decision_36f46b395d8e`）及各功能的登记集合 |
+| `resource_registry` | repo、article，以及功能通过 `resource.registry_projection` 增加的登记类型（如 report） | Repo 与 Article 的资源登记表（`decision_36f46b395d8e`）及各功能的登记集合 |
 | `device` | device | 设备登记表 |
 | `knowledge_tags` | knowledge_tags | Project 登记表中的知识标签配置（单例） |
 | `mailbox_todo` | mailbox_todo | 用户 Mailbox 的 Todo，仅作发现缓存 |

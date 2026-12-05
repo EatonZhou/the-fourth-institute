@@ -56,7 +56,7 @@ def read_history(
     if type(limit) is not int or not 1 <= limit <= 100:
         raise ValueError("History limit must be between 1 and 100")
     caller = canonical_actor_id(actor)
-    # Repeated on every page, before revealing whether a tombstone exists.
+    # Repeated on every page, before revealing whether the Resident has a deletion record.
     if not caller or not permission_system.allows(caller, ACTION, {"resident_id": resident_id}):
         raise PermissionError("Deleted Resident history requires target management access")
     record = resident_catalog.get_catalog().state_store.resident_deletion(resident_id)

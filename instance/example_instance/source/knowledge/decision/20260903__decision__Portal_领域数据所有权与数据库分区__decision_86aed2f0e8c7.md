@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 66
+  number: 67
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-12-04T19:10:16Z"
+  updated_at: "2026-12-05T04:54:45Z"
   updated_by:
     user: ""
-    agent: "resident_9edb49ed68fb"
+    agent: "resident_6199a7a36480"
 importance: 10
 metaness: 3
 ai_generated: false
@@ -33,6 +33,8 @@ links:
   - /opt/tfi/the-fourth-institute-dev/code/tests/core/execution/test_agent_data_store.py
   - /opt/tfi/the-fourth-institute-dev/code/tests/core/execution/test_execution_service_contracts.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/service.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_common/state/notifications.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/execution/state.py
   related:
   - decision_0e043d5f81be
   - decision_f55bac7fc199
@@ -48,6 +50,7 @@ links:
   supersedes: []
   derived_from: []
 ---
+
 # Portal 领域数据所有权与数据库分区
 
 Portal 自己产生和修改的业务数据与运行数据，都以 PostgreSQL 为唯一的权威来源。所有 Portal 进程通过环境变量 `PORTAL_DATABASE_URL` 连接同一个 PostgreSQL 服务，每个领域使用自己的 schema（数据库中的命名分区，包含一组表、索引和约束）。共享文件只保存外部系统自己拥有的数据、正文与附件、部署时的引导配置、独立的密钥文件、可以重建的投影和非权威的诊断信息。
@@ -79,10 +82,10 @@ Portal 自己产生和修改的业务数据与运行数据，都以 PostgreSQL �
 | --- | --- | --- | --- |
 | ResourceService | 统一资源地址与解析、资源登记、资源索引、权限系统（权限实例与模板）、资源内容变化记录 | `resource_dev` 与 `resource_release`（按实例，由资源服务单元的 `PORTAL_RESOURCE_DATABASE_SCHEMA` 指定，在本进程运行 ResourceService 时必须设置；其他进程未设置 `PORTAL_RESOURCE_SERVICE_MODE` 时都是实例资源服务的客户端，不建立自己的资源索引）、`permission`（Dev 与 Release 共用）、`resource_content_changes` | ResourceService 的查询、读取、登记、修改和资源动作 |
 | AgentData（由 ExecutionService 负责） | Agent 目录、Provider 会话绑定、消息分段与完整对话内容；对话的用户消息数、最近活动和本人请求直接从对话消息只读统计，不另存投影 | `agent` | AgentData 领域接口与受控投影（decision_b1ab45c4b3ec） |
-| ExecutionService | 执行请求、执行进程、租约、调度与容量、token 用量、执行账号用量、Harness 策略与效果记录 | `agent`、`execution_runtime`、`execution_account_usage`、`harness_auto_policy`、`harness_effectiveness` | ExecutionService 的命令、查询、领取与完成 |
+| ExecutionService | 执行请求、执行进程、租约、调度与容量、token 用量、执行账号用量、Harness 冷启动提示与工具产物保留 | `agent`、`execution_runtime`、`execution_account_usage` | ExecutionService 的命令、查询、领取与完成 |
 | SocietyService | Lineage 定义与运行状态、Resident 身份与成员关系、对话状态与事件、生命周期操作、资源投影待发件箱 | `society`（LineageData，见 decision_71aa039e3211）、`service_invocations`（交给 Resident 的业务调用） | SocietyService 的指令与 Domain RPC |
 | 全局 Function Block 与脚本执行 | 全局定义、内置安装状态；脚本运行、工作进程租约 | `function_blocks`、`script_runs` | 各领域接口；Function Block 内容按已有定义契约校验 |
-| Portal Web 账号领域 | 用户资料、密码散列、Passkey、两步验证、重置与邀请令牌、登录尝试、非登录用户目录、Agent 访问令牌 | `portal_identity`；账号、密码、邀请、访问令牌、Passkey 与两步验证各自有表 | 各身份存储；数据库凭据只有服务账号可读 |
+| Portal Web 账号领域 | 用户资料、密码散列、Passkey、两步验证、重置与邀请令牌、登录尝试、尚未启用登录的登记人员、Agent 访问令牌 | `portal_identity`；账号登记统一保存，登录资格独立判断；密码、邀请、访问令牌、Passkey 与两步验证仍有各自的凭证边界 | 各身份存储；数据库凭据只有服务账号可读 |
 | Portal Web 界面状态 | 界面关联、用户偏好、收藏、Paper 收藏、全站的阅读状态（谁读到了哪里） | `portal_ui`；关联、偏好、收藏分别保存；阅读状态表是全站共用的基础设施（decision_a09704861d9f） | 界面状态、用户偏好与阅读状态接口 |
 | WALL | 工程、任务、讨论绑定 | `portal_wall`；工程、任务、讨论分别保存；阅读与审核状态记在全站的阅读状态表，清理由统一任务承担 | WALL 的命令与查询 |
 | Notice Board 与聊天室 | 帖子、回复、精华、人类通知（已读记在全站的阅读状态表）；聊天室、成员、逐用户状态与投递（消息由 AgentData 保存） | `portal_notice`、`chatrooms` | Notice Board 后端与聊天室后端（decision_a6bebf4ac283） |
@@ -142,7 +145,7 @@ Portal 自己产生和修改的业务数据与运行数据，都以 PostgreSQL �
 
 领域存储自己负责 schema、表结构、SQL、数据约束和业务事务的范围；它们可以封装公共访问层并指定池大小、隔离级别和行映射，但不直接创建数据库驱动连接，也不复制提交、回滚和归还逻辑。复用公共访问层不授予跨领域写表的权限。
 
-直接创建连接的例外是几类专用连接：ExecutionService 调度器和 SocietyService 对话事件转发用于 `LISTEN` 变化通知的长连接（它们必须是独立的自动提交连接，不能从连接池借用）；Effect 激活处置为持有会话级 advisory lock 打开的自动提交连接；分发（distribution）挑选数据时读取一致快照的只读连接；以及安装器与迁移脚本自己的连接。宿主机脚本用 `management_common.postgres.configuration.host_database_url()` 取得站点数据库地址：未设置 `PORTAL_DATABASE_URL` 时从 `portal-postgres.env` 读取。测试 `tests/core/management_common/test_portal_database_factory.py` 检查各领域都通过公共入口取得数据库对象；新增领域存储须满足同一约束。
+直接创建连接的例外是几类专用连接：每个进程经公共监听模块共享一条专用于 LISTEN 的自动提交连接，调度器和对话转发按通道订阅；Effect 激活处置经 PostgresDatabase.advisory_lock 持有跨事务的会话锁；分发（distribution）挑选数据时读取一致快照的只读连接；以及安装器与迁移脚本自己的连接。宿主机脚本用 `management_common.postgres.configuration.host_database_url()` 取得站点数据库地址：未设置 `PORTAL_DATABASE_URL` 时从 `portal-postgres.env` 读取。测试 `tests/core/management_common/test_portal_database_factory.py` 检查各领域都通过公共入口取得数据库对象；新增领域存储须满足同一约束。
 
 本站 PostgreSQL 默认记录超过死锁检测间隔的锁等待，默认锁等待上限为 30 秒。需要不同等待上限的维护操作在自己的会话或事务内设置。
 
@@ -154,7 +157,7 @@ Portal 自己产生和修改的业务数据与运行数据，都以 PostgreSQL �
 
 资源登记仅保留注册事实与当前同步所需来源信息。搜索任务/输入与文章构建设置/报告由各自领域保存；完成的一次性迁移计划、回执、旧 ACL 文档被清理。删除对象时写一条删除记录（`resource_registry.deleted_identities`，主键为种类和 ID），阻止 ID 重用，不保留整份历史快照（decision_a09704861d9f）。
 
-权限系统在 schema `permission` 中分表保存树节点（含物化路径）、权限表项、修订号、实例状态、模板，以及创建者、管理员、Family steward 等事实（decision_b820faf42218）；Execution 的日常维护删除到期的临时凭证。Workbench 将页面元数据、拥有者、项目和绑定分开保存，当前与已发布版本指针继续指向明确源码版本。Resident 摘要目录不再复制整份元数据；Harness 质量标签只在 `harness_quality_labels` 保存一份，观察查询通过视图组合。
+权限系统在 schema `permission` 中分表保存树节点（含物化路径）、权限表项、修订号、实例状态、模板，以及创建者、管理员、Family steward 等事实（decision_b820faf42218）；Execution 的日常维护删除到期的临时凭证。Workbench 将页面元数据、拥有者、项目和绑定分开保存，当前与已发布版本指针继续指向明确源码版本。Resident 摘要目录不再复制整份元数据；Harness 冷启动提示归 execution_runtime，工具产物按保留期清理。
 
 结构化业务记录与时间字段由各自领域保存。运行代码按实际用到的字段和约束执行对应操作，不在启动时要求整个数据库与一份结构清单完全一致。一次性迁移脚本和对应测试在所有目标安装完成切换后删除。
 
@@ -173,7 +176,7 @@ Chatroom 按房间、成员、阅读状态和投递分别保存；子表通过�
 
 SQL 中表示绝对时刻的字段统一使用 TIMESTAMPTZ；没有时间使用 NULL，Unix epoch 0 保留为有效时刻，只有业务明确规定的历史缺省零值在迁移时转为空。接口通过领域范围转换为既有 UTC ISO 字符串或明确单位的数值；秒和毫秒显式区分。Effect 运行摘要读取 Trigger Path 步骤的完成时间时，同样在摘要接口转换为 UTC ISO 字符串，使含运行摘要的完整 Lineage 可直接序列化。日期、时长、序号和计数保持各自类型，不作为绝对时间转换。SQL 微秒精度不承诺保存浮点数中的亚微秒尾数。
 
-Harness observations 继续使用视图读取观测和质量评价，不复制一份可独立修改的组合结果。首次部署可以由负责者创建所需对象；现存数据库不以全库表、列、索引集合相等为初始化前提，不在普通业务请求中反复 ALTER 历史结构。需要转换数据的操作由负责者提供明确迁移。
+首次部署可以由负责者创建所需对象；现存数据库不以全库表、列、索引集合相等为初始化前提，不在普通业务请求中反复 ALTER 历史结构。需要转换数据的操作由负责者提供明确迁移。
 
 ### 任务与认证记录的字段边界
 
@@ -215,7 +218,7 @@ sequenceDiagram
 
 持久待办的执行者按租约认领一条待办，完成后在负责者的事务里确认（Business Task 的任务行确认后永久保留，作为历史）；执行失败时记下错误和下次重试的时间，超过期限或遇到不会自愈的错误时，把待办和它对应的业务记录一起记为失败。进程在执行中途退出，租约过期后由另一个执行者接着做，所以执行步骤要能重复执行。
 
-后台持续推进的工作（论文摘要、精读、评审、资产生成、WALL 任务、分类、工作台生成、语义检索、工作摘要、脚本运行、执行结束事实的分发、资源的创建和登记、目录清理、外部消息发送等）都是 Business Task，写成全站同一张任务表里的一行（decision_86721bb4e8c8），记录种类、负责者、对象、状态、进度、持有者、租约到期时间、期限、尝试次数和最近的错误；功能表只保留业务结果。每个负责者（SocietyService、ResourceService、ExecutionService、Web）按租约选出一个扫描者，只读取自己负责的未结束任务行，租约过期的重新执行，超过期限的由负责者判为失败并说明原因，没有处理方的任务同样到期判为失败。执行位按负责者分开。任务的状态以这一行为准，线程是否存活只影响租约能否续上。
+后台持续推进的工作（论文摘要、精读、评审、资产生成、WALL 任务、工作台生成、语义检索、工作摘要、脚本运行、执行结束事实的分发、资源的创建和登记、目录清理、外部消息发送等）都是 Business Task，写成全站同一张任务表里的一行（decision_86721bb4e8c8），记录种类、负责者、对象、状态、进度、持有者、租约到期时间、期限、尝试次数和最近的错误；功能表只保留业务结果。每个负责者（SocietyService、ResourceService、ExecutionService、Web）按租约选出一个扫描者，只读取自己负责的未结束任务行，租约过期的重新执行，超过期限的由负责者判为失败并说明原因，没有处理方的任务同样到期判为失败。执行位按负责者分开。任务的状态以这一行为准，线程是否存活只影响租约能否续上。
 
 这些做法不把慢的工作放进事务。事务里只增加几行小记录：依赖的状态通常是几行更新，一条待办是一行插入。网络调用、模型调用、文件遍历和等待外部回应都在事务之外，由待办驱动。为了不让锁等待变长，还保持以下写法：
 
@@ -290,7 +293,7 @@ Society 通过 ExecutionService 的签名 agent_data.chat_read 读取消息、�
 
 Society 在事务外通过 ResourceService 签名接口查询 Workspace 路径、生命周期、创建记录与 Project 登记事实。在创建、移动、删除和改名的业务事务内，Resource 的领域库可以使用调用方当前的数据库连接，锁住相关对象并写入其负责的记录。Project 删除在同一事务移除登记、写删除记录并处理 Workspace；改名只更新存活描述中的 Project 关系。协作投影在发布与当前业务状态一致的描述前，核对并锁住相应身份和归属。权限库根据调用主体、动作与对象判定授权。
 
-Web 保留知识页面指令和幂等回执，资源目录语义检索、知识图、Article 条目、详情文件写入及删除由 ResourceService 执行。语义检索重放读取已创建的任务。个人入口标题只向 Web 服务提供属主和候选标题，再由 Web 核对当前入口；磁盘诊断只取活动 Workspace 的路径。归档通过知识归档服务的 HTTP 客户端读写；收藏展示使用权限库与资源解析接口；Google 设备状态和传输信息由设备工具提供，Web 管理终端与页面缓存。
+知识页面的修改经 HATG 内核取得统一幂等回执，资源目录语义检索、知识图、Article 条目、详情文件写入及删除由 ResourceService 执行。语义检索重放读取已创建的任务。个人入口标题只向 Web 服务提供属主和候选标题，再由 Web 核对当前入口；磁盘诊断只取活动 Workspace 的路径。知识归档经登录用户的 DeliverMessage 送到应用目标 knowledge_archive，由归档 Resident 调用正式资源指令，页面读取本次输入的对话。收藏展示使用权限库与资源解析接口；Google 设备状态和传输信息由设备工具提供，Web 管理终端与页面缓存。
 
 
 ### 使用调用方连接的领域接口

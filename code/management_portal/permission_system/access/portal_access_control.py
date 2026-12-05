@@ -355,7 +355,7 @@ class PortalAccessStore:
         return True
 
     def delete_user(self, username: str, *, actor: str) -> dict[str, Any]:
-        """Delete a login identity while retaining a non-reusable audit tombstone.
+        """Record the deletion and reserve the username against reuse.
 
         The User leaves the permission trees in the same transaction (decision_b820faf42218 §5.7).
         """

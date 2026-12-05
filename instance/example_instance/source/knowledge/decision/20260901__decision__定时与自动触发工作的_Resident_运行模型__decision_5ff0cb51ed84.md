@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-01'
 version:
-  number: 49
+  number: 50
   created_at: "2026-09-01"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T04:31:33Z"
+  updated_at: "2026-12-05T09:25:59Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_6199a7a36480"
 importance: 9
 metaness: 3
 ai_generated: false
@@ -99,9 +99,9 @@ Portal System 已退役旧 Resource Backup 的手动、定时与执行入口。�
 
 应用适配器使用组件 `client_key` 定位流程端点，正式对象身份仍是资源 ID。Create、ApplyLineageChanges 与 Update 使用同一校验：可以给未标记的组件或连线补上标记，已经存在的非空标记不能改为另一个值，同一图内标记不可重复。改名和移动布局不影响应用绑定；缺失、断线或关闭时返回不可用，不回退到独立的后台调度器。
 
-Notice Board 自动分类与 Which Resident 推荐由应用入口触发 Event，经 Effect 投递到 ApplicationTarget 指定的 Resident。分类保留持久待处理队列，关闭期间等待，不消耗失败重试次数；已有 Event 尚未取得投递回执时继续观察原触发路径，避免重复创建。推荐沿用网页调用者和候选快照，分类沿用服务调用者，应用流程不借用图拥有者权限。
+Which Resident 推荐由应用入口触发 Event，经 Effect 投递到 ApplicationTarget 指定的 Resident。推荐沿用网页调用者和候选快照，按调用者权限访问候选。
 
-Harness 的记录开关、采集、每日评估与评审、产物保留安装在站点配置 `deployment.system_workflow.harness_recording_lineage_id` 指定的 Lineage 中（decision_fd760e898f9a）。本站这项配置指向 Portal System，只装有“Harness 记录”开关，当前关闭；采集、每日评估与评审、产物保留没有安装，目前不运行。产物保留同时具有手动入口和可选定时入口，后者初始关闭。模型请求计时开关也在 Portal System。记录和计时的 Event 开关投影到 Execution 本地设置，执行侧不反向调用 Lineage；关闭只停止后续记录，保留在途请求和已有历史。旧代理监听器仅用于已有请求排空，不作为新请求计时的控制对象。
+ExecutionService 保存冷启动提示，在运行活动 JSONL 记录逐轮 Harness 报告，并按保留天数和实际引用清理工具产物，见 decision_5c62deb8253a。
 
 Resident 恢复先在执行准入锁之外收集输入状态与回复证据，再逐个输入在原锁内比较接受记录、执行关联、状态和成员关系；记录删除、替换或已结算时跳过旧观察。观察派发和积压投递继续使用原准入锁，避免批量证据读取阻塞图编辑，同时保持投递幂等与契约校验。
 

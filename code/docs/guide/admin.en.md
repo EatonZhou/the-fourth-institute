@@ -21,7 +21,7 @@ The first account and its administrator classification are saved together. Once 
 
 ### 2.1 Verify administrator status
 
-Open the account menu → Portal Management. Visible sections depend on permission and include Users, Permission entries, Permission schemes, Resource types, AI Backend, Execution settings, and Data directories. Your user entry should show the Portal administrator category. With permissions enabled, the default scheme reserves Society terminal access for Portal administrators.
+Open the account menu → Portal Management. Visible sections depend on permission and include Users, Permission entries, Permission schemes, Resource types, AI Backend, Execution settings, and Data directories. Your user entry should show the Portal administrator category. The default scheme reserves Society terminal access for Portal administrators.
 
 ### 2.2 Protect the account
 
@@ -100,9 +100,9 @@ The PostgreSQL programs are located by `dependencies.postgres` in the manifest `
 
 ## 4. Permissions
 
-### Enable or disable checks
+### Permission checks
 
-The permission-system switch is in Execution settings. When disabled, authenticated Users and Residents can view, use, change, and delete objects, including terminal access. Personal AMA remains private to its owner: this is AMA's own rule, not part of the permission system, and holds with the switch on or off. Anyone may message someone else's AMA but cannot read its conversation. When enabled, Portal reconciles the active scheme's instances with current objects before evaluating calls. Schemes and entries can be edited while checks are off and take effect when enabled.
+Portal checks requests against the active scheme and its object entries. Only the owner can read a personal AMA conversation. Other people can send it messages. The same privacy rule applies to administrators.
 
 ### Permission schemes
 
@@ -123,7 +123,7 @@ Each instruction maps to required action and resource nodes. Unmapped instructio
 
 - `CreatePermissionScheme` copies a scheme and its instances or generates instances from rules.
 - `UpdatePermissionScheme` regenerates instances when rules change, losing manual instance edits. Inspect `GetPermissionSchemeUpdatePreview` first. Title, description, and mapping-only updates do not regenerate instances.
-- `ActivatePermissionScheme` reconciles missing current objects while retaining existing instance edits, then selects the scheme. With checks disabled it records the selection for later activation.
+- `ActivatePermissionScheme` reconciles missing current objects while retaining existing instance edits, then selects the scheme.
 
 Confirmation views show `auth_diff`: which principals gain or lose which action level on which resources. Mapping changes also count, even when entries remain the same. The view shows affected counts, changed classifications, fixed-resource changes, and incomplete calculations as lower bounds. Startup rule merges retain a report in the last automatic merge panel. Review these changes before saving.
 
@@ -137,11 +137,11 @@ Time-based grants take effect on issue and can be extended with `UpdateTemporary
 
 ### User categories and administrators
 
-User categories are `portal_admin`, `member`, and `intern`. New Users are members. Change category in Users or through `UpdateUserCategory(user_id, category)`. Only Portal administrators can grant or remove administrator status or enable, disable, or delete administrator accounts, regardless of the permission switch. An administrator cannot remove or disable themselves. Keep at least two active administrators where practical.
+User categories are `portal_admin`, `member`, and `intern`. New Users are members. Change category in Users or through `UpdateUserCategory(user_id, category)`. Only Portal administrators can grant or remove administrator status or enable, disable, or delete administrator accounts, regardless of the active scheme. An administrator cannot remove or disable themselves. Keep at least two active administrators where practical.
 
-Member/intern changes follow ordinary instruction permissions when enabled. Resident identities do not become Portal administrators; grant appropriate resource access or temporary credentials instead.
+Member/intern changes follow ordinary instruction permissions. Resident identities do not become Portal administrators; grant appropriate resource access or temporary credentials instead.
 
-Administrators retain the ability to toggle the permission system, list schemes, and activate a scheme even if the current scheme blocks normal management access. This provides recovery from a bad scheme without requiring an unrestricted system. Management can still open Execution settings with only those recovery controls available.
+Portal administrators can always list schemes and activate a working scheme to recover access if the current scheme blocks ordinary management operations.
 
 ## 5. Day-to-day operations
 

@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-28'
 version:
-  number: 69
+  number: 70
   created_at: "2026-09-28T10:45:00Z"
   created_by:
     user: "weihao"
     agent: "resident_2a1fc6cd272d"
-  updated_at: "2026-12-01T03:17:21Z"
+  updated_at: "2026-12-05T09:25:51Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -103,7 +103,7 @@ links:
 - 结果包含消息 ID、该消息的输入状态、实际署名 `sender_id` 与消息所在对话的 `resident_id`。
 - 相同消息 ID 和相同内容的重复投递返回原结果；相同 ID 但内容不同时返回冲突，第一次的消息保持不变。
 - Resident 关闭接单时，消息仍被接收并等待，重新打开接单后才开始执行。
-- `message.quote` 引用当前对话中的消息。按收到的门面消息追溯原写作者时，使用 `RelayMessage` 的 `reply_to_message_id`。要注入正在执行的工作时，用 `InjectMailboxItem`。
+- `message.quote` 引用当前对话中的消息。按收到的门面消息追溯原写作者时，使用 `ReplyToFacadeMessage` 的 `reply_to_message_id`。要注入正在执行的工作时，用 `InjectMailboxItem`。
 
 ### `PrepareResidentInput`
 
@@ -292,7 +292,7 @@ Family 门面的 input_state.work 已沿正式 relay holder 投影实际承接�
 
 ## 由 Resident 完成的 AI 业务任务
 
-深读论文、解释或生成图表、评审论文、提取知识归档候选、生成 Repo 描述、生成 Lineage 草案、推荐 Resident、给 Notice 分类、语义搜索，这些工作都由某个 Resident 完成，不设专门的指令。业务从已登记的应用配置取得承担工作的 Resident，按 `resident_id` 投递。发起方用 `DeliverMessage` 带上 `business_ref`，再用 `GetInputState`（decision_2a3ff353165c）、`GetMessage` 和 `GetMessageArtifact` 读取进度与结果，把结果写回自己的业务记录。指令只负责投递和读取；任务怎样完成由承担工作的 Resident 决定。
+深读论文、解释或生成图表、评审论文、提取知识归档候选、生成 Repo 描述、生成 Lineage 草案、推荐 Resident、语义搜索，这些工作都由某个 Resident 完成，不设专门的指令。业务从已登记的应用配置取得承担工作的 Resident，按 `resident_id` 投递。发起方用 `DeliverMessage` 带上 `business_ref`，再用 `GetInputState`（decision_2a3ff353165c）、`GetMessage` 和 `GetMessageArtifact` 读取进度与结果，把结果写回自己的业务记录。指令只负责投递和读取；任务怎样完成由承担工作的 Resident 决定。
 
 ## 回答 Resident 的请求
 

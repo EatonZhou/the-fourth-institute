@@ -13,7 +13,6 @@ from management_common.state.notifications import bind_read_worker, generations
 from management_common.state.registry import Notification, StateDeclaration, Table, install_notifications
 from management_common.state.audit import catalog_report
 from management_common.tasks import store
-from scripts.migrations import state_cutover_common
 from tests.support.feature_storage_installation_support import database_environment
 
 
@@ -88,20 +87,8 @@ def test_listener_loss_requires_fresh_snapshot(database_environment):
         assert not clock.current(stamp)
 
 
-def test_common_index_migration_and_timed_session_lock(database_environment, monkeypatch):
-    from management_common import feature_contributions
-    from management_common.portal.database import portal_database
-    monkeypatch.setattr(feature_contributions, "state_declarations", lambda: ())
-    store.install()
-    db = portal_database(schema="business_tasks")
-    with db.transaction() as c:
-        c.execute("DROP INDEX tasks_owner_due")
-        c.execute("CREATE INDEX tasks_owner_due ON tasks(owner_service,kind,coalesce(lease_until,next_attempt_at),task_id)")
-        state_cutover_common.migrate(c)
-        state_cutover_common.verify(c)
-        oid = c.execute("SELECT 'tasks_owner_due'::regclass::oid").fetchone()[0]
-        state_cutover_common.migrate(c)
-        assert oid == c.execute("SELECT 'tasks_owner_due'::regclass::oid").fetchone()[0]
+def test_timed_session_lock(database_environment):
+    db = store.database()
     with db.advisory_lock(9817, yield_session=True) as session:
         assert session.execute("SELECT 1").fetchone()[0] == 1
         with db.advisory_lock(9817, timeout=.05) as acquired:

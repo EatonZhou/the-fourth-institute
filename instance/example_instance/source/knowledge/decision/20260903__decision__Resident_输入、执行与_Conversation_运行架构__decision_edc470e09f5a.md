@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 43
+  number: 44
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T04:31:41Z"
+  updated_at: "2026-12-03T01:32:20Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_2e9ea0072551"
 importance: 10
 metaness: 3
 ai_generated: false
@@ -209,6 +209,8 @@ Family 门面的 input_state.work 已沿正式 relay holder 投影实际承接�
 - **取消的结果：** 排队中的输入移出队列并变为 `cancelled`；运行中的输入请求执行服务停止对应执行，Resident 可能短暂显示 `stopping`，终态写回后转向下一项或回到 `idle`。取消与队列、执行之间出现竞争时重新读取并有限次重试；已经结束的输入返回 `already_terminal`，不会重新执行。
 - **取消终态和停止者分别取证。** Execution 的 `cancelled` 结果只确认这一轮取消；通知只有在同一执行记录中存在持久的 `stop_requested_by` 时，才将该操作者表述为停止者。`actor` 是执行请求的提交身份，不能在停止者缺失时替代它，也不能默认归给 Portal。缺少停止记录时显示不指认操作者的取消通知，实际取消来源仍为未知；不从通知反推人工 Stop、Provider 行为或基础设施原因。通知继续使用原输入与 Execution 对应的稳定消息身份，重复投影不新增通知，不改变人工停止、接收闸门或后续队列语义。
 - **终态投影不占住入口命令锁。** 在短锁内核对原 Execution 与输入并取得投影授权后，Workspace 访问和 Conversation 写入在入口命令锁之外完成，仍按稳定消息身份幂等写入停止结果。写回输入终态和释放活动位置前再次核对原身份；迟到的收尾不能取消、清空或覆盖替换后的执行。保留先完成结果投影、再写输入终态并转向下一项或 idle 的顺序，不用提前结束掩盖慢投影。
+
+收尾重放已送达的系统提示时保留原消息。内容冲突记警告，继续提交输入终态。外部输入沿用严格的消息身份和内容校验。其他收尾错误按 Resident 和执行分别退避；同一错误连续达到上限时，保留执行关联并显示收尾失败及错误说明，服务重启后可重新尝试。
 
 ### 额度检查
 

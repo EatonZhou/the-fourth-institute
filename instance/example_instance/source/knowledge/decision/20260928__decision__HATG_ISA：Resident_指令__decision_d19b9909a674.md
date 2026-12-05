@@ -26,15 +26,15 @@ links:
   - decision_898b8911a2ff
   - thinking_ca8f397a47de
 version:
-  number: 101
+  number: 102
   created_at: "2026-09-28T10:45:00Z"
   created_by:
     user: "weihao"
     agent: "resident_2a1fc6cd272d"
-  updated_at: "2026-12-02T09:15:32Z"
+  updated_at: "2026-12-05T09:26:14Z"
   updated_by:
     user: ""
-    agent: "resident_7baaf84c7ae9"
+    agent: "resident_6199a7a36480"
 metaness: 2
 ---
 # HATG ISA：Resident 指令
@@ -97,9 +97,7 @@ Resident 是可以跨多次模型会话持续存在的 Agent 身份。系统中�
 | `ListResidentForwardTargets` | 否 | 列出调用者可以转发到的目标。 | 免检；核验页面主体与领域权限 |
 | `RunWatchboardApplicationAction` | 是 | 运行已安装观察面板声明的操作。 | 免检；核验页面主体与领域权限 |
 | `SearchResidentDiscoveries` | 否 | 按需求搜索合适的 Resident。 | 免检；核验页面主体与领域权限 |
-| `SearchRoutingEvalResidents` | 否 | 查询路由校正使用的 Resident 目录。 | 免检；核验页面主体与领域权限 |
 | `StartResidentRecommendation` | 是 | 请求推荐 Resident。 | 免检；核验页面主体与领域权限 |
-| `SubmitRoutingEvalCorrection` | 是 | 保存路由评估的校正。 | 免检；核验页面主体与领域权限 |
 
 ## 创建与派生
 
@@ -107,7 +105,7 @@ Resident 是可以跨多次模型会话持续存在的 Agent 身份。系统中�
 
 新 Resident 的主 Agent 使用 `agent_trace`，`parent_agent_id` 为空。Portal Fork 产生独立主 Agent，来源关系和冻结上下文由派生记录保存；`parent_agent_id` 只表达 Provider 执行中创建的子 Agent 的直接父子关系。
 
-`CreateResident` 的初始 Provider、账号和设置依次取本次调用显式值、命名 `backend_role` 的配置、当前注册的默认选择。调用者自身账号及其历史创建偏好不参与取值；不指定角色时不隐式使用名为 default 的角色。页面可在浏览器本地保存最近选择，预填后作为本次显式参数提交；不可用账号或模型按当前目录重新选择。
+CreateResident 优先采用调用者显式选择的 Provider、账号和设置，否则使用当前可用的默认选择。服务核验账号用途与使用权限；调用者的历史账号偏好不参与服务端选择。页面可以将最近选择预填为显式参数。
 
 `ForkResident` 默认继承上下文来源的 Provider、实际账号和运行设置，也接受显式 `provider` 与 `account_id`。跨 Provider 时按目标账号校准配置，保留所选上下文与通用运行策略。`PromoteSeed` 沿用来源 Provider、账号与运行设置。
 
@@ -119,9 +117,8 @@ Resident 是可以跨多次模型会话持续存在的 Agent 身份。系统中�
 
 **创建一个新的 Resident 身份，并把它作为节点加入指定 Lineage。**
 
-- 参数：`lineage_id`、`title`、`provider`（可选，`codex`、`claude`、`kimi` 或 `dsh`）、`account_id`（可选，账号路线）、`backend_role`（可选，Backend 角色名，见 decision_7956d7cb4bde）、`settings`（可选，初始运行设置）、`reporting`（可选，初始汇报策略）、`workspace_paths`（可选，额外绑定的工作目录）、放置参数。新 Resident 总是从新的模型会话开始。
-- 给出 `backend_role` 时，创建时解析一次角色：角色指向的账号决定 Provider 和账号路线，角色的模型与推理强度写入初始设置；显式的 `provider` 优先。角色未映射时回退 `default`，结果的 `backend_role_fallback` 记下请求的角色与实际使用的角色；角色引用的账号已停用或不存在时以参数错误拒绝。之后修改角色映射不影响已创建的 Resident。
-- 结果：新 Resident 的 ID 和所在 Lineage；回退了角色时另有 `backend_role_fallback`。
+- 参数：`lineage_id`、`title`、`provider`（可选，`codex`、`claude`、`kimi` 或 `dsh`）、`account_id`（可选，账号路线）、`settings`（可选，初始运行设置）、`reporting`（可选，初始汇报策略）、`workspace_paths`（可选，额外绑定的工作目录）、放置参数。新 Resident 总是从新的模型会话开始。
+- 结果：新 Resident 的 ID 和所在 Lineage。
 
 ### `ForkResident`
 
@@ -239,8 +236,8 @@ active_threads 承载未决承诺、阻塞与重要约束。归纳遗漏的旧�
 **提交一份已认领的摘要。**
 
 - 参数：`claim_id`、`summary`（对象：`current_focus` 与 `branch_delta` 为字符串，其余字段为短字符串数组）。
-- 结果：Resident ID、写作方式与新的摘要代数 `generation`。提交后摘要立即可读。
-- Portal 校验字段、当前职责归属、认领租约及认领依据的摘要内容版本后写入同一份累计摘要，并记录提交者和写作运行信息。租约失效或归属变化时拒绝提交；内容版本过期时拒绝旧结果并重新排队。摘要变化立即用于文本搜索。
+- 结果：Resident ID、写作方式与新的摘要代数 `generation`。提交后摘要立即可读，向量索引随后更新。
+- Portal 校验字段、当前职责归属、认领租约及认领依据的摘要内容版本后写入同一份累计摘要，并记录提交者和写作运行信息。租约失效或归属变化时拒绝提交；内容版本过期时拒绝旧结果并重新排队。摘要变化立即用于文本搜索，旧向量先失效再重建；向量计算期间内容版本改变则丢弃过期向量并重新排队。
 
 #### `ReleaseResidentSummaryJob`
 
@@ -391,7 +388,7 @@ active_threads 承载未决承诺、阻塞与重要约束。归纳遗漏的旧�
 | `UpdateResidentWorkSummary` | `resident_id`、`summary`、`message_ids` |
 | `UpdateResidentSummaryConsolidation` | `resident_id`、`consolidation` |
 | `UpdateFacadeSummary` | `resident_id`、`summary`、`source_versions` |
-| `CreateResident` | `lineage_id`、`title`、`provider`、`account_id`、`backend_role`、`settings`、`reporting`、`workspace_paths`、`family_id`、`near_resident_id`、`placement`、`x`、`y` |
+| `CreateResident` | `lineage_id`、`title`、`provider`、`account_id`、`settings`、`reporting`、`workspace_paths`、`family_id`、`near_resident_id`、`placement`、`x`、`y` |
 | `ForkResident` | `lineage_id`、`source_resident_id`、`fork_mode`、`recent_rounds`、`context_source_resident_id`、`message`、`title`、`provider`、`account_id`、`settings`、`reporting`、`family_id`、`near_resident_id`、`placement`、`x`、`y` |
 | `PromoteSeed` | `lineage_id`、`seed_id`、`title`、`purpose` |
 | `GetResident` | `resident_id` |
@@ -400,7 +397,7 @@ active_threads 承载未决承诺、阻塞与重要约束。归纳遗漏的旧�
 | `GetResidentSummaries` | `resident_ids`、`fields`、`include_maintenance` |
 | `RequestResidentSummaryRebuild` | `resident_id`、`reason` |
 | `GetResidentSummaryQueue` | 无 |
-| `ClaimResidentSummaryJobs` | `renew_claim_ids`、`limit` |
+| `ClaimResidentSummaryJobs` | `limit` |
 | `SubmitResidentSummary` | `claim_id`、`summary` |
 | `ReleaseResidentSummaryJob` | `claim_id`、`reason` |
 | `GetResidentSettings` | `resident_id` |
@@ -429,10 +426,8 @@ active_threads 承载未决承诺、阻塞与重要约束。归纳遗漏的旧�
 | `ListResidentForwardTargets` | `scope_id`、`lineage_id`、`resident_id`、`preferred_lineage_id` |
 | `RunWatchboardApplicationAction` | `resident_id`、`application_id`、`operation`、`args` |
 | `SearchResidentDiscoveries` | `query`、`limit`、`resident_ids` |
-| `SearchRoutingEvalResidents` | `query`、`limit` |
 | `StartResidentRecommendation` | `query`、`limit`、`resident_ids` |
-| `SubmitRoutingEvalCorrection` | `query`、`predicted`、`ground_truth_resident_id`、`ground_truth_action`、`rationale` |
 
 ### 累计摘要的内容与维护事实
 
-工作摘要和发现画像共用时间分层中的一份权威正文，对外的当前视图由近期、阶段和长期层投影得到；内容版本、作者、更新时间及汇总来源作为独立元数据保存，不另存第二份可写摘要。Family 的工作汇总与 Which Resident 的候选推荐复用该投影；候选可见范围和按角色划分的维护责任分别管理。输入是否覆盖只有一处事实，归纳待办保存尚未归纳的输入身份，轮次数由这些身份计算。删除失效 Resident 同时清理其摘要层、覆盖和元数据。来源快照只保存游标、指纹、维护状态及错误等元数据，旧内容和写作依据的归档不进入运行读取或回退。全局写作结果检查所依据的内容版本，过期结果不覆盖新内容。本节是共享摘要存储规则的唯一正文；Family 门面身份、推荐权限和模型调用方式仍由各自设计负责。
+工作摘要和发现画像共用时间分层中的一份权威正文，对外的当前视图由近期、阶段和长期层投影得到；内容版本、作者、更新时间及汇总来源作为独立元数据保存，不另存第二份可写摘要。Family 的工作汇总与 Which Resident 的候选推荐复用该投影；候选可见范围和按角色划分的维护责任分别管理。输入是否覆盖只有一处事实，归纳待办保存尚未归纳的输入身份，轮次数由这些身份计算。删除失效 Resident 同时清理其摘要层、覆盖和元数据。向量保留为可重建派生索引。来源快照只保存游标、指纹、维护状态及错误等元数据，旧内容和写作依据的归档不进入运行读取或回退。全局写作与向量结果都检查所依据的内容版本，过期结果不覆盖新内容。本节是共享摘要存储规则的唯一正文；Family 门面身份、推荐权限和模型调用方式仍由各自设计负责。

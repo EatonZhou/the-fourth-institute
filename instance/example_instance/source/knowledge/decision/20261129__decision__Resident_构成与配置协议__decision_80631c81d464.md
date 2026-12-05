@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-11-29'
 version:
-  number: 6
+  number: 7
   created_at: "2026-11-29"
   created_by:
     user: ""
     agent: "resident_9edb49ed68fb"
-  updated_at: "2026-11-29T03:16:48Z"
+  updated_at: "2026-12-05T09:26:03Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -69,7 +69,7 @@ links:
 
 | 配置 | `CreateResident` | `ForkResident` | 模板创建（`new` 角色 / `fork` 角色） |
 | --- | --- | --- | --- |
-| Provider 与账号 | 调用给出的；否则 `backend_role` 对应的；再否则 Portal 默认后端 | 调用给出的；否则同来源 | 模板角色或使用者选择里给出的；否则 Portal 默认后端；`fork` 角色同 Fork |
+| Provider 与账号 | 调用给出的；否则 Portal 默认后端 | 调用给出的；否则同来源 | 模板角色或使用者选择里给出的；否则 Portal 默认后端；`fork` 角色同 Fork |
 | 模型、推理强度、服务等级、协作模式 | 调用的 `settings`，其余用 Provider 默认值 | 复制来源；跨 Provider 时不复制，用目标 Provider 默认值 | `new` 角色用角色设置；`fork` 角色复制来源，再叠加角色设置 |
 | Provider 运行权限 | 调用的 `settings`，否则 Provider 默认预设 | 复制来源；跨 Provider 时映射到目标 Provider 的等价预设，映射不出就用目标默认 | 同上 |
 | 子 Agent、后端专用参数 | 调用给出的，否则默认 | 复制来源；跨 Provider 时子 Agent 目标不支持就关闭，后端专用参数不复制 | 同上 |

@@ -2100,39 +2100,6 @@ modules:
   responsibility: 按需运行确定性架构核对和测试调度，保存与提交版本绑定的证据；维护可供投影消费的工程事实。
   instruction_owners: []
   code_paths:
-  - scripts/migrations/state_cutover_cache.py
-  - scripts/migrations/state_cutover_creation_intents.py
-  - scripts/migrations/state_cutover_guards.py
-  - scripts/migrations/state_cutover_history.py
-  - scripts/migrations/state_cutover_provider_validation.py
-  - scripts/migrations/state_cutover_society_tasks.py
-  - scripts/migrations/joint_state_cutover.py
-  - scripts/migrations/state_cutover_changes.py
-  - scripts/migrations/state_cutover_common.py
-  - scripts/migrations/state_cutover_distribution.py
-  - scripts/migrations/state_cutover_execution.py
-  - scripts/migrations/state_cutover_identity.py
-  - scripts/migrations/state_cutover_native.py
-  - scripts/migrations/state_cutover_native_notice.py
-  - scripts/migrations/state_cutover_native_timers.py
-  - scripts/migrations/state_cutover_native_wall.py
-  - scripts/migrations/state_cutover_native_workbench.py
-  - scripts/migrations/state_cutover_paper.py
-  - scripts/migrations/state_cutover_resource.py
-  - scripts/migrations/state_cutover_retirement.py
-  - scripts/migrations/state_cutover_society.py
-  - scripts/migrations/unified_business_tasks.py
-  - scripts/migrations/unified_tasks_context.py
-  - scripts/migrations/unified_tasks_core.py
-  - scripts/migrations/unified_tasks_directory.py
-  - scripts/migrations/unified_tasks_notice.py
-  - scripts/migrations/unified_tasks_paper.py
-  - scripts/migrations/unified_tasks_scripts.py
-  - scripts/migrations/unified_tasks_society.py
-  - scripts/migrations/unified_tasks_telepus.py
-  - scripts/migrations/unified_tasks_wall.py
-  - scripts/migrations/unified_tasks_web.py
-  - scripts/migrations/unified_tasks_workbench.py
   - IMPROVE.md
   - SPEC.md
   - architecture/evolution.yaml
@@ -3324,7 +3291,6 @@ modules:
   - management_portal/features/paper/reviews.py
   - management_portal/features/paper/search.py
   - management_portal/features/paper/state_store.py
-  - management_portal/features/paper/task_migration.py
   - management_portal/features/paper/storage_installation.py
   - management_portal/features/paper/store.py
   - management_portal/features/paper/summaries.py
@@ -4312,7 +4278,6 @@ modules:
   - tests/core/javascript/knowledge_archive_dialog.cjs
   - tests/core/javascript/native_content_events.cjs
   - tests/core/management_common/test_cleanup_service_boundaries.py
-  - tests/core/management_common/test_permanent_history_cutover.py
   - tests/core/management_common/test_state_cache_callers.py
   - tests/core/permission_system/test_committed_versions.py
   - tests/core/resources/test_aibackend_owner_cutover.py
@@ -4340,11 +4305,9 @@ modules:
   - tests/core/notifications/test_task_changes.py
   - tests/core/resources/test_task_reads.py
   - tests/core/society_service/test_context_task_migration.py
-  - tests/core/society_service/test_unified_script_task_migration.py
   - tests/core/society_service/test_unified_task_migration.py
   - tests/features/paper/test_unified_task_migration.py
   - tests/features/telepus/test_outbound_task_owner.py
-  - tests/features/telepus/test_unified_outbound_migration.py
   - tests/support/directory_task_support.py
   - tests/support/society_publication_test_support.py
   - tests/features/wall/test_wall_tool.py
@@ -5866,7 +5829,6 @@ modules:
   - tests/core/resources/test_resource_small_mutation_projection.py
   - tests/core/resources/test_resource_storage_installation.py
   - tests/core/resources/test_resource_store_initialization.py
-  - tests/core/resources/test_resource_tombstone_maintenance.py
   - tests/core/resources/test_resource_tombstone_query_consistency.py
   - tests/core/resources/test_resource_type_read_budget.py
   - tests/core/resources/test_resource_types.py
@@ -6791,7 +6753,6 @@ modules:
   - tests/features/chatroom/test_chatroom_resident_delivery.py
   - tests/features/chatroom/test_d066_message_boundaries.py
   - tests/features/chatroom/test_resident_forward_contacts.py
-  - tests/features/deliverable_archive/test_deliverable_retirement.py
   - tests/features/home_report/javascript/home_explanation.browser.cjs
   - tests/features/home_report/javascript/home_report_direct.cjs
   - tests/features/home_report/javascript/home_report_persistence.cjs
@@ -7215,7 +7176,6 @@ modules:
   - tests/support/handoff_location_owner_test_support.py
   - tests/support/harness_auto_policy_test_support.py
   - tests/support/harness_context_fallback_and_provider_health_test_support.py
-  - tests/support/harness_effectiveness_test_support.py
   - tests/support/hatg_instruction_discovery_test_support.py
   - tests/support/hatg_isa_kernel_test_support.py
   - tests/support/hatg_move_resident_test_support.py

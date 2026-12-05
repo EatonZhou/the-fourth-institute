@@ -171,7 +171,7 @@ window.PortalManagementPanel ??= (function () {
           <p class="accessDialogMessage" data-access-remove-user-name></p>
           <p class="accessDialogMessage">Permanently remove the account's credentials, Portal preferences, favorites, and username-scoped uploads. To stop sign-in for a while instead, set its status to Disabled.</p>
           <div class="accessDeleteConfirmation" data-access-delete-confirmation>
-            <p>Shared Lineage and Project resources, conversation history, audit records, and a non-reusable username tombstone will be retained.</p>
+            <p>Shared Lineage and Project resources, conversation history, audit records, and a deletion record reserving the username will be retained.</p>
             <label class="portalField"><span data-access-delete-confirm-label></span><input data-access-delete-confirm-input autocomplete="off" /></label>
           </div>
           <footer><button class="portalButton" data-access-cancel-remove-user type="button">Cancel</button><button class="portalButton is-danger" data-access-remove-user-submit type="submit">Delete user and data</button></footer>

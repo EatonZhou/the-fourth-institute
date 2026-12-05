@@ -95,26 +95,3 @@ def test_missing_table_is_error_without_installation(database, tmp_path, reader)
                 owner.independent_workspace_at(tmp_path, connection=conn)
     with database.readonly_snapshot() as conn:
         assert conn.execute('SELECT to_regclass(%s)', (database.schema + '.workspaces',)).fetchone()[0] is None
-
-
-def test_owner_reads_after_workspace_marker_migration(database, tmp_path):
-    from psycopg.rows import dict_row
-    from management_common.state import deletions
-    from management_common.portal.database import _database_schema
-    from scripts.migrations import state_cutover_resource as cutover
-
-    live, retired = 'workspace_111111111111', 'workspace_222222222222'
-    insert(database, live, tmp_path / 'live')
-    insert(database, retired, tmp_path / 'retired')
-    with database.transaction() as conn:
-        with conn.raw.cursor(row_factory=dict_row) as cur:
-            cur.execute(f'CREATE SCHEMA IF NOT EXISTS "{_database_schema("resource_registry")}"')
-            deletions.initialize(cur)
-            cur.execute('ALTER TABLE workspaces ADD COLUMN deleted_at timestamptz, ADD COLUMN deleted_by text, ADD COLUMN title text')
-            cur.execute("UPDATE workspaces SET deleted_at=now(), deleted_by='operator' WHERE workspace_id=%s", (retired,))
-            cutover._workspace_markers(cur)
-            cutover._workspaces(cur)
-    with database.readonly_snapshot() as conn:
-        assert owner.workspace_paths([live, retired], connection=conn) == {live: str(tmp_path / 'live')}
-        assert conn.execute('SELECT 1 FROM workspaces WHERE workspace_id=%s', (retired,)).fetchone() is None
-        assert deletions.get(conn, 'workspace', retired)['deleted_by'] == 'operator'

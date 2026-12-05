@@ -38,7 +38,7 @@
 - [HATG ISA：运行环境指令](/r/decision_4527448ad07f)
 - [HATG ISA：指令集自描述指令](/r/decision_aa4fdbac8364)
 - [Portal 身份认证与领域授权架构](/r/decision_3fe3cca8fd95)
-- [Portal 权限系统：PAR 引擎架构与开关](/r/decision_b820faf42218)
+- [Portal 权限系统：PAR 引擎与领域边界](/r/decision_b820faf42218)
 - [Portal 权限默认方案：P、A、R 三棵树与表规则](/r/decision_600ae27b0538)
 - [AI 接入的资源身份、归属与使用权](/r/decision_09ddd61a51e4)
 - [Portal 根身份、消息署名与异步执行归属](/r/decision_ae422b92c6f3)

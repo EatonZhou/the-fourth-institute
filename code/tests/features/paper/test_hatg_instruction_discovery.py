@@ -15,13 +15,13 @@ from management_common.isa_tool_metadata import instruction_tool_description
 CONTEXT = InstructionContext(caller="resident_aaaaaaaaaaaa", entry="harness")
 
 D066_NEW_INSTRUCTIONS = {
-    "CheckRelayTarget", "RelayMessage", "ResolveRelayedRequest",
+    "CheckRelayTarget", "RelayRequest", "ReassignRequest", "ResolveRelayedRequest",
     "GetRelayContext", "GetFacadeSummaryInputs", "CreateKnowledgeFile", "UpdateKnowledgeFileName",
     "MoveKnowledgeItems", "UpdateDeviceSshCredential", "DeleteDeviceSshCredential",
     "CheckDeviceSsh", "RunDeviceCommand", "UpdateWorkbenchPage", "UpdateWorkbenchReversePlan",
     "UpdateInstalledTemplate", "InstallStoreTemplateAsNew", "ForwardMessagesToResident",
     "ForwardMessagesToChatroom", "UpdateResidentSummaryConsolidation", "UpdateFacadeSummary",
-    "UpdateUserStatus", "UpdateUserCategory", "SetChatroomMuted", "SetPermissionSystemEnabled",
+    "UpdateUserStatus", "UpdateUserCategory", "SetChatroomMuted",
     "CancelResidentRequest", "ListMessageAttempts", "ConfirmComponentScript",
     "CancelComponentScriptDraft", "ConfirmTemplateScript", "CancelTemplateScriptDraft",
     "CheckInstructionPermission", "CreateUploadFromFile", "ReadScriptRunArtifact",

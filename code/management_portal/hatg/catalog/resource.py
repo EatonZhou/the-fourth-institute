@@ -82,7 +82,7 @@ DECLARATIONS = (
         R("registerable", "boolean", "提供者当前能否登记这种资源；未安装时为 false"),
         R("updatable", "boolean", "提供者当前能否修改这种资源"),
         R("unregisterable", "boolean", "提供者当前能否撤销登记这种资源"),
-        R("contracts", "object", "实际提供者的 register/update JSON Schema 副本；不支持的操作省略，未安装为空。integer 仅接受整数，排除布尔和浮点；legacy-replay-only 分支仅可重放原已提交登记，领域权限与版本条件仍须满足"),
+        R("contracts", "object", "实际提供者的 register/update JSON Schema 副本；不支持的操作省略，未安装为空。integer 仅接受整数，排除布尔和浮点，登记仍须满足领域权限与版本条件"),
         R("type", description="资源类型"), R("enabled", "boolean", "类型是否已安装且已启用"),
         R("installed", "boolean", "提供该类型的功能单元是否已部署"),
         R("state", description="not_installed、enabled 或 disabled"),

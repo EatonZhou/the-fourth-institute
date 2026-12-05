@@ -63,17 +63,17 @@ DECLARATIONS = (
     ), (R("authorization_id", description="持久授权回执 ID"),
         R("credentials", "array", _CREDENTIAL), R("replayed", "boolean", "全部凭证均为此前签发时为 true")),
        mutates=True, owner="lineage"),
-    _d("GetPermissionSystem", FIXED, "读取权限系统的开关状态、启用中的权限方案及其实例；关闭时 scheme 是开启时将使用的方案。", (), (
-        R("enabled", "boolean", "权限系统是否开启"), R("mode", description="par（开启，PAR 引擎判定）或 open（关闭）"),
+    _d("GetPermissionSystem", FIXED, "读取启用中的权限方案、实例及调用者可执行的操作。", (), (
+        R("enabled", "boolean", "权限判定已启用"), R("mode", description="par（PAR 引擎判定）"),
         R("scheme", "object", "启用中的方案：scheme_id、title、description、version、builtin"),
         R("instance", "object", "实例由哪版规则（rules_digest）在何时（generated_at）生成；尚未生成时为空"),
-        R("needs_regenerate", "boolean", "实例缺失或由其他规则生成；开启权限系统时会重新生成。发布改变内置规则后，启动时内置方案的实例"
+        R("needs_regenerate", "boolean", "实例缺失或由其他规则生成；需要按当前规则补齐。发布改变内置规则后，启动时内置方案的实例"
           "按新规则重新生成并写回实例中的编辑（见 GetPermissionScheme 的 last_merge），不动自定义方案"),
         R("allows", "object", "编辑器各按钮对应的指令 → 调用者能否通过：Create/Update/Delete/ActivatePermissionScheme "
-          "按启用方案判定，关闭时已登录主体都可以；Create/Update/DeletePermissionEntry 恒为 true，"
+          "按启用方案判定；Create/Update/DeletePermissionEntry 恒为 true，"
           "它们按表项的 r 判定，看 ListPermissionEntries 的 allows"),
     )),
-    _d("ListPermissionSchemes", FIXED, "列出权限方案：内置方案（默认方案）与自定义方案，标出启用中的方案（关闭时为开启时将使用的方案）。", (), (
+    _d("ListPermissionSchemes", FIXED, "列出权限方案：内置方案（默认方案）与自定义方案，标出启用中的方案。", (), (
         R("schemes", "array", "每项含 scheme_id、title、description、builtin、version、active、entry_count、"
           "source_scheme_id（复制来源，没有时为空）、outdated（来源方案的规则自复制或上次合并后已改变），自定义方案另有 updated_by、updated_at"),
     )),
@@ -86,7 +86,7 @@ DECLARATIONS = (
           "每条带 elements：它声明的判定槽，每项是一个 A 元素）"),
     ), (R("scheme_id", description="读取的方案"), R("rules", "object", _RULES), R("builtin", "boolean", "是否内置方案"),
         R("version", "integer", "方案规则的版本"),
-        R("active", "boolean", "是否启用中的方案（关闭时为开启时将使用的方案）"), R("unmapped", "array", _UNMAPPED),
+        R("active", "boolean", "是否启用中的方案"), R("unmapped", "array", _UNMAPPED),
         P("vocabulary", "object", "请求 vocabulary 时：object_types、placements、relations、resource_types、user_categories、"
           "records、place_related 与 instructions"),
         P("source", "object", "复制品的来源：scheme_id（来源方案）、rules（复制或上次合并时来源方案的规则全文）、digest（它们的摘要）、"
@@ -152,11 +152,11 @@ DECLARATIONS = (
         P("deleted_again", "array", "带 source_digest 时：人删掉、因此没有加回的规则行"),
         P("valid", "boolean", "预览时：规则是否编译通过"), P("errors", "array", _ERRORS), P("unmapped", "array", _UNMAPPED)),
         target="scheme_id"),
-    _d("DeletePermissionScheme", FIXED, "删除一个自定义方案及其实例；内置方案和启用中的方案（关闭时为开启时将使用的方案）不能删除。"
+    _d("DeletePermissionScheme", FIXED, "删除一个自定义方案及其实例；内置方案和启用中的方案不能删除。"
        "调用信封的 expected_version 给 GetPermissionScheme.version 时按它比较。", (
         R("scheme_id", description="要删除的自定义方案"),
     ), (R("deleted", description="被删除的方案 ID"),), mutates=True, target="scheme_id"),
-    _d("ActivatePermissionScheme", FIXED, "补齐并启用方案；权限关闭时只记录选择，管理员保底放行。", (
+    _d("ActivatePermissionScheme", FIXED, "补齐并启用方案；管理员保底放行。", (
         R("scheme_id", description="要启用的方案，内置或自定义"),
         P("diff_limit", "integer", "授权差最多列出的组数，默认 50", minimum=1, maximum=500),
     ), (R("scheme_id", description="要启用的方案"), R("title", description="方案标题"), R("unmapped", "array", _UNMAPPED),
@@ -208,7 +208,7 @@ DECLARATIONS = (
         CURSOR(), P("limit", "integer", "默认 100", minimum=1, maximum=500),
     ), (R("scheme_id", description="表项所在的方案"), R("total", "integer", "符合筛选的表项总数"), R("entries", "array", _ENTRY), NEXT_CURSOR(),
         P("allows", "object", "给 r 时：CreatePermissionEntry、DeletePermissionEntry → 调用者能否在这个 r 上写入或删除表项；"
-          "关闭时已登录主体都可以。每条表项另带 allows：UpdatePermissionEntry、DeletePermissionEntry "
+          "每条表项另带 allows：UpdatePermissionEntry、DeletePermissionEntry "
           "→ 调用者能否修改、删除这一条（按它的 r）")), any_of=("p", "r")),
     _d("CreatePermissionEntry", (On("r"),), "在一个方案（内置或自定义）的实例中写入一条表项 (p, a, r, permit/deny)。只校验三个节点存在；与已有表项内容相同时冲突。"
        "按方案中本指令对 r 的要求判定。User 分类用 UpdateUser 的 changes.category 修改。", (

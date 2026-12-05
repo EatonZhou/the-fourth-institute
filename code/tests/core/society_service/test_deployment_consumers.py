@@ -48,10 +48,9 @@ def test_telepus_matches_the_current_watchboard_manifest(configure):
 
 
 def test_switch_keys_use_configured_owners(configure):
-    configure(system_workflow={'request_timing_lineage_id': LID,
-                               'harness_recording_lineage_id': 'lineage_666666666666'})
+    configure(system_workflow={'request_timing_lineage_id': LID})
     assert switches._keys(LID) == {'system:request-timing:enabled'}
-    assert switches._keys('lineage_666666666666') == {'system:harness-recording:enabled'}
+    assert not switches._keys('lineage_666666666666')
 
 
 def test_development_definition_uses_configured_bindings(configure):

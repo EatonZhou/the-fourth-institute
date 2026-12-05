@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-10-07'
 version:
-  number: 41
+  number: 42
   created_at: "2026-10-07T03:07:05Z"
   created_by:
     user: "weihao"
     agent: "resident_dfadf5a85ef9"
-  updated_at: "2026-12-04T15:50:28Z"
+  updated_at: "2026-12-05T09:26:06Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -31,7 +31,6 @@ links:
   - decision_898b8911a2ff
   - decision_b820faf42218
   - decision_3fe3cca8fd95
-  - decision_fd760e898f9a
   supersedes: []
   derived_from: []
 ---

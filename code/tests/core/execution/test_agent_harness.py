@@ -790,7 +790,6 @@ def test_default_agent_harness_auto_keeps_large_input_image_lossless_contracts(m
             assert rewritten == source
             prepared = next(details for kind, details in events if kind == "agent_harness_prepared")
             policy = prepared["adaptive_policy"]
-            assert policy["signals"]["policy_arm"] == "champion"
             assert policy["signals"]["large_input_image_signal"] is True
             report = next(
                 item

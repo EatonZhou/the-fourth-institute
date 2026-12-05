@@ -72,10 +72,11 @@ def test_formal_provider_also_rejects_source_target(reports, workspace, monkeypa
     from management_portal.features.home_report import resource_provider as provider
     store, _ = reports
     monkeypatch.setattr(provider, 'ReportStore', lambda: store)
-    with pytest.raises(ValueError, match='legacy-replay-only requires the original operation_id'):
-        workspace.service.register('report', {'target': TARGET}, actor='alice')
-    with pytest.raises(ValueError, match='legacy-replay-only requires an existing registration identity'):
-        workspace.service.register('report', {'target': TARGET}, actor='alice', operation_id='never-registered')
+    from management_portal.resources.mutation_contracts import ResourceMutationValidationError
+    for key in ('', 'never-registered'):
+        with pytest.raises(ResourceMutationValidationError) as error:
+            workspace.service.register('report', {'target': TARGET}, actor='alice', operation_id=key)
+        assert error.value.details['resource_type'] == 'report'
     assert not store.registry.documents(COLLECTION)
     assert not store.root.exists()
 

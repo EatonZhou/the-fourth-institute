@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-20'
 version:
-  number: 68
+  number: 69
   created_at: "2026-09-20"
   created_by:
     user: ""
     agent: "resident_8be5b285cc4b"
-  updated_at: "2026-12-01T14:35:11Z"
+  updated_at: "2026-12-05T09:25:59Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -91,7 +91,6 @@ Portal 中能够持有权限的参与者称为 **Principal**，包括人类用�
 - **Settings 修改本层的头像和登记字段。** 第一行是与个人 Menu 相同的头像行，“编辑头像”展开头像编辑区（见“头像”）。下方的字段网格中，Project 修改状态、类型和截止时间，提交 UpdateProject；Lineage 修改名称、Leader 和说明，提交 UpdateLineage。只提交与当前值不同的字段，“保存设置”和状态提示在网格下方；成功后通知打开 Menu 的页面更新标题、看板或画布。所属项目、导航可见性和删除仍在原 Lineage 设置对话框中，从 Society 工作台打开的 Lineage Menu 在 Settings 最后一行“所属项目、导航与删除”提供打开该对话框的按钮。任一入口保存 Lineage 名称、说明或 Leader 后，已挂载的同一 Lineage 画布同步登记字段，再打开原设置表单时使用新值；其他 Lineage 实例不受影响。
 - **Package 展示本资源上的权限表项。** 内容来自 ListPermissionEntries（`r` 为本资源，`r_scope: "ancestors"`，最多 500 条，超出时注明只列出前若干条、完整的表在 Portal 管理的“权限方案 · 实例表”中）：本资源及其在 R 树上各级上级节点上的表项，每条显示主体节点、A 节点（deny 另标）、资源节点和状态（临时凭证、已停用）；临时凭证以外的表项可以逐条删除（DeletePermissionEntry）。下方的“写入表项”表单向一个主体写入本资源上某个 A 分类节点的 permit 表项（CreatePermissionEntry）。
 - **成员分栏（Lineages / Residents）列出下一层成员，并提供批量授予。** Project 的成员是其 Lineage（SearchResources 按项目筛选），Lineage 的成员是其 Resident；每行显示成员头像，行尾“Menu ›”打开该成员自己的 Menu，列表上方有全选和已选数量。勾选成员后有两个方向：给一个主体写入对所选成员的表项；或给所选 Resident 写入对一个资源的表项，在 Project 中所选 Lineage 展开为其中全部 Resident。“批量删除同一 A 节点的表项”删除 P、A、R 与本次批量完全一致的持久表项：对每一对（主体, 资源）先用 ListPermissionEntries（`temporary: false`）读取匹配行，再用一次 DeletePermissionEntry（`entry_ids`）删除。每一项都是一次普通的 CreatePermissionEntry 或 DeletePermissionEntry，由权限系统判定，失败项（包括内容相同的表项已存在）连同原因列在结果中，不影响其他项。
-- **权限系统关闭时不显示 Package 内容和批量授予。** 此时没有权限表项可以管理（decision_b820faf42218）。
 - **Work Journal 按层级汇总。** Lineage 通过 GetResidentSummaries（每次至多 20 个）展示每个 Resident 的当前重点与近期成果；Project 展示 summary.md 正文和各 Lineage 的说明。
 
 ## Package
@@ -101,7 +100,7 @@ Portal 中能够持有权限的参与者称为 **Principal**，包括人类用�
 - **表项与关联资源分开显示。** 表项来自 GetEffectivePermissions，以图标格列出该主体及其在 P 树上各级上级节点名下的全部启用表项和有效的临时凭证，写在分类节点上的表项（如免检、全员可读）也一样列出。关联资源只说明登记关系。表项覆盖其 R 节点及子树中的资源，子树中的资源不另列。
 - **Package 展示被查看主体自己的表项。** 不从角色或内置账号名单虚构权限，也不借用查看者的权限。
 - **查看他人的 Package 需要是该主体本人或管理员**（GetEffectivePermissions 的要求，decision_22227d0ad075）。读取失败可重试；空清单只说明该主体名下没有表项或临时凭证。
-- **个人 Menu 的 Package 只读。** 写入和删除表项在 Project 与 Lineage Menu 的 Package 或管理页的“权限方案 · 实例表”中进行，临时凭证由持有者用 CreateTemporaryCredential 签发。权限系统关闭时，Package 说明权限系统已关闭，不显示表项。
+- **个人 Menu 的 Package 只读。** 写入和删除表项在 Project 与 Lineage Menu 的 Package 或管理页的“权限方案 · 实例表”中进行，临时凭证由持有者用 CreateTemporaryCredential 签发。
 - **Package 不包含秘密。** 页面不显示密码、认证密钥、检查点或令牌文件内容。
 - **Resident 的层级未登记时显示“未登记”。** 页面不从名称推测层级。
 
@@ -145,7 +144,7 @@ User、Resident、Project 和 Lineage 都可以有头像。头像有两种：42 
 - **头像记录和 PNG 字节属于当前实例的 PostgreSQL。** User、Resident、Project 和 Lineage 使用同一头像存储 owner，按对象类型与对象 ID 定位；上传图片以内容 SHA-256 标识版本。保存、删除、重命名和 Resident 首次抽取通过数据库事务协调，不依赖各服务进程的文件缓存。
 - **文件目录只用于导入历史头像。** 数据库尚无该对象记录时，可从显式配置的 `PORTAL_USER_AVATAR_ROOT`、`PORTAL_RESIDENT_AVATAR_ROOT` 或 `PORTAL_SCOPE_AVATAR_ROOT` 读取历史记录及图片；未配置时的导入源是服务进程 `Path.home()/.tfi/portal/<kind>_avatars`。读取只接受对应的 `tfi.user-avatar.v1`、`tfi.resident-avatar.v1`、`tfi.scope-avatar.v1`，校验图片哈希后写入数据库。新头像不写回这些文件目录，也不自动寻找其他旧目录。
 - **服务使用操作系统用户自己的 HOME。** 按《Portal 实例协议》「服务进程的 HOME」，服务单元不改写 `HOME`，Windows 上也不改写 `USERPROFILE`、`APPDATA`、`LOCALAPPDATA`，所以上面导入源中的 `Path.home()` 就是运行服务的操作系统用户的主目录。独立发行不继承源站的头像导入路径；只有运维显式配置的导入源才可位于实例之外。
-- **删除记录保留墓碑。** 已删除或重命名对象的历史文件不能使旧头像重新出现。DeleteProject、DeleteLineage 和 RenameProject 随对象操作维护数据库中的头像记录。
+- 清除头像时删除头像行，项目改名在同一事务中移动头像。读取按当前主体定位头像，缺失时显示默认头像。
 
 ### 读取头像
 
@@ -159,8 +158,8 @@ User、Resident、Project 和 Lineage 都可以有头像。头像有两种：42 
 
 Portal Management 的页面整体与分栏入口见 decision_30528aff7035；本篇只定义其中与 Principal 和 Package 有关的界面行为。“权限表项”使用本文的组件；“权限方案”是独立的方案编辑器（decision_ea13b85216d0），同样经 `PortalNav.mountPermissionManagement`（view `entries` 或 `schemes`）挂载。
 
-- **权限表项分栏：** 左侧名册列出 User 和 Resident（User 名册向有效登录用户显示；Resident 名册分页读取，每页默认 60 个、最多 100 个），选中后显示该 Principal 的 Package（GetEffectivePermissions 返回的表项），带刷新按钮。权限系统关闭时这个分栏隐藏。
-- **执行设置的“权限”分组：** 管理员在这里开关权限系统（`permission_system_enabled`），并从内置方案与自定义方案中选择启用的方案；换用其他方案前先以 `GetPermissionSchemeActivationPreview` 报告补齐或生成实例的节点和表项数，确认后切换，各方案实例中的修改原样保留（decision_b820faf42218）。
+- **权限表项分栏：** 左侧名册列出 User 和 Resident（User 名册向有效登录用户显示；Resident 名册分页读取，每页默认 60 个、最多 100 个），选中后显示该 Principal 的 Package（GetEffectivePermissions 返回的表项），带刷新按钮。
+- **执行设置的“权限”分组：** 管理员在这里从内置方案与自定义方案中选择启用的方案；换用其他方案前先以 `GetPermissionSchemeActivationPreview` 报告补齐或生成实例的节点和表项数，确认后切换，各方案实例中的修改原样保留（decision_b820faf42218）。
 
 ### 分栏的加载与刷新
 

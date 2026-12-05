@@ -88,7 +88,7 @@ CheckProviderAccount 使用普通 ExecutionService 提交最小消息，禁止�
 | `ListProviderAccounts`、`UpdateProviderAccount` | 现有指令：账号目录与额度读数、调度设置；列表附带 `registration`、`registration_version`、`kind`、`enabled`、`login_state`，登记对象提供配置、初始并发及 admin 可见的主机路径 |
 | `ListModelApis`、`CreateModelApi`、`UpdateModelApi`、`DeleteModelApi` | 现有指令；创建与更新增加可选的一次性 `secret` |
 
-全部由 ExecutionService 执行。针对某个账号或模型 API 的指令按它所属的 AI 接入判定；登记指令对所有人开放；Backend 角色的修改要求对“共享”有 admin。
+全部由 ExecutionService 执行。针对某个账号或模型 API 的指令按它所属的 AI 接入判定；登记指令对所有人开放。Resident 从其有权使用且满足用途限制的执行账号中选择。
 
 登记更新从 HATG 调用信封读取 expected_version，接受标量或以账号 ID 为键的映射。省略时直接更新。版本不符时返回 instruction.version_conflict，并给出 object_id、expected_version 与 current_version。账号登记与模型 API 各自校验所更新对象的版本。
 

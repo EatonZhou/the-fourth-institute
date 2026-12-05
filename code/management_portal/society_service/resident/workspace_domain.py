@@ -356,7 +356,7 @@ def retry_deleted_resident(resident_id: str, actor: str) -> dict[str, Any] | Non
         raise ValueError("需要登录后删除")
     if not resident_access.is_active_actor(actor_id):
         raise PermissionError("需要有效的 Portal 登录身份")
-    # Cleanup was committed with the tombstone; replay never infers another
+    # The deletion transaction registered cleanup. Replay never infers another
     # directory from a historical Workspace or allocates a second removal.
     return {
         "resident_id": resident_id,

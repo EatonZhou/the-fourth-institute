@@ -228,3 +228,66 @@ def test_deleted_identity_keeps_unknown_business_fields_absent():
     historical = deleted_identity(state, {'resident_id': R, 'lineage_id': L}, deleted_at=T1)
     assert 'owner_ids' not in historical
     assert historical['deleted_at'] == T1 and historical['deleted_by'] == 'CASE-A'
+
+
+@pytest.mark.parametrize('rid', [R, L])
+def test_repeated_deletion_keeps_original_receipt_and_hides_descriptor(projection, rid):
+    from management_common.state import deletions
+
+    store = projection.descriptors
+    saved = store.put({'resource_id': rid, 'title': 'before deletion', 'updated_at': T0})
+    kind = rid.partition('_')[0]
+    with projection.registry.database.transaction() as conn:
+        assert deletions.record(conn, kind, rid, cause='retired', deleted_by='owner')
+        first = deletions.get(conn, kind, rid)
+        assert not deletions.record(conn, kind, rid, cause='retry', deleted_by='another')
+        assert deletions.get(conn, kind, rid) == first
+    assert projection.registry.get(kind, rid) == saved
+    with pytest.raises(KeyError):
+        store.get(rid)
+    with pytest.raises(PermissionError):
+        store.put({**saved, 'title': 'late write'})
+
+
+def test_mixed_bundle_keeps_live_descriptor_and_shared_workspace(projection, tmp_path):
+    from management_portal.resources.workspace.store import get_workspace_store
+
+    workspaces = get_workspace_store()
+    workspaces.ensure(W, str(tmp_path / 'shared'))
+    before = workspaces.rows([W])
+    live = live_lineage_projection(L)
+    projection.service.sync_collaboration_resources([live], domain_identity='society-service')
+    saved = projection.descriptors.get(L)
+    with pytest.raises(ValueError, match='unsupported collaboration descriptor fields'):
+        projection.service.sync_collaboration_resources(
+            [live, {'descriptor': {'resource_id': R, 'deleted_at': T1}}], domain_identity='society-service')
+    assert projection.descriptors.get(L) == saved
+    assert workspaces.rows([W]) == before
+
+
+@pytest.mark.usefixtures("directory_owners")
+def test_publication_retry_after_deletion_finishes_without_resending(monkeypatch):
+    from unittest.mock import Mock
+    from management_portal.society_service.resident import resource_projection
+    from management_portal.society_service.state_store import get_lineage_data_store
+    from tests.support import society_publication_test_support as pub
+    from tests.support.canonical_domain_fixture import canonical_projection
+
+    canonical_projection(R, lineage_id=L, updated_at=T0)
+    store = get_lineage_data_store()
+    store.enqueue_resident_resource_projection(R, store.resident_record(R))
+    job, = pub.active(pub.tasks.PROJECTION, R)
+    monkeypatch.setattr(resource_projection.catalog, 'ensure_resident_agent', lambda record: None)
+    client = Mock()
+    client.sync_resident_resource_bundles.side_effect = RuntimeError('unavailable')
+    publish = resource_projection.ResidentResourcePublisher(store, client).publish
+    with pytest.raises(RuntimeError, match='unavailable'):
+        pub.attempt(pub.tasks.PROJECTION, job['task_id'], publish)
+    pending, = pub.active(pub.tasks.PROJECTION, R)
+    assert pending['task_id'] == job['task_id'] and pending['attempts'] == 1
+    store.remove_residents([{'resident_id': R, 'deleted_at': T1, 'deleted_by': 'CASE-A'}])
+    receipt = store.resident_deletion(R)
+    pub.attempt(pub.tasks.PROJECTION, job['task_id'], publish)
+    assert not pub.active(pub.tasks.PROJECTION, R)
+    assert store.resident_deletion(R) == receipt and receipt['deleted_at'] == T1
+    client.sync_resident_resource_bundles.assert_called_once()

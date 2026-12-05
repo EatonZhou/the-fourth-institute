@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-12-05'
 version:
-  number: 3
+  number: 5
   created_at: "2026-12-05"
   created_by:
     user: ""
     agent: "resident_9edb49ed68fb"
-  updated_at: "2026-12-04T19:10:16Z"
+  updated_at: "2026-12-05T09:26:08Z"
   updated_by:
     user: ""
-    agent: "resident_9edb49ed68fb"
+    agent: "resident_6199a7a36480"
 importance: 9
 ai_generated: true
 links:
@@ -26,7 +26,6 @@ links:
   derived_from: []
 metaness: 4
 ---
-
 # Portal 状态协议
 
 Portal 状态协议规定：任何服务或扩展把数据放进 Portal 的数据库时，这些数据怎样参与全站共有的几件事。这几件事是：变化后通知读取方、让读者从上次的位置继续读到变化、记录谁读到了哪里、删除对象、防止同一个请求被执行两次、排队后台工作、互斥修改。每件事全站只有一种做法，由公共代码提供。服务和扩展（内置功能、以后加入的功能、新的 Provider、新的资源类型）只声明自己有哪些表、对象、流水和清理，再调用公共代码，不另建同类的表、计数器或轮询循环。
@@ -73,6 +72,12 @@ Portal 状态协议规定：任何服务或扩展把数据放进 Portal 的数�
 | 任务种类 | 负责者、运行函数、到期函数、默认期限（decision_86721bb4e8c8） | 任务扫描者 |
 | 导出规则 | 分发导出发布快照时哪些表导出、哪些清空、哪些列去掉 | 分发 |
 
+### 流水来源与触发器核验
+
+一个流水名只对应一份 `Stream` 声明，其中给出读取范围与键。多个来源可以贡献给同一流水。每个 `StreamSource` 给出来源表、物理触发器名、行事件、可选条件，以及触发函数或生成函数所需的参数。表和触发器名组成唯一键。启动时验证两端均有声明，来源表的安装过程根据声明建立初始延迟的约束触发器。变化在提交时进入流水。审计将声明与 PostgreSQL 实际启用的行触发器比较，检查来源表、名称、事件、函数及其 schema、实参和延迟设置。
+
+Lineage 快照由已存在的 Lineage 拥有。触发器在更新时比较读取方依赖的列，写入版本前持有父行的键共享锁。删除父行时外键级联清理版本。对象删除记录的资源 ID 有非空约束。Workspace 绑定保护使用 `workspace_binding_active`、`workspace_binding_move` 两个稳定名称，移动代次保存在 `workspace_binding_move_epoch`。
+
 ## 通知
 
 **通道和载荷。** 所有变化通知走同一个通道 `tfi_changes`，载荷是 `<schema>:<领域>:<对象>[:<修订>]`，例如 `society:resident:resident_0123456789ab`。schema 前缀让测试用的命名空间互不干扰；载荷超过 7,800 字节时改发 `<schema>:<领域>:*`，表示这个领域的对象都可能变了。
@@ -112,7 +117,7 @@ Portal 状态协议规定：任何服务或扩展把数据放进 Portal 的数�
 - 已读位置：有顺序的对象用序号、消息序数或修订号；
 - 条目摘要：没有顺序、按内容判断是否变化的对象（例如 WALL 的块），用 JSON 映射记每个条目读到时和审核时的内容摘要；
 - 提醒位置、提醒去重、提醒时间、提及、静音、置顶、清理到；
-- 修订和更新时间，修订供浏览器比较。
+- 修订，供浏览器比较。
 
 **怎样算未读。** 有顺序的对象比较提醒位置和已读位置；按内容判断的对象比较当前摘要和记下的摘要，第一次打开时把当时的摘要记为起点。一个对象对所有读者的默认已读位置记在对象负责者自己的记录上（例如帖子上），读者没有自己的行时用它。Mailbox 一次索引查询取这个人的未读、置顶和清理过的行。
 
@@ -138,11 +143,7 @@ Portal 状态协议规定：任何服务或扩展把数据放进 Portal 的数�
 
 ## 幂等
 
-**指令回执是唯一的防重复记录。** 回执按（调用者、指令、幂等键）唯一，保留 7 天，被 Effect 持有时 30 天。到期时回执标为“已过期”并清掉结果，同一个唯一索引继续拒绝旧键，再过 7 天删除；遇到已过期的回执，指令返回“幂等窗口已过”。只读指令不写回执；不带键的修改照旧写回执，用于按指令 ID 查状态和收拾中断的调用。回执只记 ID 和标记，重放时需要返回的字段由指令声明。
-
-例如，Web 收到调用者以原键重试时，在 Web 分区中按相同调用者、指令名和键计算摘要。旧守卫迁移时，四个负责服务先冻结旧表写入。迁移事务按服务逐键复制仍有效的摘要及原回收时间，核对目标后拆除旧表。只保存了摘要的旧行可以直接匹配真实重试。若某键的回执在 6 月 1 日 10:00 UTC 回收，切换在 6 月 3 日进行，其保护仍持续到 6 月 8 日 10:00 UTC（含该时刻）。
-
-停服前，负责人在候选代码目录运行只读命令 `python -m scripts.migrations.state_cutover_guards`。若四个服务均已启用过渡读写、旧表写入已冻结且依赖与目标回执核对通过，`may_retire` 为真。此时 `unexpired_legacy_by_owner` 可以大于零。统一迁移在同一事务持锁复查，返回每个服务逐键核对成功的数量 `verified_fences_by_owner`，任一服务有未匹配的键则回滚。
+**指令回执是唯一的防重复记录。** 回执按（调用者、指令、幂等键）唯一，保留 7 天，被 Effect 持有时 30 天。到期时回执只保留调用者、指令及幂等键的摘要和回收时间，继续拒绝旧键，再过 7 天删除；遇到已过期的回执，指令返回“幂等窗口已过”。只读指令不写回执；不带键的修改照旧写回执，用于按指令 ID 查状态和收拾中断的调用。回执只记 ID 和标记，重放时需要返回的字段由指令声明。
 
 **所有修改都经过指令内核。** 页面和 HTTP 入口调用对应的指令，不直接写领域的表。身份验证流程是例外：登录、改密码、通行密钥、两步验证、重置密码和接受邀请由身份领域直接处理（其中有的请求还没有已认证的调用者），靠一次性凭据只能成功消费一次来防重复。调用方给出幂等键：机器调用方用确定的键，需要以后重提交的调用方把键存在自己的记录里；需要长期防重复的新建操作用调用方给出的业务 ID 作为身份。
 
@@ -161,7 +162,56 @@ Portal 状态协议规定：任何服务或扩展把数据放进 Portal 的数�
 - 数据库状态的互斥用写入事务里的事务级 advisory 锁或行锁，按对象加；同一个事务要锁多个对象时按固定顺序加锁。
 - 确实要跨多个事务持有的锁只经公共的会话锁入口，不各自开连接。
 - 文件锁只保护文件，不用来保护数据库里的行。
-- 固定键的全站锁只用来保护全站唯一的一份东西，例如变化表的提交顺序、目录清理的路径集合、功能的初始化；其余都按对象加锁。
+### 按对象协调
+
+| 共享状态 | 加锁单位和持有期 |
+| --- | --- |
+| Resident 状态、Conversation、单事务登记 | 按物理 schema、对象类别和 ID 取 PostgreSQL 事务咨询锁，在实际写事务提交或回滚后释放。提交后才能执行依赖该写入的回调。 |
+| Resident 续跑、Family 复核与转派、生命周期步骤、Lineage 执行权、跨提交的投影和外部效果 | 按 Resident、门面与消息、操作或 Lineage 取会话咨询锁，覆盖领取、外部效果及确认之间的空隙。数据库连接结束时释放。 |
+| Agent 父边 | 补齐父边时按 ID 顺序锁住子树根与候选父树根，重新查找父链。根改变时重试。成环时拒绝。 |
+| Sequence 分叉、追加、删除与回收 | 按稳定顺序锁参与的 Sequence 行并按物理块 ID 取事务咨询锁。共享同一块的操作互斥。 |
+| Chat 变换来源 | 按 Segment 键排序锁住边的来源和目标可达的后继行。拿锁后重新检查后继集合，集合扩张时由事务重试。 |
+| Portal 人工通知 | 在同一事务内确保全站通知行存在，对该行取更新锁，再修改通知。 |
+| Lineage 定时器 | SocietyService 的业务任务扫描者持有租约时处理到期事件。获得或失去租约会唤醒协调器，租约失效后放弃已有的定时唤醒。 |
+
+### 固定键清单
+
+以下键的竞争范围大于单个业务对象。目录路径交叉、DDL 安装和业务集合各有独立的键。锁保护的状态与持有期同时决定能否使用它。
+
+| 键 | 保护的状态与持有期 |
+| --- | --- |
+| `<portal_changes>:commit` | 所有流水共用的提交顺序。从分配 revision 到事件提交，读者可以安全推进游标。 |
+| `<portal_changes>:install` | 多个来源安装者首次建立共用的变化表和函数，只覆盖首次 DDL 事务。 |
+| `"<directory_lifecycle>".cleanup:paths` | Workspace 绑定、目录移动、清理与预留共同判定祖先和后代路径的交叉。决策事务取得共享或独占锁。 |
+| `tfi.feature-initialization` | 同一站点的功能初始化批次，保护安装及恢复决定。 |
+| `portal:schema:<schema>` | 指定 schema 的安装事务，包括指令回执及 Telepus 的 schema 安装。 |
+| `<society>:schema-init` | Society 所有者成组安装状态表和依赖。 |
+| `<agent>:schema-init` | Agent 所有者成组安装数据表与派生结构。 |
+| `<execution_runtime>:schema-init` | 调度运行时的 schema 初始化。 |
+| `<resource_registry>:schema-init` | 资源注册表的初始化。 |
+| `resource_lifecycle:init` | 生命周期登记表的初始化。 |
+| `"<directory_lifecycle>".cleanup:init` | 安装目录清理队列。 |
+| `"<directory_lifecycle>".moves:init` | 安装目录移动日志。 |
+| `"<directory_lifecycle>".resource_creations:init` | 安装资源创建日志。 |
+| `"<workspace>".workspaces:init` | 安装 Workspace 登记表。 |
+| `<agent>:harness-index-install` | 会话锁覆盖多次并发建索引或清理无效索引的独立提交。 |
+| `<workbenches>` | 工作台入口的成组更新、删除与项目改名，共享入口选择必须一致。 |
+| 资源索引库的物理 schema | 一次发布同批资源记录及适配器进度；目录归属表的安装由已有 schema 安装锁覆盖。 |
+
+通过 `DomainDatabase.transaction(key)` 使用的集合键如下。实际键由物理 schema、owner 和 key 三段组成。这里记录已有的集合写入边界；新增单对象写入按对象取锁。
+
+| schema / owner / key | 受保护的集合 |
+| --- | --- |
+| `portal_release_events / publisher / append` | 发布事件追加序列和读取游标 |
+| `provider_validation / acceptance / append` | Provider 验收事件追加和到期处理 |
+| `semantic_search / searches / identity` | 检索身份成组修改及提交后的索引通知 |
+| `model_apis / registry / apis` | 模型 API 目录与路由登记 |
+| `execution_accounts / registrations / registrations` | 执行账号登记集合 |
+| `portal_identity / accounts / identity` | 账号身份登记集合 |
+| `templates / templates / templates` | 模板目录与市场变更 |
+| `portal_wall / wall / wall` | WALL 集合的读改写 |
+| `portal_notice / notice / notice` | 公告板集合的读改写 |
+| `portal_ui / presentation / paper-archive-policy` | 论文归档策略保存 |
 
 ## 元数据和开关
 

@@ -12,8 +12,4 @@ do not export it wholesale as public example data. PostgreSQL physical backups
 and unfiltered `pg_dump` include the bytes. Restricted domain exports need their
 own explicit selection of avatar subjects.
 
-Nothing is read from files: the former `~/.tfi/portal/{user,resident,scope}_avatars`
-directories were only an import source for subjects without a database row, and
-that import code has been removed. Deleting an avatar, or moving it when a Project is
-renamed, leaves a small tombstone row in the same transaction; readers treat it as
-no avatar.
+Removing an avatar deletes its database row. A Project rename moves its avatar to the new subject key. A subject with no avatar row uses its normal fallback.

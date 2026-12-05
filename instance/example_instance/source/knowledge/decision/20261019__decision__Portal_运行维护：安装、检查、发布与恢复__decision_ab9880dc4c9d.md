@@ -46,8 +46,8 @@ Portal 使用 Python 3.12。按需要选择安装档；`tau` 独立安装 Playwr
 
 ```bash
 python3 scripts/bootstrap_portal install core
-python3 scripts/bootstrap_portal install core test tau provider article
-python3 scripts/bootstrap_portal doctor core test tau provider article
+python3 scripts/bootstrap_portal install core test tau provider article embeddings
+python3 scripts/bootstrap_portal doctor core test tau provider article embeddings
 ```
 
 可用 `--venv <目录>` 指向已有环境，`install --dry-run` 预览，`doctor --json` 获取机器可读结果。`doctor` 检查所选档的依赖，不代表数据库、外部 Provider 或所有服务已就绪。新主机的服务由安装器 `scripts/install_tfi_release`（实现在 `scripts/tfi_release_install.py`）在安装阶段按平台注册：Linux 为 systemd 用户服务，macOS 为 launchd，Windows 为 SCM；组件为 postgres、nats、resource、execution、society、worker、web，服务名为 `<service_prefix>-<组件>.service`（Windows 不带 `.service` 后缀）。需要 Dev 部署的实例再运行 `scripts/tfi_development_runtime.py configure --root <实例安装根目录>`（目前只支持 Linux 用户服务），注册 `<service_prefix>-dev-web.service` 和入口网关 `<service_prefix>-gateway.service`，并用同一脚本的 `activate --root <实例安装根目录>` 完成首次激活。Linux 单元中处理请求的服务（postgres、nats、resource、execution、society、web，以及 dev-web、gateway）设 `CPUWeight=1000`；worker 运行 Provider 适配器，保持默认的 100；测试运行用 20（`management_portal/features/test_framework/executor.py`）。测试占满主机时，请求路径上的服务仍先得到 CPU。旧安装器写的、只缺这一行的单元仍算本实例所有：安装器 `start` 注册服务时把它们改写为当前定义，dev-web 与 gateway 由 `configure` 重新生成；systemd 在 daemon-reload 时把新权重应用到运行中的服务，不需要重启。数据库连接来自站点环境中的 `PORTAL_DATABASE_URL`。测试用 `PORTAL_DATABASE_NAMESPACE` 隔离 schema，不对生产 schema 做实验。

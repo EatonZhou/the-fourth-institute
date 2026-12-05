@@ -18,10 +18,19 @@ from tests.support.domain_tombstone_and_restore_test_support import projection, 
 
 
 def _writer_registry_snapshot(registry):
+    from psycopg import sql
+    from management_portal.resources.registry_store import collection_tables
+
+    snapshot = []
     with registry.database.read() as db:
-        rows = db.execute('SELECT collection,document_id,document_json::text AS payload,revision,xmin::text AS stamp '
-                          'FROM registry_documents ORDER BY collection,document_id').fetchall()
-    return [tuple(row[key] for key in ('collection','document_id','payload','revision','stamp')) for row in rows]
+        for table in sorted(set(collection_tables().values())):
+            rows = db.execute(sql.SQL(
+                "SELECT collection, document_id, document_json::text AS payload, revision, "
+                "xmin::text AS stamp FROM {} ORDER BY collection, document_id"
+            ).format(sql.Identifier(table))).fetchall()
+            snapshot.extend(tuple(row[key] for key in ('collection', 'document_id', 'payload', 'revision', 'stamp'))
+                            for row in rows)
+    return snapshot
 
 
 @pytest.mark.parametrize("namespace", ["archive", "tfi"])
@@ -166,6 +175,8 @@ def test_writer_registered_repo_article_device_and_ignores_keep_existing_rows(tm
     article_root = tmp_path/'article'; article_root.mkdir()
     (article_root/'main.tex').write_text(r'\documentclass{article}\begin{document}Body\end{document}')
     article = article_registration.register_article(article_root)
+    from management_portal.resources import device_store
+    device_store.install()
     device = devices.register_device({'name':'isolated','device_kind':'workstation','hostname':'isolated-host'})
     registry = get_registry_store()
     for kind,record in [('repo',repo),('article',article)]:
@@ -173,7 +184,6 @@ def test_writer_registered_repo_article_device_and_ignores_keep_existing_rows(tm
     auto.suppress_paths('repo',repo['id'],[checkout])
     ignore_id = auto._ignore_id('repo',str(checkout))
     assert registry.get(auto.IGNORE_COLLECTION,ignore_id)['schema'] == 'tfi.resource-auto-ignores.v1'
-    from management_portal.resources import device_store
     assert device_store.get(device['id'])['schema'] == 'tfi.device.v1'
     device_before = device_store.snapshot()
     canonical_snapshot = _writer_registry_snapshot(registry)

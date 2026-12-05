@@ -876,7 +876,7 @@ def test_catalog_split_modes_and_entry_ids_only():
     assert "instruction" not in {p.name for p in declarations["CheckPermission"].parameters}
     assert "a" not in {p.name for p in declarations["CheckInstructionPermission"].parameters}
     assert "entry_id" not in {p.name for p in declarations["DeletePermissionEntry"].parameters}
-    assert declarations["SetPermissionSystemEnabled"].owner == "lineage"
+    assert "SetPermissionSystemEnabled" not in declarations
 
 
 def test_operation_selection_requires_owner_derived_apply_requirements():

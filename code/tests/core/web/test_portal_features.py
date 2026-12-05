@@ -261,9 +261,6 @@ def test_pages_carry_the_installed_features_navigation_and_workbenches():
     manifest = frontend_manifest.manifest()
     assert [(item["id"], item.get("order"), item.get("section")) for item in manifest["navigation"]] == [
         ("paper", 40, None), ("projects", 20, None), ("backup", None, "resource")]
-    # Archived deliverable addresses are still resolved, with no active Results UI.
-    assert "deliverable_archive" in dict(portal_features.contributions("resource.registry_projection"))
-    assert "deliverable_archive" not in dict(portal_features.contributions("web.routes"))
     assert {name: (item["path"], item["initialize"]) for name, item in manifest["workbenches"].items()} == {
         "development": ("/development", False), "studio": ("/workbenches?panel=studio", False),
         "paper": ("/paper", True), "wall": ("/development?view=wall", True), "test": ("/development?view=test", True)}
@@ -422,3 +419,17 @@ def test_schemes_skip_instructions_of_features_left_out(monkeypatch, caplog, dat
     schemes.compile({**rules, "scheme_id": "copy_of_default"})
     with pytest.raises(SchemeError, match="A 元素不存在"):
         schemes.compile({**document, "scheme_id": "copy_of_default"})
+
+
+def test_retired_deliverable_has_no_routes_or_instructions():
+    from management_portal.hatg.catalog import instruction_catalog
+    from management_portal.resources import isa
+    from management_portal.web.serve_management_portal import _portal_route_definitions
+
+    assert "ListDeliverables" not in instruction_catalog()
+    assert "ListDeliverables" not in isa.HANDLERS
+    assert not {"resident_results", "deliverable_archive"} & {
+        key for key, _ in portal_features.contributions("web.routes")
+    }
+    assert not any(route.path == "/results" or route.path.startswith("/api/results")
+                   for route in _portal_route_definitions())

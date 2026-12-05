@@ -10,7 +10,6 @@ from management_portal.society_service import background_tasks as tasks
 from management_portal.society_service.family import maintenance, maintenance_store as duties, resource_projection
 from management_portal.society_service.state_store import get_lineage_data_store
 from management_portal.society_service.user_pending_question_storage import Pending
-from scripts.migrations import state_cutover_society_tasks as migration
 
 
 def test_recovery_through_owner_store():
@@ -27,42 +26,12 @@ def test_recovery_through_owner_store():
     society.install()
     with psycopg.connect(portal_database_url(), row_factory=dict_row) as c:
         c.execute(sql.SQL("SET LOCAL search_path TO {}").format(sql.Identifier(_database_schema("society"))))
-        migration.verify(c)
-        c.execute("""
-            CREATE TABLE effect_recovery_cleanup(lineage_id text, activation_key text, instructions_json jsonb,
-                                                  instructions_identity text, created_at timestamptz);
-            INSERT INTO effect_recovery_cleanup VALUES ('cutover-l','act','{"caller":["first"]}','{}','2025-01-01');
-            CREATE TABLE user_pending_request_repairs(resident_id text,message_id text);
-            INSERT INTO user_pending_request_repairs VALUES ('resident_0123456789ab','msg');
-            CREATE TABLE collaboration_projection_work(resource_id text,lease_token text,available_at timestamptz);
-            INSERT INTO collaboration_projection_work VALUES ('cutover-l','projection-lease',now()+interval '1 hour');
-            CREATE TABLE family_input_duties(family_id text,resident_id text,message_id text,kind text,status text,
-                attempts integer,review_until timestamptz,due_at timestamptz,expires_at timestamptz,frozen_notice jsonb,lease text);
-            INSERT INTO family_input_duties VALUES ('cutover-f','r','m','recovery','open',2,NULL,now()-interval '1 minute',
-                now()+interval '3 days','{"message_id":"held"}','duty-lease'),
-                ('cutover-f','r','review','review','reviewed',0,now(),NULL,now()+interval '4 days',NULL,'');
-            CREATE TABLE family_recovery_notices(family_id text,resident_id text,message_id text,notice_id text,
-                steward text,attempt integer,expires_at timestamptz,brief text);
-            INSERT INTO family_recovery_notices VALUES ('cutover-f','r','m','notice','steward',2,
-                now()+interval '3 days','original');
-        """)
-        migration.migrate(c)
-        migration.verify(c)
-        migration.migrate(c)
-        duty = tasks.current(c, tasks.DUTY, ('cutover-f','r','m','recovery'))
-        assert (duty["state"], duty["lease_owner"], duty["attempts"]) == ("running", "duty-lease", 2)
-        assert duty["payload"]["frozen_notice"] == {"message_id":"held"}
-        assert c.execute(f"SELECT deadline_at=now()+interval '3 days' AS exact FROM {tasks.table()} "
-                         "WHERE task_id=%s", (duty["task_id"],)).fetchone()["exact"]
-        reviewed = c.execute(f"SELECT state FROM {tasks.table()} WHERE kind=%s AND payload->>'status'='reviewed'",
-                             (tasks.DUTY,)).fetchone()
-        assert reviewed["state"] == "succeeded"
-        projection = c.execute(f"SELECT * FROM {tasks.table()} WHERE kind=%s AND subject='cutover-l'",
-                               (resource_projection.KIND,)).fetchone()
-        assert projection["state"] == "running" and projection["lease_owner"] == "projection-lease"
         c.execute("CREATE TEMP TABLE family_residents (family_id text,resident_id text,role text) ON COMMIT DROP")
         c.execute("INSERT INTO family_residents VALUES ('cutover-f','r','member'),('cutover-f','other','member')")
         duties.install_membership_cleanup(c)
+        assert duties.enqueue(c, "cutover-f", "r", "m", "recovery", frozen_notice={"message_id": "held"})
+        duty = tasks.current(c, tasks.DUTY, ("cutover-f", "r", "m", "recovery"))
+        duties.reserve(c, "cutover-f", "r", "m", "notice", "steward", 2, "original")
         assert duties.enqueue(c, "cutover-f", "other", "queued", "queue", 120)
         assert not duties.enqueue(c, "cutover-f", "other", "queued", "queue", 120)
         extra = tasks.current(c, tasks.DUTY, ("cutover-f","other","queued","queue"))
@@ -74,6 +43,7 @@ def test_recovery_through_owner_store():
         repair = tasks.current(c, tasks.REPAIR, ("resident_0123456789ab","msg"))
         assert c.execute(f"SELECT count(*) AS n FROM {tasks.table()} WHERE kind=%s AND subject=%s",
                          (tasks.REPAIR, "resident_0123456789ab")).fetchone()["n"] == 1
+    society.enqueue_effect_cleanup("cutover-l", "act", {"caller":["first"]})
     society.enqueue_effect_cleanup("cutover-l", "act", {"caller":["second"]})
     effect = society.effect_cleanup_task("cutover-l", "act")
     assert effect["instructions"] == {"caller":["first","second"]}

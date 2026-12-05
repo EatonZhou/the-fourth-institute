@@ -153,19 +153,3 @@ def test_resume_binding_uses_same_task_context_and_invalid_result_fails(owner):
     assert owner.get('a', invalid)['status'] == 'running'
     assert owner.finish('a', invalid, token, error=True)['status'] == 'failed'
     assert ask(owner, 'again', fresh)['cache'] == 'miss'
-
-
-def test_historical_verified_task_cannot_publish_success_but_can_record_failure(owner):
-    task = ask(owner)['task_id']
-    with owner.database.transaction() as db:
-        db.execute("UPDATE reader_translation_tasks SET publication_mode='verified' WHERE task_id=%s", (task,))
-    token, _ = owner.claim('a', task)
-    with pytest.raises(ValueError, match='permanently cancelled'):
-        owner.finish('a', task, token, result='late experimental success')
-    assert owner.get('a', task)['status'] == 'running'
-    with pytest.raises(PermissionError):
-        owner.finish('b', task, token, error=True)
-    failed = owner.finish('a', task, token, error=True)
-    assert failed['status'] == 'failed' and failed['text'] is None
-    assert ask(owner)['task_id'] == task
-    assert ask(owner, 'new-operation')['cache'] == 'miss'

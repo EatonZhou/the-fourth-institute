@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-08-03'
 version:
-  number: 18
+  number: 19
   created_at: "2026-08-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T04:31:38Z"
+  updated_at: "2026-12-05T09:26:09Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_6199a7a36480"
 importance: 10
 metaness: 3
 ai_generated: false
@@ -126,7 +126,7 @@ flowchart LR
 - **ResourceService 按适配器发布，一次最多列 128 个资源。** 一次索引更新变化的资源超过 128 个时，`resource_ids` 为空并设置 `snapshot_required: true`，页面重新读取这个适配器的全部数据。只有部署的 ResourceService 进程（`PORTAL_RESOURCE_SERVICE_PROCESS=1`）会发布。
 - **单个资源的主题目前没有发布者。** `portal.resource.changed.<资源类型>.<资源 ID>` 的格式和 Portal Web 的处理仍然存在，但资源变化目前都通过适配器主题发布。
 - **经 NATS 发布的页面数据通知包括以下业务发布者。** ExecutionService 在有用量的执行结束后发布 `portal.projection.changed.token-usage.snapshot`；SocietyService 在任何 Resident 变化后发布 `portal.projection.changed.active-agents.snapshot`，`fields` 中是变化的 Resident ID；聊天室记录变化后，写入它的进程（Portal Web 或 SocietyService）发布 `portal.projection.changed.chatroom.<chatroom_id>`，`actors` 为聊天室成员，`fields` 为变化的部分（decision_a6bebf4ac283）。
-- **Portal Web 自己提交的修改直接写进通知中心。** `publish_local_projection_change` 不经过 NATS，只通知同一个 Portal Web 进程内的订阅者。当前使用它的页面数据有：`knowledge-archive`、`notice-board`、`paper` 和 `semantic-search`；公告板还用它发布 `agent-conversation-index`，通知被提及的人。它的 `actors` 在发布前去掉空值、去重并排序。
+- **业务修改在提交后通知订阅者。** 公告、论文及语义搜索页面的失效通知跨 Web 进程传播。接收者按自己的可见范围重读领域数据。进程内通知中心负责向本进程浏览器连接分发。
 - **用户阅读变化跨 Portal 实例传播。** `agent-conversation-index` 与 `resident-view-state` 的阅读回执使用 `publish_projection_change`：提交后立即进入本进程通知中心，并经 Core NATS 送到其他实例。通知保留 actor 范围和受影响条目键，各实例仍按实际订阅用户过滤；NATS 回送的重复通知按失效提示合并，不累计未读。总线不提供持久事件保证，重新连接与快照校准继续有效。
 
 ## 发布器、监听器和通知中心

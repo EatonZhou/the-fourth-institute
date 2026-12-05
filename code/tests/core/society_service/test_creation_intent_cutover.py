@@ -1,98 +1,29 @@
-"""Society admissions, their directory journals and the cutover share one transaction."""
+"""Society admissions retain their allocation, request and directory journal."""
 
 import json
-from datetime import timedelta, datetime, timezone
+from datetime import timedelta
 
 import pytest
 from management_common.tasks import store
 from management_portal.society_service import creation_intents as owner
-from scripts.migrations import state_cutover_creation_intents as conversion
 
 
-def test_existing_deadline_and_publication_survive_conversion():
-    actor = "member"
+def test_reopening_fork_preserves_its_allocation_and_request():
     rid = "resident_00000000c011"
-    intent = owner.CreationIntent(
-        "create_resident_context_fork", actor, {"sample": "original"}, "cutover"
-    )
-    deadline = datetime.now(timezone.utc) + timedelta(hours=2)
-    snapshot = {
-        "resident_id": rid,
-        "record": {"created_by": actor, "resident_id": rid},
-        "context_prepared": True,
-    }
-    writer = [{"path": "projects:fixture", "kind": "directory", "ready": True}]
-    with intent.db.transaction() as c:
-        c.execute(f"""CREATE TABLE {conversion.source()}(operation_id text PRIMARY KEY,request jsonb NOT NULL,
-                  scope_id text NOT NULL,snapshot jsonb NOT NULL,created_at timestamptz DEFAULT now())""")
-        c.execute(
-            f"INSERT INTO {conversion.source()}(operation_id,request,scope_id,snapshot) VALUES (%s,%s,'',%s)",
-            (intent.key, json.dumps(intent.request), json.dumps(snapshot)),
-        )
-        c.execute(
-            f"""INSERT INTO {owner.journals()}(operation_id,resource_id,actor,payload,scope_id,artifacts)
-                  VALUES (%s,%s,%s,%s,'',%s)""",
-            (
-                owner.creation_operation_key(actor, intent.key),
-                rid,
-                actor,
-                json.dumps(intent.request),
-                json.dumps(writer),
-            ),
-        )
-        store.enqueue(
-            c,
-            kind=owner.FORK_TASK,
-            task_id=intent.key,
-            subject=rid,
-            actor=actor,
-            payload={},
-            deadline_at=deadline,
-        )
-        claim = store.claim_one(
-            c,
-            "before-cutover",
-            owner.FORK_TASK,
-            intent.key,
-            owner_service="SocietyService",
-            lease_seconds=90,
-        )
-        conversion.migrate(c.raw)
-        conversion.verify(c.raw)
-        conversion.migrate(c.raw)
-        after = store.read_task(c, owner.FORK_TASK, intent.key)
-        for field in (
-            "task_id",
-            "state",
-            "deadline_at",
-            "attempts",
-            "lease_owner",
-            "lease_until",
-            "next_attempt_at",
-        ):
-            assert after[field] == claim[field]
-        assert owner.read_intent(c, intent.key)["snapshot"] == snapshot
-        row = c.execute(
-            f"SELECT artifacts,society_checkpoint FROM {owner.journals()} WHERE resource_id=%s",
-            (rid,),
-        ).fetchone()
-        assert row["artifacts"] == writer and row["society_checkpoint"] == {
-            "context_prepared": True
-        }
+    intent = owner.CreationIntent("create_resident_context_fork", "member", {"sample": "original"}, "frozen-fork")
+    record = {"created_by": "member", "resident_id": rid}
+    with intent.open(lambda: {"resident_id": rid, "record": record, "context_prepared": True}):
+        pass
     with owner.resident_creation_intent(rid) as recovered:
         assert recovered.key == intent.key and recovered.request == intent.request
+        assert recovered.snapshot["context_prepared"] and recovered.snapshot["record"] == record
     with intent.open(lambda: pytest.fail("allocated a second Fork")):
         with intent.db.transaction() as c:
             intent.complete(c)
     with intent.open(lambda: pytest.fail("reallocated a completed operation")):
         assert intent.snapshot["completed"]
-    conflicting = owner.CreationIntent(
-        "create_resident_context_fork", actor, {"sample": "changed"}, "cutover"
-    )
-    with (
-        pytest.raises(ValueError, match="different arguments"),
-        conflicting.open(lambda: {}),
-    ):
+    conflicting = owner.CreationIntent("create_resident_context_fork", "member", {"sample": "changed"}, "frozen-fork")
+    with pytest.raises(ValueError, match="different arguments"), conflicting.open(lambda: {}):
         pass
 
 
@@ -117,7 +48,6 @@ def test_cold_install_and_expiring_workspace_dependency(request):
         )
         with intent.db.install_schema() as c:
             owner.initialize_society_creation_schema(c, intent.db.schema)
-            conversion.verify(c.raw)
         rid = "resident_00000000c099"
         record = {
             "resident_id": rid,

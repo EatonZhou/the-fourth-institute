@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-01'
 version:
-  number: 62
+  number: 63
   created_at: "2026-09-01"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T04:31:34Z"
+  updated_at: "2026-12-05T09:26:02Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_6199a7a36480"
 importance: 10
 metaness: 3
 ai_generated: false
@@ -114,7 +114,7 @@ HATG 页面的画布把 Resident 和 Program 组件都画成卡片。Resident �
 
 **离开 Lineage 只有两条路：迁移或删除。**
 - 迁移：用 `MoveLineageObjects` 迁到别的 Lineage，保留身份。
-- 删除：`ApplyLineageChanges` 的删除 Resident 操作，将身份标记为已删除并移出有效成员集合；身份与历史记录保留。
+- 删除：`ApplyLineageChanges` 的删除 Resident 操作，删除当前身份及有效成员关系，按原身份保留历史记录。
 - 不提供"移出 HATG 但仍属于该 Lineage"的操作。清理连线或解除角色都不会移除成员。
 
 ### Project 绑定
@@ -216,7 +216,7 @@ Lineage 本身没有“成员默认配置”：新建成员的初始设置按 Re
                                   ├─ Fork ──────────> 新 Resident + 归属 + 一次性起步上下文
                                   ├─ MoveLineageObjects ──> 同一身份 + 新归属
                                   ├─ MoveLineageObjects ──> 同一身份随选区迁到新归属
-                                  └─ ApplyLineageChanges ──> 已删除（保留身份与历史）
+                                  └─ ApplyLineageChanges ──> 已删除（按原 ID 保留历史）
 ```
 
 创建和迁移先验证调用者、Project、目标可见性和并发条件，再提交成员关系。HATG 读取时直接使用完整成员集合，不需要第二次"加入"。
@@ -310,7 +310,7 @@ Family 成员迁出时离开它的 Family，规则见 decision_44cf587c1721 的�
 - `ApplyLineageChanges` 中的 Resident 删除；
 - 调用 `DeleteResident` 的 Effect。
 
-删除时，服务保留 `residents` 中的身份，通过 `deleted_at`、`deleted_by` 记录删除状态与操作者，并移除有效成员关系、模型会话、图中引用和自有工作区。删除提交失败时，删除状态和图保持原样。页面保留直接删除确认，不提供恢复入口；确认说明对话与运行轨迹保留。正常列表、调度与消息投递排除已删除身份，按 ID 的历史读取继续检查权限。
+删除时，服务删除 residents 中的身份行，在统一删除记录中记录原身份、删除时间与操作者，并移除有效成员关系、模型会话、图中引用和自有工作区。删除提交失败时，删除状态和图保持原样。页面保留直接删除确认，不提供恢复入口；确认说明对话与运行轨迹保留。正常列表、调度与消息投递排除已删除身份，按 ID 的历史读取继续检查权限。
 
 页面批量删除用一个幂等键、一次 `ApplyLineageChanges` 提交全部 Resident 和组件。服务在同一事务中删除它们及相关连线；选区包含 leader 时按接任规则选出新 leader。任一目标校验或提交失败，整批回滚。多条指令同时删除同一 Lineage 中的不同 Resident 时各自提交：每次写入都会重新标记的 `updated_at` 和画布坐标不算修改，一条删除不会因为另一条删除而冲突。页面收到成功结果后才清空选区；失败或响应不确定时保留选区，等权威图确认结果，不报告部分成功。
 

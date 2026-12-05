@@ -51,8 +51,7 @@
       }
     }
   }, { capture: true });
-  // A targeted index tombstone is also authoritative deletion evidence. It
-  // can reach this document before the remote deletion notification.
+  // The index can report a removed Resident before the deletion notification arrives.
   function acceptDeletedResident(residentId, phase = "index_deleted") {
     const id = String(residentId || "").trim();
     const state = readState(id);
@@ -113,7 +112,7 @@
         deletionChanged(residentId, "committed");
         return result;
       } catch (error) {
-        // A committed tombstone with a failed projection is not a rollback.
+        // The deletion may have committed before its projection failed.
         const committed = error?.code === "instruction.projection_pending"
           || error?.commit_state === "committed" || error?.body?.error?.commit_state === "committed";
         if (committed) state.deleted = true;

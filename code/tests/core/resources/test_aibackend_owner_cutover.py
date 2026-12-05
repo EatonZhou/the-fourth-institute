@@ -1,31 +1,20 @@
-"""Resource registration, permission-scope writes and directory fences after cutover."""
+"""Resource registration, permission scope and registry revisions."""
 
 from psycopg import connect
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
-import pytest
 
-from scripts.migrations import state_cutover_resource as migration
 from tests.support.feature_storage_installation_support import configured, runtime
 
 
-def test_project_resources_contribution_is_package_local():
-    from management_portal.features import registry as features
-    from management_portal.features.project_resources.declaration import STATE
+def test_resource_owner_contributes_its_state_inventory_once():
     from management_portal.features.registry import contributions
-    from management_portal.resources.state_declaration import STATE as resource_state
+    from management_portal.resources.state_declaration import STATE as base
+    from management_portal.resources.state_inventory import STATE
 
-    assert STATE is resource_state
-    feature = next(f for f in features.FEATURES if f.key == "project_resources")
-    prefix = "management_portal.features.project_resources."
-    assert all(target.startswith(prefix) for target in feature.contributions.values())
-    declarations = [
-        part
-        for _, part in contributions("state.declarations")
-        if part.owner == STATE.owner
-    ]
-    assert len(declarations) == 1
-    assert set(STATE.tables) <= set(declarations[0].tables)
+    declared = [part for key, part in contributions("state.declarations") if key == "resources"]
+    assert declared == [STATE]
+    assert set(base.tables) <= set(STATE.tables)
 
 
 def check_backend_round_trip(configured, source, record_property):
@@ -64,56 +53,18 @@ def exercise_backend_store(configured, source, record_property):
     registry.install()
     permission_system.install_storage()
     permission_system.install_published_builtins(builtin_documents())
-    generic = migration.rel("resource_registry", "registry_documents")
-    target = migration.rel("resource_registry", "aibackend_records")
-    view = migration.rel("resource_registry", "current_resource_documents")
-    with registry.database.transaction() as connection:
-        dependencies.initialize(connection)
-    dirty = migration.rel("directory_lifecycle", "directory_dependency_dirty")
-    deps = migration.rel("directory_lifecycle", "directory_dependencies")
-    with connect(configured.database_url, row_factory=dict_row) as conn:
-        conn.execute(
-            f"CREATE TABLE {generic} (collection text, document_id text, revision bigint, document_json jsonb)"
-        )
-        conn.execute(
-            f"CREATE OR REPLACE VIEW {view} AS SELECT * FROM {generic} UNION ALL SELECT collection,document_id,revision,document_json FROM {target}"
-        )
-        with conn.cursor() as cur:
-            cur.executemany(
-                f"INSERT INTO {generic} VALUES ('aibackend',%s,%s,%s)",
-                [(rid, rev, Jsonb(doc)) for rid, rev, doc in source],
-            )
-        collection_table = migration.rel("resource_registry", "registry_collections")
-        sequence = migration.rel("resource_registry", "registry_revision_seq")
-        original_revision = max(rev for _, rev, _ in source)
-        conn.execute(
-            f"INSERT INTO {collection_table} VALUES ('aibackend', %s)",
-            (original_revision,),
-        )
-        conn.execute(
-            "SELECT setval(%s::regclass,%s,true)", (sequence, original_revision)
-        )
-        with (
-            pytest.raises(ValueError, match="directory dependency"),
-            conn.transaction(),
-        ):
-            conn.execute(
-                f"INSERT INTO {dirty} VALUES ('resource',%s)",
-                ("aibackend:" + source[0][0],),
-            )
-            migration.migrate(conn)
-        assert conn.execute(f"SELECT count(*) AS n FROM {generic}").fetchone()[
-            "n"
-        ] == len(source)
-        for _ in range(2):
-            migration.migrate(conn)
-            migration.verify(conn)
-        expected = [(rid, rev, doc) for rid, rev, doc in source]
-        for relation in (target, view):
-            rows = conn.execute(
-                f"SELECT document_id,revision,document_json FROM {relation} WHERE collection='aibackend' ORDER BY document_id"
-            )
-            assert [tuple(row.values()) for row in rows] == expected
+    with registry.database.transaction() as conn:
+        dependencies.initialize(conn)
+    from management_common.portal.database import _database_schema
+    target = f'"{registry.database.schema}".aibackend_records'
+    view = f'"{registry.database.schema}".current_resource_documents'
+    deps = f'"{_database_schema("directory_lifecycle")}".directory_dependencies'
+    original_revision = max(rev for _, rev, _ in source)
+    with registry.database.transaction() as conn:
+        for rid, rev, doc in source:
+            conn.execute(f"INSERT INTO {target} VALUES ('aibackend',%s,%s,%s)", (rid, rev, Jsonb(doc)))
+        conn.execute("INSERT INTO registry_collections VALUES ('aibackend',%s)", (original_revision,))
+        conn.execute("SELECT setval('registry_revision_seq',%s,true)", (original_revision,))
     assert target.split(".")[-1].strip('"') not in dict(collection_groups(COLLECTIONS))
     for rid, revision, doc in source:
         assert backends.get(rid) == doc

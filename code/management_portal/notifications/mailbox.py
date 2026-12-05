@@ -6,7 +6,7 @@ from management_common.portal.database import portal_database, portal_database_u
 from management_common.state import changes
 from management_common.state.notifications import generations
 
-PREFIX = "mailbox-watch-v2:"
+PREFIX = "mailbox-watch:"
 
 
 @lru_cache(maxsize=8)

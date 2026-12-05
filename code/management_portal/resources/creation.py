@@ -798,7 +798,7 @@ def finish_instance_creations():
 def finish_deleted_creations():
     """Retry aborted effects and effects whose object or explicit parent was deleted.
 
-    The original Creation lease fences an active initializer. Tombstones are
+    The original Creation lease fences an active initializer. Deletion records are
     committed before cleanup, and retries retain every unproven inode claim.
     """
     return _finish_creations(deleted_only=True)
@@ -833,7 +833,7 @@ def _finish_creations(*, scope_id=None, deleted_only=False, operation_keys=None,
     for key in keys:
         try:
             with _creation_writer(db, key, cleanup=True) as writer, ExitStack() as completion_scope:
-                # Commit the tombstone before deletion, including on cleanup failure.
+                # Commit the deletion record before cleaning up creation artifacts.
                 with db.transaction() as conn:
                     stored = conn.execute(f'SELECT * FROM {table} WHERE operation_id=%s FOR UPDATE', (key,)).fetchone()
                     if stored is None:

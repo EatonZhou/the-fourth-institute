@@ -70,7 +70,7 @@ MODULE_GROUPS = (
         node("execution.scheduled-triggered", "定时与自动触发的工作", "decision_5ff0cb51ed84", "decision_86721bb4e8c8"),
         node("execution.service", "ExecutionService、调度与 Worker", "decision_25eb93d803a4", "decision_6ad0384e020d", "decision_8ac0b5a6c0e5", "decision_075f66430606"),
         node("execution.persistence", "Execution 持久化与计量", "decision_b1ab45c4b3ec"),
-        node("execution.harness", "Agent Harness、Prompt Context 与 AI Relay", "decision_5c62deb8253a", "decision_c604274e21dd", "decision_ef1d6c925955", "decision_fd760e898f9a",
+        node("execution.harness", "Agent Harness、Prompt Context 与 AI Relay", "decision_5c62deb8253a", "decision_c604274e21dd", "decision_ef1d6c925955",
              "decision_21c09c81ae3e"),
         node("execution.providers", "模型 Provider 与帐号接入"),
     )),

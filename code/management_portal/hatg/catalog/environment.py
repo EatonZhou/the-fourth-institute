@@ -38,7 +38,7 @@ DECLARATIONS = (
        (R("settings", "object", SETTINGS),), owner="execution"),
     _d("UpdateExecutionSettings", FIXED, "管理员修改全系统执行设置：请求时间记录和 Harness 保留天数；至少提供一项。", (
         P("model_request_timing_enabled", "boolean", "打开或关闭模型请求时间记录"),
-        P("harness_retention_days", "integer", "Harness 证据、调用记录和未被引用的产物保留天数",
+        P("harness_retention_days", "integer", "未被引用的 Harness 工具产物保留天数",
           minimum=RETENTION_DAYS["harness_retention_days"][0], maximum=RETENTION_DAYS["harness_retention_days"][1]),
     ), (R("settings", "object", "修改后的" + SETTINGS),),
        mutates=True, owner="lineage"),
@@ -64,7 +64,7 @@ DECLARATIONS = (
         P("refresh", "boolean", "跳过缓存重新采集"),
     ), (R("devices", "array", "GPU：全部服务器，或指定的一台，未知 ID 时为空；磁盘：全部磁盘，或指定的一块"),), target="device_id"),
     _d("CreateTerminal", FIXED, "为调用者 User 打开一个 Portal 主机 shell，或经 SSH 连到一台 Device 的终端；会话之后由 Portal 页面读写。"
-       "权限系统开启时按启用的方案判定，默认方案只给 Portal 管理员；关闭时任何已登录的 User 都可以打开。", (
+       "按启用方案判定，默认方案只给 Portal 管理员。", (
         P("device_id", description="Device 的统一 ID；省略时打开 Portal 主机 shell"),
         P("cwd", description="主机 shell 的起始目录"),
         P("cols", "integer", "终端列数，默认 100；超过 240 按 240", minimum=20, maximum=500),
@@ -181,7 +181,7 @@ DECLARATIONS = (
         R("provider", description="ListProviders 返回的 Provider 名称"),
         R("kind", description="账号种类，须是该 Provider 支持的种类", enum=("subscription_login", "api_profile", "service")),
         P("route_id", description="执行路由 ID；省略时由账号 ID 得出（codex 去掉 codex_ 前缀），provider_api 与 kimi 留空"),
-        P("config", "object", "Provider 专属设置：api_profile 为 api_id；账号选择由 Backend 角色的 account_selection 管理；"
+        P("config", "object", "Provider 专属设置：api_profile 为 api_id；Resident 按账号用途和使用权限选择可用账号；"
           "claude 为 models、default_model；subscription_login 的 account_dir 可省略或留空，由系统按实例/provider/account_id 生成并创建默认目录；显式路径须是主机规范绝对路径，允许尚未创建"),
         P("max_concurrency", "integer", f"并发上限，默认 {DEFAULT_ACCOUNT_CONCURRENCY}",
           minimum=MIN_ACCOUNT_CONCURRENCY, maximum=MAX_ACCOUNT_CONCURRENCY),

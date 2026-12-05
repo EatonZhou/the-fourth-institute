@@ -100,11 +100,11 @@ def test_family_relay_to_member_keeps_source_channel(facade):
     """A routed facade message reaches the chosen member with the source message's channel.
 
     Routing is a Lineage program since d066: the Router only picks a member, and
-    ``RelayMessage`` delivers the facade message with the relay mark
+    ``RelayRequest`` delivers the facade message with the relay mark
     ``<facade>/message/<id>``. That relay copies the channel, so the member
     answers with the phone channel's formatting hint.
     """
-    from management_portal.society_service.family import facade as family_facade; from management_portal.society_service import relay_domain
+    from management_portal.society_service.family import facade as family_facade
     from management_portal.society_service.resident import conversation_stream as resident_conversation_stream, intake_domain as resident_intake_domain
     facade_id = facade['resident_id']
     _register_test_member(facade, '成员')

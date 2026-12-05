@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-28'
 version:
-  number: 41
+  number: 45
   created_at: "2026-09-28T10:45:00Z"
   created_by:
     user: "weihao"
     agent: "resident_2a1fc6cd272d"
-  updated_at: "2026-11-30T04:31:33Z"
+  updated_at: "2026-12-05T09:26:01Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_6199a7a36480"
 importance: 8
 metaness: 2
 ai_generated: false
@@ -100,7 +100,7 @@ Event 目录、调度和恢复机制见 decision_4adcc1ff2f2c。触发根与原�
 - 关闭 Event 后，手动指令、定时观察、系统回调和积压重放均不能产生新的触发或增加计数；手动触发返回已关闭错误。关闭检查与触发记录的建立在同一短事务中串行。
 - 关闭 Effect 后，所有 Event 和 Packet 激活以及恢复重试都经过执行器的开关检查。脚本在每条指令准入时检查持久状态，准入与关闭使用同一事务锁。关闭期间返回 `status=paused`，不产生成功或失败事件；已有待投递项保持等待，不被当作投递完成。
 - 已经准入的外部调用可以返回其结果；关闭不能追溯撤销外部副作用。脚本的后续指令等待打开，已完成调用保留在恢复日志中。
-- System 请求计时与系统演化 Harness 记录的具名 Event 开关同步投影到 Execution 本地设置。`SetComponentPaused` 在原执行准入锁内提交运行状态，释放状态锁后重读最新图与运行状态、完成投影才返回；定义修改、删除和服务启动也重建投影。旧回调不能覆盖较新的开关状态。投影失败保留已提交回执，同幂等恢复只补投影，不重放旧暂停操作。删除已安装开关会关闭投影；从未安装时保留原设置值（decision_4527448ad07f）。
+- System 请求计时的具名 Event 开关同步投影到 Execution 本地设置。`SetComponentPaused` 在原执行准入锁内提交运行状态，释放状态锁后重读最新图与运行状态、完成投影才返回；定义修改、删除和服务启动也重建投影。旧回调不能覆盖较新的开关状态。投影失败保留已提交回执，同幂等恢复只补投影，不重放旧暂停操作。删除已安装开关会关闭投影；从未安装时保留原设置值（decision_4527448ad07f）。
 
 打开（`paused=false`）时：
 
@@ -162,7 +162,7 @@ cause_kind 区分 input、timer、execution、instruction、step、external。Ev
 
 流程在全部步骤结束且已关联 Execution 均达到终态后结算。没有待处理步骤的空事件也可完成。失败或过期按失败结算，取消按取消结算。执行中的 Resident 后续产生新流程时，只保留明确的触发原因，原流程不等待新流程。
 
-已结束的流程保留 30 天。SocietyService 的例行维护分批删除结束超过 30 天的流程及其步骤、因果边和 Execution 引用；每个 Effect 最近一次结束的激活所在的流程保留，GetLineage 用它显示该 Effect 的最近结果。进行中的流程不受保留期影响。超过保留期的 trigger_path_id 再读取时返回 `instruction.not_found`。
+已结束的流程长期保留，不设保留期。流程连同它的步骤、因果边和 Execution 引用是 Lineage 运行的完整轨迹，SocietyService 不删除它们。GetLineage 用每个 Effect 最近一次结束的激活显示该 Effect 的最近结果。
 
 Effect 的激活身份、状态、错误和有限输出保存在步骤中，指令调用日志仍由 ISA 负责。artifact_activation_key 只允许选择本流程中实际发生的 Effect 激活，经权限与归属校验后返回 artifact_output；普通查询只返回引用，不读取大正文。
 

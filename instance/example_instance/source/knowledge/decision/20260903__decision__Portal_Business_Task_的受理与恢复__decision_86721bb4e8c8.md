@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 10
+  number: 15
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-12-04T11:22:20Z"
+  updated_at: "2026-12-05T09:26:04Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -30,6 +30,8 @@ links:
   - /opt/tfi/the-fourth-institute-dev/code/tests/features/wall/test_background_process_execution.py
   - /opt/tfi/the-fourth-institute-dev/code/tests/features/paper/test_paper_review_execution.py
   - /opt/tfi/the-fourth-institute-dev/code/tests/features/paper/test_paper_ccf_enrichment_execution.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_common/tasks/store.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_common/state/deletions.py
   related:
   - decision_25eb93d803a4
   - decision_6ad0384e020d
@@ -38,9 +40,10 @@ links:
   supersedes: []
   derived_from: []
 ---
+
 # Portal Business Task 的受理与恢复
 
-Portal 里凡是要在后台持续推进的工作都是 Business Task：论文的摘要、精读和评审，WALL 任务，公告分类，工作台生成，语义检索，工作摘要，脚本运行，执行结束事实的分发，资源的创建和登记，目录清理，向外部渠道发送消息等。任务在数据层只有一种：全站的任务都在同一张表 `business_tasks.tasks` 里，不按种类或按服务分表。服务、页面和审计对任务的不同展示，都是对这张表的投影。
+Portal 里凡是要在后台持续推进的工作都是 Business Task：论文的摘要、精读和评审，WALL 任务，工作台生成，语义检索，工作摘要，脚本运行，执行结束事实的分发，资源的创建和登记，目录清理，向外部渠道发送消息等。任务在数据层只有一种：全站的任务都在同一张表 `business_tasks.tasks` 里，不按种类或按服务分表。服务、页面和审计对任务的不同展示，都是对这张表的投影。
 
 用户提交一件事之后可以立即离开页面；进程重启、服务换代都不会让这件事丢失或停在半路，下次打开时看到的是它当前的进度或终态。
 
@@ -49,7 +52,7 @@ Portal 里凡是要在后台持续推进的工作都是 Business Task：论文�
 一件事分成两部分保存：
 
 - **任务行**记录这件事的生命周期：它是什么、由谁负责、做到哪一步、有没有出错、什么时候必须结束。所有种类的任务行形状相同，不为任何一种任务加专用列。
-- **业务记录**留在功能自己的领域里，记录这件事的输入和结果，例如精读的分析文件、采集到的论文、工作台生成的计划、脚本的输出。结果本来就记在别处的种类（评审结果在 `paper.reviews`、公告分类写在帖子上）没有单独的业务记录。
+- **业务记录**留在功能自己的领域里，记录这件事的输入和结果，例如精读的分析文件、采集到的论文、工作台生成的计划、脚本的输出。结果本来就记在别处的种类（评审结果在 `paper.reviews`）没有单独的业务记录。
 
 任务行的各项：
 
@@ -83,9 +86,11 @@ Portal 里凡是要在后台持续推进的工作都是 Business Task：论文�
 
 负责者调用 `enqueue(connection, *, kind, task_id, payload, deadline_at, subject, actor)`，把自己的业务事务连接交给公共代码。事务回滚时，业务修改和任务行一起撤回；事务提交后，任务行就在那里，与进程是否继续运行无关。
 
+一次删除在同一事务中冻结所有目标身份、代次和跨域清理步骤，登记一个由执行删除的服务负责的统一任务。清理按原目标幂等重试；对话事件、触发路径、Agent 轨迹和任务历史永久保留。
+
 ## 认领、执行与终态
 
-- **每个负责者选出自己的扫描者。** SocietyService、ResourceService、ExecutionService 和 Web 各自按租约选出一个扫描者，租约记在 `business_tasks.scanner` 里负责者自己的那一行；扫描者只在各服务的主进程里运行，SocietyService 的只读子进程不参与。扫描者只认领负责者是自己的任务行，按索引成批取到期的工作，认领时跳过别的扫描者已锁住的行。一个服务停下或重启，只影响它自己负责的任务。
+- **每个负责者选出自己的扫描者。** SocietyService、ResourceService、ExecutionService 和 Web 各自按租约选出一个扫描者，租约记在 `business_tasks.scanner` 里负责者自己的那一行；扫描者只在各服务的主进程里运行，SocietyService 的只读子进程不参与。选举和续租由独立计时器推进。变化通知唤醒取件，延迟重试及到期按各自期限唤醒。扫描者只认领负责者是自己的任务行，按索引成批取到期的工作，认领时跳过别的扫描者已锁住的行。一个服务停下或重启，只影响它自己负责的任务。
 - **执行位按负责者分开。** 一个服务的慢任务不占用别的服务的执行位。同一负责者内，各种类轮流取得执行位，一种任务积压时不会让其他种类一直等。
 - **执行。** 业务处理在认领事务提交之后运行，执行期间续租，完成时按任务、持有者和尝试次数确认结果。运行函数可以完成任务，也可以返回一个延迟，表示稍后再观察；临时失败记下原因并退避。进程退出后，同一负责者的其他进程在租约过期后接手。同一外部动作可能在交付与确认之间中断，负责者按原业务 ID 核对已有结果。
 - **到期。** 超过期限后，负责者的扫描者调用到期函数，由负责者在自己的领域里记下失败原因，或者核对已经存在的终态。到期函数只写负责者自己的领域，对别的领域只经对方的接口，到期处理也能重试。

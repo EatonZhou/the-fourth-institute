@@ -564,10 +564,8 @@ def test_delete_user_uses_installed_owners(configured, monkeypatch, telepus_inst
     registry.contributions.cache_clear()
 
 
-def test_cascade_and_pending_route_migration(configured):
-    from psycopg.rows import dict_row
+def test_cascade_freezes_owner_routes(configured):
     from management_portal.resources.directory.registrations import record_removal
-    from scripts.migrations.state_cutover_resource import _freeze_cleanup_routes
 
     store.install()
     db = portal_database(schema="resource_registry")
@@ -579,26 +577,6 @@ def test_cascade_and_pending_route_migration(configured):
         job = store.read_task(c, "deletion-cleanup.society", "cascade")
         assert job["payload"]["routes"] == deletions.routes_for(["edge", "resident"])
         assert job["payload"]["steps"] == sorted(job["payload"]["routes"])
-    with db.transaction() as c:
-        deletions.enqueue_cleanup(
-            c,
-            "Web",
-            "partial",
-            objects=[dict(kind="user", resource_id="test")],
-            actor="owner",
-            subject="test",
-        )
-        c.execute(f"""UPDATE {store.schema()}.tasks SET payload=jsonb_set(payload-'routes','{{steps}}','["web:user"]'),
-                      progress='{{"completed":["web:user"]}}' WHERE task_id='partial'""")
-    with psycopg.connect(configured.database_url, row_factory=dict_row) as connection:
-        with connection.cursor() as c:
-            _freeze_cleanup_routes(c)
-            _freeze_cleanup_routes(c)
-        connection.commit()
-    with db.read_current() as c:
-        job = store.read_task(c, "deletion-cleanup.web", "partial")
-        assert job["payload"]["routes"] == deletions.routes_for(["user"])
-        assert job["progress"] == {"completed": ["web:user"]}
 
 
 @pytest.mark.parametrize("component", ["web", "dev-web"])

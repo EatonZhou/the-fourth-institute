@@ -272,7 +272,7 @@ class RegistryWriter:
         if not row or self.get('article', article_id) is not None:
             raise ValueError('Article identity changed before restoration')
         # These writes and the permission/retention owner writes enlist in one
-        # transaction. Ordinary creation never observes a cleared tombstone.
+        # transaction. Ordinary creation never observes a released deletion record.
         deletions.reuse(self._connection, 'article', article_id)
         self.put('article_restorations', article_id, audit)
         self.put('article', article_id, document)
@@ -318,7 +318,7 @@ class RegistryStore:
         self._lock = threading.Lock()
 
     def inspect_article_identity(self, collection: str, resource_id: str) -> dict:
-        """Read one Article's tombstone and live registration in one snapshot.
+        """Read one Article's deletion record and live registration in one snapshot.
 
         Missing owner storage is evidence missing, never an empty initialized
         registry. No schema bootstrap, revisions or complete collection reads.

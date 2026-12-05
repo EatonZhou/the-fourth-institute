@@ -54,13 +54,11 @@ model field. Auto cache entries retain the actual selected provider.
 
 ## Ownership and deployment
 
-TranslationCache reuses its existing operation/key/task transactions and lease
-fencing. Optional `outcome` JSONB is atomically committed with success/failure.
-The new delivery table retains chosen phase, exact canonical ExecutionRequest,
-submission receipt state, cancellation and Google timing. All tables are lazy
-DomainDatabase `paper` tables; route assembly performs no DDL/model call.
-Operations/receipts and successful results currently have no automatic pruning.
-Private scope is derived from formal authentication. Shared cache is not exposed.
+The Paper owner admits a paper-translation task and inserts its cache key in
+reader_translation_tasks in one transaction. The shared task store owns attempts,
+leases and execution progress. Paper owns the translation result and outcome.
+Finishing a task checks the current attempt before committing its result. Private
+cache access is derived from the authenticated actor.
 
 The cache descriptor contains exact text/languages, document version, scope,
 mode, Google/DeepSeek budgets, API registry version, actual model and parameters,
@@ -68,14 +66,6 @@ materialized system parts, business recipe and terminology. Reusing an operation
 after its material configuration changes returns conflict, never a new charge.
 Concurrent identical keys merge. Refresh failure preserves the previous success.
 Requests without confirmed completion retain their binding, not a new Execution.
-
-The verified subscription experiment is permanently cancelled. Its public legacy
-entrypoints and `request_verified` retain explicit rejection; existing binding
-inspection remains read-only. The cache no longer creates or queries the dedicated
-verified-results table, accepts `_verified`, or takes a reuse-proof callback.
-Existing tables are not dropped. `publication_mode` remains so a late success for
-a historical verified task is rejected; an authorized, lease-fenced failure can
-still be recorded.
 
 Execution belongs to ReaderTranslationService, which uses the cache's
 request/get/descriptor/claim/finish protocol. The former internal `run` wrapper and
@@ -86,8 +76,7 @@ service. In the selected instance's `site.json`, set
 that offers `deepseek-v4-flash`. The registry owns credentials. The admitted
 translation descriptor retains the API ID for execution, recovery and private
 cache identity. An absent or unavailable registration returns HTTP 503 for
-translations requiring it. The ordinary Kimi API
-option below is separate from the cancelled subscription experiment.
+translations requiring it.
 
 Google endpoint and response-segment semantics follow Translate for Zotero
 google.ts at commit 4e9ca763b9d8f07604aceb7671b5e0c29c3b5a3a (AGPL-3.0).
@@ -95,8 +84,6 @@ No TypeScript source, token algorithm or Zotero runtime code is copied; the Pyth
 network/timeout implementation is new. Its fixed endpoint is translate.google.com,
 `translate_a/single`, `client=gtx`, not a billing API or client-supplied URL.
 
-Rollback: revert the explicit UI/backend publication paths; retain PG rows and
-receipts. Do not drop tables, resubmit failed tasks, migrate PDFs or activate Kimi.
 
 
 ## Explicit Moonshot Model API option (Dev implementation)

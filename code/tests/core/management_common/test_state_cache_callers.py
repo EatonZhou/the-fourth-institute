@@ -255,7 +255,7 @@ def test_watch_waits_without_queries_and_resumes_held_cursor(domains, monkeypatc
     stream.close()
 
 
-def test_permissions_identity_directory_and_migration(domains):
+def test_permissions_identity_and_directory(domains):
     from management_portal.permission_system.engine.store import Store
     from management_portal.permission_system.access import identity_store
     from management_portal.permission_system.access.portal_access_control import PortalAccessStore
@@ -263,7 +263,6 @@ def test_permissions_identity_directory_and_migration(domains):
     from management_portal.execution.providers import model_api_store
     from management_portal.resources import lifecycle_record_store
     from management_common.directory import dependencies
-    from scripts.migrations import state_cutover_cache
 
     db, clock = domains
     store = Store()
@@ -306,32 +305,12 @@ def test_permissions_identity_directory_and_migration(domains):
     with accounts.database().database.transaction() as c:
         install_notifications(c, (StateDeclaration("execution", notifications=tuple(
             rule for rule in CATALOG_STATE.notifications if rule.table == "execution_accounts.registrations")),))
-    with portal_database(schema="agent").transaction() as c:
-        c.execute("CREATE TABLE sequences(sequence_id text,chat_revision bigint,projected_chat_revision bigint)")
     registry = RegistryStore()
     with registry.database.transaction() as c:
         lifecycle_record_store.initialize_collection(c, registry.database.schema, "project_registry")
     directory = portal_database(schema="directory_lifecycle")
     with directory.install_schema() as c:
         dependencies.initialize(c)
-    # Exercise the migration with a plain psycopg connection and arbitrary search_path.
-    with psycopg.connect(db.dsn) as c:
-        # Reproduce the old source trigger/function identity for migration.
-        c.execute(f"""CREATE FUNCTION "{db.schema}".snapshot_lineages_insert() RETURNS trigger
-            LANGUAGE plpgsql AS $$ BEGIN PERFORM 1 FROM "{db.schema}".lineage_snapshot_versions; RETURN NULL; END $$""")
-        c.execute(f'CREATE TRIGGER snapshot_lineages_insert AFTER INSERT ON "{db.schema}".lineages '
-                  f'FOR EACH STATEMENT EXECUTE FUNCTION "{db.schema}".snapshot_lineages_insert()')
-        c.commit()
-        state_cutover_cache.migrate(c)
-        state_cutover_cache.verify(c)
-        c.rollback()
-        assert len(state_cutover_cache._legacy(c, db.schema)) == 1
-        state_cutover_cache.migrate(c)
-        state_cutover_cache.verify(c)
-        c.commit()
-        state_cutover_cache.migrate(c)
-        state_cutover_cache.verify(c)
-
     with observed(clock, directory.schema + ":directory_dependencies:*"), directory.transaction() as c:
         assert not dependencies.available(c)
         c.execute("UPDATE directory_dependency_state SET ready=true")

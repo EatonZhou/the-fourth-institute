@@ -60,10 +60,10 @@ DECLARATIONS = (
     ), (
         R("lineage", "object", "完整读取为现有视图；切片均含 lineage_id 与同快照 revision。node_summary 含 title 与 nodes；wire_ids 含 program.wires；function_block_id 含 function_blocks、nodes、program。revision 可用于定义修改的 expected_version"),
     )),
-    _d("UpdateLineage", "修改 Lineage 的名称、说明、所属项目、Leader、碎片或头像。", (
+    _d("UpdateLineage", "修改 Lineage 的名称、说明、所属项目、Leader 或头像。", (
         R("lineage_id", description="要修改的 Lineage"),
-        R("changes", "object", "title、description、project_id、leader_resident_id、fragments、avatar；avatar 为 {sprite_index: 0–41}、{upload_id}（CreateUpload purpose=avatar 的已完成上传）或 null（恢复为名称首字）；fragments 是碎片的完整新列表，每项 {id?, content, attachments?}，省略 id 的项是新碎片，列表中没有的碎片被删除"),
-    ), (R("lineage", "object", "修改后的元数据与碎片"),), mutates=True,
+        R("changes", "object", "title、description、project_id、leader_resident_id、avatar；avatar 为 {sprite_index: 0–41}、{upload_id}（CreateUpload purpose=avatar 的已完成上传）或 null（恢复为名称首字）"),
+    ), (R("lineage", "object", "修改后的元数据"),), mutates=True,
         decides=(On("lineage_id", "lineage"), On("changes.project_id", "project", optional=True))),
     _d("UpdateLineageLayout", "保存 Lineage 画布上成员、组件和 Function Block 实例的坐标；只推进布局版本，不改定义 revision，也不重新编译。", (
         R("lineage_id", description="要保存布局的 Lineage"),

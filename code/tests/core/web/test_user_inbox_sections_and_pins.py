@@ -505,9 +505,9 @@ def test_watch_uses_reader_changes_and_resumes_across_consumers(monkeypatch, iso
         visible = "resident:resident_111111111111"
         private = "resident:resident_222222222222"
         read_state.alert(["CASE-A"], visible, "first")
-        first = read("mailbox-watch-v1:old-process:100")
+        first = read("mailbox-watch-v2:100")
         assert first["snapshot_required"] and not first["keys"]
-        assert first["cursor"].startswith(mailbox.PREFIX)
+        assert first["cursor"].startswith("mailbox-watch:")
         read_state.alert(["sample_admin"], private, "private")
         read_state.set_pinned("CASE-A", visible, True)
         mailbox._store.cache_clear()

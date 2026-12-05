@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-04'
 version:
-  number: 103
+  number: 104
   created_at: "2026-09-04"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-29T10:37:26Z"
+  updated_at: "2026-12-05T09:26:14Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -117,7 +117,6 @@ Campaign 按模块汇总过程完成情况、四类问题和严重程度。Test 
 
 既有Project根目录在首次被Resident引用时可能懒登记一个Workspace ID；这项身份登记是持久Project的依赖，不代表本例创建了目录。Resource owner把精确Project根与其创建归属一起交给生命周期分配：Project在本scope中创建才收录其根Workspace；既有Project的根不收录，子目录或其他真正新夹具仍按原分配规则处理。
 
-历史误关联由正式 `CorrectResourceLifecycleAssociation(scope_id,resource_id,reason)` 纠正。入口要求Workspace读取许可，生命周期owner只允许原scope调用者，并要求准入已关闭且无在途owner租约。Resource owner在目录锁下核验存活、独立、无显式创建operation的Workspace确为已登记Project的精确根，并确认该Project未由本scope分配；调用者不能自报这份证据。纠正事务保存原分配ordinal、原scope/资源、实际actor、理由、owner证据与时间，然后移除错误关联；不注销/删除/解绑资源，不改released或直接完成scope。证据不符、仍有活动工作、无读取权限或不是原调用者时保留原关联；原纠正回执可幂等重读。随后由原有fixture cleanup正常清理剩余自建对象、权限和脚本并完成scope，原失败报告与纠正审计保留。
 
 删除请求保存参数和幂等键，中断后恢复同一次请求。 历史RPC缺少可靠提交状态时，清理器先只读查询原指令执行；仅确认failed才为同一资源的新恢复尝试换键，原执行与错误保留，执行中或未知继续沿原键。Resident删除不使已受理输入的状态回执失效：仍有效的精确输入授权或原始输入发送者可读取该输入保留的真实状态，不能从404或旧safe标志推断终止；普通发送者不因此获得其他对话、上下文或进度的读取权。 明确的历史失败修复后，新的显式清理恢复先重读资源与图版本，为本次恢复生成独立尝试键；本次尝试内部的传输重试仍复用同一键。图提交前失败且版本未推进、以及身份已删而最终确认失败这两种情况都可恢复，不永久重放旧失败，也不重发已受理业务输入。清理不成功时保留目标和原因供重试，不把未知结果当作已删除。清理恢复不要求重跑用例。证据留在运行产物目录，业务夹具放在允许登记资源的区域；运行目录不能绑定为 Workspace。文件与目录的生命周期遵循目录协议。独占夹具也复用目录协议的原生删除能力，包括Windows只读Git对象；原生样例同时验证删除当前链接、保留其他链接的内容和只读属性，权限或占用错误不得冒充已清理。
 

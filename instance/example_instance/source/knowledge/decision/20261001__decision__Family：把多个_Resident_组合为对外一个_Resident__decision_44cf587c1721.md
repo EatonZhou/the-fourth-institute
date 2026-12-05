@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-10-01'
 version:
-  number: 179
+  number: 180
   created_at: "2026-10-01"
   created_by:
     user: ""
     agent: "resident_4b1da6140cf2"
-  updated_at: "2026-12-01T09:06:51Z"
+  updated_at: "2026-12-05T09:25:56Z"
   updated_by:
     user: ""
-    agent: "resident_f47a0dd1be92"
+    agent: "resident_6199a7a36480"
 importance: 8
 ai_generated: false
 links:
@@ -150,7 +150,7 @@ Steward 的管理能力来自权限模板对当前 Family 所在 Lineage 的授�
 
 ## 退出、迁移与删除
 
-**成员删除保留历史身份。** 通过 `ApplyLineageChanges` 删除 Resident 时，同时移除其有效名册记录及监听，后续不再选择、恢复该成员；deleted_at/deleted_by 表达删除，对话、轨迹与历史引用按权限保留。删除不等于可复活的临时关闭。门面、Router、Steward 不能绕过 Family 约束单独删除。
+**成员删除保留历史身份。** 通过 `ApplyLineageChanges` 删除 Resident 时，同时移除其有效名册记录及监听，后续不再选择、恢复该成员；统一删除记录保存对象、操作者、起因及时间，对话、轨迹与历史引用按权限保留。删除不等于可复活的临时关闭。门面、Router、Steward 不能绕过 Family 约束单独删除。
 
 **用 MoveLineageObjects 迁出 Resident 即离开原 Family。** 名册和结构在同一提交中更新，权限树随新 Lineage 移动。已经交给该成员的请求仍由它完成，回复沿 family_relays 回门面；以后引用其旧回复时因不在名册而重新路由。迁移结构信号通知 Steward，自己发起则不重复通知。内部三个角色不能单独迁出；可移动整个 Family 或先解除。私人默认 AMA 的迁移限制由个人助手专题定义。
 
@@ -179,7 +179,7 @@ Steward 的管理能力来自权限模板对当前 Family 所在 Lineage 的授�
 
 Family 的正式资源类型为 family，归属当前 Lineage 并投影 Project；迁移保持 resource_id，权限关系随 Lineage 移动。ResolveResource/ReadResource/SearchResources 从当前业务事实投影，索引不能覆盖真实名册或生命周期。兼容输入的 fbi_… 块键只在指定 Lineage 中匹配，不能借此访问别的 Family。
 
-创建、重命名与名册变更发布同一资源描述符；Unfamilize 或删除 Lineage 保存删除墓碑并撤下有效发现。现存资源可周期对账重建。对账只用扫描结果确定待处理的身份，发布前重新读取这些 Family 的当前事实；并发变更或行锁冲突时有限重读重试，持续繁忙留给下一轮对账，不持有领域状态锁等待资源 RPC。重读后已删除的 Family 不再作为活跃对象发布，其他失败保留错误诊断。删除投影按提交回执重试；同一删除时间的墓碑内容必须稳定，不能事后改写再当同次删除重放。描述符、发现摘要和 UI 均不是第二套权威状态。
+创建、重命名与名册变更发布同一资源描述符；Unfamilize 或删除 Lineage 登记删除事实并撤下有效发现。现存资源可周期对账重建。对账只用扫描结果确定待处理的身份，发布前重新读取这些 Family 的当前事实；并发变更或行锁冲突时有限重读重试，持续繁忙留给下一轮对账，不持有领域状态锁等待资源 RPC。重读后已删除的 Family 不再作为活跃对象发布，其他失败保留错误诊断。删除投影按提交回执重试；同一删除时间的删除记录内容必须稳定，不能事后改写再当同次删除重放。描述符、发现摘要和 UI 均不是第二套权威状态。
 
 ## 维护边界
 

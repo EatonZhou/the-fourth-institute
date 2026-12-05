@@ -20,7 +20,7 @@ class ResourceMutationProvider:
     update: UpdateHandler | None = None
     content_updatable: bool = False
     service_managed_registration: bool = False
-    # The domain serializes deletion and may synchronously publish its tombstone
+    # The domain serializes deletion and may synchronously publish its result
     # back through another ResourceService request. Do not lock across that call.
     owner_managed_unregistration: bool = False
     # Explicit submission ports, installed by the owning optional provider.

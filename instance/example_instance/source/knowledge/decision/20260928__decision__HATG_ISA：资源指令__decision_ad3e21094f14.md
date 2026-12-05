@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-28'
 version:
-  number: 83
+  number: 84
   created_at: "2026-09-28T10:45:00Z"
   created_by:
     user: "weihao"
     agent: "resident_2a1fc6cd272d"
-  updated_at: "2026-12-04T15:50:29Z"
+  updated_at: "2026-12-05T09:26:10Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -55,7 +55,6 @@ links:
 | --- | --- | --- | --- |
 | `SearchResources` | 否 | 按关键词、类型、项目和状态查找调用者可以看到的资源。 | 对“共享”有 @viewer |
 | `ResolveResource` | 否 | 把地址解析为资源记录 | 对 `address` 有 @viewer |
-| `SetBackendUseScope` | 是 | 替换 AI 接入的使用范围，保留登记人的管理权。 | 对 `resource_id` 有 @admin |
 | `GetBusinessTask` | 否 | 按种类和任务 ID 读取任务。 | 免检；核验发起者或对象读取权 |
 | `ListBusinessTasks` | 否 | 分页读取对象或发起者的任务。 | 免检；逐项核验可见性 |
 | `ReadResource` | 否 | 读取资源正文或资源内部文件 | 对 `address` 有 @viewer |
@@ -81,29 +80,23 @@ links:
 | `UpdateWorkbenchReversePlan` | 是 | 保存一份反向整理计划 | 对 `resource_id` 有 @contributor |
 | `CreateUpload` | 是 | 开始一次文件上传，返回上传句柄和写入字节的数据通道地址。 | 免检 |
 | `UpdateWorkspaceFile` | 是 | 写入工作区中的文本文件 | 对 `address` 有 @contributor |
-| `CorrectResourceLifecycleAssociation` | 是 | 原生命周期调用者凭owner核验的持久Project根依赖证据解除错误夹具关联；仅关闭准入后可用，保留审计，不注销或删除Workspace，不完成scope。 | 免检；对 `resource_id` 有 `@viewer` |
 | `GetResourceCreation` | 否 | 读取父 Lineage 中的资源创建状态与 writer 证据状态。 | 对 `lineage_id` 有 `@viewer` |
 | `CancelResourceCreation` | 是 | 持久撤销未登记的资源创建并阻止继续或重试；文件清理须证明 writer 已停止，证据不足保持 pending。 | 对 `lineage_id` 有 `@contributor` |
 | `CreateUploadFromFile` | 是 | 按调用者当前权限读取已有资源文件，复制为已完成的上传；不创建字节上传通道。 | 免检 |
-| `ApplyArchiveDrafts` | 是 | 正式应用所选归档草稿并更新索引。 | 免检；核验同源网页登录与领域权限 |
 | `ApplyArticleCommentAction` | 是 | 创建/回复/解决/重开/编辑/删除评论。作者取认证主体；edit/delete/resolve/reopen 必须传线程 version，冲突409；锚点为UTF-16偏移。相同请求重试沿同一 idempotency_key。 | 对 `article_id` 有 @contributor |
 | `CancelExplanationMedia` | 是 | 原请求者取消指定档位的视频任务。 | 对 `address` 有 @contributor |
 | `CancelExplanationReview` | 是 | 原请求者取消审核并关闭本轮交接。 | 免检 |
 | `CompileArticle` | 是 | 编译 Article；需协作权限。失败返回422及有限日志，同键重试不重新编译。新尝试使用新键。 | 对 `article_id` 有 @contributor |
-| `CreateKnowledgeArchive` | 是 | 提交原始材料建立归档任务。 | 免检；核验同源网页登录与领域权限 |
 | `CreatePaperArchive` | 是 | 创建指定空间的自建仓库。 | 免检 |
 | `CreatePaperArchiveFolder` | 是 | 在指定空间的仓库建目录。 | 免检 |
 | `DeleteCatalogSemanticSearch` | 是 | 取消并删除一个目录语义检索。 | 免检；核验页面主体与领域权限 |
-| `DeleteKnowledgeArchive` | 是 | 删除当前用户的指定归档任务。 | 免检；核验同源网页登录与领域权限 |
 | `DeleteKnowledgeDetail` | 是 | 移除知识条目及其所属文件。 | 免检；核验同源网页登录与领域权限 |
-| `GenerateArchiveDrafts` | 是 | 生成所选条目的归档草稿。 | 免检；核验同源网页登录与领域权限 |
 | `GetArticleBuild` | 否 | 读取构建报告和可用PDF URL；下载保留认证HTTP。 | 对 `article_id` 有 @viewer |
 | `GetArticleBuildPreflight` | 否 | 读取已登记 Article 的构建和依赖预检，不安装依赖。 | 对 `article_id` 有 @viewer |
 | `GetArticleBuildSettings` | 否 | 读取 Article 当前构建设置及工具链信息。 | 对 `article_id` 有 @viewer |
 | `GetCatalogRecord` | 否 | 读取目录记录及其展示属性。 | 免检；核验页面主体与领域权限 |
 | `GetExplanationMedia` | 否 | 读取固定解释包指定档位的视频状态。 | 对 `address` 有 @viewer |
 | `GetExplanationPageReview` | 否 | 读取当前调用者可见的解释页审核状态。 | 对 `address` 有 @viewer |
-| `GetKnowledgeArchive` | 否 | 读取一个归档任务的状态。 | 免检；核验同源网页登录与领域权限 |
 | `GetKnowledgeChat` | 否 | 读取知识条目绑定的聊天。 | 免检；核验同源网页登录与领域权限 |
 | `GetKnowledgeDetail` | 否 | 读取知识文件详情。 | 免检；核验同源网页登录与领域权限 |
 | `GetKnowledgeGraph` | 否 | 读取整个可见知识图或条目邻接图。 | 免检；核验同源网页登录与领域权限 |
@@ -119,7 +112,6 @@ links:
 | `ListArticleFiles` | 否 | 分页列出 Article 递归文件树及构建/登记主文件；每页核验当前权限与根绑定。 | 对 `article_id` 有 @viewer |
 | `ListArticles` | 否 | 列出调用者可读的 Article 登记及已编译 PDF 元数据；PDF URL 保持 HTTP 下载权限。 | 对“共享”有 @viewer |
 | `ListCatalogSemanticSearches` | 否 | 列出当前调用者可见的目录语义检索。 | 免检；核验页面主体与领域权限 |
-| `ListKnowledgeArchives` | 否 | 列出当前用户的知识归档任务。 | 免检；核验同源网页登录与领域权限 |
 | `ListPaperArchives` | 否 | 列出所选空间的档案及指定论文的收藏状态。 | 免检 |
 | `PlacePaperInArchive` | 是 | 在指定空间的仓库添加或移动论文指针。 | 免检 |
 | `PrepareKnowledgeChat` | 是 | 准备条目聊天的发送或设置操作。 | 免检；核验同源网页登录与领域权限 |
@@ -129,10 +121,8 @@ links:
 | `RefreshResourceIndex` | 是 | 请求刷新资源索引并按需等待。 | 免检；核验页面主体与领域权限 |
 | `RegisterPaper` | 是 | 以调用者身份登记论文元数据，已有文献沿用其统一 ID。重试复用 idempotency_key。 | 免检 |
 | `ResumeExplanationReview` | 是 | 原请求者续接受阻的审核轮次。 | 免检 |
-| `SaveArchiveDraft` | 是 | 保存指定归档草稿。 | 免检；核验同源网页登录与领域权限 |
 | `SaveKnowledgeDetail` | 是 | 保存知识文件并通知目录。`text`（完整文件）和 `body`（仅正文）须恰好提供一个，均允许空字符串。 | 免检；核验同源网页登录与领域权限 |
 | `SearchArticleFiles` | 否 | 搜索 Article 可编辑源码，沿完整递归树，最多 200 条；空查询返回空结果。 | 对 `article_id` 有 @viewer |
-| `SendKnowledgeArchiveMessage` | 是 | 向归档任务发送消息。 | 免检；核验同源网页登录与领域权限 |
 | `SetPaperFavorite` | 是 | 更新指定档案的论文指针；默认收藏仅本人可操作。 | 免检 |
 | `SetResidentPaperArchiveCollaboration` | 是 | 设置全站 Resident 对用户自建 Paper 档案的协作；默认收藏及近期阅读独立。 | 对“Portal”有 @admin |
 | `StartCatalogSemanticSearch` | 是 | 在所选资源目录启动语义检索。Paper 目录支持按 `project_id` 筛选。 | 免检；核验页面主体与领域权限 |
@@ -141,7 +131,6 @@ links:
 | `SubmitExplanationMediaReview` | 是 | 提交或重试已生成视频的独立审核。 | 对 `address` 有 @contributor |
 | `SubmitExplanationPageReview` | 是 | 提交固定 high 解释页的独立审核。 | 对 `address` 有 @contributor |
 | `SuggestCatalogResources` | 否 | 在调用者可见的资源中补全输入。 | 免检；核验页面主体与领域权限 |
-| `UpdateArchiveCandidates` | 是 | 更新归档候选条目。 | 免检；核验同源网页登录与领域权限 |
 | `UpdateArticleBuildSettings` | 是 | 修改构建设置并通知资源索引；需协作权限。只填写需要改变的字段。 | 对 `article_id` 有 @contributor |
 
 ## 业务任务历史
@@ -229,7 +218,6 @@ links:
 
 例如 Knowledge 的 `importance`、`metaness` 类型与范围直接从当前 Knowledge 类型契约读取；不要套用 Experiment 的规则。Skill 没有通用登记契约，其更新分支也不接受 Knowledge 专用的正文替换和版本恢复字段。
 
-Report 的旧字段只在带 `x-resource-mode: legacy-replay-only` 的分支保留，用于原已提交登记的幂等重试。调用必须携带原操作键、匹配原调用者与原登记请求；不会预留新身份。领域继续核实原 Report 已提交且当前调用者可访问。此分支不能创建旧格式 Report，也不能用 origin_key 代替原操作键。
 
 ## 登记与修改
 
@@ -290,7 +278,7 @@ CreateWorkspace 要求目标位置不存在；RegisterWorkspace 要求目标是�
 
 原登记证据取自受控历史读取口，精确工具位置、内容摘要、完整输入输出、RegisterResource 成功回执及请求与 Article 结果的身份、路径、项目、主文件必须一致。回执与资源记录的 schema 仅为自述标签；标签不同或缺失不替代任何实际字段、当前权限或独立登记账本的核验，也不触发历史内容改写。没有可靠的原记录或账本材料时继续明确报缺证，不从标签推断作者、权限或身份。
 
-已注销 Article 的原 ID 恢复是针对历史事故的一次性补救流程，依赖登记账本、墓碑和清理记录，不属于通用资源机制，不登记为指令。它由系统脚本 `article_restore` 完成，有两个子步骤：`check`（有界只读证据预检）和 `apply`（原 ID 部分恢复）。脚本源码在 `scripts/article_restore.py`，经站点配置绑定的固定 Portal 运维 Lineage 由 `RunScript` 运行，调用者须对该 Lineage 有 @admin（decision_5ff0cb51ed84、decision_8b510cbd9c58）；脚本取运行记录里的真实调用者（User 或 Resident）交给恢复预检与提交逻辑，原领域核验（Article 或原 Resident 的 @admin、源的 @viewer、目标 Project 的 @contributor）由该逻辑逐项执行；脚本以宿主权限只读观察墓碑、登记账本、保留回执与清理记录，这种观察不是新的指令执行或授权，`arguments.step` 选择 `check` 或 `apply`。两者还须提供：`article_id`、`resident_id`、`ordinal`、`tool_index`、`tool_item_id`、`expected_hash`、`source_address`、`source_version`、`primary_file`、`primary_version`、`project_id`、`target_relative_path`；`apply` 另有 `inheritance_digest`、`decision_resident_id`、`proposal_message_id`、`decision_message_id`。
+已注销 Article 的原 ID 恢复是针对历史事故的一次性补救流程，依赖登记账本、删除记录和清理记录，不属于通用资源机制，不登记为指令。它由系统脚本 `article_restore` 完成，有两个子步骤：`check`（有界只读证据预检）和 `apply`（原 ID 部分恢复）。脚本源码在 `scripts/article_restore.py`，经站点配置绑定的固定 Portal 运维 Lineage 由 `RunScript` 运行，调用者须对该 Lineage 有 @admin（decision_5ff0cb51ed84、decision_8b510cbd9c58）；脚本取运行记录里的真实调用者（User 或 Resident）交给恢复预检与提交逻辑，原领域核验（Article 或原 Resident 的 @admin、源的 @viewer、目标 Project 的 @contributor）由该逻辑逐项执行；脚本以宿主权限只读观察删除记录、登记账本、保留回执与清理记录，这种观察不是新的指令执行或授权，`arguments.step` 选择 `check` 或 `apply`。两者还须提供：`article_id`、`resident_id`、`ordinal`、`tool_index`、`tool_item_id`、`expected_hash`、`source_address`、`source_version`、`primary_file`、`primary_version`、`project_id`、`target_relative_path`；`apply` 另有 `inheritance_digest`、`decision_resident_id`、`proposal_message_id`、`decision_message_id`。
 
 脚本的行为与证据核验规则不变：`check` 只读，结果固定 `mode=dry_run`、`can_apply=false`，分别报告原工具可证事实、独立登记账本与 HATG 回执，不核定用户是否批准；`apply` 只部分恢复到同一 Article ID，主文件固定 `main.md`，说明“部分恢复”和“最终版本未找齐”，不复活 Resident，不伪造原作者或 ACL，共享范围须有真实用户对具体方案的明确决定，最终提交重核源完整递归版本、当前共享范围、权限和路径；返回 `mode=partial_restore`、`final_version_recovered=false`。脚本以该次运行的真实 User 或 Resident 身份逐项核验原 Article 与原 Resident 的 `@admin`、源 `@viewer`、目标 Project `@contributor`；拒绝访问不转换成证据缺失。`apply` 使用运行本身的 `script_run_id` 标识恢复操作。证据规则、目录事务与文件回收见 decision_956154cd02f6、decision_4aa13bc21e8e。
 
@@ -389,10 +377,6 @@ Workspace 支持 `UnregisterResource(resource_id=workspace_id)`，要求目标 W
 - 结果：写入后的内容摘要和修改时间。
 - 路径必须位于该工作区内。`address` 只接受 Workspace 文件地址，绝对路径返回 `instruction.invalid_arguments`（weihao 2026-10-18）；页面拿到的链接文件和 Watchboard 配置由服务端给出所在 Workspace 的文件地址（链接文件的 `file_address`、配置的 `address`），不在任何登记 Workspace 中的文件只读。文件的版本令牌是内容的 SHA-256。需要避免覆盖别人刚写入的内容时，可以在调用中附带 `expected_version`（`ReadResource` 返回的文件版本）；内容已经变化时返回 `instruction.version_conflict`，文件保持不变。一般调用不需要提供。
 
-### `CorrectResourceLifecycleAssociation`
-
-按 `scope_id`、`resource_id` 定位错误生命周期关联。固定槽免检，目标 Workspace 仍需 `@viewer`。资源 owner 在目录锁内核验目标是早于本生命周期已登记的持久 Project 根所使用的隐式 Workspace；调用者必须为原生命周期调用者，准入已关闭且不存在活动请求。核验通过后记录原序号、理由、证据与纠正时间，再解除关联；重试返回原审计。此操作不注销或删除 Workspace，不改变其版本，不完成生命周期。原调用者不符、准入仍开、有活动请求、待处理关联缺失或证据不符均拒绝。
-
 ### `GetResourceCreation`
 
 以 `lineage_id`、`resource_id` 读取父 Lineage 中尚未完成的 Resident 创建记录，返回 `creation` 中的创建状态与 writer 证据。要求父 Lineage 的 `@viewer`；读取不重启创建或清理。
@@ -407,9 +391,6 @@ Workspace 支持 `UnregisterResource(resource_id=workspace_id)`，要求目标 W
 
 | 指令名 | arguments 参数名 |
 | --- | --- |
-| `GetBusinessTask` | `kind`、`task_id` |
-| `ListBusinessTasks` | `subject`、`actor`、`unfinished`、`limit`、`cursor` |
-| `SetBackendUseScope` | `resource_id`、`use_scope` |
 | `SearchResources` | `q`、`resource_type`、`user_id`、`project_id`、`status`、`limit`、`cursor` |
 | `ResolveResource` | `address` |
 | `ReadResource` | `address`、`max_bytes`、`meta_only`、`preview` |
@@ -435,29 +416,23 @@ Workspace 支持 `UnregisterResource(resource_id=workspace_id)`，要求目标 W
 | `UpdateWorkbenchReversePlan` | `resource_id`、`job_id`、`plan` |
 | `CreateUpload` | `purpose`、`target`、`file_name`、`media_type`、`size` |
 | `UpdateWorkspaceFile` | `address`、`content` |
-| `CorrectResourceLifecycleAssociation` | `scope_id`、`resource_id`、`reason` |
 | `GetResourceCreation` | `lineage_id`、`resource_id` |
 | `CancelResourceCreation` | `lineage_id`、`resource_id`、`originating_instruction_id` |
 | `CreateUploadFromFile` | `purpose`、`source_address`、`target` |
-| `ApplyArchiveDrafts` | `archive_id`、`draft_ids` |
 | `ApplyArticleCommentAction` | `article_id`、`action`、`thread_id`、`message_id`、`version`、`path`、`start`、`end`、`quote`、`text` |
 | `CancelExplanationMedia` | `address`、`sha256`、`quality` |
 | `CancelExplanationReview` | `review_id` |
 | `CompileArticle` | `article_id`、`from_scratch` |
-| `CreateKnowledgeArchive` | `source_kind`、`title`、`project_hint`、`archive_policy`、`user_hint`、`source_text`、`source_items` |
 | `CreatePaperArchive` | `owner`、`archive` |
 | `CreatePaperArchiveFolder` | `owner`、`archive`、`parent_id`、`name` |
 | `DeleteCatalogSemanticSearch` | `resource_scope`、`search_id` |
-| `DeleteKnowledgeArchive` | `archive_id` |
 | `DeleteKnowledgeDetail` | `kb_id` |
-| `GenerateArchiveDrafts` | `archive_id` |
 | `GetArticleBuild` | `article_id` |
 | `GetArticleBuildPreflight` | `article_id` |
 | `GetArticleBuildSettings` | `article_id` |
 | `GetCatalogRecord` | `resource_id` |
 | `GetExplanationMedia` | `address`、`sha256`、`quality` |
 | `GetExplanationPageReview` | `address`、`sha256` |
-| `GetKnowledgeArchive` | `archive_id` |
 | `GetKnowledgeChat` | `kb_id`、`project_id` |
 | `GetKnowledgeDetail` | `kb_id` |
 | `GetKnowledgeGraph` | `kb_id`、`refresh` |
@@ -473,7 +448,6 @@ Workspace 支持 `UnregisterResource(resource_id=workspace_id)`，要求目标 W
 | `ListArticleFiles` | `article_id`、`cursor`、`limit` |
 | `ListArticles` | 无 |
 | `ListCatalogSemanticSearches` | `resource_scope` |
-| `ListKnowledgeArchives` | `limit` |
 | `ListPaperArchives` | `owner`、`paper_id` |
 | `PlacePaperInArchive` | `owner`、`archive`、`paper_id`、`folder_id` |
 | `PrepareKnowledgeChat` | `kb_id`、`message`、`purpose`、`project_id` |
@@ -483,10 +457,8 @@ Workspace 支持 `UnregisterResource(resource_id=workspace_id)`，要求目标 W
 | `RefreshResourceIndex` | `adapters`、`wait`、`timeout` |
 | `RegisterPaper` | `title`、`authors`、`venue`、`year`、`abstract`、`doi`、`arxiv`、`tags`、`project_ids` |
 | `ResumeExplanationReview` | `review_id` |
-| `SaveArchiveDraft` | `archive_id`、`draft_id`、`content` |
 | `SaveKnowledgeDetail` | `kb_id`、`text`、`body`、`expected_version` |
 | `SearchArticleFiles` | `article_id`、`query` |
-| `SendKnowledgeArchiveMessage` | `archive_id`、`content`、`message_id`、`input_media` |
 | `SetPaperFavorite` | `owner`、`paper_id`、`archive`、`favorite` |
 | `SetResidentPaperArchiveCollaboration` | `enabled` |
 | `StartCatalogSemanticSearch` | `resource_scope`、`query`、`project_id` |
@@ -495,7 +467,6 @@ Workspace 支持 `UnregisterResource(resource_id=workspace_id)`，要求目标 W
 | `SubmitExplanationMediaReview` | `address`、`sha256`、`quality` |
 | `SubmitExplanationPageReview` | `address`、`sha256` |
 | `SuggestCatalogResources` | `q`、`resource_type`、`limit` |
-| `UpdateArchiveCandidates` | `archive_id`、`candidates` |
 | `UpdateArticleBuildSettings` | `article_id`、`compiler`、`primary_file`、`use_project_latexmkrc`、`shell_escape`、`auto_compile`、`syntax_check`、`compile_mode`、`error_handling` |
 
 ### Project 知识迁移

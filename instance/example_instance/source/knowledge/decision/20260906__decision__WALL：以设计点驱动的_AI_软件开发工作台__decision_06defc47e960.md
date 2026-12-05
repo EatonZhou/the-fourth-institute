@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-06'
 version:
-  number: 48
+  number: 50
   created_at: "2026-09-06"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T19:29:10Z"
+  updated_at: "2026-12-05T09:25:47Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -293,7 +293,7 @@ Plan 转为 Dev 成果后，成果可以继续引用原执行 Resident。删除�
 
 WALL 原生页面通过已安装功能工具 `builtin:wall` 调用工程、墙面、点、来源、文档预览、工作动作、自动推进、已读／审核与语义搜索。浏览器与 Resident 共用工具声明和 Web 业务处理函数。Resident 必须以自己的身份通过当前 Lineage 成员核验。工程、点与搜索的授权继续由各自属主判定。写操作使用幂等键，重复提交后依当前权限读取回执。
 
-下列 HTTP 路径保留既有协议。取消工程登记继续使用专用 HTTP 入口，部分完成由 `wall.unregister_pending` 回执指明。已读与审核的版本字段同样适用于 `MarkWallBlockRead` 和 `SetWallBlockReviewed`。
+取消登记部分完成时，工具返回 `wall.unregister_pending`，供调用方按同一工程续办。已读与审核的版本字段同样适用于 `MarkWallBlockRead` 和 `SetWallBlockReviewed`。
 
 页面通过 `/api/wall/projects` 读取可见工程，通过 `/api/wall/board` 读取点、模块、工作进展和操作权限，通过 `/api/wall/block` 取得单个点的完整正文。创建、编辑、任务操作和自动推进设置分别提交到 `/api/wall/create`、`edit`、`action` 和 `automation`。
 
@@ -309,7 +309,7 @@ WALL 原生页面通过已安装功能工具 `builtin:wall` 调用工程、墙�
 
 墙面与详情中的点通过布尔字段 `reviewed` 表示当前用户是否已审核该版本。客户端通过 `POST /api/wall/review` 提交 `project`、`block`、`read_revision` 和布尔值 `reviewed`，分别设置或撤销审核；登录用户也可以维护自己的记录。接口使用登录用户身份检查该点的阅读权限，保存后返回 `block`、`reviewed` 和 `read_revision`；内容标记已过期时返回错误，请用户查看最新内容后再次操作。
 
-有效登录用户可以浏览、维护内容、发起工作、登记与取消登记工程。经 ISA 的操作由权限系统按当前模板判定（decision_b820faf42218）。知识库来源另按 ResourceService 的权限处理，Portal 工程的 TAU 执行遵循 decision_8273271b67b1 的认证和运行控制规则，被测资源继续进行正式授权检查。返回的工作记录和讨论关联按当前用户选择，页面据此展示可用操作。
+有效登录用户可以按权限浏览、维护内容和发起工作。登记工程以及注销仍有父 Project 的工程，均需对该 Project 具备 `UpdateProject` 权限。经 ISA 的操作由权限系统按当前模板判定（decision_b820faf42218）。知识库来源另按 ResourceService 的权限处理，Portal 工程的 TAU 执行遵循 decision_8273271b67b1 的认证和运行控制规则，被测资源继续进行正式授权检查。返回的工作记录和讨论关联按当前用户选择，页面据此展示可用操作。
 
 语义搜索接口复用共享任务协议：
 
@@ -318,7 +318,7 @@ WALL 原生页面通过已安装功能工具 `builtin:wall` 调用工程、墙�
 | `GET /api/wall/semantic-searches` | `project`，读取当前用户可见的该工程搜索任务 |
 | `POST /api/wall/semantic-search/start` | `{project, query}`，创建后台搜索 |
 | `POST /api/wall/semantic-search/refresh` | `{project, search_id}`，重跑搜索 |
-| `POST /api/wall/semantic-search/delete` | `{project, search_id}`，软删除搜索 |
+| `POST /api/wall/semantic-search/delete` | `{project, search_id}`，删除搜索并终止在途刷新 |
 
 搜索要求当前 actor 可读该工程，并按任务 owner 与工程范围校验管理动作；登录用户可使用自己的搜索，不需要内容维护权限。工程、surface 或搜索身份不匹配时不操作其他任务。
 
@@ -374,7 +374,9 @@ WALL 的 Design 模块归属优先使用 SPEC 正式目录表；前文的正文�
 
 索引读取和写入共同使用磁盘上实际存在的文件名，根索引按大小写不敏感匹配；不同时创建大小写不同的副本。索引链接可以缓存，链接目标是否存在和是否为 Plan 在每次解析时检查。WALL 修改知识资源时携带读取正文中的版本号，版本冲突要求刷新后重试。任务按创建时间排序后截取最近记录。SocietyService 暂时不可用时保留正文详情，成员状态显示暂不可用。
 
-工程登记和取消登记分别使用 `POST /api/wall/register`、`POST /api/wall/unregister`；`GET /api/wall/test-binding` 读取设计点的测试关联。
+工程登记与注销通过 `builtin:wall` 的 `RegisterWallProject` 和 `UnregisterWallProject` 执行。删除父 Project 前须先注销其 WALL 工程。Project 改名时，指向该项目的登记随新名称迁移，并发登记按改名结果检查归属与权限。对于父 Project 已缺失的存量登记，共享域管理员可用 WALL 工程 ID 和明确匹配的 `orphaned_project_id` 注销。活动任务阻止注销。注销保留来源目录，并在移除登记的同一事务记录工程、原父 Project、调用者和所用权限。
+
+`GET /api/wall/test-binding` 读取设计点的测试关联。
 
 ## TAU 使用报告
 

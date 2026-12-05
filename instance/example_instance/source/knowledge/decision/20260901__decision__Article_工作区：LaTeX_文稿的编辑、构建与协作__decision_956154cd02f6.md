@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-01'
 version:
-  number: 70
+  number: 71
   created_at: "2026-09-01"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T04:31:37Z"
+  updated_at: "2026-12-05T09:26:07Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_6199a7a36480"
 importance: 8
 metaness: 2
 ai_generated: true
@@ -158,7 +158,7 @@ Article 与 Repo 采用一致的文件聊天操作。鼠标在源码编辑器内
 
 ### 已注销 Article 的恢复证据
 
-恢复调查通过系统脚本 `article_restore` 的 `check` 步骤（经 `RunScript` 运行，权限为所属 Lineage 的 @admin）核对原 ID、真实登记工具回执、独立登记账本与保留回执、源目录及主阅读 PDF、目标 Project 内的新目录、墓碑和清理竞争状态。该步骤只返回当前证据，固定 `can_apply=false`，不恢复文稿，不复活创建者 Resident。
+恢复调查通过系统脚本 `article_restore` 的 `check` 步骤（经 `RunScript` 运行，权限为所属 Lineage 的 @admin）核对原 ID、真实登记工具回执、独立登记账本与保留回执、源目录及主阅读 PDF、目标 Project 内的新目录、删除记录和清理竞争状态。该步骤只返回当前证据，固定 `can_apply=false`，不恢复文稿，不复活创建者 Resident。
 
 原登记回执能证明的首次登记字段与删除前最终版本分别记录。较晚 PDF、较早 LaTeX/PPT 和后续修订片段可各自作为来源；不能据此声称最终源码完整，也不能从当前执行者推断原作者。历史来源、格式或预算导致的不可展开保留为明确缺口，不等同于原始记录不存在。
 
@@ -170,7 +170,7 @@ Article 按登记 Project 的当前权限方案放置。预检展示项目祖先
 
 部分恢复后，经授权可将保留的 LaTeX 工作树接回 Article 根目录，并通过同根 `RegisterResource` 显式指定 `primary_file=main.tex`。主文稿与相对引用的 `sections/figs/refs` 保持一致；编译工作目录仍是 Article 根，不随嵌套主文件改变。同根重新登记保持原 ID、首次登记时间和已有 `recovery` 的独立副本，未携带该字段的普通登记不生成恢复事实；独立恢复审计不改写。显式主文件同步到该 ID 的构建设置，未指定的构建选项保留。恢复说明、历史快照及版本缺口继续保留，历史稿编译成功仅证明该工作树可编译。
 
-真实登记工具、墓碑及原稿清理记录可共同建立原身份依据；独立账本或回执缺失保留未知原因，冲突仍拒绝。已证原标题及首次登记时间保留，原作者、历史权限和最终稿未知不补造。恢复人、时间、候选版本与证据分别记入恢复审计。
+真实登记工具、删除记录及原稿清理记录可共同建立原身份依据；独立账本或回执缺失保留未知原因，冲突仍拒绝。已证原标题及首次登记时间保留，原作者、历史权限和最终稿未知不补造。恢复人、时间、候选版本与证据分别记入恢复审计。
 
 当前项目共享范围必须有真实有权用户对具体方案的明确决定；临时执行授权不变成永久ACL。现有精确拒绝保留，意外直接永久许可另行审查，不能声称申请者私有或旧ACL原样恢复。源完整递归版本、当前共享范围、权限和路径在最终提交重核；动作返回 `final_version_recovered=false`。按原链接能打开说明和旧材料才属于部分恢复交付，功能发布或预检成功均不等于文章恢复。脚本合同见 decision_ad3e21094f14，事务与文件归属见 decision_4aa13bc21e8e。
 

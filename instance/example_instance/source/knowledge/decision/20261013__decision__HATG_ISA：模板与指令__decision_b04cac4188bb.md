@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-10-13'
 version:
-  number: 74
+  number: 82
   created_at: "2026-10-13"
   created_by:
     user: ""
     agent: "resident_e8fc8c899f00"
-  updated_at: "2026-12-01T12:41:56Z"
+  updated_at: "2026-12-05T09:26:10Z"
   updated_by:
     user: ""
-    agent: "resident_25ac6961fafb"
+    agent: "resident_6199a7a36480"
 importance: 8
 ai_generated: false
 links:
@@ -502,7 +502,7 @@ Family 配方 role_templates 按角色键引用同一模板 ID；新组装解析
 
 名册同步仅刷新显式 Family 引用，保留用户编辑的事件参数、脚本确认和内部连线。已撤职责及单独删除的结构不自动重建；显式 ApplyTemplate 可从角色源重装缺失职责，复用原 Resident，不覆盖其他职责／记忆。周期回顾与独立回顾安装互斥，撤下后可显式重装，共享完成事件仍单份。角色整体撤除使用 Unfamilize／DeleteFamily 的停止与在途任务检查，通用删除／拆框不能绕过。已受理任务继续由原冻结意图和原请求生命周期负责，本地撤销不撤销服务端投递。
 
-Router／Steward 接口保持原协议：target 仅本层直属成员或本 Family Steward，嵌套 Family 经门面；输出 target／confidence／scope／continue_previous 或 disposition:notice。忙碌不等于缺口；缺口由 Steward 复核后调用 RelayMessage、失败未转交的请求用 RequeueMessage 重开、必要改派 reassign 与完成归档 ResolveRelayedRequest 各保留原意义与理由。低置信复核可能已转交，不能重复 relay。原请求、角色任务、成员副本 ID 不混用；取消不复活，重复重试保持原 ID，冻结唯一上一轮、缺失 null 与按需 GetRelayContext 均不变。角色名称不授予权限，不开启 Router／Steward 逐轮摘要任务。
+Router／Steward 接口保持原协议：target 仅本层直属成员或本 Family Steward，嵌套 Family 经门面；输出 target／confidence／scope／continue_previous 或 disposition:notice。忙碌不等于缺口；缺口由 Steward 复核后调用 RelayRequest、失败未转交的请求用 RequeueMessage 重开、必要改派 ReassignRequest 与完成归档 ResolveRelayedRequest 各保留原意义与理由。低置信复核可能已转交，不能重复 relay。原请求、角色任务、成员副本 ID 不混用；取消不复活，重复重试保持原 ID，冻结唯一上一轮、缺失 null 与按需 GetRelayContext 均不变。角色名称不授予权限，不开启 Router／Steward 逐轮摘要任务。
 
 ### 工坊模板上下文、外部绑定与唯一 Family（2026-11-26）
 
@@ -510,7 +510,7 @@ Router／Steward 接口保持原协议：target 仅本层直属成员或本 Fami
 
 职责层呈现真实原语及连线；角色/组织层以模板实际拥有的 Resident 和必需接口呈现，内部职责由 Resident Menu 逐项进入局部图。单角色展开后，在图上该 Resident 边界提供收起控件；Menu 的展开／收起文案和状态来自同一面板展开集合。工具栏支持全部展开／全部收起，并以 mixed 状态反映部分展开。角色之间和多面板互不串状态；展开、收起、局部图与相机都只是视图，不 dirty、不进入正文历史。菜单适配当前模板草稿，名称、指南、触发提示词、分层记忆和节点配置沿现有 schema 编辑并进入同一 Undo/Redo/Save/Save As 链；无效 JSON 保留和保护。模板上下文不实例化 live Resident 控制器、不伪造 ID 查询状态、设置或注入预览；会话、运行、Mailbox 与 Harness 禁用。结构配方的拓扑写入能力仍由既有契约决定。每条职责以原可编辑 title 为唯一的一句话说明，描述起因、行动与结果；Router 默认为“门面收到消息后，将消息路由到最合适的成员处”，Steward 逐条按真实行为补齐，Event 短标题仍描述事件。仅更新未定制的内置默认，不猜测重写自定义文字。Resident 悬停和键盘焦点自动展示全部实际职责的一条一句有序清单，过长可滚动，空职责诚实显示空态；鼠标可移入卡片，触屏及菜单有等价入口。清单、Menu、当前草稿与撤销重做同源，不请求虚构 live 数据、不抢节点拖动或双击，多面板隔离。
 
-组织对角色保持源引用。菜单显示职责和记忆来源；修改共享角色经未保存保护进入源模板，或显式另存并改引用。Family Save 不暗中保存角色来源。Router 视图使用 Family 的真实 facade_inbox、router Effect、Router Resident、relay 和 route_relay，按门面事件→Router 选人／直达→转交成员集合呈现。relay 与 route_relay 在展示归属上纳入 Router 路由职责，运行所有权、ID、脚本及单份共享结构保持。Effect 中 DeliverMessage／RelayMessage 等动作以 presentation.interactions 展示为有用途标签的关系，不写入 program.wires，也不构造可执行连线。默认收起视图显示门面单绑定、Router、成员集合，Steward 是有招募／路由复核用途的外部接收方；未用 family／member_done 不补圈。展开时独立显示真实事件节点“门面收到消息”（facade_inbox，resident.message_received），由门面单绑定虚线圈经 watch 关系指向事件，再由原 route 连线进入 Family Router Effect，继续呈现 Router Resident、转交所选成员 Effect 和成员集合。watch 仅为订阅用途的展示关系，不增加运行连线；收起时事件继续归并门面，保持原收起视图与 Family 安装布局。展开显示真实两段 Effect 和中间 Router Resident，支持单角色再收起。预览中的 body.presentation 是派生的归属/绑定/局部图元数据，不是一份独立可写正文，也不改变编译或投递。Router Effect 的 route 调用参数必须包含同一 Family 的 steward，供直达目标不可用分支使用；新建、既有角色职责 reconcile 及既有标准定义归一都补齐缺失项，保留既有 ID、脚本和自定义值，不重建已撤下结构。空的旧绑定会导致 DeliverMessage 的 resident_id 为空并被正式指令拒绝；修复只补参数，不改变原请求、取消、续谈、权限或幂等协议。
+组织对角色保持源引用。菜单显示职责和记忆来源；修改共享角色经未保存保护进入源模板，或显式另存并改引用。Family Save 不暗中保存角色来源。Router 视图使用 Family 的真实 facade_inbox、router Effect、Router Resident、relay 和 route_relay，按门面事件→Router 选人／直达→转交成员集合呈现。relay 与 route_relay 在展示归属上纳入 Router 路由职责，运行所有权、ID、脚本及单份共享结构保持。Effect 中 DeliverMessage／RelayRequest 等动作以 presentation.interactions 展示为有用途标签的关系，不写入 program.wires，也不构造可执行连线。默认收起视图显示门面单绑定、Router、成员集合，Steward 是有招募／路由复核用途的外部接收方；未用 family／member_done 不补圈。展开时独立显示真实事件节点“门面收到消息”（facade_inbox，resident.message_received），由门面单绑定虚线圈经 watch 关系指向事件，再由原 route 连线进入 Family Router Effect，继续呈现 Router Resident、转交所选成员 Effect 和成员集合。watch 仅为订阅用途的展示关系，不增加运行连线；收起时事件继续归并门面，保持原收起视图与 Family 安装布局。展开显示真实两段 Effect 和中间 Router Resident，支持单角色再收起。预览中的 body.presentation 是派生的归属/绑定/局部图元数据，不是一份独立可写正文，也不改变编译或投递。Router Effect 的 route 调用参数必须包含同一 Family 的 steward，供直达目标不可用分支使用；新建、既有角色职责 reconcile 及既有标准定义归一都补齐缺失项，保留既有 ID、脚本和自定义值，不重建已撤下结构。空的旧绑定会导致 DeliverMessage 的 resident_id 为空并被正式指令拒绝；修复只补参数，不改变原请求、取消、续谈、权限或幂等协议。
 
 外部虚线圈仅投影模板完整组件／职责实际监听、作用或执行配置显式引用的接口，穿透收起职责和组合；每个可见接口保留使用组件与路径依据，不以 bindings 配置项存在或提示词中提及为依据。未使用安装上下文保留配置但不补节点／假连线，Router 未消费的 member_done 不显示，Steward 的共享事件消费仍保留。真实使用而尚未绑定的端口仍显示，集合保持单个集合端点。目标、成员集合、peer、所属 Family 与共享对象保留稳定 key、类型、方向、单/多和必需性；纯执行参数引用明确标为 reference，不伪称监听输入；不伪装为自有 Resident 或 Lineage Leader。外部占位打开绑定信息；只有实际拥有的 Resident 打开模板 Menu。预览、局部图及拖放共用投影/布局，职责拖出保留原语，角色/组织默认收起。可见目标锚点经同一相机吸附已有 Resident；集合映射真实选择，不创建伪成员；取消无副作用。Family 正式落地位置从同一角色组合投影推导。
 
@@ -572,3 +572,35 @@ Save、Save As、发布仍在顶栏。信息卡里的修改与图、Menu、JSON 
 **交办只放可复用的 prompt；扩展想法与扩展方案归入 Seed。** 交办模板拖到聊天输入框或 Resident 上，补齐中括号内容后发送，不建立任何图结构。扩展想法、扩展方案做的事就是 Seed：从一个 Resident 生成若干候选，保留来源。它们不再作为模板出现在工具箱，改为 Seed 原语的生成预设：插入 Seed 并连到一个 Resident 时，选择“想法”或“方案”、填写数量和任务说明，平台按现有方式派出探索者并产生候选 Seed。没有模板在用的脚本类交办取消；需要“点一下执行一段指令”的，用带手动触发事件的职责模板表达。
 
 角色和组织在 `body.duties` 中按顺序保存 `{key, title, parameters, body}`。施加的职责实例在 `duty.parameters.source` 记录持有模板 ID、版本和 `duty_key`。固定生成的个人结构模板在 `body.source_duty` 记录这三个字段。组织仍以 `role_templates` 引用角色。Seed 检查器从已连接的候选来源 Resident 生成候选，调用 `GenerateSeedCandidates(lineage_id, seed_id, preset, count, task)`，其中 `preset` 为 `idea` 或 `plan`，数量为 1 到 12。
+
+## 更新（2026-12-02）：工坊流控栏、全界面工具栏、黑板与判断节点样式、图例与交办弹卡
+
+本节记录已确认的设计更新，依据 decision_13725a7900f6 同日更新节，落地任务见 plan_77bc20604d07。与前文“原语条只有一组”“原语条仅在结构图视图出现”“Agent Loop 在组织分组”“选中交办切换整页编辑器”冲突时，以本节为准；整体改写前文前保留原文。
+
+1. **工具栏常驻与“流控”分栏**：工坊顶部工具栏分为“原语”（Resident、Event、Effect、Seed、黑板）与“流控”（Filter、Selector、Reducer、Loop）两栏，在职责、角色、组织及列表／JSON 视图下均常驻显示。本人可编辑副本在结构图及角色／组织内嵌职责单图中可直接插入，在角色／组织总览图中拖入或点击可基于该节点新建内嵌职责或组织职责；内置或他人只读模板点击／拖入提示先 Save As；非图视图下按钮置灰并提示切回图视图。内置 `agent_loop`（循环评审）从左栏“组织”目录移出，已施加的既有 Function Block 继续正常运行。
+2. **流控判断节点契约**：流控栏拖入的元素不新增运行时组件类型，底层仍为标准 `roles`（Resident）或 `components(kind="effect")`（Effect），附加轻量外观标记 `control_kind`（`filter`、`selector`、`reducer`、`loop`）与对应的端口／连线预设（Filter 多入单出 `output:pass`、Selector 命名多分支、Reducer 多入 `all_arrived` 单出、Loop `output:continue` 带 `max_traversals` 与 `output:done` 回退）。画布以紧凑小判断节点渲染；双击弹出设置面板，可切换 Resident（语义）与 Effect（程序），自动提供默认过滤／选路／汇聚／循环提示词或脚本并展示真实节点 ID（模板内为 key，施加后为 `resident_*` 或 `effect_*`），供用户或工坊助手直接修改。
+3. **黑板样式与原语视觉层级**：黑板在 HATG 与工坊共用样式中改为紧凑深色木框小黑板造型（带底部粉笔槽装饰），明显小于 Resident 卡片，并整体理顺 Resident、Event、Effect、Seed、黑板与流控判断节点的视觉区分度。
+4. **工坊左下角图例与连线宽命中区**：工坊画布左下角、工坊助手默认位置旁新增与 HATG 画布同款的悬停图例按钮与弹层；共用连线增加透明宽命中轨迹，悬停连线附近即可平稳显示标签与提示。
+5. **交办弹卡**：左栏单击或商店预览 `prompt` 交办模板时，不卸载、不替换底层画布与顶部工具栏，改为在画布之上弹出尺寸适中的交办卡片，独立维护未保存确认、编辑、Save／Save As／发布／删除／安装及工坊助手草稿回传。
+
+交办卡片拥有独立的草稿与未保存确认。用户按 Escape 或改选模板时可以取消关闭并继续编辑，画布保留当前相机、选择及撤销历史。在列表和 JSON 视图中，原语、流控两组共九项均显示为禁用。可编辑副本中新增的内嵌职责有独立的职责 key，施加时为其中声明的新建角色分配真实 Resident ID。
+
+## 更新（2026-12-02 补充）：流控节点梯形带引脚契约与 Loop 环形组合
+
+本节补充同日更新节，依据 decision_13725a7900f6 同日补充节，落地任务见 plan_37518a92a511。与上一节中“四个流控均为单节点矩形判断卡”冲突时，以本节为准。
+
+1. **梯形带引脚呈现与可配置输入／输出数**：Filter、Selector、Reducer 在工坊与 HATG 共用 SVG 梯形主体与左右水平伸出的可见引脚线（Filter／Reducer 默认 2 进 1 出左宽右窄，Selector 默认 1 进 2 出左窄右宽）。`control_settings` 新增受控整数字段 `input_count`（1–16）与 `output_count`（1–16，与 `branches` 联动），双击流控设置面板可直接修改输入／输出数量与分支名，被裁引脚存在连线时阻止缩减。
+2. **Loop 四要素闭合环形组合**：顶部「流控」栏保留 Loop 快捷入口；点击或拖入时一次性插入由 Target 节点（`from: "target"`）、执行节点（`from: "new"`）、梯形判断节点（1 进 2 出：`continue`／`done`）及下方回环线上常驻可视化计数器（`max_traversals`／`traversal_group`，`done` 为 `limit_fallback_for`）构成的完整闭合环，支持一步 Undo 与多实例 key 自动去重。既有已保存的单节点 `control_kind: "loop"` 继续兼容展示与编辑。
+
+Loop 的工坊插入与 HATG 施加共用同一份结构声明。工坊插入可一步撤销，HATG 施加时把目标空位绑定到所选 Resident，并以本次新建的执行 Resident ID 作为默认次数分组。未连出的 done 是可接线出口；后续从它创建的触发线自动带上同组回退配置。
+
+## 更新（2026-12-03）：紧凑流控梯形与单击流控专属检查器
+
+本节补充 2026-12-02 补充节，依据 decision_13725a7900f6 同日更新节，落地任务见 plan_c8004cbbb591。
+
+1. **流控梯形紧凑化**：Filter、Selector、Reducer 及 Loop 判断节点总宽收窄至约 88–94px（梯形主体约 56–62px，基础高约 34–38px），移除梯形内部图标及「程序／语义」「⋈ 程序」副字，仅居中显示小号单行短名称与左右可见引脚短线。
+2. **单击直达流控检查器与去文字化**：单击带 `control_kind` 的节点直接打开流控专属检查器卡片（不再要求双击才能切执行方式或调端口数），顶部以 `Effect | Resident` 分段按钮切换实例化方式，中段用带实时微型梯形示意图的步进器配置输入／输出数量，并预填默认用途说明而非留空。流控与通用原语检查器（Effect、Event、Seed、黑板等）移除大段教学说明文字，仅保留简洁标签、视觉控件、动态状态徽章与错误反馈。
+
+可选的 control_settings.description 保存流控用途，旧节点打开时按流控类型预填。control_settings.confirm_by 记录候选脚本的确认人偏好。编辑已有 Effect 的脚本时，保存设置生成候选脚本，运行版本在确认后替换。模式转换沿用 ConfigureFlowControl 的权限、版本和连线检查。
+
+2026-12-04 补充：Filter、Selector、Reducer 的输入／输出引脚统一采用自动编号 `in_1..in_N`（`invoke:in_N`）与 `out_1..out_M`（`output:out_M`），默认脚本与提示词同步改用 `out_1`、`out_2` 等默认出口名；Loop 判断节点继续固定为 `continue` 与 `done`。流控检查器卡片移除手工填写分支名的输入框，仅保留输入／输出数量步进器与端口编号提示。自定义出口名仍可在 Effect 脚本、Resident 提示词或 JSON 中直接书写，运行时校验与既有旧节点保持完全兼容，已连线引脚在缩减数量时仍受保护。

@@ -11,14 +11,13 @@ from management_common.domain_database import DomainDatabase
 from management_common.postgres.database import PostgresDatabase
 from management_portal.features.chatroom import backend as chatroom_backend, store as chatroom_store; from management_portal.features.home_report import store as home_report_store
 from management_portal.features.notice_board import backend as notice_board_backend, store as notice_store; from management_portal.features.projects import map_store as research_map_store
-from management_portal.features.deliverable_archive import deliverables; from management_portal.resources import registry_store
+from management_portal.resources import registry_store
 
 
 READERS = {
     "direction": research_map_store.permission_records,
     "notice": notice_board_backend.resource_records,
     "chatroom": chatroom_backend.resource_records,
-    "deliverable": deliverables.permission_records,
     "report": home_report_store.permission_records,
 }
 
@@ -36,9 +35,7 @@ def installed_facts():
                   ("chatroom_0123456789ab", "alice", '{"text":"private text"}'))
         c.execute("INSERT INTO members VALUES (%s,%s)", ("chatroom_0123456789ab", "bob"))
     store = registry_store.get_registry_store()
-    with store.writer("deliverable", "report") as writer:
-        writer.put("deliverable", "deliverable_0123456789ab",
-                   {"resource_id": "deliverable_0123456789ab", "created_by": "alice"})
+    with store.writer("report") as writer:
         writer.put("report", "report_0123456789ab",
                    {"resource_id": "report_0123456789ab", "created_by": "alice", "revisions": ["private text"]})
     return store

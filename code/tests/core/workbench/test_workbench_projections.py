@@ -1494,34 +1494,6 @@ def test_generation_queue_expiry_and_deletion(store, monkeypatch):
     handlers.expire_generation('pending', {}, 'deadline')
     assert runtime.generation('pending', 'alice')['status'] == 'cancelled'
 
-def test_offline_generation_migration_preserves_original_outcome(store):
-    import psycopg
-    from psycopg.rows import dict_row
-    from management_common.portal.database import _database_schema, portal_database_url
-    from scripts.migrations.unified_tasks_workbench import migrate
-
-    gens = f'"{store.database.schema}".generations'
-    tasks = f'"{_database_schema("business_tasks")}".tasks'
-    with psycopg.connect(portal_database_url(), row_factory=dict_row) as conn:
-        conn.execute(f"""ALTER TABLE {gens} ADD actor text, ADD status text, ADD error text,
-            ADD created_at timestamptz, ADD input_state text, ADD input_updated_at timestamptz,
-            ADD input_error_json jsonb, ADD resident_state_json jsonb""")
-        conn.execute(f"""INSERT INTO {gens}(id,actor,status,error,workbench_id,created_at,receipt_json)
-            VALUES ('old','alice','conflict','baseline changed',%s,'2020-01-01T00:00:00Z','{{"request_id":"old"}}'),
-                   ('orphan','resident_123','running','','removed','2020-01-02T00:00:00Z',NULL)""", (APP,))
-        conn.execute(f"UPDATE {gens} SET status='unknown' WHERE id='old'")
-        with pytest.raises(ValueError, match="Unknown generation status"):
-            migrate(conn)
-        conn.execute(f"UPDATE {gens} SET status='conflict' WHERE id='old'")
-        assert migrate(conn) == 2
-        assert migrate(conn) == 0
-        orphan = conn.execute(f"SELECT state,actor FROM {tasks} WHERE kind='workbench.generation' AND task_id='orphan'").fetchone()
-        assert orphan == {"state": "cancelled", "actor": "resident_123"}
-    job = store.job("old", "alice")
-    assert (job["created_by"], job["status"], job["error"]) == ("alice", "conflict", "baseline changed")
-    assert job["receipt"] == {"request_id": "old"} and job["created_at"] == "2020-01-01T00:00:00Z"
-
-
 def test_generation_view_reads_current_input_as_viewer(monkeypatch):
     job = {"id": "gen", "resident_id": RESIDENT, "message_id": "m", "status": "running", "created_by": "owner"}
     states = ["queued", "running"]

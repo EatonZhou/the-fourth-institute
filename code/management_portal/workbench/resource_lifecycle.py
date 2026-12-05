@@ -107,7 +107,7 @@ def release_resource(resource_id: str, *, actor: str) -> set[str]:
         from management_portal.resources.directory.registrations import is_deleted
         # A Workbench can be removed in the same Project transaction as the
         # discussed resource. Its roles are already absent: requiring a read
-        # of that tombstoned app would keep the release outbox pending forever.
+        # of that deleted app would keep the release outbox pending forever.
         # A denied or unavailable live app still fails and retains the retry.
         if app_id and not is_deleted(app_id):
             from .service import get_service

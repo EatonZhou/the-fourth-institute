@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-04'
 version:
-  number: 11
+  number: 12
   created_at: "2026-09-04"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T04:31:42Z"
+  updated_at: "2026-12-05T04:54:49Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_6199a7a36480"
 importance: 8
 metaness: 2
 ai_generated: true
@@ -25,9 +25,8 @@ links:
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/notifications/file_watch.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/workbench/integration/resource_index_backend.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/shared/resource_index_refresh.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/knowledge_archive_projection.py
   - /opt/tfi/the-fourth-institute-dev/code/tests/core/resources/test_resource_index_backend.py
-  - /opt/tfi/the-fourth-institute-dev/code/tests/core/resources/test_knowledge_archive_projection.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/static/knowledge_board_archive.js
   related:
   - decision_ecf0f2b2de28
   - decision_96a887d83e8a
@@ -38,15 +37,16 @@ links:
   supersedes: []
   derived_from: []
 ---
+
 # Portal 本地文件变化观察与投影失效机制
 
-Portal 的一部分数据以文件形式保存在共享目录中，例如 Skill 包、论文清单、项目知识和各类登记表。这些文件可能由 Portal 之外的命令行工具、Resident 或其他服务直接修改。为了让资源列表、搜索结果和知识归档页面及时反映这些修改，Portal 观察相关目录的文件变化，通知负责这些数据的组件重新读取。
+Portal 的一部分数据以文件形式保存在共享目录中，例如 Skill 包、论文清单、项目知识和各类登记表。这些文件可能由 Portal 之外的命令行工具、Resident 或其他服务直接修改。为了让资源列表和搜索结果及时反映这些修改，Portal 观察相关目录的文件变化，通知负责这些数据的组件重新读取。
 
 本篇说明文件变化怎样被发现、交给谁处理，以及漏掉变化时怎样补回。文件内容由负责它的组件解释；变化怎样送到浏览器见 decision_abaedeefca6f。
 
 ## 必要概念
 
-- **投影**：负责某类数据的组件为搜索、列表或页面显示整理出的副本，可以随时从源文件重新生成。本篇的投影有两个：ResourceService 的资源索引（decision_8dc6b3d03ca7）和知识归档页面。**投影失效**指副本可能已经过时，需要重新读取源文件。
+- **投影**：负责某类数据的组件为搜索、列表或页面显示整理出的副本，可以随时从源文件重新生成。ResourceService 的资源索引（decision_8dc6b3d03ca7）就是这样的投影。**投影失效**指副本可能已经过时，需要重新读取源文件。
 - **inotify**：Linux 内核提供的文件变化通知接口。进程为一个目录登记**观察项**，目录中发生创建、写入完成、移动、删除等事件时，内核通知进程。一个观察项只覆盖一层目录，子目录需要分别登记。
 - **队列溢出（overflow）**：内核的事件队列满了，一部分事件已经丢失，无法知道具体漏掉了哪些路径。
 - **指纹**：由源文件的元数据或内容摘要算出的标识，指纹不变说明源文件没有变化。
@@ -58,7 +58,6 @@ Portal 的一部分数据以文件形式保存在共享目录中，例如 Skill 
 | --- | --- | --- |
 | 文件观察器 `RecursiveFileChangeWatcher` | 为目录登记 inotify 观察项，把内核事件转换成“某路径可能变了”或“事件已溢出”两种回调 | `notifications/file_watch.py` |
 | 资源索引的适配器层 `AdapterLayer` | 判断变化路径属于哪个资源适配器，重新扫描并更新资源索引；在 ResourceService 进程中运行 | `resource_index_refresh.py` |
-| 知识归档观察 | 把归档目录中的变化转换成知识归档页面的变化通知；在 Portal Web 进程中运行 | `knowledge_archive_projection.py` |
 | 显式变化提示 `resource.notify_source_changed` | 写入者主动告诉 ResourceService 某个来源变了 | `resources/service.py` |
 
 资源适配器负责扫描一类来源并转换成统一的资源记录。ResourceService 组装基础适配器与已安装功能通过 `resource.index_adapters` 提供的适配器；可选功能未安装时不参与扫描。适配器的数据表示与索引职责见 decision_8dc6b3d03ca7，文件观察器只根据当前启用适配器声明的路径分派变化。
@@ -108,7 +107,7 @@ sequenceDiagram
 
 **停止。** `stop()` 设置停止标志、关闭 inotify 句柄，最多等待线程 2 秒。
 
-**回调出错。** `on_change` 或 `on_overflow` 抛出异常时，线程记录错误后结束，之后不再报告事件。资源索引仍由定期核对补回变化；知识归档观察器没有这项定期核对，页面重新读取归档文件取得当前状态。进程重启后可重新建立观察器。
+**回调出错。** `on_change` 或 `on_overflow` 抛出异常时，线程记录错误后结束，之后不再报告事件。资源索引仍由定期核对补回变化。进程重启后可重新建立观察器。
 
 **状态：**
 
@@ -147,25 +146,14 @@ sequenceDiagram
 
 **显式提示的等待。** `resource.notify_source_changed` 的参数 `kind` 取 `created`、`updated`、`deleted`、`moved` 或 `unknown`，至少要给出路径、资源 ID 或资源类型之一。`wait` 为真时，调用方最多等待 `timeout` 秒（默认 30 秒），直到相关适配器刷新完成。
 
-## 知识归档
-
-知识归档的任务文件保存在 `KNOWLEDGE_ARCHIVE_ROOT`（默认为 features 区域的 `knowledge_archive_jobs/`）下，每个任务目录为 `<用户>/<归档 ID>/`。Portal Web 在第一次打开浏览器事件流 `/api/events` 时建立一个递归观察器；根目录不存在时不建立。
-
-- 变化路径位于根目录下且至少有两层时，前两层分别是任务所属用户和归档 ID，其余部分作为变化字段；变化的是任务目录本身时，字段为 `job`。
-- 字段以 `.tmp` 结尾或包含以点开头的路径段时忽略，避免把原子写入过程中的临时文件当成完成状态。
-- 其余变化发布为页面数据通知：页面数据名 `knowledge-archive`，目标为归档 ID，`actor` 为任务所属用户（只有这个用户能收到），`fields` 为变化字段。
-- 事件溢出时发布目标为 `snapshot`、字段为 `filesystem-overflow` 的通知，不带用户，所有登录用户的归档页面重新读取。
-
-这些通知直接写入 Portal Web 进程内的通知中心，不经过 NATS。归档文件本身是恢复依据：通知丢失时，页面重新读取即可得到当前状态。
-
 ## 故障与恢复
 
 | 情况 | 影响 | 恢复方式 |
 | --- | --- | --- |
-| 目录在建立观察器时不存在 | 这个目录没有被观察 | 资源索引在下一次全量扫描后补充并由定期核对补回；知识归档根目录出现后，再次打开事件流时重试建立观察器 |
+| 目录在建立观察器时不存在 | 这个目录没有被观察 | 资源索引在下一次全量扫描后补充并由定期核对补回 |
 | 单个文件事件丢失 | 对应的资源记录暂时过时 | 定期核对按指纹发现并刷新 |
-| 内核事件队列溢出 | 不知道漏掉了哪些路径 | 资源索引全量扫描所有适配器；知识归档页面重新读取 |
+| 内核事件队列溢出 | 不知道漏掉了哪些路径 | 资源索引全量扫描所有适配器 |
 | 被观察的目录被删除或移动 | 内核移除观察项 | 记录被清理；来源重新出现后，由全量扫描后的目录补充或进程重启恢复观察 |
-| 回调出错 | 观察线程结束，`last_error` 记录原因 | 资源索引继续定期核对；知识归档页面重新读取文件。进程重启后恢复观察 |
+| 回调出错 | 观察线程结束，`last_error` 记录原因 | 资源索引继续定期核对。进程重启后恢复观察 |
 | Portal 停机期间文件被修改 | 没有文件事件 | 资源索引在进程启动时核对全部来源 |
 | 浏览器错过变化通知 | 页面暂时显示旧内容 | 浏览器重新连接事件流或重新读取 |

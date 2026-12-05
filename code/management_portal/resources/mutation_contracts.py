@@ -158,6 +158,16 @@ def prepare_mutation_contract(schema: Mapping[str, Any]) -> dict[str, Any]:
     return schema
 
 
+class ResourceMutationValidationError(ResourceOperationError):
+    commit_state = "not_committed"
+
+    def __init__(self, resource_type, operation, errors):
+        super().__init__("invalid_argument", errors[0]["message"], 400, details={
+            "resource_type": resource_type, "operation": operation, "errors": errors,
+            "domain_committed": False,
+        })
+
+
 def _pointer(path):
     return "".join("/" + str(p).replace("~", "~0").replace("/", "~1") for p in path)
 

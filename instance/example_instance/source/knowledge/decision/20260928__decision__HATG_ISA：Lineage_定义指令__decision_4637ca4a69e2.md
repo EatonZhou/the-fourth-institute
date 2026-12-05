@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-28'
 version:
-  number: 61
+  number: 63
   created_at: "2026-09-28T10:45:00Z"
   created_by:
     user: "weihao"
     agent: "resident_2a1fc6cd272d"
-  updated_at: "2026-12-02T21:04:00Z"
+  updated_at: "2026-12-05T09:25:57Z"
   updated_by:
     user: ""
-    agent: "resident_83d75ad3a6c7"
+    agent: "resident_6199a7a36480"
 importance: 8
 metaness: 2
 ai_generated: false
@@ -22,6 +22,7 @@ links:
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/isa/definition.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/program.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/handoff_backend.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/state_inventory.py
   related:
   - decision_8838269736d3
   - decision_7ef392b5f60d
@@ -35,13 +36,14 @@ links:
   - decision_898b8911a2ff
   - thinking_ca8f397a47de
 ---
+
 # HATG ISA：Lineage 定义指令
 
-Lineage 定义指令创建、读取、修改和删除 Lineage，以及 Lineage 中的组件、连线、候选 Fork、工作区交接和碎片；保存画布坐标；检查定义能否编译运行；一次提交多项修改。所有指令共同遵守的调用格式、执行流程和错误语义见 decision_898b8911a2ff。
+Lineage 定义指令创建、读取、修改和删除 Lineage，以及 Lineage 中的组件、连线、候选 Fork和工作区交接；保存画布坐标；检查定义能否编译运行；一次提交多项修改。所有指令共同遵守的调用格式、执行流程和错误语义见 decision_898b8911a2ff。
 
 ## 操作的对象
 
-- **Lineage**：一组 Resident 及其协作关系组成的可操作对象。一个 Lineage 保存元数据（名称、说明、所属项目与 Leader）、成员节点、组件、连线、工作区交接关系、Function Block 实例和碎片。每次修改后 Lineage 的变化计数（revision）加一。成员、组件和 Function Block 实例在画布上的坐标是所有协作者共享的布局，单独记录变化计数 `layout_revision`。Lineage 不分类型，没有类型字段；它在五层组织中的位置由 Principal 层级表达（decision_6591e7793116）。Lineage 聚合保存什么见 decision_6fc653d55c79。
+- **Lineage**：一组 Resident 及其协作关系组成的可操作对象。一个 Lineage 保存元数据（名称、说明、所属项目与 Leader）、成员节点、组件、连线、工作区交接关系、Function Block 实例。每次修改后 Lineage 的变化计数（revision）加一。成员、组件和 Function Block 实例在画布上的坐标是所有协作者共享的布局，单独记录变化计数 `layout_revision`。Lineage 不分类型，没有类型字段；它在五层组织中的位置由 Principal 层级表达（decision_6591e7793116）。Lineage 聚合保存什么见 decision_6fc653d55c79。
 - **成员节点**：Lineage 中每个 Resident 对应一个节点。节点随 Resident 的创建和删除自动出现和消失，由 Resident 指令（decision_d19b9909a674）管理。
 - **组件**：Lineage 中负责事件、动作和候选处理的对象。组件类型如下，各类型的配置、端口和运行规则见 decision_4adcc1ff2f2c：
 
@@ -58,7 +60,6 @@ Lineage 定义指令创建、读取、修改和删除 Lineage，以及 Lineage �
 - **连线（wire）**：有向的激活路线或对象绑定。`route` 从输出端口连接接收者的输入端口，传输含 Message、Events 或两者的 Packet；`target` 从 Effect 的具名端点指向对象；`watch` 从观察事件源的 `watch` 端点指向被观察对象。对象绑定不设置目标端口。画布、指令参数和数据库的 source/target 含义一致。
 - **候选 Fork**：从一个 Resident 指向一个 Seed 的关系，类型为 `candidate_fork`：Seed 的候选从这个 Resident 的工作出发，采纳 Seed 时 Fork 这个 Resident，这条关系随之变成到新 Resident 的继承关系。它是 Lineage 中唯一以 Seed 为终点的关系，一个 Seed 最多一条。
 - **工作区交接（Workspace Handoff）**：Lineage 中两个 Resident 之间的一条交接关系，说明把来源工作区的哪些内容、用直接引用、文件复制或 Git worktree 中的哪种方式交给目标 Resident。
-- **碎片（fragment）**：Lineage 上暂存的想法、参考文字、图片引用和分层待办（decision_4adcc1ff2f2c“碎片与分层待办”）。每个碎片有自己的 ID、正文和图片引用，属于定义的一部分，修改时推进 revision。
 
 事件源、Effect 等组件的增加、删除和配置修改都使用 `ApplyLineageChanges`，例如让一个 Resident 每天定时开始工作，就是在一次提交中 create 一个 `time.reached` 事件源，再 create 一条 route 连线把它连到该 Resident 的 Invoke 端口并写明任务。
 
@@ -84,7 +85,7 @@ Lineage 定义的合并提交、显式 `expected_version`、冲突详情和多 L
 | --- | --- | --- | --- |
 | `CreateLineage` | 是 | 创建一个新的 Lineage，并分配独立的 Lineage ID。 | 对 `project_id` 有 @contributor |
 | `GetLineage` | 否 | 读取完整的 Lineage 定义 | 对 `lineage_id` 有 @viewer |
-| `UpdateLineage` | 是 | 修改 Lineage 的元数据、头像或碎片 | 对 `lineage_id` 有 @contributor；指定 `changes.project_id` 时，对目标项目有 @admin |
+| `UpdateLineage` | 是 | 修改 Lineage 的元数据、头像 | 对 `lineage_id` 有 @contributor；指定 `changes.project_id` 时，对目标项目有 @admin |
 | `UpdateLineageLayout` | 是 | 保存画布坐标 | 对 `lineage_id` 有 @contributor |
 | `DeleteLineage` | 是 | 删除一个 Lineage | 对 `lineage_id` 有 @admin |
 | `ListComponentTypes` | 否 | 读取可用的组件类型与事件类型 | 对“共享”有 @viewer |
@@ -138,13 +139,12 @@ Lineage 不保存待确认的修改方案。需要先让人确认的团队结构
 
 ### `UpdateLineage`
 
-**修改 Lineage 的名称、说明、所属项目、Leader、头像或碎片。**
+**修改 Lineage 的名称、说明、所属项目、Leader、头像。**
 
-- 参数：`lineage_id`、`changes`。`changes.fragments` 是碎片的完整新列表：每项 `{id?, content, attachments?}`，省略 `id` 的是新碎片，列表中不再出现的碎片被删除。`changes.avatar` 为 `{"sprite_index": 0–41}`、`{"upload_id": …}`（`CreateUpload` 用途 `avatar` 的已完成上传）或 `null`（回到名称首字）；头像保存在定义之外，只改头像不产生新的定义 revision（decision_5bc3fdfc7eec）。DeleteLineage 同时删除头像。
-- 结果：修改后的元数据与碎片。
+- 参数：`lineage_id`、`changes`。`changes.avatar` 为 `{"sprite_index": 0–41}`、`{"upload_id": …}`（`CreateUpload` 用途 `avatar` 的已完成上传）或 `null`（回到名称首字）；头像保存在定义之外，只改头像不产生新的定义 revision（decision_5bc3fdfc7eec）。DeleteLineage 同时删除头像。
+- 结果：修改后的元数据。
 - 只修改名称时，成员、组件、连线和权限配置保持不变。
 - 自动任务直接使用 `leader_resident_id` 指向的 Resident，不另配置运行 User；`CreateLineage.definition` 与 `UpdateLineage.changes` 均不接受 `run_as_principal`。整条 Family 化时复用门面作为 Leader；没有成员的 Lineage 等待首个 Resident 加入后才启动新自动任务。
-- Society 页面保存碎片时携带所读定义的 revision 作为 `expected_version`。另一处先改了定义时，这次保存以 `instruction.conflict` 拒绝，页面重新读取后由用户再保存，不会用旧列表覆盖别人刚写的碎片。
 
 ### `UpdateLineageLayout`
 

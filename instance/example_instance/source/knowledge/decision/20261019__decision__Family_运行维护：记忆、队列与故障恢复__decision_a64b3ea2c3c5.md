@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-10-19'
 version:
-  number: 43
+  number: 44
   created_at: "2026-10-19"
   created_by:
     user: ""
     agent: "resident_4b1da6140cf2"
-  updated_at: "2026-12-01T13:28:37Z"
+  updated_at: "2026-12-05T09:26:09Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_6199a7a36480"
 importance: 8
 ai_generated: true
 links:
@@ -84,7 +84,7 @@ Steward 的处理顺序：
 1. 读取 GetMailbox、ListResidentStates，区分重复请求、可一起处理的同一事项、依赖等待、短暂忙碌与职责过宽。
 2. 在权限允许时用 MergeMailboxItems、MoveMailboxItems 整理尚未执行的相关请求。保留原作者、原文、独立诉求和取消语义；已领取输入不变，info 不参与合并。合并减少轮次，不表示实际工作量消失，也不能为降低队列数字撤销有效请求。
 3. 重读整理后的 Mailbox，按剩余工作量、可并行性、既有职责和交接成本决定串行、分流或增员。维持串行也是有效结果，摘要中保留依据，必要时安排复查。
-4. 新成员通过 CreateResident/ForkResident 与 UpdateFamily 的归属契约加入；门面原请求用 RelayMessage 的改派协议转交，其他输入明确交接，避免重复执行。私人 Family 的组织变更须经所有者确认。
+4. 新成员通过 CreateResident/ForkResident 与 UpdateFamily 的归属契约加入；门面原请求用 ReassignRequest转交，其他输入明确交接，避免重复执行。私人 Family 的组织变更须经所有者确认。
 
 Mailbox 操作和授权由 [Mailbox Design](/resource/knowledge?item=decision_15f7df737ed5) 定义，整理不会扩大原发送者权限。
 
@@ -102,7 +102,7 @@ Mailbox 操作和授权由 [Mailbox Design](/resource/knowledge?item=decision_15
 
 取消优先于恢复：原请求或当前成员副本已取消时，continue 只展示取消状态，不重新入队。保存恢复意图后发生撤回，中断续跑也不得重开或再派发路由。恢复命令自身被取消后不得继续处理。取消后的新业务意图须另行明确提交。
 
-`RelayMessage` 负责当前有效请求的转交；门面上状态为 failed 的原请求用 `RequeueMessage` 放回 queued，重新触发路由，再由 Router 流程或 Steward 调用 `RelayMessage`。重开保持原消息 ID、作者、时间、正文和附件，已取消的请求不重开，已有承接者的请求保持现状。恢复进入 routing／queued／running 只表示工作已继续，只有原请求关联的实际执行完成及真实回复才能证明成功；修复回执本身不构成业务完成。
+`RelayRequest` 负责当前有效请求的转交；门面上状态为 failed 的原请求用 `RequeueMessage` 放回 queued，重新触发路由，再由 Router 流程或 Steward 调用 `RelayRequest`。重开保持原消息 ID、作者、时间、正文和附件，已取消的请求不重开，已有承接者的请求保持现状。恢复进入 routing／queued／running 只表示工作已继续，只有原请求关联的实际执行完成及真实回复才能证明成功；修复回执本身不构成业务完成。
 
 ### 成员执行与 Session 恢复
 

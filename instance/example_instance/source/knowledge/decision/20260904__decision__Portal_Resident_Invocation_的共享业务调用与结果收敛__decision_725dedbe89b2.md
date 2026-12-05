@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-04'
 version:
-  number: 41
+  number: 42
   created_at: "2026-09-04"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T04:31:35Z"
+  updated_at: "2026-12-05T09:26:03Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_6199a7a36480"
 importance: 9
 metaness: 3
 ai_generated: true
@@ -43,7 +43,7 @@ links:
 ---
 # Portal Resident Invocation 的共享业务调用与结果收敛
 
-Portal 的很多功能需要让 AI 做一件事：深读一篇论文、给一条 Notice 分类、在知识条目旁边讨论、为 WALL 的设计点实现代码、做一次语义搜索。这些工作都由长期存在的 Resident 完成。**Resident Invocation** 是业务代码调用 Resident 的共享适配层（`management_portal/society_service/resident/handoff.py`）：业务模块提交一次任务，立即拿到可以长期追踪的句柄，也可以同步等到标准化的结果；业务模块不需要各自实现“找到或创建 Resident、投递消息、补读事件、解析回复”这一整套逻辑。
+Portal 的很多功能需要让 AI 做一件事：深读一篇论文、在知识条目旁边讨论、为 WALL 的设计点实现代码、做一次语义搜索。这些工作都由长期存在的 Resident 完成。**Resident Invocation** 是业务代码调用 Resident 的共享适配层（`management_portal/society_service/resident/handoff.py`）：业务模块提交一次任务，立即拿到可以长期追踪的句柄，也可以同步等到标准化的结果；业务模块不需要各自实现“找到或创建 Resident、投递消息、补读事件、解析回复”这一整套逻辑。
 
 本篇面向业务模块的开发者，说明调用前要提供什么、同一业务范围怎样复用同一个 Resident、等待怎样经得起断线和重启、以及业务任务与 Resident 输入各自负责什么。消息和状态的对外规则见 decision_c524c775e0be；执行链路见 decision_edc470e09f5a。
 
@@ -112,7 +112,7 @@ WALL 和资源页中的“讨论”面板用 Invocation 为“某个用户对某
 - **结果由回复消息拼成。** `observe_invocation` 读取输入状态中的最终回复 ID，再读取对应的最终回复消息：这些回复中的文本分段按换行拼成 `message`；读取到的最终回复列表放在 `messages`；回复带的用量放在 `usage`；回复通过 `artifact_reference` 引用、且内容是对象的产物放在 `response`（有多个时取最后读到的那个）。
 - **回复可能比终态晚到。** 输入的终态和回复消息分别写入。`resume_and_wait` 在输入完成后，如果回复还没全部可读（数量、ID 或内容对不上），按 0.1、0.2、0.4、0.8、1.5、2、3、4、5、8、12、15 秒的间隔重读（合计约 51 秒）；仍然读不到时抛出“观察超时”，调用方可以继续观察原输入，不能把缺失的回复当成成功的空结果。
 - **读不到回复时先确认输入还在。** 读取回复时遇到记录暂时不存在，观察层重新读取原输入：输入已失败或被取消时按终态返回；权限被拒、输入被删除按原有含义报错，不归入“回复延迟”。
-- **业务只解释结果内容。** 业务模块根据结果更新自己的对象，不自己解析另一套 Resident 运行状态。例如后台分类遇到真实失败或取消就结束，遇到观察超时继续等同一条输入；投影工坊用同一套结果读取取得回复，再核对页面或计划是否已经保存。
+- **业务只解释结果内容。** 业务模块根据结果更新自己的对象，不自己解析另一套 Resident 运行状态。例如投影工坊用同一套结果读取取得回复，再核对页面或计划是否已经保存。
 
 ## 接口
 
@@ -190,7 +190,7 @@ WALL 和资源页中的“讨论”面板用 Invocation 为“某个用户对某
 
 ## 其他后台能力使用的 Lineage
 
-- Repo 简介与提交信息生成使用 Repo 的讨论 Lineage；Notice Board 的分类由 `application_targets` 中 `notice_classifier` 一行指定的 Resident 完成。调用时把目标 Lineage 作为 `lineage_binding` 传入，已有的调用者、scope 与 Resident ID 不变，成员关系以当前 Lineage 为准。登记不存在或无法访问时明确失败，不另建团队。
+- Repo 简介与提交信息生成使用 Repo 的讨论 Lineage。调用时把目标 Lineage 作为 `lineage_binding` 传入，已有的调用者、scope 与 Resident ID 不变，成员关系以当前 Lineage 为准。登记不存在或无法访问时明确失败，不另建团队。
 - 把旧的讨论 Resident 或定时工作的 Resident 合并到新的分组时：先创建普通的目标 Lineage，用 `MoveLineageObjects` 迁移已有成员并确认工作目录迁移完成，再更新 `application_targets` 中的引用、删除空的源 Lineage。分组不引入专用的 Resident 类型或指令，也不扩大任何用户的访问权限。
 - **迁移前的身份取证。** Portal Admin 可以对自己有管理权的 Lineage 调用 `diagnose_lineage_invocations`，读出其中每个 Resident 被哪个用户的哪个 scope 关联、对应的资源 ID 和记录的资源类型；结果不包含消息、提示词或凭据。读取结束时重新核对 Lineage 版本和管理权限，期间有变化则报错。
 - 通用的成员迁移可以迁入空的目标 Lineage；源与目标的成员变化在同一个事务中提交，工作目录搬移随后由持久的生命周期操作完成，重试使用原来的幂等回执。全部成员迁移并核验后才删除空的源 Lineage。

@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-07-29'
 version:
-  number: 205
+  number: 212
   created_at: "2026-07-29"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-12-01T01:49:37Z"
+  updated_at: "2026-12-05T09:25:58Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -69,6 +69,7 @@ links:
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/graph/paths.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/graph/path_storage.py
   - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_trigger_path_reconciliation.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/state_inventory.py
   related:
   - decision_6ad0384e020d
   - decision_c524c775e0be
@@ -90,6 +91,7 @@ links:
   - thinking_0b3678689c09
   - thinking_406e5f69c367
 ---
+
 # HATG 的可组合对象模型、Packet 路由与可恢复 Program
 
 HATG 是 Human–Agent Trajectory Graph 的缩写，中文叫"人机协同 Agent 轨迹图"。它是 Lineage 内部的协作图，用来描述三件事：
@@ -676,7 +678,7 @@ Esc 或点击外部关闭候选时保留输入，取消待执行的检索与渲�
 
 HATG 画布不再提供碎片捕获、编辑、分层待办、保存或拖拽发送入口。提交 `f82e767476642676a46210b2824408075e726c5d` 删除了碎片编辑器、浏览器 Lineage 客户端的 `saveFragments` 方法，以及相应模块登记和发布单元；原生 HATG 界面不再加载或展示该组合器。
 
-这次删除范围是画布交互及其浏览器客户端。SocietyService 的 `UpdateLineage` 仍接受 `changes.fragments`，并校验数组和规范化数据；不据此宣称已有碎片已删除，或服务端碎片字段与写入合同已撤销。原碎片交互说明保留在本 Design v131 及以前版本，不再作为当前界面要求。
+原有碎片按所属项目及作者转存为知识条目。Lineage 定义、图快照和 UpdateLineage 均移除 fragments。
 
 ### 新增对象放在哪里
 
@@ -1171,3 +1173,23 @@ Effect 的运行版本保存在 config.script / endpoints；待编写、待确�
 - “全部到齐”的 Effect 一次激活通过 `arguments.packets` 读取按冻结连线顺序排列的 Packet 对象数组。Resident 的一条工作消息也包含这一组 Packet，合并内容来自各 Packet 的 Message，包的 `key`、数据和父包关系仍可逐项读取。
 - Resident 选择输出时，在最终回复中写一个或多个 `<packet>{JSON}</packet>` 块；每个 JSON 对象的 `key` 是所选出口名，`message` 是该 Packet 的消息，`data` 可携带数据。选择命名出口的连线时，回复必须能被完整解析，不能用普通文本代替；各 `key` 不重复，块数最多 24，包含 `events` 的 Packet 不接受。解析失败会使本次 Resident 输出失败，运行器不推测出口。
 
+## 更新（2026-12-02）：Effect 直接作为 `route` 触发线来源与流控判断节点外观标记
+
+本节补充 2026-11-30 更新节与“运行时语法补充（v32 实现）”的落地契约，实施任务见 plan_77bc20604d07。
+
+- **Effect 直接出线（`route` 触发线来源）**：`route` 触发线的 `source` 除 Resident 与 Event Source 外，同样允许 `effect` 组件，支持默认出口 `output` 与命名出口 `output:<key>`（`<key>` 命名规则与 Resident 一致）。Effect 脚本执行成功后，运行器按脚本中 `output` 语句产出的输出端口分发 Packet：
+  - 连接到 `output` 的触发线在脚本产出有效输出时送出 Packet；未调用 `output` 或直接 `exit` 时不送出，下游等待它的 `all_arrived` 端口记为空输入。
+  - 连接到 `output:<key>` 的触发线仅向脚本本次选中的 `<key>` 送出 Packet；未选中的 `<key>` 对下游 `all_arrived` 端口记为空输入。
+  - 既有 `effect.succeeded` 与 `effect.failed` 事件源监听机制继续保留，不改变既有 Effect 与 Family 的运行行为。
+- **流控判断节点的外观标记**：Filter、Selector、Reducer、Loop 不恢复为独立组件类型，底层仍是普通 Resident 节点或 Effect 组件（拥有真实的 `resident_*` 或 `effect_*` ID），仅允许携带轻量的受控元数据字段 `control_kind`（`filter`、`selector`、`reducer`、`loop`），供 HATG 与工坊画布渲染紧凑判断节点样式并在双击时打开对应配置面板（支持 Resident 与 Effect 两种实现间切换、编辑默认提示词／脚本与端口／次数上限设置）。
+
+Effect 的默认 output 端口分发每项显式脚本产出，output:<key> 只投递该 key 的 Packet。指令调用的回执本身不会触发直接出线。未选中的汇合输入按空输入记录，多个输出与次数计数均沿用该次触发来源。ConfigureFlowControl 接受 lineage_id、node_id、mode、settings 和可选 title，并要求打开设置时的 revision。节点与可迁移的触发线在同一次提交中更新；已有类型专用绑定、被移除出口仍有连线或脚本待确认时，须先处理相应项。
+
+## 更新（2026-12-02 补充）：`route` 命名输入引脚与流控节点端口数量
+
+本节补充同日更新节的运行时与作者态契约，实施任务见 plan_37518a92a511。
+
+- **`route` 触发线支持命名输入引脚 `invoke:<slot_key>`**：`route` 触发线的 `target_port` 除默认 `"invoke"` 外，允许带编号的输入引脚 `"invoke:<slot_key>"`（`<slot_key>` 遵循小写 Packet key 规则 `[a-z][a-z0-9_-]{0,63}`）。运行时将同一目标节点上的 `invoke` 与 `invoke:*` 统一作为该节点输入投递，Reducer 的 `all_arrived` 仍按冻结入线集合等待；既有 `target_port: "invoke"` 连线保持完全兼容并默认锚定到第 1 根输入引脚。
+- **`control_settings` 扩展端口数量字段**：`control_settings` 新增 `input_count`（1–16）与 `output_count`（1–16，与 `branches` 联动），供 Filter、Selector、Reducer 的梯形引脚节点持久化输入／输出引脚数并在画布上暴露对应数量的独立输入／输出端口。Loop 的计数器在运行时仍由回环触发线的 `max_traversals`、`traversal_group` 与退出线的 `limit_fallback_for` 承载，不新增黑盒组件类型。
+
+定义保留命名输入引脚，编译为投递时各引脚共用目标节点的 invoke 入口。全部到齐以入线 ID 冻结等待组，旧 invoke 在画布上连接首个输入引脚。真实画布的计数器读取该组最近携带计数的 Trigger Path；并发来源分别计数，不累加。

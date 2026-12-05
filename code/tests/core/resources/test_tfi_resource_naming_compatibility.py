@@ -80,7 +80,7 @@ def test_descriptor_read_ignores_format_labels_but_rejects_invalid_fields():
 
 
 @pytest.mark.parametrize("namespace", ["archive", "tfi"])
-def test_historical_deletion_fields_require_offline_migration(namespace):
+def test_descriptor_rejects_deletion_fields_without_writing(namespace):
     registry = ReadOnlyRows({})
     store = CollaborationDescriptorStore(registry=registry)
     raw = {**descriptor(namespace + ".collaboration-descriptor.v2"), "deleted_at": TIME}

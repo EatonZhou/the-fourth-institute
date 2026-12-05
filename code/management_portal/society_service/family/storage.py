@@ -239,7 +239,7 @@ def rename_facade(connection: Any, resident_id: str, title: str) -> list[str]:
 
 def resource_records(connection: Any, *, resource_ids: list[str] | None = None,
                      lineage_id: str = "") -> list[dict]:
-    """Canonical Family resources, including tombstones, without graph hydration."""
+    """Read live Family resources without loading the graph."""
     from management_common.database.time import iso_time
     condition, params = "TRUE", []
     if resource_ids is not None:

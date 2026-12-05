@@ -21,12 +21,6 @@ SCHEMA = {
         'type': 'integer', 'minimum': 0, 'maximum': 10, 'description': 'Strict integer priority.',
     }}, 'required': ['importance'], 'additionalProperties': False,
 }
-LEGACY = {'oneOf': [
-    {'type': 'object', 'properties': {'text': {'type': 'string', 'description': 'New content.'}},
-     'required': ['text'], 'additionalProperties': False},
-    {'type': 'object', 'properties': {'old': {'type': 'string', 'description': 'Original payload.'}},
-     'required': ['old'], 'additionalProperties': False, 'x-resource-mode': 'legacy-replay-only'},
-]}
 ID = 'report_123456789abc'
 
 
@@ -55,19 +49,13 @@ def test_payload_not_normalized_and_errors_do_not_echo_submitted_secrets():
         assert error.value.details['errors'][0]['path'] in ('/importance', '/extra')
 
 
-def test_local_ref_nested_path_and_replay_selection():
+def test_local_ref_nested_path():
     schema = {'type': 'object', '$defs': {'priority': SCHEMA}, 'properties': {
         'a/b': {'type': 'array', 'items': {'$ref': '#/$defs/priority'}}}}
     prepared = prepare_mutation_contract(schema)
     with pytest.raises(ResourceMutationValidationError) as error:
         validate_mutation_payload(prepared, {'a/b': [{'importance': 12}]}, resource_type='report', operation='update')
     assert error.value.details['errors'][0]['path'] == '/a~1b/0/importance'
-    legacy = {'$defs': {'old': LEGACY['oneOf'][1]}, 'oneOf': [LEGACY['oneOf'][0], {'$ref': '#/$defs/old'}]}
-    prepared = prepare_mutation_contract(legacy)
-    assert validate_mutation_payload(prepared, {'old': 'x'}, resource_type='report', operation='register') == 'legacy-replay-only'
-    assert validate_mutation_payload(prepared, {'text': 'x'}, resource_type='report', operation='register') == 'write'
-    with pytest.raises(ValueError, match='update'):
-        validate_mutation_payload(prepared, {'old': 'x'}, resource_type='report', operation='update')
 
 
 @pytest.mark.parametrize('schema', [
@@ -144,29 +132,6 @@ def test_update_validation_before_content_capture(admission, monkeypatch):
     capture.assert_not_called()
     callback.assert_not_called()
     admission.complete.assert_not_called()
-
-
-def test_legacy_replay_uses_original_key_and_actor_without_allocation(admission):
-    callback = Mock(return_value={'resource_id': ID})
-    admission.service.register_mutation_provider('report', register=callback,
-        register_contract=LEGACY, service_managed_registration=True)
-    service = admission.service
-    with pytest.raises(ValueError, match='operation_id'):
-        service.register('report', {'old': 'x'}, actor='alice')
-    admission.registrations.existing.assert_not_called()
-    admission.registrations.existing.return_value = None
-    with pytest.raises(ValueError, match='existing'):
-        service.register('report', {'old': 'x'}, actor='alice', operation_id='original')
-    callback.assert_not_called()
-    admission.registrations.existing.return_value = ID
-    service.register('report', {'old': 'x'}, actor='alice', operation_id='original')
-    admission.registrations.existing.assert_called_with('report', {'old': 'x'}, actor='alice', operation_id='original')
-    callback.assert_called_with({'old': 'x'}, actor='alice', automatic=False, resource_id=ID)
-    admission.registrations.reserve.assert_not_called()
-    callback.side_effect = PermissionError('revoked')
-    with pytest.raises(PermissionError, match='revoked'):
-        service.register('report', {'old': 'x'}, actor='alice', operation_id='original')
-    assert admission.complete.call_count == 1
 
 
 def test_error_roundtrip_keeps_details_and_valueerror():
@@ -288,35 +253,6 @@ def test_selective_loader_failure_is_not_cached(admission):
     loader.fail = False
     service._ensure_mutation_providers('report')
     assert loader.calls == ['report', 'report']
-
-
-def test_real_registration_ledger_replay_fingerprint_and_no_new_rows(admission):
-    from management_portal.resources.registration import ResourceRegistrationStore
-    store = ResourceRegistrationStore()
-    admission.service._registrations = store
-    payload = {'old': 'original'}
-    store.reserve('report', payload, actor='alice', operation_id='original',
-                  allocate=lambda: ID)
-    committed = False
-    def owner(data, *, actor, resource_id, **context):
-        if not committed:
-            raise ValueError('owner has not committed')
-        return {'resource_id': resource_id}
-    admission.service.register_mutation_provider('report', register=owner,
-        register_contract=LEGACY, service_managed_registration=True)
-    def rows():
-        with store._database.read() as conn:
-            return [dict(row) for row in conn.execute(
-                'SELECT operation_id,fingerprint,resource_id,completed,deleted FROM resource_registration_operations ORDER BY operation_id')]
-    before = rows()
-    for actor, operation, data in [('bob', 'original', payload), ('alice', 'new', payload),
-                                   ('alice', 'original', {'old': 'changed'}), ('alice', 'original', payload)]:
-        with pytest.raises(ValueError):
-            admission.service.register('report', data, actor=actor, operation_id=operation)
-        assert rows() == before
-    committed = True
-    assert admission.service.register('report', payload, actor='alice', operation_id='original')['resource_id'] == ID
-    assert rows() == before
 
 
 def test_signed_rpc_contract_and_validation_details(admission, tmp_path, monkeypatch):
