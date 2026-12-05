@@ -7,7 +7,6 @@ from typing import Any
 
 from . import administrators, runtime_ports
 
-PAR = "par"
 _LOCK = threading.Lock()
 _IMPLEMENTATION: Any = None
 
@@ -27,10 +26,6 @@ def active(*, read_only: bool = False) -> Any:
                 _IMPLEMENTATION = PARPermissions()
             implementation = _IMPLEMENTATION
     return implementation
-
-
-def mode() -> str:
-    return PAR
 
 
 def install_storage() -> None:
@@ -64,7 +59,7 @@ def paper_catalog_access(actor: str, cursor: dict[str, Any] | None = None) -> di
     """Return the next permission cursor and Paper IDs to recheck with the normal read policy."""
     from .paper_catalog import page
 
-    return page(actor, cursor, active() if _signed_in(actor) else None, PAR)
+    return page(actor, cursor, active() if _signed_in(actor) else None)
 
 
 def forget_implementation() -> None:

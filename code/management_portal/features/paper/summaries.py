@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from management_common.tasks.attempts import TaskRetry
-from .task_queue import WAIT_FOR_EXPIRY
 from pathlib import Path
 from contextlib import contextmanager, nullcontext
 import hashlib
@@ -58,7 +57,7 @@ def _summary_job_lock(paper_id: str, job_id: str):
         yield
 
 
-def _create_summary_job(paper_id: str, *, actor: str, job_id: str, retry_of: str = "", durable_task=False) -> bool:
+def _create_summary_job(paper_id: str, *, actor: str, job_id: str, retry_of: str = "") -> bool:
     """Create only a genuinely new job; never reset an existing input intent.
 
     Internal owner port shared by async registration and synchronous backfill.
@@ -77,7 +76,7 @@ def _create_summary_job(paper_id: str, *, actor: str, job_id: str, retry_of: str
             "queued_at": _now(),
             "step": "queued",
             "error": "",
-            "retry_of": retry_of, "durable_task": durable_task,
+            "retry_of": retry_of,
             "summary_input": paper_summary_input.new_input(),
         })
         return True
@@ -89,17 +88,15 @@ def _start_summary_task(paper_id: str, *, actor: str, job_id="", retry_of="", co
     payload = {"paper_id": paper_id, "actor": actor, "retry_of": retry_of}
     enqueue("summary", job_id, payload, connection=connection)
     if connection is None:
-        _create_summary_job(paper_id, actor=actor, job_id=job_id, retry_of=retry_of, durable_task=True)
+        _create_summary_job(paper_id, actor=actor, job_id=job_id, retry_of=retry_of)
 
 
 def run_task(job_id, payload):
     paper_id = payload["paper_id"]
-    if payload.get("legacy"):
-        return TaskRetry(WAIT_FOR_EXPIRY, "Historical summary has no verified requester")
     if not _paper_by_id(paper_id):
         return None
     actor = payload["actor"]
-    _create_summary_job(paper_id, job_id=job_id, actor=actor, retry_of=payload.get("retry_of", ""), durable_task=True)
+    _create_summary_job(paper_id, job_id=job_id, actor=actor, retry_of=payload.get("retry_of", ""))
     job = _paper_run_record_by_job_id(paper_id, job_id)
     if job.get("status") not in {"running", "queued"}:
         return None
@@ -121,8 +118,8 @@ def run_task(job_id, payload):
 def expire_task(job_id, payload, reason):
     job_id = payload.get("job_id", job_id)
     paper_id = payload["paper_id"]
-    if not _paper_run_record_by_job_id(paper_id, job_id) and not payload.get("legacy") and _paper_by_id(paper_id):
-        _create_summary_job(paper_id, job_id=job_id, actor=payload["actor"], retry_of=payload.get("retry_of", ""), durable_task=True)
+    if not _paper_run_record_by_job_id(paper_id, job_id) and _paper_by_id(paper_id):
+        _create_summary_job(paper_id, job_id=job_id, actor=payload["actor"], retry_of=payload.get("retry_of", ""))
     job = _paper_run_record_by_job_id(paper_id, job_id)
     if job.get("kind") == "summary" and job.get("status") in {"queued", "running"}:
         _update_paper_run_record(paper_id, {"job_id": job_id, "task_expired": True, "status": "error",
@@ -180,8 +177,7 @@ def _run_summary_job(paper_id: str, actor: str = "", job_id: str = "") -> None:
                     return
                 if state.get("recheck_at", 0) > now:
                     raise paper_summary_input.projection.InputConfirmationPending("Waiting for next summary confirmation")
-            if (state["phase"] == "new" and job.get("status") != "queued"
-                    and not (job.get("durable_task") and job.get("status") == "running")):
+            if state["phase"] == "new" and job.get("status") not in {"queued", "running"}:
                 raise ValueError("Failed summary requires explicit retry; no input resubmitted")
             _run_summary_job_locked(paper_id, actor, job_id)
 

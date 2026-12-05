@@ -116,6 +116,19 @@ class PostgresRow:
         return list(self._columns)
 
 
+def row_values(row):
+    """Return SELECT fields in order for psycopg tuple, dict and Portal rows."""
+    return tuple(row.values()) if isinstance(row, dict) else tuple(row)
+
+
+def row_mapping(cursor, row):
+    if row is None:
+        return None
+    if isinstance(row, tuple):
+        return dict(zip((column.name for column in cursor.description), row))
+    return dict(row)
+
+
 def _portal_row_factory(cursor: Any):
     if cursor.description is None:
         return lambda values: PostgresRow((), values)
@@ -344,12 +357,12 @@ class PostgresDatabase:
         configured_max = int(
             configuration().postgres_pool_size
         )
-        selected_min = 0 if min_size is None else min_size
+        selected_min = 1 if min_size is None else min_size
         selected_max = configured_max if max_size is None else max_size
         # Projection processes execute one read at a time. Apply their limit
         # after the domain factory's explicit size, which otherwise bypasses it.
         if read_worker:
-            selected_min = 0
+            selected_min = min(selected_min, 1)
             selected_max = 2
         self._min_size = max(0, int(selected_min))
         self._max_size = max(1, self._min_size, int(selected_max))
@@ -461,7 +474,7 @@ class PostgresDatabase:
             return self._pool
 
     @contextmanager
-    def _connection(self) -> Iterator[PostgresConnection]:
+    def _connection(self, *, autocommit: bool = False) -> Iterator[PostgresConnection]:
         current = self._current_connection()
         if current is not None:
             yield current
@@ -469,8 +482,10 @@ class PostgresDatabase:
         pool = self._connection_pool()
         with ExitStack() as checkout:
             raw = checkout.enter_context(pool.connection())
-            # A caller can let the pool commit on return, including legacy
-            # users of read_current(). Observe that physical boundary too.
+            # Pool sessions are idle at checkout. Nested reads keep the active
+            # owner's transaction and its visibility of uncommitted writes.
+            if raw.autocommit != autocommit:
+                raw.autocommit = autocommit
             with transaction_exit(raw, checkout.pop_all()):
                 yield from self._borrowed_connection(raw)
 
@@ -491,7 +506,7 @@ class PostgresDatabase:
 
     @contextmanager
     def read_current(self) -> Iterator[PostgresConnection]:
-        with self._connection() as connection:
+        with self._connection(autocommit=True) as connection:
             yield connection
 
     @contextmanager
@@ -499,6 +514,9 @@ class PostgresDatabase:
         """Open a transactional connection for stores that own commit boundaries."""
 
         with self._connection() as connection:
+            restore_autocommit = connection.raw.autocommit and not connection.in_transaction
+            if restore_autocommit:
+                connection.raw.autocommit = False
             try:
                 yield connection
                 if connection.in_transaction:
@@ -507,10 +525,13 @@ class PostgresDatabase:
                 if connection.in_transaction:
                     connection.rollback()
                 raise
+            finally:
+                if restore_autocommit and not connection.raw.closed:
+                    connection.raw.autocommit = True
 
     @contextmanager
     def read(self) -> Iterator[PostgresConnection]:
-        with self._connection() as connection:
+        with self._connection(autocommit=True) as connection:
             yield connection
 
     @contextmanager

@@ -4,6 +4,9 @@ FEATURE = {
     'order': 0,
     'frontend': {'page_modules': {'paper': ('paper_page.mjs',)}},
     'contributions': {
+        'state.cleanup.Web.paper:resident': 'management_portal.features.paper.declaration:cleanup_deep_reads',
+        'state.cleanup.Web.paper:lineage': 'management_portal.features.paper.declaration:cleanup_deep_reads',
+        'state.cleanup.Web.paper:paper': 'management_portal.features.paper.declaration:cleanup_deep_reads',
         'state.declarations': 'management_portal.features.paper.declaration:STATE',
         'semantic_search.paper_catalog': 'management_portal.features.paper.search:semantic_search_catalog',
         'isa.instructions': 'management_portal.features.paper.instructions',

@@ -262,3 +262,21 @@ def test_fail_invocation_reaches_formal_mutation_rpc_and_preserves_conflict_cont
             endpoint.shutdown()
             worker.join(timeout=2)
             assert not worker.is_alive()
+
+
+def test_cleanup_waits_for_child_cancellation_before_forgetting_plan(runtime, monkeypatch):
+    from management_portal.society_service.service_invocation_store import cleanup_invocations
+    selected = job()
+    plan = prepare(runtime, selected)
+    submit(runtime, plan, 0)
+    objects = [{"kind": "search", "resource_id": selected["search_id"]}]
+    cancel = runtime.executions.cancel
+    monkeypatch.setattr(runtime.executions, "cancel", Mock(side_effect=ConnectionError("offline")))
+    with pytest.raises(RuntimeError, match="cancellation is pending"):
+        cleanup_invocations(objects, "delete")
+    assert domain._store().get(selected, selected["surface"])["fenced"]
+    monkeypatch.setattr(runtime.executions, "cancel", cancel)
+    cleanup_invocations(objects, "delete")
+    cleanup_invocations(objects, "delete")
+    assert domain._store().get(selected, selected["surface"]) is None
+    assert runtime.executions.cancelled == [plan["batches"][0]["message_id"]]

@@ -40,7 +40,7 @@ def test_pg_revision_conflict_and_isolation(store):
     deletion = batch('delete', '1'); deletion['upserts'] = []; deletion['deletes'] = ['NOTE0001']
     store.commit('account-a', deletion)
     view = store.read('account-a', selector())
-    assert view['annotations'] == [] and view['tombstones'] == [dict(id='NOTE0001', revision='2')]
+    assert view['annotations'] == [] and view['deleted_annotations'] == [dict(id='NOTE0001', revision='2')]
     assert store.read('account-b', selector())['annotations']
 
 

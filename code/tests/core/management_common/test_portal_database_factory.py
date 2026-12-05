@@ -51,14 +51,14 @@ def test_repeated_domain_resolution_has_one_identity(
 def test_domain_pool_is_demand_driven_and_attributable(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """领域连接池按需建连，最小 0、最大 8，连接以实例名作 application_name"""
+    """领域连接池按需建连，最小 1、最大 8，连接以实例名作 application_name"""
     configure_runtime(web_deployment='release')
     configure_runtime(postgres_domain_pool_size=8)
     configure_runtime(postgres_pool_max_idle_seconds=None)
     database = portal_database(schema="agent")
-    assert database._min_size == 0
+    assert database._min_size == 1
     assert database._max_size == 8
-    assert database._max_idle == 1
+    assert database._max_idle == 60
     assert database._application_name.startswith("tfi:release:")
     assert len(database._application_name) <= 63
 
@@ -96,7 +96,7 @@ def test_read_worker_limits_apply_after_explicit_domain_sizes(monkeypatch):
     configure_runtime(postgres_pool_max_idle_seconds=float('30'))
     for database in (portal_database(schema="agent"),
                      portal_database(schema="workspace", min_size=4, max_size=8)):
-        assert database._min_size == 0
+        assert database._min_size == 1
         assert database._max_size == 2
         assert database._max_idle == 30
 
@@ -125,11 +125,11 @@ def test_read_worker_reuses_one_bounded_pool_across_domains(monkeypatch):
         assert len(pids) <= 2
         deadline = time.monotonic() + 4
         while time.monotonic() < deadline:
-            if all(db._pool.get_stats()["pool_size"] == 0 for db in databases):
+            if all(db._pool.get_stats()["pool_size"] == 1 for db in databases):
                 break
             time.sleep(.05)
-        assert all(db._pool.get_stats()["pool_size"] == 0 for db in databases)
-        # Reuse after pool closure still resolves the correct domain.
+        assert all(db._pool.get_stats()["pool_size"] == 1 for db in databases)
+        # Reuse after idle shrinkage still resolves the correct domain.
         for database in databases:
             with database.read() as connection:
                 assert connection.execute("SELECT current_schema()").fetchone()[0] == database.schema
@@ -179,7 +179,7 @@ def test_default_pool_reclaims_a_connection_burst_without_capping_concurrency(mo
     from concurrent.futures import ThreadPoolExecutor
 
     configure_runtime(society_read_worker=False)
-    configure_runtime(postgres_pool_max_idle_seconds=None)
+    configure_runtime(postgres_pool_max_idle_seconds=1.0)
     database = portal_database(schema="pool_burst", max_size=8)
     barrier = threading.Barrier(8, timeout=10)
 
@@ -320,3 +320,20 @@ def test_ephemeral_pool_owners_release_their_reference(monkeypatch):
     monkeypatch.setattr(database, "_postgres_modules", lambda: (psycopg, rows, start_pool))
     with portal_database(schema="starting_pool").read() as c:
         assert c.execute("SELECT 1").fetchone()[0] == 1
+
+def test_reads_use_autocommit_and_inherit_write_transactions():
+    database = portal_database(schema="read_boundaries")
+    with database.install_schema() as connection:
+        connection.execute("CREATE TABLE items (value integer)")
+    for read in (database.read, database.read_current):
+        with read() as connection:
+            assert connection.execute("SELECT count(*) FROM items").fetchone()[0] == 0
+            assert not connection.in_transaction
+        with pytest.raises(RuntimeError, match="rollback"):
+            with database.transaction() as writer:
+                writer.execute("INSERT INTO items VALUES (1)")
+                with read() as reader:
+                    assert reader.execute("SELECT value FROM items").fetchone()[0] == 1
+                    assert reader.in_transaction
+                raise RuntimeError("rollback")
+    database.close()

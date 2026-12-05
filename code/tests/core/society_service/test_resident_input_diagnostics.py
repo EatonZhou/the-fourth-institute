@@ -352,8 +352,8 @@ def test_permanent_account_failure_ends_publication_with_reason(monkeypatch):
     from management_portal.society_service.resident import conversation_stream, delivery_work
     repo = SimpleNamespace(publish_archived_input_state=lambda *key: None,
                            input_statuses_by_id=lambda keys: {keys[0]: {"state": "failed",
-                               "error": {"code": "execution_account_required"}}})
+                               "error": {"code": "input.invalid", "message": "无效输入", "retryable": False}}})
     monkeypatch.setattr(conversation_stream, "get_repository", lambda: repo)
     monkeypatch.setattr(delivery_work.resident_catalog, "get_catalog", lambda: {})
     result = delivery_work.run("test", {"resident_id": "r", "message_id": "m", "terminal_pending": True})
-    assert isinstance(result, TaskFailure) and "账号" in result.reason
+    assert isinstance(result, TaskFailure) and result.reason == "input.invalid: 无效输入"

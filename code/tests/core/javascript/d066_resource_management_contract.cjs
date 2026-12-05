@@ -127,7 +127,7 @@ test('resource type page uses the dedicated capability, preserves CAS and omits 
     return { enabled: false, state: 'disabled', version: 5 };
   } };
   const root = window.document.querySelector('main');
-  await window.mount(root, { me: { access: { permission_system: 'on', allows: { SetResourceTypeEnabled: true } } } });
+  await window.mount(root, { me: { access: { allows: { SetResourceTypeEnabled: true } } } });
   assert.equal(root.querySelector('[data-types-actions]'), null);
   root.querySelector('[data-type-details]').click();
   await new Promise(resolve => setImmediate(resolve));
@@ -143,7 +143,7 @@ test('permission management previews before activation', async t => {
   const { window, load } = setup(t, '<section><select data-permission-scheme></select></section>');
   load('portal_management_permission_system.js');
   const calls = [];
-  const panelState = { pending: 0, savedExecution: {}, permissionsOff: false };
+  const panelState = { pending: 0, savedExecution: {} };
   window.PortalInstructionClient = { execute: async (name, args) => {
     calls.push([name, copy(args)]);
     if (name === 'ListPermissionSchemes') return { schemes: [{ scheme_id: 'initial', active: true }, { scheme_id: 'next' }] };

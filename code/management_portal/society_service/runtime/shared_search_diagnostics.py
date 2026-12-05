@@ -27,7 +27,7 @@ def _authorized_job(search_id: str, actor: str):
         raise KeyError("Search is not available")
     surface = adapter.canonical_surface(resolved["record"]["surface"])
     job = semantic_search_jobs.search_by_id(surface, search_id)
-    if not job or job.get("search_id") != search_id or job.get("deleted"):
+    if not job or job.get("search_id") != search_id:
         raise KeyError("Search is not available")
     if job.get("surface") != surface:
         raise ValueError("Search diagnostics identity mismatch")

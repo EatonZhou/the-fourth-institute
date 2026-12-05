@@ -68,7 +68,7 @@ DECLARATIONS = (
         P("limit", "integer", "每页上限，默认 50", minimum=1, maximum=100),
     ), (
         R("resident_id", description="同一历史身份"),
-        R("identity", "object", "身份墓碑：resident_id、title、deleted_at、deleted_by"),
+        R("identity", "object", "身份删除记录：resident_id、title、deleted_at、deleted_by"),
         R("section", description="本页类别"),
         R("items", "array", "有界保留事实；附件和外部来源只提供引用，不读取字节"),
         P("next_cursor", description="有后续页时提供；游标不授予权限"),

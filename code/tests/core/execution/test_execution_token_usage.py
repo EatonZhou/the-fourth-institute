@@ -658,7 +658,7 @@ def test_turns_claude_code_takes_on_its_own_count_for_the_resident_once(tmp_path
 
     class AgentData:
         @staticmethod
-        def provider_session_executions(provider: str, *, active_since: str) -> list[dict]:
+        def active_provider_sessions(provider: str, *, active_since: str) -> list[dict]:
             assert provider == "claude"
             return [{
                 "backend_session_id": session_id, "backend_route_id": route,
@@ -666,10 +666,26 @@ def test_turns_claude_code_takes_on_its_own_count_for_the_resident_once(tmp_path
                 "binding_ids": [binding_id], "executions": [("2026-08-03T09:50:00.000Z", "2026-08-03T10:10:00.000Z")],
             }]
 
+        @staticmethod
+        def provider_session_executions(provider: str, *, active_since: str, session_ids: list[str]) -> list[dict]:
+            assert session_ids == [session_id]
+            return AgentData.active_provider_sessions(provider, active_since=active_since)
+
     noon = datetime(2026, 8, 3, 12, 0, tzinfo=timezone.utc)
     assert record_self_started_claude_usage(AgentData(), scheduler, now=noon) == 1
     assert record_self_started_claude_usage(AgentData(), scheduler, now=noon) == 0
     assert record_self_started_claude_usage(AgentData(), scheduler, now=noon.replace(minute=5)) == 1
+
+    # The file is now older than the durable counted-through point. Polling it
+    # again must not fetch a session's execution history or the unfinished set.
+    import os
+    from unittest.mock import Mock
+    os.utime(projects / f"{session_id}.jsonl", (noon.timestamp(), noon.timestamp()))
+    monkeypatch.setattr(AgentData, "provider_session_executions", Mock(side_effect=AssertionError("history reread")))
+    monkeypatch.setattr(scheduler, "earliest_unfinished_executions", Mock(side_effect=AssertionError("cutoff reread")))
+    assert record_self_started_claude_usage(AgentData(), scheduler, now=noon.replace(minute=6)) == 0
+    AgentData.provider_session_executions.assert_not_called()
+    scheduler.earliest_unfinished_executions.assert_not_called()
 
     rows = scheduler.token_usage(start_hour="2026-08-03T09:00:00Z", end_hour="2026-08-03T13:00:00Z", provider="claude")["rows"]
     assert sorted((row["bucket_hour"], row["resident_id"], row["usage"]["input_tokens"]) for row in rows) == [

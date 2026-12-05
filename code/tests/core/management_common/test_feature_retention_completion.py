@@ -21,7 +21,7 @@ from management_common.database.time import instant
 from management_common.directory.retention import RetentionStore
 from management_common.resource.lifecycle import LifecycleStore, current_lifecycle, lifecycle_scope
 from management_common.tasks.attempts import attempt_scope
-from management_portal.resources import business_tasks; from management_portal.features.paper import collection_jobs as jobs, state_store as paper_state_store
+from management_common.process import observation; from management_common.tasks import business_tasks; from management_portal.features.paper import collection_jobs as jobs, state_store as paper_state_store
 from management_portal.features.paper import job_records
 from tests.support.retention_consumers_test_support import artifact
 
@@ -54,8 +54,8 @@ def test_deep_read_real_thread_holds_test_lease_and_tracks_files(tmp_path, monke
 
     monkeypatch.setattr(reading, '_run_deep_read_job', work)
     from management_portal.features.paper import task_queue
-    from management_portal.resources import business_tasks_store
-    from management_portal.resources import business_tasks_runtime
+    from management_common.tasks import store as business_tasks_store
+    from management_common.tasks import runtime as business_tasks_runtime
     monkeypatch.setattr(business_tasks_runtime, "_HANDLERS", {})
     business_tasks_store.install()
     task_queue.register_handlers()
@@ -316,10 +316,10 @@ def test_dead_process_terminal_reconciliation_persists_observed_end(collection, 
     import subprocess
     import sys
     result = subprocess.run([sys.executable, '-c',
-        'import json, os; from management_portal.resources.business_tasks import process_identity; print(json.dumps(process_identity()), flush=True); os._exit(0)'],
+        'import json, os; from management_common.process.observation import process_identity; print(json.dumps(process_identity()), flush=True); os._exit(0)'],
         check=True, capture_output=True, text=True)
     owner = json.loads(result.stdout)
-    assert not business_tasks.process_is_alive(owner)
+    assert not observation.process_is_alive(owner)
     job, path = collection(status='deleted', deleted=True, owner=owner)
     monkeypatch.setattr(jobs, '_now', lambda: 400000)
     jobs.reconcile_collection_retention()
@@ -341,12 +341,12 @@ from tests.support.runtime_configuration_support import bind_child_database
 bind_child_database()
 import os, sys
 from pathlib import Path
-from management_portal.resources import business_tasks; from management_portal.features.paper import collection_jobs as jobs; from management_portal.features.paper import collector as paper_collector; from management_portal.features.paper import projection as paper_projection
+from management_common.process import observation; from management_portal.features.paper import collection_jobs as jobs; from management_portal.features.paper import collector as paper_collector; from management_portal.features.paper import projection as paper_projection
 job_id, work_root = sys.argv[1:]
 jobs.PAPER_COLLECTOR_WORK_ROOT = Path(work_root)
 jobs._notify_paper_projection = lambda *a, **k: None
 jobs.resource_index_papers = lambda **k: []
-jobs._set_paper_collection_job(job_id, {'process_owner': business_tasks.process_identity()})
+jobs._set_paper_collection_job(job_id, {'process_owner': observation.process_identity()})
 def crash(**options):
     (Path(work_root) / job_id / 'interrupted.marker').write_text('writer reached turn')
     os._exit(17)
@@ -360,7 +360,7 @@ with paper_collector.authenticated_request({'type': 'human', 'id': 'alice'}):
     assert (path / 'interrupted.marker').read_text() == 'writer reached turn'
     current = paper_state_store.get('collector_jobs', job['job_id'])
     assert current['status'] == 'running'
-    assert not business_tasks.process_is_alive(current['process_owner'])
+    assert not observation.process_is_alive(current['process_owner'])
     assert artifact(path)['eligible_at'] is None
     # Move only this attempt past its canonical lease and task deadline.
     with paper_state_store.database().transaction() as connection:

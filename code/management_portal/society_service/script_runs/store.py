@@ -139,7 +139,7 @@ def edit(identifier):
         yield row
         if row is not None and row != before:
             if row.get("cancel_requested") and not before.get("cancel_requested"):
-                task_store.record(c, tasks.RUN, identifier, states=task_store.OPEN_STATES, cancelled_at=task_store.NOW)
+                task_store.record(c, tasks.RUN, identifier, match=task_store.Match(states=task_store.OPEN_STATES), cancelled_at=task_store.NOW)
             if row["status"] != before["status"] and row["status"] in tasks.TERMINAL:
                 tasks.record_outcome(c, row)
             assignments = ','.join('"' + k + '"=%s' for k in COLUMNS)

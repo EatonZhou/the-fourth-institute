@@ -13,7 +13,7 @@ import pytest
 from management_portal.society_service import business_fact_views as facts
 from management_portal.society_service.lineage.catalog import LineageCatalog
 from management_portal.society_service.resident.catalog import ResidentCatalog
-from tests.support.domain_tombstone_and_restore_test_support import projection, R, L, T1, T2, descriptor
+from tests.support.domain_deletion_replay_test_support import projection, R, L, T1, T2, descriptor
 from tests.support.lineage_catalog_test_support import _record, _lineage_definition
 
 

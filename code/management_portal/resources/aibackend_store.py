@@ -141,7 +141,8 @@ def remove(key: str) -> str:
         if current is None:
             return ""
         writer.delete(COLLECTION, current["resource_id"])
-        _sync({**current, "status": "deleted"}, writer.connection)
+        from management_portal import permission_system
+        permission_system.unregister_resources([current["resource_id"]], connection=writer.connection)
     announce_registry_changes(COLLECTION, {current["resource_id"]: "deleted"}, resource_type=RESOURCE_TYPE)
     return current["resource_id"]
 

@@ -108,8 +108,8 @@ def test_legacy_release_migration_and_expiry_are_fenced_by_incarnation(monkeypat
 
 
 def test_leased_consumer_drains_more_than_a_retention_batch(monkeypatch):
-    from management_portal.resources import business_tasks_store as tasks
-    from management_portal.resources.business_tasks_runtime import Scanner
+    from management_common.tasks import store as tasks
+    from management_common.tasks.runtime import Scanner
     from management_portal.workbench import durable_tasks
     tasks.install()
     store = get_registry_store()
@@ -118,7 +118,7 @@ def test_leased_consumer_drains_more_than_a_retention_batch(monkeypatch):
             request_projection_release(f'paper_{i:012x}', actor='owner', connection=connection)
     observed = []
     monkeypatch.setattr(consumer, 'release_resource', lambda rid, *, actor: observed.append((rid, actor)))
-    scanner = Scanner({durable_tasks.RELEASE: (durable_tasks.run_release, durable_tasks.expire_release)})
+    scanner = Scanner({durable_tasks.RELEASE: (durable_tasks.run_release, durable_tasks.expire_release)}, owner_service="Web")
     while True:
         with scanner.database.transaction() as connection:
             assert tasks.elect(connection, scanner.owner, 30, owner_service=scanner.owner_service)

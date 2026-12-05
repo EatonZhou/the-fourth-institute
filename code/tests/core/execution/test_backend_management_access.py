@@ -69,7 +69,6 @@ def test_backend_viewer_identity_exposes_read_flags_without_management_write(mon
         permitted.add(site)
     monkeypatch.setattr(permission_system, "allows", lambda actor, instruction, arguments=None: instruction in permitted)
     monkeypatch.setattr(permission_system, "user_category", lambda actor: "member")
-    monkeypatch.setattr(permission_system, "mode", lambda: "par")
     monkeypatch.setattr('management_portal.web.http_responses._serve_json', lambda request, status, payload: payload)
     monkeypatch.setattr('management_portal.web.web_accounts._PORTAL_ACCESS', SimpleNamespace(user=lambda actor: {}))
     monkeypatch.setattr('management_portal.identity.user_avatar.get_user_avatar', lambda actor: None)

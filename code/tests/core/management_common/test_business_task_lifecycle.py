@@ -7,7 +7,7 @@ from unittest import mock
 
 import pytest
 
-from management_portal.resources import business_tasks
+from management_common.tasks import business_tasks
 
 
 def test_business_tasks_preserve_each_authenticated_identity_through_failure():

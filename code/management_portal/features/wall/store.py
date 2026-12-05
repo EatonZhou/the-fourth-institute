@@ -6,6 +6,7 @@ from management_common.runtime_configuration import configuration
 from contextlib import contextmanager
 from functools import lru_cache
 from . import cleanup_tasks, job_tasks
+import psycopg
 from psycopg.types.json import Jsonb
 from management_common.domain_database import DomainDatabase
 from management_common.relational_rows import identifier, read_rows, sync_rows
@@ -49,6 +50,16 @@ def _database(dsn,namespace):
 
 def database():
     return _database(portal_database_url(),configuration().database_namespace)
+
+
+@contextmanager
+def project_lock(project_id):
+    """Serialize project workflows while their cleanup checkpoints commit independently."""
+    owner = database().database
+    with psycopg.connect(owner.dsn, application_name="wall-project-lock") as fence:
+        fence.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
+                      (owner.schema + ":wall-project:" + project_id,))
+        yield
 
 
 def install():

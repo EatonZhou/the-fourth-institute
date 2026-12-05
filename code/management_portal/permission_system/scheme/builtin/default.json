@@ -483,10 +483,6 @@
       "a": "@admin",
       "r": "@operations"
     },
-    "SetPortalWallScheduling": {
-      "a": "@admin",
-      "r": "@operations"
-    },
     "GetPortalFeatureSwitch": {
       "a": "@admin",
       "r": "@operations"

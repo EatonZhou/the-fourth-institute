@@ -120,7 +120,7 @@ def test_deleted_resident_bearer_stops_authenticating(
 @pytest.mark.parametrize("rollback", [False, True])
 def test_deletion_owns_credential_cleanup(credential_store, monkeypatch, rollback):
     from management_common.state import deletions
-    from management_portal.permission_system.state_declaration import cleanup_resident_tokens
+    from management_portal.identity.agent_token_auth import cleanup_resident_tokens
 
     store = agent_token_auth.get_agent_token_store()
     path = resident_hatg_credentials.ensure_resident_credential(RESIDENT_ID, LINEAGE_ID)

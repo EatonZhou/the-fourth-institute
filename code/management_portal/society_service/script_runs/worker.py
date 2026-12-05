@@ -43,7 +43,12 @@ def reconcile(identifier, payload):
             }
         elif state == "running" and record.get("timeout_seconds") is None:
             with store.domain().transaction() as c:
-                task_store.extend_observation(c, tasks.RUN, identifier, threshold=timedelta(hours=1), horizon=timedelta(days=1))
+                match = task_store.Match(attempt=task_store.current_attempt(), states=task_store.OPEN_STATES)
+                job = task_store.locked_task(c, tasks.RUN, identifier, match=match)
+                now = c.execute("SELECT now() AS observed").fetchone()["observed"]
+                if job and job["deadline_at"] < now + timedelta(hours=1):
+                    task_store.record(c, tasks.RUN, identifier, match=match,
+                                      values={"deadline_at": now + timedelta(days=1)}, touch=False)
     if update:
         with store.edit(identifier) as row:
             if row and row["status"] == "running":
@@ -142,12 +147,12 @@ def expire_retention(identifier, payload, reason):
     # Cleanup succeeded even if the service was offline until after the deadline.
     with store.domain().transaction() as c:
         tasks.require_current_attempt(c, identifier)
-        task_store.record(c, tasks.RETENTION, identifier, terminal="succeeded", states=task_store.OPEN_STATES,
+        task_store.record(c, tasks.RETENTION, identifier, terminal="succeeded", match=task_store.Match(states=task_store.OPEN_STATES),
                           values={"last_error": ""})
 
 
 def register_handlers():
-    from management_portal.resources.business_tasks import register
+    from management_common.tasks.business_tasks import register
 
     register(tasks.RUN, reconcile, expire_run, on_cancel=reconcile)
     register(tasks.DELIVERY, deliver, expire_delivery)

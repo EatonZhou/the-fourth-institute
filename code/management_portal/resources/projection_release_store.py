@@ -6,7 +6,7 @@ Original actor, retry state and extensions survive migration and recovery.
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
-from . import business_tasks
+from management_common.tasks import business_tasks
 
 TASK_KIND = "workbench.projection_release"
 TABLE = 'projection_release_records'

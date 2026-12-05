@@ -22,6 +22,7 @@ from __future__ import annotations
 
 from typing import Any, Sequence
 
+from ..agent_data.sequence_storage import member_positions_sql
 from . import placement_storage, transform_index
 from ..conversation_projection import TYPED_BY_USER
 
@@ -206,7 +207,7 @@ def _primary(metadata: str, segment_type: str, sequence_id: str) -> str:
     return f"CASE WHEN {segment_type}='input' THEN {reservation} END"
 
 
-SEGMENT_ROWS = (
+SEGMENT_COLUMNS = (
     "SELECT member.sequence_id,'segment',segment.segment_id,member.ordinal,segment.segment_type,"
     "parsed.metadata #>> '{message,message_id}',COALESCE(parsed.metadata ->> 'kind',''),"
     "COALESCE(NULLIF(parsed.metadata#>>'{message,created_at}','')::timestamptz,segment.finished_at,segment.started_at),segment.created_by_actor_ref,parsed.metadata #>> '{message,business_ref}',"
@@ -216,10 +217,21 @@ SEGMENT_ROWS = (
     + "COALESCE(parsed.metadata->>'kind'='appended_provider_input' AND "
     + TYPED_BY_USER.format(metadata='parsed.metadata') + ",false),segment.segment_type='model',"
     + _primary("parsed.metadata","segment.segment_type","member.sequence_id")
-    + " FROM sequence_segments member JOIN segments segment USING(segment_id) "
-    "CROSS JOIN LATERAL (SELECT segment.metadata_json AS metadata) parsed "
-    "WHERE member.sequence_id=%s AND jsonb_typeof(segment.metadata_json -> 'message')='object'"
 )
+
+
+def segment_rows(*, selected: bool) -> str:
+    members = (
+        f"FROM segments segment CROSS JOIN LATERAL {member_positions_sql('segment.segment_key')} member "
+        if selected else "FROM sequence_segments member JOIN segments segment USING(segment_id) "
+    )
+    return (SEGMENT_COLUMNS + " " + members
+            + "CROSS JOIN LATERAL (SELECT segment.metadata_json AS metadata) parsed "
+              "WHERE member.sequence_id=%s AND jsonb_typeof(segment.metadata_json -> 'message')='object'"
+            + (" AND segment.segment_id=ANY(%s)" if selected else ""))
+
+
+SEGMENT_ROWS = segment_rows(selected=False)
 NOTICE_ROWS = (
     "SELECT position.sequence_id,'notice',operation.operation_id,position.ordinal,"
     "COALESCE(operation.segment_type,''),operation.metadata #>> '{message,message_id}',"
@@ -306,7 +318,7 @@ def upsert_segments(connection: Any, sequence_id: str, segment_ids: Sequence[str
     if not segment_ids:
         return
     rows = connection.execute(
-        f"INSERT INTO chat_message_positions {COLUMNS} {storage_rows(SEGMENT_ROWS + ' AND member.segment_id=ANY(%s)')} "
+        f"INSERT INTO chat_message_positions {COLUMNS} {storage_rows(segment_rows(selected=True))} "
         f"ON CONFLICT (sequence_key,source_kind,source_key) DO UPDATE SET {UPDATE_COLUMNS}"
         + _changed("chat_message_positions", POSITION_COLUMNS[3:]) + " RETURNING " + _PLACEMENT_FACTS,
         (sequence_id, list(segment_ids)),

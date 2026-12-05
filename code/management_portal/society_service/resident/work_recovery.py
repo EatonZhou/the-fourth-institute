@@ -31,7 +31,7 @@ def prepare_provider_runtime_update(*, provider: str, update_id: str) -> dict[st
         raise ValueError("provider and update_id are required")
     prepared = 0
     snapshots = resident_execution_work.pending_records()
-    jobs = resident_execution_work.read_many(snapshots)
+    jobs = resident_execution_work.read_many(snapshots, content=False)
     for snapshot in snapshots:
         resident_id = str(snapshot["resident_id"])
         if (not resident_execution_work.is_active(jobs.get(resident_id, {}))
@@ -41,7 +41,7 @@ def prepare_provider_runtime_update(*, provider: str, update_id: str) -> dict[st
             record = resident_record_domain.find_resident(resident_id)
             if not record or resident_backend.execution_provider(record) != provider:
                 continue
-            job = resident_execution_work.read(record)
+            job = resident_execution_work.read_control(str(record["resident_id"]))["state"]
             execution_id = resident_execution_work.execution_id(job)
             message_id = str(job.get("user_message_id") or "")
             if not execution_id or not message_id or not resident_execution_work.is_active(job) or job.get("operation"):
@@ -125,7 +125,7 @@ def _reconcile_updated_inputs(record):
 def set_recovery_entry(record: dict[str, Any], message_id: str, **values: Any) -> None:
     # Retain counters for every round that can still be requeued.
     retained = {str(e["message_id"]) for e in resident_input_checkpoints.recent_executions(str(record["resident_id"]))} | {message_id}
-    job = resident_execution_work.read(record)
+    job = resident_execution_work.read_control(str(record["resident_id"]))["state"]
     retained.add(str(job.get("user_message_id") or ""))
     retained.update(str(item.get("user_message_id") or "") for item in resident_execution_work.normalized_queue(job))
     ledger = {k: v for k, v in (record.get("work_recovery") or {}).items() if k in retained}
@@ -165,7 +165,7 @@ def _intake_allows_recovery(record: Mapping[str, Any]) -> bool:
 
 def _recoverable_input(record: Mapping[str, Any], job: Mapping[str, Any] | None = None) -> dict[str, Any]:
     """Recover a failed round only after its active execution has settled."""
-    job = resident_execution_work.read(record) if job is None else job
+    job = resident_execution_work.read_control(str(record["resident_id"]))["state"] if job is None else job
     if resident_execution_work.is_active(job):
         return {}
     if not record.get("last_error") and job.get("outcome") != "failed":
@@ -215,7 +215,7 @@ def reconcile_failed_work(residents: list[dict[str, Any]] | None = None, *, jobs
     if not residents:
         return 0
     changed = 0
-    context: dict[str, Any] = {"network": {}, "jobs": resident_execution_work.read_many(residents) if jobs is None else jobs}
+    context: dict[str, Any] = {"network": {}, "jobs": resident_execution_work.read_many(residents, content=False) if jobs is None else jobs}
     for record in residents:
         try:
             changed += _reconcile_failed_work([record], context)
@@ -315,7 +315,7 @@ def _reconcile_failed_work(residents: list[dict[str, Any]], context: dict[str, A
     now = time.time()
     for snapshot in residents:
         resident_id = str(snapshot.get("resident_id") or "")
-        if not resident_id or snapshot.get("deleted_at") or family_facade.is_facade(snapshot):
+        if not resident_id or family_facade.is_facade(snapshot):
             continue
         if resident_record_domain.lifecycle_operations().pending(resident_id):
             continue
@@ -383,7 +383,7 @@ def _reconcile_failed_work(residents: list[dict[str, Any]], context: dict[str, A
             with resident_record_domain.state_lock(resident_id):
                 current = resident_record_domain.find_resident(resident_id)
                 if (not current or latest_failed_input(current).get("message_id") != message_id
-                        or not _intake_allows_recovery(current) or resident_execution_work.is_active(resident_execution_work.read(current))):
+                        or not _intake_allows_recovery(current) or resident_execution_work.is_active(resident_execution_work.read_control(current["resident_id"])["state"])):
                     continue
                 resident_catalog.get_catalog().state_store.transaction(lambda: resident_domain_port.requeue(
                     resident_id, resident_id, message_id, portal_reason="environment_recovery",

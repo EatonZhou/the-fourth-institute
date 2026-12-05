@@ -56,8 +56,6 @@ def _send_problem(record: Mapping[str, Any], actor: str, *, allowed: bool | None
 
     if allowed is None:
         allowed = resident_access.can_manage_resident(dict(record), actor)
-    if record.get("deleted_at"):
-        return False, "这个 Resident 已删除，不能发送消息。"
     from management_portal.society_service.workflow import workflow_delivery_policy
     return allowed, workflow_delivery_policy.disabled_reason(str(record.get('resident_id') or ''))
 
@@ -110,7 +108,7 @@ def _conversation_control_projection(
         ) if not problem else ""
         return {
             "can_send": allowed and not problem,
-            "input_read_only": bool(problem) and not bool(target.record.get("deleted_at")),
+            "input_read_only": bool(problem),
             # A facade routing a request can withdraw it before any member starts work.
             "can_stop": stop_allowed and (bool(active_message_id) or state.get("work_phase") == family_facade.ROUTING_PHASE),
             "active_turn_input": capabilities.supports_active_turn_input,
@@ -677,7 +675,7 @@ def search_residents(
     catalog = resident_catalog.get_catalog()
     records = [
         record for record in (catalog.get_many(wanted) if wanted else catalog.all())
-        if record.get("resident_id") and not record.get("deleted_at") and resident_catalog.registration_ready(record)
+        if record.get("resident_id") and resident_catalog.registration_ready(record)
     ]
     if wanted:
         by_id = {str(record["resident_id"]): record for record in records}
@@ -744,7 +742,6 @@ def get_resident_activity_snapshot(
         if isinstance(record, Mapping)
         and resident_catalog.registration_ready(record)
         and str(record.get("resident_id") or "").strip()
-        and str(record.get("session_state") or "") != "deleted"
     }
     residents = read_resident_activity(resident_records)
     active_resident_ids = [
@@ -1545,7 +1542,7 @@ def _event_target(resident_id, actor, input_message_id):
     live = resident_record_domain.resolve_resident_admission_target(resident_id, actor, require_visible=not scoped)
     with read_snapshot_scope():
         record = resident_record_domain.find_resident(resident_id)
-    if not record or record.get("deleted_at"):
+    if not record:
         raise KeyError("resident not found")
     return resident_domain_common.ResidentRuntimeTarget(resident_id=resident_id, record={**record, **live.record})
 

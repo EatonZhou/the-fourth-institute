@@ -1,6 +1,14 @@
 from management_common.state.stream_sources import keyed
 from management_common.state.registry import ObjectKind, StateDeclaration, Stream, StreamSource, Table
 
+from management_common.state.derived import Reference
+
+READING_REFERENCES = (
+    Reference("paper.deep_read_jobs", "resident", "t.resident_id=d.resource_id"),
+    Reference("paper.deep_read_jobs", "lineage", "t.lineage_id=d.resource_id"),
+    Reference("paper.deep_read_jobs", "paper", "t.paper_id=d.resource_id"),
+)
+
 STATE = StateDeclaration(
     "paper",
     tables=(
@@ -15,6 +23,7 @@ STATE = StateDeclaration(
         Table("paper.reader_annotations", "business", "keep"),
         Table("paper.reader_translation_tasks", "cache", "clear"),
     ),
+    references=READING_REFERENCES,
     objects=(ObjectKind("paper-collection", "paper.collector_jobs"),),
     streams=(Stream("review-projection", "", "review_id"),
              Stream("review-catalog", "", "paper_id")),
@@ -22,3 +31,29 @@ STATE = StateDeclaration(
                     StreamSource("review-catalog", "paper.reviews", "track_catalog_review")),
     tasks=('paper-translation', 'paper-collection', 'paper-ccf', 'paper-summary', 'paper-assets', 'paper-registration-draft', 'paper-figure', 'paper-deep-read', 'paper-exp', 'paper-review'),
 )
+
+
+def cleanup_deep_reads(objects, cause):
+    from management_common.portal.database import portal_database
+    from management_common.tasks import store
+    from management_common.tasks.schema import task_table
+
+    pending = []
+    with portal_database(schema="paper").transaction() as conn:
+        for rule in READING_REFERENCES:
+            ids = [obj["resource_id"] for obj in objects if obj["kind"] == rule.kind]
+            if not ids:
+                continue
+            source = "(SELECT %s::text AS kind, unnest(%s::text[]) AS resource_id)"
+            busy = conn.execute(f"""SELECT r.job_id FROM deep_read_jobs r
+                JOIN {task_table()} j ON j.kind='paper-deep-read' AND j.task_id=r.job_id
+                WHERE j.ended_at IS NULL AND r.job_id IN
+                    (SELECT t.job_id FROM deep_read_jobs t WHERE {rule.matches(source)})
+                FOR UPDATE OF j""", (rule.kind, ids)).fetchall()
+            for row in busy:
+                pending.append(row["job_id"])
+                store.request_cancel(conn, "paper-deep-read", row["job_id"])
+            if not busy:
+                rule.mutate(conn, source, (rule.kind, ids))
+    if pending:
+        raise RuntimeError("Waiting for deep reading tasks to finish cancellation: " + ", ".join(pending))

@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 13
+  number: 14
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T04:31:39Z"
+  updated_at: "2026-12-05T13:47:56Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_6199a7a36480"
 importance: 9
 metaness: 2
 ai_generated: false
@@ -97,8 +97,3 @@ body_json 是该次 Execution 成功结果中的上游完整响应。执行失�
 Relay 是独立的 systemd 用户服务，运行 `python -m management_portal.ai_socket_relay`，经 Execution RPC 提交请求。单元为 `<服务前缀>-ai-socket-relay.service`：使用 Release 工作树 `dependencies/<依赖哈希>/venv` 中的 Python，从 Release 工作树运行代码，连接本实例的 PostgreSQL。单元声明 `PartOf=` 与 `WantedBy=<服务前缀>-worker.service`：ExecutionService 重启不影响 Relay，用 systemctl 停止或重启 Worker 单元时 Relay 随之停止或重启；Relay 异常退出由 systemd 在 3 秒后重启。仓库当前不提供 Relay 的单元模板，安装器 `install_tfi_release` 和配对运行时也不注册它；现有的单元是实例迁移时保留下来的。Relay 不在发布激活的组件中，发布后仍运行启动时加载的代码，需要加载新代码时单独重启该单元。
 
 版本 1 的信任边界是局域网、防火墙及来源白名单，不包含应用层认证或 TLS。增加认证、加密或流式输出需要明确的新协议。
-
-## 历史测试证据
-
-- `/opt/tfi/the-fourth-institute-dev/code/tests/cases/test_wall08_round4_auxiliary_gaps.py`（由 `6f5fe1f24eaf941072451ed0f665d28b9c0f9b53` 退役）
-- `/opt/tfi/the-fourth-institute-dev/code/tests/cases/test_wall08_round4_relay_independent.py`（由 `6f5fe1f24eaf941072451ed0f665d28b9c0f9b53` 退役）

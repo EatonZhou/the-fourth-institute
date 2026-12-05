@@ -178,7 +178,8 @@ def test_state_events_share_action_checks_only_within_one_batch(monkeypatch):
              "payload": {"state": state}} for state in states
         ]}
 
-    monkeypatch.setattr(resident_record_domain, "resolve_resident_runtime_target", visible)
+    monkeypatch.setattr(resident_record_domain, "resolve_resident_admission_target", visible)
+    monkeypatch.setattr(resident_record_domain, "find_resident", lambda rid: record if rid == RESIDENT else None)
     monkeypatch.setattr(resident_protocol.resident_access, "can_manage_resident", can_manage)
     monkeypatch.setattr(resident_protocol.family_facade, "is_facade", lambda _: False)
     monkeypatch.setattr(resident_protocol.resident_execution_gate, "project_state_sequence",
@@ -204,7 +205,7 @@ def test_state_events_share_action_checks_only_within_one_batch(monkeypatch):
 def test_live_watchers_share_events_but_filter_before_each_delivery(event_stream, monkeypatch):
     """Two live viewers share the relay batch and a revoked reader cannot see its payload."""
     tail = conversation.conversation_tail.subscribe(RESIDENT)
-    monkeypatch.setattr(tail, "wait", lambda *_: None)
+    monkeypatch.setattr(tail, "wait", lambda *args, **kwargs: None)
     monkeypatch.setattr(resident_protocol.resident_input_scope, "permits", lambda *args: True)
     denied = set()
 
@@ -229,39 +230,6 @@ def test_live_watchers_share_events_but_filter_before_each_delivery(event_stream
     conversation.conversation_tail.publish({**event, "cursor": 2})
     with pytest.raises(PermissionError):
         next(full)
-
-
-def test_conversation_settings_migration_preserves_cursor_and_retries(event_stream):
-    """An old schema can be previewed and backfilled, then configuration writes maintain the projection."""
-    import psycopg
-    from psycopg import sql
-    from psycopg.rows import dict_row
-    from scripts.migrations.conversation_settings import migrate
-    from management_portal.society_service.resident import conversation_settings
-
-    database = event_stream["repository"].state_store.database
-    with psycopg.connect(database.dsn, row_factory=dict_row) as db:
-        db.execute(sql.SQL("SET LOCAL search_path TO {}").format(sql.Identifier(database.schema)))
-        for table, name in (("residents", "identity"), ("resident_execution_configuration", "configuration"),
-                            ("resident_execution_configuration", "registration")):
-            db.execute(sql.SQL("DROP TRIGGER {} ON {}").format(
-                sql.Identifier("conversation_settings_" + name), sql.Identifier(table)))
-        db.execute("ALTER TABLE conversation_states DROP COLUMN runtime_settings_json")
-        db.execute("INSERT INTO conversation_states(resident_id,cursor) VALUES(%s,7)", (RESIDENT,))
-        db.execute("INSERT INTO resident_execution_configuration(resident_id,execution_settings_json) "
-                   """VALUES(%s,'{"reasoning_effort":"high"}')""", (RESIDENT,))
-        assert migrate(db, apply=False)["settings_to_project"] >= 1
-        assert migrate(db, apply=True)["settings_to_project"] >= 1
-        assert migrate(db, apply=True)["settings_to_project"] == 0
-        def projected():
-            row = db.execute("SELECT * FROM conversation_states WHERE resident_id=%s", (RESIDENT,)).fetchone()
-            assert row["cursor"] == 7
-            return conversation_settings.runtime_settings(row)
-        assert projected()["reasoning_effort"] == "high"
-        db.execute("""UPDATE resident_execution_configuration SET execution_settings_json='{"reasoning_effort":"low"}'
-                      WHERE resident_id=%s""", (RESIDENT,))
-        assert projected()["reasoning_effort"] == "low"
-        db.rollback()
 
 
 def test_relay_page_retains_the_durable_backlog_watermark():

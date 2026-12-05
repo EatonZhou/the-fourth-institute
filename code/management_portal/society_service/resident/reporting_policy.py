@@ -23,7 +23,7 @@ def _personal_ama_entry(record: dict) -> bool:
     owner = str(record.get("personal_owner_id") or "")
     lineage_id = str(record.get("lineage_id") or "")
     resident_id = str(record.get("resident_id") or "")
-    if not owner or not lineage_id or record.get("deleted_at"):
+    if not owner or not lineage_id:
         return False
     from ..state_store import get_lineage_data_store
     homes = get_lineage_data_store().lineage_access_records([lineage_id])
@@ -39,7 +39,7 @@ def _personal_ama_entry(record: dict) -> bool:
     if family.get("role") != "facade" or not family.get("personal_ama_id"):
         return False
     ama = records.find_resident(family["personal_ama_id"])
-    return bool(ama and not ama.get("deleted_at") and ama.get("lineage_id") == lineage_id
+    return bool(ama and ama.get("lineage_id") == lineage_id
                 and str(ama.get("personal_owner_id") or "").casefold() == owner.casefold()
                 and (ama.get("family") or {}).get("family_id") == family.get("family_id")
                 and (ama.get("family") or {}).get("role") == "member")

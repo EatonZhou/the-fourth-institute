@@ -4,12 +4,14 @@ from copy import deepcopy
 from types import SimpleNamespace
 import hashlib
 import json
+from management_common.state import deletions
 import pytest
 from management_portal.features.article import restore_commit as restore
 from management_portal.features.article import restore_decision as decision
 from management_portal.features.article import restore_source as source
 from management_portal.resources.registry_store import get_registry_store
 from management_common.directory.cleanup_store import DirectoryCleanupStore
+from management_common.tasks import store as tasks
 from tests.support.permission_test_support import Fact, permissions  # noqa: F401
 from tests.support.article_restore_evidence_test_support import ARTICLE, RESIDENT, ACTOR, SELECTOR, history_page
 
@@ -34,10 +36,15 @@ def world(tmp_path, permissions, monkeypatch):
     permissions.grant('@principals', '@shared', '@viewer')
     registry = get_registry_store()
     with registry.database.transaction() as conn:
-        conn.execute('INSERT INTO deleted_identities(resource_id) VALUES (%s)', (ARTICLE,))
+        deletions.record(conn, 'article', ARTICLE, cause='old-delete', deleted_by=ACTOR)
     old = tmp_path / 'deleted-paper'
     queue = DirectoryCleanupStore()
     with queue.database.transaction() as conn:
+        deletions.enqueue_cleanup(conn, 'ResourceService', 'old-delete',
+                                  objects=[{'kind': 'article', 'resource_id': ARTICLE}], actor=ACTOR, subject=ARTICLE)
+        job = tasks.claim_one(conn, 'test-worker', 'deletion-cleanup.resource', 'old-delete',
+                              owner_service='ResourceService', lease_seconds=60)
+        assert job and tasks.finish(conn, job)
         cleanup_id = queue.enqueue(old, owner_id=ARTICLE, operation_id='old-delete', actor=ACTOR, connection=conn)
         conn.execute(f"""UPDATE {queue.tasks} SET state='succeeded',ended_at=clock_timestamp() WHERE task_id IN (SELECT cleanup_id FROM {queue.rows}) AND task_id=%s""", (cleanup_id,))
     page = history_page()

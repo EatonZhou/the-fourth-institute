@@ -208,7 +208,7 @@ class ResourceServiceServer(LocalServiceSocketMixin, DrainingStreamServer):
             os.chmod(self.socket_path, 0o660)
 
     def serve_forever(self, poll_interval: float = 0.2) -> None:
-        from management_portal.resources.business_tasks_runtime import service_lifespan
+        from management_common.tasks.runtime import service_lifespan
         self._stop_business_tasks = service_lifespan("ResourceService")
         self.instruction_maintenance.start()
         self.started.set()

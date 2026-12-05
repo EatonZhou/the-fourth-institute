@@ -1042,19 +1042,11 @@ def command_list(args: argparse.Namespace, registry: dict) -> int:
     elif args.resource_type == "paper":
         result = paper_resources.load_paper_resources(args.paper_root)
     elif args.resource_type == "search":
-        result = search_backend.load_search_resources(
-            include_deleted=args.include_deleted,
-        )
+        result = search_backend.load_search_resources()
     elif args.resource_type in COLLABORATION_TYPES:
-        statuses = (
-            ["active", "creating", "running", "budded", "deleted"]
-            if args.include_deleted
-            else []
-        )
         result = _portal_resource_service().query(
             actor=args.actor,
             resource_types=[args.resource_type],
-            statuses=statuses,
             limit=5000,
             include_attributes=True,
         )["resources"]
@@ -1194,7 +1186,6 @@ def build_parser() -> argparse.ArgumentParser:
     list_parser.add_argument("resource_type")
     list_parser.add_argument("--paper-root", default=None)
     list_parser.add_argument("--actor", default="")
-    list_parser.add_argument("--include-deleted", action="store_true")
     list_parser.set_defaults(handler=command_list)
 
     context_parser = commands.add_parser("context", help="read a Resident conversation")

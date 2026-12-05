@@ -9,7 +9,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from management_portal.resources import business_tasks, semantic_search_jobs; from management_portal.society_service.runtime import shared_search_adapter
+from management_portal.resources import semantic_search_jobs; from management_common.tasks import business_tasks; from management_portal.society_service.runtime import shared_search_adapter
 from management_portal.society_service.runtime.context_task_handlers import run_search
 from management_portal.resources.semantic_search_runs import SearchRunSuperseded
 

@@ -31,7 +31,7 @@ def test_cancellation_waits_for_physical_worker_then_releases_claim(tmp_path, mo
 def test_owner_scanner_executes_cleanup_and_records_expiry(tmp_path):
     from management_common.tasks.kinds import declaration
     from management_common.directory.cleanup_store import run_cleanup, expire_cleanup
-    from management_portal.resources.business_tasks_runtime import Scanner
+    from management_common.tasks.runtime import Scanner
 
     queue = DirectoryCleanupStore()
     path = tmp_path / 'owned'

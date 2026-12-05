@@ -44,7 +44,7 @@ def test_wait_notice_once_across_restart_and_reset_by_new_message(telepus_schema
 
 
 def test_telegram_refresh_sends_notice_and_reply_suppresses_next_notice(telepus_schema, clock):
-    from management_portal.resources import business_tasks_store
+    from management_common.tasks import store as business_tasks_store
     business_tasks_store.install()
     chat = Chat(telepus_schema)
     sent = []

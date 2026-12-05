@@ -14,7 +14,7 @@ from typing import Any, Callable
 from management_common.clock import utc_now_iso_auto as now_iso
 from management_common.directory.retention import enqueue_directory_cleanup
 from management_portal.execution.activity_redaction import redact_sensitive_text
-from management_portal.resources.business_tasks import process_identity, process_is_alive
+from management_common.process.observation import process_identity, process_is_alive
 from management_portal.runtime.shared_state import atomic_replace_json, exclusive_file_lock
 from management_portal.features.test_framework.run_ids import new_test_run_id
 from management_portal.features.test_framework.tau_usage_report import report_counts

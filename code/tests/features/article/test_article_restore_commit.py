@@ -11,6 +11,7 @@ from types import SimpleNamespace
 import json
 
 import pytest
+from management_common.state import deletions
 
 from management_portal.features.article import restore_commit as restore
 from management_portal.features.article import restore_decision as decision
@@ -76,7 +77,7 @@ def test_restoration_announces_supported_creation_once(world, monkeypatch):
     assert changes[0].resource_id == ARTICLE and changes[0].resource_type == 'article'
 
 
-@pytest.mark.parametrize('fault', ['cache_only', 'pending', 'source', 'shared', 'deny', 'decision', 'forged', 'proposal', 'occupied'])
+@pytest.mark.parametrize('fault', ['cache_only', 'pending', 'missing_cleanup_task', 'source', 'shared', 'deny', 'decision', 'forged', 'proposal', 'occupied'])
 def test_conflicts_do_not_clear_tombstone_or_publish(world, fault):
     if fault in {'cache_only', 'pending'}:
         with world.queue.database.transaction() as conn:
@@ -87,6 +88,11 @@ def test_conflicts_do_not_clear_tombstone_or_publish(world, fault):
                 conn.execute(f"""UPDATE {world.queue.tasks} SET payload=jsonb_set(payload,'{{location}}',to_jsonb(%s::text)) WHERE task_id IN (SELECT cleanup_id FROM {world.queue.rows})""", (str(world.project / 'cache'),))
             else:
                 conn.execute(f"""UPDATE {world.queue.tasks} SET state='queued',ended_at=NULL WHERE task_id IN (SELECT cleanup_id FROM {world.queue.rows})""")
+    elif fault == 'missing_cleanup_task':
+        from management_portal.resources.registration import task_table
+        with world.registry.database.transaction() as conn:
+            assert conn.execute(f'DELETE FROM {task_table()} WHERE kind=%s AND task_id=%s',
+                                ('deletion-cleanup.resource', 'old-delete')).rowcount == 1
     elif fault == 'source':
         world.files['old-source/main.tex'] = b'changed recursive descendant'
     elif fault == 'shared':
@@ -105,7 +111,7 @@ def test_conflicts_do_not_clear_tombstone_or_publish(world, fault):
     with pytest.raises((ValueError, PermissionError, FileExistsError)):
         apply(world)
     assert world.registry.get('article', ARTICLE) is None
-    assert world.registry.inspect_article_identity('article', ARTICLE)['status'] == 'tombstoned'
+    assert world.registry.inspect_article_identity('article', ARTICLE)['status'] == 'deleted'
     assert not (world.destination / 'main.md').exists()
     if fault == 'occupied':
         assert (world.destination / 'unrelated').read_text() == 'keep'
@@ -123,7 +129,7 @@ def test_owner_commit_failure_reclaims_only_staged_files(world, monkeypatch):
     assert world.registry.get('article', ARTICLE) is None
     assert world.registry.get('article_restorations', ARTICLE) is None
     assert not world.destination.exists()
-    assert world.registry.inspect_article_identity('article', ARTICLE)['status'] == 'tombstoned'
+    assert world.registry.inspect_article_identity('article', ARTICLE)['status'] == 'deleted'
 
 
 def test_ordinary_creation_still_rejects_tombstone(world):
@@ -153,7 +159,7 @@ def test_final_owner_transaction_rechecks_preparation_changes(world, monkeypatch
             world.permissions.grant('other', 'Project', '@viewer')
         elif fault == 'project_delete':
             with world.registry.database.transaction() as conn:
-                conn.execute('INSERT INTO deleted_identities(resource_id) VALUES (%s)', ('Project',))
+                deletions.record(conn, 'project', 'Project', cause='project-delete', deleted_by=ACTOR)
         elif fault == 'cleanup':
             with world.queue.database.transaction() as conn:
                 conn.execute(f"""UPDATE {world.queue.tasks} SET ended_at=ended_at + interval '1 second' WHERE task_id IN (SELECT cleanup_id FROM {world.queue.rows})""")

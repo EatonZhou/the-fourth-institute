@@ -1203,7 +1203,7 @@ def resume_pending_resident_executions() -> dict[str, Any]:
     from . import delivery_work as resident_delivery_work
     resident_delivery_work.recover()
     residents = resident_execution_work.pending_records()
-    execution_work_records = resident_execution_work.read_many(residents)
+    execution_work_records = resident_execution_work.read_many(residents, content=False)
     candidates: list[tuple[tuple[str, str], dict[str, Any]]] = []
     for record in residents:
         resident_id = str(record.get("resident_id") or "")

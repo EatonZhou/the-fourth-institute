@@ -11,7 +11,7 @@ from .projection_evidence import EVIDENCE, regular_file
 
 def workspace(source, identity):
     rows = source.rows('workspace', 'workspaces', predicates={'workspace_id': {identity}})
-    if len(rows) != 1 or rows[0].get('deleted_at') or rows[0]['workspace_id'] != identity:
+    if len(rows) != 1 or rows[0]['workspace_id'] != identity:
         raise ValueError('Stage progress Workspace is unavailable')
     return dict(rows[0])
 

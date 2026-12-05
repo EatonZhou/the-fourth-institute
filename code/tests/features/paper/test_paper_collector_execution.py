@@ -287,13 +287,12 @@ def test_listing_recovers_original_collector_input_after_web_restart(monkeypatch
 
     :importance: P1
     """
-    from management_portal.resources import business_tasks
     job, *_ = collector_state
     job.update(invocation=paper_projection.receipt_from_resident_handle(HANDLE),
                existing_paper_ids=[PAPER], status="running")
     if has_process_owner:
         job["process_owner"] = {"pid": -1}
-    monkeypatch.setattr(business_tasks, "process_is_alive", lambda _: False)
+    monkeypatch.setattr(paper_collection_jobs, "process_is_alive", lambda _: False)
     paper_state_store.append("collector_jobs", deepcopy(job))
     from management_portal.features.paper.job_records import claim_now
     with paper_state_store.database().transaction() as db:
@@ -334,7 +333,6 @@ def test_listing_does_not_recover_collector_without_trusted_confirmed_input(monk
 
     :importance: P1
     """
-    from management_portal.resources import business_tasks
     job, *_ = collector_state
     job.update(invocation=paper_projection.receipt_from_resident_handle(HANDLE),
                existing_paper_ids=[PAPER], status="running", updated_at=paper_records._now())
@@ -345,7 +343,7 @@ def test_listing_does_not_recover_collector_without_trusted_confirmed_input(monk
         job["created_by"] = "someone_else"
     elif condition == "live_process":
         job["process_owner"] = {"pid": -1}
-        monkeypatch.setattr(business_tasks, "process_is_alive", lambda _: True)
+        monkeypatch.setattr(paper_collection_jobs, "process_is_alive", lambda _: True)
     elif condition == "unconfirmed":
         job["invocation"] = paper_projection.receipt_from_resident_handle({**HANDLE, "status": "queued"})
     elif condition == "no_snapshot":
@@ -502,7 +500,7 @@ def test_listing_marks_a_collector_job_whose_task_is_gone_as_interrupted(monkeyp
 
     Collector 任务由一个 Web 进程的业务任务执行；该进程重启后任务不再更新。列表读取时，本进程没有活动任务且超过阈值未更新的 queued/running 任务标记为 error（stale）。
     """
-    from management_portal.resources import business_tasks
+    from management_common.tasks import business_tasks
 
     now = 2_000_000_000
     jobs = {

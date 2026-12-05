@@ -1,25 +1,6 @@
 """A nested Fork shares packed storage while preserving its independent history."""
 from management_portal.execution.agent_data.data_store import AgentDataStore
 from management_portal.execution.agent_data.sequence_storage import page_sql
-from scripts.migrations.compact_agent_traces import migrate
-
-
-def test_migration_retry_refreshes_the_reverse_lookup_and_keeps_edits_working():
-    store = AgentDataStore()
-    segment = store.put_segment(segment_type="input", content="kept")
-    store.ensure_agent("review")
-    store.append_agent_segments("review", [segment], actor_ref="test")
-    trace = store.trace_sequence_id("review")
-    with store.database.transaction() as c:
-        c.execute("""CREATE OR REPLACE VIEW sequence_segments AS
-            SELECT s.sequence_id,m.ordinal,g.segment_id FROM sequence_member_keys m
-            JOIN sequences s USING(sequence_key) JOIN segments g USING(segment_key)""")
-        assert migrate(c) == {"state": "compact", "changed": True, "refreshed_sequence_view": True}
-        assert migrate(c) == {"state": "compact", "changed": False}
-        assert c.execute("SELECT sequence_id FROM sequence_segments WHERE segment_id=%s",
-                         (segment,)).fetchone()[0] == trace
-        c.execute("DELETE FROM sequence_segments WHERE sequence_id=%s", (trace,))
-    assert store.sequence_segment_ids(trace) == []
 
 
 def test_shared_ranges_freeze_partial_stale_and_nested_forks():

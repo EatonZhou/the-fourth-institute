@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-12-05'
 version:
-  number: 5
+  number: 6
   created_at: "2026-12-05"
   created_by:
     user: ""
     agent: "resident_9edb49ed68fb"
-  updated_at: "2026-12-05T09:26:08Z"
+  updated_at: "2026-12-05T13:47:54Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -228,7 +228,7 @@ Lineage 快照由已存在的 Lineage 拥有。触发器在更新时比较读取
 5. 删除条目调用删除写入函数；同 schema 的派生行用级联外键，其他派生行写清理函数并登记。
 6. 后台处理登记为任务种类。
 
-功能不需要自己的元数据表、计数器、回执表、意图表、已读表、墓碑表、待办表或轮询循环。
+功能不需要自己的元数据表、计数器、回执表、意图表、已读表、删除记录表、待办表或轮询循环。
 
 ## 架构审计
 

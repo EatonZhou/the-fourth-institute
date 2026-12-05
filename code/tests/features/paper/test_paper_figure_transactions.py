@@ -59,7 +59,7 @@ def test_figure_failure_is_not_published_as_ai_success(figure_store):
 
 def test_fast_figure_completion_is_not_overwritten_by_launcher(figure_store):
     """插图任务快速完成后启动器不覆盖完成状态"""
-    from management_portal.resources import business_tasks
+    from management_common.tasks import business_tasks
 
     paper, path = figure_store
     paper_figure_jobs._set_figure_fields(paper["id"], "fig-001", {"explanation_status": "done", "task_id": "one"})

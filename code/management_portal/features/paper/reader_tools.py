@@ -1,4 +1,5 @@
 """Paper Reader business operations. The document bytes use the ranged PDF route."""
+from dataclasses import asdict
 import json
 import time
 
@@ -36,6 +37,22 @@ def reader_operation(inv):
         return service.commit(inv.caller, batch)
     except Conflict as exc:
         raise InstructionError("instruction.version_conflict", str(exc)) from exc
+
+
+def replay_annotation_commit(inv, references):
+    """Check current document access before returning the original acknowledgement."""
+    from .reader_service import production_service
+
+    reader_context(inv)
+    batch = inv.argument("batch")
+    document = {key: batch[key] for key in ("paper_id", "attachment_id", "attachment_version")}
+    try:
+        attachment = production_service().resolve_attachment(inv.caller, document)
+        if asdict(attachment) != document:
+            raise Conflict("attachment descriptor mismatch")
+    except Conflict as exc:
+        raise InstructionError("instruction.version_conflict", str(exc)) from exc
+    return {**references, "document": document}
 
 
 def translation_operation(inv):

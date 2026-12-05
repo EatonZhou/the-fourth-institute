@@ -18,8 +18,7 @@ def can_manage_resident(record: dict[str, Any], actor: str, *, operation: str = 
 
     ``operation`` says which question the caller asks (``read`` or ``manage``).
     A personal AMA's Residents and branches are known only to their owner and
-    the owner's AMA Residents (``personal_ama``, decision_bd5217d08c09), with
-    the permission system on or off; reading also asks GetResident.
+    the owner's AMA Residents (``personal_ama``, decision_bd5217d08c09). Reading also asks GetResident.
     """
 
     if not actor_can_manage_residents(actor):

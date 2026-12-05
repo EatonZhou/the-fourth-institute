@@ -59,7 +59,7 @@ def quota_switch_policy(record: dict) -> bool:
 
 
 def auto_migration_enabled(record: dict) -> bool:
-    return quota_switch_policy(record) and not record.get("deleted_at") and not roster.is_facade(record)
+    return quota_switch_policy(record) and not roster.is_facade(record)
 
 
 def auto_migration_priority(record: dict) -> list[dict]:
@@ -82,7 +82,7 @@ def _follow_facade_quota_release(record: dict[str, Any], facade: dict[str, Any])
         return record
     with resident_record_domain.state_lock(record["resident_id"], transactional=True):
         current = resident_record_domain.find_resident_canonical(record["resident_id"])
-        if not current or current.get("deleted_at"):
+        if not current:
             return record
         policy = resident_record_domain.resident_quota_override(current)
         if policy.get("enabled") is not release["enabled"]:
@@ -102,7 +102,7 @@ def _facade_of(record: Mapping[str, Any]) -> dict[str, Any] | None:
     with get_lineage_data_store().database.read() as connection:
         facade_ids = family_storage.roles_of(connection, record["family"]["family_id"])["facade"]
     facade = resident_record_domain.find_resident(facade_ids[0]) if facade_ids else None
-    return facade if facade and not facade.get("deleted_at") else None
+    return facade or None
 
 
 def _restore_role_intake(record: dict[str, Any]) -> dict[str, Any] | None:
@@ -114,7 +114,7 @@ def _restore_role_intake(record: dict[str, Any]) -> dict[str, Any] | None:
     """
 
     from ..resident import record_domain as resident_record_domain
-    if not roster.is_operating_role(record) or record.get("deleted_at"):
+    if not roster.is_operating_role(record):
         return None
     facade = _facade_of(record)
     if not facade:
@@ -132,16 +132,16 @@ def reserve_candidate(record: dict[str, Any]) -> dict[str, Any] | None:
     from ..resident import record_domain as resident_record_domain
     from ..resident.work_recovery import _intake_allows_recovery
     if not record.get("family") and quota_switch_policy(record):
-        return record if not record.get("deleted_at") and _intake_allows_recovery(record) else None
+        return record if _intake_allows_recovery(record) else None
     if roster.is_operating_role(record):
         return _restore_role_intake(record)
     family = record.get("family") or {}
-    if family.get("role") != "member" or record.get("deleted_at") or not _intake_allows_recovery(record):
+    if family.get("role") != "member" or not _intake_allows_recovery(record):
         return None
     with get_lineage_data_store().database.read() as connection:
         facades = family_storage.roles_of(connection, family["family_id"])["facade"]
     facade = resident_record_domain.find_resident(facades[0]) if facades else None
-    return record if facade and not facade.get("deleted_at") and _intake_allows_recovery(facade) else None
+    return record if facade and _intake_allows_recovery(facade) else None
 
 
 def quota_switch_state(record: dict[str, Any], *, execution_gate: Mapping[str, Any] | None = None) -> dict[str, Any]:
@@ -168,7 +168,7 @@ def quota_switch_state(record: dict[str, Any], *, execution_gate: Mapping[str, A
     from ..resident.work_recovery import latest_failed_input, recovery_entry
     from management_portal.execution.providers.failures import is_usage_limit_failure
     failed = latest_failed_input(record)
-    job = resident_execution_work.read(record)
+    job = resident_execution_work.read_control(record["resident_id"])["state"]
     if (resident_execution_work.is_active(job) and job.get("user_message_id")
             and job["user_message_id"] != failed.get("message_id")):
         failed = {}  # A previous failed round does not govern a newly accepted message.

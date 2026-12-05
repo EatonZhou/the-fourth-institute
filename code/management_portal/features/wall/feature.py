@@ -4,6 +4,9 @@ FEATURE = {
     'order': 5,
     'frontend': {'public_static': ('wall.css', 'wall.js')},
     'contributions': {
+        'state.cleanup.Web.wall:resident': 'management_portal.features.wall.declaration:cleanup_discussions',
+        'state.cleanup.Web.wall:lineage': 'management_portal.features.wall.declaration:cleanup_discussions',
+        'state.cleanup.Web.wall:wall': 'management_portal.features.wall.declaration:cleanup_discussions',
         'state.declarations': 'management_portal.features.wall.declaration:STATE',
         'semantic_search.wall_catalog': 'management_portal.features.wall.search_catalog:search_catalog',
         'semantic_search.wall_project': 'management_portal.features.wall.backend:project',

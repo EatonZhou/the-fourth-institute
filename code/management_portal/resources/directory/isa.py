@@ -1,6 +1,6 @@
 """Resource-owned Workspace creation and durable cleanup progress."""
 from management_common.directory.cleanup_store import get_directory_cleanup_store
-from management_portal.hatg.contracts import InstructionError, not_found
+from management_portal.hatg.contracts import InstructionError
 
 from ..collaboration_registry import descriptor_resource_record
 from ..workspace.creation_store import WorkspaceCreationStore
@@ -9,10 +9,7 @@ from ..workspace.creation_store import WorkspaceCreationStore
 def create_workspace(inv, service):
     owner_id = inv.argument('owner_id', '')
     if owner_id:
-        owner = service.get(owner_id, actor=inv.caller)
-        attributes = owner.get('attributes') or {}
-        if attributes.get('status') == 'deleted' or attributes.get('deleted_at'):
-            raise not_found('Workspace owner no longer exists')
+        service.get(owner_id, actor=inv.caller)
     creator = WorkspaceCreationStore()
     operation = creator.create if inv.name == 'CreateWorkspace' else creator.register
     row = operation(path=inv.argument('path'), owner_id=owner_id, actor=inv.caller,

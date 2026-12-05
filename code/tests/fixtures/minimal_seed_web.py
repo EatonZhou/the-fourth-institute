@@ -376,7 +376,7 @@ def exercise(root, include_examples, engineering, *, browser_only=False):
                 me = request('GET', '/api/me').json()
                 assert me['username'] == 'seed_admin'
                 assert me['access']['user_category'] == 'portal_admin'
-                assert me['access']['permission_system'] == 'par'
+                assert "permission_system" not in me["access"]
                 if browser_only:
                     result = exercise_browser(client, root, instance.code_root(), request)
                     print(json.dumps({'http': evidence, 'browser': result}, ensure_ascii=False))
@@ -505,7 +505,7 @@ def exercise(root, include_examples, engineering, *, browser_only=False):
                                   'knowledge_count': len(index['items']),
                                   'projects': sorted(expected_projects), 'static_assets': len(assets.paths),
                                   'entrypoints': sorted(entrypoints), 'first_admin': True,
-                                  'personal_ama': True, 'permission_mode': me['access']['permission_system'],
+                                  'personal_ama': True,
                                   'failures': failures, 'offline_example': example_result,
                                   'installation_assets': sorted(installation_assets),
                                   'native_results': native_results,

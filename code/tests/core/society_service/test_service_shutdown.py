@@ -313,7 +313,7 @@ def test_running_workers_keep_their_lease_until_they_exit(database_environment):
         raise AssertionError("running worker released its lease")
 
     from management_common.tasks import store
-    from management_portal.resources.business_tasks_runtime import Scanner
+    from management_common.tasks.runtime import Scanner
     entered, release = threading.Event(), threading.Event()
 
     def running(*args):

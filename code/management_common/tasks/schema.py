@@ -2,19 +2,41 @@
 
 from management_common.portal.database import _database_schema
 
-SERVICES = ("SocietyService", "ResourceService", "ExecutionService", "Web")
+from management_common.state.registry import Notification, StateDeclaration, Table
+
+from .kinds import SERVICES
+
+TASK_RELATION = "business_tasks.tasks"
+TASK_CHANGES = Notification(
+    TASK_RELATION, "task", ("kind", "task_id"),
+    ("state", "progress", "result_ref", "cancel_requested_at", "last_error", "deadline_at"),
+    reset_columns=("kind", "task_id", "subject", "actor"),
+)
+SCANNER_WAKE = Notification(
+    TASK_RELATION, "task_wake", "owner_service",
+    ("state", "task_id", "deadline_at", "cancel_requested_at", "next_attempt_at"),
+)
+STATE = StateDeclaration("business_tasks", tables=(
+    Table(TASK_RELATION, "history", "clear"),
+    Table("business_tasks.scanner", "runtime", "clear"),
+), notifications=(TASK_CHANGES, SCANNER_WAKE))
+
 ACTIVE = "('queued','running','expiring')"
 TERMINAL = "('succeeded','failed','cancelled')"
 MERGEABLE = "state='queued' AND attempts=0 AND cancel_requested_at IS NULL AND merge_key IS NOT NULL"
 
 
 def schema():
-    return '"' + _database_schema("business_tasks") + '"'
+    return '"' + _database_schema(STATE.owner) + '"'
+
+
+def task_table():
+    return schema() + ".tasks"
 
 
 def install_schema(c):
     s = schema()
-    c.execute(f"""CREATE TABLE IF NOT EXISTS {s}.tasks (
+    c.execute(f"""CREATE TABLE IF NOT EXISTS {task_table()} (
         kind text NOT NULL, task_id text NOT NULL, owner_service text NOT NULL,
         subject text NOT NULL DEFAULT '', actor text NOT NULL DEFAULT '',
         order_key text, merge_key text, merged_inputs jsonb NOT NULL DEFAULT '{{}}',
@@ -29,7 +51,7 @@ def install_schema(c):
         PRIMARY KEY(kind,task_id), {constraints()}
     )""")
     c.execute(f"""CREATE TABLE IF NOT EXISTS {s}.scanner (
-        owner_service text PRIMARY KEY CHECK (owner_service IN {SERVICES}), owner text, lease_until timestamptz,
+        owner_service text PRIMARY KEY CHECK (owner_service IN {tuple(SERVICES)}), owner text, lease_until timestamptz,
         run_cursor text NOT NULL DEFAULT '', expiry_cursor text NOT NULL DEFAULT ''
     )""")
     c.execute(
@@ -38,7 +60,7 @@ def install_schema(c):
         (list(SERVICES),),
     )
     c.execute(f"""CREATE UNIQUE INDEX IF NOT EXISTS tasks_active_paper_translation
-                  ON {s}.tasks(kind,merge_key) WHERE kind='paper-translation' AND ended_at IS NULL""")
+                  ON {task_table()}(kind,merge_key) WHERE kind='paper-translation' AND ended_at IS NULL""")
     for name, target in (
         (
             "tasks_owner_due",
@@ -55,40 +77,19 @@ def install_schema(c):
             f"(owner_service,order_key,created_at,kind,task_id) WHERE order_key IS NOT NULL AND state IN {ACTIVE}",
         ),
     ):
-        c.execute(f"CREATE INDEX IF NOT EXISTS {name} ON {s}.tasks {target}")
+        c.execute(f"CREATE INDEX IF NOT EXISTS {name} ON {task_table()} {target}")
     install_due_statistics(c)
     c.execute(
-        f"CREATE UNIQUE INDEX IF NOT EXISTS tasks_queued_merge ON {s}.tasks(kind,merge_key) WHERE {MERGEABLE}"
+        f"CREATE UNIQUE INDEX IF NOT EXISTS tasks_queued_merge ON {task_table()}(kind,merge_key) WHERE {MERGEABLE}"
     )
-    c.execute(f"CREATE INDEX IF NOT EXISTS tasks_merged_ids ON {s}.tasks USING gin(merged_inputs) WHERE merged_inputs <> '{{}}'")
+    c.execute(f"CREATE INDEX IF NOT EXISTS tasks_merged_ids ON {task_table()} USING gin(merged_inputs) WHERE merged_inputs <> '{{}}'")
     install_cascade_cancellation(c)
-    c.execute(f"""CREATE OR REPLACE FUNCTION {s}.notify_task_change() RETURNS trigger LANGUAGE plpgsql AS $$
-    DECLARE identity_hint text;
-    BEGIN
-        IF TG_OP='UPDATE' AND (OLD.task_id,OLD.actor,OLD.subject)
-                IS DISTINCT FROM (NEW.task_id,NEW.actor,NEW.subject) THEN
-            -- Previous viewers also need to discard withdrawn or superseded rows.
-            PERFORM pg_notify('business_tasks_changed', TG_TABLE_SCHEMA || ':[]');
-        ELSIF TG_OP='INSERT' OR (OLD.state,OLD.progress,OLD.result_ref,OLD.cancel_requested_at,OLD.last_error,OLD.deadline_at)
-                IS DISTINCT FROM (NEW.state,NEW.progress,NEW.result_ref,NEW.cancel_requested_at,NEW.last_error,NEW.deadline_at) THEN
-            identity_hint := json_build_array(NEW.kind, NEW.task_id)::text;
-            PERFORM pg_notify('business_tasks_changed', TG_TABLE_SCHEMA || ':' ||
-                CASE WHEN octet_length(identity_hint) < 7800 THEN identity_hint ELSE '[]' END);
-        END IF;
-        IF TG_OP='INSERT' OR NEW.state IS DISTINCT FROM OLD.state OR NEW.task_id IS DISTINCT FROM OLD.task_id
-           OR NEW.deadline_at IS DISTINCT FROM OLD.deadline_at
-           OR NEW.cancel_requested_at IS DISTINCT FROM OLD.cancel_requested_at
-           OR NEW.next_attempt_at IS DISTINCT FROM OLD.next_attempt_at THEN
-            PERFORM pg_notify('business_tasks_wake', TG_TABLE_SCHEMA || ':' || NEW.owner_service);
-        END IF;
-        RETURN NULL;
-    END $$""")
-    c.execute(f"""CREATE OR REPLACE TRIGGER task_created AFTER INSERT ON {s}.tasks
-                  FOR EACH ROW EXECUTE FUNCTION {s}.notify_task_change()""")
-    c.execute(f"""CREATE OR REPLACE TRIGGER task_changed AFTER UPDATE ON {s}.tasks FOR EACH ROW
-        WHEN ((OLD.state,OLD.task_id,OLD.progress,OLD.result_ref,OLD.cancel_requested_at,OLD.next_attempt_at,OLD.last_error,OLD.deadline_at,OLD.subject,OLD.actor)
-         IS DISTINCT FROM (NEW.state,NEW.task_id,NEW.progress,NEW.result_ref,NEW.cancel_requested_at,NEW.next_attempt_at,NEW.last_error,NEW.deadline_at,NEW.subject,NEW.actor))
-        EXECUTE FUNCTION {s}.notify_task_change()""")
+    install_notifications(c)
+
+
+def install_notifications(connection):
+    from management_common.state.registry import install_notifications as install
+    install(connection, (STATE,))
 
 
 def install_due_statistics(connection):
@@ -96,12 +97,12 @@ def install_due_statistics(connection):
     # from a partial index. A bad estimate makes the idle scanner read all rows.
     s = schema()
     connection.execute(f"CREATE STATISTICS IF NOT EXISTS {s}.tasks_attempt_due_stats "
-                       f"ON (coalesce(lease_until,next_attempt_at)) FROM {s}.tasks")
+                       f"ON (coalesce(lease_until,next_attempt_at)) FROM {task_table()}")
 
 
 def constraint_rules():
     return {
-        "tasks_owner": f"owner_service IN {SERVICES}",
+        "tasks_owner": f"owner_service IN {tuple(SERVICES)}",
         "tasks_state": f"state IN {ACTIVE} OR state IN {TERMINAL}",
         "tasks_attempt_lease": "(lease_owner IS NULL)=(lease_until IS NULL) AND "
         "(state IN ('running','expiring'))=(lease_owner IS NOT NULL)",
@@ -120,6 +121,6 @@ def install_cascade_cancellation(c):
     # FK cascades run inside PostgreSQL. Their owner triggers use this task
     # store entry point to settle selected rows in the same transaction.
     c.execute(f"""CREATE OR REPLACE FUNCTION {s}.cancel_active_task(task_kind text, identity text)
-        RETURNS void LANGUAGE sql AS $$ UPDATE {s}.tasks SET state='cancelled',lease_owner=NULL,
+        RETURNS void LANGUAGE sql AS $$ UPDATE {task_table()} SET state='cancelled',lease_owner=NULL,
         lease_until=NULL,ended_at=now(),updated_at=now() WHERE kind=task_kind AND task_id=identity
         AND state IN {ACTIVE} $$""")

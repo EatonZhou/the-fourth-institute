@@ -22,8 +22,9 @@ def run(task_id, payload):
         key = (resident_id, message_id)
         repo.publish_archived_input_state(*key)
         state = repo.input_statuses_by_id([key]).get(key, {})
-        if state.get("state") == "failed" and state.get("error", {}).get("code") == "execution_account_required":
-            failure = TaskFailure("该输入无法执行，需配置可用执行账号")
+        error = state.get("error") or {}
+        if state.get("state") == "failed" and error.get("retryable", (error.get("details") or {}).get("retryable")) is False:
+            failure = TaskFailure(f"{error.get('code') or 'input.failed'}: {error.get('message') or message_id}")
         if state.get("state") in {"running", "queued"}:
             with get_lineage_data_store().database.read() as c:
                 # A reopened input supersedes the previous archive observation.
@@ -35,7 +36,7 @@ def run(task_id, payload):
         record = resident_catalog.get_catalog().get(resident_id)
     except KeyError:
         record = None
-    if record is not None and not record.get("deleted_at"):
+    if record is not None:
         job = resident_execution_work.read(record)
         if job.get("stop_requested_at") and resident_execution_work.is_active(job):
             from ..lifecycle import notify_execution_cancellation

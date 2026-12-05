@@ -307,8 +307,13 @@ class AgentDataStore:
     def record_accounted_usage(self, execution_id: str, usage: Mapping[str, Any]) -> bool:
         return self.executions.record_accounted_usage(execution_id, usage)
 
-    def provider_session_executions(self, provider: str, *, active_since: str) -> list[dict[str, Any]]:
-        return self.executions.provider_session_executions(provider, active_since=active_since)
+    def active_provider_sessions(self, provider: str, *, active_since: str) -> list[dict[str, Any]]:
+        return self.executions.active_provider_sessions(provider, active_since=active_since)
+
+    def provider_session_executions(
+        self, provider: str, *, active_since: str, session_ids: list[str],
+    ) -> list[dict[str, Any]]:
+        return self.executions.provider_session_executions(provider, active_since=active_since, session_ids=session_ids)
 
     def input_diagnostics(self, execution_id: str, *, agent_id: str, message_id: str) -> dict[str, Any]:
         return self.executions.input_diagnostics(execution_id, agent_id=agent_id, message_id=message_id)
@@ -808,30 +813,29 @@ class AgentDataStore:
         """Read captured main-turn messages available for interrupted Conversation delivery."""
         with self.database.snapshot() as connection:
             rows = connection.execute("""
-                SELECT s.metadata_json #>> '{message,message_id}' AS output_id,
-                       s.metadata_json #>> '{message,created_at}' AS created_at,
-                       p.body
-                FROM segments s JOIN executions e USING (execution_id)
+                WITH candidates AS MATERIALIZED (
+                    SELECT s.segment_key, s.segment_id, s.payload_key, s.finished_at, s.segment_type,
+                           s.created_by_agent_id, s.metadata_json #>> '{message,role}' AS role,
+                           s.metadata_json #>> '{message,message_id}' AS output_id,
+                           s.metadata_json #>> '{message,created_at}' AS created_at,
+                           count(*) OVER (PARTITION BY s.metadata_json #>> '{message,message_id}') AS copies
+                    FROM segments s JOIN executions e USING (execution_id)
+                    WHERE s.execution_id = %s AND s.execution_id <> '' AND e.agent_id = %s
+                      AND e.status IN ('failed', 'cancelled') AND NOT (s.metadata_json ? 'subagent')
+                )
+                SELECT s.output_id, s.created_at, p.body FROM candidates s
                 JOIN payloads_read p ON p.payload_key = s.payload_key
-                WHERE s.execution_id = %s AND e.agent_id = %s AND s.created_by_agent_id = e.agent_id
-                  AND e.status IN ('failed', 'cancelled') AND s.segment_type = 'model'
-                  AND s.metadata_json #>> '{message,role}' = 'agent'
-                  AND NOT (s.metadata_json ? 'subagent')
-                  AND NOT EXISTS (
-                      SELECT FROM segments sibling
-                      WHERE sibling.execution_id = s.execution_id AND sibling.segment_id <> s.segment_id
-                        AND NOT (sibling.metadata_json ? 'subagent')
-                        AND sibling.metadata_json #>> '{message,message_id}' = s.metadata_json #>> '{message,message_id}'
-                  )
-                  AND NOT EXISTS (SELECT FROM sequence_segments m WHERE m.segment_id = s.segment_id)
-                  AND NOT EXISTS (SELECT FROM segment_relation_ids r WHERE r.source_segment_id = s.segment_id)
-                  AND NOT EXISTS (SELECT FROM segment_relation_ids r WHERE r.target_segment_id = s.segment_id)
+                WHERE s.segment_type = 'model' AND s.role = 'agent' AND s.created_by_agent_id = %s
+                  AND (s.output_id IS NULL OR s.copies = 1)
+                  AND NOT EXISTS (SELECT FROM sequence_members m WHERE m.segment_key = s.segment_key)
+                  AND NOT EXISTS (SELECT FROM segment_relations r WHERE r.source_segment_key = s.segment_key)
+                  AND NOT EXISTS (SELECT FROM segment_relations r WHERE r.target_segment_key = s.segment_key)
                   AND NOT EXISTS (
                       SELECT FROM segments compact WHERE compact.compressed_source_keys IS NOT NULL
-                        AND s.segment_key = ANY(compact.compressed_source_keys)
+                        AND compact.compressed_source_keys @> ARRAY[s.segment_key]
                   )
                 ORDER BY s.finished_at, s.segment_id
-            """, (execution_id, agent_id)).fetchall()
+            """, (execution_id, agent_id, agent_id)).fetchall()
         return [{'output_id': row['output_id'], 'created_at': row['created_at'],
                  'text': bytes(row['body']).decode('utf-8')} for row in rows]
 

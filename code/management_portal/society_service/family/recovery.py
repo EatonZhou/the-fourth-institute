@@ -211,7 +211,7 @@ def handle(facade: Mapping[str, Any], message_id: str) -> bool:
                     if current["state"] == "failed":
                         if current.get("resident_id"):
                             member = resident_record_domain.find_resident(current["resident_id"])
-                            if not member or member.get("deleted_at"):
+                            if not member:
                                 raise ValueError("原接手成员已不可用，请先安排成员。")
                             # Authorization belongs to the facade request, not arbitrary member mailbox access.
                             resident_domain_port.requeue(current["resident_id"], str(message["author_id"]), current["member_message_id"],

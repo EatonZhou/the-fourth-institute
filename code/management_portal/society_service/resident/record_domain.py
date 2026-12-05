@@ -110,7 +110,6 @@ def resident_resource_identity_signature(record: dict[str, Any]) -> dict[str, An
         "owned_workspace_id": str(record.get("owned_workspace_id") or "").strip(),
         "workspace_bindings": bindings,
         "created_at": str(record.get("created_at") or "").strip(),
-        "deleted_at": str(record.get("deleted_at") or "").strip(),
     }
 
 
@@ -229,8 +228,6 @@ def resident_owned_workspace_path(
 def set_resident_owned_workspace_binding(record: dict[str, Any], *, resident_id: str = "") -> dict[str, Any]:
     """Prepare one owned Workspace and only explicit additional relationships."""
     from .workspace_storage import apply_binding_projection, canonical_path
-    if record.get("deleted_at"):
-        raise KeyError("resident not found")
     target_id = resident_id or resident_domain_common.record_resident_id(record)
     path = canonical_path(resident_owned_workspace_path(record, target_id))
     previous = record.get("owned_workspace") or {}
@@ -253,8 +250,6 @@ def require_resident_owned_workspace_binding(
 ) -> dict[str, Any]:
     """Return the canonical private Workspace Binding without changing it."""
 
-    if record.get("deleted_at"):
-        raise KeyError("resident not found")
     if not resident_catalog.default_cwd_path(record):
         raise ValueError(
             "Resident default Workspace Binding does not match current contract"
@@ -588,7 +583,7 @@ def resolve_resident_runtime_target(
     """The Resident ``resident_id`` names; ``delivery`` asks only that the actor may deliver to it, not read it."""
     exact_id = str(resident_id or "").strip()
     exact = find_resident(exact_id)
-    if not exact or exact.get("deleted_at"):
+    if not exact:
         raise KeyError("resident not found") from None
     reaches = _resident_deliverable_to_actor if delivery else _resident_visible_to_actor
     if require_visible and not reaches(
@@ -620,7 +615,7 @@ def resolve_resident_resource_target(
     exact_id = str(resident_id or "").strip()
     catalog = resident_catalog.get_catalog()
     try:
-        exact = catalog.get(exact_id, include_deleted=True)
+        exact = catalog.get_historical(exact_id)
     except KeyError:
         raise KeyError("resident not found") from None
     return resident_domain_common.ResidentRuntimeTarget(
@@ -637,17 +632,10 @@ def save_resident_record(record: dict, *, commit_configuration: bool = False, co
     catalog = resident_catalog.get_catalog()
     if "principal_hierarchy" not in record and record.get("lineage_id"):
         from .. import principal_hierarchy as hierarchy
-        try:
-            # Registration may have just created this home in the current
-            # transaction; a separate read connection cannot see it yet.
-            home = catalog.state_store.database.write(
-                lambda connection: catalog.state_store._lineage_definition_from_connection(
-                    connection, record["lineage_id"],
-                )
-            )
-        except KeyError:
-            pass
-        else:
+        from ..lineage.metadata_storage import read_many
+        homes = catalog.state_store.database.write(lambda c: read_many(c, [record["lineage_id"]]))
+        if homes:
+            home = homes[0]
             evidence = {"scope_ids": [home["project_id"]] if home.get("project_id") else []}
             if home.get("lineage_membership") == "personal":
                 evidence["category"] = "personal_ama"
@@ -698,7 +686,7 @@ def save_resident_record(record: dict, *, commit_configuration: bool = False, co
         )
     from management_portal.society_service.changes import resident_changed
 
-    if resident_catalog.registration_ready(record) or record.get("deleted_at"):
+    if resident_catalog.registration_ready(record):
         resident_changed(
             resident_id,
             scope="identity" if identity_changed else "runtime",

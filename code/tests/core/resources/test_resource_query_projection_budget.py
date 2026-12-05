@@ -14,7 +14,7 @@ from management_portal.society_service import business_fact_views
 from management_portal.resources.collaboration_registry import descriptor_resource_record
 from management_portal.resources.service import ResourceService
 from tests.support.canonical_resource_facts_test_support import canonical, payload, R
-from tests.support.domain_tombstone_and_restore_test_support import projection
+from tests.support.domain_deletion_replay_test_support import projection
 
 
 def discovery(canonical, projection):

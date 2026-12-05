@@ -248,8 +248,7 @@ def ensure_personal_assistant(username: str, ama_id: str, actor: str) -> dict[st
         lineage_id = ama["lineage_id"]
         graph = lineage_aggregate.read_lineage(lineage_id, actor=actor)
         if (graph.get("lineage_membership") != "personal"
-                or str(graph.get("created_by") or "").casefold() != owner.id.casefold()
-                or ama.get("deleted_at")):
+                or str(graph.get("created_by") or "").casefold() != owner.id.casefold()):
             raise ValueError("个人 AMA 入口必须指向本人的私人 Lineage 中的有效成员")
         blocks = [b for b in graph.get("function_blocks", []) if (b.get("family") or {}).get("personal_ama_id")]
         if blocks and blocks[0]["family"]["personal_ama_id"] != ama_id:

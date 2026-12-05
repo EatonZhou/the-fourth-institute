@@ -4,7 +4,9 @@ from copy import deepcopy
 import hashlib
 import json
 from types import SimpleNamespace
+from management_common.state import deletions
 import pytest
+from tests.support.article_restore_evidence_test_support import register_original_article
 from management_common.directory.cleanup_store import DirectoryCleanupStore
 from management_portal.features.article import restore_preview as preview
 from management_portal.resources.registry_store import get_registry_store
@@ -20,6 +22,16 @@ ADDRESS = SOURCE + '/file/source'
 
 @pytest.fixture
 def world(tmp_path, permissions, monkeypatch):
+    return _world(tmp_path, permissions, monkeypatch)
+
+
+@pytest.fixture
+def registered_world(tmp_path, permissions, monkeypatch):
+    register_original_article()
+    return _world(tmp_path, permissions, monkeypatch)
+
+
+def _world(tmp_path, permissions, monkeypatch):
     from management_portal.society_service.resident import deleted_history as resident_deleted_history
     from management_portal.resources.directory import registrations as directory_registrations
     project = tmp_path / 'project'
@@ -31,7 +43,7 @@ def world(tmp_path, permissions, monkeypatch):
     permissions.grant('@principals', '@shared', '@viewer')
     registry = get_registry_store()
     with registry.database.transaction() as conn:
-        conn.execute('INSERT INTO deleted_identities(resource_id) VALUES (%s)', (ARTICLE,))
+        deletions.record(conn, 'article', ARTICLE, cause='old-delete', deleted_by=ACTOR)
     queue = DirectoryCleanupStore()
     old = tmp_path / 'old'
     old.mkdir()

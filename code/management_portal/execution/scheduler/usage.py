@@ -5,7 +5,6 @@ import re
 from datetime import datetime, timezone
 from typing import Any
 
-from management_common.terminal_status import TERMINAL_STATUS_SQL
 from management_common.database.time import decode_times, instant, iso_time
 
 from ..contracts import TOKEN_USAGE_KEYS, execution_timestamp
@@ -144,13 +143,13 @@ class TokenUsage:
             connection.commit()
         return {"recorded": True, "duplicate": False}
 
-    def usage_watermark(self, key: str) -> str:
-        """How far a source of requests outside Executions was counted ('' before the first time)."""
+    def usage_watermarks(self, keys: list[str]) -> dict[str, str]:
+        """How far each requested transcript was counted."""
         with self.changes.connect() as connection:
-            row = connection.execute(
-                'SELECT value FROM execution_store_meta WHERE key = %s', (key,),
-            ).fetchone()
-        return str(row["value"]) if row else ""
+            rows = connection.execute(
+                'SELECT key,value FROM execution_store_meta WHERE key = ANY(%s)', (keys,),
+            ).fetchall()
+        return {row["key"]: row["value"] for row in rows}
 
     def latest_runtime_root(self, binding_ids: list[str]) -> str:
         """The runtime directory the latest kept request of these bindings named ('' when none)."""
@@ -162,16 +161,14 @@ class TokenUsage:
             ).fetchone()
         return str(row["runtime_root"] or "") if row else ""
 
-    def earliest_unfinished_execution(self, resident_id: str) -> str:
-        """When the oldest unfinished Execution of a Resident was accepted ('' when none)."""
+    def earliest_unfinished_executions(self) -> dict[str, str]:
+        """Acceptance time of the oldest unfinished execution for each Resident."""
         with self.changes.connect() as connection:
-            row = connection.execute(
-                "SELECT MIN(created_at) AS created_at FROM executions "
-                f"WHERE status NOT IN {TERMINAL_STATUS_SQL} "
-                "AND request_json #>> '{metadata,resident_id}' = %s",
-                (resident_id,),
-            ).fetchone()
-        return (iso_time(row["created_at"]) or "") if row else ""
+            rows = connection.execute(
+                "SELECT request_json #>> '{metadata,resident_id}' AS resident_id, MIN(created_at) AS created_at "
+                "FROM executions WHERE status IN ('preparing','queued','claimed','running') GROUP BY 1"
+            ).fetchall()
+        return {row["resident_id"]: iso_time(row["created_at"]) for row in rows if row["resident_id"]}
 
     def record_unattributed_token_usage(
         self,

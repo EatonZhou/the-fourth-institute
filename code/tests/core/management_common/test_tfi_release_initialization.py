@@ -105,3 +105,25 @@ def test_directory_initialization_from_raw_empty_database(monkeypatch, rollback)
         assert bool(exists) is not rollback
         tasks_exist = connection.execute("SELECT to_regnamespace(%s)", (tasks,)).fetchone()[0]
         assert bool(tasks_exist) is not rollback
+
+
+def test_import_refreshes_chat_positions_from_the_restored_trace():
+    from management_portal.execution.agent_data.data_store import AgentDataStore
+    from scripts.tfi_release_initialization import refresh_imported_chat
+    from tests.support.chat_position_index_test_support import _message
+
+    store = AgentDataStore()
+    agent = 'imported-resident'
+    store.display_chat_message(agent, _message('restored-message'))
+    trace = store.trace_sequence_id(agent)
+    with store.database.transaction() as conn:
+        conn.execute('DELETE FROM chat_message_positions WHERE sequence_key=sequence_key_of(%s)', (trace,))
+        conn.execute('UPDATE sequences SET projected_chat_revision=-1 WHERE sequence_id=%s', (trace,))
+    import psycopg
+    with psycopg.connect(store.database.dsn, autocommit=True) as target:
+        refresh_imported_chat(target)
+    with store.database.read() as conn:
+        positions = conn.execute(
+            'SELECT message_id FROM chat_message_positions WHERE sequence_key=sequence_key_of(%s)', (trace,)
+        ).fetchall()
+        assert [row['message_id'] for row in positions] == ['restored-message']

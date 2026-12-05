@@ -47,7 +47,6 @@ def portal_database(
 ) -> PostgresDatabase:
     """Open the PostgreSQL transaction boundary for one Portal schema."""
 
-    selected_min = 0 if min_size is None else min_size
     selected_max = int(
         configuration().postgres_domain_pool_size
     ) if max_size is None else max_size
@@ -55,6 +54,6 @@ def portal_database(
         portal_database_url(),
         schema=_database_schema(schema),
         transaction_owner=transaction_owner,
-        min_size=selected_min,
+        min_size=min_size,
         max_size=selected_max,
     )

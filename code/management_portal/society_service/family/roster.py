@@ -28,7 +28,7 @@ def facade_configuration(record: Mapping[str, Any] | None) -> dict[str, Any]:
 
 
 def is_facade(record: Mapping[str, Any] | None) -> bool:
-    if not record or record.get("deleted_at"):
+    if not record:
         return False
     facade_id = record.get("resident_id")
     with membership_projection([facade_id]):
@@ -42,6 +42,7 @@ _display_rosters = GenerationCache()
 
 
 def _rosters(ids):
+    ids = sorted(set(ids))
     database = get_lineage_data_store().database
 
     def load():
@@ -128,22 +129,26 @@ def family_member_ids(facade: Mapping[str, Any]) -> set[str]:
     return set(family_members(facade))
 
 
+def family_roles(family_id, *, for_display=False):
+    database = get_lineage_data_store().database
+    def load():
+        with database.read() as connection:
+            return family_storage.roles_of(connection, family_id)
+    if database._current_connection() is not None or not (for_display or display_read(database)):
+        return load()
+    key = f"{database.schema}:family:{family_id}"
+    roles = _display_rosters.read((database.dsn, database.schema, family_id), (key,), load,
+                                  clock=generations(database.dsn))
+    return {role: list(ids) for role, ids in roles.items()}
+
+
 def family_steward_id(facade: Mapping[str, Any]) -> str:
     """The steward of the facade's Family, if it has one."""
 
     family_id = str(facade_configuration(facade).get("family_id") or "")
     if not family_id:
         return ""
-    database = get_lineage_data_store().database
-    def read():
-        with database.read() as connection:
-            return family_storage.roles_of(connection, family_id)["steward"]
-    if display_read(database):
-        key = f"{database.schema}:family:{family_id}"
-        stewards = _display_rosters.read((database.dsn, "steward", family_id), (key,), read,
-                                        clock=generations(database.dsn))
-    else:
-        stewards = read()
+    stewards = family_roles(family_id)["steward"]
     return stewards[0] if stewards else ""
 
 

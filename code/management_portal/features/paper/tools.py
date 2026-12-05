@@ -21,3 +21,5 @@ HANDLERS = {
     **page_tools.HANDLERS,
     **reader_tools.HANDLERS,
 }
+
+REPLAY_VIEWS = {"CommitPaperAnnotations": reader_tools.replay_annotation_commit}

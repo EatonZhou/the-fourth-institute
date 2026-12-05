@@ -20,3 +20,6 @@ def cleanup_deleted_residents(objects, cause):
     get_workflow_binding_store().forget_residents(ids)
     ResidentContextStore().forget_deleted_residents(ids)
     cleanup_credential_files(objects, cause)
+    from ..state_inventory import MEMBERSHIP_REFERENCES
+    from management_common.state.derived import cleanup
+    cleanup(MEMBERSHIP_REFERENCES, objects)

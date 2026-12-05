@@ -1,5 +1,6 @@
 """Instruction receipts partitioned by their writing service."""
 from psycopg import sql
+from management_common.state.registry import StateDeclaration, Table
 
 from management_common.portal.database import _database_schema
 
@@ -12,6 +13,12 @@ SERVICE_SCHEMAS = {
     "execution": "execution_instructions",
     "web": "web_instructions",
 }
+RECEIPTS = StateDeclaration(
+    "instruction_receipts",
+    tables=tuple(Table(f"{schema}.instruction_executions", "history", "clear")
+                 for schema in ("instruction_receipts", *SERVICE_SCHEMAS.values())),
+)
+
 RELATIONS = {
     TABLE: ("instruction_id", """instruction_id TEXT NOT NULL, instruction TEXT NOT NULL,
         scope_kind TEXT NOT NULL, scope_id TEXT NOT NULL, caller TEXT NOT NULL, entry TEXT NOT NULL,

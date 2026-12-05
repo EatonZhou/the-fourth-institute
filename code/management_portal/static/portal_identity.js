@@ -236,8 +236,6 @@
     return remember({});
   }
 
-  // With the permission system off there are no credentials or policies to show.
-  const permissionSystemOff = () => load().then(identity => identity?.access?.permission_system === "open");
 
   // Instructions about the signed-in User name it as user_id; without a username nothing is sent.
   const userId = () => load().then(identity => {
@@ -248,7 +246,6 @@
   });
 
   window.PortalIdentity = Object.freeze({
-    permissionSystemOff,
     passwordStrengthError,
     passwordRequirements: "Include at least three of: uppercase letters, lowercase letters, numbers, and symbols.",
     clear,

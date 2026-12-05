@@ -30,6 +30,7 @@ FEATURE = {
         ),
     },
     'contributions': {
+        'resource.content_roots': 'management_portal.features.article.registry:content_roots',
         'state.declarations': 'management_portal.features.article.state_inventory:STATE',
         'isa.instructions': 'management_portal.features.article.instructions',
         'web.instructions': 'management_portal.features.article.web_isa',

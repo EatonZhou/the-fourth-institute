@@ -1,7 +1,6 @@
 """
 :module: workflow.paper
 """
-import json
 import subprocess
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -9,32 +8,31 @@ from pathlib import Path
 
 import pytest
 from management_portal.features.paper import reader_annotations as module
-from tests.support.paper_reader_annotations_test_support import batch, selector
+from tests.support.paper_reader_annotations_test_support import batch, reader_tool_client, selector
+from tests.support.security_http_support import session_headers
 
 
-def test_transport_real_pg_bridge():
-    bound_context = object()
+def test_transport_real_pg_bridge(reader_tool_client, monkeypatch):
+    from management_portal.features.paper import reader_service
     def authenticate(context):
-        assert context is bound_context
-        return 'bridge-authenticated-a'
+        assert context == "alice"
+        return context
     def resolve(context, value):
-        assert context is bound_context and value == selector()
+        assert context == "alice" and value == selector()
         return module.Attachment(**selector())
     store = module.AnnotationStore(authenticate=authenticate, resolve_attachment=resolve)
+    monkeypatch.setattr(reader_service, "production_service", lambda: store)
+
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args): pass
         def do_POST(self):
             length = int(self.headers['Content-Length'])
-            assert length <= module.MAX_BYTES
-            payload = json.loads(self.rfile.read(length))
-            try:
-                method = {'/read': store.read, '/commit': store.commit}[self.path]
-                result = method(bound_context, payload)
-                status = 200
-            except (ValueError, PermissionError) as exc:
-                result, status = {'error': str(exc)}, getattr(exc, 'status', 400)
-            self.send_response(status); self.end_headers()
-            self.wfile.write(json.dumps(result).encode())
+            assert length <= module.MAX_BYTES and self.path == '/api/tools/execute'
+            response = reader_tool_client.post(self.path, content=self.rfile.read(length),
+                                               headers={**session_headers(), "Content-Type": "application/json"})
+            self.send_response(response.status_code)
+            self.end_headers()
+            self.wfile.write(response.content)
     server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
     thread = threading.Thread(target=server.serve_forever, daemon=True); thread.start()
     try:

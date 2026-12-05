@@ -474,7 +474,7 @@ def sync_resident_quota_overrides(residents: list[dict[str, Any]] | None = None)
         with catalog.state_store.database.read() as connection:
             ids = resident_storage.quota_override_resident_ids(connection)
         residents = catalog.get_many(ids)
-    policies = [policy for record in residents if record and not record.get("deleted_at")
+    policies = [policy for record in residents if record
                 and (policy := resident_record_domain.resident_quota_override(record))]
     try:
         if policies:

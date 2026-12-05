@@ -105,3 +105,16 @@ def test_manual_disposition_only_alerts_for_independent_failure(primitive_store,
     assert len(notices) == len(routing_failures) == int(other_failure)
     if other_failure:
         assert notices[0]["subject"] == "operator:wire_other_failure"
+
+
+def test_old_unobserved_call_fails_without_reexecution(primitive_store, monkeypatch):
+    lineage_id, key, path_id, _, calls = _hold(monkeypatch)
+    journal.settle_stale_unknown_calls(lineage_id)
+    assert trigger_paths.get(lineage_id, path_id)["status"] == "active"
+    store = get_lineage_data_store()
+    with store.effect_work.transaction(lineage_id, key) as record:
+        record["updated_at"] = "2000-01-01T00:00:00Z"
+    journal.settle_stale_unknown_calls(lineage_id)
+    assert trigger_paths.get(lineage_id, path_id)["status"] == "failed"
+    assert journal.load(lineage_id, key)["disposition"]["note"]
+    assert calls == ["GetLineage"]

@@ -273,14 +273,14 @@ def pending_records() -> list[dict[str, Any]]:
 
 
 def read_many(
-    records: Iterable[Mapping[str, object]],
+    records: Iterable[Mapping[str, object]], *, content: bool = True,
 ) -> dict[str, dict[str, Any]]:
     resident_ids: list[str] = []
     for record in records:
         exact_resident_id = resident_lineage.resident_id(record)
         identity_contract.validate_id(exact_resident_id, "resident")
         resident_ids.append(exact_resident_id)
-    return get_lineage_data_store().resident_execution_records(resident_ids)
+    return get_lineage_data_store().resident_execution_records(resident_ids, content=content)
 
 
 def read_control(resident_id: str) -> dict[str, Any]:

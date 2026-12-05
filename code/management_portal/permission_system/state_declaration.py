@@ -1,14 +1,6 @@
 """Identity, permission and receipt owner declarations for the shared state audit."""
 from management_common.state.registry import DerivedRows, Notification, ObjectKind, StateDeclaration, Stream, StreamSource, Table
 from .state_inventory import IDENTITY_TABLES, PERMISSION_TABLES
-from ..hatg.receipt_schema import SERVICE_SCHEMAS
-
-def cleanup_resident_tokens(objects, cause):
-    from ..identity.agent_token_auth import get_agent_token_store
-    tokens = get_agent_token_store()
-    for obj in objects:
-        tokens.remove(obj["resource_id"])
-
 
 WEB_CLEANUP = StateDeclaration(
     "web",
@@ -49,12 +41,6 @@ IDENTITY = StateDeclaration(
                         for table, trigger in (("user_accounts", "account_revision_changed"),
                                                ("passwords", "password_revision_changed"))),
 )
-RECEIPTS = StateDeclaration(
-    "instruction_receipts",
-    tables=tuple(Table(f"{schema}.instruction_executions", "history", "clear")
-                 for schema in ("instruction_receipts", *SERVICE_SCHEMAS.values())),
-)
-
 LIFECYCLE = StateDeclaration(
     "resource_lifecycle",
     tables=tuple(Table(f"resource_lifecycle.{name}", "runtime", "clear")

@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-22'
 version:
-  number: 58
+  number: 59
   created_at: "2026-09-22"
   created_by:
     user: ""
     agent: "resident_7d35b0a2ea1e"
-  updated_at: "2026-12-01T14:05:11Z"
+  updated_at: "2026-12-05T13:47:47Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -108,7 +108,7 @@ Portal 中能被授权、能在消息和记录上署名的主体称为 **Princip
 
 Portal 左侧导航有四个面板：Lineages、Chatroom（decision_a6bebf4ac283）、My Favorite 和 Chat History。本节说明按组织展示的 Lineages 面板和 My Favorite 面板。活动轨上的 Workspace 面板（文件夹图标，行为见 decision_769a35d6b5c7）与这些面板使用同一视觉：标题行与面板同底色，每个工作区是一个共享导航分区，工作区名称是浅色小号大写标题，多于一个文件夹时后跟数量胶囊，展开箭头在名称之后，添加、移除与锁定按钮仍在标题行右侧；文件树放在圆角底板上，文件行圆角、悬停底色略深、当前文件浮起，行内“打开方式”按钮不带底色。Lineages 面板即活动轨上的 Agent 视图，面板标题显示为 Society。
 
-定时或自动触发的 Resident 与其他 Resident 共用 Lineages 和收藏导航；工作看板扩展不决定它所在的导航面板。定时与自动触发工作的汇总与控制由 Home 的“定时与自动触发”面板提供（decision_481dc4e6292c）。浏览器中保存的旧导航视图 `background` 已删除，选择它时自动回到 Lineages。
+定时或自动触发的 Resident 与其他 Resident 共用 Lineages 和收藏导航；工作看板扩展不决定它所在的导航面板。定时与自动触发工作的汇总与控制由 Home 的“定时与自动触发”面板提供（decision_481dc4e6292c）。浏览器恢复无法识别的导航视图时显示 Lineages。
 
 Agent 视图的导航面板标题为 **Society**，标题右侧依次是「＋」（新建 Project）、筛选和刷新按钮。标题与面板同底色，没有单独的标题色带和分隔线；标题下方是常驻的搜索框，其下从上到下依次是入口底板（个人助手入口在前，Which Resident 推荐入口在后）和 **Projects** 分组。Projects 列出当前用户有读取权限的 Project，每个 Project 是一行可以展开的导航行，展开后列出其中当前用户有读取权限的普通 Lineage：子行挂在一条细竖线上，每行由一段横线接入，最后一行处竖线收成 └。分组名是一行浅色小号大写字（PROJECTS），后面跟一个小号数量胶囊；悬停时数量右侧出现收起箭头，收起后箭头一直显示。分组的行放在一块次级底色的圆角底板上，每个分组读作一块，层次由底板而非色条或分隔线表达；底板上悬停的行底色略深，当前行“浮起”：浅色主题为面板色并带细阴影，深色主题为比底板更亮的表面。分组标题、数量和底板来自共享的导航分区（`portalNavSection`，decision_4348ed990621），Society、My Favorite 与 Chatroom 面板共用，只使用主题变量，所有主题自动适配。
 

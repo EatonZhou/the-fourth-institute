@@ -478,7 +478,7 @@
     return true;
   }
 
-  function discardResident(residentId, reason = "resident-tombstone") {
+  function discardResident(residentId, reason = "resident-deleted") {
     const exact = String(residentId || "").trim();
     if (!exact) return false;
     window.PortalResidentProjection?.invalidate?.(exact);

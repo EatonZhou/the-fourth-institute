@@ -86,7 +86,7 @@ def _confirm_collector_end(job_id, *, connection):
     ended_at = instant(_now())
     # A terminal transition clears the task lease. Confirm the final writer
     # clock under the same Paper transaction without reacquiring that lease.
-    updated = task_store.record(connection, "paper-collection", job_id, states=task_store.FINAL_STATES,
+    updated = task_store.record(connection, "paper-collection", job_id, match=task_store.Match(states=task_store.FINAL_STATES),
                                 values={"ended_at": ended_at, "updated_at": ended_at},
                                 merge={"result_ref": {"collector_process_owner": {}}})
     if not updated:

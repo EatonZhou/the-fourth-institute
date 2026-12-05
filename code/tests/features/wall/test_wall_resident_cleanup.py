@@ -144,3 +144,23 @@ def test_unregister_failure_reports_pending_cleanup_and_resumes(wall_project, al
     assert key not in wall._read_state()['projects']
     assert roles == {'wall-work:portal:other': 'keep'}
     assert source.read_text() == '# Keep source'
+
+
+def test_project_operations_serialize_and_release_on_error(wall_project):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    waiting = Event()
+    def enter(key):
+        waiting.set()
+        with wall.project_lock(key):
+            return key
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        with pytest.raises(ValueError), wall.project_lock("one"):
+            same = pool.submit(enter, "one")
+            assert waiting.wait(5)
+            assert pool.submit(enter, "two").result(timeout=5) == "two"
+            assert not same.done()
+            raise ValueError("abort project operation")
+        assert same.result(timeout=5) == "one"

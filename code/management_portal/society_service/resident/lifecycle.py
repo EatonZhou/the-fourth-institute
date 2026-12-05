@@ -5,6 +5,7 @@ from __future__ import annotations
 import secrets
 from contextlib import contextmanager
 
+from management_common.tasks.schema import task_table as table
 from management_common.database.time import epoch_seconds
 from management_common.tasks import store as tasks
 from .. import invariant_locks
@@ -35,10 +36,6 @@ ACTIVE = "('queued','running','expiring')"
 
 def task_kind(steps):
     return KINDS.get(steps[0]["kind"], CONTEXT) if steps else CONTEXT
-
-
-def table():
-    return tasks.schema() + ".tasks"
 
 
 def _by_id(c, operation_id, *, lock=False):
@@ -394,7 +391,7 @@ class ResidentLifecycleOperations:
             row = c.execute(
                 f"SELECT count(*) FILTER (WHERE state IN {ACTIVE}) AS pending,"
                 f"count(*) FILTER (WHERE state='failed') AS failed,"
-                f"coalesce(max(nullif(last_error,'Waiting for retry')) FILTER (WHERE state IN {ACTIVE}),'') AS last_error "
+                f"coalesce(max(last_error) FILTER (WHERE state IN {ACTIVE}),'') AS last_error "
                 f"FROM {table()} WHERE kind=ANY(%s)",
                 (list(TASK_KINDS),),
             ).fetchone()
@@ -402,7 +399,7 @@ class ResidentLifecycleOperations:
 
 
 def register_handlers():
-    from management_portal.resources.business_tasks import register
+    from management_common.tasks.business_tasks import register
     from .lifecycle_steps_domain import resume_resident_lifecycle_operation
 
     def run(operation_id, payload):

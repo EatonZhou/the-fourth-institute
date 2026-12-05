@@ -16,7 +16,6 @@ const {PORTAL_COMPONENTS_STYLES}=require('./portal_components_styles.cjs');
   for(const name of ['portal_text','portal_state','portal_translations','portal_i18n','portal_ui_primitives','portal_overlay','portal_ui','portal_detail_surface'])await p.addScriptTag({path:fixtureStaticPath(name+'.js')});
   await p.evaluate(()=>{
    PortalI18n.apply('en');window.advancedCalls=0;window.avatarReads=[];
-   window.PortalIdentity={permissionSystemOff:async()=>false};
    window.PortalInstructionClient={execute:()=>{throw new Error('Unexpected instruction');}};
    window.PortalAvatarEditor={loadAssets:async()=>{},read:async(kind,id)=>{avatarReads.push({kind,id});return null;},paint:node=>{node.textContent='L';},mount:()=>({close(){},destroy(){},isBusy:()=>false,hasUnsavedChanges:()=>false})};
   });

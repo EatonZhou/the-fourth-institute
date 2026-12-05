@@ -936,7 +936,7 @@ def test_instruction_reconciliation_uses_owner_registrations():
 
 def test_followup_observations_use_owner_task_schema_and_business_facts(monkeypatch):
     from management_common.portal.database import portal_database
-    from management_portal.resources import business_tasks_store
+    from management_common.tasks import store as business_tasks_store
     from scripts import portal_architecture_database as audit_db
 
     business_tasks_store.install()

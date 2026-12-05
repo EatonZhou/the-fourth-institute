@@ -4,15 +4,11 @@ from functools import cache, partial
 
 from management_common.tasks import store
 from management_common.tasks.kinds import declaration
-from ...resources import business_tasks
+from management_common.tasks import business_tasks
 from management_common.resource.lifecycle import LifecycleStore, current_lifecycle, lifecycle_scope
 from . import state_store
 
 ACTIVE = {"queued", "running"}
-TASK_LIFETIME = declaration("paper-summary").lifetime
-# The scanner caps a returned delay at the stored deadline. Passive legacy
-# jobs can go straight to expiry without polling for an unavailable actor.
-WAIT_FOR_EXPIRY = TASK_LIFETIME.total_seconds()
 
 
 def enqueue(kind, task_id, payload, *, connection=None, created_at=None, subject="", actor=""):

@@ -42,7 +42,7 @@ def admit(c, kind, key, facts, *, deadline=None, due=None, task_id=None):
 
 
 def close(c, row):
-    store.record(c, row["kind"], row["task_id"], terminal="succeeded", states=store.OPEN_STATES)
+    store.record(c, row["kind"], row["task_id"], terminal="succeeded", match=store.Match(states=store.OPEN_STATES))
 
 
 def repair(task_id, payload):
@@ -73,7 +73,7 @@ def expire_cleanup(task_id, payload, reason):
 
 
 def register():
-    from management_portal.resources.business_tasks import register as handler
+    from management_common.tasks.business_tasks import register as handler
     from .family.maintenance import run
     from .publication_tasks import expired
     handler(DUTY, run, expired)

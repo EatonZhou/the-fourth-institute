@@ -31,10 +31,10 @@ def test_deleted_paper_search_rejects_late_worker_and_refresh_writes():
         assert deletions.get(conn,"search",search["search_id"])["deleted_by"] == "alice"
         cleanup = tasks.read_task(conn,"deletion-cleanup.society","delete-search:"+search["search_id"])
         assert cleanup["payload"]["objects"][0]["run_generation"] == 1
-        assert cleanup["payload"]["steps"] == deletions.steps_for("search")
+        assert cleanup["payload"]["steps"] == list(deletions.routes_for(("search",)))
     with pytest.raises(SearchRunSuperseded):
         storage.run_input(search["search_id"], {"run_generation": 1}, lambda: pytest.fail("deleted input rebuilt"))
-    from management_portal.society_service.service_invocation_tasks import cleanup_search as handler
+    from management_portal.society_service.service_invocation_store import cleanup_invocations as handler
     handler(cleanup["payload"]["objects"],cleanup["task_id"])
     handler(cleanup["payload"]["objects"],cleanup["task_id"])
     assert jobs.search_by_id("paper",search["search_id"]) is None

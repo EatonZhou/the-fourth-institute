@@ -134,6 +134,9 @@ Hooks:
 ``test.fixtures`` ``(root, manifest, actor, *, timeout) -> (report, errors)``
     Release what a test run created under ``root``; the report joins the
     cleanup receipt, errors keep the run's files for another attempt.
+``resource.content_roots``
+    A provider keyed by the indexed resource type (the feature key). Each call
+    yields (resource_id, Path) pairs from its current registered directories.
 ``resource.index_adapters``
     A tuple of ResourceAdapter classes. Only installed features contribute
     adapters to ResourceIndexService; their scans/projections belong to the feature.
@@ -239,12 +242,12 @@ _CORE_CONTRIBUTORS = (*CORE_AREAS,
     PortalFeature(key='release-events', title='Release events', order=15,
                   contributions={'state.declarations': 'management_common.portal.state_inventory:STATE'}),
     PortalFeature(key='identity-state', title='identity-state', order=15,
-                  contributions={'state.cleanup.Web.identity:resident': 'management_portal.permission_system.state_declaration:cleanup_resident_tokens',
+                  contributions={'state.cleanup.Web.identity:resident': 'management_portal.identity.agent_token_auth:cleanup_resident_tokens',
                        'state.declarations': 'management_portal.permission_system.state_declaration:IDENTITY'}),
     PortalFeature(key='permission-state', title='permission-state', order=15,
                   contributions={'state.declarations': 'management_portal.permission_system.state_declaration:PERMISSIONS'}),
     PortalFeature(key='receipt-state', title='receipt-state', order=15,
-                  contributions={'state.declarations': 'management_portal.permission_system.state_declaration:RECEIPTS'}),
+                  contributions={'state.declarations': 'management_portal.hatg.receipt_schema:RECEIPTS'}),
     PortalFeature(key='lifecycle-state', title='lifecycle-state', order=15,
                   contributions={'state.declarations': 'management_portal.permission_system.state_declaration:LIFECYCLE'}),
     PortalFeature(key='user-cleanup', title='user-cleanup', order=15,
@@ -256,7 +259,9 @@ _CORE_CONTRIBUTORS = (*CORE_AREAS,
     PortalFeature(key='semantic_search_jobs', title='semantic_search_jobs', order=61,
                   contributions={'state.declarations':'management_portal.society_service.research_state:SEARCH'}),
     PortalFeature(key='service_invocations', title='service_invocations', order=62,
-                  contributions={'state.cleanup.SocietyService.service-invocations:search': 'management_portal.society_service.service_invocation_tasks:cleanup_search',
+                  contributions={'state.cleanup.SocietyService.service-invocations:search': 'management_portal.society_service.service_invocation_store:cleanup_invocations',
+                       'state.cleanup.SocietyService.service-invocations:resident': 'management_portal.society_service.service_invocation_store:cleanup_invocations',
+                       'state.cleanup.SocietyService.service-invocations:lineage': 'management_portal.society_service.service_invocation_store:cleanup_invocations',
                        'state.declarations':'management_portal.society_service.research_state:INVOCATIONS'}),
     PortalFeature(key='script_runs', title='script_runs', order=63,
                   contributions={'state.declarations':'management_portal.society_service.research_state:SCRIPTS'}),

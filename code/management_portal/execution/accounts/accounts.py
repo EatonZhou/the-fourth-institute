@@ -46,7 +46,12 @@ class UsageIdentities:
 
 def _catalog_transaction():
     from management_common.portal.database import _database_schema
-    return has_enlisted_connection(_database_schema("execution_accounts"), _database_schema("model_apis"))
+    if not has_enlisted_connection(_database_schema("execution_accounts"), _database_schema("model_apis")):
+        return False
+    from . import registration_store
+    from ..providers import model_api_store
+    return any(registration_store.needs_transaction_snapshot(store.database())
+               for store in (registration_store, model_api_store))
 
 
 class ExecutionAccounts:

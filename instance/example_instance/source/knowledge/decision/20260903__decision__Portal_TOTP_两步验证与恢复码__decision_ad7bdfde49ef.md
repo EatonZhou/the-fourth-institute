@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 10
+  number: 11
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T04:31:38Z"
+  updated_at: "2026-12-05T13:47:55Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_6199a7a36480"
 importance: 8
 metaness: 2
 ai_generated: false
@@ -127,7 +127,3 @@ PortalTwoFactorStore 按用户名保存三类状态：加密种子、最近接�
 | SessionAuthority | 使用验证结果签发统一浏览器会话，不接触 TOTP 种子 |
 
 强制启用策略或新的第二因子应进入认证编排层。TOTP Store 继续只负责 TOTP 和恢复码证明。新的恢复流程必须明确认证强度、审计和失败处理，不能通过忽略不可读状态实现降级。
-
-## 历史测试证据
-
-- `/opt/tfi/the-fourth-institute-dev/code/tests/cases/test_security_wave3.py`（由 `6f5fe1f24eaf941072451ed0f665d28b9c0f9b53` 退役）

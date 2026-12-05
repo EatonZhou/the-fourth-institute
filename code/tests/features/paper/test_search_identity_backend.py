@@ -96,7 +96,6 @@ def test_scan_requires_canonical_ids_and_enriches_surface_metadata(tmp_path: Pat
                 "search_id": "search_aabbccddeeff",
                 "query": "smoke",
                 "created_by": "alice",
-                "deleted": True,
             },
         ],
     )
@@ -135,8 +134,8 @@ def test_scan_requires_canonical_ids_and_enriches_surface_metadata(tmp_path: Pat
     assert second["unchanged_count"] == 3
 
 
-def test_resolver_resolves_any_search_and_keeps_deleted_tombstones(tmp_path: Path) -> None:
-    """检索解析不按创建者限制（读权限由权限系统判断），已删除的检索以墓碑形式返回，不存在的检索报缺失"""
+def test_resolver_reads_live_search_and_omits_removed_search(tmp_path: Path) -> None:
+    """检索解析不按创建者限制（读权限由权限系统判断），已删除或不存在的检索报缺失"""
     paper_store, knowledge_store, board_store = _paths(tmp_path)
     _write(
         paper_store,
@@ -157,8 +156,7 @@ def test_resolver_resolves_any_search_and_keeps_deleted_tombstones(tmp_path: Pat
                 "search_id": "search_fedcba987654",
                 "query": "old query",
                 "created_by": "alice",
-                "deleted": True,
-                "status": "deleted",
+                "status": "done",
             }
         ],
     )
@@ -175,12 +173,10 @@ def test_resolver_resolves_any_search_and_keeps_deleted_tombstones(tmp_path: Pat
     assert resolved["portal_url"] == "/paper?semantic=search_0123456789ab"
     assert resolved["exists"] is True
 
-    deleted = backend.resolve_search_address(
-        "search_fedcba987654",
-        actor="alice",
-    )
-    assert deleted["record"]["status"] == "deleted"
-    assert deleted["exists"] is False
+    from management_portal.resources.semantic_search_jobs import delete_search
+    delete_search("knowledge", {"search_id": "search_fedcba987654"}, "alice")
+    with pytest.raises(KeyError):
+        backend.resolve_search_address("search_fedcba987654", actor="alice")
 
     assert backend.resolve_search_address("search_0123456789ab", actor="bob")["exists"] is True
     with pytest.raises(KeyError):
@@ -417,8 +413,7 @@ def test_catalog_paper_search_keeps_project_and_uses_paper_store(monkeypatch, pe
     assert not jobs.search_by_id("knowledge", search_id)
     assert execute("RefreshCatalogSemanticSearch", search_id=search_id)["search_id"] == search_id
     assert execute("DeleteCatalogSemanticSearch", search_id=search_id)["ok"]
-    assert jobs.search_by_id("paper", search_id)["deleted"]
-    assert cancelled == [(search_id, True)]
+    assert jobs.search_by_id("paper", search_id) is None
     monkeypatch.setattr(feature_contributions, "contribution", lambda _: None)
     with pytest.raises(ValueError, match="unsupported"):
         execute("ListCatalogSemanticSearches")

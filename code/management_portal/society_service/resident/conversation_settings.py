@@ -5,8 +5,8 @@ from .settings_contract import runtime_settings_from_parts
 
 PROJECTION = """SELECT coalesce(c.resident_id,r.resident_id) AS resident_id,
     c.cursor,c.state_json,c.activity_json,r.backend,r.execution_settings_json,r.harness_config_json
-    FROM conversation_states c FULL JOIN
-    (SELECT resident_id,backend,execution_settings_json,harness_config_json FROM residents WHERE TRUE) r
+    FROM (SELECT resident_id,cursor,state_json,activity_json FROM conversation_states WHERE resident_id=ANY(%s)) c FULL JOIN
+    (SELECT resident_id,backend,execution_settings_json,harness_config_json FROM residents WHERE resident_id=ANY(%s)) r
     USING(resident_id)"""
 
 

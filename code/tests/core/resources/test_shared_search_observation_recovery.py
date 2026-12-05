@@ -9,7 +9,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from management_portal.resources import business_tasks, semantic_search_jobs; from management_portal.society_service.runtime import shared_search_adapter as adapter, shared_search_invocation as client
+from management_portal.resources import semantic_search_jobs; from management_common.tasks import business_tasks; from management_portal.society_service.runtime import shared_search_adapter as adapter, shared_search_invocation as client
 from tests.support.shared_search_adapter_test_support import SURFACES, surface_jobs
 from tests.support.paper_search_batches_test_support import ACTOR, paper_jobs
 from tests.support.shared_search_invocation_test_support import runtime

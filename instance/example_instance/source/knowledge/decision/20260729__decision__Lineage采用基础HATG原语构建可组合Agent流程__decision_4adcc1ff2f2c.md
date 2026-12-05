@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-07-29'
 version:
-  number: 212
+  number: 213
   created_at: "2026-07-29"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-12-05T09:25:58Z"
+  updated_at: "2026-12-05T13:47:48Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -674,11 +674,9 @@ Esc 或点击外部关闭候选时保留输入，取消待执行的检索与渲�
 
 **配置校验：** 配置问题随具体对象的检查器呈现，Effect 编辑器在保存后显示该脚本的诊断；画布工具栏不提供独立的整图诊断面板。编译和校验规则由服务端统一执行，`GetLineageDiagnostics` 继续供脚本检查器、Agent 和自动化检查使用。保存时的结构校验和运行时校验照常生效。
 
-### 碎片编辑入口删除
+### 画布与项目知识
 
-HATG 画布不再提供碎片捕获、编辑、分层待办、保存或拖拽发送入口。提交 `f82e767476642676a46210b2824408075e726c5d` 删除了碎片编辑器、浏览器 Lineage 客户端的 `saveFragments` 方法，以及相应模块登记和发布单元；原生 HATG 界面不再加载或展示该组合器。
-
-原有碎片按所属项目及作者转存为知识条目。Lineage 定义、图快照和 UpdateLineage 均移除 fragments。
+图定义保存成员、组件和连线。项目知识条目由知识库保存，按项目和作者检索。
 
 ### 新增对象放在哪里
 

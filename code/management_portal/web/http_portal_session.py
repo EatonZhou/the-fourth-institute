@@ -70,8 +70,6 @@ class PortalSessionHttp:
                 # Page flags share business permissions with their ISA or application owner.
                 "allows": {name: permission_system.allows(actor, name, arguments) for name, arguments in page_arguments.items()},
                 "user_category": permission_system.user_category(actor) if is_user else "",
-                # "open" while the permission system is off: credential and policy views hide.
-                "permission_system": permission_system.mode(),
                 "status": str(access.get("status") or "active"),
                 "created_at": str(access.get("created_at") or ""),
             },

@@ -365,8 +365,6 @@ def save_chatroom_viewers(connection, key: str, newest: int, viewers: dict[str, 
     ``viewers`` maps a member to (read position, muted, unread mentions).
     Returns each written member's new revision.
     """
-    from psycopg.types.json import Jsonb
-
     states, sequence = _names()
     revisions = {}
     for actor, (read, muted, mentions) in viewers.items():

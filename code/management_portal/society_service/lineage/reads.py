@@ -123,7 +123,7 @@ def get_family_resource_projection(resource_id: str) -> dict[str, Any]:
     from ..family import storage as family_storage
     with lineage_aggregate.lineage_catalog_store().state_store.database.snapshot() as connection:
         records = family_storage.resource_records(connection, resource_ids=[resource_id])
-    if not records or records[0].get("deleted_at"):
+    if not records:
         raise KeyError(resource_id)
     return {"schema": "tfi.family-resource.v1", **records[0]}
 

@@ -46,7 +46,7 @@ def renderer(report,directory):
 
 
 def queued_render(media, revision=1, quality='low'):
-    from management_portal.resources.business_tasks_store import database
+    from management_common.tasks.store import database
     task_id = media.store.record(RID)['media_jobs'][f'{revision}/{quality}']['task_id']
     with database().transaction() as connection:
         row = connection.execute("SELECT payload, deadline_at FROM tasks WHERE kind=%s AND task_id=%s",

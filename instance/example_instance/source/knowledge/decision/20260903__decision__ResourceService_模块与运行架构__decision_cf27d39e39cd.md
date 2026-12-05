@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 34
+  number: 35
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T12:59:27Z"
+  updated_at: "2026-12-05T13:47:56Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -233,12 +233,11 @@ ResourceService 检查权限和请求内容
 | 所有者与领域归属 | 对应领域的规范业务记录 |
 | 权限树、权限表、创建者与管理员事实、临时凭证 | 权限系统，PostgreSQL schema `permission` |
 | 服务托管登记保留的 ID | 登记账本 |
-| 已删除、禁止重新使用的资源 ID | `resource_registry.deleted_identities`，只保存 ID |
+| 已删除、禁止重新使用的资源 ID | `resource_registry.deleted_identities`，按对象种类和 ID 保存删除时的归属、删除人、时间和起因 |
 | 提供器目录与运行模式 | ResourceService 运行组合 |
 
-资源规范写入范围通过 `resources/deleted_identity_boundary.py` 检查删除 ID，拒绝重建对应的有效身份或从该身份继承。删除状态仍可正常投影。写入者在同一事务中持有该身份的共享维护锁，使删除不能插入检查与写入之间；维护者使用非阻塞独占锁，并再次核对前像。
+资源规范写入范围通过 `resources/deleted_identity_boundary.py` 检查删除 ID，拒绝重建对应的有效身份或从该身份继承。写入者在同一事务中锁定该身份，再检查删除记录。
 
-无法还原原始输入、因而不能验证的旧删除重放记录，由资源领域的内部维护入口处理，不能伪造历史证明，也不能降低正常读取校验。处理须限定一个明确的 Resident ID，核对同库权威删除事实和公共删除描述一致、没有已验证证据，固定原始字节、revision 与 xmin。先把原记录写入独占私有归档并持久化，再在同一事务建立删除身份约束、写入明确标记未恢复证明的维护回执、删除该无效重放记录。公共删除描述、权威删除记录和原业务历史保持；任一前像变化或并发写入均拒绝。提交后沿原资源集合推进 revision 和通知；重试只认相同前像摘要对应的维护回执，不把维护回执当作原始删除授权。
 
 一次性的 owner 迁移观测只保留在离线备份中；领域运行记录保存真实运行结果。
 
@@ -251,9 +250,9 @@ Paper 和 Knowledge 的当前目录登记由 ResourceService 保存到 `resource
 
 Resident、Lineage 和 Family 的可编辑发现描述符由 ResourceService 保存到 `resource_registry.discovery_descriptors`。通用资源读取通过 `current_resource_documents` 取得描述符，继续使用原集合修订。Society 负责身份、成员关系和运行状态。迁移保留完整登记、扩展属性和原修订；旧版本写者退出后移除过渡副本。离线安装在同一事务中导入历史登记并核对重叠记录。
 
-ResourceService 将删除事件的来源记录和经过认证的 Society 回执分别保存到 `resource_registry.domain_tombstone_records`。集合名和文档 ID 共同标识一条记录，各自保留原内容及修订。来源记录用于识别重复输入，认证回执用于核验事件身份。任一记录都可以独立缺失。维护操作使用对应行的事务版本核对前像。发行选择按原资源范围导出，离线恢复逐项核对重复副本。
+领域在删除主行的事务中写入统一删除记录，登记跨服务清理任务。ResourceService 按任务中的对象身份清理索引与登记描述。
 
-ResourceService 将最近接受的存活事件原文及修订保存在 `resource_registry.domain_live_records`。重复投递按原事件核对。编辑发现描述或保存删除回执各自使用独立记录。发行按所选资源导出事件，离线安装对同一事件的两个副本逐项核对。
+ResourceService 将最近接受的存活事件原文及修订保存在 `resource_registry.domain_live_records`。重复投递按原事件核对。发现描述由独立的登记记录保存。发行按所选资源导出事件，离线安装对同一事件的两个副本逐项核对。
 
 资源登记和资源索引在串行事务中为空库建立基本结构；现存库不要求全表集合或描述性 schema 标签相等，也不补写未知或缺失的标签。目录归属正式升级、身份注销保护及写入事务继续由原 owner 执行。实际必要表列损坏时保留具体 SQL 错误，不伪造空查询结果。
 

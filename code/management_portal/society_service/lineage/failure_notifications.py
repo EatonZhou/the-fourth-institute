@@ -1,7 +1,7 @@
 """Failures reach Effect recipients or automatic Resident failures' human admins.
 
 A Lineage's admins are the active Users whose own entries let UpdateLineage
-pass on it (with the permission system off, its creator).
+pass on it.
 
 A Lineage can name its own failure handler: an Event Source watching the
 failed object for its failure Event and passing it on.  The handler looks

@@ -16,8 +16,7 @@
     "telepus",
     "test_framework",
     "test_view",
-    "wall",
-    "wall_scheduling"
+    "wall"
   ],
   "feature_resolution": {
     "schema": "tfi.release-feature-states.v1",
@@ -427,8 +426,7 @@
         "readiness": "ready",
         "missing_requirements": [],
         "code_required_by": [
-          "explicit_resolution",
-          "wall_scheduling"
+          "explicit_resolution"
         ],
         "runtime_required_by": [],
         "code_requires": [],
@@ -438,34 +436,8 @@
             "id": "explicit_resolution",
             "title": "发行内容依赖",
             "source": "explicit_resolution"
-          },
-          {
-            "id": "wall_scheduling",
-            "title": "WALL 定时任务",
-            "source": "wall_scheduling"
           }
         ]
-      },
-      "wall_scheduling": {
-        "included": true,
-        "requested_included": true,
-        "default_applicable": true,
-        "kind": "runtime_feature",
-        "default_enabled": false,
-        "resolved_default_enabled": false,
-        "default_source": "explicit",
-        "effective_enabled": false,
-        "readiness": "ready",
-        "missing_requirements": [],
-        "code_required_by": [],
-        "runtime_required_by": [],
-        "code_requires": [
-          "wall"
-        ],
-        "runtime_requires": [
-          "wall"
-        ],
-        "code_required_by_details": []
       }
     },
     "included_features": [
@@ -484,8 +456,7 @@
       "telepus",
       "test_framework",
       "test_view",
-      "wall",
-      "wall_scheduling"
+      "wall"
     ],
     "conflicts": [],
     "valid": true,
@@ -514,13 +485,6 @@
         {
           "id": "telepus",
           "adapter": "telepus_services",
-          "desired_enabled": false,
-          "effective_enabled": false,
-          "missing_requirements": []
-        },
-        {
-          "id": "wall_scheduling",
-          "adapter": "wall_setting",
           "desired_enabled": false,
           "effective_enabled": false,
           "missing_requirements": []

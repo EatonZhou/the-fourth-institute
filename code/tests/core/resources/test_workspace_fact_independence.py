@@ -19,7 +19,7 @@ from management_portal.resources.server import ResourceServiceServer
 from management_portal.resources.config import resource_rpc_signing_key_file
 from management_portal.resources.rpc_auth import load_rpc_signing_key
 from management_portal.workbench.integration.resource_index_backend import IndexStore
-from tests.support.domain_tombstone_and_restore_test_support import projection, descriptor, live_lineage_projection, R, L, W, T0, T1, T2
+from tests.support.domain_deletion_replay_test_support import projection, descriptor, live_lineage_projection, R, L, W, T0, T1, T2
 
 
 def workspace(path, *, time=T1, deleted=False):

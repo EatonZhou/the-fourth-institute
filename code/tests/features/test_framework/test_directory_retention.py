@@ -15,7 +15,7 @@ from threading import Event
 import pytest
 
 from management_common.resource.lifecycle import LifecycleStore, lifecycle_scope, record_allocation
-from management_portal.resources import business_tasks
+from management_common.tasks import business_tasks
 from management_portal.features.test_framework.records import RunRecords
 from tests.support.directory_fixture_support import directory_owners  # noqa: F401
 

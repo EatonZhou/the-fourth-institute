@@ -158,7 +158,7 @@ def test_expiry_fences_late_result(wall_project, monkeypatch):
 
 def test_stop_reconciles_original_submission_after_scanner_settles_job(submission, monkeypatch):
     from management_common.tasks import store
-    from management_portal.resources.business_tasks_runtime import Scanner
+    from management_common.tasks.runtime import Scanner
     from management_portal.features.wall.job_tasks import table
 
     submission.mode = "pending"
@@ -174,7 +174,7 @@ def test_stop_reconciles_original_submission_after_scanner_settles_job(submissio
 
     monkeypatch.setattr(resident_handoff, "resolve_invocation_submission", resolve)
     monkeypatch.setattr(resident_handoff, "cancel_resident_invocation", lambda *args: cancelled.append(args))
-    scanner = Scanner({wall.JOB_KIND: (wall._run_job, wall._expire_job)})
+    scanner = Scanner({wall.JOB_KIND: (wall._run_job, wall._expire_job)}, owner_service="Web")
     scanner._scan()
     for _, worker in scanner.workers:
         worker.join(timeout=5)

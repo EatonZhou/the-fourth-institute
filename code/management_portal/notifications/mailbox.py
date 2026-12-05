@@ -2,7 +2,9 @@
 import time
 from functools import lru_cache
 
-from management_common.portal.database import portal_database, portal_database_url
+from management_common.portal.database import portal_database_url
+from management_common.postgres.database import PostgresDatabase
+from management_common.runtime_configuration import configuration
 from management_common.state import changes
 from management_common.state.notifications import generations
 
@@ -11,7 +13,7 @@ PREFIX = "mailbox-watch:"
 
 @lru_cache(maxsize=8)
 def _store(dsn, schema):
-    return portal_database(schema="portal_changes")
+    return PostgresDatabase(dsn, schema=schema, max_size=configuration().postgres_domain_pool_size)
 
 
 def watch(actor, cursor, timeout):
@@ -24,7 +26,7 @@ def watch(actor, cursor, timeout):
             after = int(value)
     deadline = time.monotonic() + timeout
     while True:
-        token = clock.snapshot(changes.schema() + ":stream:mailbox")
+        token = clock.snapshot(store.schema + ":stream:mailbox")
         with store.read() as connection:
             page = changes.page(connection, "mailbox", actor.lower(), after=after, include_broadcast=True)
         remaining = deadline - time.monotonic()

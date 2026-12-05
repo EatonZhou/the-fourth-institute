@@ -7,7 +7,7 @@
 """
 
 from tests.support.permission_test_support import permissions  # noqa: F401 - fixture dependencies
-from tests.support.article_restore_preview_test_support import ADDRESS, SOURCE, world
+from tests.support.article_restore_preview_test_support import ADDRESS, SOURCE, registered_world, world
 import json
 import re
 
@@ -18,7 +18,7 @@ from management_portal import permission_system
 from management_portal.features.article import restore_preview as preview
 from management_portal.resources.registration import ResourceRegistrationStore
 from tests.support.permission_test_support import Fact
-from tests.support.article_restore_evidence_test_support import ARTICLE, RESIDENT, ACTOR, FIELDS
+from tests.support.article_restore_evidence_test_support import ARTICLE, RESIDENT, ACTOR, change_registration_evidence
 
 
 
@@ -46,7 +46,7 @@ def test_missing_ledger_keeps_tool_facts_without_any_business_write(world, monke
     assert result['registration_ledger']['status'] == 'not_found'
     assert result['registration_ledger']['retention_reason'] == 'unknown'
     assert result['hatg_receipt']['retention_reason'] == 'unknown'
-    assert result['identity']['status'] == 'tombstoned'
+    assert result['identity']['status'] == 'deleted'
     assert result['cleanup']['cleanup_terminal'] and result['cleanup']['clear']
     assert result['decision']['status'] == 'unknown'
     assert result['current_inheritance']['private_to_requester'] is False
@@ -55,20 +55,14 @@ def test_missing_ledger_keeps_tool_facts_without_any_business_write(world, monke
 
 
 @pytest.mark.parametrize('change', ['delete_row', 'fingerprint', 'actor', 'completed', 'deleted'])
-def test_independent_ledger_missing_or_conflict_never_erases_tool_facts(world, change):
-    store = ResourceRegistrationStore()
-    store.reserve('article', FIELDS, actor=RESIDENT, operation_id='RegisterResource:original-registration', allocate=lambda: ARTICLE)
-    store.complete(ARTICLE)
-    store.forget(ARTICLE)
-    with store._database.transaction() as conn:
-        if change == 'delete_row':
-            conn.execute('DELETE FROM resource_registration_operations')
-        else:
-            value = False if change in ('completed', 'deleted') else 'conflicting-value'
-            conn.execute(f'UPDATE resource_registration_operations SET {change}=%s', (value,))
-    result = run(world)
+def test_independent_ledger_missing_or_conflict_never_erases_tool_facts(registered_world, change):
+    assert run(registered_world)['registration_ledger']['status'] == 'verified'
+    change_registration_evidence('missing' if change == 'delete_row' else change)
+    result = run(registered_world)
     assert result['tool_evidence']['status'] == 'observed'
     assert result['registration_ledger']['status'] == ('not_found' if change == 'delete_row' else 'conflict')
+    if change != 'delete_row':
+        assert result['registration_ledger']['fields'] == [change]
 
 
 @pytest.mark.parametrize('fault', ['receipt_status', 'receipt_caller', 'receipt_id', 'bad_tool'])
@@ -272,7 +266,7 @@ def test_owner_snapshot_exact_ids_revision_and_competition(world):
         writer.put('article', 'article_555555555555', {'resource_id': 'article_555555555555'})
     revision = registry.revision('article')
     assert revision != before
-    assert registry.inspect_article_identity('article', ARTICLE)['status'] == 'tombstoned'
+    assert registry.inspect_article_identity('article', ARTICLE)['status'] == 'deleted'
     observation = registry.inspect_article_identity('article', 'article_555555555555')
     assert observation['status'] == 'conflict' and observation['live_revision'] == revision
     assert registry.inspect_article_identity('article', 'article_666666666666')['status'] == 'not_found'

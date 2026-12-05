@@ -137,6 +137,25 @@ FOR EACH ROW EXECUTE FUNCTION edit_sequence_member();
 """
 
 
+def member_positions_sql(segment_key: str) -> str:
+    """Logical positions for one physical Segment key (a trusted SQL expression).
+
+    Resolve the indexed physical occurrences before looking up tail owners and
+    frozen prefix ranges. Callers can restrict the resulting sequence_id.
+    """
+    return f"""(
+        WITH physical AS MATERIALIZED (
+            SELECT block_key, ordinal FROM sequence_members WHERE segment_key={segment_key}
+        )
+        SELECT s.sequence_id, m.ordinal FROM physical m JOIN sequences s ON s.tail_key=m.block_key
+        UNION ALL
+        SELECT s.sequence_id, p.first_ordinal+(m.ordinal-p.block_first) AS ordinal
+        FROM physical m JOIN sequence_prefixes p ON p.block_key=m.block_key
+          AND m.ordinal >= p.block_first AND m.ordinal < p.block_first+p.member_count
+        JOIN sequences s USING(sequence_key)
+    )"""
+
+
 def fork_ranges(connection: Any, source: str, target: str, selection: list[str]) -> None:
     """Share the actual frozen selection including across a nested Fork.
 

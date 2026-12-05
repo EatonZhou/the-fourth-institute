@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from datetime import datetime, timezone
 from hashlib import sha256
 from .. import background_tasks as tasks
@@ -62,9 +63,9 @@ def reserve_notice(c, item, family, identifier, attempt, brief):
 
 
 def owns(c, item):
-    return c.execute(f"SELECT 1 FROM {tasks.table()} WHERE kind=%s AND task_id=%s AND state='running' "
-                     "AND lease_owner=%s AND attempts=%s AND lease_until>now() FOR UPDATE",
-                     (tasks.DUTY, item["task_id"], item["lease"], item["generation"])).fetchone()
+    attempt = {"kind": tasks.DUTY, "task_id": item["task_id"],
+               "lease_owner": item["lease"], "attempts": item["generation"]}
+    return tasks.store.lock_attempt(c, attempt, state="running")
 
 
 def reviewed_failure(repo, notice, source):
@@ -374,6 +375,28 @@ def run(task_id, payload):
     except (OperationError, ValueError, AttributeError) as exc:
         # Keep the domain reason on the fenced attempt, also for inline callers.
         reason = f"{getattr(exc, 'code', type(exc).__name__)}: {exc}"
+        if not isinstance(exc, OperationError) or not exc.failure_payload()["retryable"]:
+            from .owners import recovery_contact
+
+            def fail(c):
+                family = context(c, item)
+                if not owns(c, item):
+                    return
+                if family:
+                    owner = recovery_contact(family, {"created_by": family["lineage_creator"]})
+                    if owner:
+                        create_notification(
+                            family["lineage_id"], title="Family 值守任务失败",
+                            message=f"{item['family_id']} 的 {item['kind']} 任务 {task_id} 失败。{reason}",
+                            recipients=[owner], severity="error", created_by=family["facade"],
+                            notification_id=identity(item, "terminal-failure"),
+                        )
+                if item["kind"] == "recovery":
+                    storage.release_slot(c, key, progressing=False)
+                tasks.store.finish(c, job, state="failed", error=reason)
+            database.write(fail)
+            logging.getLogger(__name__).exception("Family duty %s failed: %s", task_id, reason)
+            return
         delay = min(300, 2 ** min(job["attempts"], 9))
         database.write(lambda c: tasks.store.finish(c, job, delay=delay, error=reason))
         raise

@@ -14,11 +14,11 @@ from .registry_store import get_registry_store
 
 def _job(connection, project_id):
     from management_common.state import deletions
-    from management_common.tasks.schema import schema
+    from management_common.tasks.schema import task_table
     row = deletions.get(connection,"project",project_id)
     if not row:
         return None, None
-    job = connection.execute(f"""SELECT * FROM {schema()}.tasks WHERE task_id=%s AND kind IN
+    job = connection.execute(f"""SELECT * FROM {task_table()} WHERE task_id=%s AND kind IN
         ('deletion-cleanup.society','deletion-cleanup.resource') AND payload->'project'->>'project_id'=%s""",
         (row["cause"],project_id)).fetchone()
     return row, dict(job) if job else None
@@ -37,7 +37,7 @@ def freeze(connection, project_id, project, receipt, cause):
     connection.execute(f"""UPDATE {deletions.table()} SET title=%s,deleted_at=%s,project_id=%s WHERE
         kind='project' AND resource_id=%s AND cause=%s AND xmin=pg_current_xact_id()::xid""",
         (project.get("title") or project_id,receipt["deleted_at"],project_id,project_id,cause))
-    changed=task_store.record(connection, "deletion-cleanup.society", cause, actor=actor, admitted_here=True,
+    changed=task_store.record(connection, "deletion-cleanup.society", cause, match=task_store.Match(actor=actor, admitted_here=True),
                               merge={"payload": {"project": facts, "effects": [name for name, _ in _effects()]}},
                               touch=False)
     if changed != 1:

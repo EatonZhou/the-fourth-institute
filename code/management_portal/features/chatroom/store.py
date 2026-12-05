@@ -5,7 +5,7 @@ from management_common.runtime_configuration import configuration
 from contextlib import nullcontext
 from datetime import datetime, timedelta
 from functools import lru_cache
-from management_portal.resources import business_tasks
+from management_common.tasks import business_tasks
 from management_common.domain_database import DomainDatabase
 from management_common.state import reads as conversation_receipt_store
 from psycopg.types.json import Jsonb

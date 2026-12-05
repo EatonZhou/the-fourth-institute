@@ -185,14 +185,20 @@ def sync_generated_structure(lineage_id: str) -> dict:
     assistants too. A Lineage already in step commits nothing.
     """
     state = lineage_aggregate.read_lineage_state(lineage_id)
-    if state.get("deleted_at") or not any(block.get("family") for block in state.get("function_blocks") or []):
+    if not any(block.get("family") for block in state.get("function_blocks") or []):
         return {"lineage_id": lineage_id, "status": "none"}
     actor = runtime_actor(state)
+    custom_guides = {}
 
     def edit(body):
         before = copy.deepcopy(body)
         families = [block for block in body.get("function_blocks") or [] if block.get("family")]
+        custom_guides.clear()
         for block in families:
+            guides = family_tasks.refresh_guides(body, block)
+            if guides:
+                from ..family.owners import recovery_contact
+                custom_guides[block["id"]] = (recovery_contact(block["family"], state), guides)
             reconcile_in_body(body, block, actor)
         changes = _changes(_lineage_state()._normalize_lineage_payload(copy.deepcopy(body), before, actor), before)
         if not changes:
@@ -203,9 +209,21 @@ def sync_generated_structure(lineage_id: str) -> dict:
         _view, (family_ids, changes) = _lineage_graph_edits().commit_lineage_edit(
             lineage_id, actor, edit, reason="模板结构同步：按当前 Family 模板重新生成", full_view=False)
     except _Unchanged:
-        return {"lineage_id": lineage_id, "status": "unchanged"}
-    return {"lineage_id": lineage_id, "status": "synced", "actor": actor, "family_ids": family_ids,
-            "changes": changes}
+        result = {"lineage_id": lineage_id, "status": "unchanged"}
+    else:
+        result = {"lineage_id": lineage_id, "status": "synced", "actor": actor, "family_ids": family_ids,
+                  "changes": changes}
+    for family_id, (creator, guides) in custom_guides.items():
+        if creator:
+            from ..lineage.human_notifications import create_notification
+            stamp = json.dumps([family_id, creator, guides], sort_keys=True)
+            create_notification(lineage_id, title="Family 保留了自定义指南",
+                                message=f"{family_id} 的以下任务使用自定义指南，请核对：" + "、".join(sorted(guides)),
+                                recipients=[creator], created_by=actor,
+                                notification_id="guide_" + hashlib.sha256(stamp.encode()).hexdigest()[:32])
+    if custom_guides:
+        result["custom_guides"] = {fid: sorted(guides) for fid, (_, guides) in custom_guides.items()}
+    return result
 
 
 def sync_all_generated_structure() -> dict:
@@ -236,7 +254,8 @@ def sync_all_generated_structure() -> dict:
 
 def _lineage_exists(lineage_id: str) -> bool:
     try:
-        return not lineage_aggregate.lineage_catalog_store().get(lineage_id).get("deleted_at")
+        lineage_aggregate.lineage_catalog_store().get(lineage_id)
+        return True
     except KeyError:
         return False
 
@@ -297,7 +316,7 @@ def validate_members(lineage: Mapping[str, Any], resident_ids: Iterable[str], *,
             raise ValueError(f"{resident_id} 是 steward，不能成为 Family 成员")
         if facts.family_of_router(lineage, resident_id) is not None:
             raise ValueError(f"{resident_id} 是 Family Router，不能成为 Family 成员")
-        if not record or record.get("deleted_at"):
+        if not record:
             raise ValueError(f"{resident_id} 已删除或不存在，不能成为 Family 成员")
     return ids
 

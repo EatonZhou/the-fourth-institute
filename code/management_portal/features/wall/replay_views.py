@@ -24,7 +24,7 @@ def view(name, receipt, actor, args):
         if not permission_system.allows_roles(actor, [("@viewer", search_id)]):
             raise PermissionError("没有读取该搜索的权限")
         job = jobs.search_by_id("wall", search_id)
-        if not job or job.get("deleted") or job.get("project") != project:
+        if not job or job.get("project") != project:
             raise KeyError("semantic search not found")
         return jobs.public_search(job)
     elif name == "ApplyWallAction" and args["action"] == "discuss":

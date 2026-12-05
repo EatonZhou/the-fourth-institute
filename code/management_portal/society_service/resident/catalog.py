@@ -41,8 +41,6 @@ def owned_workspace_path(
 
 def default_cwd_path(record: Mapping[str, Any]) -> str:
     """The owned Workspace is the sole launch-directory authority."""
-    if record.get("deleted_at"):
-        return ""
     own = record.get("owned_workspace") or {}
     if not identity_contract.is_valid_id(record.get("owned_workspace_id"), "workspace"):
         return ""
@@ -161,7 +159,7 @@ class ResidentCatalog:
     def get_admission(self, resident_id: str) -> dict[str, Any]:
         """Admission reads identity/configuration, never the execution filesystem."""
         records = self.get_identity_records([resident_id])
-        if not records or records[0].get("deleted_at"):
+        if not records:
             raise KeyError(resident_id)
         return records[0]
 
@@ -207,9 +205,9 @@ class ResidentCatalog:
             commit_intake=commit_intake,
         )
 
-    def remove(self, tombstones: Iterable[Mapping[str, Any]]) -> list[str]:
+    def remove(self, deletion_records: Iterable[Mapping[str, Any]]) -> list[str]:
         """Close the Mailbox and retire the identity transactionally."""
-        records = [dict(item) for item in tombstones]
+        records = [dict(item) for item in deletion_records]
         if any(not str(record.get("deleted_at") or "") for record in records):
             raise ValueError("Resident deletion requires deleted_at")
         for record in records:

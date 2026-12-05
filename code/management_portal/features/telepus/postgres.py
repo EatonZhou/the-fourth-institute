@@ -61,11 +61,14 @@ def _configure_schema(schema, connection):
 
 @lru_cache(maxsize=8)
 def _pool(pid, dsn, schema):
-    return ConnectionPool(
-        conninfo=dsn, min_size=0, max_size=configuration().postgres_domain_pool_size,
+    pool = ConnectionPool(
+        conninfo=dsn, min_size=1, max_size=configuration().postgres_domain_pool_size,
+        max_idle=configuration().postgres_pool_idle,
         kwargs={"row_factory": _row_factory}, configure=partial(_configure_schema, schema),
-        open=True,
+        open=False,
     )
+    pool.open(wait=True)
+    return pool
 
 
 class Connection:

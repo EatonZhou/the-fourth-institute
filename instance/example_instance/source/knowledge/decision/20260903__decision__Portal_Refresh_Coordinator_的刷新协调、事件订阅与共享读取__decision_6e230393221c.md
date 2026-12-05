@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 18
+  number: 19
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-10T11:32:29Z"
+  updated_at: "2026-12-05T13:47:50Z"
   updated_by:
     user: ""
-    agent: "resident_84b50e9a69e6"
+    agent: "resident_6199a7a36480"
 importance: 9
 metaness: 2
 ai_generated: false
@@ -194,3 +194,5 @@ Home 的 Notice 和运行状态、会话索引、Resident 侧栏、Lineage 面�
 - `maxAgeMs` 默认 0，下限 0；缓存值为 `undefined` 时视为未命中。
 - 浏览器支持 Web Locks 且已有 actor 时，锁名由通道、actor 和请求键的无歧义编码共同组成。取得锁后等待 25 毫秒，再检查运行代次和其他标签页广播的结果，以默认 1,500 毫秒且不小于 `maxAgeMs` 的窗口复用新结果。
 - 缺少 Web Locks 时仍保留标签页内 Promise 去重，并可从 BroadcastChannel 机会性接收缓存。`refresh-result` 携带 actor、非空请求键、结果与有限数值的 `fetchedAt`；仅接受当前 actor 的结果。早于本地身份失效时刻或当前缓存时间的广播被丢弃，旧广播不能倒退缓存。成功且仍有效的读取才更新缓存并广播可克隆结果。`fetchedAt` 记录请求开始时间，变更发生前已开始的读取不会因完成较晚而被当作变更后的结果。
+
+文章与仓库通过 `resource.content_roots` 提供资源 ID 和当前登记目录。索引服务只订阅已安装且参与索引的类型。重新读取目录后，共用同一目录的资源各自收到文件变化通知。

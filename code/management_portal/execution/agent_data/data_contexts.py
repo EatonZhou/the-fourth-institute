@@ -11,6 +11,7 @@ from management_common.location_records import located_record
 from .data_chat import ChatReads, chat_member
 from .data_executions import ExecutionRecords
 from .data_segments import SegmentRecords, read_segment_members, read_segments
+from .sequence_storage import member_positions_sql
 from .record_values import in_batches, stable_segment_id, utc_now
 from .data_traces import PROVIDER_TURN_SQL, agent_trace, locked_trace, place_operation, trace_id, trace_rows
 from .operations import put_operation
@@ -59,10 +60,10 @@ def _session_trace_owners(connection: Any, session_ref: str, agent_id: str = "")
         str(row["agent_id"])
         for row in connection.execute(
             "SELECT agent.agent_id, COUNT(*) AS members, MIN(sequence.created_at) AS created_at "
-            "FROM (SELECT segment.segment_id FROM executions execution "
+            "FROM (SELECT segment.segment_key FROM executions execution "
             "JOIN segments segment ON segment.execution_id = execution.execution_id "
             "WHERE execution.provider_session_ref = %s AND segment.execution_id <> '' LIMIT 500) own "
-            "JOIN sequence_segments member ON member.segment_id = own.segment_id "
+            f"CROSS JOIN LATERAL {member_positions_sql('own.segment_key')} member "
             "JOIN sequences sequence ON sequence.sequence_id = member.sequence_id "
             "JOIN agent_trace_ids agent ON agent.trace_sequence_id = sequence.sequence_id AND agent.sequence_kind = 'agent_trace' "
             "GROUP BY agent.agent_id ORDER BY members DESC, created_at",
@@ -90,14 +91,15 @@ def _session_window(connection: Any, session_ref: str, agent_id: str) -> tuple[s
             "SELECT MIN(member.ordinal) AS first, MAX(member.ordinal) AS last "
             "FROM session_executions execution JOIN segments segment "
             "ON segment.execution_id=execution.execution_id AND segment.execution_id<>'' "
-            "JOIN sequence_segments member ON member.segment_id=segment.segment_id "
+            f"CROSS JOIN LATERAL {member_positions_sql('segment.segment_key')} member "
             "WHERE member.sequence_id=%s", (session_ref, sequence_id),
         ).fetchone()
         delivery = connection.execute(
             "SELECT MIN(position.ordinal) AS first, MAX(last_member.ordinal) AS last "
             "FROM positioned_operations position JOIN agent_operations operation USING(operation_id) "
-            "LEFT JOIN sequence_segments last_member ON last_member.sequence_id=position.sequence_id "
-            "AND last_member.segment_id=operation.data_json->>'last_segment_id' "
+            "LEFT JOIN segments last_segment ON last_segment.segment_id=operation.data_json->>'last_segment_id' "
+            f"LEFT JOIN LATERAL {member_positions_sql('last_segment.segment_key')} last_member "
+            "ON last_member.sequence_id=position.sequence_id "
             "WHERE position.sequence_id=%s AND operation.session_ref=%s AND operation.kind='context_received'",
             (sequence_id, session_ref),
         ).fetchone()

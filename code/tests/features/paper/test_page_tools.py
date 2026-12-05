@@ -2,35 +2,19 @@
 
 :module: workflow.paper
 """
-import pytest
-from starlette.applications import Starlette
-from starlette.routing import Route
-from starlette.testclient import TestClient
-
-from tests.support.paper_reader_annotations_test_support import batch, selector
+from tests.support.paper_reader_annotations_test_support import batch, reader_tool_client as client
 from tests.support.security_http_support import session_headers
 from tests.support.cross_owner_storage_test_support import owners
 
 
-@pytest.fixture
-def client(registered_portal_tools, monkeypatch):
-    from management_portal.hatg import routing
-    from management_portal.web import asgi, web_isa
-    kernel = web_isa.build_kernel()
-    local = routing.kernel_for
-    monkeypatch.setattr(routing, "kernel_for", lambda owner, **kw: kernel if owner == "web" else local(owner, required=True))
-    app = Starlette(routes=[Route("/api/tools/execute", asgi.tools_api, methods=["POST"])])
-    app.state.resolve_browser_session = {"test-session": "alice", "second-session": "bob"}.get
-    with TestClient(app) as transport:
-        yield transport
-
-
-def call(client, op, args, *, actor="alice"):
+def call(client, op, args, *, actor="alice", idempotency_key=None):
     headers = session_headers() if actor else {}
     if actor == "bob":
         headers["Cookie"] = headers["Cookie"].replace("test-session", "second-session")
-    return client.post("/api/tools/execute", headers=headers, json={
-        "tool": "builtin:paper", "operation": op, "arguments": args})
+    payload = {"tool": "builtin:paper", "operation": op, "arguments": args}
+    if idempotency_key is not None:
+        payload["idempotency_key"] = idempotency_key
+    return client.post("/api/tools/execute", headers=headers, json=payload)
 
 
 def test_catalog_and_page_identity(client):
@@ -53,28 +37,40 @@ def test_catalog_and_page_identity(client):
     assert r.status_code == 409, r.text
 
 
-def test_reader_domain_rechecks_on_replay(client, monkeypatch):
+def test_reader_domain_rechecks_on_replay(client, monkeypatch, tmp_path):
     from management_portal.features.paper import reader_service
-    from management_portal.features.paper.reader_annotations import AnnotationStore, Attachment
+
     allowed = {"alice", "bob"}
-    def resolve(actor, document):
+    def authorize(actor, paper):
         if actor not in allowed:
             raise PermissionError("document access revoked")
-        return Attachment(**document)
-    store = AnnotationStore(authenticate=lambda actor: actor, resolve_attachment=resolve)
-    monkeypatch.setattr(reader_service, "production_service", lambda: store)
+
+    pdf = tmp_path / "paper.pdf"
+    pdf.write_bytes(b"%PDF-1.7 original")
+    service = reader_service.ReaderService(locate=lambda _: (tmp_path, pdf),
+                                           authorize=authorize, deleted=lambda _: False)
+    document = service.open("alice", "paper_fixture")["document"]
+    monkeypatch.setattr(reader_service, "production_service", lambda: service)
+
     def write(body):
-        return call(client, "CommitPaperAnnotations", {"batch": body, "expected_principal": "alice"})
+        return call(client, "CommitPaperAnnotations", {"batch": body | document, "expected_principal": "alice"},
+                    idempotency_key=body["operation_id"])
+
     first = write(batch())
     assert first.status_code == 200, first.text
-    assert first.json()["result"] == write(batch()).json()["result"]
+    replay = write(batch())
+    assert replay.status_code == 200 and replay.json()["replayed"]
+    assert first.json()["result"] == replay.json()["result"]
     assert write(batch("second")).status_code == 409
-    r = call(client, "ReadPaperAnnotations", {"document": selector(), "expected_principal": "bob"}, actor="bob")
+    r = call(client, "ReadPaperAnnotations", {"document": document, "expected_principal": "bob"}, actor="bob")
     assert r.json()["result"]["annotations"] == []
-    r = call(client, "ReadPaperAnnotations", {"document": selector(), "expected_principal": "alice"}, actor="bob")
+    r = call(client, "ReadPaperAnnotations", {"document": document, "expected_principal": "alice"}, actor="bob")
     assert r.status_code == 409
     allowed.remove("alice")
     assert write(batch()).status_code == 403
+    allowed.add("alice")
+    pdf.write_bytes(b"%PDF-1.7 replacement")
+    assert write(batch()).status_code == 409
 
 
 def test_translation_binding_budget_and_operation_replay(client, monkeypatch):

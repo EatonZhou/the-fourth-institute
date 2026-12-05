@@ -1,4 +1,4 @@
-"""Scheme and entry instructions (decision_22227d0ad075), answered the same way with the permission system on or off.
+"""Scheme and entry instructions (decision_22227d0ad075).
 
 A permission scheme is its rules plus the instance saved with it.  These
 instructions read and change both:
@@ -98,7 +98,7 @@ def instruction_errors() -> Iterator[None]:
 
 @dataclass
 class Context:
-    """What the instructions work with: the scheme repository on the permission store, and the mode's answers."""
+    """What the instructions work with: the scheme repository on the permission store, and the active scheme's decisions."""
 
     schemes: Schemes
     # Every live Portal object, read inside ResourceService; needed to generate or bring up to date an instance.
@@ -150,8 +150,6 @@ def _elements() -> dict[str, tuple[str, Any]]:
 
 
 def system(context: Context, actor: str, arguments: Mapping[str, Any]) -> dict[str, Any]:
-    from . import PAR
-
     scheme_id = context.schemes.active()
     found = context.schemes.get(scheme_id)
     compiled = context.schemes.compiled(scheme_id)
@@ -159,8 +157,7 @@ def system(context: Context, actor: str, arguments: Mapping[str, Any]) -> dict[s
     # One answer per button: each asks the instruction it calls.
     allows = {name: context.may(actor, name, {"scheme_id": scheme_id}) for name in EDITOR_INSTRUCTIONS}
     allows.update(dict.fromkeys(ENTRY_INSTRUCTIONS, True))
-    return {"enabled": True, "mode": PAR,
-            "scheme": {**compiled.summary(), "version": found["version"], "builtin": found["builtin"]},
+    return {"scheme": {**compiled.summary(), "version": found["version"], "builtin": found["builtin"]},
             "instance": saved or {},
             "needs_regenerate": saved is None or saved["rules_digest"] != compiled.rules_digest,
             "allows": allows}
@@ -390,7 +387,7 @@ def follow_release(schemes: Schemes, store: Store, scheme_id: str, facts: list, 
     scheme's last merge (GetPermissionScheme ``last_merge``).  An instance
     with no rules kept to compare against (never generated, or saved before
     they were kept) is generated.  Runs in ``connection``'s transaction when
-    given, so activating a scheme or turning the system on writes back in
+    given, so activating a scheme writes back in
     its own.  A release that changed only what the instance is not generated
     from (instruction classifications, titles) leaves the instance as it is
     (``instance`` None): the basis moves on to the new rules, and moved
@@ -444,7 +441,7 @@ def prepare(context: Context, scheme_id: str, facts: list, *, dry_run: bool, vie
 
     A built-in scheme whose instance a release left behind its rules takes
     the new ones keeping the edits made in it, as at startup
-    (``follow_release``): activating it or turning the system on before the
+    (``follow_release``): activating it before the
     startup merge ran, or after it failed, loses nothing.  ``view`` adds the
     instance it leaves (or, dry, would leave) as ``view``, an ``authdiff.View``.
     """
@@ -528,7 +525,7 @@ def _written_back(context: Context, scheme_id: str, facts: list, before: Mapping
 
 
 def activate_scheme(context: Context, actor: str, arguments: Mapping[str, Any], *, preview: bool = False) -> dict[str, Any]:
-    """Make the permission system use a scheme, built-in or custom (§5.11); on, its instance is brought up to date first,
+    """Make the permission system use a scheme, built-in or custom (§5.11), updating its instance first
     in the same transaction."""
     scheme_id = text(arguments, "scheme_id", required=True)
     compiled = context.schemes.compiled(scheme_id)

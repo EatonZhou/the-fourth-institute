@@ -85,13 +85,6 @@ def creator_owners(actor: str) -> dict[str, str]:
     return {PERSONAL_SPACE: personal_space(creator)}
 
 
-def live(record: Mapping[str, Any]) -> bool:
-    """Whether the record describes an object that has not been deleted."""
-    attributes = record.get("attributes") if isinstance(record.get("attributes"), Mapping) else {}
-    status = _text(record.get("status") or attributes.get("status") or attributes.get("lifecycle"))
-    return status != "deleted" and not _text(record.get("deleted_at") or attributes.get("deleted_at"))
-
-
 @dataclass(frozen=True)
 class Fact:
     """One Portal object as the permission system sees it.
@@ -164,8 +157,7 @@ def fact_from_record(record: Mapping[str, Any], kind: str) -> Fact:
             raise ValueError("Knowledge tags permission facts must name the registered singleton")
         # No creator/Project relations can turn the shared configuration into
         # a project-owned or personal object. The provider also checks @shared.
-        return Fact(kind, resource_id, {}, live(record))
-    active = live(record)
+        return Fact(kind, resource_id, {})
     creator = principal_id(attributes.get("created_by") or record.get("created_by") or record.get("author"))
     created_for = principal_id(attributes.get("created_for") or record.get("created_for")) if creator else ""
     owners = {}
@@ -187,7 +179,7 @@ def fact_from_record(record: Mapping[str, Any], kind: str) -> Fact:
     if kind == "resident":
         workspace = _text(attributes.get("owned_workspace_id"))
         if workspace:
-            dependents = (Fact("workspace", workspace, {"resident": resource_id}, active),)
+            dependents = (Fact("workspace", workspace, {"resident": resource_id}),)
     if kind == "family":
         steward = principal_id(attributes.get("steward_resident_id"))
     if kind == "chatroom":
@@ -197,7 +189,7 @@ def fact_from_record(record: Mapping[str, Any], kind: str) -> Fact:
     if kind == "aibackend":
         named = attributes.get("grantees") if "grantees" in attributes else record.get("grantees")
         grantees = tuple(sorted({_text(item) for item in named or [] if isinstance(item, str)} - {""}))
-    return Fact(kind, resource_id, owners, active, creator, steward or "", members or (), dependents,
+    return Fact(kind, resource_id, owners, creator=creator, steward=steward or "", members=members or (), dependents=dependents,
                 on_behalf_of=created_for if created_for != creator else "", grantees=grantees)
 
 
@@ -684,9 +676,8 @@ def assemble_portal_facts(*, users, stored_categories, projects, collaboration, 
     """Assemble policy facts from snapshots of the authoritative domain stores."""
 
     facts: dict[str, Fact] = {}
-    for username, user in sorted(users.items()):
-        facts[username] = user_fact(username, active=_text((user or {}).get("status")) != "deleted",
-                                    category=stored_categories.get(username, DEFAULT_CATEGORY))
+    for username in sorted(users):
+        facts[username] = user_fact(username, category=stored_categories.get(username, DEFAULT_CATEGORY))
     for project in projects:
         project_id = _text(project.get("id")) if isinstance(project, Mapping) else ""
         if project_id:
@@ -694,8 +685,6 @@ def assemble_portal_facts(*, users, stored_categories, projects, collaboration, 
     for kind in ("lineage", "resident", "family"):
         for record in collaboration[kind]:
             fact = fact_from_record(record, kind)
-            if not fact.active:
-                continue
             if kind == "resident" and not fact.dependents and owned.get(fact.id):
                 fact = replace(fact, dependents=(Fact("workspace", owned[fact.id], {"resident": fact.id}),))
             facts[fact.id] = fact
@@ -708,13 +697,11 @@ def assemble_portal_facts(*, users, stored_categories, projects, collaboration, 
         resource_id = _text(record.get("resource_id"))
         if resource_id and resource_id not in placed:
             fact = fact_from_record(record, "workspace")
-            if fact.active:
-                facts[resource_id] = fact
-                placed.add(resource_id)
+            facts[resource_id] = fact
+            placed.add(resource_id)
     for record in index_snapshot().get("records") or []:
         resource_id, kind = _text(record.get("resource_id")), _text(record.get("resource_type"))
         if resource_id and kind and resource_id not in placed and kind not in {"user", "project", "lineage", "resident", "family"}:
             fact = fact_from_record(record, kind)
-            if fact.active:
-                facts[resource_id] = fact
+            facts[resource_id] = fact
     return list(facts.values())

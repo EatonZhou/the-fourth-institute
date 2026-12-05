@@ -16,13 +16,14 @@ const { chromium } = require("../../../management_portal/features/test_framework
       window.PortalUIPrimitives = { escapeHtml: x => String(x), renderAsyncState: el => el.textContent = 'Loading' };
       window.PortalButtonTooltips = { hide() {}, show() {} };
       window.PortalResidentAvatar = { markup: () => '<span>Resident</span>' };
-      window.PortalIdentity = { permissionSystemOff: async () => true };
       window.watches = []; window.releases = []; window.reads = [];
       window.PortalEvents = { watchResident: id => {
         watches.push(id); return () => releases.push(id);
       } };
       window.holdings = [{ resource_id: 'workspace_shared', resource_type: 'workspace', title: 'Shared directory' }];
       window.PortalInstructionClient = { execute: async (name, {principal}) => {
+        if (name === 'GetEffectivePermissions') return {scheme_id: 'default', entries: []};
+        if (name === 'GetPermissionScheme') return {rules: {trees: {}}};
         if (name !== 'GetPrincipalBackpack') throw Error(name);
         reads.push(principal);
         return { principal: { id: principal, title: principal, kind: 'resident', level: 'resident' }, possessions: structuredClone(holdings) };

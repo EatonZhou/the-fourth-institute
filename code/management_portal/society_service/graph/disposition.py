@@ -46,11 +46,12 @@ def _dispose(lineage_id: str, key: str, existing: dict, disposition: dict) -> No
 
     # Terminal evidence, journal removal and this occurrence's queue release
     # commit together. Other occurrences on the wire remain pending.
-    with get_lineage_data_store().database.transaction():
+    database = get_lineage_data_store().database
+    with database.transaction():
         journal.finish(lineage_id, key, status=disposition["status"], outputs={}, disposition=disposition)
         lineage_program_wire_queue.settle_effect_delivery(lineage_id, existing)
         trigger_paths.settle_disposed_delivery(lineage_id, existing)
-    journal.cleanup(lineage_id, key)
+        database.after_commit(lambda: journal.cleanup(lineage_id, key))
 
 
 def resolve(lineage_id: str, key: str, status: str, actor: str, *, note: str = "") -> dict:

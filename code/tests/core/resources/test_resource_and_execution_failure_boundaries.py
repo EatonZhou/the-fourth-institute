@@ -89,7 +89,7 @@ def test_missing_resource_socket_returns_503_without_stale_success(monkeypatch, 
 
 def test_business_submit_returns_before_blocked_work_and_deduplicates():
     """业务任务提交在工作阻塞前返回且相同任务不重复启动"""
-    from management_portal.resources import business_tasks
+    from management_common.tasks import business_tasks
 
     entered = threading.Event()
     release = threading.Event()

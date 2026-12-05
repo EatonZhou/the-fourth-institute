@@ -1,15 +1,16 @@
 """Paper's SQL projection of shared task rows and domain results."""
 
+from management_common.tasks.schema import task_table as tasks
 from management_common.tasks import store as task_store
 
 from contextlib import contextmanager
 from uuid import uuid4
+from datetime import timedelta
 
 from management_common.tasks.attempts import attempt_scope
 from management_common.tasks.store import current_attempt
 
 
-from management_common.portal.database import _database_schema
 from management_common.database.time import instant
 
 KINDS = {
@@ -36,10 +37,6 @@ TERMINAL = {
     "interrupted": "failed",
     "cancelled": "cancelled",
 }
-
-
-def tasks():
-    return f'"{_database_schema("business_tasks")}".tasks'
 
 
 def relation(table):
@@ -119,17 +116,7 @@ def change(connection, kind, identity, patch):
 
 
 def lock_attempt(connection, attempt):
-    row = connection.execute(
-        f"""SELECT 1 FROM {tasks()} WHERE kind=%s AND task_id=%s
-        AND lease_owner=%s AND attempts=%s AND lease_until>clock_timestamp() FOR UPDATE""",
-        (
-            attempt["kind"],
-            attempt["task_id"],
-            attempt["lease_owner"],
-            attempt["attempts"],
-        ),
-    ).fetchone()
-    if not row:
+    if not task_store.lock_attempt(connection, attempt):
         from .job_ownership import OwnershipLost
 
         raise OwnershipLost("Paper task lease expired or superseded")
@@ -192,4 +179,6 @@ def claim_now(connection, kind, identity, lease_seconds, *, expired=False):
 
 
 def release(connection, attempt, delay=0):
-    task_store.release_attempt(connection, attempt, delay)
+    task_store.record(connection, attempt["kind"], attempt["task_id"],
+                      match=task_store.Match(attempt=attempt, states=("running",)),
+                      requeue=True, values={"next_attempt_at": timedelta(seconds=delay)})

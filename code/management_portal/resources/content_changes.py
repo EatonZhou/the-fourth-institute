@@ -11,6 +11,7 @@ from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
 from datetime import datetime, timezone
 
+from management_common.tasks.schema import task_table
 from management_common.filesystem_paths import filesystem_path
 from management_common.execution.association import current_execution_id
 from management_common.portal.database import _database_schema, portal_database
@@ -142,7 +143,7 @@ def _settle_files(store, resource_id, *, expired_change=None):
     """Caller excludes every publisher for this identity. Recovery never writes a file."""
     recorded = 0
     with store.database.transaction() as conn:
-        table = f'"{_database_schema("business_tasks")}".tasks'
+        table = task_table()
         rows = conn.execute(f"""SELECT payload FROM {table} WHERE subject=%s AND kind=%s
                                 AND state IN ('queued','running','expiring')
                                 ORDER BY created_at,task_id FOR UPDATE""", (resource_id, FILE_TASK)).fetchall()
@@ -235,5 +236,5 @@ def expire_file(change_id, payload, reason):
 
 
 def register_handlers():
-    from .business_tasks import register
+    from management_common.tasks.business_tasks import register
     register(FILE_TASK, reconcile_file, expire_file)

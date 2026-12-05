@@ -1,6 +1,9 @@
 """Chat reads: the messages of an Agent's trace, from its message projection."""
 from __future__ import annotations
 
+from copy import deepcopy
+import json
+
 from collections.abc import Iterable, Sequence
 from typing import Any
 
@@ -9,6 +12,7 @@ from management_common.location_records import located_record
 
 from .data_messages import chat_role
 from .data_segments import existing_segment_ids, read_segments
+from .sequence_storage import member_positions_sql
 from .record_values import in_batches
 from .data_traces import PROVIDER_TURN_SQL, trace_id
 from ..conversation_projection import CHAT_PREDICATE, TYPED_BY_USER
@@ -48,7 +52,7 @@ POSITION_METADATA = (
 )
 # The row Chat reads build a message from (``ChatReads.messages_from_rows``).
 _POSITION_ROW = (
-    "position.ordinal, position.source_id AS segment_id, position.segment_type, position.created_at, "
+    "position.sequence_id AS decoration_sequence, position.ordinal, position.source_id AS segment_id, position.segment_type, position.created_at, "
     f"position.actor_ref AS created_by_actor_ref, {POSITION_METADATA} AS metadata_json"
 )
 
@@ -273,8 +277,8 @@ def group_source_members_for_traces(connection: Any, requests: Sequence[tuple[st
             "SELECT relation.target_segment_id UNION SELECT revision.target_segment_id "
             "FROM versions JOIN segment_relation_ids revision ON revision.source_segment_id=versions.segment_id "
             "WHERE revision.relation_type IN ('transformed_from','merged_from')) "
-            "SELECT member.ordinal,member.sequence_id FROM versions JOIN sequence_segments member USING(segment_id) "
-            "JOIN segments current USING(segment_id) WHERE member.sequence_id=ANY(%s) "
+            "SELECT member.ordinal,member.sequence_id FROM versions JOIN segments current USING(segment_id) "
+            f"CROSS JOIN LATERAL {member_positions_sql('current.segment_key')} member WHERE member.sequence_id=ANY(%s) "
             "AND EXISTS (SELECT 1 FROM unnest(%s::text[],%s::text[]) requested(sequence_id,message_id) "
             "WHERE requested.sequence_id=member.sequence_id "
             "AND requested.message_id=source.metadata_json#>>'{message,message_id}') "
@@ -320,12 +324,17 @@ _QUESTION_CANDIDATES = (
     "ORDER BY batch.sequence_id, batch.source_kind, batch.source_id"
 )
 
+class _UncachedDecorations(Exception):
+    """Return this projection directly after a failed or oversized read."""
+
+
 class ChatReads:
     """Reads of Agent Chats, each over a current message projection."""
 
     def __init__(self, database: Any) -> None:
         self.database = database
         self._trace_cache = GenerationCache()
+        self._decoration_cache = GenerationCache(max_entries=256)
 
     def message_agent_ids(self, message_id: str) -> list[str]:
         """Candidate Chats for an exact identity, never proof of visibility.
@@ -433,16 +442,58 @@ class ChatReads:
     def messages_from_rows(self, rows: Sequence[Any]) -> list[dict[str, Any]]:
         if not rows:
             return []
+        ambient = self.database._current_connection()
+        transactional = ambient is not None and ambient.in_transaction
         metadata = {str(row["segment_id"]): located_record(row["metadata_json"]) for row in rows}
         with self.database.read() as connection:
             contents = message_contents(connection, [row["segment_id"] for row in rows])
             contents = _chat_input_contents(connection, metadata, contents)
             messages = [chat_payload(row["segment_id"], row["metadata_json"], contents[row["segment_id"]]) for row in rows]
-            return self.decorate_messages(connection, messages)
+            if transactional or len(rows) > 128:
+                return self.decorate_messages(connection, messages)
+            traces = {row["decoration_sequence"] for row in rows if "decoration_sequence" in row.keys()}
+            return self._cached_decorations(connection, messages, traces)
+
+    def _cached_decorations(self, connection, messages, traces):
+        # Bodies and attachment data stay with the caller. Only these message
+        # fields participate in placement or execution annotation.
+        fields = ("segment_id", "message_id", "role", "execution_id", "recipients",
+                  "usage", "generation_source", "conversation_position")
+        seeds = [{field: m[field] for field in fields if field in m} for m in messages]
+        key = json.dumps(seeds, sort_keys=True, separators=(",", ":"))
+        schema = self.database.schema
+        deps = {f"{schema}:sequence:{trace}" for trace in traces}
+        deps.update((f"{schema}:trace:*", f"{schema}:chat_route:*"))
+        for seed in seeds:
+            deps.add(f"{schema}:chat_display:{seed['segment_id']}")
+            deps.add(f"{schema}:chat_position:{seed.get('message_id', '')}")
+            deps.add(f"{schema}:chat_input:{seed.get('message_id', '')}")
+
+        def load():
+            projected = deepcopy(seeds)
+            executions = self._apply_decorations(connection, projected)
+            if (any(m.get("execution_annotations_status") == "unavailable" for m in projected)
+                    or len(json.dumps(projected, ensure_ascii=False)) > 65536):
+                raise _UncachedDecorations(projected)
+            return projected, tuple(deps | {f"{schema}:chat_execution:{e}" for e in executions})
+
+        try:
+            overlays, _ = self._decoration_cache.read_dynamic(
+                (tuple(sorted(traces)), key), (*deps, f"{schema}:chat_execution:*"), load,
+                lambda result: result[1], clock=generations(self.database.dsn))
+        except _UncachedDecorations as exc:
+            overlays = exc.args[0]
+        for message, overlay in zip(messages, overlays):
+            message.update(deepcopy(overlay))
+        return messages
+
+    def decorate_messages(self, connection: Any, messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Attach occurrence, artifact and Execution facts to the decoded Chat bodies."""
+        self._apply_decorations(connection, messages)
+        return messages
 
     @staticmethod
-    def decorate_messages(connection: Any, messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        """Attach occurrence, artifact and Execution facts to the decoded Chat bodies."""
+    def _apply_decorations(connection, messages):
         from ..chat.execution_annotations import annotate_messages
         from ..chat.reply_placement import message_contexts, reply_placements
 
@@ -460,8 +511,7 @@ class ChatReads:
             message.update(extras.get(message["segment_id"], {}))
             if message["segment_id"] in placement and not message.get("recipients"):
                 message["display_reply_to_message_id"] = placement[message["segment_id"]]
-        annotate_messages(connection, messages)
-        return messages
+        return annotate_messages(connection, messages)
 
     def displayed_chat_message_ids(self, agent_id: str) -> list[str]:
         """The messages a clear now would end, oldest first, without their bodies."""
@@ -530,7 +580,7 @@ class ChatReads:
                 (list(traces.values()), [floors.get(trace, 0) for trace in traces.values()],
                  *([newest] if newest else [])),
             ).fetchall()
-            projected = self.messages_from_rows(rows)
+        projected = self.messages_from_rows(rows)
         by_trace: dict[str, list[dict[str, Any]]] = {}
         for row, message in zip(rows, projected):
             by_trace.setdefault(str(row["sequence_id"]), []).append(message)
@@ -712,7 +762,7 @@ class ChatReads:
         trace = self._chat_trace(agent_id)
         with self.database.read() as connection:
             row = _shown_member(connection, trace, message_id)
-            return self.messages_from_rows([row])[0] if row is not None else None
+        return self.messages_from_rows([row])[0] if row is not None else None
 
     def chat_message_ancestors(self, segment_id: str, message_id: str) -> list[dict[str, Any]]:
         """Immutable input versions used to validate a delivery replay.
@@ -816,11 +866,11 @@ class ChatReads:
         if not requested:
             return
         traces = self.chat_traces(list(dict.fromkeys(agent for agent, _ in requested)))
-        with self.database.read() as connection:
-            pairs = [(agent, message, traces[agent]) for agent, message in requested if agent in traces]
-            for chunk in in_batches(pairs):
+        pairs = [(agent, message, traces[agent]) for agent, message in requested if agent in traces]
+        for chunk in in_batches(pairs):
+            with self.database.read() as connection:
                 # Each message's newest shown position.
-                yield connection.execute(
+                rows = connection.execute(
                     f"SELECT DISTINCT ON (requested.agent_id,position.message_id) requested.agent_id AS requested_owner,{fields} "
                     "FROM unnest(%s::text[],%s::text[],%s::text[]) requested(agent_id,message_id,sequence_id) "
                     "JOIN chat_positions position ON position.sequence_id=requested.sequence_id "
@@ -829,6 +879,7 @@ class ChatReads:
                     "ORDER BY requested.agent_id,position.message_id,position.ordinal DESC",
                     tuple(list(column) for column in zip(*chunk)),
                 ).fetchall()
+            yield rows
 
     def group_source_message(self, agent_id: str, message_id: str) -> dict[str, Any] | None:
         """Read a consumed member for audit/requeue, never as a current Chat entry."""

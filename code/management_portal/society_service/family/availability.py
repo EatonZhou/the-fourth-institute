@@ -7,7 +7,7 @@ from ..resident.default_backend import awaits_account_choice, has_session_bindin
 
 def availability_reason(record, *, operating_role, execution_gate=None):
     """Return the stable relay reason, its display text and the recorded intake."""
-    if not record or record.get("deleted_at"):
+    if not record:
         return "member_unavailable", "成员不存在", ""
     intake = record_domain.resident_intake_state(record)
     if intake != "open":

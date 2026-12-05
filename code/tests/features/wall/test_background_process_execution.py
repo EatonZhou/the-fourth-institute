@@ -8,7 +8,7 @@ import threading
 from unittest.mock import Mock
 
 from knowledge_board_lan import knowledge_backend
-from management_portal.features.wall import search_catalog as board_semantic_search_backend; from management_portal.resources import business_tasks, semantic_search_jobs; from management_portal.society_service.resident import handoff as resident_handoff; from management_portal.society_service.runtime import shared_search_adapter
+from management_portal.features.wall import search_catalog as board_semantic_search_backend; from management_portal.resources import semantic_search_jobs; from management_common.tasks import business_tasks; from management_portal.society_service.resident import handoff as resident_handoff; from management_portal.society_service.runtime import shared_search_adapter
 from tests.support.shared_search_invocation_test_support import runtime
 from management_portal.society_service.runtime.shared_search_invocation import read_shared_search_plan
 

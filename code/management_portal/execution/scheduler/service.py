@@ -140,14 +140,14 @@ class Scheduler:
             usage=usage, occurred_at=occurred_at,
         )
 
-    def usage_watermark(self, key: str) -> str:
-        return self.usage.usage_watermark(key)
+    def usage_watermarks(self, keys: list[str]) -> dict[str, str]:
+        return self.usage.usage_watermarks(keys)
 
     def latest_runtime_root(self, binding_ids: list[str]) -> str:
         return self.usage.latest_runtime_root(binding_ids)
 
-    def earliest_unfinished_execution(self, resident_id: str) -> str:
-        return self.usage.earliest_unfinished_execution(resident_id)
+    def earliest_unfinished_executions(self) -> dict[str, str]:
+        return self.usage.earliest_unfinished_executions()
 
     def record_unattributed_token_usage(
         self,

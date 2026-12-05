@@ -225,3 +225,25 @@ def record_allocation(resource_id, *, owner_id='', connection=None):
         store.db.write(insert)
     else:
         insert(connection)
+
+
+def release_completed_allocation(conn, resource_id):
+    """Release the slot for name reuse only after the previous scope has closed."""
+    from management_common.portal.database import _database_schema
+    scope = f'"{_database_schema("resource_lifecycle")}"'
+    allocation = conn.execute(
+        f"""SELECT s.state,a.released FROM {scope}.allocations a JOIN {scope}.scopes s ON s.id=a.scope_id
+        WHERE a.resource_id=%s FOR UPDATE OF a,s""",
+        (resource_id,),
+    ).fetchone()
+    if allocation:
+        state, released = (
+            allocation
+            if isinstance(allocation, tuple)
+            else (allocation["state"], allocation["released"])
+        )
+        if state != "complete" or not released:
+            raise ValueError("Previous project allocation scope is still open")
+        conn.execute(
+            f"DELETE FROM {scope}.allocations WHERE resource_id=%s", (resource_id,)
+        )

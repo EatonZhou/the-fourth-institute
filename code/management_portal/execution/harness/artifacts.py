@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections import defaultdict
 from collections.abc import Callable, Iterator
 import hashlib
 from management_common.file.lock import lock_stream
@@ -96,8 +97,8 @@ class HarnessArtifactStore:
                         separators=(",", ":"),
                     ).encode("utf-8"),
                 )
-            self._grant_locked(clean_scope, handle)
             os.utime(artifact_path, None)
+            self._grant_locked(clean_scope, handle)
         return reference
 
     def grant(self, *, scope: str, handles: set[str] | tuple[str, ...]) -> int:
@@ -111,8 +112,8 @@ class HarnessArtifactStore:
                 clean_handle = self._validate_handle(handle)
                 if not self._artifact_path(clean_handle).is_file():
                     continue
-                self._grant_locked(clean_scope, clean_handle)
                 os.utime(self._artifact_path(clean_handle), None)
+                self._grant_locked(clean_scope, clean_handle)
                 granted += 1
         return granted
 
@@ -212,40 +213,66 @@ class HarnessArtifactStore:
             os.utime(path, None)
             return envelope
 
-    @staticmethod
-    def _expired(path: Path, before: float) -> bool:
-        try:
-            return path.stat().st_mtime < before
-        except FileNotFoundError:
-            return False
-
-    def expired_handles(self, *, before: float) -> Iterator[str]:
+    def expired_files(self, *, before: float) -> Iterator[tuple[str, int]]:
         for path in (self.root / "artifacts").glob("*/*.json"):
             handle = path.stem
             if ARTIFACT_HANDLE_RE.fullmatch(handle) and path == self._artifact_path(handle):
-                if self._expired(path, before):
-                    yield handle
+                try:
+                    stat = path.stat()
+                except FileNotFoundError:
+                    continue
+                if stat.st_mtime < before:
+                    yield handle, stat.st_size
+
+    def scope_markers(self, candidates: set[str]) -> dict[str, list[Path]]:
+        """Locate existing grants once per pass, outside the deletion locks.
+
+        Any grant added after this scan first renews the artifact under the
+        retention lock. The locked expiry recheck therefore preserves it.
+        """
+        markers = defaultdict(list)
+        scopes = self.root / "scopes"
+        if not scopes.is_dir():
+            return markers
+        for directory in scopes.iterdir():
+            if directory.is_dir():
+                with os.scandir(directory) as entries:
+                    for entry in entries:
+                        if entry.name in candidates:
+                            markers[entry.name].append(Path(entry.path))
+        return markers
 
     def prune_checked(
-        self, candidates: list[str], *, before: float,
-        check: Callable[[list[str]], ContextManager[set[str] | None]],
-    ) -> int | None:
+        self, candidates: list[str], *, before: float, markers: dict[str, list[Path]],
+        check: Callable[[list[str]], ContextManager[set[str]]],
+    ) -> tuple[int, int, int]:
+        """Recheck expiry and references; report unlinks, bytes and new references."""
         removed = []
+        removed_bytes = 0
         with self._lock, self._retention_lock():
-            with check(candidates) as referenced:
-                if referenced is None:
-                    return None
-                for handle in candidates:
-                    path = self._artifact_path(handle)
-                    if handle not in referenced and self._expired(path, before):
-                        path.unlink(missing_ok=True)
+            expired = {}
+            for handle in candidates:
+                path = self._artifact_path(handle)
+                try:
+                    stat = path.stat()
+                except FileNotFoundError:
+                    continue
+                if stat.st_mtime < before:
+                    expired[handle] = (path, stat.st_size)
+            if not expired:
+                return 0, 0, 0
+            try:
+                with check(list(expired)) as referenced:
+                    for handle in expired.keys() - referenced:
+                        path, size = expired[handle]
+                        path.unlink()
                         removed.append(handle)
-            if removed:
-                for directory in (self.root / "scopes").iterdir():
-                    if directory.is_dir():
-                        for handle in removed:
-                            (directory / handle).unlink(missing_ok=True)
-        return len(removed)
+                        removed_bytes += size
+            finally:
+                for handle in removed:
+                    for marker in markers.get(handle, ()):
+                        marker.unlink(missing_ok=True)
+        return len(removed), removed_bytes, len(referenced)
 
     def _capability_key(self) -> bytes:
         with self._lock:

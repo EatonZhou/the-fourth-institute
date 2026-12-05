@@ -23,7 +23,7 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
 async function settle() { for (let index = 0; index < 6; index++) await tick(); }
 
 async function harness(t, { category = 'portal_admin', view = 'users', pendingAccess = false,
-  permissionSystem = 'enforced', allows = {} } = {}) {
+  allows = {} } = {}) {
   const dom = new JSDOM('<main id="host"></main>', { url: 'https://portal.example/', runScripts: 'outside-only' });
   const w = dom.window;
   const tag = (strings, ...values) => strings.reduce((text, part, index) => text + part + (values[index] ?? ''), '');
@@ -61,7 +61,7 @@ async function harness(t, { category = 'portal_admin', view = 'users', pendingAc
   let panel;
   t.after(() => { panel?.destroy(); w.close(); });
   const mounting = w.PortalManagementPanel.mount(root, {
-    me: { username: 'admin', access: { user_category: category, permission_system: permissionSystem, allows: { GetExecutionSettings: true, CreateUser: pendingAccess, ...allows } } },
+    me: { username: 'admin', access: { user_category: category, allows: { GetExecutionSettings: true, CreateUser: pendingAccess, ...allows } } },
     ...(view ? { view } : {}),
   }).then(value => { panel = value; return value; });
   if (pendingAccess) { await settle(); return { w, root, mounting, finishAccess }; }
@@ -173,7 +173,7 @@ test('management offers only current execution settings and retains scheme selec
 });
 
 test('execution settings are hidden and direct navigation refused when neither read nor update is allowed', async t => {
-  const h = await harness(t, { category: 'member', permissionSystem: 'enforced',
+  const h = await harness(t, { category: 'member',
     allows: { GetExecutionSettings: false, UpdateExecutionSettings: false, ListResourceTypes: true } });
   const tab = h.root.querySelector('[data-management-tab="execution"]');
   assert.equal(tab.hidden, true);
@@ -183,9 +183,9 @@ test('execution settings are hidden and direct navigation refused when neither r
 
 test('execution settings remain discoverable for granted read or update and admins', async t => {
   for (const config of [
-    { category: 'member', permissionSystem: 'enforced', allows: { GetExecutionSettings: true } },
-    { category: 'member', permissionSystem: 'enforced', allows: { GetExecutionSettings: false, UpdateExecutionSettings: true } },
-    { category: 'portal_admin', permissionSystem: 'enforced', allows: { GetExecutionSettings: false, ListResourceTypes: true } },
+    { category: 'member', allows: { GetExecutionSettings: true } },
+    { category: 'member', allows: { GetExecutionSettings: false, UpdateExecutionSettings: true } },
+    { category: 'portal_admin', allows: { GetExecutionSettings: false, ListResourceTypes: true } },
   ]) {
     const h = await harness(t, config);
     assert.equal(h.root.querySelector('[data-management-tab="execution"]').hidden, false);

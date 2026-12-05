@@ -8,8 +8,18 @@ from .state_declaration import STATE as base
 
 CREATIONS = DerivedRows("directory_lifecycle.resource_creations", "resource_id")
 
+from management_common.state.derived import Reference
+
+MOVE_REFERENCES = (
+    Reference("directory_lifecycle.moves", "project", "t.owner_id=d.resource_id"),
+    Reference("directory_lifecycle.moves", "resident", "t.owner_id=d.resource_id"),
+    Reference("directory_lifecycle.moves", "lineage", "t.owner_id=d.resource_id"),
+    Reference("directory_lifecycle.moves", "workspace", "t.owner_id=d.resource_id"),
+)
+
 STATE = replace(
     base,
+    references=(*base.references, *MOVE_REFERENCES),
     tables=(*base.tables,
         Table("portal_ui.mailbox_todos", "business", "clear"),
         Table("resource_registry.content_directory_records", "business", "keep"),

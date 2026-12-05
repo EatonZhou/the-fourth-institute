@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-08-25'
 version:
-  number: 84
+  number: 85
   created_at: "2026-08-25"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-12-05T09:26:02Z"
+  updated_at: "2026-12-05T13:47:51Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -35,7 +35,7 @@ links:
   - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_lineage_catalogs.py
   - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_resident_resource_projection_outbox.py
   - /opt/tfi/the-fourth-institute-dev/code/tests/core/society_service/test_conversation_projection_authority.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/notifications/stream_sources.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_common/state/stream_sources.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/society_service/lineage/program_polling.py
   related:
   - decision_0e043d5f81be
@@ -137,7 +137,7 @@ Family 个人设置中，family_chat_preferences 分开保存 muted_member_ids�
 | workspace_handoff_work | 以 kind 区分 Workspace 交接和上下文吸收进度。 |
 | `effect_work` | Effect 的未完成执行检查点 |
 | lineage_move_operations / resident_creation_operations | 当前跨 Lineage 移动与 Resident 创建工作。 |
-| `family_relays` / `family_quota_reviews` / `family_quota_migrations` | Family 转交、额度审查与迁移各自的当前工作 |
+| `family_relay_entries` | 按门面、消息和记录类别保存 Family 转交及恢复事实。 |
 | `resident_mailbox_progress` | Mailbox 消费与输入组装进度；消息仍只在 Mailbox |
 | `lineage_shared_state` | 显式共享状态单元 |
 | lineage_human_notifications | 待处理的人类通知。无所属 Lineage 时归属为空。 |
@@ -167,7 +167,7 @@ SocietyService 启动时恢复待办、执行协调与日常维护，并在配�
 | `trigger_path_work` | 尚在推进的步骤、排队投递、事件分发进度和待发通知；路径结算并送完通知后移除此行 |
 | `input_scopes` | 业务调用为某条 Resident 输入登记的发起者和授权描述，用于允许该发起者读取或取消这条输入；登记后不可修改 |
 
-Resident 的当前归属以 `lineage_nodes.lineage_id` 为唯一事实，通过 node_id=resident_id 关联；当前 Project 与 Workspace 投影从各自负责者读取。来源、配置、绑定与运行观察分别持久化，Fork 初始化上下文由 Agent trace 保存，API 返回的聚合 record 不能整份作为 JSON 回写。普通状态保存保留数据库中最新配置，配置 owner 才显式提交配置修改（decision_8b2fa224616b）。删除字段只能由删除领域更新，未知历史字段保留为空，不凭缺失内容虚构身份或权限；旧独立删除表已移除，不提供恢复入口（decision_0f57656a2acd）。
+Resident 的当前归属以 `lineage_nodes.lineage_id` 为唯一事实，通过 node_id=resident_id 关联；当前 Project 与 Workspace 投影从各自负责者读取。来源、配置、绑定与运行观察分别持久化，Fork 初始化上下文由 Agent trace 保存，API 返回的聚合 record 不能整份作为 JSON 回写。普通状态保存保留数据库中最新配置，配置 owner 才显式提交配置修改（decision_8b2fa224616b）。删除字段只能由删除领域更新，未知历史字段保留为空，不凭缺失内容虚构身份或权限（decision_0f57656a2acd）。
 
 批量状态与消息可见性读取使用当前身份、执行配置和 Family 角色，不组装 Workspace 路径、绑定投影或 Watchboard。Watchboard 安装由 Lineage 组件表达，清单、配置和状态属于自有工作区文件，页面由 Watchboard 读取入口投影，不进入持久 Resident 记录。完整 Resident 视图仍由相应读取入口组装；同一批成员共享的 Lineage 目录只解析一次。批量状态响应中的发送权限按当前用户在本次请求内判断一次，各 Resident 的删除状态仍单独检查；权限判断不跨请求缓存。
 
@@ -176,7 +176,7 @@ Resident 的当前归属以 `lineage_nodes.lineage_id` 为唯一事实，通过 
 | 表 | 内容 |
 | --- | --- |
 | conversation_states | 已发布的界面游标、状态及当前活动。运行配置和排队输入分别按身份配置和 Mailbox 读取。 |
-| `conversation_input_states` | 每条输入的状态（`queued`、`running`、`completed`、`failed`、`cancelled`）、错误和更新时间；`conversation_input_states_state_idx` 按状态读取。回复不在这里保存：读取时从 trace 的消息投影推出最终回复（AgentData `chat_message_positions` 按 `reply_to` 查找，decision_b1ab45c4b3ec、decision_c524c775e0be；LineageData v29 删除了 `reply_message_ids_json`，ET 10-07） |
+| `conversation_input_states` | 每条输入的状态（`queued`、`running`、`completed`、`failed`、`cancelled`）、错误和更新时间；`conversation_input_states_state_idx` 按状态读取。回复不在这里保存：读取时从 trace 的消息投影推出最终回复（AgentData `chat_message_positions` 按 `reply_to` 查找，decision_b1ab45c4b3ec、decision_c524c775e0be） |
 | `conversation_events` | 以“Resident + 游标”唯一的对话事件：事件类型、所指对象 ID、发生时间和内容；`conversation_events_type_idx` 按 Resident、类型、对象和游标查询。消息事件只保存消息头（ID、`role`、`reply_to_message_id`），正文在读取时由聊天服务从当前 trace 或运行通知填入（ET 10-07；10-07 一次性去掉了旧事件中的正文） |
 
 ### 指令记录

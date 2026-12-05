@@ -5,7 +5,6 @@ Only the existing ExecutionService executes DeepSeek model requests.
 """
 from management_common.tasks import store as task_store
 
-from .task_queue import WAIT_FOR_EXPIRY
 from management_common.runtime_configuration import configuration as process_configuration
 import hashlib
 from dataclasses import asdict
@@ -401,13 +400,11 @@ class ReaderTranslationService:
         value = self.cache.get(context, task)
         if value['status'] in ('succeeded', 'failed', 'cancelled'): return self.view(context, task)
         with self.database.transaction() as db:
-            task_store.record(db, "paper-translation", task, states=("queued", "running"), cancelled_at=task_store.NOW, touch=False)
+            task_store.record(db, "paper-translation", task, match=task_store.Match(states=("queued", "running")), cancelled_at=task_store.NOW, touch=False)
         return self._drive(context, task)
 
 
 def run_task(task_id, payload):
-    if payload.get("legacy"):
-        return WAIT_FOR_EXPIRY
     from management_common.principal.principal_core import actor_principal
     principal = actor_principal(payload["actor"])
     context = {"type": "agent" if principal.kind == "resident" else "user", "id": principal.id,
@@ -417,7 +414,7 @@ def run_task(task_id, payload):
 
 
 def cancel_task(task_id, payload):
-    if payload.get("actor") and not payload.get("legacy"):
+    if payload.get("actor"):
         return run_task(task_id, payload)
 
 

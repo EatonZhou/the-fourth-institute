@@ -1,16 +1,12 @@
 """Recover the Web admission and observe stage reports from the release Family."""
 
+from management_common.tasks.schema import task_table as tasks
 from management_common.tasks import store as task_store
 
-from management_common.portal.database import _database_schema
 from management_common.tasks.store import current_attempt
 
 KIND = "distribution.run"
 TERMINALS = {"succeeded", "failed", "cancelled", "needs_configuration"}
-
-
-def tasks():
-    return f'"{_database_schema("business_tasks")}".tasks'
 
 
 def runs():
@@ -20,20 +16,17 @@ def runs():
 
 def write_stage(connection, task_id, step, *, run_id, reason=""):
     attempt = current_attempt()
-    if attempt and attempt["kind"] == KIND and attempt["task_id"] == task_id:
-        held = connection.execute(
-            f"""SELECT 1 FROM {tasks()} WHERE kind=%s AND task_id=%s
-                     AND lease_owner=%s AND attempts=%s AND lease_until>clock_timestamp() FOR UPDATE""",
-            (KIND, task_id, attempt["lease_owner"], attempt["attempts"]),
-        ).fetchone()
-        if not held:
-            raise RuntimeError("Distribution task lease expired")
+    if attempt and (attempt["kind"], attempt["task_id"]) != (KIND, task_id):
+        attempt = None
     terminal = step in TERMINALS
     state = step if step in {"succeeded", "cancelled"} else "failed"
     values = {"progress": {"step": step}, "last_error": reason, "result_ref": {"run_id": run_id}}
     if terminal:
         values["ended_at"] = task_store.NOW
-    task_store.record(connection, KIND, task_id, terminal=state if terminal else None, values=values)
+    updated = task_store.record(connection, KIND, task_id, match=task_store.Match(attempt=attempt),
+                                terminal=state if terminal else None, values=values)
+    if attempt and not updated:
+        raise RuntimeError("Distribution task lease expired")
 
 
 def dispatch_pending(run):
@@ -51,7 +44,7 @@ def dispatch_pending(run):
     dispatch_run(run)
     # A lost acknowledgement reuses the Family message identity derived from run_id.
     with database().transaction() as connection:
-        task_store.record(connection, KIND, run["task_id"], states=task_store.OPEN_STATES,
+        task_store.record(connection, KIND, run["task_id"], match=task_store.Match(states=task_store.OPEN_STATES),
                           merge={"progress": {"dispatched": True}}, touch=False)
 
 
@@ -82,6 +75,6 @@ def expire(identifier, payload, reason):
 
 
 def register_handlers():
-    from management_portal.resources.business_tasks import register
+    from management_common.tasks.business_tasks import register
 
     register(KIND, advance, expire)

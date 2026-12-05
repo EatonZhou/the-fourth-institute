@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from management_common.tasks.schema import task_table
 from management_common.portal.database import _database_schema, portal_database
 from management_common.tasks.kinds import KINDS, SERVICES
 from management_common.terminal_status import TERMINAL_STATUS_SQL
@@ -56,6 +57,15 @@ def work_queries():
             SELECT count(*) FROM {society}.lineage_program_work
             WHERE collection='event_wires' AND secondary<>'' AND (payload->>'queued_at')::timestamptz < {cutoff}
               AND coalesce((payload->>'attempt_count')::integer,0)=0""",
+        "society.closed_checkpoints_on_active_paths": f"""
+            SELECT count(*) FROM {society}.trigger_path_work w JOIN {society}.trigger_paths p USING(trigger_path_id)
+            WHERE p.status='active' AND (w.checkpoint_json->>'closed'='true' OR (
+                w.checkpoint_json->>'dispatch_done'='true' AND w.checkpoint_json->'deliveries'='{{}}'::jsonb
+                AND NOT EXISTS (SELECT FROM jsonb_each(w.checkpoint_json->'steps') step
+                                WHERE step.value->>'status' IN ('pending','running','waiting'))))""",
+        "society.overdue_wire_reservations": f"""
+            SELECT count(*) FROM {society}.wire_delivery_receipts
+            WHERE status='reserved' AND reserved_at < {cutoff}""",
         "society.active_paths_without_open_steps": f"""
             SELECT count(*) FROM {society}.trigger_paths p
             WHERE p.status='active' AND p.occurred_at < {cutoff}
@@ -84,7 +94,7 @@ def work_queries():
 def followup_queries():
     registry = f'"{_database_schema("resource_registry")}"'
     receipts = f'"{_database_schema("instruction_receipts")}".instruction_executions'
-    tasks = f'"{_database_schema("business_tasks")}".tasks'
+    tasks = task_table()
     scanner = f'"{_database_schema("business_tasks")}".scanner'
     # Only compile-time declaration names enter these VALUES clauses.
     kinds = ",".join("('" + k.replace("'", "''") + "')" for k in sorted(KINDS))

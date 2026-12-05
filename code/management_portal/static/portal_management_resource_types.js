@@ -7,7 +7,7 @@ const title = row => row.title?.[window.PortalI18n.locale() === "en" ? "en" : "z
 
 export async function mount(root, {me} = {}) {
   me ||= await window.PortalIdentity.load();
-  let canWrite = me.access?.permission_system === "open" || me.access?.allows?.SetResourceTypeEnabled === true;
+  let canWrite = me.access?.allows?.SetResourceTypeEnabled === true;
   let rows = [], selected = "", busy = false, destroyed = false, detailRequest = 0;
   const execute = (name, args, options) => window.PortalInstructionClient.execute(name, args, options);
   root.innerHTML = window.PortalI18n.html`

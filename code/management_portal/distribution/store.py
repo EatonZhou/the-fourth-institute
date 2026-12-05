@@ -190,7 +190,7 @@ class ReleaseStore:
                                    subject=run["config_id"] or run_id, actor=run["actor"],
                                    payload={"run_id":run_id}):
                         raise ValueError("Cannot resume an earlier release attempt")
-                    task_store.record(c, tasks.KIND, task_id, terminal="cancelled", states=task_store.OPEN_STATES,
+                    task_store.record(c, tasks.KIND, task_id, terminal="cancelled", match=task_store.Match(states=task_store.OPEN_STATES),
                                       values={"last_error": "Superseded by a new attempt"})
                     task_id = next_task
                 elif run["state"] in tasks.TERMINALS:

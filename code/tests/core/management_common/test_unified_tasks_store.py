@@ -132,9 +132,9 @@ def test_owner_scan_continues_past_unregistered_kinds(database_environment):
         c.execute("""INSERT INTO tasks(kind,task_id,owner_service,payload,deadline_at,next_attempt_at)
                      VALUES ('registered.kind','due','Web','{}',now()+interval '1 hour',now()),
                             ('removed.kind','expired','Web','{}',now()-interval '1 hour',now())""")
-        jobs = store.claim(c, "fixture", ["registered.kind"], expired=False, limit=2, lease_seconds=30)
+        jobs = store.claim(c, "fixture", ["registered.kind"], expired=False, limit=2, lease_seconds=30, owner_service="Web")
         assert [(j["kind"], j["task_id"]) for j in jobs] == [("registered.kind", "due")]
-        expired = store.claim(c, "fixture", ["registered.kind"], expired=True, limit=2, lease_seconds=30)
+        expired = store.claim(c, "fixture", ["registered.kind"], expired=True, limit=2, lease_seconds=30, owner_service="Web")
         assert [(j["kind"], j["task_id"]) for j in expired] == [("removed.kind", "expired")]
 
 
@@ -143,13 +143,13 @@ def test_skip_locked_progress_cancellation_and_commit_notifications(database_env
     store.install()
     with psycopg.connect(dsn, row_factory=dict_row) as first, psycopg.connect(dsn) as second:
         with psycopg.connect(dsn, autocommit=True) as listener:
-            listener.execute("LISTEN business_tasks_wake")
+            listener.execute("LISTEN tfi_changes")
             delivery(first, "locked")
             assert not store.read_task(second, "fixture.delivery", "locked")
             assert not list(listener.notifies(timeout=0.1, stop_after=1))
             first.commit()
-            (event,) = listener.notifies(timeout=2, stop_after=1)
-            assert event.payload == schema().strip('"') + ":SocietyService"
+            assert any(event.payload == schema().strip('"') + ":task_wake:SocietyService"
+                       for event in listener.notifies(timeout=2, stop_after=2))
         assert not delivery(second, "locked")
         second.commit()
         job = take(first, "locked")
@@ -235,16 +235,16 @@ def test_committed_change_hint_and_superseded_viewers(database_environment):
 
     hub = Hub()
     with psycopg.connect(dsn, autocommit=True) as listener, psycopg.connect(dsn) as writer:
-        listener.execute("LISTEN business_tasks_changed")
+        listener.execute("LISTEN tfi_changes")
         delivery(writer, "withdrawn")
         writer.rollback()
         delivery(writer, "first")
         assert not list(listener.notifies(timeout=0.1, stop_after=1))
         writer.commit()
-        (hint,) = listener.notifies(timeout=2, stop_after=1)
+        hint = next(h for h in listener.notifies(timeout=2) if ":task:" in h.payload)
         prefix, payload = hint.payload.split(":", 1)
         assert prefix == schema().strip('"')
-        assert json.loads(payload) == ["fixture.delivery", "first"]
+        assert json.loads(payload.removeprefix("task:")) == ["fixture.delivery", "first"]
         forward(hub, payload)
         assert messages.pop() == (
             "portal.task.changed.identity",
@@ -252,7 +252,7 @@ def test_committed_change_hint_and_superseded_viewers(database_environment):
         )
         delivery(writer, "new", actor="bob")
         writer.commit()
-        (hint,) = listener.notifies(timeout=2, stop_after=1)
+        hint = next(h for h in listener.notifies(timeout=2) if ":task:" in h.payload)
         forward(hub, hint.payload.split(":", 1)[1])
         assert messages.pop() == ("portal.gateway.reconnected", {})
 
@@ -263,19 +263,19 @@ def test_owner_reports_match_scope_and_attempt_before_changing_the_row(database_
     db = store.database()
     with db.transaction() as c:
         store.enqueue(c, kind="fixture.a", task_id="id", actor="owner", payload={"keep": True})
-        assert store.record(c, "fixture.a", "id", actor="owner", admitted_here=True, merge={"payload": {"new": 1}})
+        assert store.record(c, "fixture.a", "id", match=store.Match(actor="owner", admitted_here=True), merge={"payload": {"new": 1}})
     with db.transaction() as c:
-        assert not store.record(c, "fixture.a", "id", admitted_here=True, merge={"payload": {"late": 1}})
+        assert not store.record(c, "fixture.a", "id", match=store.Match(admitted_here=True), merge={"payload": {"late": 1}})
         job = store.claim_one(c, "worker", "fixture.a", "id", owner_service="Web", lease_seconds=30)
         stale = {**job, "attempts": job["attempts"] - 1}
-        assert not store.record(c, "fixture.a", "id", attempt=stale, terminal="failed")
-        assert store.record(c, "fixture.a", "id", attempt=job, missing=("progress", "dispatched"),
+        assert not store.record(c, "fixture.a", "id", match=store.Match(attempt=stale), terminal="failed")
+        assert store.record(c, "fixture.a", "id", match=store.Match(attempt=job, missing=("progress", "dispatched")),
                             merge={"progress": {"dispatched": True}})
-        assert not store.record(c, "fixture.a", "id", attempt=job, missing=("progress", "dispatched"),
+        assert not store.record(c, "fixture.a", "id", match=store.Match(attempt=job, missing=("progress", "dispatched")),
                                 merge={"progress": {"dispatched": True}})
-        assert store.record(c, "fixture.a", "id", attempt=job, terminal="succeeded",
+        assert store.record(c, "fixture.a", "id", match=store.Match(attempt=job), terminal="succeeded",
                             remove={"payload": [("new",)]}, merge={"result_ref": {"id": "done"}})
-        assert not store.record(c, "fixture.a", "id", attempt=job, terminal="failed")
+        assert not store.record(c, "fixture.a", "id", match=store.Match(attempt=job), terminal="failed")
         row = store.read_task(c, "fixture.a", "id")
         assert (row["payload"], row["result_ref"], row["progress"]) == ({"keep": True}, {"id": "done"}, {"dispatched": True})
         assert row["lease_owner"] is None and row["ended_at"] is not None
@@ -294,3 +294,20 @@ def test_owner_task_reports_are_atomic_with_the_domain_transaction(database_envi
     with db.read() as c:
         row = store.read_task(c, "fixture.a", "rollback")
         assert row["state"] == "queued" and row["progress"] == {} and row["ended_at"] is None
+
+
+def test_reclaimed_manual_lease_fences_the_previous_attempt(database_environment):
+    store.install()
+    db = store.database()
+    with db.transaction() as c:
+        store.enqueue(c, kind="fixture.a", task_id="manual", payload={})
+        assert store.acquire_lease(c, "fixture.a", "manual", "claim-one", 60, {})
+        first = store.read_task(c, "fixture.a", "manual")
+        assert not store.acquire_lease(c, "fixture.a", "manual", "claim-two", 60, {})
+        c.execute("UPDATE tasks SET lease_until=now() WHERE task_id='manual'")
+        assert store.acquire_lease(c, "fixture.a", "manual", "claim-two", 60, {})
+        second = store.read_task(c, "fixture.a", "manual")
+        assert not store.renew_lease(c, first, 60)
+        assert not store.finish(c, first, state="failed")
+        assert store.finish(c, second, delay=20)
+        assert store.read_task(c, "fixture.a", "manual")["last_error"] == ""

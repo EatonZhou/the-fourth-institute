@@ -4,7 +4,6 @@ from management_common.tasks import store as task_store
 
 
 from management_common.canonical_json import canonical_json_digest
-from management_common.portal.database import _database_schema
 from management_common.tasks.store import current_attempt, enqueue, read_task
 
 KIND = "society.service_invocation"
@@ -30,13 +29,7 @@ def require_current_attempt(connection, key):
     attempt = current_attempt()
     if not attempt or attempt["kind"] not in (KIND, CANCEL) or attempt["task_id"] != identifier(key):
         return
-    table = f'"{_database_schema("business_tasks")}".tasks'
-    live = connection.execute(
-        f"""SELECT 1 FROM {table} WHERE kind=%s AND task_id=%s
-                      AND lease_owner=%s AND attempts=%s AND lease_until>clock_timestamp() FOR UPDATE""",
-        (attempt["kind"], attempt["task_id"], attempt["lease_owner"], attempt["attempts"]),
-    ).fetchone()
-    if not live:
+    if not task_store.lock_attempt(connection, attempt):
         raise RuntimeError("Service invocation task lease expired")
 
 
@@ -51,7 +44,7 @@ def update(connection, key, status, cancel=False, *, reason="", fenced=False):
     state = OUTCOME.get(status)
     progress = {"step": status}
     result = {"search_id": key[2], "generation": key[3], "surface": key[1]}
-    row = connection.execute(f"""SELECT progress, cancel_requested_at, ended_at FROM {task_store.schema()}.tasks
+    row = connection.execute(f"""SELECT progress, cancel_requested_at, ended_at FROM {task_store.task_table()}
         WHERE kind=%s AND task_id=%s FOR UPDATE""", (KIND, task_id)).fetchone()
     if not row or (row["ended_at"] is not None and not fenced):
         return
@@ -124,15 +117,7 @@ def expire_cancellation(task_id, facts, reason):
 
 
 def register_handlers():
-    from management_portal.resources.business_tasks import register
+    from management_common.tasks.business_tasks import register
 
     register(KIND, advance, expire, on_cancel=cancel_invocation)
     register(CANCEL, cancel_inputs, expire_cancellation)
-
-
-def cleanup_search(objects, cause):
-    """Fence every frozen search generation and schedule pending child cancellations."""
-    from .service_invocation_store import get_store
-    for obj in objects:
-        job = {**obj, "search_id":obj["resource_id"]}
-        get_store().cancel(job, obj["surface"], deleted=True)

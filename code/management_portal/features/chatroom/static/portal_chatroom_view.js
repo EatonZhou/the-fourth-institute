@@ -430,7 +430,7 @@
       if (revision !== this.revision) return false;
       const target = [...this.messages.values()].find(item => item.message_id === messageId);
       if (!found || !target) throw new Error(window.PortalI18n.t("无法定位这条消息，请重试"));
-      // Retracted messages retain only the server's tombstone. Never load an old version.
+      // Retracted messages retain only the server's retraction record. Never load an old version.
       await this.markRead(target.ordinal);
       return true;
     }

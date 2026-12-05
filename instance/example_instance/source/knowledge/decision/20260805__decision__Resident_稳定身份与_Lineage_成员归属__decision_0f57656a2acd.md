@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-08-05'
 version:
-  number: 71
+  number: 72
   created_at: "2026-08-05"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-12-05T09:25:49Z"
+  updated_at: "2026-12-05T13:47:44Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -166,7 +166,7 @@ Resident 不保存通用 `extensions` 字段。
 
 可选字段使用对应列的空值表达未提供的事实。读取按同一数据库 snapshot 批量装配 Resident 字段和 Workspace Binding，路径解析使用该次读取的资源事实。每次读取都能从明确字段重建记录，不依赖任意附加键或目录投影恢复身份。
 
-Resident 和 Lineage 都不保存所有者列表：`lineage.residents.owner_ids_json` 列于 2026-10-17 删除，注册、Fork 和派生 Resident 不再复制任何 owner 字段。谁能管理 Resident 只由权限系统回答；按当前模板判定，个人 AMA 另受本人身份约束，其中 Resident 所在的 Lineage 和 Project 决定它在 P、R 两棵树上的位置（decision_b820faf42218、decision_600ae27b0538）。
+Resident 和 Lineage 都不保存所有者列表。注册、Fork 和派生 Resident 使用 Lineage 与 Project 的归属。谁能管理 Resident 只由权限系统回答；按当前模板判定，个人 AMA 另受本人身份约束，其中 Resident 所在的 Lineage 和 Project 决定它在 P、R 两棵树上的位置（decision_b820faf42218、decision_600ae27b0538）。
 
 ### 登记必须建立同 ID Agent 与主 trace
 
@@ -224,7 +224,7 @@ ResourceService 保存的协作描述按当前领域事实投影关系：Residen
 
 - **单项或批量删除 Resident 均通过 `ApplyLineageChanges` 提交。**删除记录、身份行、活动成员节点、相关连线和引用在一个事务中提交，自有工作区的删除和模型会话的释放由这次删除的清理任务完成，中断后可以继续（decision_a09704861d9f）。任一目标不能删除时，整批保持原样。
 - **Resident 还有排队或执行中的消息、或还有未完成的 Fork 时不能删除。** 报错“Resident … 仍有消息任务或 Fork 创建任务正在排队/处理，完成或停止后再删除”。
-- **删除时 Mailbox 一起关闭。** 等待随下一条请求送达的 info，以及没有任何工作在处理、只留在 Mailbox 的请求（例如早期版本队列丢下的请求，decision_15f7df737ed5），不算排队中的工作，不阻止删除；删除后也没有人能再处理或撤回它们。所有删除路径都经过 `ResidentCatalog.remove`，它在写入统一删除记录的同一事务中、写入之前，把这个 Resident 仍为 `queued` 或 `running` 的输入结束为 `cancelled`（错误码 `resident_deleted`，说明“Resident 已删除，这条消息不会被处理”），并删除它在 `resident_mailbox` 中的全部行（decision_15f7df737ed5）。重复删除时 Mailbox 已经关闭。10-10 之前删除留下的 33 行已用一次性脚本按同样语义处理。
+- **删除时 Mailbox 一起关闭。** 等待随下一条请求送达的 info，以及没有任何工作在处理、只留在 Mailbox 的请求（例如早期版本队列丢下的请求，decision_15f7df737ed5），不算排队中的工作，不阻止删除；删除后也没有人能再处理或撤回它们。所有删除路径都经过 `ResidentCatalog.remove`，它在写入统一删除记录的同一事务中、写入之前，把这个 Resident 仍为 `queued` 或 `running` 的输入结束为 `cancelled`（错误码 `resident_deleted`，说明“Resident 已删除，这条消息不会被处理”），并删除它在 `resident_mailbox` 中的全部行（decision_15f7df737ed5）。重复删除时 Mailbox 已经关闭。
 - **删除 Leader 时自动选出新的 Leader。** 服务从该 Lineage 剩下的 Resident 中随机选一个（担任算子执行者的 Resident 除外）作为新 Leader；`ApplyLineageChanges` 调用者通过 `GetLineage` 读取当前 Leader；没有剩下的 Resident 时，Lineage 暂时没有 Leader。需要指定继任者时，先用 `UpdateLineage` 更换 Leader，再删除原 Leader。
 - **Family 门面、steward 与 Router 不能单独删除。** Resident 删除领域统一检查内置角色；完整实例一并删除时按实例规则处理（decision_44cf587c1721）。
 - **删除整个 Lineage 使用 `DeleteLineage`**（decision_4637ca4a69e2）。

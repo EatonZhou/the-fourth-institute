@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-10-19'
 version:
-  number: 31
+  number: 32
   created_at: "2026-10-19"
   created_by:
     user: ""
     agent: "resident_20bd82ebf4c6"
-  updated_at: "2026-12-02T12:00:15Z"
+  updated_at: "2026-12-05T13:47:54Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_6199a7a36480"
 importance: 7
 ai_generated: true
 links:
@@ -109,7 +109,7 @@ WALL 的成果发布与工程级全量发布也调用同一发布器。Portal �
 - Resident 令牌由 Portal 自动维护。停用或轮换时使用 `python -m management_portal.manage_agent_tokens` 的 `list`、`disable <id>`、`set <id>` 子命令；新令牌只显示一次，按当前身份验证权限。
 - Provider 安装和更新由各自运行时负责。DSH 初始准备可用 `python3 scripts/prepare_agent_runtimes.py`，验收用 `python3 scripts/verify_dsh_backend.py --cwd <授权工作区> --resident-id <当前 Resident ID> --lineage-id <当前 Lineage ID>`。Claude Code 使用 `scripts/install_claude_code_backend`；激活新版 daemon 前确认 `health.active=0`，并核对实际运行版本、登录及用量 RPC。安装成功不等于旧进程已切换。
 - 本机 Resident ISA 调用若被代理截获，检查 CLI 的 `NO_PROXY`/`no_proxy` 是否包含 Portal 的本机或私网地址。`401/403` 先查凭据与当前身份，连接拒绝查服务状态和路由，不要借用他人 Resident 身份。
-- 旧执行账号迁移已完成，勿重跑已删除的一次性脚本。遗留的旧目录反链和 socket 别名只有在对应账号无运行任务、旧 daemon 已退出且 `/proc` 与 socket 检查确认无引用后才能清理；实体账号目录与认证文件不在清理范围内。历史依据见 `decision_7956d7cb4bde` 和 Git 提交 `4de8486a282bb2c77af6b44f20f9e5ccd477d718`。
+- 遗留的旧目录反链和 socket 别名只有在对应账号无运行任务、旧 daemon 已退出且 `/proc` 与 socket 检查确认无引用后才能清理；实体账号目录与认证文件不在清理范围内。历史依据见 `decision_7956d7cb4bde` 和 Git 提交 `4de8486a282bb2c77af6b44f20f9e5ccd477d718`。
 
 
 ## 实例生命周期与代码更新

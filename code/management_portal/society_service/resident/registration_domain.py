@@ -33,8 +33,6 @@ def _confirm_registered_resident_resources(
 def confirm_resident_registration(resident_id: str, actor: str) -> dict[str, Any]:
     """Retry publication of an existing identity without registering or launching it."""
     record = resident_catalog.get_catalog().get(resident_id)
-    if record.get("deleted_at"):
-        raise KeyError(resident_id)
     if not _can_manage_resident(record, actor):
         raise manage_refusal(record)
     resident_catalog.get_catalog().state_store.ensure_resident_registration_projection(resident_id)

@@ -193,6 +193,10 @@ def test_registered_resident_projection_through_local_and_signed_society(future_
             assert_readable()
             assert catalog.get(rid)["default_cwd"] == record["owned_workspace"]["path"]
             from management_common.state import deletions
+            from management_common.state.notifications import generations
+            workspaces = get_workspace_store()
+            clock = generations(workspaces.database.dsn)
+            token = clock.snapshot(f"{workspaces.database.schema}:workspace:{wid}")
 
             with catalog.state_store.database.transaction() as connection:
                 row = connection.execute(
@@ -201,6 +205,8 @@ def test_registered_resident_projection_through_local_and_signed_society(future_
                 ).fetchone()
                 deletions.record(connection, "workspace", wid, cause="historical-read-test",
                                  owner_id=row["owner_id"], title=row["title"], deleted_by="sample_admin")
+            if token is not None:
+                assert clock.wait(token, timeout=5)
             retired = catalog.get(rid)
             assert retired["owned_workspace"] == {"workspace_id": wid, "path": ""}
             assert retired["default_cwd"] == ""

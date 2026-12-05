@@ -8,7 +8,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from management_portal.resources.business_tasks import process_identity
+from management_common.process.observation import process_identity
 from management_portal.features.test_framework.catalog import planned_source_changed
 from management_portal.features.test_framework.compatibility import test_actor
 from management_portal.features.test_framework.records import TERMINAL, RunRecords, aggregate_status, now_iso

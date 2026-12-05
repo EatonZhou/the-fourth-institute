@@ -205,6 +205,7 @@ class LineageDefinitions:
         self.database = database
         self.project_graphs = project_graphs
         from management_common.state.notifications import GenerationCache
+        self.definition_cache = GenerationCache(max_entries=64)
         self.snapshot_cache = GenerationCache(max_entries=64)
 
     def lineage_listing_records(self) -> list[dict[str, Any]]:
@@ -241,9 +242,22 @@ class LineageDefinitions:
         return [lineage_state_domains.definition_projection(value) for value in values]
 
     def lineage_definition(self, lineage_id: str) -> dict[str, Any]:
-        with self.database.read() as connection:
-            value = _read_definition(connection, lineage_id)
-        return lineage_state_domains.definition_projection(value)
+        from management_common.state.notifications import generations
+
+        enlisted = self.database._current_connection() is not None
+        with self.database.snapshot() as connection:
+            if enlisted:
+                return definition_from_connection(connection, lineage_id)
+            version = connection.execute("""SELECT revision,layout_revision FROM lineages
+                WHERE lineage_id=%s""", (lineage_id,)).fetchone()
+            if version is None:
+                raise KeyError(lineage_id)
+            dependency = f"{self.database.schema}:snapshot:{lineage_id}"
+            value = self.definition_cache.read(
+                (lineage_id, version["revision"], version["layout_revision"]), (dependency,),
+                lambda: _read_definition(connection, lineage_id), clock=generations(self.database.dsn))
+            return lineage_state_domains.definition_projection(value)
+
 
     def lock_lineage_definition(self, lineage_id: str) -> dict[str, Any] | None:
         """The committed definition, its Lineage row held until this transaction ends.

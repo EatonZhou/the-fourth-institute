@@ -162,3 +162,12 @@ def install_mutation_provider(service: "ResourceService") -> None:
         unregister=unregister,
         update=update,
     )
+
+
+def content_roots():
+    from pathlib import Path
+    from management_portal.resources import resource_identity_backend as repos
+
+    for row in repos.load_repo_records():
+        for path in repos.repo_checkout_paths(row):
+            yield row["id"], Path(path)

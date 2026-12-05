@@ -39,14 +39,14 @@ def register(attempt_id, provider, candidate, limit_seconds):
 
 def set_validation_stage(attempt_id, stage):
     with domain().transaction() as connection:
-        store.record(connection, TASK_KIND, str(attempt_id), states=("queued",), unexpired=True,
+        store.record(connection, TASK_KIND, str(attempt_id), match=store.Match(states=("queued",), unexpired=True),
                      values={"progress": {"stage": stage}})
 
 
 def finish_validation(attempt_id):
     # A late worker cannot withdraw the timeout fact the scanner owes.
     with domain().transaction() as connection:
-        store.record(connection, TASK_KIND, str(attempt_id), states=("queued",), unexpired=True, terminal="succeeded")
+        store.record(connection, TASK_KIND, str(attempt_id), match=store.Match(states=("queued",), unexpired=True), terminal="succeeded")
 
 
 def wait_for_deadline(task_id, payload):
@@ -60,7 +60,7 @@ def expire(task_id, payload, reason):
     if not claim or (claim["kind"], claim["task_id"], claim["state"]) != (TASK_KIND, task_id, "expiring"):
         raise RuntimeError("Missing provider timeout expiry claim")
     with domain().transaction("append") as connection:
-        row = connection.execute(f"""SELECT progress,deadline_at,cancel_requested_at FROM {store.schema()}.tasks
+        row = connection.execute(f"""SELECT progress,deadline_at,cancel_requested_at FROM {store.task_table()}
                  WHERE kind=%s AND task_id=%s FOR UPDATE""", (TASK_KIND, task_id)).fetchone()
         if row is None or row["cancel_requested_at"] is not None or not store.finish(
                 connection, claim, state="failed", error=reason):

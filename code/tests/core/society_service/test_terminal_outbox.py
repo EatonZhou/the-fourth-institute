@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 import pytest
 from tests.support.resident_execution_test_support import resident_record  # noqa: F401 - fixture
 
-from management_portal.resources import business_tasks_store
+from management_common.tasks import store as business_tasks_store
 from management_portal.society_service import terminal_outbox as outbox
 from management_portal.society_service.state_store import get_lineage_data_store
 

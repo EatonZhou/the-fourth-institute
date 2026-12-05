@@ -11,7 +11,7 @@ from management_portal.web.views import agent_status_backend as status, token_us
 from management_portal.execution.usage import usage_read_model
 from management_portal.society_service.resident import usage_projection as projection
 from management_portal.society_service import resource_client; from management_portal.society_service.resident import catalog as resident_catalog
-from tests.support.resource_tombstone_query_consistency_test_support import query_owner  # noqa: F401
+from tests.support.deleted_resource_query_consistency_test_support import query_owner  # noqa: F401
 
 
 def test_canonical_resource_query_retains_resident_usage_attribution(query_owner, monkeypatch):

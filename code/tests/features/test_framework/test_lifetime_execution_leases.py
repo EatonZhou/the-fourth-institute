@@ -159,7 +159,7 @@ def test_cache_builder_session_loss(tmp_path):
 def test_background_writer_session_loss(tmp_path):
     from management_common.resource.lifecycle import LifecycleStore, lifecycle_scope
     from management_common.directory.retention import RetentionStore
-    from management_portal.resources import business_tasks
+    from management_common.tasks import business_tasks
     from management_portal.features.test_framework.run_cleanup import finish_run
     store=LifecycleStore()
     run_id='testrun_0123456789abcdef'

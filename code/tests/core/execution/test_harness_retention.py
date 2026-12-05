@@ -139,11 +139,11 @@ def test_retention_indexes_build_online_and_retry_cancelled_index(cold_agent_dat
                                     (_wait_for_index_writer(observer),)).fetchone()["canceled"]
             with pytest.raises(psycopg.errors.QueryCanceled):
                 first.result(timeout=8)
-        assert reference_index.index_states(observer) == {("payloads_harness_handles_v1_gin", "payloads"): False}
+        assert reference_index.index_states(observer) == {("payloads_harness_handles_gin", "payloads"): False}
         assert prune_artifacts(data, tmp_path, retention=KEEP, now=now) == 0
 
         jobs.submit(build).result(timeout=8)
-        observer.execute("DROP INDEX CONCURRENTLY payloads_harness_handles_v1_gin")
+        observer.execute("DROP INDEX CONCURRENTLY payloads_harness_handles_gin")
         with history.transaction():
             history.execute("INSERT INTO payloads(payload_ref,byte_length,content_type,body,created_at) VALUES ('hold',0,'raw','','now')")
             active = jobs.submit(build)
@@ -207,30 +207,24 @@ def test_retention_rechecks_candidates_and_serializes_writes_through_unlink(tmp_
                 attempted.append(path)
             return unlink(path, *args, **kwargs)
 
-        discover = HarnessArtifactStore.expired_handles
+        discover = HarnessArtifactStore.expired_files
 
         def renew_after_discovery(self, *, before):
-            for handle in discover(self, before=before):
+            for handle, size in discover(self, before=before):
                 if handle == handles["renewed"]:
                     store.put(scope="session", value="renewed")
-                yield handle
+                yield handle, size
 
         monkeypatch.setattr(Path, "unlink", inspect_unlink)
-        monkeypatch.setattr(HarnessArtifactStore, "expired_handles", renew_after_discovery)
+        monkeypatch.setattr(HarnessArtifactStore, "expired_files", renew_after_discovery)
         assert prune_artifacts(data, tmp_path, retention=KEEP, now=now) == 1
         assert attempted == [store._artifact_path(handles["orphan"])]
     # Historical references may be embedded in prose, binary values, or longer tokens.
     assert {name for name, handle in handles.items() if store._artifact_path(handle).exists()} == (handles.keys() - {"orphan"})
 
 
-
-
-
-
 def test_cleanup_follows_the_administrator_retention_period(tmp_path, monkeypatch):
-    """Harness 清理按管理员设置的保留天数删除观测、调用记录和无引用 artifact
-
-    Evidence, recorded calls and unreferenced artifacts 35 days old outlive 40 days, not 30."""
+    """35 天的无引用工具产物在 40 天保留期内保留，在 30 天保留期下清除。"""
     aged = time.time() - 35 * 86400
     monkeypatch.setattr(config, "execution_state_root", lambda: tmp_path)
     artifacts = HarnessArtifactStore(tmp_path / "harness-artifacts")
@@ -246,3 +240,129 @@ def test_cleanup_follows_the_administrator_retention_period(tmp_path, monkeypatc
         assert not artifacts._artifact_path(handle).exists()
     finally:
         settings.update_retention({"harness_retention_days": RETENTION_DAYS["harness_retention_days"][2]})
+
+
+def test_files_added_to_history_or_renewed_between_checks_survive(tmp_path, monkeypatch):
+    """初筛后新提交的引用、新授权和读取都能保住候选文件。"""
+    data = AgentDataStore()
+    store, now, handles = _old_artifacts(tmp_path, "history", "granted", "read", "orphan")
+    marker = store._scope_dir("session") / handles["orphan"]
+    initial = {h: store._artifact_path(h).stat().st_size for h in handles.values()}
+    kwargs = dict(retention=KEEP, now=now)
+    preview = harness_retention.collect_artifacts(data, tmp_path, **kwargs, apply=False)
+    assert (preview.candidates, preview.candidate_bytes, preview.removed, preview.stopped) == (
+        4, sum(initial.values()), 0, "complete",
+    )
+    # Commit from an independent session after the negative lookup. A real
+    # grant and recall through a different store must also renew the file.
+    original = harness_retention.lookup_references
+
+    def discover(connection, candidates, **options):
+        references = original(connection, candidates, **options)
+        with reference_index.reference_session(data.database) as writer:
+            writer.execute("SET lock_timeout='100ms'")
+            writer.execute("INSERT INTO agent_artifacts(operation_id,kind,agent_id,created_at,extra) "
+                           "VALUES ('racing','artifact','test',now(),%s)", (Jsonb(handles["history"]),))
+        return references
+
+    scope_markers = HarnessArtifactStore.scope_markers
+
+    def grant_after_scan(self, candidates):
+        markers = scope_markers(self, candidates)
+        store.grant(scope="new", handles={handles["granted"]})
+        store.read(handles["read"], scope="session")
+        return markers
+
+    monkeypatch.setattr(HarnessArtifactStore, "scope_markers", grant_after_scan)
+
+    monkeypatch.setattr(harness_retention, "lookup_references", discover)
+    result = harness_retention.collect_artifacts(data, tmp_path, **kwargs, apply=True)
+    assert (result.candidates, result.referenced_at_recheck, result.renewed_or_gone) == (4, 1, 2)
+    assert (result.removed, result.removed_bytes) == (1, initial[handles["orphan"]])
+    assert not marker.exists() and not store._artifact_path(handles["orphan"]).exists()
+    assert store.read(handles["granted"], scope="new")["content"] == "granted"
+    assert all(store._artifact_path(handles[name]).exists() for name in ("history", "granted", "read"))
+
+
+def test_referenced_batch_needs_no_writer_fence(tmp_path):
+    """整批已有引用时，可以在写事务尚未结束时完成检查。"""
+    data = AgentDataStore()
+    store, now, handles = _old_artifacts(tmp_path, "referenced")
+    data.put_segment(segment_type="tool", content=handles["referenced"])
+    with reference_index.reference_session(data.database) as writer, writer.transaction():
+        writer.execute("INSERT INTO payloads(payload_ref,byte_length,content_type,body,created_at) "
+                       "VALUES ('concurrent',0,'raw','','now')")
+        result = harness_retention.collect_artifacts(data, tmp_path, retention=KEEP, now=now, apply=True)
+    assert (result.examined, result.referenced, result.candidates, result.stopped) == (1, 1, 0, "complete")
+    assert store.read(handles["referenced"])["content"] == "referenced"
+
+
+def test_timed_out_final_reference_check_defers_unlink(tmp_path, monkeypatch):
+    """复核语句超时后，文件及其会话授权仍可使用。"""
+    data = AgentDataStore()
+    store, now, handles = _old_artifacts(tmp_path, "orphan")
+    discover = harness_retention.lookup_references
+
+    def delay_recheck(connection, candidates, **options):
+        result = discover(connection, candidates, **options)
+        monkeypatch.setattr(reference_index, "BATCH_REFERENCE_QUERY",
+                            "SELECT false AS present FROM pg_sleep(1) WHERE %s::text[] IS NOT NULL")
+        return result
+
+    monkeypatch.setattr(harness_retention, "lookup_references", delay_recheck)
+    result = harness_retention.collect_artifacts(data, tmp_path, retention=KEEP, now=now, apply=True)
+    assert (result.candidates, result.removed, result.stopped) == (1, 0, "lookup_cancelled")
+    assert store.read(handles["orphan"], scope="session")["content"] == "orphan"
+
+
+def test_put_during_unlink_recreates_the_file_and_its_own_grant(tmp_path, monkeypatch):
+    """独立写入者在删除期间重用同一 handle，等待旧授权清理后重建文件。"""
+    from contextlib import contextmanager
+    from threading import Event, local
+
+    from management_portal.execution.harness import artifacts as storage
+
+    data = AgentDataStore()
+    store, now, handles = _old_artifacts(tmp_path, "reuse")
+    handle = handles["reuse"]
+    store.grant(scope="old-grant", handles={handle})
+    path = store._artifact_path(handle)
+    os.utime(path, (now - KEEP - 10,) * 2)
+
+    unlink_started, writer_at_lock, writer_acquired = Event(), Event(), Event()
+    actor = local()
+    lock_stream = storage.lock_stream
+    unlink = Path.unlink
+
+    @contextmanager
+    def observe_lock(stream):
+        writer = getattr(actor, "writer", False)
+        if writer:
+            writer_at_lock.set()
+        with lock_stream(stream):
+            if writer:
+                writer_acquired.set()
+            yield
+
+    def hold_unlink(target, *args, **kwargs):
+        if target == path:
+            unlink_started.set()
+            assert writer_at_lock.wait(5)
+            assert not writer_acquired.wait(0.05)
+        return unlink(target, *args, **kwargs)
+
+    def put_again():
+        actor.writer = True
+        return HarnessArtifactStore(tmp_path).put(scope="session", value="reuse")
+
+    monkeypatch.setattr(storage, "lock_stream", observe_lock)
+    monkeypatch.setattr(Path, "unlink", hold_unlink)
+    with ThreadPoolExecutor(2) as jobs:
+        cleanup = jobs.submit(prune_artifacts, data, tmp_path, retention=KEEP, now=now)
+        assert unlink_started.wait(5)
+        writer = jobs.submit(put_again)
+        assert cleanup.result(timeout=5) == 1
+        assert writer.result(timeout=5).handle == handle
+    assert store.read(handle, scope="session")["content"] == "reuse"
+    with pytest.raises(KeyError, match="not granted"):
+        store.read(handle, scope="old-grant")

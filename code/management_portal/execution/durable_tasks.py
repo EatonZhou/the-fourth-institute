@@ -3,7 +3,7 @@ from datetime import timedelta
 
 from management_common.clock import utc_now
 from management_common.file.lock import try_lock_descriptor
-from management_portal.resources import business_tasks
+from management_common.tasks import business_tasks
 
 LOGIN = "execution.after_login"
 BIND = "execution.failed_session_binding"

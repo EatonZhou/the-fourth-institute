@@ -102,3 +102,20 @@ def test_the_coordinator_syncs_once_when_it_starts():
     coordinator._sync_template_structure()
     assert calls == [1]
     assert coordinator.snapshot()["last_template_sync"]["unchanged"] == 2
+
+
+def test_guide_sync_preserves_edits_and_recognizes_released_defaults(legacy_family):
+    from management_portal.society_service.family import tasks
+    from hashlib import sha256
+    body, family = legacy_family
+    for task, definition in tasks.TASKS.items():
+        assert sha256(definition[3].encode()).hexdigest() in tasks.DEFAULT_GUIDE_DIGESTS[task]
+    route = next(e["id"] for e in tasks.task_elements(body, family) if e.get("key") == "route")
+    wire = next(w for w in body["program"]["wires"] if w["id"] == route)
+    saved = wire["config"]["invoke_profiles"]["effect"]["arguments"]["family_tasks"]["value"]
+    current = tasks.TASKS["recruit"][3]
+    saved["recruit"] = {"guide": current.replace("RelayRequest(member_id=承接成员", "RelayMessage(scope_reviewed=true")}
+    saved["route"]["guide"] = "custom router"
+    custom = tasks.refresh_guides(body, family)
+    assert saved["recruit"]["guide"] == current
+    assert saved["route"]["guide"] == "custom router" and "route" in custom

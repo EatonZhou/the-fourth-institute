@@ -225,7 +225,7 @@ class ExecutionServiceServer(LocalServiceSocketMixin, socketserver.ThreadingTCPS
         self.instruction_maintenance = InstructionMaintenance(kernel)
 
     def serve_forever(self, poll_interval: float = 0.2) -> None:
-        from management_portal.resources.business_tasks_runtime import service_lifespan
+        from management_common.tasks.runtime import service_lifespan
         self._stop_business_tasks = service_lifespan("ExecutionService")
         self.instruction_maintenance.start()
         self.quota_monitor.start()
@@ -289,8 +289,12 @@ class ExecutionServiceServer(LocalServiceSocketMixin, socketserver.ThreadingTCPS
         if time.monotonic() >= getattr(self, '_next_artifact_cleanup', 0):
             from .harness.retention import maintain
             try:
-                maintain(self.agent_data)
-                self._next_artifact_cleanup = time.monotonic() + 3600
+                cleanup = maintain(self.agent_data)
+                if cleanup.candidates or cleanup.stopped != "complete":
+                    LOGGER.info("Harness artifact retention %s", cleanup)
+                result["harness_artifacts_removed"] = cleanup.removed
+                result["harness_artifact_bytes_removed"] = cleanup.removed_bytes
+                self._next_artifact_cleanup = time.monotonic() + (3600 if cleanup.stopped == "complete" else 60)
             except Exception:
                 self._next_artifact_cleanup = time.monotonic() + 300
                 LOGGER.exception("Expired Harness artifact cleanup failed")

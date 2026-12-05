@@ -3,8 +3,8 @@
 from datetime import datetime, timezone
 
 from psycopg.types.json import Jsonb
+from management_common.tasks.schema import task_table as table
 from management_common.database.time import instant, epoch_seconds
-from management_common.portal.database import _database_schema
 from management_common.tasks import store as tasks
 from management_common.tasks.attempts import current_attempt
 from .semantic_search_runs import SearchRunSuperseded
@@ -44,10 +44,6 @@ TERMINAL = {
     "error": "failed",
     "cancelled": "cancelled",
 }
-
-
-def table():
-    return f'"{_database_schema("business_tasks")}".tasks'
 
 
 def task_id(search_id, generation):

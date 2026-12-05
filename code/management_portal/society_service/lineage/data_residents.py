@@ -308,8 +308,6 @@ class ResidentRecords:
                 from management_portal.execution.accounts.selection_contract import initial_quota_policy
                 from ..resident.tool_defaults import initial_settings
                 record['execution_settings'] = {**initial_quota_policy(), **initial_settings(connection, record)}
-            if record.get('deleted_at'):
-                raise ValueError('Deleted Resident identity cannot be updated or restored')
             for field in ('deleted_at', 'deleted_by', 'historical_project_id'):
                 if record.get(field) is not None:
                     raise ValueError('Resident deletion facts require the deletion owner')
@@ -429,13 +427,13 @@ class ResidentRecords:
 
         self.database.write(write)
 
-    def remove_residents(self, tombstones: Iterable[Mapping[str, Any]]) -> list[str]:
+    def remove_residents(self, deletion_records: Iterable[Mapping[str, Any]]) -> list[str]:
         """Retain identity permanently; repeat deletion preserves the first facts.
 
         The lifecycle service owns quiescing work and detaching graph edges in
         the same enclosing transaction. Agent and historical records remain.
         """
-        values = [dict(record) for record in tombstones]
+        values = [dict(record) for record in deletion_records]
         if any(not record.get('resident_id') or not record.get('deleted_at') for record in values):
             raise ValueError('Resident deletion requires identity and deleted_at')
 

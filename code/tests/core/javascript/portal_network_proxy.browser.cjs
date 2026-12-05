@@ -74,7 +74,7 @@ async function run(engine, name) {
     for (const filename of PORTAL_MANAGEMENT_SCRIPTS) await page.addScriptTag({url: `/static/${filename}`});
     await page.evaluate(async () => {
       window.panel = await window.PortalManagementPanel.mount(document.querySelector('#host'), {
-        me: {username: 'admin', access: {user_category: 'portal_admin', permission_system: 'open', allows: {GetExecutionSettings: true}}},
+        me: {username: 'admin', access: {user_category: 'portal_admin', allows: {GetExecutionSettings: true}}},
         view: 'network',
       });
     });

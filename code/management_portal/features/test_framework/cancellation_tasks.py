@@ -1,7 +1,7 @@
 """Recover cancellation of an accepted TAU input after the runner exits."""
 from management_common.tasks import store
 from management_common.terminal_status import TERMINAL_STATUSES
-from management_portal.resources import business_tasks
+from management_common.tasks import business_tasks
 from .tau_residents import TAU_ACTOR
 
 KIND = 'tau-input-cancellation'

@@ -31,9 +31,9 @@ def test_review_settles_dead_owner_without_regenerating(tmp_path, saved_result):
     """评审状态读取保留旧进程任务及已有结果，不触发恢复或重生成
 
     :importance: P2"""
-    from management_portal.resources import business_tasks
+    from management_common.process import observation
 
-    owner = business_tasks.process_identity()
+    owner = observation.process_identity()
     owner["start_ticks"] = "-1"  # Same PID after reuse must not be considered alive.
     job = {"job_id": "interrupted", "paper_id": "paper_one", "created_by": "alice",
            "review_id": "review_one", "status": "running", "process_owner": owner}
@@ -57,14 +57,14 @@ def test_review_does_not_settle_live_or_unproven_owner():
     """评审任务持有进程存活或无法确认时保持运行
 
     :importance: P2"""
-    from management_portal.resources import business_tasks
+    from management_common.process import observation
 
-    owner = business_tasks.process_identity()
+    owner = observation.process_identity()
     assert owner["pid"] == os.getpid()
-    assert business_tasks.process_is_alive(owner)
-    assert business_tasks.process_is_alive({**owner, "host": "another-host"})
-    assert business_tasks.process_is_alive({**owner, "pid_namespace": "another-namespace"})
-    assert not business_tasks.process_is_alive({**owner, "boot_id": "prior-boot", "pid_namespace": "prior-namespace"})
+    assert observation.process_is_alive(owner)
+    assert observation.process_is_alive({**owner, "host": "another-host"})
+    assert observation.process_is_alive({**owner, "pid_namespace": "another-namespace"})
+    assert not observation.process_is_alive({**owner, "boot_id": "prior-boot", "pid_namespace": "prior-namespace"})
 
 
 def test_review_recovery_preserves_concurrent_completion():
@@ -77,7 +77,7 @@ def test_review_recovery_preserves_concurrent_completion():
     completed = {**job, "status": "done", "review_id": "review_one"}
     paper_state_store.append("review_jobs", completed)
     completed["result"] = review
-    with (mock.patch('management_portal.resources.business_tasks.process_is_alive', return_value=False),
+    with (mock.patch('management_common.process.observation.process_is_alive', return_value=False),
           mock.patch.object(paper_state_store, "merge") as write):
         observed = paper_reviews.get_review_status(job_id="race", actor="alice")["job"]
         assert {key: observed[key] for key in completed} == completed

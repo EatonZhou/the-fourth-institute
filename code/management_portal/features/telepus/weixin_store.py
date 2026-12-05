@@ -231,7 +231,7 @@ class WeixinStore:
             if not rows:
                 return
             row = rows[0]
-            updated = outbound.tasks.record(c.raw, outbound.WEIXIN, row["id"], missing=("progress", "more_claimed"),
+            updated = outbound.tasks.record(c.raw, outbound.WEIXIN, row["id"], match=outbound.tasks.Match(missing=("progress", "more_claimed")),
                                             merge={"progress": {"more_claimed": True}}, touch=False)
             if updated:
                 ref = row['result_ref']
@@ -240,8 +240,7 @@ class WeixinStore:
 
     def wake(self, chat):
         with self.router.transaction() as c:
-            outbound.tasks.record(c.raw, outbound.WEIXIN, order_key=chat, states=("queued",),
-                                  last_error="Waiting for a Weixin message", values={"next_attempt_at": outbound.tasks.NOW}, touch=False)
+            outbound.tasks.record(c.raw, outbound.WEIXIN, match=outbound.tasks.Match(order_key=chat, states=("queued",), last_error="Waiting for a Weixin message"), values={"next_attempt_at": outbound.tasks.NOW}, touch=False)
 
     def processed(self, local_id):
         with self.router.connect() as c:

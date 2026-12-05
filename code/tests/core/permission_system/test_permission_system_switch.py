@@ -17,7 +17,6 @@ def test_permission_policy_has_no_switch(monkeypatch):
     policy.deny("restricted", "@portal", "@actions")
     catalog = instruction_catalog()
     assert "SetPermissionSystemEnabled" not in catalog
-    assert permission_system.mode() == permission_system.PAR
     assert not permission_system.allows("restricted", "UpdateExecutionSettings")
     with pytest.raises(InstructionError):
         permission_system.authorize_instruction(catalog["UpdateExecutionSettings"], {},

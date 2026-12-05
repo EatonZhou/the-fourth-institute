@@ -608,7 +608,7 @@ class ResidentContextStore:
     def _fence_worker(connection: Any, holder: str) -> None:
         """Lock and verify the catalog worker lease through the caller's write commit."""
         from management_common.tasks import store
-        if not store.holds_scanner(connection, holder, owner_service="SocietyService"):
+        if not store.lock_scanner(connection, holder, owner_service="SocietyService"):
             raise RuntimeError("Resident context catalog write requires the current worker lease")
 
     def summary_queue(self) -> dict[str, int]:

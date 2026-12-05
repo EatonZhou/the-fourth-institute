@@ -347,15 +347,6 @@ export default (() => {
     const permissionSequence = ++state.permissionRequest;
     const current = () => !lifetime.signal.aborted && sequence === state.detailRequest && permissionSequence === state.permissionRequest;
     if (!current()) return;
-    if (await window.PortalIdentity.permissionSystemOff().catch(() => false)) {
-      if (!current()) return;
-      // Off, entries neither apply nor load; the Package still lists the principal's associated resources.
-      resetResourceTitles();
-      $("livePermissions").innerHTML = window.PortalI18n.markup('<p class="backpackEmpty" role="status">权限系统已关闭：已登录的 User 与 Resident 可以查看、使用和管理所有对象。已有的权限表项保留，开启权限系统后重新生效并在这里显示。</p><div id="entryInventory"><div id="entryItems"></div></div>');
-      state.permissionRows = [];
-      renderEntryInventory();
-      return true;
-    }
     resetResourceTitles();
     $("livePermissions").innerHTML = window.PortalI18n.html`${mode === "management" ? window.PortalI18n.markup('<h3>权限表项</h3><button type="button" id="refreshPermissions">刷新</button>') : ""}<p id="permissionStatus" role="status"></p><div id="entryInventory"><div id="entryItems"><p role="status">正在读取权限…</p></div></div>`;
     renderVisibility();

@@ -502,7 +502,7 @@ def test_legacy_media_offline_inventory_and_explicit_retry(reports):
 
 
 def test_media_enqueue_failure_rolls_back_business_state(reports, monkeypatch):
-    from management_portal.resources import business_tasks
+    from management_common.tasks import business_tasks
     store, _ = reports
     create(store)
     media = PersistentMedia(store, renderer)
@@ -517,7 +517,7 @@ def test_media_enqueue_failure_rolls_back_business_state(reports, monkeypatch):
 def test_cold_web_contribution_runs_committed_media(reports, monkeypatch):
     from management_portal.features.registry import contributions
     from management_portal.features.home_report import persistent_media as domain
-    from management_portal.resources import business_tasks
+    from management_common.tasks import business_tasks
     store, _ = reports
     create(store)
     media = PersistentMedia(store, renderer)

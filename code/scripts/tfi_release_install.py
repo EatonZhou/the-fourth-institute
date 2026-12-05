@@ -419,8 +419,7 @@ def import_database(instance, sql):
     environment = postgres_environment(instance)
     run_checked(database_command(instance, "createdb", DATABASE_NAME), instance=instance, env=environment)
     run_checked(database_command(instance, "psql", "-d", DATABASE_NAME, "-X", "--single-transaction",
-                                 "--set", "ON_ERROR_STOP=1", "--file", str(sql), "--file",
-                                 str(SOURCE_ROOT / "scripts/migrations/plan312_section5_ddl.sql")),
+                                 "--set", "ON_ERROR_STOP=1", "--file", str(sql)),
                 instance=instance, env=environment)
 
 

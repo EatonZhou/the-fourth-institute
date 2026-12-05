@@ -113,7 +113,7 @@ def _family_note_context(
     if summary_event:
         current = family_familize.find_record(facade) or {}
         role = current.get("family") or {}
-        if (current.get("deleted_at") or current.get("lineage_id") != lineage_id
+        if (current.get("lineage_id") != lineage_id
                 or role.get("role") != "facade" or role.get("family_id") != block["id"]):
             return context
         if instruction in {"GetFacadeSummaryInputs", "GetFacadeSummaryStatus"} and resident_id == facade:

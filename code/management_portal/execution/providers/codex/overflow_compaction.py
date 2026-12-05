@@ -183,6 +183,48 @@ def _compaction_windows(items, *, target_bytes=768 * 1024):
         yield window
 
 
+def _compact_windows(client, backend, route, scratch, source, cancel, *, target_bytes=768 * 1024):
+    options = backend._compaction_wait_options()
+    for window in _compaction_windows(source, target_bytes=target_bytes):
+        for offset in range(0, len(window), 16):
+            client.request("thread/inject_items", {"threadId": scratch, "items": window[offset:offset + 16]},
+                           cancellation_requested=cancel)
+        client.compact_thread(scratch, cancellation_requested=cancel, **options)
+    client.unload_for_compaction_config(scratch, cancel)
+    compact = backend._latest_compaction(route, scratch)
+    if not compact:
+        raise RuntimeError("Provider did not persist the staged compaction")
+    return _carry_items(source, compact.replacement_history)
+
+
+def compact_import(session, backend, items, budget):
+    """Compact older turns on a scratch thread before the first live append."""
+    boundaries = [i for i, item in enumerate(items) if item.get("type") == "message"
+                  and item.get("role") == "user" and i]
+    from ...harness.history import approximate_value_tokens
+    split = next((i for i in boundaries[-2:] if approximate_value_tokens(items[i:]) < budget // 2), len(items))
+    source = items[:split]
+    client, cancel = session.client, session.provider_cancelled
+    model = session.request.runtime_options.get("model")
+    scratch = client.start_thread({
+        "cwd": session.request.cwd, "ephemeral": False, "approvalPolicy": "never", "sandbox": "read-only",
+        **({"model": model} if model else {}), "config": {"thread_unload_delay_secs": 0},
+    }, cancellation_requested=cancel)["thread"]["id"]
+    if not scratch or scratch == session.thread_id:
+        raise RuntimeError("Provider did not create an independent compaction thread")
+    try:
+        carry = _compact_windows(client, backend, session.route, scratch, source, cancel,
+                                 target_bytes=max(1, min(768 * 1024, budget)))
+        result = carry + items[split:]
+        if approximate_value_tokens(result) > budget:
+            # Native compaction also echoes older user messages. The checkpoint
+            # summarizes the prefix; spend remaining space on the newest turns.
+            result = [item for item in carry if item.get("type") == "compaction"] + items[split:]
+        return result
+    finally:
+        client.request("thread/archive", {"threadId": scratch})
+
+
 def staged_compaction(run):
     session, backend = run.session, run.backend
     client, cancel = session.client, session.provider_cancelled
@@ -219,16 +261,7 @@ def staged_compaction(run):
             raise RuntimeError("Native window did not retain the complete staged compaction")
 
     try:
-        for window in _compaction_windows(source):
-            for offset in range(0, len(window), 16):
-                client.request("thread/inject_items", {"threadId": scratch, "items": window[offset:offset + 16]},
-                               cancellation_requested=cancel)
-            client.compact_thread(scratch, cancellation_requested=cancel, **options)
-        client.unload_for_compaction_config(scratch, cancel)
-        compact = backend._latest_compaction(route, scratch)
-        if not compact:
-            raise RuntimeError("Provider did not persist the staged compaction")
-        carry = _carry_items(source, compact.replacement_history)
+        carry = _compact_windows(client, backend, route, scratch, source, cancel)
         install(scratch, carry)  # Exercise the native retention budget before touching the live window.
     finally:
         client.request("thread/archive", {"threadId": scratch})

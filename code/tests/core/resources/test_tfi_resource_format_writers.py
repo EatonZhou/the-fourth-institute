@@ -14,7 +14,7 @@ import json
 
 import pytest
 
-from tests.support.domain_tombstone_and_restore_test_support import projection, descriptor, live_lineage_projection, R, L, T1, T2
+from tests.support.domain_deletion_replay_test_support import projection, descriptor, live_lineage_projection, R, L, T1, T2
 
 
 def _writer_registry_snapshot(registry):

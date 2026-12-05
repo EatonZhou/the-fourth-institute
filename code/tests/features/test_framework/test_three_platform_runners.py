@@ -11,7 +11,7 @@ import unittest
 from unittest.mock import patch, Mock
 
 from management_common.process import runtime as process_runtime
-from management_portal.resources import business_tasks
+from management_common.process import observation
 from management_portal.features.test_framework import local_runs, runner_adapters
 from management_portal.workbench import application_build
 
@@ -46,12 +46,12 @@ class PlatformContracts(unittest.TestCase):
         self.assertEqual(env['PYTHONUTF8'], '1')
 
     def test_business_identity_native_and_legacy(self):
-        owner = business_tasks.process_identity()
-        self.assertTrue(business_tasks.process_is_alive(owner))
-        self.assertTrue(business_tasks.process_is_alive({**owner, 'host': 'another-host'}))
+        owner = observation.process_identity()
+        self.assertTrue(observation.process_is_alive(owner))
+        self.assertTrue(observation.process_is_alive({**owner, 'host': 'another-host'}))
         if sys.platform == 'linux':
-            self.assertTrue(business_tasks.process_is_alive({**owner, 'pid_namespace': 'unknown-namespace'}))
-            self.assertFalse(business_tasks.process_is_alive({**owner, 'boot_id': 'old-boot'}))
+            self.assertTrue(observation.process_is_alive({**owner, 'pid_namespace': 'unknown-namespace'}))
+            self.assertFalse(observation.process_is_alive({**owner, 'boot_id': 'old-boot'}))
 
     def test_business_identity_portable_reuse_and_denied(self):
         import psutil
@@ -61,18 +61,18 @@ class PlatformContracts(unittest.TestCase):
             with self.subTest(platform=platform), patch.object(sys, 'platform', platform), \
                     patch.object(psutil, 'Process', return_value=process), \
                     patch.object(process_runtime, 'process_alive', return_value=True):
-                owner = business_tasks.process_identity()
+                owner = observation.process_identity()
                 self.assertEqual(owner['identity_kind'], 'process-create-time-v1')
-                self.assertTrue(business_tasks.process_is_alive(owner))
+                self.assertTrue(observation.process_is_alive(owner))
                 process.create_time.return_value = 124.0
-                self.assertFalse(business_tasks.process_is_alive(owner))
+                self.assertFalse(observation.process_is_alive(owner))
                 process.create_time.side_effect = psutil.AccessDenied(os.getpid())
-                self.assertTrue(business_tasks.process_is_alive(owner))
+                self.assertTrue(observation.process_is_alive(owner))
 
     def test_missing_metadata_dependency_is_explicit(self):
         with patch.object(sys, 'platform', 'win32'), patch.dict(sys.modules, {'psutil': None}):
             with self.assertRaisesRegex(RuntimeError, 'psutil'):
-                business_tasks.process_identity()
+                observation.process_identity()
         with patch.dict(sys.modules, {'psutil': None}):
             with self.assertRaisesRegex(RuntimeError, 'psutil'):
                 runner_adapters._process_snapshot()

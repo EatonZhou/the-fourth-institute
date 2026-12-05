@@ -120,7 +120,7 @@ def test_windows_user_restart_uses_same_directory():
 
 @pytest.mark.parametrize('where', ['download', 'dependency_install', 'executable_validation', 'service_activation'])
 def test_preparation_phase_is_sanitized_and_retry_reuses_staged_package(monkeypatch, tmp_path, where):
-    from management_portal.resources import business_tasks
+    from management_common.tasks import business_tasks
     monkeypatch.setattr(updates, 'STATE_ROOT', tmp_path/'state')
     monkeypatch.setattr(business_tasks, 'start', lambda _, work: work())
     root = tmp_path/'package'; root.mkdir(); (root/'.portal-validated').touch()
@@ -149,7 +149,7 @@ def test_preparation_phase_is_sanitized_and_retry_reuses_staged_package(monkeypa
 
 
 def test_installed_runtime_is_activated_without_package_reinstall(monkeypatch, tmp_path):
-    from management_portal.resources import business_tasks
+    from management_common.tasks import business_tasks
     runtime=Mock()
     monkeypatch.setattr(updates,'STATE_ROOT',tmp_path)
     monkeypatch.setattr(updates,'runtimes',lambda:{'claude':runtime})

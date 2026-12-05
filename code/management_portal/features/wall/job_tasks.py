@@ -1,11 +1,11 @@
 """Project the WALL action API from the shared task and its business record."""
+from management_common.tasks.schema import task_table as table
 from management_common.tasks import store as task_store
 
 from datetime import timedelta
 
 
 from management_common.database.time import instant
-from management_common.portal.database import _database_schema
 
 KIND = "wall-job"
 LIFETIME = timedelta(hours=24)
@@ -13,10 +13,6 @@ ACTIVE = frozenset({"queued", "routing", "preparing", "running"})
 TERMINAL = {"completed": "succeeded", "blocked": "succeeded", "cancelled": "cancelled", "failed": "failed", "error": "failed"}
 SUBMISSION = ("submission_state", "submission_reason", "submission_error")
 FIELDS = {"actor", "status", "error", "created_at", "updated_at", "completed_at", "cancel_requested", *SUBMISSION}
-
-
-def table():
-    return f'"{_database_schema("business_tasks")}".tasks'
 
 
 def project(row, task):
@@ -64,12 +60,8 @@ def lock_attempt(connection, job_id):
         return
     if (attempt["kind"], attempt["task_id"]) != (KIND, job_id):
         raise RuntimeError("WALL task lease lost")
-    row = connection.execute(f"""
-        SELECT 1 FROM {table()} WHERE kind=%s AND task_id=%s
-          AND lease_owner=%s AND attempts=%s AND state=%s AND lease_until>clock_timestamp()
-          AND (state='expiring' OR deadline_at>clock_timestamp()) FOR UPDATE
-        """, (KIND, job_id, attempt["lease_owner"], attempt["attempts"], attempt["state"])).fetchone()
-    if not row:
+    if not task_store.lock_attempt(connection, attempt, state=attempt["state"],
+                                   unexpired=attempt["state"] != "expiring"):
         raise RuntimeError("WALL task lease lost")
 
 
@@ -89,7 +81,7 @@ def save(connection, job, previous):
         values["created_at"] = created
     if terminal:
         values["ended_at"] = instant(job.get("completed_at")) or updated
-    changed = task_store.record(connection, KIND, job["id"], states=task_store.OPEN_STATES,
+    changed = task_store.record(connection, KIND, job["id"], match=task_store.Match(states=task_store.OPEN_STATES),
                                 terminal=terminal, cancelled_at=updated if job.get("cancel_requested") else None,
                                 values=values)
     if not changed:

@@ -32,7 +32,6 @@ def test_me_does_not_import_tool_implementations(monkeypatch, installed):
 
     monkeypatch.setattr(permission_system, "allows", allows)
     monkeypatch.setattr(permission_system, "user_category", lambda actor: "member")
-    monkeypatch.setattr(permission_system, "mode", lambda: "par")
     monkeypatch.setattr('management_portal.web.http_responses._serve_json', lambda request, status, payload: (status, payload))
     monkeypatch.setattr('management_portal.web.web_accounts._PORTAL_ACCESS', SimpleNamespace(user=lambda actor: {'status': 'active'}))
     monkeypatch.setattr('management_portal.identity.user_avatar.get_user_avatar', lambda actor: '')

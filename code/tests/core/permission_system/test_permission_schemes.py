@@ -1,10 +1,4 @@
-"""Permission schemes with the permission system on or off (decision_b820faf42218 §5, decision_22227d0ad075).
-
-A permission scheme is its rules plus the instance saved with it.  While
-the permission system is off everyone signed in may read and change
-schemes and their entries; activating a scheme only records the choice, and
-turning the permission system on brings that scheme's instance up to date.
-
+"""Permission scheme compilation, editing, and activation.
 
 :module: platform.core
 """
@@ -50,7 +44,7 @@ def facts():
 
 @pytest.fixture
 def off(monkeypatch):
-    """The permission system off; permission instructions run on this process's implementation, unchecked."""
+    """Allow this fixture's callers to exercise scheme editing."""
     implementation = PARPermissions()
     monkeypatch.setattr(implementation, "passes", lambda *args, **kwargs: True)
     monkeypatch.setattr(permission_system, "_IMPLEMENTATION", implementation)
@@ -90,7 +84,8 @@ def contents(scheme_id, **filters):
 def test_authorized_scheme_edit_and_version_conflict(off):
     """已授权的调用者可以复制、修改方案，过期版本产生冲突。"""
     system = call("GetPermissionSystem")
-    assert (system["enabled"], system["mode"], system["needs_regenerate"]) == (True, "par", True)
+    assert system["needs_regenerate"] is True
+    assert {"mode", "enabled"}.isdisjoint(system)
     assert all(system["allows"].values())
     assert {key: system["scheme"][key] for key in ("scheme_id", "version", "builtin")} == {
         "scheme_id": "default", "version": 0, "builtin": True}

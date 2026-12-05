@@ -51,7 +51,7 @@ def _validate(lineage, block, reviewer, responsible, actor):
     if reviewer == responsible or reviewer not in facts.member_ids(block):
         raise ValueError("Reviewer must be an independent direct Family business member")
     record = resident_record_domain.find_resident(reviewer)
-    if not record or record.get("deleted_at") or record.get("lineage_id") != lineage["lineage_id"]:
+    if not record or record.get("lineage_id") != lineage["lineage_id"]:
         raise ValueError("Reviewer is not a live member of the responsible Family")
     _permit(actor, "DeliverMessage", resident_id=reviewer)
     if not resident_access.can_manage_resident(record, actor, operation="read"):

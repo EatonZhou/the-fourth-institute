@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-08-11'
 version:
-  number: 47
+  number: 48
   created_at: "2026-08-11"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-12-05T05:12:47Z"
+  updated_at: "2026-12-05T13:47:48Z"
   updated_by:
     user: ""
-    agent: "resident_e8b66d1ae69d"
+    agent: "resident_6199a7a36480"
 importance: 9
 metaness: 3
 ai_generated: true
@@ -362,7 +362,3 @@ Provider 错误续跑由插件配置、Adapter 执行。用户可以关闭 `prov
 - **冷启动提示由 ExecutionService 持有。** 自动策略按作用域保存轮次压力、工具使用等信号的摘要，后续轮次可以用它初始化选择。写入方清理超过 45 天未更新的提示。已确定的插件计划继续由执行恢复点保存。
 - **逐轮报告随执行活动保存。** `agent_harness_completed` 在执行活动 JSONL 中保留本轮计划、能力、插件结果和观测信号。停止、失败及最终状态从执行记录读取。
 - **ExecutionService 定期清理到期的工具产物。** 保留期取执行设置 `harness_retention_days`，默认 30 天。每批最多复核 32 个候选，只删除超过保留期且没有对话载荷或 operation 引用的文件。引用索引不可用、复核超时或无法确认引用时保留文件，待下次维护。产物访问更新时间继续参与到期计算。
-
-## 历史测试证据
-
-- `/opt/tfi/the-fourth-institute-dev/code/tests/cases/test_agent_harness_benchmark.py`（由 `6f5fe1f24eaf941072451ed0f665d28b9c0f9b53` 退役）

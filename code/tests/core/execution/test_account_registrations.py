@@ -33,6 +33,80 @@ def test_registration_versions(tmp_path):
     assert store.registration("codex_test")["enabled"]
 
 
+def test_transaction_catalog_visibility(tmp_path, monkeypatch):
+    """A clean read shares the generation, a writer and a fixed snapshot see their own rows."""
+    from unittest.mock import patch
+    from management_common.state.notifications import GenerationClock
+    from management_portal.execution.accounts import registration_store as store, registrations
+
+    registrations.create_registration({"account_id": "codex_visible", "provider": "codex",
+                                       "kind": "subscription_login", "route_id": "visible",
+                                       "config": {"account_dir": str(tmp_path / "codex_visible")}}, "alice")
+    clock = GenerationClock()
+    clock._healthy()
+    monkeypatch.setattr(store, "generations", lambda _: clock)
+    owner = store.database()
+    key = owner.database.schema + ":account_catalog:codex_visible"
+
+    assert store.registration("codex_visible")["enabled"]
+    assert store.registrations("codex")
+    with owner.transaction(), patch.object(owner, "read", side_effect=AssertionError("catalog was reloaded")):
+        assert store.registration("codex_visible")["enabled"]
+        rows = store.registrations("codex")
+        rows.clear()
+        assert store.registrations("codex")
+    with pytest.raises(ValueError, match="abort"), owner.transaction() as connection:
+        connection.execute("UPDATE registrations SET enabled=false WHERE account_id='codex_visible'")
+        assert not store.registration("codex_visible")["enabled"]
+        assert not next(r for r in store.registrations("codex") if r["account_id"] == "codex_visible")["enabled"]
+        raise ValueError("abort")
+    assert store.registration("codex_visible")["enabled"]
+
+    def disable():
+        with owner.transaction() as connection:
+            connection.execute("UPDATE registrations SET enabled=false WHERE account_id='codex_visible'")
+        clock._receive(key)
+        return store.registration("codex_visible")["enabled"]
+
+    with owner.transaction() as connection:
+        connection.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+        assert store.registration("codex_visible")["enabled"]
+        with ThreadPoolExecutor(1) as executor:
+            assert not executor.submit(disable).result()
+        assert store.registration("codex_visible")["enabled"]
+    assert not store.registration("codex_visible")["enabled"]
+
+
+def test_composite_catalog_in_enlisted_transaction(tmp_path, monkeypatch):
+    from unittest.mock import patch
+    from management_common.postgres.database import atomic_transaction
+    from management_common.state import notifications
+    from management_portal.execution.accounts import accounts, registrations, registration_store
+    from management_portal.execution.providers import model_api_store
+
+    registrations.create_registration({"account_id": "codex_shared", "provider": "codex",
+                                       "kind": "subscription_login", "route_id": "shared",
+                                       "config": {"account_dir": str(tmp_path / "codex_shared")}}, "alice")
+    clock = notifications.GenerationClock()
+    clock._healthy()
+    monkeypatch.setattr(notifications, "generations", lambda *args: clock)
+    monkeypatch.setattr(registration_store, "generations", lambda *args: clock)
+
+    committed = accounts.default_execution_accounts(tolerate_unavailable=True)
+    assert committed.get("codex_shared").provider == "codex"
+    owner = registration_store.database().database
+    with pytest.raises(ValueError, match="abort"), atomic_transaction(owner, model_api_store.database().database):
+        with patch.object(accounts, "_build_accounts", side_effect=AssertionError("clean transaction rebuilt catalog")):
+            assert accounts.default_execution_accounts(tolerate_unavailable=True) is committed
+            assert committed.get("codex_shared").provider == "codex"
+        with owner.transaction() as connection:
+            connection.execute("DELETE FROM registrations WHERE account_id='codex_shared'")
+        with pytest.raises(ValueError, match="unknown Execution account"):
+            committed.get("codex_shared")
+        raise ValueError("abort")
+    assert committed.get("codex_shared").provider == "codex"
+
+
 def test_registrations_list_owned_accounts_before_api_profiles(tmp_path):
     """同一 provider 内，后登记的登录账号排在 api_profile 账号之前。"""
     from management_portal.execution.accounts import registrations as store

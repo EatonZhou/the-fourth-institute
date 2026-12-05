@@ -36,8 +36,8 @@ def _job(job, surface):
 
 
 def _unavailable(record):
-    return (record.get("deleted_at") or record.get("archived_at") or record.get("enabled") is False
-            or str(record.get("status") or "").lower() in {"deleted", "archived", "disabled", "inactive", "suspended", "paused"})
+    return (record.get("archived_at") or record.get("enabled") is False
+            or str(record.get("status") or "").lower() in {"archived", "disabled", "inactive", "suspended", "paused"})
 
 
 def _authorize_new(job, binding):

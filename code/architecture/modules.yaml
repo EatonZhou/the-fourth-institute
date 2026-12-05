@@ -2005,7 +2005,6 @@ modules:
   layer: service
   code_paths:
   - management_portal/notifications/mailbox.py
-  - management_portal/notifications/stream_sources.py
   - management_portal/notifications/task_changes.py
   - management_portal/notifications/__init__.py
   responsibility: 转发轻量变化通知，帮助订阅者失效缓存并重新读真值；不保存业务状态或代替可靠事件账本。
@@ -2029,6 +2028,7 @@ modules:
   - management_common/state/notifications.py
   - management_common/state/reads.py
   - management_common/state/registry.py
+  - management_common/state/stream_sources.py
   - management_common/domain_database.py
   - management_common/portal/database.py
   - management_common/postgres/database.py
@@ -2130,6 +2130,8 @@ modules:
   code_paths:
   - management_common/tasks/__init__.py
   - management_common/tasks/attempts.py
+  - management_common/tasks/business_tasks.py
+  - management_common/tasks/runtime.py
   - management_common/tasks/kinds.py
   - management_common/tasks/schema.py
   - management_common/tasks/store.py
@@ -2255,7 +2257,6 @@ modules:
   - management_portal/resources/query.py
   - management_portal/resources/registration.py
   - management_portal/resources/lifecycle_tasks.py
-  - scripts/migrations/resource_lifecycle_tasks.py
   - management_portal/resources/registry_directory_records.py
   - management_portal/resources/registry_import.py
   - management_portal/resources/repo_store.py
@@ -3165,6 +3166,7 @@ modules:
   - management_portal/features/telepus/cli.py
   - management_portal/features/telepus/contacts_store.py
   - management_portal/features/telepus/database_time.py
+  - management_portal/features/telepus/derived_rows.py
   - management_portal/features/telepus/instance_update.py
   - management_portal/features/telepus/mention_reply.py
   - management_portal/features/telepus/notifications.py
@@ -3324,9 +3326,6 @@ modules:
   - management_portal/features/wall/tool_handlers.py
   - management_portal/features/wall/tools.py
   - management_portal/features/wall/workflows.py
-  - management_portal/resources/business_tasks.py
-  - management_portal/resources/business_tasks_store.py
-  - management_portal/resources/business_tasks_runtime.py
   - management_portal/resources/resource_views.py
   - management_portal/society_service/runtime/shared_search_adapter.py
   - management_portal/society_service/runtime/shared_search_diagnostics.py
@@ -4280,33 +4279,35 @@ modules:
   - tests/core/management_common/test_cleanup_service_boundaries.py
   - tests/core/management_common/test_state_cache_callers.py
   - tests/core/permission_system/test_committed_versions.py
-  - tests/core/resources/test_aibackend_owner_cutover.py
+  - tests/core/resources/test_aibackend_state_ownership.py
   - tests/core/resources/test_home_projection_events.py
-  - tests/core/resources/test_workspace_consumer_cutover.py
+  - tests/core/resources/test_workspace_retirement_visibility.py
   - tests/core/society_service/test_conversation_pump_reconciliation.py
-  - tests/core/society_service/test_creation_intent_cutover.py
-  - tests/core/society_service/test_society_task_cutover.py
+  - tests/core/society_service/test_creation_intent_recovery.py
+  - tests/core/society_service/test_society_task_recovery.py
   - tests/core/society_service/test_watch_board_lost_notification.py
   - tests/core/web/test_native_ui_event_subscription.py
   - tests/features/article/test_registered_content_events.py
   - tests/support/collaboration_projection_task_support.py
-  - tests/core/distribution/test_state_cutover_distribution.py
+  - tests/core/distribution/test_distribution_archive_and_configuration.py
   - tests/core/management_common/test_state_protocol.py
-  - tests/core/resources/test_state_cutover_resource.py
-  - tests/core/society_service/test_state_cutover_society.py
+  - tests/core/resources/test_resource_registration_and_retirement.py
+  - tests/core/resources/test_deletion_record_replay.py
+  - tests/core/society_service/test_workspace_deletion_fences.py
+  - tests/core/resources/test_deleted_object_dependents.py
   - tests/core/web/test_knowledge_archive_target.py
-  - tests/core/web/test_native_read_cutover.py
-  - tests/features/notice_board/test_notice_cutover.py
+  - tests/core/web/test_mailbox_read_positions.py
+  - tests/features/notice_board/test_notice_read_positions_and_deletion.py
   - tests/features/telepus/test_change_feed.py
   - tests/features/wall/test_board_notifications.py
-  - tests/features/wall/test_state_cutover.py
+  - tests/features/wall/test_wall_board_state.py
   - tests/core/management_common/test_unified_directory_tasks.py
   - tests/core/management_common/test_unified_tasks_store.py
   - tests/core/notifications/test_task_changes.py
   - tests/core/resources/test_task_reads.py
-  - tests/core/society_service/test_context_task_migration.py
-  - tests/core/society_service/test_unified_task_migration.py
-  - tests/features/paper/test_unified_task_migration.py
+  - tests/core/society_service/test_summary_claim_renewal.py
+  - tests/core/society_service/test_resident_delivery_order.py
+  - tests/features/paper/test_paper_task_attempts.py
   - tests/features/telepus/test_outbound_task_owner.py
   - tests/support/directory_task_support.py
   - tests/support/society_publication_test_support.py
@@ -4632,7 +4633,7 @@ modules:
   - tests/core/execution/test_account_hosting.py
   - tests/core/execution/test_account_login.py
   - tests/core/execution/test_account_login_write_budget.py
-  - tests/core/execution/test_account_migration_settings.py
+  - tests/core/execution/test_account_selection_settings.py
   - tests/core/execution/test_account_observation_facts.py
   - tests/core/execution/test_account_observation_shutdown.py
   - tests/core/execution/test_account_observation_store.py
@@ -4646,6 +4647,7 @@ modules:
   - tests/core/execution/test_agent_data_projection.py
   - tests/core/execution/test_agent_data_store.py
   - tests/core/execution/test_compaction_payloads.py
+  - tests/core/execution/test_trace_transformation_receipts.py
   - tests/core/execution/test_agent_harness.py
   - tests/core/execution/test_agent_segment_timing.py
   - tests/core/execution/test_agent_sequence_ownership.py
@@ -4655,7 +4657,7 @@ modules:
   - tests/core/execution/test_antigravity.py
   - tests/core/execution/test_antigravity_account_server.py
   - tests/core/execution/test_antigravity_cli_live.py
-  - tests/core/execution/test_antigravity_cli_migration.py
+  - tests/core/execution/test_antigravity_native_session_reset.py
   - tests/core/execution/test_antigravity_handover.py
   - tests/core/execution/test_antigravity_subscription_metadata.py
   - tests/core/execution/test_antigravity_workspace.py
@@ -4672,7 +4674,6 @@ modules:
   - tests/core/execution/test_chat_count_notice_plan.py
   - tests/core/execution/test_chat_position_delta_writes.py
   - tests/core/execution/test_chat_position_index.py
-  - tests/core/execution/test_chat_fact_migration.py
   - tests/core/execution/test_chat_reply_blocks.py
   - tests/core/execution/test_chat_reply_lookup_cost.py
   - tests/core/execution/test_claude_account_usage.py
@@ -4831,6 +4832,7 @@ modules:
   - tests/core/execution/test_native_session_compaction.py
   - tests/core/execution/test_native_sleep_evidence.py
   - tests/core/execution/test_native_startup_no_catalog.py
+  - tests/core/execution/test_off_trace_artifacts.py
   - tests/core/execution/test_opencode_adapter.py
   - tests/core/execution/test_opencode_api_route_native.py
   - tests/core/execution/test_opencode_startup.py
@@ -4903,6 +4905,7 @@ modules:
   - tests/core/execution/test_scheduler_health_requests.py
   - tests/core/execution/test_scheduler_lock_free_admission.py
   - tests/core/execution/test_scheduler_scheduling_memo.py
+  - tests/core/execution/test_segment_ownership.py
   - tests/core/execution/test_service_lifecycle_platforms.py
   - tests/core/execution/test_service_restart_wait.py
   - tests/core/execution/test_session_context_tail.py
@@ -4952,7 +4955,7 @@ modules:
   - tests/core/hatg/test_hatg_isa_kernel.py
   - tests/core/hatg/test_hatg_stream_cancellation.py
   - tests/core/hatg/test_http_asgi_error_boundaries.py
-  - tests/core/hatg/test_immediate_guard_cutover.py
+  - tests/core/hatg/test_instruction_retry_fences.py
   - tests/core/hatg/test_instruction_execution_lookup.py
   - tests/core/hatg/test_instruction_failure_receipt.py
   - tests/core/hatg/test_instruction_recovery.py
@@ -5740,8 +5743,8 @@ modules:
   - tests/core/resources/test_directory_move_lifecycle.py
   - tests/core/resources/test_directory_pagination.py
   - tests/core/resources/test_directory_retirement_lock_scope.py
-  - tests/core/resources/test_domain_storage_migration.py
-  - tests/core/resources/test_domain_tombstone_and_restore.py
+  - tests/core/resources/test_domain_identity_storage.py
+  - tests/core/resources/test_domain_deletion_replay.py
   - tests/core/resources/test_experiment_resource_provider.py
   - tests/core/resources/test_file_address_contract.py
   - tests/core/resources/test_family_cancelled_request.py
@@ -5829,7 +5832,7 @@ modules:
   - tests/core/resources/test_resource_small_mutation_projection.py
   - tests/core/resources/test_resource_storage_installation.py
   - tests/core/resources/test_resource_store_initialization.py
-  - tests/core/resources/test_resource_tombstone_query_consistency.py
+  - tests/core/resources/test_deleted_resource_query_consistency.py
   - tests/core/resources/test_resource_type_read_budget.py
   - tests/core/resources/test_resource_types.py
   - tests/core/resources/test_resource_views_query_all.py
@@ -5839,7 +5842,7 @@ modules:
   - tests/core/resources/test_shared_search_observation_recovery.py
   - tests/core/resources/test_skill_deletion.py
   - tests/core/resources/test_skill_move.py
-  - tests/core/resources/test_task_storage_migration.py
+  - tests/core/resources/test_search_and_invocation_identity.py
   - tests/core/resources/test_tau_chat_ready_evidence.py
   - tests/core/resources/test_tau_project_cleanup.py
   - tests/core/resources/test_tau_review_evidence.py
@@ -5874,7 +5877,7 @@ modules:
   - tests/core/society_service/test_agent_context_boundaries.py
   - tests/core/society_service/test_agent_status_active_agents.py
   - tests/core/society_service/test_api_only_resident_commands.py
-  - tests/core/society_service/test_automatic_migration_model_intent.py
+  - tests/core/society_service/test_account_recovery_model_intent.py
   - tests/core/society_service/test_b1_input_lifecycle.py
   - tests/core/society_service/test_b2_workspace_regressions.py
   - tests/core/society_service/test_b4_admission_and_transport.py
@@ -5998,7 +6001,7 @@ modules:
   - tests/core/society_service/test_hatg_projection_receipts.py
   - tests/core/society_service/test_hatg_resident_operation.py
   - tests/core/society_service/test_hatg_run_observation.py
-  - tests/core/society_service/test_hatg_subgraph_migration.py
+  - tests/core/society_service/test_lineage_object_moves.py
   - tests/core/society_service/test_home_usage_grouping.py
   - tests/core/society_service/test_identity_deletion_content_boundary.py
   - tests/core/society_service/test_inbox_queued_first_input.py
@@ -6249,7 +6252,7 @@ modules:
   - tests/core/society_service/test_resident_workspace_hydration_and_handoff.py
   - tests/core/society_service/test_resident_workspace_storage.py
   - tests/core/society_service/test_resource_index_lock_scope.py
-  - tests/core/society_service/test_resource_tombstone_lifecycle.py
+  - tests/core/society_service/test_resource_retirement_lifecycle.py
   - tests/core/society_service/test_retention_consumers.py
   - tests/core/society_service/test_reused_text_contracts.py
   - tests/core/society_service/test_route_default_queue.py
@@ -6595,7 +6598,6 @@ modules:
   - tests/core/test_test_page.py
   - tests/core/test_tfi_frontend_format_tags.py
   - tests/core/test_tfi_runtime_paths.py
-  - tests/core/test_tfi_runtime_script_read_compatibility.py
   - tests/core/test_third_frontend_efficiency.py
   - tests/core/test_tool_page_client.py
   - tests/core/test_ui_polling_lifecycle.py
@@ -6929,7 +6931,7 @@ modules:
   - tests/features/projects/test_projects_page.py
   - tests/features/projects/test_research_map.py
   - tests/features/projects/test_research_map_digest_script.py
-  - tests/features/projects/test_workflow_migration_paths.py
+  - tests/features/projects/test_workflow_script_targets.py
   - tests/features/pulse/test_effect_script.py
   - tests/features/pulse/test_portal_pulse_backend.py
   - tests/features/pulse/test_pulse_home_query_budget.py
@@ -7062,7 +7064,6 @@ modules:
   - tests/fixtures/distribution_contract.py
   - tests/fixtures/dsh_bridge_fake_runtime.mjs
   - tests/fixtures/dsh_request_timing.mjs
-  - tests/fixtures/isa_renamed_contracts.json
   - tests/fixtures/lenia_application.py
   - tests/fixtures/lenia_viewer.js
   - tests/fixtures/linux_release_deployment.md
@@ -7084,7 +7085,7 @@ modules:
   - tests/fixtures/tau_mcp_forms.py
   - tests/fixtures/watchboard_telepus.py
   - tests/support/account_close_threshold_test_support.py
-  - tests/support/account_migration_settings_test_support.py
+  - tests/support/account_selection_settings_test_support.py
   - tests/support/account_observation_store_test_support.py
   - tests/support/account_registration_test_support.py
   - tests/support/account_selection_test_support.py
@@ -7101,7 +7102,6 @@ modules:
   - tests/support/article_restore_evidence_test_support.py
   - tests/support/article_restore_preview_test_support.py
   - tests/support/backpack_http_test_support.py
-  - tests/support/backup_lineage_test_support.py
   - tests/support/canonical_domain_fixture.py
   - tests/support/canonical_message_trace_test_support.py
   - tests/support/canonical_resource_facts_test_support.py
@@ -7133,7 +7133,7 @@ modules:
   - tests/support/distribution_application_flows_test_support.py
   - tests/support/distribution_lineage_options_test_support.py
   - tests/support/distribution_resource_dependencies_test_support.py
-  - tests/support/domain_tombstone_and_restore_test_support.py
+  - tests/support/domain_deletion_replay_test_support.py
   - tests/support/dsh_backend_test_support.py
   - tests/support/duties_test_support.py
   - tests/support/effect_recovery_artifacts_test_support.py
@@ -7210,7 +7210,6 @@ modules:
   - tests/support/lineage_lifecycle_test_support.py
   - tests/support/lineage_member_projection_test_support.py
   - tests/support/lineage_object_state_test_support.py
-  - tests/support/lineage_operator_runtime_test_support.py
   - tests/support/lineage_primitives_test_support.py
   - tests/support/lineage_program_runtime_claims_test_support.py
   - tests/support/lineage_program_runtime_integration_test_support.py
@@ -7223,7 +7222,6 @@ modules:
   - tests/support/model_api_bridge_test_support.py
   - tests/support/model_api_registry_postgres_test_support.py
   - tests/support/model_api_test_support.py
-  - tests/support/operator_completion_claim_test_support.py
   - tests/support/optional_feature_tool_fixture.cjs
   - tests/support/paper_deep_read_artifact_recovery_test_support.py
   - tests/support/paper_deep_read_execution_boundary_test_support.py
@@ -7309,7 +7307,7 @@ modules:
   - tests/support/resource_refs_test_support.py
   - tests/support/resource_registration_visibility_test_support.py
   - tests/support/resource_service_process_test_support.py
-  - tests/support/resource_tombstone_query_consistency_test_support.py
+  - tests/support/deleted_resource_query_consistency_test_support.py
   - tests/support/retention_consumers_test_support.py
   - tests/support/rpc_test_support.py
   - tests/support/runtime_capability_contract_test_support.py
@@ -8513,7 +8511,7 @@ protocols:
   - decision_8dc6b3d03ca7
   - decision_b6e74d78f7b6
   description: 类型声明提供统一身份、类别与安装状态，类型provider注册resolver/mutation provider，通用登记/扫描/index使用规范resource
-    record和类型操作。Article通过resource.article_registration贡献目录发现、分类与登记校验，通过resource.registry_projection贡献登记摘要；共享层按安装状态加载，领域存储和摘要规则由类型适配器拥有。跨服务注销由领域拥有者串行删除，ResourceService不持有投影锁等待领域RPC，允许领域回调确认删除墓碑；随后在单对象投影作用域内完成索引确认。本地适配器仍在同一作用域内串行领域提交与投影，成功回执均要求索引确认。
+    record和类型操作。Article通过resource.article_registration贡献目录发现、分类与登记校验，通过resource.registry_projection贡献登记摘要；共享层按安装状态加载，领域存储和摘要规则由类型适配器拥有。跨服务注销由领域拥有者串行删除，ResourceService不持有投影锁等待领域RPC，允许领域回调确认删除删除记录；随后在单对象投影作用域内完成索引确认。本地适配器仍在同一作用域内串行领域提交与投影，成功回执均要求索引确认。
   example: Article已安装时，自动登记使用其发现与分类结果，索引使用其登记投影；未安装时Repo继续独立工作。模块内部依赖损坏保留原错误，索引写入仍遵守自身持久化边界。
 - id: resource-view-projection
   title: 资源查询到Knowledge/Paper/Project只读视图

@@ -259,7 +259,7 @@ def test_native_google_late_success_cannot_overwrite_fallback(owner):
 
 def test_durable_translation_dispatch_reauthorizes_before_progress(owner, monkeypatch):
     from management_portal.features.paper import translation_service
-    from management_portal.resources import business_tasks_store
+    from management_common.tasks import store as business_tasks_store
     from management_common.feature_contributions import contributions
 
     owner.execution.complete = False
@@ -274,7 +274,7 @@ def test_durable_translation_dispatch_reauthorizes_before_progress(owner, monkey
     original = owner._drive
     monkeypatch.setattr(owner, "_drive", lambda context, *a, **kw: original(context["id"], *a, **kw))
     handlers = {}
-    monkeypatch.setattr("management_portal.resources.business_tasks.register",
+    monkeypatch.setattr("management_common.tasks.business_tasks.register",
                         lambda kind, run, expire, **options: handlers.update({kind: (run, expire)}))
     for component, register in contributions("business_tasks.handlers"):
         if component == "paper":

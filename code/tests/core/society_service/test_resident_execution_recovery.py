@@ -333,7 +333,8 @@ def test_restart_recovery_isolates_one_broken_resident(
 
     read_many_calls: list[list[str]] = []
 
-    def read_many(items):
+    def read_many(items, *, content):
+        assert content is False
         resident_ids = [str(item.get("resident_id") or "") for item in items]
         read_many_calls.append(resident_ids)
         return {

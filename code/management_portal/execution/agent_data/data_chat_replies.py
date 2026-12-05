@@ -174,7 +174,7 @@ class ChatReplies:
                     FROM unnest(%s::text[],%s::text[],%s::text[],%s::bigint[],%s::bigint[],%s::text[])
                          requested(agent_id,message_id,sequence_id,after_ordinal,until_ordinal,reply_to)
                     CROSS JOIN LATERAL (
-                        SELECT position.ordinal,position.source_id AS segment_id,
+                        SELECT position.sequence_id AS decoration_sequence,position.ordinal,position.source_id AS segment_id,
                                {POSITION_METADATA} AS metadata_json
                         FROM chat_positions position
                         WHERE position.sequence_id=requested.sequence_id AND ((position.reply_to=requested.reply_to

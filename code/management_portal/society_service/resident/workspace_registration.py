@@ -13,7 +13,7 @@ def paths_from_rows(ids, rows, *, include_deleted):
         if include_deleted:
             raise KeyError('Workspace registration does not exist')
         raise KeyError('Missing or deleted Workspace: ' + ', '.join(sorted(missing)))
-    return {wid: row['path'] for wid, row in rows.items()}
+    return {wid: row['path'] if 'workspace_id' in row else '' for wid, row in rows.items()}
 
 
 def registered_paths(workspace_ids: Iterable[object], *, connection, include_deleted=False):

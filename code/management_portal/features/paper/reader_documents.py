@@ -106,6 +106,10 @@ class ReaderService:
             raise Conflict('Active PDF version changed')
         return Attachment(**selector)
 
+    def resolve_attachment(self, actor, document):
+        with reader_gate(document['paper_id'], self.database.database):
+            return self._resolve(actor, document)
+
     def read(self, actor, document):
         with reader_gate(document['paper_id'], self.database.database):
             return self.annotations.read(actor, document)

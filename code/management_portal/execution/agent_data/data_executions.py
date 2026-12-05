@@ -13,6 +13,7 @@ from management_common.database.time import instant, iso_time
 from management_common.json_columns import json_value
 from management_common.location_records import located_record
 
+from .sequence_storage import member_positions_sql
 from .record_values import json_document, utc_now
 from .data_traces import ensure_agent_row
 from ..conversation_projection import CHAT_PREDICATE, CHAT_SEGMENT, REPLY_SEGMENT
@@ -155,15 +156,14 @@ def final_reply_rows(connection: Any, executions: Sequence[str]) -> list[Any]:
             f"JOIN agent_trace_ids USING(agent_id) WHERE execution_id=ANY(%s) AND status IN {TERMINAL_STATUS_SQL}), "
             "replies AS ("
             "SELECT execution.*,segment.segment_id,segment.metadata_json,member.ordinal FROM selected_executions execution "
-            "JOIN LATERAL (SELECT segment_id,metadata_json AS metadata_json FROM segments segment "
+            "JOIN LATERAL (SELECT segment_key,segment_id,metadata_json FROM segments segment "
             f"WHERE segment.execution_id=execution.execution_id AND segment.execution_id<>'' AND {CHAT_SEGMENT} OFFSET 0) segment ON TRUE "
-            "JOIN LATERAL (SELECT ordinal FROM sequence_segments member "
-            "WHERE member.sequence_id=execution.trace_sequence_id AND member.segment_id=segment.segment_id OFFSET 0) member ON TRUE "
+            f"JOIN LATERAL {member_positions_sql('segment.segment_key')} member ON member.sequence_id=execution.trace_sequence_id "
             "WHERE segment.metadata_json->>'kind' IS DISTINCT FROM 'final_answer' OR NOT EXISTS ("
-            "SELECT 1 FROM LATERAL (SELECT segment_id FROM segments candidate "
+            "SELECT 1 FROM LATERAL (SELECT segment_key FROM segments candidate "
             f"WHERE {CHAT_PREDICATE} AND metadata_json#>>'{{message,message_id}}'=segment.metadata_json#>>'{{message,message_id}}' "
-            "OFFSET 0) previous JOIN sequence_segments earlier ON earlier.segment_id=previous.segment_id "
-            "AND earlier.sequence_id=execution.trace_sequence_id AND earlier.ordinal<member.ordinal) "
+            f"OFFSET 0) previous JOIN LATERAL {member_positions_sql('previous.segment_key')} earlier "
+            "ON earlier.sequence_id=execution.trace_sequence_id AND earlier.ordinal<member.ordinal) "
             "UNION ALL SELECT execution.*, NULL AS segment_id,operation.metadata,position.ordinal "
             "FROM selected_executions execution JOIN positioned_operations position "
             "ON position.sequence_id=execution.trace_sequence_id "
@@ -601,7 +601,27 @@ class ExecutionRecords:
 
         return self.database.write(write)
 
-    def provider_session_executions(self, provider: str, *, active_since: str) -> list[dict[str, Any]]:
+    def active_provider_sessions(self, provider: str, *, active_since: str) -> list[dict[str, Any]]:
+        """Routes to inspect for transcript changes, without loading execution histories."""
+        with self.database.read() as connection:
+            rows = connection.execute(
+                """WITH active AS MATERIALIZED (
+                       SELECT DISTINCT provider_session_ref FROM executions
+                       WHERE provider=%s AND provider_session_ref IS NOT NULL
+                         AND (finished_at IS NULL OR finished_at >= %s)
+                   )
+                   SELECT s.backend_session_id, s.backend_route_id, b.binding_id, s.created_at
+                   FROM active JOIN provider_sessions s USING(provider_session_ref)
+                   LEFT JOIN provider_bindings b USING(provider_session_ref)
+                   WHERE s.backend_session_id <> ''""", (provider, active_since),
+            ).fetchall()
+        return [{"backend_session_id": row["backend_session_id"], "backend_route_id": row["backend_route_id"],
+                 "binding_ids": [row["binding_id"]] if row["binding_id"] else [],
+                 "created_at": iso_time(row["created_at"])} for row in rows]
+
+    def provider_session_executions(
+        self, provider: str, *, active_since: str, session_ids: list[str],
+    ) -> list[dict[str, Any]]:
         """The Provider sessions with an Execution running or ended since ``active_since``.
 
         Each session lists its route, when Portal recorded it, the bindings
@@ -611,14 +631,13 @@ class ExecutionRecords:
         with self.database.read() as connection:
             rows = connection.execute(
                 "SELECT session.backend_session_id, session.backend_route_id, session.created_at AS session_created_at, "
-                "execution.agent_id, execution.started_at, execution.finished_at, "
-                "ARRAY(SELECT binding.binding_id FROM provider_bindings binding "
-                "WHERE binding.provider_session_ref = session.provider_session_ref ORDER BY binding.binding_id) AS binding_ids "
+                "execution.agent_id, execution.started_at, execution.finished_at, binding.binding_id "
                 "FROM executions execution JOIN provider_sessions session USING (provider_session_ref) "
-                "WHERE execution.provider = %s AND session.backend_session_id <> '' "
+                "LEFT JOIN provider_bindings binding USING (provider_session_ref) "
+                "WHERE execution.provider = %s AND session.backend_session_id = ANY(%s) "
                 "AND (execution.finished_at IS NULL OR execution.finished_at >= %s) "
                 "ORDER BY session.backend_session_id, execution.started_at",
-                (provider, active_since),
+                (provider, session_ids, active_since),
             ).fetchall()
         sessions: dict[str, dict[str, Any]] = {}
         for row in rows:
@@ -627,7 +646,7 @@ class ExecutionRecords:
                 "backend_route_id": str(row["backend_route_id"] or ""),
                 "agent_id": str(row["agent_id"]),
                 "created_at": (iso_time(row["session_created_at"]) or ""),
-                "binding_ids": [str(binding) for binding in row["binding_ids"] or ()],
+                "binding_ids": [row["binding_id"]] if row["binding_id"] else [],
                 "executions": [],
             })
             session["executions"].append(((iso_time(row["started_at"]) or ""), (iso_time(row["finished_at"]) or "")))

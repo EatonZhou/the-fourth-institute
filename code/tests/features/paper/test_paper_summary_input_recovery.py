@@ -7,7 +7,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from management_portal.features.paper import store as paper_store, summaries as summaries, projection as projection; from management_portal.resources import business_tasks
+from management_portal.features.paper import store as paper_store, summaries as summaries, projection as projection; from management_common.tasks import business_tasks
 from management_portal.society_service.resident.handoff import ResidentInputTerminated
 
 PAPER = 'paper_0123456789ab'

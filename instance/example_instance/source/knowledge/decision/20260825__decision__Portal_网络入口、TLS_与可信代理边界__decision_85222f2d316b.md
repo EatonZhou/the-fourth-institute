@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-08-25'
 version:
-  number: 28
+  number: 29
   created_at: "2026-08-25"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-12-02T12:00:15Z"
+  updated_at: "2026-12-05T13:47:52Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_6199a7a36480"
 importance: 9
 metaness: 2
 ai_generated: false
@@ -174,7 +174,3 @@ Router 从实例登记文件（由 `PORTAL_DEPLOYMENT_REGISTRY_PATH` 指定，�
 前端按需读取，编辑时保留草稿，保存期间禁用编辑及重复提交；保存失败保留输入，成功后采用服务端返回的新值与 revision。重新读取或关闭未保存页面前确认丢弃修改。界面不提供修改监听范围或端口的提交字段。
 
 部署渲染器在每个服务已有 EnvironmentFile 后追加此可选文件，文件中的代理作用于随后启动的服务；运行中的服务需重启后使用新环境。Resident 新进程和 Provider 登录进程在启动时读取已保存代理，保留既有身份与凭据隔离；保存代理不会重启已运行的 AI 会话。
-
-## 历史测试证据
-
-- `/opt/tfi/the-fourth-institute-dev/code/tests/cases/test_portal_security_repair_wave1.py`（由 `6f5fe1f24eaf941072451ed0f665d28b9c0f9b53` 退役）

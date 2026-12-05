@@ -1,11 +1,8 @@
 """User categories: every User is a Portal 管理员, a 一般用户 or a 实习用户 (decision_600ae27b0538 §2).
 
 A category is a fact about the account, kept in the account record
-(``portal_identity.user_accounts.category``, decision_b820faf42218 §5.7) and
-valid whether the permission system is on or off.  With it on, the scheme
-places each User under the P node that names the User's category, so the
-entries on that node speak for the whole category.  With it off, categories
-decide no instruction.  In either mode only a Portal 管理员 sets or clears
+(``portal_identity.user_accounts.category``, decision_b820faf42218 §5.7). The active scheme
+places each User under the P node for that category. Only a Portal 管理员 sets or clears
 Portal 管理员 (``administrators.py``); moves between the other two follow
 UpdateUser's own check.  A new Portal's first account is its first Portal
 管理员 (``UserEnrollment.create_account``).
@@ -46,7 +43,7 @@ def accounts() -> Any:
 def categories_from_users(users: Mapping[str, Mapping[str, Any]]) -> dict[str, str]:
     """Project categories from the same normalized account snapshot as user status."""
     return {username: user["category"] for username, user in users.items()
-            if user["status"] != "deleted" and user["category"] != DEFAULT}
+            if user["category"] != DEFAULT}
 
 
 class Categories:

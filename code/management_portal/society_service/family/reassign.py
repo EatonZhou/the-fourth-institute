@@ -116,7 +116,7 @@ def _reassign_owned(facade, message, member_id, actor, reason):
     replay = intent and (intent["status"] != "relayed" or (intent["target"] == member_id and link == intent["link"]))
     if not replay:
         target = resident_record_domain.find_resident(member_id)
-        if not family_facade.is_relay_target(facade, member_id) or not target or target.get("deleted_at"):
+        if not family_facade.is_relay_target(facade, member_id) or not target:
             raise ValueError("所选 Resident 不在门面转交成员中")
         if not link:
             raise ValueError("这条请求还没有交给成员，不能改派")
@@ -186,7 +186,7 @@ def _reassign_owned(facade, message, member_id, actor, reason):
                             if old_state in _BUSY_STATES or (old_state == "completed" and intent["previous_state"] != "completed"):
                                 raise ValueError("原成员在撤回期间开始或完成处理，不能改派")
                             current = resident_record_domain.find_resident(intent["target"])
-                            if not current or current.get("deleted_at") or not family_facade.is_relay_target(facade, intent["target"]):
+                            if not current or not family_facade.is_relay_target(facade, intent["target"]):
                                 raise ValueError("改派目标已不在门面转交成员中")
                             yield
                     with resident_intake_admission.bind(intent["target"], intent["message_id"], guard,

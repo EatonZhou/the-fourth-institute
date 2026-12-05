@@ -4,7 +4,6 @@
 """
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
-import json
 
 import psycopg
 import pytest
@@ -15,56 +14,9 @@ from management_portal.permission_system.access.portal_access_control import Por
 from management_portal.resources.creation import Creation
 from management_portal.resources.registry_store import get_registry_store
 from management_portal.resources.directory.registrations import register_owned
-from management_portal.society_service.creation_intents import read_intent, CreationIntent, initialize_society_creation_schema
-from scripts.migrations import reconcile_resource_creations as migration
+from management_portal.society_service.creation_intents import CreationIntent
 from tests.support.experiment_resource_provider_test_support import experiment_service
-from tests.support.feature_storage_installation_support import database_environment
 from tests.support.workspace_redirected_retirement_test_support import workspace, resource_workspace, prepare
-
-
-def test_review_rechecks_then_cancels_only_original_fork(workspace, record_property):
-    prepare(workspace)
-    rid = 'resident_49459a9828cb'
-    lineage = 'lineage_123456789abc'
-    parent = workspace.root / lineage
-    root = parent / 'residents' / rid
-    root.parent.mkdir(parents=True)
-    source = 'resident_222222222222'
-    actor = 'fixture-owner'
-    request = dict(actor=actor, lineage_source=f'lineage:{lineage}:{source}', source_resident_id=source)
-    intent = CreationIntent('create_resident_context_fork', actor, request, operation_id='synthetic-fork')
-    record = dict(resident_id=rid, lineage_id=lineage, created_by=actor, workspace_path=str(parent),
-                  owned_workspace_id='workspace_eeeeeeeeeeee')
-    with intent.db.transaction() as conn:
-        initialize_society_creation_schema(conn, intent.db.schema)
-    with intent.open(lambda: {'record':record, 'resident_id':rid}):
-        creation = Creation(rid, actor=actor, payload=request, operation_id=intent.key)
-        with creation.prepare([(root, 'directory')]):
-            creation.publish(lambda _, path: (path / 'resident.md').write_text('original fixture'))
-    review = migration.review()
-    assert not review['blocked'] and [f['resource_id'] for f in review['forks']] == [rid]
-    changed = root / 'resident.md'
-    changed.write_text('new work')
-    with pytest.raises(ValueError, match='changed since review'):
-        migration.apply(review)
-    assert changed.read_text() == 'new work'
-    changed.write_text('original fixture')
-    # Any newly discovered business artifact blocks even a fresh dry run.
-    extra = root / 'result.dat'
-    extra.write_text('keep')
-    assert rid in migration.review()['blocked']
-    extra.unlink()
-    first = migration.apply(review)
-    second = migration.apply(review)
-    assert first['forks'][0]['cleanup_complete'] and second['forks'][0]['already_applied']
-    assert not root.exists() and not migration.review()['forks']
-    with intent.db.read() as conn:
-        snapshot = read_intent(conn,intent.key)['snapshot']
-        assert snapshot['cancellation']['actor'] == migration.MIGRATION
-        assert not conn.execute("SELECT 1 FROM path_reservations WHERE operation_id LIKE %s",
-                                (creation.key + '%',)).fetchall()
-    assert migration.verify(review)['verified_forks'] == [rid]
-    record_property('reconciliation', json.dumps(first))
 
 
 def test_registration_paths_serialize_overlaps_and_allow_unrelated_registration(workspace):
@@ -137,63 +89,6 @@ def test_failed_registration_keeps_same_id_and_clears_failure_on_success(experim
     assert service.register('experiment', payload, actor=actor, operation_id=operation)['resource_id'] == rid
     ledger.record_failure(rid, 'late concurrent failure')
     assert outcome() == ('succeeded', '')
-
-
-@pytest.fixture
-def legacy_registration_ledger(workspace):
-    from management_portal.resources.registration import ResourceRegistrationStore
-    prepare(workspace)
-    ledger = ResourceRegistrationStore()
-    # This offline annotation consumes the legacy schema and never allocates IDs.
-    with ledger._database.transaction() as c:
-        c.execute("""CREATE TABLE resource_registration_operations(operation_id text PRIMARY KEY,
-            resource_id text,resource_type text,scope_id text,fingerprint text,actor text,created_at timestamptz,
-            completed boolean DEFAULT false,deleted boolean DEFAULT false,last_registration_error text)""")
-    return ledger
-
-
-@pytest.mark.isolated_storage_shape
-def test_manifest_only_annotates_matched_receipt_and_preserves_new_rows(legacy_registration_ledger):
-    from management_common.clock import utc_now_iso
-    from management_common.portal.database import portal_database
-    from management_portal.hatg.contracts import InstructionCall
-    from management_portal.resources.registration import ResourceRegistrationStore
-    from tests.support.isa_test_support import installed_instruction_store
-    ledger = legacy_registration_ledger
-    # Install every authoritative source consulted for this kind.
-    receipts = installed_instruction_store(portal_database(schema='resource_instructions'))
-    actor, key, iid = 'fixture-user', 'rejected-request', 'inst_res_fixture'
-    call = InstructionCall('RegisterResource', {'resource_type':'plan'}, idempotency_key=key)
-    receipts.begin(instruction_id=iid, call=call, caller=actor, entry='web', scope=('caller',actor), now=utc_now_iso())
-    def legacy_reservation(op, rid):
-        with ledger._database.transaction() as c:
-            c.execute("""INSERT INTO resource_registration_operations(operation_id,resource_id,resource_type,scope_id,
-                fingerprint,actor,created_at) VALUES (%s,%s,'plan','','fixture',%s,now())""",(ledger._key(actor,op),rid,actor))
-        return rid
-    known = legacy_reservation('RegisterResource:' + key,'plan_111111111111')
-    receipts.finish(iid, status='failed', now=utc_now_iso(), error={'code':'invalid','commit_state':'not_committed'})
-    review = migration.review()
-    assert [r['resource_id'] for r in review['registrations'] if r['receipt']] == [known]
-    other = legacy_reservation('other','plan_222222222222')
-    first = migration.apply(review)
-    assert first['registration_failure_receipts'] == [known]
-    assert migration.apply(review) == first
-    assert migration.verify(review)['new_registrations'] == [other]
-
-
-def test_empty_namespace_dry_run_and_apply(database_environment):
-    dsn, namespace = database_environment
-    def installed_schemas():
-        with psycopg.connect(dsn) as conn:
-            return conn.execute('SELECT nspname FROM pg_namespace WHERE starts_with(nspname,%s)',
-                                (namespace + '_',)).fetchall()
-    assert installed_schemas() == []
-    original = migration.review()
-    assert not original['forks'] and not original['registrations']
-    assert installed_schemas() == []
-    assert migration.apply(original) == migration.apply(original)
-    assert migration.verify(original)['verified_registration_fences'] == 0
-    assert installed_schemas() == []
 
 
 def test_permission_path_cache_reloads_after_commit_not_rollback(isolated_portal_case, monkeypatch, record_property):
@@ -270,29 +165,7 @@ def test_fork_owner_and_directory_deadline(workspace, failure):
                                     (creation.key,)).fetchone()
 
 
-@pytest.mark.isolated_storage_shape
-def test_pre_cutover_registration_enrollment(legacy_registration_ledger):
-    from scripts.migrations import resource_lifecycle_tasks as migration
-    ledger = legacy_registration_ledger
-    key = 'reviewed-reservation'
-    rid = 'plan_0123456789af'
-    with ledger._database.transaction() as conn:
-        conn.execute("INSERT INTO resource_registration_operations(operation_id,resource_id,resource_type,actor,"
-                     "fingerprint,scope_id,created_at) VALUES (%s,%s,'plan','alice','original','',now()-interval '2 days')",
-                     (key, rid))
-    review = migration.preview()
-    item = next(r for r in review['items'] if r['operation_id'] == key)
-    assert not item['blocked'] and item['resource_id'] == rid
-    changed = {**review, 'items': [{**item, 'resource_id': 'plan_ffffffffffff'}]}
-    with pytest.raises(ValueError, match='ownership changed'):
-        migration.apply(changed)
-    assert migration.apply(review) == [{'operation_id': key, 'state': 'enrolled'}]
-    assert migration.apply(review) == [{'operation_id': key, 'state': 'already_enrolled'}]
-    assert not migration.verify(review)[0]['domain_terminal']
-
-
 def test_reviewed_reservation_deadline_rechecks_and_keeps_identity(workspace):
-    from scripts.migrations import resource_lifecycle_tasks as migration
     from management_portal.resources.lifecycle_tasks import REGISTRATION, expire_registration
     from management_portal.resources.registration import ResourceRegistrationStore
     prepare(workspace)
@@ -301,12 +174,6 @@ def test_reviewed_reservation_deadline_rechecks_and_keeps_identity(workspace):
     rid = 'plan_0123456789af'
     from management_common.tasks import store
     from management_common.tasks.attempts import attempt_scope
-    from scripts.migrations import reconcile_resource_creations as incident
-    old_manifest = {**incident.review(), "registrations": [{"operation_id":key}]}
-    with pytest.raises(ValueError, match="pre-cutover"):
-        incident.apply(old_manifest)
-    with pytest.raises(ValueError, match="pre-cutover"):
-        migration.preview()
     payload = {"title":"original"}
     ledger.reserve("plan",payload,actor="alice",operation_id=key,allocate=lambda:rid)
     with pytest.raises(ValueError, match="different arguments"):
@@ -366,7 +233,7 @@ def test_lineage_expiry_and_review_hold_keep_unrelated_files(workspace):
 
 
 def test_owners_discover_resource_and_fork_deadlines(monkeypatch):
-    from management_portal.resources import business_tasks_runtime as runtime
+    from management_common.tasks import runtime
 
     handlers = {}
     monkeypatch.setattr(runtime, '_HANDLERS', {})

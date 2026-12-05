@@ -193,7 +193,7 @@ def restore(*, arguments, actor, service, receipt_store, operation_id):
         from ...resources.deleted_identity_boundary import require_live_identity
         require_live_identity(connection, arguments['project_id'])
         if not is_deleted(rid, connection=connection):
-            raise ValueError('Restoration requires the original Article tombstone')
+            raise ValueError('Restoration requires the original Article deletion record')
         if _registered(connection, 'article', rid) is not None:
             raise ValueError('A live Article registration already exists')
         current_cleanup = creation.queue.verify_manuscript_cleanup(owner_id=rid,

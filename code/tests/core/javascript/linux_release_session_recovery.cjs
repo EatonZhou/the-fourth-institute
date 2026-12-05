@@ -140,9 +140,8 @@ async function exercise(options) {
     const applied = await isa('ActivatePermissionScheme', {scheme_id: schemeId}, schemeId);
     assert.equal(applied.result.scheme_id, schemeId);
     const system = await isa('GetPermissionSystem', {});
-    assert.equal(system.result.enabled, true, 'permission checks must be enabled');
     assert.equal(system.result.scheme.scheme_id, schemeId);
-    return {active_builtin_scheme: schemeId, permission_system_enabled: true,
+    return {active_builtin_scheme: schemeId,
       list_receipt: catalog.instruction_id, activation_receipt: applied.instruction_id,
       status_receipt: system.instruction_id};
   }

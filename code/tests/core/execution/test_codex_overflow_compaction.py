@@ -91,3 +91,24 @@ def test_compaction_waiter_receives_its_failed_terminal_turn():
         assert waiter.event.is_set() == (turn_id == "compact")
     assert isinstance(waiter.error, CodexRemoteCompactOverflow)
     assert waiter.error.turn_id == "compact"
+
+
+def test_automatic_import_compacts_prefix_only_and_archives_scratch():
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    from management_portal.execution.providers.codex.overflow_compaction import compact_import
+    client = Mock()
+    client.start_thread.return_value = {"thread": {"id": "scratch"}}
+    backend = Mock()
+    backend._compaction_wait_options.return_value = {}
+    checkpoint = {"type": "compaction", "encrypted_content": "encrypted summary"}
+    backend._latest_compaction.return_value = SimpleNamespace(replacement_history=[checkpoint])
+    session = SimpleNamespace(client=client, thread_id="live", route="route", provider_cancelled=lambda: False,
+                              request=SimpleNamespace(runtime_options={}, cwd="/tmp"))
+    def user(text):
+        return {"role": "user", "type": "message", "content": [{"type": "input_text", "text": text}]}
+    items = [user("old history " * 5000), user("recent one"), user("recent two")]
+    assert compact_import(session, backend, items, 512) == [checkpoint, *items[1:]]
+    inject, archive = client.request.call_args_list
+    assert inject.args == ("thread/inject_items", {"threadId": "scratch", "items": items[:1]})
+    assert archive.args == ("thread/archive", {"threadId": "scratch"})

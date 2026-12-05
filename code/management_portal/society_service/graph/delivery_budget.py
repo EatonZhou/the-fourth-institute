@@ -98,14 +98,14 @@ def reserve(
 ) -> dict[str, Any]:
     with _locked(lineage_id, wire_id) as (connection, generation):
         receipt = connection.execute(
-            "SELECT status,accepted_message_id,instruction_id FROM wire_delivery_receipts WHERE lineage_id=%s AND wire_id=%s AND message_id=%s",
+            "SELECT status,accepted_message_id,instruction_id,failure_reason FROM wire_delivery_receipts WHERE lineage_id=%s AND wire_id=%s AND message_id=%s",
             (lineage_id, wire_id, message_id),
         ).fetchone()
         if receipt:
             return dict(receipt)
         used = connection.execute(
             """SELECT count(*) AS used FROM wire_delivery_receipts
-            WHERE lineage_id=%s AND wire_id=%s AND (status='reserved' OR generation=%s)""",
+            WHERE lineage_id=%s AND wire_id=%s AND (status='reserved' OR (status='sent' AND generation=%s))""",
             (lineage_id, wire_id, generation),
         ).fetchone()["used"]
         if limit_reached(maximum, used):
@@ -199,7 +199,7 @@ def reserved(connection, lineage_id=None):
 def reservation_outcome(connection, lineage_id, wire_id, message_id, *, quiescent=False):
     """Only a durable acceptance or terminal rejection is decisive during live sends."""
     edge = connection.execute(
-        """SELECT e.target_node_id,r.instruction_id FROM lineage_edges e JOIN wire_delivery_receipts r
+        """SELECT e.target_node_id,r.instruction_id,r.reserved_at < now()-interval '1 day' AS overdue FROM lineage_edges e JOIN wire_delivery_receipts r
         ON (r.lineage_id,r.wire_id)=(e.lineage_id,e.edge_id)
         WHERE (r.lineage_id,r.wire_id,r.message_id)=(%s,%s,%s) AND r.status='reserved'""",
         (lineage_id, wire_id, message_id)).fetchone()
@@ -218,15 +218,19 @@ def reservation_outcome(connection, lineage_id, wire_id, message_id, *, quiescen
         UNION ALL SELECT 1 FROM resident_mailbox WHERE resident_id=%s AND message_id=%s
         UNION ALL SELECT 1 FROM {transaction_facts.input_facts()} i WHERE i.message_id=%s
         UNION ALL SELECT 1 FROM trigger_path_steps WHERE kind='resident' AND node_id=%s AND input_message_id=%s
-        UNION ALL SELECT 1 FROM instruction_executions WHERE instruction='DeliverMessage' AND instruction_id=%s
-          AND (status IS DISTINCT FROM 'failed' OR error_json->>'commit_state' IS DISTINCT FROM 'not_committed')
+        UNION ALL SELECT 1 FROM instruction_executions WHERE instruction='DeliverMessage' AND (instruction_id=%s OR request_key=%s)
+          AND (status IS DISTINCT FROM 'failed' OR references_json <> '{{}}'::jsonb
+               OR error_json->>'commit_state'='committed' OR error_json#>>'{{details,domain_committed}}'='true'
+               OR (error_json->>'commit_state' IS DISTINCT FROM 'not_committed' AND NOT %s))
         LIMIT 1
     """, (lineage_id, wire_id, message_id, recipient, message_id, recipient, message_id, message_id, recipient, message_id,
-          edge["instruction_id"])).fetchone()
+          edge["instruction_id"], "lineage-delivery:" + message_id, edge["overdue"] and not quiescent)).fetchone()
     if waiting:
         return "held"
     if not edge["instruction_id"]:
         return "held"
+    if edge["overdue"] and not quiescent:
+        return "failed"
     if quiescent or connection.execute("""
         SELECT 1 FROM instruction_executions WHERE instruction='DeliverMessage' AND instruction_id=%s
           AND status='failed' AND error_json->>'commit_state'='not_committed'
@@ -251,3 +255,8 @@ def reconcile(lineage_id):
                 accept(*key, row["message_id"])
             elif result == "release":
                 release(*key)
+            elif result == "failed":
+                connection.execute("""UPDATE wire_delivery_receipts SET status='failed',
+                    failure_reason='No delivery evidence after 24 hours' WHERE lineage_id=%s AND wire_id=%s
+                    AND message_id=%s AND status='reserved'""", key)
+                _changed(lineage_id)

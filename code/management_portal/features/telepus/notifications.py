@@ -179,8 +179,7 @@ class Notifications:
             c.execute('DELETE FROM notification_deliveries WHERE portal_actor=?', (actor,))
             c.execute('DELETE FROM meta WHERE key=?', ('notification-watch:' + actor,))
             from . import outbound_tasks as outbound
-            outbound.tasks.record(c.raw, outbound.WEIXIN, actor=actor, states=outbound.tasks.OPEN_STATES,
-                                  payload_contains={"item": {"notification_actor": actor}}, cancelled_at=outbound.tasks.NOW,
+            outbound.tasks.record(c.raw, outbound.WEIXIN, match=outbound.tasks.Match(actor=actor, states=outbound.tasks.OPEN_STATES, payload_contains={"item": {"notification_actor": actor}}), cancelled_at=outbound.tasks.NOW,
                                   values={"next_attempt_at": outbound.tasks.NOW}, touch=False)
 
     def card_sent(self, actor, source):

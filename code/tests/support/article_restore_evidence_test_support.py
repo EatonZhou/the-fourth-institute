@@ -42,3 +42,38 @@ def history_page():
                     'arguments': {'resource_type': 'article', 'fields': FIELDS}, 'idempotency_key': OPERATION}}),
                 'output_text': json.dumps({'output': [{'type': 'text', 'text': json.dumps(receipt)}]}),
                 'input_omitted': False, 'output_omitted': False}]}
+
+
+def register_original_article():
+    from management_portal.resources.registration import ResourceRegistrationStore
+
+    store = ResourceRegistrationStore()
+    store.reserve('article', FIELDS, actor=RESIDENT, operation_id='RegisterResource:' + OPERATION,
+                  allocate=lambda: ARTICLE)
+    store.complete(ARTICLE)
+
+
+def change_registration_evidence(fault):
+    """Corrupt one independent fact of this fixture's registration or deletion."""
+    from management_common.state import deletions
+    from management_common.tasks import store
+    from management_portal.resources.registration import task_table
+
+    table = task_table()
+    where = " WHERE kind='resource-registration' AND subject=%s"
+    with store.database().transaction() as conn:
+        if fault == 'missing':
+            cursor = conn.execute(f'DELETE FROM {table}' + where, (ARTICLE,))
+        elif fault == 'deleted':
+            cursor = conn.execute(f'DELETE FROM {deletions.table()} WHERE kind=%s AND resource_id=%s',
+                                  ('article', ARTICLE))
+        else:
+            statement, args = {
+                'fingerprint': ("payload=jsonb_set(payload,'{fingerprint}',to_jsonb(%s::text))", ('f' * 64,)),
+                'resource_type': ("payload=jsonb_set(payload,'{resource_type}',to_jsonb(%s::text))", ('repo',)),
+                'actor': ('actor=%s', (ACTOR,)),
+                'resource_id': ('subject=%s', ('article_444444444444',)),
+                'completed': ("state='queued',ended_at=NULL", ()),
+            }[fault]
+            cursor = conn.execute(f'UPDATE {table} SET {statement}' + where, (*args, ARTICLE))
+        assert cursor.rowcount == 1

@@ -134,8 +134,6 @@ def _matches_query(
         else {}
     )
     status = stripped_text(attributes.get("status"))
-    if not query.statuses and status.casefold() == "deleted":
-        return False
     if query.projects and query.projects.isdisjoint(stripped_text(value) for value in attributes.get("project_ids") or ()):
         return False
     if query.statuses and status not in query.statuses:

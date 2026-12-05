@@ -32,6 +32,14 @@ def _feature_records(*, read_only):
         yield from records(read_only=True) if read_only else records()
 
 
+def _live_index_snapshot(read):
+    from .deleted_identity_boundary import deleted_resource_keys
+    snapshot = read()
+    records = snapshot.get("records") or []
+    deleted = deleted_resource_keys((row["resource_type"], row["resource_id"]) for row in records)
+    return {**snapshot, "records": [row for row in records if (row["resource_type"], row["resource_id"]) not in deleted]}
+
+
 def live_permission_records(service) -> PermissionRecords:
     return PermissionRecords(
         users=get_portal_access_store().snapshot().get("users") or {},
@@ -41,7 +49,7 @@ def live_permission_records(service) -> PermissionRecords:
         owned=society().live_resident_workspaces(),
         workspace_records=get_workspace_store().descriptors().values(),
         feature_records=_feature_records(read_only=False),
-        index_snapshot=service._index().authorization_snapshot,
+        index_snapshot=lambda: _live_index_snapshot(service._index().authorization_snapshot),
     )
 
 
@@ -55,5 +63,5 @@ def readonly_permission_records(*, resident_workspaces, index_snapshot) -> Permi
         owned=resident_workspaces(),
         workspace_records=(),
         feature_records=_feature_records(read_only=True),
-        index_snapshot=index_snapshot,
+        index_snapshot=lambda: _live_index_snapshot(index_snapshot),
     )

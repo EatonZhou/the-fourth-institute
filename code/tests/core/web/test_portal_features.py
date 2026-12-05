@@ -176,7 +176,7 @@ def test_web_lifespan_registers_durable_work_on_every_start(monkeypatch):
     :module: platform.core
     :design: decision_86aed2f0e8c7
     """
-    from management_portal.resources import business_tasks_runtime as runtime
+    from management_common.tasks import runtime
 
     started = []
     monkeypatch.setattr(runtime, "_HANDLERS", {})
@@ -344,7 +344,6 @@ def test_telepus_management_access_flags_follow_feature_installation(features, m
 
     monkeypatch.setattr(permission_system, "allows", lambda _actor, _name, _args=None: True)
     monkeypatch.setattr(permission_system, "user_category", lambda _actor: "portal_admin")
-    monkeypatch.setattr(permission_system, "mode", lambda: "open")
     monkeypatch.setattr('management_portal.web.http_responses._serve_json', lambda _request, _status, payload: payload)
     monkeypatch.setattr('management_portal.web.web_accounts._PORTAL_ACCESS', SimpleNamespace(user=lambda _actor: {'status': 'active'}))
     monkeypatch.setattr('management_portal.identity.user_avatar.get_user_avatar', lambda _actor: '')

@@ -314,13 +314,3 @@ plans:
     suggested_after: []
     cost_level: high
     cost: 需要迁移已有恢复记录，并验证并发处理、完成后清理和故障恢复。
-
-  - id: plan_d2359e5f19fb
-    title: Plan 增加“已实现”状态，知识库直接区分进行中、已实现和已过时
-    status: proposed
-    source: {ref: plan_d2359e5f19fb, version: '3'}
-    modules: [resources.types, web.workflows, interface.content]
-    depends_on: []
-    suggested_after: []
-    cost_level: medium
-    cost: 需要协调知识条目状态的保存、修改和展示，并核对已有条目的显示。

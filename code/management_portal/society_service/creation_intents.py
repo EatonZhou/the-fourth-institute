@@ -5,6 +5,7 @@ import hashlib
 import json
 from datetime import datetime, timezone
 
+from management_common.tasks.schema import task_table as tasks
 from management_common.portal.database import _database_schema
 from management_common.tasks import store
 from management_portal.resources.creation import creation_operation_key
@@ -45,10 +46,6 @@ def subject(snapshot):
 
 def journals():
     return f'"{_database_schema("directory_lifecycle")}".resource_creations'
-
-
-def tasks():
-    return f'{store.schema()}.tasks'
 
 
 def intent_rows():
@@ -423,6 +420,6 @@ def _mark_review(conn,key,reason):
 
 
 def register_handlers():
-    from management_portal.resources.business_tasks import register
+    from management_common.tasks.business_tasks import register
     register(FORK_TASK, check_creation_deadline, expire_creation_deadline)
     register(LINEAGE_TASK, check_creation_deadline, expire_creation_deadline)

@@ -234,11 +234,10 @@ def run_search_job(search_id: str, surface: str, generation: int) -> None:
             raise ValueError('service Invocation current-generation flag is missing')
 
     def superseded() -> None:
-        current = semantic_search_jobs.search_by_id(surface, search_id) or {}
-        if (run_generation(current) == generation and current.get('status') in ('running','queued','done')
-                and not current.get('deleted')):
+        current = semantic_search_jobs.search_by_id(surface, search_id)
+        if current and run_generation(current) == generation and current.get('status') in ('running','queued','done'):
             return
-        cancel_run(job, deleted=bool(current.get('deleted')))
+        cancel_run(job, deleted=current is None)
 
     try:
         reconcile_previous_generation(job)
@@ -380,7 +379,7 @@ def run_search_job(search_id: str, surface: str, generation: int) -> None:
         try:
             if not (trusted and receipt.get('fenced')):
                 if cancelled_by_owner:
-                    cancel_run(job, deleted=bool((semantic_search_jobs.search_by_id(surface, search_id) or {}).get('deleted')))
+                    cancel_run(job, deleted=semantic_search_jobs.search_by_id(surface, search_id) is None)
                 else:
                     invocation.fail_shared_search_invocation(job=job, surface=surface, plan_fingerprint=plan_fingerprint)
         except Exception as terminal_exc:

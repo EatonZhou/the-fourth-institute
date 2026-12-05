@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 67
+  number: 68
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-12-05T04:54:45Z"
+  updated_at: "2026-12-05T13:47:53Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -18,7 +18,7 @@ metaness: 3
 ai_generated: false
 links:
   source:
-  - /opt/tfi/the-fourth-institute-dev/code/tests/core/resources/test_domain_storage_migration.py
+  - /opt/tfi/the-fourth-institute-dev/code/tests/core/resources/test_domain_identity_storage.py
   - /opt/tfi/the-fourth-institute-dev/code/tests/core/management_common/test_portal_database_factory.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/permission_system/access/identity_store.py
   - /opt/tfi/the-fourth-institute-dev/code/management_common/domain_database.py
@@ -100,7 +100,7 @@ Portal 自己产生和修改的业务数据与运行数据，都以 PostgreSQL �
 
 ## 设计点
 
-- **Portal 依赖的数据都在 PostgreSQL 中，`/share/Meta` 已于 2026-10-13 删除。** `/share/Meta` 是 Portal 使用数据库之前存放登记和状态的位置；其中的数据已迁入负责者的 schema（见“从 `/share/Meta` 迁入数据库的数据”）。新增的登记和状态同样写入负责者的 schema，不在文件系统中另建登记目录。
+- **各领域在 PostgreSQL 中保存登记与状态。** 新增的登记和状态同样写入负责者的 schema，不在文件系统中另建登记目录。
 - **负责数据的组件不因存储位置变化而改变。** 新建表、移动文件或复用稳定 ID 都不改变负责者；只有领域契约明确迁移、并提供恢复方案时，负责者才改变。
 - **修改数据必须调用负责者的接口。** Portal Web、后台脚本和其他服务不直接更新别的领域的表；负责者的接口负责权限、输入规范化、版本冲突、通知和一致性。
 - **查询副本能从权威来源重建，不能反向覆盖来源。** 搜索索引、页面摘要和聚合状态可以跨领域组合，但必须能追溯到权威来源；过期时失效并重建。
@@ -233,9 +233,8 @@ sequenceDiagram
 
 文件观察器把路径变化交给资源适配器，适配器重新读取、校验和鉴权后更新 ResourceService 的投影，并保存来源指纹；漏掉事件时由定期协调比较指纹，进程重启时再扫描一次。观察流程见 decision_f55bac7fc199，共享文件的锁和原子替换见 decision_0e043d5f81be；两者都不改变文件数据的负责者。
 
-## 从 `/share/Meta` 迁入数据库的数据
+## 登记与领域状态
 
-Portal 原先放在 `/share/Meta` 中的登记和状态已经迁入 PostgreSQL，运行路径不从旧目录回退、双写或自动导入。迁入数据库是历史来源，不表示所有数据现在都属于 ResourceService 的登记文档：资源描述由 ResourceService 管理，Article 编译设置与报告、语义搜索任务已由具名领域表管理；Project 等登记仍由其正式负责者按登记协议访问，不能由旧目录位置推断新的写入权限。当前所有权以上文“数据负责者地图”和对应领域规范为准。
 
 `resource_registry` 只承担仍由登记协议管理的文档与修订，不是跨领域通用状态容器。旧文件和旧一次性迁移脚本不作为当前的查询、写入或恢复入口。
 
@@ -243,7 +242,6 @@ Article 编译出的 PDF 与 LaTeX 缓存可以随时重新编译，不属于登
 
 Resident 删除时写一条删除记录并删除身份行，对话、Agent 与 Trace 保留（decision_0f57656a2acd、decision_a09704861d9f）。
 
-2026-10-13 检查确认 Portal 代码与运行进程、共享 Skill、共享 Agent 和备份服务都不再读写 `/share/Meta` 后，整个目录已删除（weihao 2026-10-13）。删除时目录里只剩已迁移数据的旧副本、旧的 `agent_port` 包、`knowledge_board`、`project_board`、`todo_board` 等旧看板代码，以及 MindFlow 排版用的 `mindflow_tags.typ`；需要查看时从 2026-10-12 的 content 备份快照恢复。Host 属性文件中指向 `agent_port` 的入口同日删除，Agent 读取 Project 与标签登记使用 HATG ISA `GetProject`、`GetKnowledgeTags`。Project 登记中的 `tag_vocab` 是全部 Project 共用的知识标签，用 `GetKnowledgeTags` 与 `UpdateKnowledgeTags` 读取和修改（decision_6591e7793116），`add-mindflow-tag`、`rename-mindflow-tag`、`delete-mindflow-tag` 使用这两条指令；Project 改名使用 `RenameProject`，`rename-project` 调用这条指令。
 
 ## 结构版本的权威来源
 

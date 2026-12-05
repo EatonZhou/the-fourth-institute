@@ -110,7 +110,7 @@ class SearchStore:
                     deletions.enqueue_cleanup(connection,"SocietyService","delete-search:"+search,
                                               objects=[obj],
                                               actor=obj["created_by"],subject=search)
-            task_store.clear_subject_input(connection, storage.KIND, targets, cancel_open=True)
+            _clear_run_inputs(connection, targets, cancel_open=True)
         self._local.changed.update([*identifiers, *targets])
 
     def save(self, job):
@@ -221,12 +221,24 @@ def fingerprint():
             ON t.kind=%s AND t.task_id=j.current_task_id""",(storage.KIND,)).fetchone()[0]
 
 
+def _clear_run_inputs(connection, subjects, *, cancel_open=False):
+    removed = {"payload": [("input",)]}
+    changed = 0
+    if cancel_open:
+        changed = task_store.record(connection, storage.KIND,
+            match=task_store.Match(subjects=subjects, states=task_store.OPEN_STATES),
+            cancelled_at=task_store.NOW, values={"next_attempt_at": task_store.WAKE}, remove=removed)
+    remaining = task_store.Match(subjects=subjects, present=("payload", "input"),
+                                 states=task_store.FINAL_STATES if cancel_open else None)
+    return changed + task_store.record(connection, storage.KIND, match=remaining, remove=removed)
+
+
 def delete_run_inputs(search_ids: Iterable[str]) -> int:
     targets = sorted(set(search_ids) - {''})
     if not targets:
         return 0
     with database().transaction() as connection:
-        return task_store.clear_subject_input(connection, storage.KIND, targets)
+        return _clear_run_inputs(connection, targets)
 
 
 def dropped_search_ids(before: Iterable[Mapping], after: Iterable[Mapping]) -> set[str]:
@@ -263,7 +275,7 @@ def fence_unprepared(conn, actor, surface, search_id, generation, reason, error)
     if state["state"] == "succeeded":
         raise ValueError("Completed search has no unprepared invocation to terminate")
     terminal = "failed" if reason == "failed" else "cancelled"
-    task_store.record(conn, storage.KIND, storage.task_id(search_id, generation), states=task_store.OPEN_STATES,
+    task_store.record(conn, storage.KIND, storage.task_id(search_id, generation), match=task_store.Match(states=task_store.OPEN_STATES),
                       terminal=terminal, cancelled_at=task_store.NOW if terminal == "cancelled" else None,
                       values={"last_error": error})
     return terminal

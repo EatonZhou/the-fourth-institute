@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from management_common.tasks.schema import task_table
 from management_common.tasks import store as task_store
 
 from management_common.canonical_json import canonical_json
@@ -43,11 +44,6 @@ class RegistrationEvidenceConflict(ValueError):
     def __init__(self, fields):
         self.fields = fields
         super().__init__('Original registration ledger conflicts with recovery evidence')
-
-
-def task_table():
-    from management_common.tasks.schema import schema
-    return schema() + ".tasks"
 
 
 class ResourceRegistrationStore:
@@ -152,7 +148,7 @@ class ResourceRegistrationStore:
     def record_failure(self, resource_id, error):
         """Keep the reserved identity retryable until the owning deadline or cancellation."""
         with self._database.transaction() as conn:
-            task_store.record(conn, "resource-registration", subjects=[resource_id], states=("queued", "running"),
+            task_store.record(conn, "resource-registration", match=task_store.Match(subjects=[resource_id], states=("queued", "running")),
                               values={"last_error": error})
 
     def complete(self, resource_id, *, connection=None):
@@ -177,5 +173,5 @@ class ResourceRegistrationStore:
                 actual=conn.execute(f"SELECT scope_id FROM {alloc} WHERE resource_id=%s",(resource_id,)).fetchone()
                 if actual['scope_id']!=scope:
                     raise ValueError("Registration allocation belongs to a different scope")
-            task_store.record(conn, "resource-registration", subjects=[resource_id], states=("queued", "running"),
+            task_store.record(conn, "resource-registration", match=task_store.Match(subjects=[resource_id], states=("queued", "running")),
                               terminal="succeeded", values={"last_error": ""})

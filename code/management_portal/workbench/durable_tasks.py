@@ -1,7 +1,7 @@
 """Handlers for leased Workbench jobs. Only business identifiers enter the queue."""
 from datetime import timedelta
 
-from management_portal.resources import business_tasks
+from management_common.tasks import business_tasks
 from management_portal.resources.projection_release_store import TASK_KIND as RELEASE, enqueue_release
 
 from .generation_storage import GENERATION

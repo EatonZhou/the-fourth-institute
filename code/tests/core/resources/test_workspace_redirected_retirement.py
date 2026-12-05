@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 from management_common.directory import dependencies as deps
+from management_portal.resources.directory.identity_lifecycle import directory_plan
 from management_portal.society_service.state_store import get_lineage_data_store
 from tests.support.workspace_rename_test_support import WID
 from tests.support.resident_creation_test_support import future_creation_store, resident_domain, _new_session_payload
@@ -37,7 +38,7 @@ def test_formal_retirement_preserves_link_target_and_records_no_cleanup(workspac
     link, target, directory = redirect(workspace)
     before = (link.lstat().st_ino, target.stat().st_ino)
     result = call(workspace).raise_for_error()
-    assert result['attributes']['status'] == 'deleted'
+    assert result['deletion']['kind'] == 'workspace' and result['deletion']['resource_id'] == WID
     assert result['attributes']['directory_retirement']['reason'] == 'preserve_files'
     assert workspace.store.rows([WID]) == {}
     assert workspace.call('ResolveResource', {'address': WID}).status == 'failed'
@@ -46,7 +47,7 @@ def test_formal_retirement_preserves_link_target_and_records_no_cleanup(workspac
     assert link.is_symlink() and (link.lstat().st_ino, target.stat().st_ino) == before
     assert (directory / 'shared.txt').read_text() == 'keep every byte'
     with workspace.store.database.read() as connection:
-        plan = connection.execute(f'SELECT plan FROM {deps.schema()}.identity_retirements WHERE identity=%s', (WID,)).fetchone()['plan']
+        plan = directory_plan(connection, WID)['plan']
         assert plan['actor'] == 'alice' and plan['cleanup_ids'] == []
         assert plan['resource_ids'] == [WID]
         assert plan['binding_count'] == 0 and plan['retired_nested_count'] == 0
@@ -97,7 +98,7 @@ def test_retirement_rolls_back_when_metadata_owner_fails(workspace, monkeypatch)
     assert 'metadata owner failure' in result.error['message'], result.to_payload()
     assert workspace.store.rows([WID])
     with workspace.store.database.read() as connection:
-        assert not connection.execute(f'SELECT 1 FROM {deps.schema()}.identity_retirements WHERE identity=%s', (WID,)).fetchone()
+        assert directory_plan(connection, WID) is None
     assert link.is_symlink() and directory.is_dir()
 
 
@@ -162,7 +163,7 @@ def test_ordinary_unregister_never_falls_back_to_preservation(workspace):
     assert result.status == 'failed' and 'symbolic link' in result.error['message']
     assert workspace.store.rows([WID]) and link.is_symlink() and directory.is_dir()
     with workspace.store.database.read() as connection:
-        assert not connection.execute(f'SELECT 1 FROM {deps.schema()}.identity_retirements WHERE identity=%s', (WID,)).fetchone()
+        assert directory_plan(connection, WID) is None
 
 
 def test_explicit_preservation_also_keeps_a_canonical_directory(workspace):

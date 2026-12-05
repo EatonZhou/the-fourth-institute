@@ -3,7 +3,7 @@ from urllib.error import HTTPError
 from uuid import uuid4
 
 from management_common.tasks.attempts import current_attempt
-from management_portal.resources import business_tasks, business_tasks_runtime
+from management_common.tasks import business_tasks, runtime as business_tasks_runtime
 from . import outbound_tasks as outbound
 from .telegram_format import split_telegram_text
 
@@ -100,8 +100,7 @@ def _send(adapter, job):
         if _invalid(conn, job):
             outbound.transition(conn, job, state="failed", error="binding_changed")
             return
-        marked = outbound.tasks.record(conn.raw, KIND, job["task_id"], attempt=job, uncancelled=True,
-                                       unless_progress={"dispatch_started": True},
+        marked = outbound.tasks.record(conn.raw, KIND, job["task_id"], match=outbound.tasks.Match(attempt=job, uncancelled=True, unless_progress={"dispatch_started": True}),
                                        merge={"progress": {"dispatch_started": True}})
         if not marked:
             return 1

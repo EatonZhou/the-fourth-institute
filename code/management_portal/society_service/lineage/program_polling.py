@@ -146,6 +146,30 @@ def poll_all_system_events(
             except errors as exc:
                 failure(lineage_id, exc)
 
+    # A stranded receipt can be the only work in a Lineage. In particular
+    # a held event has no authority to redispatch the original instruction.
+    from ..state_store import get_lineage_data_store
+    from ..graph import delivery_budget
+    from . import effect_script_journal, execution_authority
+    with get_lineage_data_store().database.read() as connection:
+        overdue = connection.execute("""
+            SELECT DISTINCT lineage_id, 'wire' AS kind FROM wire_delivery_receipts
+            WHERE status='reserved' AND reserved_at < now()-interval '1 day'
+            UNION ALL SELECT DISTINCT lineage_id, 'effect' FROM effect_work
+            WHERE coalesce(checkpoint_json->>'updated_at',checkpoint_json->>'started_at')::timestamptz
+                  < now()-interval '1 day'""").fetchall()
+    for row in overdue:
+        if shutdown_requested():
+            break
+        try:
+            if row["kind"] == "effect":
+                effect_script_journal.settle_stale_unknown_calls(row["lineage_id"])
+            else:
+                with execution_authority.execution_authority(row["lineage_id"]):
+                    delivery_budget.reconcile(row["lineage_id"])
+        except errors as exc:
+            failure(row["lineage_id"], exc)
+
     for lineage_id in recovery_lineage_ids(include_observations=not recovery_only):
         if shutdown_requested():
             stopped = True
@@ -245,8 +269,6 @@ def _runtime_lineage(clean_id: str, *, ports: ProgramPollingPorts) -> tuple[dict
     try:
         definition = ports.lineage_catalog_store().get(clean_id)
     except KeyError:
-        return None, "missing"
-    if definition.get("deleted_at"):
         return None, "missing"
     return definition, ""
 

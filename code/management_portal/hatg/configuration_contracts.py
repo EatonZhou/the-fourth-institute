@@ -46,9 +46,7 @@ PRESET_LABELS = {
     "custom": "自定义",
 }
 
-# Retention periods in days: (minimum, maximum, default). Harness evidence must
-# cover the longest Harness evaluation window (a challenger runs up to 21 days;
-# the offline replay reads 14), so a shorter period would starve evaluations.
+# Unreferenced Harness tool artifacts: (minimum, maximum, default) days.
 RETENTION_DAYS = {
     'harness_retention_days': (21, 365, 30),
 }

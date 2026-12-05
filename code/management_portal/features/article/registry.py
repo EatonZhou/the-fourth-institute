@@ -288,3 +288,10 @@ def reconcile_moved_article_root(article_id: str, source: Path, target: Path, *,
                 updated['canonical_root'] = str(target)
             writer.put(ARTICLE_COLLECTION, article_id, updated)
     return {'id': article_id, 'changed': True}
+
+
+def content_roots():
+    for row in load_article_records():
+        for root in row.get("roots", ()):
+            if root.get("path"):
+                yield row["id"], Path(root["path"])

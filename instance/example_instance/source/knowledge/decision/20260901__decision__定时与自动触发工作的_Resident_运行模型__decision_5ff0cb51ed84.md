@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-01'
 version:
-  number: 50
+  number: 51
   created_at: "2026-09-01"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-12-05T09:25:59Z"
+  updated_at: "2026-12-05T13:47:49Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -95,7 +95,7 @@ Portal 中有一类工作不需要人在对话里逐次发起：知识库巡检�
 
 Provider Runtime 更新、日志与测试证据保留都具有独立的定时和手动入口。Resident 发现摘要先判断待写队列与承担者是否空闲，有任务才交给 Resident。后台异常处理通过 Resident 工作失败、Effect 调用失败和脚本失败事件交给明确的处理者，异常处理自身不监听自己的失败以免循环。
 
-Portal System 已退役旧 Resource Backup 的手动、定时与执行入口。备份历史与恢复边界见 decision_b06ae321a668。Portal Pulse 的日、周、月与手动入口迁入 System，保留原 Resident 身份、摘要历史及个人发布记录。
+实例维护者安排数据库与文件备份。备份历史与恢复边界见 decision_b06ae321a668。Portal Pulse 的日、周、月与手动入口迁入 System，保留原 Resident 身份、摘要历史及个人发布记录。
 
 应用适配器使用组件 `client_key` 定位流程端点，正式对象身份仍是资源 ID。Create、ApplyLineageChanges 与 Update 使用同一校验：可以给未标记的组件或连线补上标记，已经存在的非空标记不能改为另一个值，同一图内标记不可重复。改名和移动布局不影响应用绑定；缺失、断线或关闭时返回不可用，不回退到独立的后台调度器。
 

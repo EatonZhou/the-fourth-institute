@@ -40,6 +40,22 @@ def _decode(row):
             for key, value in dict(row).items() if key != "directory_origin"}
 
 
+def needs_transaction_snapshot(owner):
+    """A private write or a fixed MVCC snapshot must read its own catalog.
+
+    A transaction with neither has the same visibility as a fresh committed
+    reader. Check PostgreSQL itself so direct writes and savepoints count.
+    """
+    connection = owner.database._current_connection()
+    if connection is None:
+        return False
+    row = connection.execute(
+        "SELECT pg_current_xact_id_if_assigned() IS NOT NULL OR "
+        "current_setting('transaction_isolation') NOT IN ('read committed','read uncommitted') AS private"
+    ).fetchone()
+    return row["private"]
+
+
 def registrations(provider=None):
     # Within a provider, owned login/service accounts list before api_profile
     # routes, so a later-added login account sits next to its siblings.
@@ -52,7 +68,7 @@ def registrations(provider=None):
                              "ORDER BY kind='api_profile',created_at,account_id", (provider, provider))
             return [_decode(row) for row in rows]
 
-    if db._current_connection() is not None:
+    if needs_transaction_snapshot(owner):
         return read()
     value = _registrations_cache.read(("list", db.dsn, provider), (f"{db.schema}:account_catalog:*",),
                                       read, clock=generations(db.dsn))
@@ -69,7 +85,7 @@ def registration(account_id):
     def read():
         with owner.read() as c:
             return _decode(c.execute("SELECT * FROM registrations WHERE account_id=%s", (account_id,)).fetchone())
-    if db._current_connection() is not None:
+    if needs_transaction_snapshot(owner):
         return read()
     key = f"{db.schema}:account_catalog:{account_id}"
     return deepcopy(_registrations_cache.read((db.dsn, account_id), (key,), read, clock=generations(db.dsn)))

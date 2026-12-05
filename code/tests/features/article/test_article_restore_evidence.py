@@ -3,11 +3,13 @@
 :module: workflow.article
 :importance: P1
 """
-from tests.support.article_restore_evidence_test_support import ACTOR, ARTICLE, FIELDS, OPERATION, RESIDENT, SELECTOR, history_page
+from tests.support.article_restore_evidence_test_support import ACTOR, ARTICLE, RESIDENT, SELECTOR, history_page
 from copy import deepcopy
 import json
 
 import pytest
+from management_common.state import deletions
+from tests.support.article_restore_evidence_test_support import register_original_article, change_registration_evidence
 
 from management_portal.resources.registration import ResourceRegistrationStore
 
@@ -26,10 +28,9 @@ def evidence(monkeypatch):
         calls.append((resident_id, actor, selectors))
         return deepcopy(page)
     monkeypatch.setattr(resident_deleted_history, 'read_history', read)
-    store = ResourceRegistrationStore()
-    store.reserve('article', FIELDS, actor=RESIDENT, operation_id='RegisterResource:' + OPERATION, allocate=lambda: ARTICLE)
-    store.complete(ARTICLE)
-    store.forget(ARTICLE)
+    register_original_article()
+    with ResourceRegistrationStore()._database.transaction() as conn:
+        deletions.record(conn, 'article', ARTICLE, cause='old-delete', deleted_by=ACTOR)
     return article_restore, page, calls
 
 
@@ -91,17 +92,8 @@ def test_history_permission_failure_is_not_replaced_by_article_authority(evidenc
 
 @pytest.mark.parametrize('fault', ['missing', 'actor', 'payload', 'type', 'resource', 'unfinished', 'not_deleted'])
 def test_registration_ledger_must_independently_match(evidence, fault):
-    store = ResourceRegistrationStore()
-    table = 'resource_registration_operations'
-    # Isolated fixture DB: corrupt one field to model independent conflicting proof.
-    with store._database.transaction() as conn:
-        if fault == 'missing':
-            conn.execute(f'DELETE FROM {table}')
-        else:
-            field, value = {'actor': ('actor', ACTOR), 'payload': ('fingerprint', 'f' * 64),
-                'type': ('resource_type', 'repo'), 'resource': ('resource_id', 'article_444444444444'),
-                'unfinished': ('completed', False), 'not_deleted': ('deleted', False)}[fault]
-            conn.execute(f'UPDATE {table} SET {field}=%s', (value,))
+    change_registration_evidence({'payload': 'fingerprint', 'type': 'resource_type', 'resource': 'resource_id',
+                                  'unfinished': 'completed', 'not_deleted': 'deleted'}.get(fault, fault))
     with pytest.raises((KeyError, ValueError)):
         read(evidence)
 

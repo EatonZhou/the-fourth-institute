@@ -43,7 +43,7 @@ def wall_project(tmp_path, monkeypatch):
         def is_active(self, actor):
             return bool(actor and actor != "outsider")
     monkeypatch.setattr(wall, "get_portal_access_store", lambda: Access())
-    from management_portal.resources import business_tasks_store
+    from management_common.tasks import store as business_tasks_store
     business_tasks_store.install()
     monkeypatch.setattr(society_service, "get_society_service", lambda: SimpleNamespace(resident=SimpleNamespace(
         get_resident_states=lambda resident_ids, actor: {"items": []},

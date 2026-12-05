@@ -72,7 +72,7 @@ def test_a_broken_codex_on_path_is_left_alone_while_portal_prepares_its_own(monk
     之后后台和登录都使用 Portal 准备的 Codex。
     """
     from management_common.site import config as site_config
-    from management_portal.resources import business_tasks
+    from management_common.tasks import business_tasks
     from management_portal.execution.accounts import login as account_login; from management_portal.execution.providers import candidate as provider_candidate
     monkeypatch.setattr(site_config, "read_site_config", lambda: {})
     monkeypatch.setattr(updates, "RUNTIMES", tmp_path / "runtimes")
@@ -121,7 +121,7 @@ def test_a_broken_codex_on_path_is_left_alone_while_portal_prepares_its_own(monk
 
 
 def test_preparation_publishes_phase_before_blocking_work(monkeypatch, tmp_path):
-    from management_portal.resources import business_tasks
+    from management_common.tasks import business_tasks
     observed = []
 
     def observe(expected):
@@ -150,7 +150,7 @@ def test_preparation_publishes_phase_before_blocking_work(monkeypatch, tmp_path)
 
 
 def test_missing_runtime_preparation_can_retry(monkeypatch, tmp_path, caplog):
-    from management_portal.resources import business_tasks
+    from management_common.tasks import business_tasks
     runtime = Mock()
     runtime.stage.side_effect = [RuntimeError("private download details"), tmp_path / "runtime"]
     monkeypatch.setattr(updates, "STATE_ROOT", tmp_path)

@@ -33,6 +33,6 @@ def install_mutation_provider(service: "ResourceService") -> None:
             semantic_search_jobs.delete_search(record["surface"], {
                 "search_id": resource_id, "project": record.get("project", ""),
             }, actor)
-        return canonical_record(resource_id, {**record, "deleted": True, "status": "deleted"})
+        return canonical_record(resource_id, {"deleted": True})
 
     service.register_mutation_provider("search", unregister=unregister)

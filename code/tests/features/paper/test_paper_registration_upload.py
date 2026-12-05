@@ -445,10 +445,3 @@ def test_a_paper_is_related_only_to_registered_projects(tmp_path, isolated_porta
             manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
             updated = store.update_paper(paper["id"], {"title": "Journal Paper (revised)"})
         assert updated["project_ids"] == ["AI员工"]
-
-
-def test_legacy_draft_cannot_dispatch_without_verified_admission(monkeypatch):
-    run = mock.Mock()
-    monkeypatch.setattr(paper_registration, "_run_paper_registration_draft", run)
-    assert paper_registration.run_draft("paper-upload-0123456789ab", {"legacy": True}) > 0
-    run.assert_not_called()

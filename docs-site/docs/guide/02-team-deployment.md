@@ -140,7 +140,7 @@ TFI Portal 为团队内置了一整套“多账号池与防断档”机制，强
 
 - **权限方案（PAR 引擎）**：
   - 由主体树（P）、动作树（A：`@viewer < @contributor < @admin`）和资源树（R）组成；
-  - 常用指令：`GetPermissionSystem`、`SetPermissionSystemEnabled`、`ListPermissionSchemes`、`CreatePermissionEntry`、`UpdatePermissionEntry`、`DeletePermissionEntry`、`GetEffectivePermissions`。
+  - 常用指令：`GetPermissionSystem`、`ListPermissionSchemes`、`CreatePermissionEntry`、`UpdatePermissionEntry`、`DeletePermissionEntry`、`GetEffectivePermissions`。
   - 管理员保底规则：无论启用哪套方案，Portal 管理员始终拥有列出方案和切换回可用方案的保底权限，避免误配锁死。
 - **账号池与调度控制**：
   - `ListProviderAccounts` / `UpdateProviderAccount` 读取并调整实时并发上限、派发间隔、Close 阈值和是否允许使用附加付费 credits；

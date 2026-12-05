@@ -1,6 +1,7 @@
 """The adapter layer: queues adapter refreshes, finds the sources that changed and
 applies the adapters' scans to the store."""
 from __future__ import annotations
+from management_common.feature_contributions import contributions
 from management_common.runtime_configuration import configuration
 
 import json
@@ -143,12 +144,17 @@ class AdapterLayer:
         self._content_files = None
         if start_worker:
             if configuration().watch_filesystem:
-                content_types = {"article", "repo"}.intersection(
-                    kind for adapter in self.adapters.values() for kind in adapter.resource_types
-                )
-                if content_types:
+                indexed_types = {kind for adapter in self.adapters.values() for kind in adapter.resource_types}
+                providers = {kind: discover for kind, discover in contributions("resource.content_roots")
+                             if kind in indexed_types}
+                if providers:
                     from management_portal.notifications.content_files import RegisteredFileEvents
-                    self._content_files = RegisteredFileEvents(content_types)
+
+                    def discover_roots(types):
+                        for kind in types:
+                            yield from providers[kind]()
+
+                    self._content_files = RegisteredFileEvents(set(providers), discover_roots)
                 self._file_detector = RecursiveFileChangeWatcher(
                     self._watch_roots,
                     self._handle_file_change,

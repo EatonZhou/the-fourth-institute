@@ -187,4 +187,4 @@ def test_unattributed_usage_counts_a_range_once_when_counters_race(scheduler, mo
     second.join(10)
 
     assert counts == {"first": 1, "second": 0}
-    assert scheduler.usage_watermark("self_started_usage:claude:race") == "2026-10-16T01:00:05Z"
+    assert scheduler.usage_watermarks(["self_started_usage:claude:race"])["self_started_usage:claude:race"] == "2026-10-16T01:00:05Z"

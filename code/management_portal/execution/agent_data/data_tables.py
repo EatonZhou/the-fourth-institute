@@ -98,6 +98,8 @@ def initialize_agent_data(connection: Any) -> None:
             CREATE INDEX segments_execution_idx
                 ON segments(execution_id, finished_at, segment_id)
                 WHERE execution_id <> '';
+            CREATE INDEX segments_compressed_source_keys_idx ON segments USING gin(compressed_source_keys)
+                WHERE compressed_source_keys IS NOT NULL;
             CREATE TABLE segment_relations (
                 relation_type TEXT NOT NULL CHECK (
                     relation_type IN (
@@ -202,6 +204,8 @@ def initialize_agent_data(connection: Any) -> None:
                 created_at TIMESTAMPTZ NOT NULL,
                 FOREIGN KEY (provider_session_ref) REFERENCES provider_sessions(provider_session_ref)
             );
+            CREATE INDEX executions_provider_activity_idx ON executions(provider, finished_at, provider_session_ref)
+                WHERE provider_session_ref IS NOT NULL;
             CREATE UNIQUE INDEX executions_accepted_session_idx ON executions(provider_session_ref,agent_id) WHERE input_accepted IS NOT NULL;
             CREATE INDEX executions_agent_time_idx
                 ON executions(agent_id, created_at, execution_id);

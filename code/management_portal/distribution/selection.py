@@ -372,8 +372,6 @@ class _ExportScope:
         selected_lineages = {row["lineage_id"] for row in self.rows.get(("society", "lineages"), [])}
         for row in self.source.rows("workspace", "workspaces", predicates={
                 "workspace_id": workspace_ids, "owner_id": selected_lineages}):
-            if row.get("deleted_at"):
-                continue
             lid = row.get("owner_id")
             if lid in selected_lineages:
                 area, base = self._lineage_location(lid)

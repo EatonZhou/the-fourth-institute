@@ -191,11 +191,11 @@ def _candidates(store, connection, events, after, previous, end, actions, global
     return ids, previous if more else end, None, more, False
 
 
-def page(actor, cursor, implementation, mode):
+def page(actor, cursor, implementation):
     if cursor is not None and not isinstance(cursor, dict):
         raise ValueError("Invalid Paper permission cursor")
     cursor = cursor or {}
-    base = [1, actor, mode]
+    base = [1, actor, "par"]
     if implementation is None:
         key = _fingerprint(base)
         return _finish({"policy": key}, reset=cursor.get("policy") != key)

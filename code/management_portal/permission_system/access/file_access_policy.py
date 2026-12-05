@@ -37,7 +37,7 @@ def require_identity(actor, *, descriptors=None):
             resident = (descriptors.get(identity.id) if descriptors else resource_facts().descriptors().get(identity.id))
         except KeyError:
             resident = None
-        if not resident or resident.get('status') == 'deleted':
+        if not resident:
             raise PermissionError('An active authenticated Resident is required')
     return identity
 

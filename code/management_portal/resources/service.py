@@ -620,8 +620,7 @@ class ResourceService(SocietyFacts):
 
         Only built-in instances follow the code here; a custom scheme's
         instance is never generated again at startup
-        (``complete_permission_instance`` only brings it up to date).  With
-        the permission system off too.  Returns ``{scheme_id: report}`` in the
+        (``complete_permission_instance`` only brings it up to date).  Returns ``{scheme_id: report}`` in the
         shape of ``merge_permission_sources``, or None when nothing changed.
         """
         return service_permissions.ensure_permission_instance(
@@ -647,7 +646,7 @@ class ResourceService(SocietyFacts):
 
         Resources written outside a shared transaction sync after commit; this
         repairs any sync that did not run.  It keeps every row, hand-written
-        ones included, and never generates.  With the permission system off too.
+        ones included, and never generates.
         """
         return service_permissions.complete_permission_instance(
             self, max_removed=ResourceService.PERMISSION_COMPLETE_MAX_REMOVED,

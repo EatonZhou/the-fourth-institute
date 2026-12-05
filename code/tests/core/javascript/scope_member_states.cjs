@@ -21,7 +21,7 @@ const {chromium} = require(path.resolve(__dirname, "../../../management_portal/f
         escapeHtml: x => String(x ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),
         loadAsset: async () => {}, mountIcons() {}, elementOf: element => element, randomUUID: () => 'fixture',
       };
-      window.PortalIdentity = {permissionSystemOff: async () => false, load: async () => {}, username: () => 'fixture'};
+      window.PortalIdentity = {load: async () => {}, username: () => 'fixture'};
       window.PortalUI = {toast() {}, createDialogController: options => ({
         open: () => options.onOpen(), close: () => options.onClose(), destroy() {},
       })};

@@ -26,13 +26,10 @@ def initialize(engineering):
     from management_portal.distribution.initialization import initialize as apply_defaults
     from scripts.portal_content_install import install_engineering_content
 
-    from scripts.migrations.reorganize_portal_database import migrate_imported_storage
-    from scripts.migrations.imported_projections import install as install_imported_projections
-
     instance = load()
-    migrate_imported_storage(os.environ['PORTAL_DATABASE_URL'])
-    install_imported_projections(os.environ['PORTAL_DATABASE_URL'])
     with psycopg.connect(os.environ['PORTAL_DATABASE_URL'], autocommit=True) as connection:
+        refresh_imported_chat(connection)
+
         def prepare_target(verified_manifest):
             nonlocal manifest, directory_dependencies
             manifest = verified_manifest
@@ -54,6 +51,16 @@ def initialize(engineering):
     result["published_content"] = content
     result["portal_tools"] = content["owners"]["tools"]["tools"]
     return result
+
+
+def refresh_imported_chat(connection):
+    """Bring restored traces up to date before the first service can read them."""
+    from management_portal.execution.agent_data.data_store import AgentDataStore
+
+    store = AgentDataStore()
+    table = f'"{store.database.schema}".chat_message_positions'
+    if connection.execute('SELECT to_regclass(%s)', (table,)).fetchone()[0]:
+        store.bring_chat_current()
 
 
 def initialize_imported_lineages():

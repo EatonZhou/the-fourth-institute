@@ -1,6 +1,6 @@
 import pytest
 from management_portal.features.paper import figures
-from management_portal.resources import business_tasks_store
+from management_common.tasks import store as business_tasks_store
 @pytest.mark.parametrize("kind", ["explanation", "draft"])
 def test_explicit_retry_launches_saved_figure_receipt(kind, isolated_portal_case, monkeypatch):
     from management_portal.features.paper import figure_jobs

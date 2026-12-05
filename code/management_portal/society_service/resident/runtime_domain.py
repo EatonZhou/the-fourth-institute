@@ -303,12 +303,6 @@ def _resident_activity_sort_value(resident: Mapping[str, Any]) -> str:
     )
 
 
-def _resident_is_available(resident: Mapping[str, Any]) -> bool:
-    return not str(resident.get("deleted_at") or "").strip() and str(
-        resident.get("session_state") or ""
-    ).strip().lower() != "deleted"
-
-
 def lineage_identity_record(record: dict[str, Any]) -> dict[str, Any]:
     try:
         lineage_id = resident_lineage.lineage_id(record)
@@ -373,7 +367,6 @@ def managed_derived_residents(
     record: dict,
     registry: dict[str, Any],
     actor: str,
-    include_deleted: bool = False,
 ) -> list[dict[str, Any]]:
     actor_id = canonical_actor_id(actor)
     if not actor_id:
@@ -384,7 +377,6 @@ def managed_derived_residents(
         if isinstance(item, dict)
         and _is_direct_family_resident(record, item)
         and _can_manage_resident(item, actor_id)
-        and (include_deleted or _resident_is_available(item))
     ]
     residents.sort(key=_resident_activity_sort_value, reverse=True)
     return residents

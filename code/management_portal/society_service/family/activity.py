@@ -37,7 +37,7 @@ class _FamilyRead:
         while pending:
             self.load_records(list(pending))
             families = {roster.facade_configuration(self.records[rid]).get("family_id")
-                        for rid in pending & self.facades if not self.records[rid].get("deleted_at")}
+                        for rid in pending & self.facades}
             missing = families - self.rosters.keys() - {None}
             if missing:
                 with self.store.database.read() as connection:
@@ -51,7 +51,7 @@ class _FamilyRead:
         while pending:
             rid = pending.pop()
             record = self.records[rid]
-            if rid in found or not record or record.get("deleted_at"):
+            if rid in found or not record:
                 continue
             found.add(rid)
             if rid in self.facades:

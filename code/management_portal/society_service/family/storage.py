@@ -185,7 +185,7 @@ def hydrate_programs(connection: Any, definitions: dict[str, dict]) -> None:
     # Named columns: a prepared SELECT * breaks on long-lived connections when a column is added.
     rows = connection.execute(f"SELECT {','.join(COLUMNS['families'])} FROM families WHERE lineage_id=ANY(%s)", (list(definitions),)).fetchall()
     families = {row["family_id"]: {key: value for key, value in dict(row).items()
-                                 if key not in {"family_id", "lineage_id", "deleted_at", "created_at", "updated_at"}} for row in rows}
+                                 if key not in {"family_id", "lineage_id", "created_at", "updated_at"}} for row in rows}
     for family in families.values():
         family['role_bindings'] = located_record(family['role_bindings'])
         if family['duty_bindings'] is None:

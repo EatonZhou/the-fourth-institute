@@ -67,12 +67,12 @@ def cancel_search(task_id, payload):
     cancel_shared_search_invocation(
         job=job,
         surface=payload["surface"],
-        deleted=not current or bool(current.get("deleted")),
+        deleted=current is None,
     )
 
 
 def register():
-    from management_portal.resources import business_tasks
+    from management_common.tasks import business_tasks
 
     business_tasks.register(work.SUMMARY, run_summary, expire_summary)
     business_tasks.register(

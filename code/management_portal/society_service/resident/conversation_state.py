@@ -198,8 +198,8 @@ class ConversationProjection:
         stream_id = required_resident_id(resident_id)
         with self.state_store.database.read() as connection:
             row = connection.execute(
-                PROJECTION + ' WHERE resident_id = %s',
-                (stream_id,),
+                PROJECTION,
+                ([stream_id], [stream_id]),
             ).fetchone()
             if row is None:
                 resident = connection.execute(
@@ -254,10 +254,8 @@ class ConversationProjection:
         with self.state_store.database.read() as connection:
             for offset in range(0, len(selected), 500):
                 batch = selected[offset:offset + 500]
-                placeholders = ",".join("%s" for _ in batch)
                 for row in connection.execute(
-                    PROJECTION + f" WHERE resident_id IN ({placeholders})",
-                    batch,
+                    PROJECTION, (batch, batch),
                 ).fetchall():
                     rows[str(row["resident_id"])] = row
                 existing.update(
@@ -397,8 +395,8 @@ class ConversationProjection:
         queue = self.queues([resident_id])[resident_id]
         with self.state_store.database.read() as connection:
             row = connection.execute(
-                PROJECTION + ' WHERE resident_id = %s',
-                (resident_id,),
+                PROJECTION,
+                ([resident_id], [resident_id]),
             ).fetchone()
             if row is None:
                 resident = connection.execute(

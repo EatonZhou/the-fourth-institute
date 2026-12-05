@@ -18,7 +18,7 @@ import unittest
 from unittest.mock import patch
 
 from management_common.process import runtime as process_runtime
-from management_portal.resources.business_tasks import process_is_alive
+from management_common.process.observation import process_is_alive
 from management_portal.features.test_framework import native_executor as native
 from management_portal.features.test_framework.records import RunRecords
 from tests.support.instance_test_support import write_instance
@@ -39,7 +39,7 @@ def until(predicate, timeout=25):
 
 # The fixture only replaces the workload after the real launcher/lock. The
 # actual durable claim and cancellation record are exercised across processes.
-WORKLOAD = "\nimport argparse, os, time\nfrom pathlib import Path\nfrom management_portal.resources.business_tasks import process_identity\nfrom management_portal.features.test_framework.records import RunRecords\nfrom management_portal.features.test_framework import executor, native_executor\ndef run(argv):\n    root = Path(argv[1]); run_id = argv[2]\n    records = RunRecords(root / 'runs.json')\n    record = records.claim(run_id, process_identity())\n    if record is None: return 0\n    with (root / 'claims.log').open('a') as stream: stream.write(str(os.getpid()) + '\\n')\n    while records.get(run_id)['status'] != 'cancelling': time.sleep(.05)\n    records.update(run_id, {'status':'cancelled', 'finished_at':'fixture-terminal'})\n    return 0\nexecutor.main = run\nraise SystemExit(native_executor.main())\n"
+WORKLOAD = "\nimport argparse, os, time\nfrom pathlib import Path\nfrom management_common.process.observation import process_identity\nfrom management_portal.features.test_framework.records import RunRecords\nfrom management_portal.features.test_framework import executor, native_executor\ndef run(argv):\n    root = Path(argv[1]); run_id = argv[2]\n    records = RunRecords(root / 'runs.json')\n    record = records.claim(run_id, process_identity())\n    if record is None: return 0\n    with (root / 'claims.log').open('a') as stream: stream.write(str(os.getpid()) + '\\n')\n    while records.get(run_id)['status'] != 'cancelling': time.sleep(.05)\n    records.update(run_id, {'status':'cancelled', 'finished_at':'fixture-terminal'})\n    return 0\nexecutor.main = run\nraise SystemExit(native_executor.main())\n"
 
 
 class NativeEnvironment(unittest.TestCase):

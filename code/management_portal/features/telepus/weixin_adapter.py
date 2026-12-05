@@ -10,7 +10,7 @@ import time
 from pathlib import Path
 
 from management_common.tasks.attempts import current_attempt
-from management_portal.resources import business_tasks_runtime
+from management_common.tasks import runtime as business_tasks_runtime
 from . import outbound_tasks as outbound
 from management_common.portal.paths import path as portal_path
 from .router_core import RouterCore

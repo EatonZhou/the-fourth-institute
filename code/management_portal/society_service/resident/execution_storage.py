@@ -122,8 +122,10 @@ def pending(value):
     )
 
 
-def read(connection, resident_ids, *, content=True):
+def read(connection, resident_ids, *, content=True, ordering=False):
     fields = 't.*' if content else ','.join('t.' + key for key in COLUMNS if key != 'preparation_json')
+    if ordering:
+        fields += ",t.preparation_json->>'enqueued_at' AS enqueued_at,t.preparation_json->>'prompt_built_at' AS prompt_built_at"
     request_join = ""
     if content:
         from management_portal.execution.transaction_facts import resident_request_table
@@ -138,6 +140,8 @@ def read(connection, resident_ids, *, content=True):
     result = {}
     for row in rows:
         value = unpack(row, content=content)
+        if ordering:
+            value.update({key: row[key] for key in ("enqueued_at", "prompt_built_at") if row[key]})
         value.update(schema='tfi.resident-execution.v1', schema_version=1, resident_id=row['resident_id'],
                      lineage_id=row['lineage_id'] or '', backend=row['backend'] or '', folder_schema='lineage-folder-v3',
                      intake_state='closed' if row['intake_open'] is False else 'open')

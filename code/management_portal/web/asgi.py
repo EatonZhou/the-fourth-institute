@@ -29,7 +29,7 @@ from . import serve_management_portal as portal
 from . import http_auth, http_instance, http_responses, web_read_caches; from .views import resident_sidebar_backend
 from .http_errors import exception_http_error, failure_frames, normalize_json_error
 from .http_timing import capture_timings
-from ..resources import business_tasks_runtime
+from management_common.tasks import runtime as business_tasks_runtime
 from ..notifications import AsyncNotificationFanout, RealtimeConnectionLifecycle, close_notifications, ensure_notification_listener, get_notification_hub
 
 

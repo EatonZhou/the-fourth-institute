@@ -4,6 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from psycopg import sql
 
+from management_common.postgres.database import row_values
 from management_common.portal.database import _database_schema
 from management_common.state.registry import StateDeclaration, Stream, Table
 from .stream_sources import CORE_SOURCES
@@ -35,7 +36,7 @@ def install(connection):
     signature = schema() + ".record(text,text,text,boolean)"
     def installed():
         row = connection.execute("SELECT to_regprocedure(%s) IS NOT NULL AS installed", (signature,)).fetchone()
-        return row["installed"] if isinstance(row, dict) else row[0]
+        return row_values(row)[0]
     if installed():
         return
     connection.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,0))", (schema() + ":install",))
@@ -146,11 +147,9 @@ def page(connection, stream, scope="", *, after=None, limit=200, include_broadca
                         AND %s BETWEEN floor AND head
                     ORDER BY revision LIMIT %s) p ON true ORDER BY p.revision
         """).format(t=qualified("changes")), (stream, stream, scopes, stream, scopes, after, after, limit)).fetchall()
-    def value(row, n, name):
-        return row[name] if isinstance(row, dict) else row[n]
-    floor, head = value(rows[0], 0, "floor"), value(rows[0], 1, "head")
-    items = [(value(r, 2, "key"), value(r, 3, "present"), value(r, 4, "revision"))
-             for r in rows if value(r, 2, "key") is not None]
+    values = [row_values(row) for row in rows]
+    floor, head = values[0][:2]
+    items = [(key, present, revision) for _, _, key, present, revision in values if key is not None]
     return Page(floor, head, items[-1][2] if items else head,
                 after is None or not floor <= after <= head, items)
 

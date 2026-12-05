@@ -5,7 +5,7 @@ import hashlib
 import json
 import logging
 
-from management_portal.resources import business_tasks
+from management_common.tasks import business_tasks
 from . import invariant_locks
 from .state_store import get_lineage_data_store
 
@@ -37,7 +37,7 @@ def wake(task_id):
 def settle_attachment(c, resident_id):
     # Both the attachment and its compensation hold the same edge lock. The
     # receipt commits with the effective action, including on crash and replay.
-    tasks.store.record(c, KIND, task_key("branch_attachment", resident_id), states=tasks.store.OPEN_STATES,
+    tasks.store.record(c, KIND, task_key("branch_attachment", resident_id), match=tasks.store.Match(states=tasks.store.OPEN_STATES),
                        merge={"result_ref": {"settled": True}}, touch=False)
 
 
@@ -49,7 +49,7 @@ def send_notice_once(recipient, sender, message_id, send):
     from .resident.conversation_stream import get_repository
     db = get_lineage_data_store().database
     claimed = db.write(lambda c: tasks.store.record(
-        c, KIND, task_id, states=("running",), missing=("result_ref", "notice_recipient"),
+        c, KIND, task_id, match=tasks.store.Match(states=("running",), missing=("result_ref", "notice_recipient")),
         merge={"result_ref": {"notice_recipient": recipient, "notice_id": message_id}}, touch=False))
     if not claimed:
         with db.read() as c:

@@ -921,7 +921,8 @@ def provider_runtime_status(*, refresh=False):
 
 def preparation_status(provider: str) -> dict:
     """Observe preparation without waiting for an installation's file lock."""
-    from management_portal.resources.business_tasks import process_is_alive, process_identity, is_active
+    from management_common.tasks.business_tasks import is_active
+    from management_common.process.observation import process_is_alive, process_identity
     try:
         state = _read_state()
     except (OSError, ValueError):
@@ -968,7 +969,8 @@ def prepare_runtime(provider: str, *, background: bool = True) -> dict:
     The same lock, staging and activation owner is used by scheduled updates.
     Work survives a page closing; interrupted processes can be retried.
     """
-    from management_portal.resources import business_tasks
+    from management_common.tasks import business_tasks
+    from management_common.process.observation import process_identity
     if provider == "provider_api":
         return {"status": "ready", "source": "not_required"}
     runtime = runtimes().get(provider)
@@ -982,7 +984,7 @@ def prepare_runtime(provider: str, *, background: bool = True) -> dict:
             return {"status": "busy", "message": "运行环境正在准备或更新，请稍后重试。"}
         state, save = locked
         state.setdefault("preparations", {})[provider] = {
-            "status": "preparing", "owner": business_tasks.process_identity(),
+            "status": "preparing", "owner": process_identity(),
             "started_at": datetime.now(timezone.utc).isoformat(), "phase": "prerequisites",
             "updated_at": datetime.now(timezone.utc).isoformat()}
         save()
@@ -1123,7 +1125,7 @@ def resume_pending_activation():
         if sys.platform.startswith("linux"):
             provider_activation_jobs._start_job("--activate-pending")
         else:
-            from management_portal.resources import business_tasks
+            from management_common.tasks import business_tasks
             business_tasks.start("provider-activation", provider_activation_jobs._watch_pending)
 
 

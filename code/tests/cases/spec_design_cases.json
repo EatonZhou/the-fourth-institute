@@ -1626,7 +1626,7 @@
     },
     {
       "id": "test_e81bf1b7635c",
-      "key": "tests/core/society_service/test_resource_tombstone_lifecycle.py::test_resource_tombstone_release_failure_recovery_and_archive",
+      "key": "tests/core/society_service/test_resource_retirement_lifecycle.py::test_resource_deletion_release_failure_recovery_and_archive",
       "title": "删除记录先于会话释放生效，释放失败后可重试并安全归档",
       "description": "",
       "importance": "P2",
@@ -1642,8 +1642,8 @@
         {
           "id": "impl-7b84b4df48b02a7c",
           "runner": "pytest",
-          "entrypoint": "tests/core/society_service/test_resource_tombstone_lifecycle.py::test_resource_tombstone_release_failure_recovery_and_archive",
-          "source": "tests/core/society_service/test_resource_tombstone_lifecycle.py",
+          "entrypoint": "tests/core/society_service/test_resource_retirement_lifecycle.py::test_resource_deletion_release_failure_recovery_and_archive",
+          "source": "tests/core/society_service/test_resource_retirement_lifecycle.py",
           "profiles": [],
           "risk": "unspecified"
         }
@@ -1651,7 +1651,7 @@
     },
     {
       "id": "test_2a427465160c",
-      "key": "tests/core/society_service/test_resource_tombstone_lifecycle.py::test_tombstone_hides_ordinary_query_before_delayed_index_refresh",
+      "key": "tests/core/society_service/test_resource_retirement_lifecycle.py::test_deletion_hides_ordinary_query_before_delayed_index_refresh",
       "title": "删除记录提交后，索引延迟刷新期间普通查询也会隐藏该资源",
       "description": "",
       "importance": "P2",
@@ -1667,8 +1667,8 @@
         {
           "id": "impl-ca729226390c85f1",
           "runner": "pytest",
-          "entrypoint": "tests/core/society_service/test_resource_tombstone_lifecycle.py::test_tombstone_hides_ordinary_query_before_delayed_index_refresh",
-          "source": "tests/core/society_service/test_resource_tombstone_lifecycle.py",
+          "entrypoint": "tests/core/society_service/test_resource_retirement_lifecycle.py::test_deletion_hides_ordinary_query_before_delayed_index_refresh",
+          "source": "tests/core/society_service/test_resource_retirement_lifecycle.py",
           "profiles": [],
           "risk": "unspecified"
         }

@@ -351,8 +351,7 @@ window.PortalManagementPanel ??= (function () {
   //     when the tab opens and saving an input when it changes
   //   portal_management_services.js  Telepus, WALL scheduling and the
   //     feature switches
-  //   portal_management_permission_system.js  the scheme in use and turning
-  //     the permission system on or off
+  //   portal_management_permission_system.js  the scheme in use and scheme activation
   //   portal_management_guards.js  form baselines, the account dialogs, user
   //     drafts, leaving unsaved changes and running account actions
   //   portal_management_sections.js  mounting the views and opening a section

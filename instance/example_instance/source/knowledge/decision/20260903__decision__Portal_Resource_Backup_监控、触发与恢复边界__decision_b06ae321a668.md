@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 42
+  number: 43
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-12-05T09:26:11Z"
+  updated_at: "2026-12-05T13:47:55Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -64,6 +64,5 @@ Portal 备份页分别显示每日数据库转储和文件备份的本地、云�
 
 ## 生产入口
 
-Portal System 不登记旧备份的手动、定时 Event、执行 Effect 或连线。旧流程的关键状态、完整内容、校验、深度校验、retention、prune、云复制与探针均不执行。已安装实例还需移除旧 systemd 服务与定时器、独立后台维护任务及旧 CLI 入口，避免绕过已下线流程继续写入仓库。
 
 备份页面通过 GetResourceBackupOverview 读取每日数据库转储与文件备份的本地和云端成功时间，并展示实例配置的恢复指南。实例维护者管理定时任务和恢复操作。

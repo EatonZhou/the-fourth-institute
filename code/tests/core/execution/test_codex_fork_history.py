@@ -209,10 +209,17 @@ def test_automatic_start_replays_archived_output_once_and_keeps_original():
     assert "Archived tool output" in output["output"]
     assert store.fork_context_segments(refs)[1]["content"] == content
 
-    delivery.context_window_tokens = 20
-    with pytest.raises(ValueError, match="exceeds the import budget"):
-        delivery.initialize("too-small")
+    delivery.context_window_tokens = 100
+    checkpoint = [{"type": "compaction", "encrypted_content": "compact"}]
+    delivery.compact = lambda items, budget: checkpoint
+    delivery.initialize("too-small", validate_only=True)
     assert len(sent) == 1
+    delivery.initialize("too-small")
+    delivery.initialize("too-small")
+    assert sent[1:] == [checkpoint]
+    delivery.automatic = False
+    with pytest.raises(ValueError, match="exceeds the import budget"):
+        delivery.initialize("explicit")
 
 
 def test_import_ack_survives_new_worker_and_new_execution_contracts(tmp_path, subtests, isolated_portal_case):
@@ -550,3 +557,19 @@ def test_codex_backend_injects_frozen_fork_context_before_initial_compact(tmp_pa
             {'type': 'input_text', 'text': 'frozen inherited context'},
         ]}],
     }
+
+
+def test_automatic_import_starts_at_latest_compaction():
+    store = AgentDataStore()
+    old = store.put_segment(segment_type="input", content="superseded")
+    checkpoint = {"type": "compaction", "encrypted_content": "checkpoint"}
+    compact = store.put_segment(segment_type="compaction", content={"replacement_history": [checkpoint]},
+                                content_type="application/json")
+    new = store.put_segment(segment_type="input", content="current question")
+    sent = []
+    delivery = CodexHistoryDelivery(references=[{"segment_id": ref} for ref in [old, compact, new]],
+                                   route_id="route", agent_id="child", actor="owner", execution_id="work",
+                                   automatic=True, store=store, send=lambda _, items: sent.extend(items))
+    delivery.initialize("fresh")
+    assert len(sent) == 2 and sent[0] == checkpoint
+    assert sent[1]["content"][0]["text"] == "current question"

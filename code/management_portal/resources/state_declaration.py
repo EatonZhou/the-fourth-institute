@@ -62,6 +62,10 @@ def apply_cleanup(service, cause, kind, attempt, actor):
             marker = deletions.get(conn, object_kind, rid)
             if not marker or marker["cause"] != cause:
                 continue
+            from .state_inventory import MOVE_REFERENCES
+            from management_common.directory.move_store import retire_owner_receipts
+            if any(rule.kind == object_kind for rule in MOVE_REFERENCES):
+                retire_owner_receipts(conn, rid)
             retire_deleted_creation(conn, object_kind, rid, cause)
             if object_kind == "resident":
                 forget_resident(conn, rid)

@@ -197,10 +197,10 @@ def resolve(snapshot, source, *, additional_ids=()):
     # verifies that the source bindings have not changed.
     from .features import SYSTEM
     system_definitions = source.rows('society', 'lineages', predicates={'lineage_id': {SYSTEM}})
-    if any(row['lineage_id'] == SYSTEM and not row.get('deleted_at') for row in system_definitions):
+    if any(row['lineage_id'] == SYSTEM for row in system_definitions):
         include(lineages, SYSTEM, 'portal_core')
     definitions = source.rows('society', 'lineages', predicates={'lineage_id': set(lineages)}) if lineages else []
-    found = {row['lineage_id'] for row in definitions if not row.get('deleted_at')}
+    found = {row['lineage_id'] for row in definitions}
     for missing in sorted(set(lineages) - found):
         gaps.append({'id': missing, 'reason': 'Required Lineage definition is missing'})
     for row in definitions:

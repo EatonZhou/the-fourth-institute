@@ -94,8 +94,15 @@ def record_removal(conn, kind, resource_id, *, actor, title="", parent_id="", ow
     # Freeze the complete cascade in the deleting transaction. Only a row created
     # by this transaction may grow; a committed operation cannot acquire new victims.
     task_kind = "deletion-cleanup." + deletions.SERVICES[service]
-    appended = task_store.extend_cleanup(conn, task_kind, cause, actor, item, routes)
-    if not appended:
+    admitted = task_store.Match(actor=actor, admitted_here=True)
+    job = task_store.locked_task(conn, task_kind, cause, match=admitted)
+    if job:
+        payload = job["payload"]
+        combined = {"objects": [*payload["objects"], item],
+                    "steps": sorted(set(payload["steps"]).union(routes)),
+                    "routes": {**payload["routes"], **routes}}
+        task_store.record(conn, task_kind, cause, match=admitted, merge={"payload": combined}, touch=False)
+    else:
         deletions.enqueue_cleanup(conn,service,cause,objects=[item],steps=steps,actor=actor,subject=resource_id)
 
 
@@ -309,7 +316,7 @@ def retire_workspace_registration(row, *, connection, actor, pending_dependency=
     # Registration-only retirement must not schedule that indirect cascade.
     _unregister_identity_metadata(identity, connection=connection, actor=actor,
                                   release_projections=False)
-    from management_common.state.deletions import freeze_directory
+    from .identity_lifecycle import freeze_directory
     freeze_directory(connection, identity, location, plan)
     return plan
 

@@ -139,6 +139,9 @@ def create_lineage_data_schema(connection: Any) -> None:
             FOREIGN KEY (resident_id) REFERENCES conversation_states(resident_id)
                 ON DELETE CASCADE
         );
+        CREATE INDEX conversation_input_message_idx ON conversation_input_states(message_id);
+        CREATE INDEX conversation_input_open_idx ON conversation_input_states(resident_id,message_id)
+            WHERE state IN ('running','queued') AND group_id IS NULL;
         CREATE INDEX conversation_input_states_group_idx ON conversation_input_states(resident_id,group_id,group_position) WHERE group_id IS NOT NULL;
         CREATE INDEX conversation_input_states_state_idx
             ON conversation_input_states(resident_id, state, updated_at);
@@ -461,8 +464,8 @@ class LineageDataStore:
     def write_resident_execution_settings(self, resident_id: str, settings: Mapping[str, Any]) -> dict[str, Any]:
         return self.residents.write_resident_execution_settings(resident_id, settings)
 
-    def remove_residents(self, tombstones: Iterable[Mapping[str, Any]]) -> list[str]:
-        return self.residents.remove_residents(tombstones)
+    def remove_residents(self, deletion_records: Iterable[Mapping[str, Any]]) -> list[str]:
+        return self.residents.remove_residents(deletion_records)
 
     def resident_deletion(self, resident_id: str) -> dict[str, Any] | None:
         return self.residents.resident_deletion(resident_id)
@@ -479,8 +482,8 @@ class LineageDataStore:
     def resident_resource_projection_health(self) -> dict[str, Any]:
         return self.projection_outbox.resident_resource_projection_health()
 
-    def resident_execution_records(self, resident_ids):
-        return self.executions.resident_execution_records(resident_ids)
+    def resident_execution_records(self, resident_ids, *, content=True):
+        return self.executions.resident_execution_records(resident_ids, content=content)
 
     def resident_execution_record_with_revision(self, resident_id):
         return self.executions.resident_execution_record_with_revision(resident_id)

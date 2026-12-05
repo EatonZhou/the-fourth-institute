@@ -680,3 +680,25 @@ def cancel_owner_moves(connection, owner_id):
                 receipt = _receipt(receipts[0]['purpose'])
                 if _writer_has_ended(receipt, row['operation_id']):
                     queue.release(row['operation_id'], connection=connection)
+
+
+def outstanding_move():
+    from management_common.state.registry import physical_name
+    reservations = physical_name("directory_lifecycle.path_reservations")
+    return f"""(phase NOT IN ('completed','aborted','cancelled') OR last_error<>'' OR
+         EXISTS (SELECT 1 FROM {reservations} r WHERE r.operation_id=t.operation_id)
+         OR (phase='cancelled' AND EXISTS (SELECT 1 FROM jsonb_each(t.participants)
+                                         WHERE value<>'[]'::jsonb)))"""
+
+
+def retire_owner_receipts(conn, owner_id):
+    """Remove completed journals once reservations and participant release have finished."""
+    from management_common.state.registry import physical_name
+    table = physical_name("directory_lifecycle.moves")
+    queue = get_directory_cleanup_store()
+    queue.lock(conn)
+    active = conn.execute(f"""SELECT operation_id FROM {table} t WHERE owner_id=%s AND
+        ({outstanding_move()}) LIMIT 1""", (owner_id,)).fetchone()
+    if active:
+        raise RuntimeError("Directory move still requires recovery: " + active["operation_id"])
+    return conn.execute(f"DELETE FROM {table} WHERE owner_id=%s", (owner_id,)).rowcount

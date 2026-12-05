@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-01'
 version:
-  number: 58
+  number: 59
   created_at: "2026-09-01"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T04:31:33Z"
+  updated_at: "2026-12-05T13:47:50Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_6199a7a36480"
 importance: 9
 metaness: 2
 ai_generated: false
@@ -203,7 +203,7 @@ DOC、DOCX、PPT 和 PPTX 以只读页面显示。服务端在本机通过 Libre
 
 - **空图片不能作为成功附件。** 媒体类型为 `image/*` 且内容为 0 字节时，浏览器在上传前提示用户重新复制图片或选择原始图片文件，聊天保留失败提示并阻止发送。服务端在数据通道写入和来源文件复制时同样拒绝空图片，不将其标为上传完成。普通空文本文件仍可上传。
 - **大小和类型由用途决定。** 用途有 `conversation_attachment`（对话附件）、`post_image`（帖子图片）、`paper_pdf`、`article_file`、`figure_input` 和 `avatar`（User、Resident、Project 或 Lineage 的头像）。一般上限为 512 MiB；`post_image` 上限为 12 MiB，只接受 PNG、JPEG、GIF 和 WebP；`avatar` 上限为 2 MiB，只接受 PNG、JPEG 和 WebP；`paper_pdf` 必须是 PDF。服务端在写入时按实际字节检查大小和类型，字节数与声明不一致时拒绝。整个 HTTP 请求体上限为 520 MiB，超过时返回 413。部署入口的反向代理请求体上限至少为 520 MiB，以便 512 MiB 文件通过完整上传链路。
-- **只有创建上传的人能写入字节。** 创建者保存为创建时的认证主体 ID。每次提交和中断恢复均在同一上传的写入锁内，以当前认证主体 ID 与该创建者精确核对；空身份、创建者缺失或格式错误、主体不匹配均返回 forbidden，不修改载荷、完成状态或元数据。该约束不随权限开关关闭而放宽，也不因其他资源权限授予而转移。通过创建者核验后，数据通道过期或已经完成的再次提交返回 conflict。载荷已写入而完成元数据尚未提交时，仅原创建者提交完全相同的字节可继续完成；不同字节返回 conflict，保留原载荷。
+- **只有创建上传的人能写入字节。** 创建者保存为创建时的认证主体 ID。每次提交和中断恢复均在同一上传的写入锁内，以当前认证主体 ID 与该创建者精确核对；空身份、创建者缺失或格式错误、主体不匹配均返回 forbidden，不修改载荷、完成状态或元数据。该约束独立于其他资源权限。通过创建者核验后，数据通道过期或已经完成的再次提交返回 conflict。载荷已写入而完成元数据尚未提交时，仅原创建者提交完全相同的字节可继续完成；不同字节返回 conflict，保留原载荷。
 - **活跃且已认证的 User 和 Resident 都可以读取上传文件。** 上传目标和上传者不构成额外读取权限。读取时检查完成状态、清理登记和当前文件；未完成、已删除的上传不可读，目录、元数据和内容均拒绝符号链接。
 - **Resident 通过工具调用上传时使用已有的工作区文件。** `CreateUploadFromFile` 接受 `source_address` 时，服务端直接复制这个文件，不需要数据通道。
 - **上传文件删除不使用 HATG 指令。** Resident 可通过实际文件路径直接删除上传的内容文件或整个上传目录。浏览器使用 `DELETE /api/uploads/<upload_id>`：沿用登录与同源请求校验，无上传者或对象权限限制；内部文件清理注销保留登记并加入目录清理队列。返回 `{upload_id, deleted}`，重复删除已移除的上传返回 `deleted: false`。已被引用的上传同样可以删除，之后引用失效；读取规则保持独立。

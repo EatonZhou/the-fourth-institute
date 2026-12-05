@@ -11,7 +11,7 @@ from management_portal.society_service.workflow.system_application_flows import 
 def request_binding(rows, application, target):
     lineage_id = target['lineage_id']
     nodes = {r['node_id']: r for r in rows.get(('society', 'lineage_nodes'), [])
-             if not r.get('deleted_at') and r.get('lineage_id', lineage_id) == lineage_id}
+             if r.get('lineage_id', lineage_id) == lineage_id}
     if target.get('resident_id') not in nodes or nodes[target['resident_id']]['node_type'] != 'resident':
         raise ValueError('Application target Resident is absent from the selected definition')
     components = []
@@ -26,7 +26,7 @@ def request_binding(rows, application, target):
               'target': r['target_node_id'], 'source_port': r.get('source_port'),
               'target_port': r.get('target_port')}
              for r in rows.get(('society', 'lineage_edges'), [])
-             if not r.get('deleted_at') and r.get('lineage_id', lineage_id) == lineage_id]
+             if r.get('lineage_id', lineage_id) == lineage_id]
     return component_binding(application, target, {'program': {'components': components, 'wires': wires}})
 
 

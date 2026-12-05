@@ -129,7 +129,7 @@ def test_normal_startup_never_runs_explicit_migration(monkeypatch):
     monkeypatch.setattr(system_workflow_switches, "restore", lambda: calls.append("restore"))
     monkeypatch.setattr(server.DrainingStreamServer, "serve_forever", lambda *_: calls.append("serve"))
     monkeypatch.setattr(server, "_start_resident_context_worker", lambda: None)
-    from management_portal.resources import business_tasks_runtime
+    from management_common.tasks import runtime as business_tasks_runtime
     monkeypatch.setattr(business_tasks_runtime, "service_lifespan", calls.append)
     service = object.__new__(server.SocietyServiceServer)
     service.projections_enabled = True

@@ -7,8 +7,7 @@ from .task_write_audit import task_write_lines
 from .registry import _identifier, physical_name, trigger_names
 
 
-def fields(row):
-    return tuple(row.values()) if isinstance(row, dict) else tuple(row)
+from management_common.postgres.database import row_values as fields
 
 
 def missing_stream_triggers(conn, entries):

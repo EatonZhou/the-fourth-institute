@@ -33,8 +33,6 @@ def _creation_request(function):
         with intent.open(lambda: {'resident_id': resident_domain_common.new_resident_id()}):
             if intent.snapshot.get('completed'):
                 resident = resident_catalog.get_catalog().get(intent.snapshot['resident_id'])
-                if resident.get('deleted_at'):
-                    raise KeyError(resident['resident_id'])
                 ensure_resident_visible_to_actor(resident, actor)
                 return _derived_resident_creation_result(resident, resident, actor)
             token = _FORK_CREATION.set(intent)
@@ -114,8 +112,6 @@ def _persist_derived_resident(
         persisted_source = resident_catalog.get_catalog().get(resident_domain_common.record_resident_id(record))
     except KeyError:
         raise KeyError("resident not found") from None
-    if str(persisted_source.get("deleted_at") or "").strip():
-        raise KeyError("resident not found")
     if str(persisted_source.get("lineage_id") or "").strip() != str(
         record.get("lineage_id") or ""
     ).strip():

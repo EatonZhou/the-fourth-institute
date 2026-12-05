@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-09-01'
 version:
-  number: 29
+  number: 30
   created_at: "2026-09-01"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T04:31:34Z"
+  updated_at: "2026-12-05T13:47:51Z"
   updated_by:
     user: ""
-    agent: "resident_60ae6d0cdf74"
+    agent: "resident_6199a7a36480"
 importance: 9
 metaness: 4
 ai_generated: false
@@ -100,7 +100,7 @@ Playwright 浏览器测试和 TAU 实时用例负载高；整套界面测试与 
    - 选定的地址写回 `PORTAL_DATABASE_URL` 和 `PORTAL_POSTGRES_TEST_DSN`，测试中启动的子进程使用同一个数据库。
 2. 设置 `PORTAL_DATABASE_NAMESPACE=pytest_<进程号>_<8 位随机十六进制>`。Portal 的数据库层把命名空间加在每个 schema 名前，因此本次测试的所有表都位于独立的 schema 中。
 3. 把搜索身份锁、Codex 线程锁、Lineage 目录、看板搜索任务、两步验证密钥、执行状态目录和 Article 构建目录指向本次测试的临时目录，并关闭资源索引的文件监视。
-4. 自动 fixture 在每个测试前后清空本次命名空间中的业务表、保留显式列出的结构版本表，并重置进程内存储及权限端口实现；同时移除 `domain_ports` 端口实例上除自身字段（`_name`、`_implementation`、`_lock`、`_bound`、`_handler`）以外的临时属性。普通测试由 `permission_system_off` fixture 将权限模式设为 OPEN；权限行为测试通过专用权限测试支持显式开启隔离实例，不依赖生产权限配置，也不跨测试复用权限实现。设置 `ISA_RESULT_CONTRACT=1` 时，另一个 fixture 检查每次指令调用的返回值是否包含声明为必填的结果字段，缺少时让该测试失败。
+4. 自动 fixture 在每个测试前后清空本次命名空间中的业务表、保留显式列出的结构版本表，并重置进程内存储及权限端口实现；同时移除 `domain_ports` 端口实例上除自身字段（`_name`、`_implementation`、`_lock`、`_bound`、`_handler`）以外的临时属性。权限行为测试使用隔离的主体与权限实例。设置 `ISA_RESULT_CONTRACT=1` 时，另一个 fixture 检查每次指令调用的返回值是否包含声明为必填的结果字段，缺少时让该测试失败。
 5. 会话结束时释放各存储的连接，删除所有以本次命名空间开头的 schema，再删除临时目录。
 
 需要使用固定路径作为默认参数的函数，测试时显式传入临时路径；资源相关的测试使用明确的测试用户，不用空用户绕过授权。在开发环境中运行单个测试文件时，使用服务单元所用的同一个解释器（Release 工作树 `dependencies/<依赖哈希>/venv/bin/python`），命令形如：

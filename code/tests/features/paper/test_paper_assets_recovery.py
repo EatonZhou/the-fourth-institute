@@ -16,7 +16,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from management_portal.resources import business_tasks; from management_portal.features.paper import assets as assets, store as paper_store; from management_portal import permission_system
+from management_common.tasks import business_tasks; from management_portal.features.paper import assets as assets, store as paper_store; from management_portal import permission_system
 
 PAPER = "paper_0123456789ab"
 
@@ -176,10 +176,9 @@ def test_automatic_enqueue_records_attempt(jobs):
     assert run_accepted(jobs) is None
 
 
-def test_migration_expires_legacy_run_once(jobs):
-    save(status="running")
-    payload = {"paper_id": PAPER, "job_id": "assets-fixture", "legacy": True}
-    assets.expire_task("legacy", payload, "deadline")
-    assets.expire_task("legacy", payload, "another deadline")
+def test_expiration_preserves_first_error(jobs):
+    assets._start_assets_task(PAPER, actor="current-caller")
+    task_id, payload = jobs.launch.call_args.args[1:]
+    assets.expire_task(task_id, payload, "deadline")
+    assets.expire_task(task_id, payload, "another deadline")
     assert assets.assets_job_status(PAPER)["error"] == "deadline"
-    assert not retry()["reused"]

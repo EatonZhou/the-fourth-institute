@@ -16,7 +16,7 @@ def _authorized(resident_id: str, actor: str, operation: str = "GetResidentSetti
     from management_portal import permission_system
     from . import access as resident_access
     record = records.find_resident(resident_id)
-    if not record or record.get("deleted_at"):
+    if not record:
         raise KeyError("resident not found")
     if (not resident_access.can_manage_resident(record, actor, operation=operation)
             or not permission_system.allows(actor, operation, {"resident_id": resident_id})):
@@ -61,7 +61,7 @@ def read(resident_id: str, actor: str) -> dict:
     if target_id:
         with records.state_lock(target_id):
             target = records.find_resident(target_id)
-            if (target and not target.get("deleted_at")
+            if (target
                     and resident_access.resident_visible_to_actor(target, actor)
                     and permission_system.allows(actor, "GetResidentSettings", {"resident_id": target_id})
                     and resident_access.has_resident_workspace_authority(target, actor)

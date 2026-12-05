@@ -22,7 +22,6 @@ def test_resource_type_page_access_uses_separate_read_and_write_permissions(monk
     current = {"actor": "reader"}
     monkeypatch.setattr(permission_system, "allows", lambda actor, instruction, arguments=None: instruction in allowed[actor])
     monkeypatch.setattr(permission_system, "user_category", lambda actor: "member")
-    monkeypatch.setattr(permission_system, "mode", lambda: "par")
     monkeypatch.setattr('management_portal.web.http_responses._serve_json', lambda request, status, payload: payload)
     monkeypatch.setattr('management_portal.web.web_accounts._PORTAL_ACCESS', SimpleNamespace(user=lambda actor: {}))
     monkeypatch.setattr('management_portal.identity.user_avatar.get_user_avatar', lambda actor: None)

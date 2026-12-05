@@ -63,7 +63,7 @@ def test_cancellation_notification_bypasses_busy_coordination_and_lifecycle_lane
             resume_resident=lambda _: admitted.set() or {},
             reconcile_all=lambda: {}, reconcile_lineage=lambda _: {},
         )
-        from management_portal.resources import business_tasks_runtime as runtime
+        from management_common.tasks import runtime
         from management_common.tasks import store
         kind = "society.workspace_document"
         scanner = runtime.Scanner({kind:(lambda key, _: effect(key), None)}, "SocietyService")

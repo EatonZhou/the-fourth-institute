@@ -596,7 +596,7 @@ def test_remote_web_cleans_resident_tokens_and_reading(configured, monkeypatch, 
         web_routes = {
             k: v
             for k, v in deletions.cleanup_routes().items()
-            if v.service == "Web" and v.kind == "resident"
+            if k in {"identity:resident", "reading:resident"}
         }
         monkeypatch.setattr(deletions, "cleanup_routes", lambda: web_routes)
         deletions.enqueue_cleanup(

@@ -134,7 +134,7 @@ class AnnotationStore:
         with self.database.transaction() as db:
             row = db.execute('SELECT id,revision FROM reader_annotation_scopes WHERE actor=%s AND paper_id=%s AND attachment_id=%s AND attachment_version=%s FOR UPDATE', (actor, descriptor.paper_id, descriptor.attachment_id, descriptor.attachment_version)).fetchone()
             if not row:
-                return {'document': asdict(descriptor), 'revision': '0', 'annotations': [], 'tombstones': []}
+                return {'document': asdict(descriptor), 'revision': '0', 'annotations': [], 'deleted_annotations': []}
             scope_id, revision = row
             count, size = db.execute("SELECT count(*),COALESCE(sum(octet_length(COALESCE(value::text,''))+octet_length(annotation_id)+64),0) FROM reader_annotations WHERE scope_id=%s", (scope_id,)).fetchone()
             if count > MAX_READ_ROWS or size > MAX_READ_BYTES:
@@ -144,7 +144,7 @@ class AnnotationStore:
                 raise ValueError('annotation read limit exceeded; no partial snapshot returned')
             return {'document': asdict(descriptor), 'revision': str(revision),
                     'annotations': [r[1] for r in rows if r[1] is not None],
-                    'tombstones': [{'id': r[0], 'revision': str(r[2])} for r in rows if r[1] is None]}
+                    'deleted_annotations': [{'id': r[0], 'revision': str(r[2])} for r in rows if r[1] is None]}
 
     def commit(self, context, payload):
         if type(payload) is not dict:

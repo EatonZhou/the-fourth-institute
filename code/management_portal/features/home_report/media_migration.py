@@ -26,8 +26,6 @@ def report_media(*, apply=False, store=None, cache=None):
     media = PersistentMedia(store)
     inventory = []
     for identifier, record in store.registry.documents(COLLECTION).items():
-        if record.get('deleted_at'):
-            continue
         for revision in record['revisions']:
             directory = store.directory(identifier) / str(revision_number(revision))
             if directory.is_symlink():

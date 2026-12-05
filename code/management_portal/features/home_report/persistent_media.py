@@ -8,7 +8,7 @@ import uuid
 from management_common.directory.retention import RetentionStore
 from management_common.portal.paths import path as portal_path
 
-from management_portal.resources import business_tasks
+from management_common.tasks import business_tasks
 from management_portal.features.home_report.report import digest, reauthorize
 from management_portal.features.home_report.media import FILES, MediaStore, render, _SLOTS, bundle_files
 from management_portal.features.home_report.quality import quality as normalize_quality

@@ -79,13 +79,13 @@ def installation_mapping(name: str, *, site_config: dict, selected_lineage_ids,
         if lid not in selected_lineage_ids:
             raise MappingError("needs_configuration", "lineage_not_selected", "开关所属 Lineage 未带出")
         lineages = [r for r in definition_rows.get(("society", "lineages"), [])
-                    if r.get("lineage_id") == lid and not r.get("deleted_at")]
+                    if r.get("lineage_id") == lid]
         if len(lineages) != 1:
             raise MappingError("conflict" if lineages else "needs_configuration", "lineage_not_unique",
                                "所选 Lineage 缺失或不唯一")
         for component in binding["components"]:
             nodes = [r for r in definition_rows.get(("society", "lineage_nodes"), [])
-                     if r.get("node_id") == component["id"] and not r.get("deleted_at")]
+                     if r.get("node_id") == component["id"]]
             definitions = [r for r in definition_rows.get(("society", "lineage_components"), [])
                            if r.get("node_id") == component["id"]]
             if len(nodes) != 1 or len(definitions) != 1:

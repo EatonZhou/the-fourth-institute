@@ -453,7 +453,7 @@ class Store:
         builds = [row[0] for row in connection.execute(
             f'SELECT build FROM "{schema}".versions WHERE build IS NOT NULL AND app_id=ANY(%s)', (app_ids,))]
         connection.execute(f'DELETE FROM "{schema}".apps WHERE id=ANY(%s)', (app_ids,))
-        task_store.record(connection, generation_storage.GENERATION, subjects=app_ids, states=task_store.OPEN_STATES,
+        task_store.record(connection, generation_storage.GENERATION, match=task_store.Match(subjects=app_ids, states=task_store.OPEN_STATES),
                           terminal="cancelled", cancelled_at=task_store.NOW, values={"last_error": "所属工作台已删除"})
         connection.execute(f'DELETE FROM "{schema}".preferences WHERE app_id=ANY(%s)', (app_ids,))
         connection.execute(f'DELETE FROM "{schema}".role_requests WHERE workbench_id=ANY(%s)', (app_ids,))

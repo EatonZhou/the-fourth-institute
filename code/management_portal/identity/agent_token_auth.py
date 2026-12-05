@@ -10,6 +10,7 @@ from typing import Any
 
 from management_common.portal.database import _database_schema, portal_database
 from management_common.database.time import instant, epoch_seconds
+from ..permission_system.access.identity_store import TOKEN_DDL, TOKEN_FIELDS
 
 
 _STORE = None
@@ -18,16 +19,6 @@ PBKDF2_ROUNDS = 260_000
 HASH_ALG = "sha256"
 HASH_PREFIX = "agent-token"
 LOOKUP_PREFIX = "sha256"
-
-TOKEN_FIELDS = {
-    "token_lookup": "TEXT NOT NULL", "token_hash": "TEXT",
-    "enabled": "BOOLEAN", "managed_by": "TEXT", "caller_id": "TEXT",
-    "required_scope": "TEXT", "expires_at": "TIMESTAMPTZ", "lease_path": "TEXT",
-}
-TOKEN_DDL = "CREATE TABLE IF NOT EXISTS agent_tokens (agent_id TEXT PRIMARY KEY," + ",".join(
-    name + " " + kind for name, kind in TOKEN_FIELDS.items()
-) + "); CREATE INDEX IF NOT EXISTS agent_tokens_lookup ON agent_tokens(token_lookup);"
-
 
 def token_record(row):
     return {name: epoch_seconds(row[name]) if name == "expires_at" else row[name]
@@ -161,3 +152,9 @@ def authenticate_bearer_token(token: str, *, scope: str = "") -> dict[str, Any] 
                 return {"agent_id": str(cfg.get("caller_id") or agent_id), "instruction_scope": "script"}
             return {"agent_id": agent_id, **({"resource_lifecycle_id": cfg["lifecycle_id"]} if cfg.get("lifecycle_id") else {})}
     return None
+
+
+def cleanup_resident_tokens(objects, cause):
+    tokens = get_agent_token_store()
+    for obj in objects:
+        tokens.remove(obj["resource_id"])

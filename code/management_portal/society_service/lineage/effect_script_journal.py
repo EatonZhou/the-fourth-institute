@@ -145,6 +145,47 @@ def settle_delivery_activations(lineage_id, wire_id, event_id, *, status, reason
                    failure={"reason": reason, "occurred_at": occurred_at})
 
 
+def settle_stale_unknown_calls(lineage_id):
+    """Settle only when the activation lock and all owner receipts allow it."""
+    from management_common.portal.database import _database_schema
+    from .program_effect_rules import effect_call_key
+    from ..graph.disposition import activation_guard, _dispose
+    db = get_lineage_data_store().database
+    cutoff = "coalesce(checkpoint_json->>'updated_at',checkpoint_json->>'started_at')::timestamptz < now()-interval '1 day'"
+    with db.read() as c:
+        keys = c.execute(f"SELECT activation_key FROM effect_work WHERE lineage_id=%s AND {cutoff}",
+                         (lineage_id,)).fetchall()
+    for row in keys:
+        key = row["activation_key"]
+        with activation_guard(lineage_id, key) as acquired:
+            if not acquired:
+                continue
+            with db.transaction() as c:
+                row = c.execute(f"SELECT checkpoint_json FROM effect_work WHERE lineage_id=%s AND activation_key=%s "
+                                f"AND {cutoff} FOR UPDATE", (lineage_id, key)).fetchone()
+                if not row:
+                    continue
+                record = row["checkpoint_json"]
+                calls = record.get("calls") or {}
+                if not any(call.get("status") in {"executing", "unresolved"} for call in calls.values()):
+                    continue
+                if any(not call.get("instruction_id") or call.get("status") not in {"executing","unresolved","failed"}
+                       or call.get("result_artifact") or call.get("result") for call in calls.values()):
+                    continue
+                receipts = '"' + _database_schema("instruction_receipts") + '".instruction_executions'
+                # Owners register before dispatch. An active or ambiguous receipt,
+                # including one reached via its original idempotency key, stays fenced.
+                evidence = c.execute(f"""SELECT 1 FROM {receipts} WHERE
+                    (instruction_id=ANY(%s) OR request_key=ANY(%s)) AND
+                    (status<>'failed' OR error_json->>'commit_state' IS DISTINCT FROM 'not_committed'
+                     OR references_json <> '{{}}'::jsonb) LIMIT 1""",
+                    ([call["instruction_id"] for call in calls.values()],
+                     [effect_call_key(key, pos) for pos in calls])).fetchone()
+                if not evidence:
+                    _dispose(lineage_id, key, record, {"status": "failed", "actor": lineage_id,
+                             "note": "No committed instruction or result after 24 hours", "occurred_at": _now()})
+
+
 def recover_orphaned_activations():
     """Check interrupted executions once, under the same wire lock as a retry."""
     from ..graph.disposition import activation_guard, has_unknown_calls

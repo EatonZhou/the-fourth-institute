@@ -29,11 +29,11 @@ def acknowledge(store, execution_id, actor, change_ids, message_id, probe):
 
 def settle_terminal(store, task_id, lease_owner, attempt):
     """Release only the receipts belonging to an expiring or cancelled confirmation."""
-    from management_common.tasks.schema import schema
+    from management_common.tasks.schema import task_table
 
     with store.database.transaction() as conn:
         job = conn.execute(
-            f"""SELECT subject,payload FROM {schema()}.tasks
+            f"""SELECT subject,payload FROM {task_table()}
             WHERE kind='society.resident_terminal' AND task_id=%s AND owner_service='SocietyService'
             AND lease_owner=%s AND attempts=%s AND lease_until>clock_timestamp()
             AND (state='expiring' OR (state='running' AND cancel_requested_at IS NOT NULL))

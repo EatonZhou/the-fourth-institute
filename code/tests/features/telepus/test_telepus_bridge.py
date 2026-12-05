@@ -253,7 +253,7 @@ def test_exact_route_now_injects_and_stop_clears_the_queue(chat):
 def test_a_reply_whose_send_failed_is_sent_after_restart(chat, monkeypatch):
     """Telepus 发送 Telegram 失败的回复在下一轮补发，已送达的不重复"""
     from management_portal.features.telepus import cli, telegram_client, telegram_outbox
-    from management_portal.resources import business_tasks_store
+    from management_common.tasks import store as business_tasks_store
     business_tasks_store.install()
 
     class Flaky:
@@ -359,7 +359,7 @@ def test_rounds_pair_requests_with_their_last_text_reply():
 
 def test_manual_refresh_claim_outbox_rollback_and_expiry(chat, monkeypatch):
     from management_portal.features.telepus import router_store, telegram_outbox
-    from management_portal.resources import business_tasks, business_tasks_store
+    from management_common.tasks import business_tasks, store as business_tasks_store
     business_tasks_store.install()
     chat.send("question")
     input_id = chat.portal.delivered[0][2]["message_id"]
@@ -410,7 +410,7 @@ def test_pending_reply_checks_recipient_and_deadline_before_send(chat, changed):
 
 
 def _answered_input(chat):
-    from management_portal.resources import business_tasks_store
+    from management_common.tasks import store as business_tasks_store
     business_tasks_store.install()
     chat.send("question")
     request = chat.portal.delivered[-1][2]["message_id"]

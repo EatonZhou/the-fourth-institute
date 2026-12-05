@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-10-16'
 version:
-  number: 111
+  number: 112
   created_at: "2026-10-16T09:28:31Z"
   created_by:
     user: "weihao"
     agent: "resident_0d928ae486ba"
-  updated_at: "2026-12-05T09:26:13Z"
+  updated_at: "2026-12-05T13:47:55Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -58,7 +58,7 @@ links:
 ---
 # Portal 权限系统：PAR 引擎与领域边界
 
-Portal 的权限系统回答一个问题：执行者 p 能否对资源 r 执行动作 a。它由一个与 Portal 业务无关的通用 PAR 引擎、把 Portal 对象翻译成 PAR 元素的适配层，以及可替换的权限方案组成，全部收在一个权限端口后面，并可以在执行设置中整体关闭。形式模型见 thinking_3cbdd375ebf8；Portal 的默认方案见 decision_600ae27b0538；权限指令见 decision_22227d0ad075。
+Portal 的权限系统回答一个问题：执行者 p 能否对资源 r 执行动作 a。它由一个与 Portal 业务无关的通用 PAR 引擎、把 Portal 对象翻译成 PAR 元素的适配层，以及可替换的权限方案组成，全部收在一个权限端口后面。形式模型见 thinking_3cbdd375ebf8；Portal 的默认方案见 decision_600ae27b0538；权限指令见 decision_22227d0ad075。
 
 ## 1. 形式基础
 
@@ -144,7 +144,7 @@ Portal 业务层（ISA 内核、领域服务、页面入口、ResourceService）
 - **关系变化**：Family 换 steward、聊天室成员变化时，按旧关系生成的表项按内容删除，写入新关系的表项。
 - **对象删除**：离开两棵树，指名它的节点的表项一并删除，不论表项最初怎样写入；它的关系表项（例如 steward 在 Lineage 上的那行）按内容删除。
 
-个人 AMA 的 Lineage 按方案规则放置，事实层没有特殊处理：个人 Lineage 的事实以所有者的个人空间和所有者 User 为关系对象（不属于任何 Project），方案的规则节点用 `under` 指定按哪种关系放置（第 5.9 节）。一类对象在一棵树中可以有多个规则节点，每个节点按一种关系放置，事实按自己有的关系选用第一个匹配的节点。默认方案在 R 树“个人空间”下放“个人 AMA”（`under: personal_space`）；P 树中个人 Lineage 没有 Project，按“每个 Lineage”的“没有关系时”放在“Resident”下；其中的 Resident 随 Lineage 放置（decision_600ae27b0538 §2、§3）。AMA Resident 与主人权限相同不依赖放置，由引擎保证（第 5.5 节）。事实仍带所有者 User 这层关系，方案可以用 `under: user` 把个人 Lineage 放在所有者名下，默认方案在 2026-10-27 删去了这个节点（第 5.5 节）。关系对象尚未放上树时，对象按规则节点“没有关系时”的去处放置，不为关系对象预留位置。没有放进 P 树的主体落在 P 树默认节点下，默认方案为不带分类的“User”节点。
+个人 AMA 的 Lineage 按方案规则放置，事实层没有特殊处理：个人 Lineage 的事实以所有者的个人空间和所有者 User 为关系对象（不属于任何 Project），方案的规则节点用 `under` 指定按哪种关系放置（第 5.9 节）。一类对象在一棵树中可以有多个规则节点，每个节点按一种关系放置，事实按自己有的关系选用第一个匹配的节点。默认方案在 R 树“个人空间”下放“个人 AMA”（`under: personal_space`）；P 树中个人 Lineage 没有 Project，按“每个 Lineage”的“没有关系时”放在“Resident”下；其中的 Resident 随 Lineage 放置（decision_600ae27b0538 §2、§3）。AMA Resident 与主人权限相同不依赖放置，由引擎保证（第 5.5 节）。事实仍带所有者 User 这层关系，方案可以用 `under: user` 把个人 Lineage 放在所有者名下。关系对象尚未放上树时，对象按规则节点“没有关系时”的去处放置，不为关系对象预留位置。没有放进 P 树的主体落在 P 树默认节点下，默认方案为不带分类的“User”节点。
 
 - 写入时机（第 5.7 节）：Lineage、Resident、Family 的描述投影在 ResourceService 保存描述的同一数据库事务中更新实例；Project 在登记记录的事务中（`project_registry.mutate` 的 `before_commit`）、聊天室在房间记录的事务中、帖子在帖子记录的事务中更新。知识条目、论文、skill、repo、article、experiment、Workbench、device 等经 ResourceService 登记的资源由文件或各自的存储写入，没有可共享的数据库事务，仍在提交后紧接着更新；User 在创建或删除账号时更新。
 - 事实从对象记录读取：创建者是记录的 `created_by`（帖子是作者），Resident 处理某位 User 的输入时创建的对象另有 `created_for`，两者都是创建者。权限端口的 `creation_fields` 给创建对象的存储计算这两项：`on_behalf_of` 从调用上下文的执行 ID 找到这一轮（必须是该 Resident 正在运行的执行），取其输入消息经认证的发起 User（decision_600ae27b0538 §4）。只有现存的 User 或 Resident 作为创建者得到表项，导入脚本这类创建者不得到。Family 的 steward 和聊天室成员同样每次从对象记录读取。User 分类保存在账号记录的 `category` 字段；方案中声明了 `user_category` 的分类节点收下该分类的 User，改分类就是在 P 树中移动；没有记录的 User 是一般用户。
@@ -278,7 +278,7 @@ weihao 2026-10-18 定稿。5.1 至 5.3、5.5 与 5.6 已实现，第 3 节按实
   - *AMA 等同于主人。* 个人 AMA 中登记了 `personal_owner_id` 的 Resident（包括多层分支）在一切权限判定中与主人 User 相同。引擎判定这样的 Resident 时，在它自己的 P 路径之外加上主人的 P 路径（`Engine.represents`，`par.represents` 读 `personal_ama.owner_of`），主人的全部表项、分类节点上的表项和收到的临时凭证都对它生效；它自己位置上的表项照常生效，只增不减。这不依赖方案怎样放置 AMA，换任何方案都成立。GetEffectivePermissions 对它报告 `represents` 并在 `path` 中列出两条路径。Portal 管理员保底同样按主人判定（第 3.1 节）。
   - *“个人 AMA 归所有者”是 Society 的规定，不是权限。* 规定写在 `permission_system/personal_ama.py`：个人 AMA 的 Lineage、Resident、Family 和其文件夹中的 Workspace 只对所有者、所有者的 AMA Resident 和 Portal 自身存在，其余主体读、改、搜索、列出时得到 not found（`personal_ama.NotFound`，是 `KeyError`），不出现“无权”“需要 @xxx”之类的权限说法。私域规则独立生效；登记所有者及其 AMA 的原规则不读方案，额外临时委托按精确资源和动作核验活跃临时行与 deny；规定放过的再按方案判定。权限端口中原来的 `acts_for`、`private_reaches`、`hidden_private` 和 `permitted` 的 `owners` 参数已删除。
   - *投递对所有人开放。* 任何已登录的 User 和 Resident 都可以 DeliverMessage（以及 ForwardMessagesToResident）到任何人的个人 AMA，这是规定唯一的例外；读对话、搜索、查看状态、管理一律不开放。不能读该 AMA 的发送方只得到自己那条消息的回执（`resident_id`、`message_id`、`message`、`input_state`、是否接收、注入与排期情况），不带 AMA 的状态、队列、游标或对话控制，也不回显主人的消息；引用回复仍要求能读被引用的对话。DeliverMessage 还要过方案：默认方案“全员可给 Resident 发消息”的 r 从“共享”改为 Portal 根，覆盖个人空间中的 AMA（decision_600ae27b0538）。
-  - *方案中 AMA 的放置。* R 树“个人空间 → 个人 AMA”仍有用：所有者在个人空间上的 admin 表项让主人能管理自己的 AMA，管理员表项写在“共享”上覆盖不到这里，方案读判定也随之私有。它不再承担私有规定。P 树原有的“User → 个人 AMA（在所有者名下）”在引擎按主人判定之后已经多余，2026-10-27 删去（weihao 定，df5391c）：个人 Lineage 改按没有 Project 的 Lineage 放在“Resident”下。删除前核对线上实例：没有表项指向这个节点；矿智 上对两个 AMA Lineage 元素的 deny 指向的是元素本身，随元素移动原样保留；“User”和“Resident”节点上都没有表项。删除后 `@residents` 下 16 个个人 Lineage 的 62 个 Resident 全部按主人判定，各自的有效权限都覆盖主人的全部 permit 与 deny，实际判定没有变化。授权差同样按主人计算（第 5.12 节）。
+  - *方案中 AMA 的放置。* R 树“个人空间 → 个人 AMA”仍有用：所有者在个人空间上的 admin 表项让主人能管理自己的 AMA，管理员表项写在“共享”上覆盖不到这里，方案读判定也随之私有。它不再承担私有规定。P 树把个人 Lineage 放在“Resident”下，授权差按主人计算（第 5.12 节）。
 - **Workspace**：按绝对路径访问时，先按已登记 Workspace 的路径做最长前缀匹配，得到所属的 Workspace 资源 ID，再由引擎按这个 Workspace 判定；不属于任何已登记 Workspace 的路径按 R 树默认节点判定。删除独立的路径授权。按绝对路径只做读取（链接文件预览）；写入只有 UpdateWorkspaceFile 一条路，它只接受 `<workspace_id>/file/<相对路径>`，预览结果里的 `file_address` 给出这个地址（weihao 2026-10-18）。
 - **免检指令**：处理器中凡属“操作别人的对象”的检查改为指令声明的要求（第 4 节列出的几类）；属于领域角色的检查保留在领域代码中。
 
@@ -377,7 +377,7 @@ weihao 2026-10-18 定稿。5.1 至 5.3、5.5 与 5.6 已实现，第 3 节按实
 - 合并就是合并，结果不因谁触发而不同（weihao 2026-10-19）：发布后的自动合并和编辑器里带 `source_digest` 保存的手动合并走同一套写回，手动合并的 dry_run 报告将写不回的表项和保持删除的行。人在编辑器里直接改规则保存（不带 `source_digest`）仍按第 5.3 节重新生成实例，此前的编辑不保留。
 实现状态（2026-10-19，c6eb4deb）：ActivatePermissionScheme 可以启用内置方案；UpdatePermissionScheme 仍拒绝修改内置方案的规则（“内置方案不可修改；请复制为新方案”）；表项指令和临时凭证指令对内置方案与自定义方案相同。实例生成时把规则全文存进 `permission.scheme_instances.rules`（JSONB）；这一列上线前生成的内置方案实例，ResourceService 启动时在规则未变的前提下补存。启动时对规则有变化的内置方案调用 `PARPermissions.follow_release`：有基准时按基准规则补齐，再走 `Instance.regenerate_keeping_edits`，结果连同授权差记进 `permission.scheme_merges`（`source_scheme_id` 是方案自己，`merged_by` 为 `portal`），由 GetPermissionScheme 的顶层 `last_merge` 返回；没有基准时整套重新生成。发布只改了指令分类（树和表项不变，基准与当前规则仍有差别）时，实例不动，只把基准推进到当前规则；有元素换了分类节点时，同样记一条 `last_merge`（`merged_by` 为 `portal`，`conflicts`、`unrestored`、`deleted_again` 为空，`auth_diff` 是移动元素的授权差），只改说明的发布不记录（9ca737a3，ET 2026-10-19）。复制品合并这类发布时实例同样不动，`last_merge.auth_diff` 同样报告移动元素的得失。`last_merge.regenerated` 标明实例是否重新生成，实例不动的记录为 false，编辑器据此不再写“实例已按新规则重新生成”（ccce47f4，`permission.scheme_merges.regenerated`，此前的记录为 true）。启动跟随之前（ResourceService 预热中，或同库的另一个 ResourceService 刚启动）或跟随失败之后，启用内置方案同样写回：`schemes.prepare` 在自己的事务中调用同一个 `schemes.follow_release`，dry_run 在回滚的事务里写回并报告 `restored_entries`、`unrestored`、`deleted_again`（b623122e，7a4a 审查 c6eb4deb 时复现了原先整套重新生成丢掉实例中编辑的问题）。prepare 读实例时还没拿跟随锁；如果拿到锁时另一个进程已经跟随完，实例已在新规则上，启用改为补齐，报告 `regenerate: false`（6479785c，7a4a 审查 b623122e 时复现了原先的 TypeError）；启动时每套内置方案各自跟随，一套失败只记日志，不影响其他。对象同步每次读取当前启用的方案，切换方案后其他进程不再写入旧方案的实例；停用的方案缺少的新对象，在启用时由补齐带上。复制品在 `permission.scheme_sources` 记录来源方案以及复制或上次合并时的来源规则全文和摘要，编辑器据此提示来源已更新并做三方对比；合并通过带 `source_digest` 的 UpdatePermissionScheme 保存（接口见 decision_22227d0ad075“来源记录”）。发布删除某条指令后，已保存的自定义方案仍可能给它的 A 元素分类：加载已保存的方案时跳过这类分类（没有人能调用已删除的指令，判定不变），保存规则时仍严格编译并报告它的路径，所以启用中的方案不会因发布整份失效（de8cd826）；复制品合并来源后这类分类随之清掉。
 
-判定槽移进指令声明（2026-10-19，b3dd4c7f）：方案的 `instructions` 从“指令到判定槽数组”改为“A 元素到分类”。一次性迁移把已保存的自定义方案、复制品的来源规则（连同摘要）和实例基准（`scheme_instances.rules`）转为新格式；线上只有默认方案的基准，转换后与新的 default.json 相同，没有与声明不同的槽结构。迁移前后的编译器与请求适配层在每条指令的每种合法参数组合上逐项比较，请求相同；迁移脚本和比较测试在切换后删除（f6f4e0ad）。
+判定槽移进指令声明（2026-10-19，b3dd4c7f）：方案的 `instructions` 从“指令到判定槽数组”改为“A 元素到分类”。一次性迁移把已保存的自定义方案、复制品的来源规则（连同摘要）和实例基准（`scheme_instances.rules`）转为新格式；线上只有默认方案的基准，转换后与新的 default.json 相同，没有与声明不同的槽结构。迁移前后的编译器与请求适配层在每条指令的每种合法参数组合上逐项比较，请求相同。
 
 
 自动合并的实现（0afce3ff，2026-10-18）：
@@ -440,4 +440,4 @@ Society 核验调用 Resident 已开启 `allow_request_permission` 开关，并�
 
 个人 AMA 的所有者可据此向其他主体临时委托精确资源与动作。私有边界只接受登记所有者或其既有 AMA 实际签发给当前主体（或其原有代表的 User）、仍活跃且未停用的临时 permit；永久 grant、管理员身份、其他签发者、group、父资源继承和再次转借均不能打开 AMA。父子在同批检查中也逐个核对精确 `r`。登记所有者、其 AMA 与 Portal 原有路径不变。
 
-`personal_ama.reaches(actor, owner, resource_id='', *, action='ReadResource')` 和 `hidden(actor, owners, *, action='ReadResource')` 只回答私有边界是否可达。省略资源 ID 保持原所有者规则。Society 对受委托对象传精确资源及本次实际 A 元素，多槽指令传该资源的 `slot.element`；调用上下文结束立即复位，模糊的 manage 默认不能推定具体操作。Resource 列表使用读动作；查看一个精确 Resident 不因此打开它的父 Lineage、兄弟、Workspace 或文件。权限系统开启时，私有边界核对当前临时凭证的精确资源、动作范围及 deny，随后继续正常动作授权；不能把 viewer 扩成管理权限。到期逐次看时钟，撤销和停用随实例版本立即失效。OPEN 下只执行独立的所有者隔离：所有者、代表所有者的既有 AMA 和 Portal 自身可达，其他主体保持隐藏；不加载权限引擎或临时凭证，已保存的委托不会在 OPEN 模式开放他人的私人 AMA。
+`personal_ama.reaches(actor, owner, resource_id='', *, action='ReadResource')` 和 `hidden(actor, owners, *, action='ReadResource')` 只回答私有边界是否可达。省略资源 ID 保持原所有者规则。Society 对受委托对象传精确资源及本次实际 A 元素，多槽指令传该资源的 `slot.element`；调用上下文结束立即复位，模糊的 manage 默认不能推定具体操作。Resource 列表使用读动作；查看一个精确 Resident 不因此打开它的父 Lineage、兄弟、Workspace 或文件。私有边界核对当前临时凭证的精确资源、动作范围及 deny，随后继续正常动作授权；不能把 viewer 扩成管理权限。到期逐次看时钟，撤销和停用随实例版本立即失效。

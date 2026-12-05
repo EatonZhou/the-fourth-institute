@@ -493,7 +493,7 @@ class SocietyServiceServer(LocalServiceSocketMixin, DrainingStreamServer):
 
         from .resident_quota_intake import QuotaIntakeObserver
 
-        from management_portal.resources.business_tasks_runtime import holds_scanner_lease
+        from management_common.tasks.runtime import holds_scanner_lease
         self.coordinator = LineageCoordinator(
             observe_quota_intake=QuotaIntakeObserver(),
             resume_residents=lambda: _domain_module(
@@ -556,7 +556,7 @@ class SocietyServiceServer(LocalServiceSocketMixin, DrainingStreamServer):
         from .system_workflow_switches import restore
 
         restore()
-        from management_portal.resources.business_tasks_runtime import service_lifespan
+        from management_common.tasks.runtime import service_lifespan
         self._stop_business_tasks = service_lifespan("SocietyService", leadership_changed=self.coordinator.notify_scanner_election)
         self.instruction_maintenance.start()
         if self.projections_enabled:

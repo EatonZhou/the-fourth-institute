@@ -3,27 +3,31 @@
 from __future__ import annotations
 
 import math
-from datetime import datetime, timezone
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 
 from management_common.canonical_json import canonical_json
 from management_common.portal.database import portal_database
+from management_common.postgres.database import row_mapping, row_values
 
 from .attempts import current_attempt
 from .kinds import declaration
-from .schema import ACTIVE, MERGEABLE, install_schema, schema
+from .schema import ACTIVE, MERGEABLE, install_schema, schema, task_table
 
 __all__ = (
+    "Match",
+    "acquire_lease",
+    "lock_attempt",
+    "locked_task",
+    "renew_lease",
+    "lock_scanner",
     "claim",
     "claim_one",
     "DEADLINE",
     "FINAL_STATES",
     "NOW",
+    "WAKE",
     "OPEN_STATES",
-    "archive_result",
-    "claim_handoff",
-    "clear_subject_input",
-    "extend_cleanup",
-    "extend_observation",
     "current_attempt",
     "database",
     "elect",
@@ -33,11 +37,8 @@ __all__ = (
     "list_tasks",
     "read_task",
     "record",
-    "release_attempt",
     "release_scanner",
-    "renew_handoff",
     "settle_cancellations",
-    "settle_handoff",
     "renew",
     "request_cancel",
     "routing_key",
@@ -100,10 +101,7 @@ def routing_key(fields, payload, subject):
 
 
 def _row(cursor):
-    row = cursor.fetchone()
-    if isinstance(row, tuple):
-        return dict(zip((column.name for column in cursor.description), row))
-    return row
+    return row_mapping(cursor, cursor.fetchone())
 
 
 def _transaction(connection):
@@ -142,7 +140,7 @@ def enqueue(connection, *, kind, task_id, payload, deadline_at=None, subject="",
         f"""SELECT CASE WHEN task_id=%s THEN
                     payload=%s::jsonb AND subject=%s AND actor=%s
                 ELSE merged_inputs->%s::text = jsonb_build_array(%s::jsonb,%s::text,%s::text) END AS matches
-            FROM {s}.tasks WHERE kind=%s AND
+            FROM {task_table()} WHERE kind=%s AND
             (task_id=%s OR (merged_inputs <> '{{}}' AND merged_inputs ? %s))""",
         (task_id, encoded, subject, actor, task_id, encoded, subject, actor, kind, task_id, task_id),
     )
@@ -154,7 +152,7 @@ def enqueue(connection, *, kind, task_id, payload, deadline_at=None, subject="",
     if merge is not None:
         old = _row(
             connection.execute(
-                f"SELECT * FROM {s}.tasks WHERE kind=%s AND merge_key=%s AND {MERGEABLE} FOR UPDATE",
+                f"SELECT * FROM {task_table()} WHERE kind=%s AND merge_key=%s AND {MERGEABLE} FOR UPDATE",
                 (kind, merge),
             )
         )
@@ -162,7 +160,7 @@ def enqueue(connection, *, kind, task_id, payload, deadline_at=None, subject="",
             if old["order_key"] != order:
                 raise ValueError("Task merge cannot change the order queue")
             connection.execute(
-                f"""UPDATE {s}.tasks SET
+                f"""UPDATE {task_table()} SET
                 merged_inputs=merged_inputs || jsonb_build_object(task_id,jsonb_build_array(payload,subject,actor)),
                 task_id=%s,payload=%s::jsonb,subject=%s,actor=%s,
                 deadline_at=%s,next_attempt_at=least(clock_timestamp(),%s),updated_at=clock_timestamp()
@@ -171,10 +169,10 @@ def enqueue(connection, *, kind, task_id, payload, deadline_at=None, subject="",
             )
             return True
     connection.execute(
-        f"""INSERT INTO {s}.tasks(kind,task_id,owner_service,subject,actor,order_key,merge_key,
+        f"""INSERT INTO {task_table()}(kind,task_id,owner_service,subject,actor,order_key,merge_key,
             payload,deadline_at,next_attempt_at,created_at)
         VALUES (%s,%s,%s,%s,%s,%s,%s,%s::jsonb,%s,least(clock_timestamp(),%s),
-            greatest(clock_timestamp(),(SELECT max(created_at)+interval '1 microsecond' FROM {s}.tasks
+            greatest(clock_timestamp(),(SELECT max(created_at)+interval '1 microsecond' FROM {task_table()}
                 WHERE owner_service=%s AND order_key=%s AND state IN {ACTIVE})))""",
         (
             kind,
@@ -204,15 +202,14 @@ _PUBLIC_SELECT = ", ".join(PUBLIC_FIELDS)
 
 def read_task(connection, kind, task_id, *, public_only=False):
     """Read the canonical row, including when looking up an input merged before its first claim."""
-    s = schema()
     row = _row(
         connection.execute(
-            f"""SELECT {_PUBLIC_SELECT if public_only else "*"} FROM {s}.tasks WHERE kind=%s AND
+            f"""SELECT {_PUBLIC_SELECT if public_only else "*"} FROM {task_table()} WHERE kind=%s AND
                 (task_id=%s OR (merged_inputs <> '{{}}' AND merged_inputs ? %s))""",
             (kind, task_id, task_id),
         )
     )
-    return dict(row) if row else None
+    return row
 
 
 def list_tasks(
@@ -245,19 +242,18 @@ def list_tasks(
         args.extend(after)
     where = " AND ".join(clauses) or "TRUE"
     cursor = connection.execute(
-        f"""SELECT {_PUBLIC_SELECT if public_only else "*"} FROM {schema()}.tasks WHERE {where}
+        f"""SELECT {_PUBLIC_SELECT if public_only else "*"} FROM {task_table()} WHERE {where}
         ORDER BY created_at DESC,kind DESC,task_id DESC LIMIT %s OFFSET %s""",
         (*args, limit, offset),
     )
-    columns = [column.name for column in cursor.description]
-    return [dict(zip(columns, row)) if isinstance(row, tuple) else dict(row) for row in cursor]
+    return [row_mapping(cursor, row) for row in cursor]
 
 
 def request_cancel(connection, kind, task_id):
     """Record intent only for this generation; a worker settles it under its lease."""
     return bool(
         connection.execute(
-            f"""UPDATE {schema()}.tasks SET cancel_requested_at=clock_timestamp(),
+            f"""UPDATE {task_table()} SET cancel_requested_at=clock_timestamp(),
         next_attempt_at=least(clock_timestamp(),next_attempt_at),updated_at=clock_timestamp()
         WHERE kind=%s AND task_id=%s AND state IN {ACTIVE} AND cancel_requested_at IS NULL""",
             (kind, task_id),
@@ -265,7 +261,7 @@ def request_cancel(connection, kind, task_id):
     )
 
 
-def elect(connection, owner, seconds, *, owner_service="Web"):
+def elect(connection, owner, seconds, *, owner_service):
     return bool(
         connection.execute(
             f"""UPDATE {schema()}.scanner SET owner=%s,
@@ -276,15 +272,16 @@ def elect(connection, owner, seconds, *, owner_service="Web"):
     )
 
 
-def holds_scanner(connection, owner, *, owner_service):
+def lock_scanner(connection, owner, *, owner_service):
     """Fence a scanner-owned write through commit, including during leader handover."""
+    _transaction(connection)
     return bool(connection.execute(
         f"SELECT 1 FROM {schema()}.scanner WHERE owner_service=%s AND owner=%s "
         "AND lease_until>clock_timestamp() FOR SHARE", (owner_service, owner),
     ).fetchone())
 
 
-def release_scanner(connection, owner, *, owner_service="Web"):
+def release_scanner(connection, owner, *, owner_service):
     connection.execute(
         f"UPDATE {schema()}.scanner SET owner=NULL,lease_until=NULL WHERE owner=%s AND owner_service=%s",
         (owner, owner_service),
@@ -292,7 +289,6 @@ def release_scanner(connection, owner, *, owner_service="Web"):
 
 
 def _claim_kind(c, owner, owner_service, kind, task_id, expired, seconds):
-    s = schema()
     deadline = "<=" if expired else ">"
     state = "expiring" if expired else "running"
     exact_id = "AND t.task_id=%s" if task_id is not None else ""
@@ -302,24 +298,24 @@ def _claim_kind(c, owner, owner_service, kind, task_id, expired, seconds):
     row = _row(
         c.execute(
             f"""WITH due AS (
-        SELECT t.kind,t.task_id FROM {s}.tasks t
+        SELECT t.kind,t.task_id FROM {task_table()} t
         WHERE t.owner_service=%s AND t.kind=%s {exact_id} AND t.state IN {ACTIVE}
           AND coalesce(t.lease_until,t.next_attempt_at)<=statement_timestamp()
           AND t.deadline_at {deadline} statement_timestamp()
           AND (t.order_key IS NULL OR NOT EXISTS (
-              SELECT 1 FROM {s}.tasks prior WHERE prior.owner_service=t.owner_service
+              SELECT 1 FROM {task_table()} prior WHERE prior.owner_service=t.owner_service
               AND prior.order_key=t.order_key AND prior.state IN {ACTIVE}
               AND (prior.created_at,prior.kind,prior.task_id)<(t.created_at,t.kind,t.task_id)))
         ORDER BY {"t.deadline_at," if expired else ""} coalesce(t.lease_until,t.next_attempt_at),t.created_at,t.task_id
         LIMIT 1 FOR UPDATE OF t SKIP LOCKED)
-        UPDATE {s}.tasks t SET state=%s,attempts=t.attempts+1,lease_owner=%s,
+        UPDATE {task_table()} t SET state=%s,attempts=t.attempts+1,lease_owner=%s,
             lease_until=least(CASE WHEN %s THEN t.deadline_at END, clock_timestamp()+%s*interval '1 second'),
             updated_at=clock_timestamp()
         FROM due WHERE (t.kind,t.task_id)=(due.kind,due.task_id) RETURNING t.*""",
             (*params, state, owner, not expired, seconds),
         )
     )
-    return dict(row) if row else None
+    return row
 
 
 def claim_one(connection, owner, kind, task_id, *, owner_service, lease_seconds, expired=False):
@@ -330,17 +326,16 @@ def claim_one(connection, owner, kind, task_id, *, owner_service, lease_seconds,
 
 def next_wakeup(connection, owner_service):
     """Seconds to a future lease/retry or deadline, including uninstalled kinds."""
-    s = schema()
     row = connection.execute(f"""
         SELECT extract(epoch FROM least(
-            (SELECT min(coalesce(lease_until,next_attempt_at)) FROM {s}.tasks
+            (SELECT min(coalesce(lease_until,next_attempt_at)) FROM {task_table()}
              WHERE owner_service=%s AND state IN {ACTIVE}
                AND coalesce(lease_until,next_attempt_at)>transaction_timestamp()),
-            (SELECT min(deadline_at) FROM {s}.tasks
+            (SELECT min(deadline_at) FROM {task_table()}
              WHERE owner_service=%s AND state IN {ACTIVE} AND deadline_at>transaction_timestamp())
         ) - statement_timestamp())
         """, (owner_service, owner_service)).fetchone()
-    value = next(iter(row.values())) if isinstance(row, dict) else row[0]
+    value, = row_values(row)
     return 60.0 if value is None else min(60.0, max(0.0, float(value)))
 
 
@@ -360,15 +355,13 @@ def _due_kinds(connection, owner_service, kinds, expired):
         cutoff = "%s::timestamptz" if resume else "statement_timestamp()"
         rows = connection.execute(
             f"""SELECT kind, task_id, {when} AS due_at, ({eligible}) AS eligible, scan.cutoff
-                FROM {schema()}.tasks CROSS JOIN (SELECT {cutoff} AS cutoff) scan
+                FROM {task_table()} CROSS JOIN (SELECT {cutoff} AS cutoff) scan
                 WHERE owner_service=%s AND state IN {ACTIVE} AND {when} <= scan.cutoff {after}
                 ORDER BY {when},kind,task_id LIMIT %s""",
             (*scan_time, owner_service, *resume, page_size),
         ).fetchall()
         for row in rows:
-            kind, task_id, due_at, eligible_now, as_of = row if isinstance(row, tuple) else (
-                row["kind"], row["task_id"], row["due_at"], row["eligible"], row["cutoff"]
-            )
+            kind, task_id, due_at, eligible_now, as_of = row_values(row)
             if eligible_now and (expired or kind in registered):
                 found.add(kind)
         if len(rows) < page_size or (not expired and found == registered):
@@ -377,7 +370,7 @@ def _due_kinds(connection, owner_service, kinds, expired):
         scan_time = (as_of,)
 
 
-def claim(connection, owner, kinds, *, expired, limit, lease_seconds, owner_service="Web"):
+def claim(connection, owner, kinds, *, expired, limit, lease_seconds, owner_service):
     if limit <= 0:
         return []
     s = schema()
@@ -415,17 +408,20 @@ def _identity(job):
 
 
 def owned_attempt(connection, job):
-    return _row(connection.execute(f"SELECT * FROM {schema()}.tasks WHERE {_OWNED}", _identity(job)))
+    return _row(connection.execute(f"SELECT * FROM {task_table()} WHERE {_OWNED}", _identity(job)))
 
 
 def renew(connection, jobs, lease_seconds):
     for job in jobs:
-        connection.execute(
-            f"""UPDATE {schema()}.tasks SET lease_until=least(
-                CASE WHEN state='running' THEN deadline_at END,clock_timestamp()+%s*interval '1 second')
-            WHERE {_OWNED}""",
-            (lease_seconds, *_identity(job)),
-        )
+        renew_lease(connection, job, lease_seconds)
+
+
+def renew_lease(connection, job, seconds, *, uncancelled=False, touch=False):
+    condition = " AND cancel_requested_at IS NULL" if uncancelled else ""
+    timestamp = ",updated_at=clock_timestamp()" if touch else ""
+    return _row(connection.execute(f"""UPDATE {task_table()} SET lease_until=least(
+        CASE WHEN state='running' THEN deadline_at END, clock_timestamp()+%s*interval '1 second'){timestamp}
+        WHERE {_OWNED}{condition} RETURNING lease_until""", (seconds, *_identity(job))))
 
 
 def update_progress(connection, job, progress, *, min_interval=0.25, force=False):
@@ -435,7 +431,7 @@ def update_progress(connection, job, progress, *, min_interval=0.25, force=False
     encoded = _object(progress)
     return bool(
         connection.execute(
-            f"""UPDATE {schema()}.tasks SET progress=%s::jsonb,updated_at=clock_timestamp()
+            f"""UPDATE {task_table()} SET progress=%s::jsonb,updated_at=clock_timestamp()
         WHERE {_OWNED} AND progress<>%s::jsonb AND
         (%s OR progress='{{}}'::jsonb OR updated_at<=clock_timestamp()-%s*interval '1 second')""",
             (encoded, *_identity(job), encoded, force, min_interval),
@@ -454,13 +450,13 @@ def finish(connection, job, *, delay=None, error="", result_ref=None, progress=N
         # Lock the same row as request_cancel before deciding how to finish.
         # Preserve a domain terminal already recorded by the callback.
         current = _row(connection.execute(
-            f"SELECT cancel_requested_at FROM {schema()}.tasks WHERE {_OWNED} FOR UPDATE", _identity(job)))
+            f"SELECT cancel_requested_at FROM {task_table()} WHERE {_OWNED} FOR UPDATE", _identity(job)))
         if current is None:
             return False
         if current["cancel_requested_at"] is not None:
             wait = (delay or 0) if job["cancel_requested_at"] is not None else 0
             return bool(connection.execute(
-                f"""UPDATE {schema()}.tasks SET state='queued', ended_at=NULL, lease_owner=NULL,
+                f"""UPDATE {task_table()} SET state='queued', ended_at=NULL, lease_owner=NULL,
                     lease_until=NULL, next_attempt_at=clock_timestamp()+%s*interval '1 second',
                     updated_at=clock_timestamp(), last_error=%s WHERE {_OWNED}""",
                 (wait, error, *_identity(job))).rowcount)
@@ -468,15 +464,13 @@ def finish(connection, job, *, delay=None, error="", result_ref=None, progress=N
     reason = error or (
         "Business task deadline exceeded"
         if expires
-        else "Waiting for retry"
-        if delay is not None
         else "Task failed"
         if state == "failed"
         else ""
     )
     return bool(
         connection.execute(
-            f"""UPDATE {schema()}.tasks SET
+            f"""UPDATE {task_table()} SET
         state=CASE WHEN cancel_requested_at IS NOT NULL THEN 'cancelled' ELSE %s END,
         ended_at=CASE WHEN cancel_requested_at IS NOT NULL OR %s THEN clock_timestamp() END,
         next_attempt_at=least(CASE WHEN %s THEN deadline_at END,clock_timestamp()+%s*interval '1 second'),
@@ -501,17 +495,53 @@ def finish(connection, job, *, delay=None, error="", result_ref=None, progress=N
 OPEN_STATES = ("queued", "running", "expiring")
 FINAL_STATES = ("succeeded", "cancelled", "failed")
 NOW = object()
+WAKE = object()
 DEADLINE = object()
 _FIELDS = {"created_at", "updated_at", "next_attempt_at", "deadline_at", "ended_at",
            "last_error", "subject", "actor", "order_key", "merge_key"}
 _JSON_FIELDS = {"payload", "progress", "result_ref"}
 
 
-def record(connection, kind, task_id=None, *, subjects=None, order_key=None,
-           values=None, merge=None, remove=None, terminal=None, cancelled_at=None,
-           states=None, attempts=None, unexpired=False, admitted_here=False,
-           actor=None, attempt=None, uncancelled=False, missing=None, touch=True,
-           payload_contains=None, unless_progress=None, last_error=None, finished_at=None):
+@dataclass(frozen=True, kw_only=True)
+class Match:
+    """Conditions checked atomically by the owner write."""
+    subjects: tuple | list | set | None = None
+    order_key: str | None = None
+    states: tuple | None = None
+    attempts: int | None = None
+    unexpired: bool = False
+    admitted_here: bool = False
+    actor: str | None = None
+    attempt: dict | None = None
+    uncancelled: bool = False
+    missing: tuple | None = None
+    present: tuple | None = None
+    payload_contains: dict | None = None
+    unless_progress: dict | None = None
+    last_error: str | None = None
+
+
+def lock_attempt(connection, attempt, *, state=None, unexpired=False, uncancelled=False):
+    """Keep an eligible attempt fenced through the caller's business transaction."""
+    _transaction(connection)
+    match = Match(attempt=attempt, states=(state,) if state else None,
+                  unexpired=unexpired, uncancelled=uncancelled)
+    where, keys = _report_scope(attempt["kind"], attempt["task_id"], match)
+    return bool(connection.execute(
+        f"SELECT 1 FROM {task_table()} WHERE {' AND '.join(where)} FOR UPDATE", keys
+    ).fetchone())
+
+
+def locked_task(connection, kind, task_id, *, match=Match()):
+    """Read the exact owner generation under a write lock in the caller’s transaction."""
+    _transaction(connection)
+    where, keys = _report_scope(kind, task_id, match)
+    return _row(connection.execute(
+        f"SELECT * FROM {task_table()} WHERE {' AND '.join(where)} FOR UPDATE", keys))
+
+
+def record(connection, kind, task_id=None, *, match=Match(), values=None, merge=None,
+           remove=None, terminal=None, cancelled_at=None, touch=True, finished_at=None, requeue=False):
     """Apply an owner's observations atomically to an exact task or a scoped set.
 
     JSON patches merge with the current value under the row lock. Terminal
@@ -519,52 +549,58 @@ def record(connection, kind, task_id=None, *, subjects=None, order_key=None,
     Match conditions are tested by the write, including after lock contention.
     """
     _transaction(connection)
-    where, keys = _report_scope(kind, task_id, subjects, order_key, states, attempts, actor, attempt,
-                                last_error, unexpired, admitted_here, uncancelled, missing,
-                                payload_contains, unless_progress)
+    where, keys = _report_scope(kind, task_id, match)
     updates, args = _report_fields(values, merge, remove, terminal, cancelled_at, touch, finished_at)
-    return connection.execute(f"UPDATE {schema()}.tasks SET {', '.join(updates)} WHERE {' AND '.join(where)}",
+    if requeue:
+        if terminal or not match.attempt:
+            raise ValueError("Requeuing requires a live attempt")
+        updates.extend(("state='queued'", "lease_owner=NULL", "lease_until=NULL", "ended_at=NULL"))
+    return connection.execute(f"UPDATE {task_table()} SET {', '.join(updates)} WHERE {' AND '.join(where)}",
                               (*args, *keys)).rowcount
 
 
-def _report_scope(kind, task_id, subjects, order_key, states, attempts, actor, attempt, last_error,
-                  unexpired, admitted_here, uncancelled, missing, payload_contains, unless_progress):
-    if all(x is None for x in (task_id, subjects, order_key, actor)):
+def _report_scope(kind, task_id, match):
+    if all(x is None for x in (task_id, match.subjects, match.order_key, match.actor)):
         raise ValueError("Task write requires an identity or scope")
-    where = ["kind=%s", "owner_service=%s"]
-    keys = [kind, declaration(kind).owner_service]
-    for name, value in (("task_id", task_id), ("order_key", order_key), ("actor", actor),
-                        ("last_error", last_error), ("attempts", attempts)):
+    where = ["owner_service=%s"]
+    keys = [declaration(kind).owner_service]
+    if match.attempt is None:
+        where.append("kind=%s")
+        keys.append(kind)
+    else:
+        if (kind, task_id) != (match.attempt["kind"], match.attempt["task_id"]):
+            raise ValueError("Task attempt identity mismatch")
+        where.append(_OWNED)
+        keys.extend(_identity(match.attempt))
+        task_id = None  # Already matched by the attempt fence.
+    for name, value in (("task_id", task_id), ("order_key", match.order_key), ("actor", match.actor),
+                        ("last_error", match.last_error), ("attempts", match.attempts)):
         if value is not None:
             where.append(f"{name}=%s")
             keys.append(value)
-    for name, choices in (("subject", subjects), ("state", states)):
+    for name, choices in (("subject", match.subjects), ("state", match.states)):
         if choices is not None:
             where.append(f"{name}=ANY(%s)")
             keys.append(list(choices))
-    if admitted_here:
+    if match.admitted_here:
         where.extend(("state='queued'", "attempts=0", "xmin=pg_current_xact_id()::xid"))
-    if unexpired:
+    if match.unexpired:
         where.append("deadline_at>clock_timestamp()")
-    if uncancelled:
+    if match.uncancelled:
         where.append("cancel_requested_at IS NULL")
-    if attempt is not None:
-        if (kind, task_id) != (attempt["kind"], attempt["task_id"]):
-            raise ValueError("Task attempt identity mismatch")
-        where.extend(("lease_owner=%s", "attempts=%s", "lease_until>clock_timestamp()"))
-        keys.extend((attempt["lease_owner"], attempt["attempts"]))
-    if payload_contains is not None:
+    if match.payload_contains is not None:
         where.append("payload @> %s::jsonb")
-        keys.append(_object(payload_contains))
-    if unless_progress is not None:
+        keys.append(_object(match.payload_contains))
+    if match.unless_progress is not None:
         where.append("NOT progress @> %s::jsonb")
-        keys.append(_object(unless_progress))
-    if missing:
-        column, key = missing
-        if column not in _JSON_FIELDS:
-            raise ValueError("Expected a task JSON field")
-        where.append(f"NOT jsonb_exists({column}, %s)")
-        keys.append(key)
+        keys.append(_object(match.unless_progress))
+    for field, condition in ((match.missing, "NOT "), (match.present, "")):
+        if field:
+            column, key = field
+            if column not in _JSON_FIELDS:
+                raise ValueError("Expected a task JSON field")
+            where.append(f"{condition}jsonb_exists({column}, %s)")
+            keys.append(key)
     return where, keys
 
 
@@ -586,6 +622,11 @@ def _report_fields(values, merge, remove, terminal, cancelled_at, touch, finishe
             raise ValueError(f"Unsupported task field: {column}")
         elif value is NOW:
             updates.append(f"{column}=clock_timestamp()")
+        elif isinstance(value, timedelta) and column == "next_attempt_at":
+            updates.append("next_attempt_at=least(deadline_at, clock_timestamp()+%s)")
+            args.append(value)
+        elif value is WAKE and column == "next_attempt_at":
+            updates.append("next_attempt_at=least(next_attempt_at,clock_timestamp())")
         elif value is DEADLINE and column == "next_attempt_at":
             updates.append("next_attempt_at=deadline_at")
         else:
@@ -620,98 +661,26 @@ def _report_fields(values, merge, remove, terminal, cancelled_at, touch, finishe
     return updates, args
 
 
-
 def settle_cancellations(connection, owner_service, handled_kinds, limit):
-    s = schema()
     return connection.execute(f"""WITH requested AS (
-            SELECT kind, task_id FROM {s}.tasks WHERE owner_service=%s
+            SELECT kind, task_id FROM {task_table()} WHERE owner_service=%s
               AND state IN {ACTIVE} AND cancel_requested_at IS NOT NULL AND NOT (kind=ANY(%s))
               AND (lease_until IS NULL OR lease_until<=statement_timestamp())
             ORDER BY cancel_requested_at,kind,task_id LIMIT %s FOR UPDATE SKIP LOCKED)
-        UPDATE {s}.tasks t SET state='cancelled',ended_at=clock_timestamp(),updated_at=clock_timestamp(),
+        UPDATE {task_table()} t SET state='cancelled',ended_at=clock_timestamp(),updated_at=clock_timestamp(),
             lease_owner=NULL,lease_until=NULL FROM requested r WHERE (t.kind,t.task_id)=(r.kind,r.task_id)""",
         (owner_service, list(handled_kinds), limit)).rowcount
 
 
-def release_attempt(connection, attempt, delay=0):
-    """Release an inline claim for another worker without acknowledging it."""
-    return connection.execute(f"""UPDATE {schema()}.tasks SET state='queued',lease_owner=NULL,lease_until=NULL,
-        next_attempt_at=least(deadline_at,clock_timestamp()+%s*interval '1 second'),updated_at=clock_timestamp()
-        WHERE {_OWNED} AND state='running'""", (delay, *_identity(attempt))).rowcount
-
-
-def extend_observation(connection, kind, task_id, *, threshold, horizon):
-    return connection.execute(f"""UPDATE {schema()}.tasks SET deadline_at=now()+%s
-        WHERE kind=%s AND task_id=%s AND ended_at IS NULL AND deadline_at<now()+%s""",
-        (horizon, kind, task_id, threshold)).rowcount
-
-
-def claim_handoff(connection, kind, task_id, holder, seconds, progress):
-    """Called after the owner selects and locks a handoff eligible for this holder."""
-    row = _row(connection.execute(f"""UPDATE {schema()}.tasks SET state='running',lease_owner=%s,
+def acquire_lease(connection, kind, task_id, lease_id, seconds, progress):
+    """Acquire an owner-selected task with a fresh, per-acquisition lease ID."""
+    _transaction(connection)
+    if not lease_id or not math.isfinite(seconds) or seconds <= 0:
+        raise ValueError("A lease requires an identity and positive duration")
+    row = _row(connection.execute(f"""UPDATE {task_table()} SET state='running',lease_owner=%s,
         lease_until=least(deadline_at,clock_timestamp()+%s*interval '1 second'),
         updated_at=now(),progress=%s::jsonb WHERE kind=%s AND task_id=%s AND owner_service=%s
         AND deadline_at>clock_timestamp() AND cancel_requested_at IS NULL
         AND (state='queued' OR (state='running' AND lease_until<=clock_timestamp())) RETURNING lease_until""",
-        (holder, seconds, _object(progress), kind, task_id, declaration(kind).owner_service)))
+        (lease_id, seconds, _object(progress), kind, task_id, declaration(kind).owner_service)))
     return row["lease_until"] if row is not None else None
-
-
-def renew_handoff(connection, job, seconds):
-    return _row(connection.execute(f"""UPDATE {schema()}.tasks SET
-        lease_until=least(deadline_at,clock_timestamp()+%s*interval '1 second'),updated_at=clock_timestamp()
-        WHERE {_OWNED} AND state='running' AND deadline_at>clock_timestamp() AND cancel_requested_at IS NULL
-        RETURNING lease_until""", (seconds, *_identity(job))))
-
-
-def settle_handoff(connection, job, *, state, progress, result, payload_patch, drop_keys, error, next_at):
-    if state not in (*FINAL_STATES, "queued"):
-        raise ValueError("Invalid handoff outcome")
-    return connection.execute(f"""UPDATE {schema()}.tasks SET state=%s,progress=%s::jsonb,
-        payload=(payload-%s::text[])||%s::jsonb,updated_at=now(),
-        ended_at=CASE WHEN %s THEN now() END,result_ref=%s::jsonb,last_error=%s,lease_until=NULL,
-        lease_owner=NULL,next_attempt_at=coalesce(%s,deadline_at) WHERE {_OWNED}
-        AND state='running' AND deadline_at>clock_timestamp() AND cancel_requested_at IS NULL""",
-        (state, _object(progress), list(drop_keys), _object(payload_patch), state in FINAL_STATES,
-         _object(result), error, next_at, *_identity(job))).rowcount
-
-
-def archive_result(connection, kind, task_id, *, subject, actor, result, evidence_keys, created_at, lifetime, admit_missing):
-    """Preserve an owner's proven generation and refuse conflicting identity or evidence."""
-    if not evidence_keys:
-        raise ValueError("Missing archive evidence keys")
-    owner = declaration(kind).owner_service
-    return connection.execute(f"""INSERT INTO {schema()}.tasks AS t
-        (kind,task_id,owner_service,subject,actor,payload,result_ref,state,created_at,deadline_at,ended_at)
-        SELECT %s,%s,%s,%s,%s,'{{}}'::jsonb,%s::jsonb,'succeeded',%s,%s::timestamptz+%s,clock_timestamp()
-        WHERE %s OR EXISTS (SELECT 1 FROM {schema()}.tasks WHERE kind=%s AND task_id=%s)
-        ON CONFLICT (kind,task_id) DO UPDATE SET state='succeeded',ended_at=coalesce(t.ended_at,clock_timestamp()),
-            lease_owner=NULL,lease_until=NULL,updated_at=clock_timestamp(),result_ref=t.result_ref||excluded.result_ref
-        WHERE (t.owner_service,t.subject,t.actor)=(excluded.owner_service,excluded.subject,excluded.actor)
-          AND t.state IN ('queued','running','succeeded') AND t.cancel_requested_at IS NULL AND t.payload='{{}}'::jsonb
-          AND NOT EXISTS (SELECT FROM unnest(%s::text[]) AS evidence(key)
-              WHERE t.result_ref ? evidence.key AND t.result_ref->evidence.key IS DISTINCT FROM excluded.result_ref->evidence.key)""",
-        (kind,task_id,owner,subject,actor,_object(result),created_at,created_at,lifetime,admit_missing,
-         kind,task_id,list(evidence_keys))).rowcount
-
-
-def clear_subject_input(connection, kind, subjects, *, cancel_open=False):
-    """Discard retained inputs, optionally waking active tasks for cancellation."""
-    return connection.execute(f"""UPDATE {schema()}.tasks SET payload=payload-'input',
-        cancel_requested_at=CASE WHEN %s AND ended_at IS NULL THEN coalesce(cancel_requested_at,now()) ELSE cancel_requested_at END,
-        next_attempt_at=CASE WHEN %s AND ended_at IS NULL THEN least(next_attempt_at,now()) ELSE next_attempt_at END,
-        updated_at=now() WHERE kind=%s AND subject=ANY(%s) AND (payload ? 'input' OR (%s AND ended_at IS NULL))""",
-        (cancel_open, cancel_open, kind, sorted(subjects), cancel_open)).rowcount
-
-
-def extend_cleanup(connection, kind, task_id, actor, item, routes):
-    """Add an object and its routes while the deletion transaction owns the new row."""
-    _transaction(connection)
-    return connection.execute(f"""UPDATE {schema()}.tasks SET
-        payload=jsonb_set(jsonb_set(payload,'{{objects}}',payload->'objects'||jsonb_build_array(%s::jsonb)),
-            '{{steps}}',(SELECT coalesce(jsonb_agg(name ORDER BY name),'[]'::jsonb) FROM
-                (SELECT jsonb_array_elements_text(payload->'steps') AS name UNION SELECT unnest(%s::text[])) paths))
-            ||jsonb_build_object('routes',(payload->'routes')||%s::jsonb)
-        WHERE kind=%s AND task_id=%s AND actor=%s AND state='queued' AND attempts=0
-          AND xmin=pg_current_xact_id()::xid AND owner_service=%s""",
-        (_object(item), list(routes), _object(routes), kind, task_id, actor, declaration(kind).owner_service)).rowcount

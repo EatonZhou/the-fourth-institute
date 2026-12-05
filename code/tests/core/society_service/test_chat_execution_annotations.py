@@ -71,7 +71,8 @@ def test_annotation_sql_failure_preserves_chats_and_caller_transaction(monkeypat
         _break_annotation_query(faults)
         with getattr(store.database, transaction_kind)() as connection:
             if transaction_kind == "transaction":
-                connection.execute("INSERT INTO agent_store_meta(key,value) VALUES('annotation_test','kept')")
+                connection.execute("CREATE TABLE annotation_probe (key text, value text)")
+                connection.execute("INSERT INTO annotation_probe(key,value) VALUES('annotation_test','kept')")
             messages = store.read_chat_messages_many(agents)
             for agent_id in agents:
                 question, answer = messages[agent_id]
@@ -88,12 +89,12 @@ def test_annotation_sql_failure_preserves_chats_and_caller_transaction(monkeypat
             assert page["next_before_ordinal"] is not None
             assert connection.execute("SELECT 1 AS usable").fetchone()["usable"] == 1
             if transaction_kind == "transaction":
-                assert connection.execute("SELECT value FROM agent_store_meta WHERE key='annotation_test'").fetchone()["value"] == "kept"
+                assert connection.execute("SELECT value FROM annotation_probe WHERE key='annotation_test'").fetchone()["value"] == "kept"
     assert "Chat execution annotations unavailable" in caplog.text
     assert "UndefinedColumn" in caplog.text
     with store.database.read() as connection:
         if transaction_kind == "transaction":
-            assert connection.execute("SELECT value FROM agent_store_meta WHERE key='annotation_test'").fetchone()["value"] == "kept"
+            assert connection.execute("SELECT value FROM annotation_probe WHERE key='annotation_test'").fetchone()["value"] == "kept"
         columns = connection.execute("SELECT * FROM executions LIMIT 0").description
         assert "request_json" not in {column.name for column in columns}
     # Recovery reads the current facts; no error is stored or cached as a message.
@@ -254,3 +255,29 @@ def test_model_falls_back_to_request_when_provider_reports_no_model():
                               requested_model="requested-model")
     source = store.read_chat_messages(agent)[-1]["generation_source"]
     assert (source["model"], source["model_evidence"]) == ("requested-model", "execution_request")
+
+
+def test_page_decorations_reuse_committed_facts_and_refresh_execution():
+    from unittest.mock import patch
+    from management_common.state.notifications import generations
+    from management_common.state.registry import install_notifications
+    from management_portal.execution.state import AGENT_CACHE
+    from tests.core.management_common.test_state_cache_callers import observed, until
+
+    store = AgentDataStore()
+    agent = _conversation(store, "warm")
+    db = store.database
+    with db.transaction() as c:
+        install_notifications(c, (AGENT_CACHE,))
+    clock = generations(db.dsn)
+    key = db.schema + ":chat_execution:execution_warm"
+    until(lambda: clock.snapshot(key))
+    page = lambda: store.read_chat_message_page(agent, limit=2)["messages"]
+    first = page()
+    with patch.object(store.chat, "_apply_decorations", side_effect=AssertionError("warm page reloaded")):
+        first[-1]["usage"]["model"] = "caller mutation"
+        assert page()[-1]["usage"]["model"] == "recorded-model"
+    with observed(clock, key), db.transaction() as c:
+        c.execute("UPDATE executions SET usage_json=jsonb_set(usage_json,'{model}',to_jsonb(%s::text)) "
+                  "WHERE execution_id='execution_warm'", ("updated-model",))
+    assert page()[-1]["usage"]["model"] == "updated-model"

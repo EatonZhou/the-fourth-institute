@@ -5,6 +5,7 @@ reuse until cleanup commits. The initiating service executes its own durable tas
 """
 from __future__ import annotations
 
+from management_common.tasks.schema import task_table
 from contextlib import nullcontext
 from functools import lru_cache
 from hashlib import sha256
@@ -15,10 +16,10 @@ from ..portal.database import _database_schema, portal_database, portal_database
 from ..database.time import decode_times
 from ..runtime_configuration import configuration
 from ..tasks import store as tasks
-from ..tasks.kinds import declaration
+from ..tasks.kinds import SERVICES, declaration
 
 
-_COMPONENTS = ('resource', 'web', 'execution', 'society')
+_COMPONENTS = tuple(SERVICES.values())
 KINDS = tuple('directory-cleanup.' + component for component in _COMPONENTS)
 _KIND_SQL = ','.join(repr(kind) for kind in KINDS)
 
@@ -57,7 +58,7 @@ def initialize_directory_schema(connection, schema):
 
 
 def install_cleanup_indexes(connection):
-    table = f'"{_database_schema("business_tasks")}".tasks'
+    table = task_table()
     connection.execute(f"""CREATE UNIQUE INDEX IF NOT EXISTS directory_cleanup_operation_path
         ON {table} ((payload->>'operation_id'), (payload->>'location'))
         WHERE kind IN ({_KIND_SQL})""")
@@ -70,7 +71,7 @@ def install_cleanup_guard(connection):
     cancellation from exposing the path until the walk and its receipt finish.
     """
     directory = f'"{_database_schema("directory_lifecycle")}"'
-    table = f'"{_database_schema("business_tasks")}".tasks'
+    table = task_table()
     connection.execute(f"""CREATE OR REPLACE FUNCTION {directory}.finish_cleanup_task()
         RETURNS trigger LANGUAGE plpgsql AS $$
         DECLARE worker text := 'cleanup-worker:' || NEW.task_id;
@@ -132,7 +133,7 @@ class DirectoryCleanupStore:
     def __init__(self):
         self.database = portal_database(schema='directory_lifecycle')
         self.lock_namespace = f'"{self.database.schema}".cleanup'
-        self.tasks = f'"{_database_schema("business_tasks")}".tasks'
+        self.tasks = task_table()
         # A relational projection lets existing directory observations keep
         # their semantics and lets PostgreSQL push subject and state predicates down.
         self.rows = f"""(SELECT task_id AS cleanup_id,subject AS owner_id,actor,
@@ -352,7 +353,7 @@ class DirectoryCleanupStore:
         return cleanup_id
 
     def update_paths(self, connection, row, location, preserved):
-        tasks.record(connection, row["kind"], row["cleanup_id"], states=tasks.OPEN_STATES,
+        tasks.record(connection, row["kind"], row["cleanup_id"], match=tasks.Match(states=tasks.OPEN_STATES),
                      merge={"payload": {"location": location, "preserved_locations": preserved}})
         self.refresh_cleanup(row['cleanup_id'], connection=connection)
 

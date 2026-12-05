@@ -7,7 +7,7 @@ from management_common.rpc_auth import load_rpc_signing_key, sign_rpc_auth
 
 
 # Bringing the active scheme's instance up to date needs every object ResourceService
-# knows; SocietyService asks for it while turning the permission system on.
+# knows; SocietyService requests it through permission.prepare.
 PERMISSION_RPC_METHODS = frozenset({"permission.prepare"})
 DOMAIN_PROJECTION_METHODS = frozenset({"resource.content_changes.settle_terminal", "resource.content_changes.committed", "resource.collaboration.sync", "resource.collaboration.sync-many"})
 WEB_PROJECTION_METHODS = frozenset({"resource.personal_entry_candidates", "resource.disk_workspace_paths"})

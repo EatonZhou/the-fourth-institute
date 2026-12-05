@@ -15,7 +15,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any, Callable
 
-from management_portal.resources.business_tasks import process_identity
+from management_common.process.observation import process_identity
 from management_portal.features.test_framework.catalog import ROOT
 from management_portal.features.test_framework.local_runs import PytestGroup, group_runner
 from management_portal.features.test_framework.paths import instance_name

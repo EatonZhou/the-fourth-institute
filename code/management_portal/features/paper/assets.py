@@ -10,7 +10,7 @@ from typing import Any
 
 from .asset_status import _latest_assets_job, assets_job_status
 from management_common.file.lock import lock_stream
-from .task_queue import WAIT_FOR_EXPIRY, enqueue
+from .task_queue import enqueue
 from management_portal.features.paper.figures import extract_figures
 from management_portal.features.paper.records import _now
 from management_portal.features.paper.refs import extract_refs
@@ -76,7 +76,7 @@ def _admit_attempt(attempt_id, payload):
     if current and int(current.get("attempt") or 0) >= payload["attempt"]:
         return current
     job = {"job_id": job_id, "kind": "assets", "status": "queued", "step": "queued",
-           "durable_task": True, "queued_at": payload["created_at_ns"] / 1e9, "created_at_ns": payload["created_at_ns"],
+           "queued_at": payload["created_at_ns"] / 1e9, "created_at_ns": payload["created_at_ns"],
            "actor": payload["actor"], "attempt_id": attempt_id, "attempt": payload["attempt"],
            "error": "", "errors": [], "refs": None, "figures": None, "finished_at": None}
     _write_paper_run_record(paper_id, job)
@@ -85,8 +85,6 @@ def _admit_attempt(attempt_id, payload):
 
 def run_task(task_id, payload):
     paper_id, job_id = payload["paper_id"], payload["job_id"]
-    if payload.get("legacy"):
-        return WAIT_FOR_EXPIRY
     if not _paper_by_id(paper_id):
         return
     with _admission_path(paper_id).open("a+b") as stream, lock_stream(stream):
@@ -102,10 +100,7 @@ def run_task(task_id, payload):
 def expire_task(task_id, payload, reason):
     paper_id, job_id = payload["paper_id"], payload["job_id"]
     with _admission_path(paper_id).open("a+b") as stream, lock_stream(stream):
-        if payload.get("legacy"):
-            job = _paper_run_record_by_job_id(paper_id, job_id)
-            expected = payload.get("attempt_id")
-        elif _paper_by_id(paper_id):
+        if _paper_by_id(paper_id):
             job = _admit_attempt(task_id, payload)
             expected = task_id
         else:

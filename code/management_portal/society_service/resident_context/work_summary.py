@@ -42,8 +42,7 @@ def _records(resident_ids: list[str]) -> dict[str, dict]:
     from ..resident import catalog as resident_catalog
     # Summary eligibility needs identity/Family facts, not Workspace projections.
     return {record['resident_id']: record
-            for record in resident_catalog.get_catalog().get_identity_records(resident_ids)
-            if not record.get('deleted_at')}
+            for record in resident_catalog.get_catalog().get_identity_records(resident_ids)}
 
 
 def _visible(actor: str, resident_id: str) -> dict:
@@ -106,7 +105,7 @@ def maintenance_views(actor: str, resident_ids: list[str], *, visible: set[str] 
 
 def _tracks_work_rounds(record: dict) -> bool:
     from ..family import facade as family_facade
-    return (not record.get("deleted_at") and (record.get("family") or {}).get("role") == "member"
+    return ((record.get("family") or {}).get("role") == "member"
             and not family_facade.is_facade(record))
 
 
@@ -268,7 +267,7 @@ def get_facade_summary_inputs(actor: str, resident_id: str, *, overview_only: bo
     ):
         raise PermissionError("需要门面本人、本 Family Steward 或门面管理权限")
     relay_targets = family_facade.relay_target_ids(facade)
-    if not relay_targets or facade.get("deleted_at"):
+    if not relay_targets:
         raise ValueError("Resident 未登记为门面")
     context = resident_context()
     family_members = set(roles["member"]) if owns_family_summary else set()

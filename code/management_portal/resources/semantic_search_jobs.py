@@ -332,7 +332,7 @@ def merge_results(surface_name: str, previous: list[dict], new: list[dict]) -> l
 
 def start_task(job):
     """Prompt local execution after admission when called by the owning service."""
-    from management_portal.resources.business_tasks_runtime import advance
+    from management_common.tasks.runtime import advance
     from .semantic_search_storage import KIND, task_id
     advance(KIND, task_id(job['search_id'], run_generation(job)))
     return job

@@ -284,7 +284,7 @@ class DatabaseSnapshot:
             rows = self._read_structure_rows(name, predicates) if all(
                 values and column in table.columns for column, values in predicates.items()
             ) else []
-            live = [row for row in rows if not row.get('deleted_at') and all(
+            live = [row for row in rows if all(
                 row.get(column) in values for column, values in predicates.items()
             )]
             output["society", name] = live

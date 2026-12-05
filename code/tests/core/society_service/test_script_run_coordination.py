@@ -82,7 +82,7 @@ def test_cancel_preserves_completed_result_and_run_row_is_unlocked_during_stop(m
 
 def test_cancel_attempt_waits_for_native_launch_and_delivers_only_after_confirmation(monkeypatch,tmp_path):
     from management_common.tasks import store as queue
-    from management_portal.resources.business_tasks_runtime import Scanner
+    from management_common.tasks.runtime import Scanner
     from management_portal.society_service.script_runs import tasks
 
     monkeypatch.setattr(runtime, 'RUN_ROOT', tmp_path)

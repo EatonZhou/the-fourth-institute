@@ -18,7 +18,6 @@ from ..state_store import get_lineage_data_store
 from . import activity as family_activity
 from . import question_projection
 from . import recovery as family_recovery
-from . import storage as family_storage
 from .message_facts import INFO_MARKS
 from .owners import recipients
 from . import relay_ledger
@@ -30,6 +29,7 @@ from .roster import (
     facade_configuration,
     facade_ids,
     family_members,
+    family_roles,
     is_facade,
     is_relay_target,
 )
@@ -44,13 +44,18 @@ def chat_presentation(facade: Mapping[str, Any]) -> dict[str, Any]:
     behind it.
     """
 
-    if not is_facade(facade):
+    family_id = str(facade_configuration(facade).get("family_id") or "")
+    if family_id:
+        roster = family_roles(family_id, for_display=True)
+        if facade.get("resident_id") not in roster["facade"]:
+            return {}
+        member_ids = roster["member"]
+    elif is_facade(facade):
+        member_ids = family_members(facade)
+    else:
         return {}
-
-    member_ids = family_members(facade)
     titles = {r["resident_id"]: r.get("title") for r in resident_catalog.get_catalog().get_identity_records(member_ids)}
     members = [{"resident_id": rid, "title": titles.get(rid) or rid} for rid in member_ids]
-    family_id = str(facade_configuration(facade).get("family_id") or "")
     if not family_id:
         return {
             "family_id": "",
@@ -60,7 +65,6 @@ def chat_presentation(facade: Mapping[str, Any]) -> dict[str, Any]:
             "lineage_id": resident_lineage.lineage_id(facade),
         }
     with get_lineage_data_store().database.read() as connection:
-        roster = family_storage.roles_of(connection, family_id)
         public_id = connection.execute("SELECT resource_id FROM families WHERE family_id=%s", (family_id,)).fetchone()["resource_id"]
     role_ids = roster["router"] + roster["steward"]
     role_records = {r["resident_id"]: r for r in resident_catalog.get_catalog().get_many(role_ids)}

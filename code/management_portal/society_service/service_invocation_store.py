@@ -274,3 +274,37 @@ def get_store():
         if database.identity not in _STORES:
             _STORES[database.identity] = ServiceInvocationStore(database)
         return _STORES[database.identity]
+
+
+def cleanup_invocations(objects, cause):
+    from management_common.state import deletions
+    from .research_state import INVOCATION_REFERENCES
+    from .service_invocation_domain import _cancel_pending
+
+    store = get_store()
+    for rule in INVOCATION_REFERENCES:
+        ids = [obj["resource_id"] for obj in objects if obj["kind"] == rule.kind]
+        if not ids:
+            continue
+        source = "(SELECT %s::text AS kind, unnest(%s::text[]) AS resource_id)"
+        with store.database.read() as conn:
+            rows = conn.execute(f"""SELECT actor,surface,search_id,generation FROM service_invocations t
+                WHERE {rule.matches(source)} ORDER BY actor,surface,search_id,generation""", (rule.kind, ids)).fetchall()
+        for row in rows:
+            key = tuple(row[field] for field in storage.KEY_FIELDS)
+            job = tasks.payload(key)
+            with store.transaction(key) as conn:
+                record = store._read(conn, key)
+                if record is None:
+                    continue
+                store._set_fence_reason(conn, key, record, "deleted")
+            _cancel_pending(job, key[1])
+            with store.transaction(key) as conn:
+                record = store._read(conn, key)
+                # A deleted Resident cannot accept an in-flight delivery. For every
+                # live recipient a missing input may still be racing dispatch.
+                retired_recipient = record and deletions.get(conn, "resident", record["resident_id"])
+                if record and not retired_recipient and any(batch["status"] not in TERMINAL_STATUSES | {"prepared"}
+                                  and not batch.get("cancel_delivered") for batch in record["batches"]):
+                    raise RuntimeError("Waiting for invocation cancellation acknowledgement")
+                conn.execute("DELETE FROM service_invocations WHERE (actor,surface,search_id,generation)=(%s,%s,%s,%s)", key)

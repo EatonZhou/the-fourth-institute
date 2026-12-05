@@ -139,27 +139,16 @@ class WorkspaceStore:
         ids = list(dict.fromkeys(ids))
         if not ids:
             return {}
-        # One statement sees a workspace before or after its retirement, including
-        # in a Society transaction which has not yet committed that retirement.
-        query = f"""
-            SELECT workspace_id, path, title, summary, owner_id, operation_id,
-                   created_at, updated_at, created_by, created_for,
-                   'active' AS status, NULL::timestamptz AS deleted_at, NULL::text AS deleted_by
-              FROM {self.table} WHERE workspace_id = ANY(%s)
-        """
-        parameters = [ids]
-        if include_deleted:
-            query += f"""
-                UNION ALL
-                SELECT resource_id, '', title, '', owner_id, NULL,
-                       NULL, deleted_at, NULL, NULL, 'deleted', deleted_at, deleted_by
-                  FROM {deletions.table()} WHERE kind = 'workspace' AND resource_id = ANY(%s)
-            """
-            parameters.append(ids)
-        with nullcontext(connection) if connection is not None else self.database.read() as conn:
-            rows = conn.execute(query, parameters).fetchall()
-        return {row["workspace_id"]: _located(decode_times(row, ('created_at', 'updated_at', 'deleted_at')))
-                for row in rows}
+        read = self.database.snapshot if include_deleted else self.database.read
+        with nullcontext(connection) if connection is not None else read() as conn:
+            rows = conn.execute(f"SELECT * FROM {self.table} WHERE workspace_id = ANY(%s)", (ids,)).fetchall()
+            found = {row["workspace_id"]: _located(decode_times(row, ("created_at", "updated_at"))) for row in rows}
+            missing = set(ids) - found.keys()
+            if include_deleted and missing:
+                markers = conn.execute(f"SELECT * FROM {deletions.table()} "
+                                       "WHERE kind='workspace' AND resource_id=ANY(%s)", (sorted(missing),))
+                found.update((row["resource_id"], decode_times(row, ("deleted_at",))) for row in markers.fetchall())
+            return found
 
     def live_owner_location(self, workspace_id, *, connection):
         """Stored location used to match an unpublished domain allocation in the caller's snapshot."""

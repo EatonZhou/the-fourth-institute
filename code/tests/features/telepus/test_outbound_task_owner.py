@@ -5,7 +5,7 @@ import pytest
 
 from management_common.tasks import store as tasks
 from management_portal.features.telepus import outbound_tasks, weixin_adapter
-from management_portal.resources.business_tasks_runtime import Scanner
+from management_common.tasks.runtime import Scanner
 from tests.support.telepus_bridge_support import ACTOR, FACADE, telepus_schema  # noqa: F401
 from tests.support.telepus_bridge_test_support import chat  # noqa: F401
 from tests.support.telepus_weixin_test_support import bridge, incoming  # noqa: F401
@@ -23,7 +23,7 @@ def test_weixin_owner_orders_recovers_and_expires(bridge, monkeypatch):
     second = adapter.store.enqueue(chat, {'text':'second'})
     assert first['item']['link']['message_id'] == 'out' and 'text' not in first['item']
     monkeypatch.setattr(weixin_adapter, 'WeixinAdapter', lambda: adapter)
-    scanner = Scanner({outbound_tasks.WEIXIN: (weixin_adapter.deliver, weixin_adapter.expire)})
+    scanner = Scanner({outbound_tasks.WEIXIN: (weixin_adapter.deliver, weixin_adapter.expire)}, owner_service="Web")
     with tasks.database().transaction() as conn:
         def claim(key, service):
             return tasks.claim_one(conn, 'test-web', outbound_tasks.WEIXIN, key,
@@ -84,7 +84,7 @@ def test_telegram_worker_recovers_reference_only_reply(chat, monkeypatch):
     monkeypatch.setattr(telegram_outbox.business_tasks, 'register',
                         lambda kind, run, expiry: handlers.update({kind:(run, expiry)}))
     telegram_outbox.register_handlers()
-    scanner = Scanner(handlers)
+    scanner = Scanner(handlers, owner_service="Web")
     with tasks.database().transaction() as conn:
         job = tasks.claim_one(conn,'web',telegram_outbox.KIND,key,owner_service='Web',lease_seconds=30)
     scanner._work(job)

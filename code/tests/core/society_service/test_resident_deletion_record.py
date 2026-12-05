@@ -42,7 +42,7 @@ def _assert_deletion_ends_workspace_use(store, before, bindings_before, deletion
     )
     for workspace_id in extra_ids:
         assert workspaces[workspace_id]["owner_id"] != deletion["resident_id"]
-        assert workspaces[workspace_id]["deleted_at"] is None
+        assert "deleted_at" not in workspaces[workspace_id]
 
 
 @pytest.mark.parametrize("entry", ["graph_objects", "lineage_edit"])

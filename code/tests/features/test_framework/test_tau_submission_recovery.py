@@ -203,7 +203,7 @@ def test_failed_cancellation_is_not_cleanup_permission(tmp_path, config, monkeyp
     from management_portal.features.test_framework import cancellation_tasks as tasks
     from management_portal.hatg import isa_client
     from management_portal.society_service.resident import handoff
-    from management_portal.resources import business_tasks_store as queue
+    from management_common.tasks import store as queue
 
     mid = ACCEPTED['message_id']
     with queue.database().read() as connection:

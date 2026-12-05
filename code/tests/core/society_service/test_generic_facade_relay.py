@@ -232,3 +232,33 @@ def test_resolve_binds_review_reply_to_the_failed_request(team):
     assert receipt["review_message_id"] == review_id
     assert receipt["reply_message_ids"] == [reply["message_id"]]
     assert repository.input_state(facade, message_id)["state"] == "failed"
+
+
+def test_display_roster_generation_preserves_caller_copies(team, monkeypatch):
+    from management_common.state.notifications import GenerationClock
+    from management_portal.society_service.family import roster
+    facade, store = team
+    fid = "fbi_000000000019"
+    family = {"title": "Test", "facade": facade, "members": [MEMBER]}
+    def save(c):
+        family_storage.store_program(c, "lineage_000000000001",
+                                     {"function_blocks": [{"id": fid, "family": family}]},
+                                     "2026-12-05T00:00:00Z")
+    store.database.write(save)
+    clock = GenerationClock()
+    clock._healthy()
+    monkeypatch.setattr(roster, "generations", lambda _: clock)
+    calls = []
+    roles = family_storage.roles_of
+    def read(c, family_id):
+        calls.append(family_id)
+        return roles(c, family_id)
+    monkeypatch.setattr(family_storage, "roles_of", read)
+    roster.family_roles(fid, for_display=True)["member"].clear()
+    assert roster.family_roles(fid, for_display=True)["member"] == [MEMBER]
+    assert calls == [fid]
+    family["steward"] = SPARE
+    store.database.write(save)
+    clock._receive(f"{store.database.schema}:family:{fid}")
+    assert roster.family_roles(fid, for_display=True)["steward"] == [SPARE]
+    assert calls == [fid, fid]

@@ -80,7 +80,7 @@ for name, parameter, typ, title, writes, result in (
     ("OpenPaperReader", "paper_id", "string", "打开指定 Paper 的 PDF 版本", True,
      (R("document", "object", "绑定论文、附件及不可变版本的文档描述"), R("principal", description="打开阅读器的认证主体"))),
     ("ReadPaperAnnotations", "document", "object", "读取当前账户在指定附件版本的批注和 revision", False,
-     (R("document", "object", "绑定论文、附件及不可变版本的文档描述"), R("revision", description="当前对象的修订版本"), R("annotations", "array", "当前主体在该文档版本上的批注列表"))),
+     (R("document", "object", "绑定论文、附件及不可变版本的文档描述"), R("revision", description="当前对象的修订版本"), R("annotations", "array", "当前主体在该文档版本上的批注列表"), R("deleted_annotations", "array", "已删除批注的 ID 和删除修订号"))),
     ("CommitPaperAnnotations", "batch", "object", "按 operation_id 和 expected_revision 原子保存批注", True,
      (R("document", "object", "绑定论文、附件及不可变版本的文档描述"), R("revision", description="当前对象的修订版本"), R("acknowledged_operation_id", description="服务端确认已提交的批注操作标识"))),
     ("RequestPaperReaderTranslation", "request", "object", "提交所选文本的翻译任务", True, TRANSLATION_RESULT),

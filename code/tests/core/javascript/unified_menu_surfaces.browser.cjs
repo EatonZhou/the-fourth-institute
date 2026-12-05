@@ -37,7 +37,6 @@ const assets = path.resolve(__dirname, '../../../management_portal/static');
     await page.evaluate(() => {
       window.PortalButtonTooltips = {hide() {}};
       window.PortalAPI = {get: () => new Promise(() => {})};
-      window.PortalIdentity = {permissionSystemOff: async () => false};
       window.PortalInstructionClient = {execute: () => new Promise(() => {})};
       window.workspaceMenu = PortalWorkspaceMenu.create({execute: async (instruction, args) => {
         if (instruction === 'ResolveResource') return {

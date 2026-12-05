@@ -166,7 +166,7 @@ def _apply(snapshot, target, account_id, account, resolve, binding, *, released)
     rid = snapshot["resident_id"]
     with resident_record_domain.state_lock(rid):
         current = resident_record_domain.find_resident_canonical(rid)
-        if (not current or current.get("deleted_at") or not _needs_change(current, target)
+        if (not current or not _needs_change(current, target)
                 or current.get("intake_transition_id") != snapshot.get("intake_transition_id")
                 or current.get("quota_reserve_override") != snapshot.get("quota_reserve_override")
                 or resident_record_domain.lifecycle_operations().pending(rid)

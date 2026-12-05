@@ -5,7 +5,7 @@ import re
 
 from management_common.portal.database import portal_database
 
-from . import business_tasks
+from management_common.tasks import business_tasks
 
 REGISTRATION = "resource-registration"
 CREATION = "resource-creation"
@@ -42,20 +42,31 @@ def archive_completed_creation(connection, document, *, deletion_cause=None, kee
             # its provenance under an explicit name in immutable task evidence.
             writer["generation"] = writer.pop("token")
         receipt["creation"] = archived
-    changed = store.archive_result(
-        connection, CREATION, key, subject=document["resource_id"], actor=document["actor"],
-        result=receipt, evidence_keys=("creation", "deletion_cause"), created_at=document["created_at"],
-        lifetime=LIFETIME, admit_missing=bool(document.get("scope_id") or deletion_cause),
-    )
-    if not changed:
+    subject, actor = document["resource_id"], document["actor"]
+    dates = {}
+    if (document.get("scope_id") or deletion_cause) and not store.locked_task(connection, CREATION, key):
+        from management_common.database.time import instant
+        created = instant(document["created_at"])
+        if store.enqueue(connection, kind=CREATION, task_id=key, subject=subject, actor=actor,
+                         payload={}, deadline_at=created + LIFETIME):
+            dates["created_at"] = created
+    match = store.Match(actor=actor, subjects=(subject,), uncancelled=True,
+                        states=("queued", "running", "succeeded"))
+    job = store.locked_task(connection, CREATION, key, match=match)
+    if (not job or job["payload"] or any(
+        field in job["result_ref"] and job["result_ref"][field] != receipt.get(field)
+        for field in ("creation", "deletion_cause")
+    )):
         raise ValueError("Retired creation conflicts with its original task: " + key)
+    store.record(connection, CREATION, key, match=match, terminal="succeeded",
+                 values=dates, merge={"result_ref": receipt})
 
 
 def retired_project_creation(connection, resource_id, cause):
-    from management_common.tasks.schema import schema
+    from management_common.tasks.schema import task_table
 
     rows = connection.execute(f"""
-        SELECT task_id,actor,state,owner_service,result_ref FROM {schema()}.tasks
+        SELECT task_id,actor,state,owner_service,result_ref FROM {task_table()}
         WHERE kind=%s AND subject=%s AND result_ref->>'deletion_cause'=%s
         """, (CREATION, resource_id, cause)).fetchall()
     if not rows:
@@ -146,7 +157,7 @@ def expire_creation(key, payload, reason):
                 raise RuntimeError("Resident allocation writer still active")
             # A live compensation step must match the complete frozen operation,
             # not just a Resident ID that another admission also references.
-            compensation = conn.execute(f"""SELECT task_id FROM {store.schema()}.tasks
+            compensation = conn.execute(f"""SELECT task_id FROM {store.task_table()}
                 WHERE kind='society.registration_compensation' AND owner_service='SocietyService'
                 AND task_id=%s AND subject=%s AND state IN ('queued','running','expiring')
                 AND (progress->>'next_step')::integer=0 AND progress#>>'{{steps,0,kind}}'='registration_abort'

@@ -20,7 +20,7 @@ def register_business_tasks():
     lifecycle.register_handlers()
     resource_projection.register_handlers()
     creation_intents.register_handlers()
-    from management_portal.resources.business_tasks import register
+    from management_common.tasks.business_tasks import register
     from .lineage import release_events
     register(provider_validation_timeouts.TASK_KIND, provider_validation_timeouts.wait_for_deadline,
              release_events.expire_provider_validation)

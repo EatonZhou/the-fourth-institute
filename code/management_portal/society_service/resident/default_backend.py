@@ -7,6 +7,7 @@ class AccountChoiceRequired(DefaultAccountUnavailable):
     """No account was configured for this input."""
 
     error_code = "execution_account_required"
+    error_details = {"retryable": False}
 
 
 class BackendUseDenied(AccountChoiceRequired):

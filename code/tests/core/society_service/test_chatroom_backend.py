@@ -1151,7 +1151,7 @@ def test_reconciliation_records_one_failure_notice(lineage, monkeypatch, code):
 def test_delivery_worker_registration_and_legacy_migration(lineage):
     from management_portal.features.chatroom import store
     from management_portal.features.registry import contributions
-    from management_portal.resources import business_tasks_store as tasks
+    from management_common.tasks import store as tasks
     room = chatroom_backend.create_chatroom(ALICE, [])["chatroom_id"]
     posted = chatroom_backend.post_message(ALICE, room, text(f"@{HELPER} 恢复"))
     delivery, = posted["deliveries"]

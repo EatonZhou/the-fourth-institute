@@ -1,5 +1,6 @@
 """Invalidations for editor operations and independently changed registered sources."""
 from functools import wraps
+import inspect
 import logging
 import os
 from pathlib import Path
@@ -13,10 +14,12 @@ LOGGER = logging.getLogger(__name__)
 
 def changed_files(mutation):
     """File owner operations take the registered ID as their first argument."""
+    identity_parameter = next(iter(inspect.signature(mutation).parameters))
+
     @wraps(mutation)
     def apply(*args, **kwargs):
         result = mutation(*args, **kwargs)
-        rid = args[0] if args else kwargs.get("article_id") or kwargs["repo_id"]
+        rid = args[0] if args else kwargs[identity_parameter]
         publish_files(rid)
         return result
     return apply
@@ -27,20 +30,6 @@ def publish_files(rid):
         publish_projection_change(rid.split("_", 1)[0] + "_files", rid)
     except Exception:
         LOGGER.exception("File invalidation failed for %s", rid)
-
-
-def registered_sources(types):
-    if "article" in types:
-        from management_portal.features.article import registry as articles
-        for row in articles.load_article_records():
-            for item in row.get("roots", []):
-                if item.get("path"):
-                    yield row["id"], Path(item["path"])
-    if "repo" in types:
-        from management_portal.resources import resource_identity_backend as repos
-        for row in repos.load_repo_records():
-            for path in repos.repo_checkout_paths(row):
-                yield row["id"], Path(path)
 
 
 def git_directories(root):
@@ -106,8 +95,8 @@ class SourceWatcher(RecursiveFileChangeWatcher):
 
 
 class RegisteredFileEvents:
-    """Resource index lifecycle owns one detector for overlapping article and repo roots."""
-    def __init__(self, types, discover=registered_sources):
+    """Resource index lifecycle owns one detector for overlapping registered roots."""
+    def __init__(self, types, discover):
         self.types = types
         self.discover = discover
         self.refresh = threading.Event()

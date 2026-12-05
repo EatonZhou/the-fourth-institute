@@ -184,7 +184,7 @@ def _can_take(member_id: str, message: Mapping[str, Any]) -> bool:
     """Whether a member still exists and can read the request's images and files."""
 
     record = resident_record_domain.find_resident_for_admission(member_id)
-    if not record or record.get("deleted_at"):
+    if not record:
         return False
     capabilities = resident_execution_provider.provider_for(record).capabilities
     kinds = {

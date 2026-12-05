@@ -232,7 +232,6 @@ const groups = JSON.parse(fs.readFileSync(path.join(root, '../script_groups.json
     await page.route('**/principal_backpack.*', route => route.abort());
     for (const kind of ['project', 'lineage']) {
       await page.evaluate(async kind => {
-        window.PortalIdentity.permissionSystemOff = async () => false;
         const menu = await PortalNav.openScopeMenu({kind, id: 'fixture', record: {title: 'Fixture ' + kind, function_blocks: []}});
         if (!menu) throw new Error('Scope menu failed');
       }, kind);

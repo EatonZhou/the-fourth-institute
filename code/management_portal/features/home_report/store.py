@@ -118,7 +118,7 @@ class ReportStore:
     def record(self, identifier):
         self.directory(identifier)
         record = self.registry.get(COLLECTION, identifier)
-        if not record or record.get("deleted_at"):
+        if not record:
             raise FileNotFoundError("汇报不存在或已删除")
         return record
 
@@ -304,8 +304,6 @@ class ReportStore:
         with self.writer(identifier, creating=True) as writer:
             existing = self.registry.get(COLLECTION, identifier)
             if existing:
-                if existing.get("deleted_at"):
-                    raise FileNotFoundError("已删除身份不能复活")
                 self.get(identifier, actor)
                 from management_portal.resources.registration import complete_reserved
                 complete_reserved(identifier, writer.connection)
@@ -461,7 +459,7 @@ class ReportStore:
 def permission_records(*, read_only: bool = False):
     store = get_registry_store()
     documents = store.readonly_snapshot(COLLECTION)[1] if read_only else store.documents(COLLECTION)
-    return [ReportStore.metadata(r) for r in documents.values() if not r.get("deleted_at")]
+    return [ReportStore.metadata(r) for r in documents.values()]
 
 
 class RegistryProjection:

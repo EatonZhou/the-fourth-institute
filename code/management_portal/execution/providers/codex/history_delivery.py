@@ -15,20 +15,34 @@ from .history import response_items_from_segments
 from ...harness.history import approximate_value_tokens
 
 
-def fit_import(items, window, *, automatic=False, previous_tokens=0, input_tokens=0):
-    """Return the exact wire history, or reject before recording an append intent."""
+def effective_segments(segments):
+    start = next((i for i in reversed(range(len(segments))) if segments[i].get("segment_type") == "compaction"), 0)
+    return segments[start:]
+
+
+def fit_import(items, window, *, automatic=False, previous_tokens=0, input_tokens=0, compact=None, validate_only=False):
+    """Size the wire history before recording an irreversible append intent."""
     limit = min(window * 9 // 10, window - input_tokens)
+    budget = limit - previous_tokens
     tokens = approximate_value_tokens(items)
-    if automatic and window and previous_tokens + tokens > limit:
-        from .overflow_compaction import archived_tool_outputs
-        items = archived_tool_outputs(items)
-        tokens = approximate_value_tokens(items)
-        projected = True
-    else:
-        projected = False
-    if window and previous_tokens + tokens > limit:
+    if not window or tokens <= budget:
+        return items, tokens, ""
+    if not automatic:
         raise CodexHistoryBudgetExceeded(previous_tokens + tokens, max(0, limit))
-    return items, tokens, projected
+    from .overflow_compaction import archived_tool_outputs
+    items = archived_tool_outputs(items)
+    tokens = approximate_value_tokens(items)
+    if tokens <= budget:
+        return items, tokens, "archived_tool_outputs_v1"
+    if validate_only:
+        return items, tokens, ""  # The execution owns native compaction under the thread lock.
+    if budget <= 0 or compact is None:
+        raise RuntimeError("Codex has no capacity for automatic history compaction")
+    items = compact(items, budget)
+    tokens = approximate_value_tokens(items)
+    if tokens > budget:
+        raise RuntimeError("Native compaction did not fit the automatic import window")
+    return items, tokens, "native_compaction"
 
 
 class CodexHistoryDelivery:
@@ -37,10 +51,11 @@ class CodexHistoryDelivery:
         agent_id: str, actor: str, execution_id: str,
         send: Callable[[str, list[dict[str, Any]]], None],
         store: AgentDataStore | None = None,
-        context_window_tokens: int = 0, automatic: bool = False, input_tokens: int = 0,
+        context_window_tokens: int = 0, automatic: bool = False, input_tokens: int = 0, compact=None,
     ) -> None:
         self.automatic = automatic
         self.input_tokens = input_tokens
+        self.compact = compact
         self.store = store or get_agent_data_store()
         self.references = list(references)
         self.route_id = route_id
@@ -97,15 +112,19 @@ class CodexHistoryDelivery:
                 previous = position
         if not pending:
             return
-        items = response_items_from_segments(self.store.fork_context_segments(pending))
+        segments = self.store.fork_context_segments(pending)
+        if self.automatic:
+            segments = effective_segments(segments)
+        items = response_items_from_segments(segments)
         if not items:
             return  # No provider append or acknowledgement is needed for display-only history.
         if unmeasured and self.context_window_tokens:
             previous_tokens += approximate_value_tokens(response_items_from_segments(
                 self.store.fork_context_segments(unmeasured)))
-        items, tokens, projected = fit_import(
+        items, tokens, projection = fit_import(
             items, self.context_window_tokens, automatic=self.automatic,
             previous_tokens=previous_tokens, input_tokens=self.input_tokens,
+            compact=self.compact, validate_only=validate_only,
         )
         if validate_only:
             return
@@ -114,7 +133,7 @@ class CodexHistoryDelivery:
             "provider": "codex", "backend_route_id": self.route_id,
             "backend_session_id": thread_id, "history_sha256": digest,
             "segments": pending, "estimated_tokens": tokens,
-            **({"projection": "archived_tool_outputs_v1"} if projected else {}),
+            **({"projection": projection} if projection else {}),
         }
 
         def record(identity: str, state: str) -> None:
@@ -154,5 +173,4 @@ def validate_codex_start_history(store, agent_id, *, binding_id, thread_id, rout
                 input_tokens=approximate_value_tokens(prompt),
             ).initialize(thread_id, validate_only=True)
         else:
-            fit_import(response_items_from_segments(segments), window.tokens, automatic=True,
-                       input_tokens=approximate_value_tokens(prompt))
+            response_items_from_segments(effective_segments(segments))

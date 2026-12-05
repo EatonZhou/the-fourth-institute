@@ -76,7 +76,7 @@ def test_shared_listen_commit_wildcard_and_key_changes(database_environment):
 def test_listener_loss_requires_fresh_snapshot(database_environment):
     dsn = portal_database_url()
     clock = generations(dsn)
-    with psycopg.connect(dsn, autocommit=True) as c, listen(dsn, "business_tasks_changed") as feed:
+    with psycopg.connect(dsn, autocommit=True) as c, listen(dsn, "tfi_changes") as feed:
         stamp = _until(lambda: clock.snapshot("fixture:test:item"))
         assert c.execute("SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
                          "WHERE datname=current_database() AND application_name='portal-state-listener'").fetchone()[0]

@@ -128,7 +128,6 @@ def _identity_plan(stores: dict[str, list[dict[str, Any]]]) -> dict[str, Any]:
     changed_count = 0
     unchanged_count = 0
     surface_counts: dict[str, int] = {}
-    deleted_count = 0
     for store_name, jobs in planned.items():
         for index, job in enumerate(jobs):
             surface = _job_surface(store_name, job)
@@ -148,8 +147,6 @@ def _identity_plan(stores: dict[str, list[dict[str, Any]]]) -> dict[str, Any]:
                 changed_count += 1
             else:
                 unchanged_count += 1
-            if bool(job.get("deleted")):
-                deleted_count += 1
 
     return {
         "planned": planned,
@@ -158,7 +155,6 @@ def _identity_plan(stores: dict[str, list[dict[str, Any]]]) -> dict[str, Any]:
         "changed_count": changed_count,
         "unchanged_count": unchanged_count,
         "surface_counts": surface_counts,
-        "deleted_count": deleted_count,
     }
 
 
@@ -184,7 +180,6 @@ def scan_search_ids(*, apply: bool = False) -> dict[str, Any]:
         "paths": {surface: source.label for surface, source in sources.items()},
         "search_count": sum(plan["surface_counts"].values()),
         "surface_counts": plan["surface_counts"],
-        "deleted_count": plan["deleted_count"],
         "changed_count": plan["changed_count"],
         "unchanged_count": plan["unchanged_count"],
         "invalid_count": len(plan["invalid"]),
@@ -195,7 +190,7 @@ def scan_search_ids(*, apply: bool = False) -> dict[str, Any]:
 
 
 def generate_search_id() -> str:
-    """A Search ID no saved search of any surface (deleted ones included) uses."""
+    """Allocate a Search identity through ResourceService."""
     with identity_lock():
         used = semantic_search_store.search_ids()
     return get_resource_service().new_id("search", used)
@@ -203,7 +198,6 @@ def generate_search_id() -> str:
 
 def _search_record(surface: str, job: dict[str, Any]) -> dict[str, Any]:
     """The Search resource a stored search is: its identity, creator and run summary."""
-    deleted = bool(job.get("deleted"))
     search_id = stripped_text(job.get("search_id"))
     return {
         "id": search_id,
@@ -214,16 +208,15 @@ def _search_record(surface: str, job: dict[str, Any]) -> dict[str, Any]:
         "project": stripped_text(job.get("project")),
         "resource_scope": surface if surface in RESOURCE_SCOPES else "",
         "query": stripped_text(job.get("query")),
-        "status": "deleted" if deleted else stripped_text(job.get("status")),
+        "status": stripped_text(job.get("status")),
         "created_by": stripped_text(job.get("created_by")),
         "created_at": int(job.get("created_at") or 0),
         "updated_at": int(job.get("updated_at") or 0),
         "result_count": int(job.get("result_count") or 0),
-        "deleted": deleted,
     }
 
 
-def load_search_resources(*, include_deleted: bool = True) -> list[dict[str, Any]]:
+def load_search_resources() -> list[dict[str, Any]]:
     stores = {store_name: source.load() for store_name, source in _search_stores().items()}
     plan = _identity_plan(stores)
     if plan["invalid"] or plan["collisions"]:
@@ -232,7 +225,6 @@ def load_search_resources(*, include_deleted: bool = True) -> list[dict[str, Any
         _search_record(_job_surface(store_name, job), job)
         for store_name, jobs in plan["planned"].items()
         for job in jobs
-        if include_deleted or not job.get("deleted")
     ]
     records.sort(
         key=lambda item: (
@@ -277,7 +269,7 @@ def scan_search_resources() -> tuple[list[dict[str, Any]], list[dict[str, str]]]
     for store_name, jobs in plan["planned"].items():
         for job in jobs:
             search_id = stripped_text(job.get("search_id"))
-            if search_id in rejected_ids or bool(job.get("deleted")):
+            if search_id in rejected_ids:
                 continue
             try:
                 records.append(_search_record(_job_surface(store_name, job), job))
@@ -332,5 +324,5 @@ def resolve_search_address(
         "record": record,
         "search_id": search_id,
         "portal_url": portal_url,
-        "exists": not bool(record.get("deleted")),
+        "exists": True,
     }

@@ -115,16 +115,19 @@ def check_installed(instance, manifest, dsn):
     from management_common.postgres.database import _portal_row_factory
     with psycopg.connect(dsn, row_factory=_portal_row_factory) as connection:
         connection.execute('SET search_path TO society')
-        for table in ['residents','lineages','conversation_events','event_source_progress']:
+        for table in ['residents','lineages','conversation_events']:
             assert connection.execute('SELECT count(*) FROM ' + table).fetchone()[0] == 0
+        assert connection.execute(
+            "SELECT count(*) FROM lineage_program_work WHERE collection='event_sources'"
+        ).fetchone()[0] == 0
         tables = connection.execute("SELECT table_schema,table_name FROM information_schema.tables WHERE table_schema NOT IN ('pg_catalog','information_schema') AND table_type='BASE TABLE'").fetchall()
         empty = {'users','registrations','login_sessions','api_keys','scheme_entries','temporary_credentials'}
         from psycopg import sql
         for row in tables:
             if row['table_name'] in empty:
                 assert connection.execute(sql.SQL('SELECT count(*) FROM {}.{}').format(sql.Identifier(row['table_schema']),sql.Identifier(row['table_name']))).fetchone()[0] == 0
-    from management_portal.permission_system import mode
-    assert mode() == 'par'
+    from management_portal.permission_system.scheme.repository import Schemes
+    assert Schemes(None).builtin('default')
     from management_portal.resources.resource_index_knowledge import ProjectKnowledgeAdapter
     records, _ = ProjectKnowledgeAdapter().scan()
     import re

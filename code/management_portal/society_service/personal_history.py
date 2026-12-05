@@ -20,7 +20,7 @@ def source(facade: Mapping[str, Any]) -> dict[str, Any]:
         return {}
     from .resident import record_domain as resident_record_domain
     member = resident_record_domain.find_resident(ama_id)
-    if not member or member.get("deleted_at") or member.get("lineage_id") != facade.get("lineage_id"):
+    if not member or member.get("lineage_id") != facade.get("lineage_id"):
         return {}
     return {"resident_id": ama_id, "title": member.get("title") or "Ask Me Anything",
             "before_at": family["history_before"], "before_ordinal": int(family["history_before_ordinal"])}

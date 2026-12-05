@@ -273,7 +273,8 @@ class RegistryWriter:
             raise ValueError('Article identity changed before restoration')
         # These writes and the permission/retention owner writes enlist in one
         # transaction. Ordinary creation never observes a released deletion record.
-        deletions.reuse(self._connection, 'article', article_id)
+        from management_portal.resources.deleted_identity_boundary import reuse
+        reuse(self._connection, 'article', article_id)
         self.put('article_restorations', article_id, audit)
         self.put('article', article_id, document)
 
@@ -337,8 +338,8 @@ class RegistryStore:
                 'WHERE collection=%s AND document_id=%s', (collection, resource_id)).fetchone()
             deleted = connection.execute(f'SELECT 1 FROM {schema}.deleted_identities WHERE kind=%s AND resource_id=%s',
                                          (collection, resource_id)).fetchone() is not None
-        return {'status': 'conflict' if live else ('tombstoned' if deleted else 'not_found'),
-                'resource_id': resource_id, 'tombstoned': deleted, 'live': live is not None,
+        return {'status': 'conflict' if live else ('deleted' if deleted else 'not_found'),
+                'resource_id': resource_id, 'deleted': deleted, 'live': live is not None,
                 'live_revision': int(live['revision']) if live else None}
 
     def install(self) -> None:

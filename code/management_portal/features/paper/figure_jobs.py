@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import hashlib
 from .job_records import effect_guard
-from .task_queue import WAIT_FOR_EXPIRY
 from io import BytesIO
 import json
 import os
@@ -474,8 +473,6 @@ def _enqueue_figure(paper_id, figure_id, actor, entry, generated_id=""):
 
 
 def run_task(task_id, payload):
-    if payload.get("legacy"):
-        return WAIT_FOR_EXPIRY
     adapter = FigureAdapter(payload["paper_id"], payload["figure_id"], payload["generated_id"])
     job = adapter.get(adapter.identity)
     if not job or job.get("task_id") != task_id:
@@ -500,7 +497,7 @@ def expire_task(task_id, payload, reason):
         return
     with adapter.locked():
         job = adapter.get(adapter.identity)
-        if job and job.get("task_id") == (None if payload.get("legacy") else task_id):
+        if job and job.get("task_id") == task_id:
             paper_job_ownership.expire_task(adapter.identity, {}, reason, adapter=adapter)
 
 

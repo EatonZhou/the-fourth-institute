@@ -218,8 +218,6 @@ def deliver_to_user(
     record = _find(speaker)
     if not record:
         raise KeyError("resident not found")
-    if record.get("deleted_at"):
-        raise ValueError(f"{speaker} 已删除，不能发消息")
     # The message stays in this Conversation; its reader must be able to open it.
     if not resident_access.resident_visible_to_actor(record, recipient["id"]):
         raise PermissionError(f"用户 {recipient['id']} 不存在或不能查看 {speaker} 的对话")
@@ -268,7 +266,7 @@ def post_platform_notice(
         return {"resident_id": "", "message_id": message_id, "recipients": [], "unreached": []}
     speaker = speaking_identity(canonical_actor_id(resident_id), Principal("user", users[0]).to_dict())
     record = _find(speaker)
-    if not record or record.get("deleted_at"):
+    if not record:
         return {"resident_id": "", "message_id": message_id, "recipients": [], "unreached": users}
     readers = [user for user in users if resident_access.resident_visible_to_actor(record, user)][:20]
     unreached = [user for user in users if user not in readers]

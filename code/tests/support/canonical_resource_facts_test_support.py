@@ -5,7 +5,7 @@ import pytest
 from management_portal.society_service import resource_client, state_store
 from management_portal.society_service.lineage.catalog import LineageCatalog
 from management_portal.society_service.resident.catalog import ResidentCatalog
-from tests.support.domain_tombstone_and_restore_test_support import R, L, T1
+from tests.support.domain_deletion_replay_test_support import R, L, T1
 from tests.support.lineage_catalog_test_support import _record, _lineage_definition
 
 

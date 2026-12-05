@@ -84,7 +84,7 @@ def test_failed_download_never_executes_archive(windows, monkeypatch):
 
 
 def test_prepare_repairs_missing_shell_without_reinstalling_kimi(windows, monkeypatch):
-    from management_portal.resources import business_tasks
+    from management_common.tasks import business_tasks
     runtime = updates.KimiRuntime()
     monkeypatch.setattr(updates, "STATE_ROOT", windows / "state")
     monkeypatch.setattr(updates, "runtimes", lambda: {"kimi": runtime})

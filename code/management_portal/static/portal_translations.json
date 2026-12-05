@@ -39559,10 +39559,6 @@
     "en": "Only Portal administrators change the administrator list: this administrator's category and status cannot be changed here, and the account cannot be deleted.",
     "zh-CN": "只有 Portal 管理员能修改管理员名单：这位 Portal 管理员的分类和状态不能在这里修改，也不能删除。"
   },
-  "权限系统已关闭：已登录的 User 与 Resident 可以查看、使用和管理所有对象。已有的权限表项保留，开启权限系统后重新生效并在这里显示。": {
-    "en": "The permission system is off: signed-in Users and Residents can view, use and manage every object. Existing permission entries are kept; they take effect again and show here once the permission system is on.",
-    "zh-CN": "权限系统已关闭：已登录的 User 与 Resident 可以查看、使用和管理所有对象。已有的权限表项保留，开启权限系统后重新生效并在这里显示。"
-  },
   "暂无资源。": {
     "en": "No resources.",
     "zh-CN": "暂无资源。"

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from .job_records import effect_guard
-from .task_queue import WAIT_FOR_EXPIRY
 from contextvars import ContextVar
 import hashlib
 import http.client
@@ -452,8 +451,6 @@ def _run_ccf_web_enrichment_job(cache_path: Path, paper: dict, actor: str = "") 
 
 
 def run_task(task_id, payload):
-    if payload.get("legacy"):
-        return WAIT_FOR_EXPIRY
     paper = payload["paper"]
     path = _ccf_enrichment_cache_path(paper)
     with path.with_suffix(".lock").open("a+b") as stream, lock_stream(stream):
@@ -476,14 +473,7 @@ def run_task(task_id, payload):
 
 
 def expire_task(task_id, payload, reason):
-    if payload.get("legacy"):
-        name = payload["cache_name"]
-        if Path(name).name != name or not name.endswith(".json"):
-            raise ValueError("Invalid CCF cache identity")
-        path = CCF_ENRICHMENT_CACHE_ROOT / name
-        task_id = payload["previous_id"]
-    else:
-        path = _ccf_enrichment_cache_path(payload["paper"])
+    path = _ccf_enrichment_cache_path(payload["paper"])
     if not path.is_file():
         return
     with path.with_suffix(".lock").open("a+b") as stream, lock_stream(stream):

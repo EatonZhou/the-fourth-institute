@@ -1,10 +1,10 @@
 """Generation task identity, progress and bounded result contracts."""
+from management_common.tasks.schema import task_table as tasks
 from management_common.tasks import store as task_store
 
 from psycopg.types.json import Jsonb
 
 from management_common.database.time import instant, iso_time
-from management_common.portal.database import _database_schema
 from management_common.tasks.store import current_attempt
 
 GENERATION = "workbench.generation"
@@ -67,10 +67,6 @@ def save(connection, identity, actor, data):
               for key, value in row.items()))
 
 
-def tasks():
-    return f'"{_database_schema("business_tasks")}".tasks'
-
-
 def projection():
     return f"""SELECT g.*, t.actor, t.created_at, t.state, t.progress, t.last_error
                FROM generations g JOIN {tasks()} t ON t.task_id=g.id AND t.kind=%s"""
@@ -103,10 +99,7 @@ def check_attempt(connection, identity):
     attempt = current_attempt()
     if attempt is None:
         return
-    if (attempt["kind"], attempt["task_id"]) != (GENERATION, identity) or not connection.execute(
-        f"""SELECT 1 FROM {tasks()} WHERE kind=%s AND task_id=%s AND state='running'
-            AND lease_owner=%s AND attempts=%s AND lease_until>clock_timestamp()
-            AND deadline_at>clock_timestamp() AND cancel_requested_at IS NULL FOR UPDATE""",
-        (GENERATION, identity, attempt["lease_owner"], attempt["attempts"]),
-    ).fetchone():
+    if (attempt["kind"], attempt["task_id"]) != (GENERATION, identity) or not task_store.lock_attempt(
+        connection, attempt, state="running", unexpired=True, uncancelled=True
+    ):
         raise RuntimeError("Workbench generation attempt expired or cancelled")

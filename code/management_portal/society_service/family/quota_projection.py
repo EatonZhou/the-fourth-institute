@@ -30,7 +30,7 @@ def quota_switch(record, actor):
 
     def candidate(rid, roots):
         target = get_record(rid)
-        if not target or target.get("deleted_at"):
+        if not target:
             return
         if rid not in identities:
             identities[rid] = target

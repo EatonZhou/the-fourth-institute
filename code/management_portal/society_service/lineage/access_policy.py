@@ -220,10 +220,7 @@ def actor_can_manage_lineages(actor: object) -> bool:
             resident = resident_catalog.get_catalog().get(actor_id)
         except KeyError:
             return False
-        if (
-            str(resident.get("deleted_at") or "").strip()
-            or not resident_catalog.registration_ready(resident)
-        ):
+        if not resident_catalog.registration_ready(resident):
             return False
     return is_user_or_resident(principal) or (principal.kind == "service" and principal.id == "portal")
 
@@ -231,7 +228,7 @@ def actor_can_manage_lineages(actor: object) -> bool:
 def resident_caller_source(member: Mapping[str, Any]) -> str:
     """Require an active Resident identity before checking a target Lineage."""
     source_lineage_id = str(member.get("lineage_id") or "")
-    if not source_lineage_id or member.get("deleted_at"):
+    if not source_lineage_id:
         raise PermissionError("调用 Resident 没有有效的 Lineage 身份")
     return source_lineage_id
 
@@ -253,7 +250,7 @@ def authorize_resident_principal(
 ) -> str:
     """Check the current membership against the canonical Resident identity."""
     principal = canonical_resident_principal(resident_id)
-    if str(member.get("lineage_id") or "") != lineage_id or member.get("deleted_at"):
+    if str(member.get("lineage_id") or "") != lineage_id:
         raise PermissionError("调用 Resident 不属于目标 Lineage")
     if require_leader and principal != _text(lineage.get("leader_resident_id"), 80).lower():
         raise PermissionError("调用 Resident 不是目标 Lineage 的当前 Leader")

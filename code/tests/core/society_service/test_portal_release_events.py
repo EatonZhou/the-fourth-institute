@@ -192,7 +192,7 @@ def test_validation_deadline_survives_worker_loss_and_late_completion(validation
         timeouts.set_validation_stage(attempts['late'], 'candidate')
         timeouts.finish_validation(attempts['late'])
         timeouts._domain.cache_clear()
-        from management_portal.resources.business_tasks_runtime import Scanner
+        from management_common.tasks.runtime import Scanner
         scanner = Scanner({timeouts.TASK_KIND: (timeouts.wait_for_deadline, events.expire_provider_validation)},
                           owner_service="SocietyService")
         for name in ('paused', 'exited', 'late'):
@@ -216,7 +216,7 @@ def test_external_scheduler_recovers_and_fires_registered_deadline(validation_li
     from threading import Event
     from management_common.provider import validation_timeouts as timeouts
     from management_portal.society_service import changes
-    from management_portal.resources.business_tasks_runtime import Scanner
+    from management_common.tasks.runtime import Scanner
     from management_portal.society_service.coordinator import LineageCoordinator
 
     alarm = Event()

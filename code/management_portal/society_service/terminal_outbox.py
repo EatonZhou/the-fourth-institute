@@ -5,7 +5,7 @@ import hashlib
 import json
 from . import publication_tasks as tasks
 
-from management_portal.resources import business_tasks
+from management_common.tasks import business_tasks
 from .family.relay_reference import MAX_RELAY_HOPS
 from .lineage.data_definitions import terminal_observers
 from .runtime.contracts import ResidentTerminalFact

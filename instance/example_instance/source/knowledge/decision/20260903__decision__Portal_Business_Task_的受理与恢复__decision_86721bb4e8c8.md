@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 15
+  number: 16
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-12-05T09:26:04Z"
+  updated_at: "2026-12-05T13:47:52Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -19,7 +19,8 @@ ai_generated: true
 links:
   source:
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/wall/backend.py
-  - /opt/tfi/the-fourth-institute-dev/code/management_portal/resources/business_tasks.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_common/tasks/business_tasks.py
+  - /opt/tfi/the-fourth-institute-dev/code/management_common/tasks/runtime.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/wall/search_catalog.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/paper/summaries.py
   - /opt/tfi/the-fourth-institute-dev/code/management_portal/features/paper/reviews.py
@@ -104,7 +105,7 @@ Portal 里凡是要在后台持续推进的工作都是 Business Task：论文�
 
 - 负责者在步骤或计数变化时更新进度；短时间内的多次变化合并为一次写入。
 - 页面和指令读任务的状态、进度和时间时读任务行，读业务结果时读功能自己的记录，两者按任务 ID 或对象关联。“某个对象有哪些任务”“某个人或某个 Resident 名下还有哪些没做完的事”“全站有哪些任务过了期限”都是对任务表的一次查询。
-- 任务状态变化提交之后发出变化通知，页面据此重读（decision_abaedeefca6f）。
+- 公共任务状态声明生成数据库触发器。事务提交之后，变化通知唤醒相应负责者的扫描者，页面按任务身份重读（decision_abaedeefca6f）。
 
 ## 保留
 

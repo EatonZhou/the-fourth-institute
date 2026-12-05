@@ -7,6 +7,7 @@ from .. import business_fact_views
 from ...identity import resource_ids as identity_contract; from .. import invariant_locks; from . import backend as resident_backend, catalog as resident_catalog, lifecycle_domain as resident_lifecycle_domain, lineage as resident_lineage, record_domain as resident_record_domain, store as resident_store
 from ..domain_ports import resident_lineage_host_port, resource_port
 from .access import ensure_resident_visible_to_actor, manage_refusal
+from management_common.tasks.schema import task_table
 from management_common.actor_identity import canonical_actor_id
 from management_common.filesystem_paths import filesystem_path
 from pathlib import Path
@@ -54,11 +55,11 @@ def resolve_resident_identities(resident_ids: list[str], actor: str) -> dict:
         return {}
     records = resident_catalog.get_catalog().get_identity_records(resident_ids)
     allowed = permission_system.permitted_ids(actor_id, "GetResident", "resident_id", [
-        record["resident_id"] for record in records if not record.get("deleted_at")])
+        record["resident_id"] for record in records])
     routes = {}
     for record in records:
         rid = record["resident_id"]
-        if rid not in allowed or record.get("deleted_at") or not resident_catalog.registration_ready(record):
+        if rid not in allowed or not resident_catalog.registration_ready(record):
             continue
         try:
             if personal_access_reaches(record, actor_id, "read"):
@@ -105,7 +106,7 @@ def refresh_resident_workspace_document(record: dict[str, Any]) -> None:
     queue = get_directory_cleanup_store()
     with resident_catalog.get_catalog().state_store.database.transaction() as connection:
         queue.lock(connection)
-        if record.get('deleted_at') or not filesystem_path(resident_folder).is_dir() or queue.pending_at(resident_folder, connection=connection):
+        if not filesystem_path(resident_folder).is_dir() or queue.pending_at(resident_folder, connection=connection):
             return
         # This projection may replace a generated file, but never creates its
         # parent. In particular a user removal racing the write stays removed.
@@ -123,8 +124,6 @@ def refresh_resident_workspace_document(record: dict[str, Any]) -> None:
 
 
 def ensure_resident_workspace(record: dict, *, folder: Path | None = None) -> None:
-    if record.get("deleted_at"):
-        raise KeyError("resident not found")
     resident_backend.validate_resident_session_identity(record)
     if folder is not None:
         # Creation supplies a private staging directory. Documents describe
@@ -331,13 +330,12 @@ def resident_deletion_complete(resident_id: str, lineage_id: str) -> bool:
     """Internal completion evidence for releasing an existing derived association."""
     store = resident_catalog.get_catalog().state_store
     from management_common.state import deletions
-    from management_common.tasks.store import schema
     with store.database.snapshot() as connection:
         record = deletions.get(connection, "resident", resident_id)
         if not record or record["parent_id"] != lineage_id:
             return False
         return bool(connection.execute(
-            f"SELECT 1 FROM {schema()}.tasks WHERE kind='deletion-cleanup.society' AND task_id=%s "
+            f"SELECT 1 FROM {task_table()} WHERE kind='deletion-cleanup.society' AND task_id=%s "
             "AND state='succeeded' AND payload->'objects' @> jsonb_build_array("
             "jsonb_build_object('kind','resident','resource_id',%s::text))",
             (record["cause"], resident_id),
@@ -468,7 +466,7 @@ def update_resident_record(resident_id: str, payload: dict, actor: str, *, direc
         raise ValueError("需要登录后编辑")
     with resident_lineage.access_snapshot_scope():
         record = resident_record_domain.find_resident(resident_id)
-        if not record or record.get("deleted_at"):
+        if not record:
             raise KeyError("resident not found")
         if not resident_access.can_manage(record, actor_id):
             raise manage_refusal(record)
@@ -596,7 +594,7 @@ def add_resident_reference_workspace(
     operation_id = ""
     with resident_record_domain.state_lock(resident_id, transactional=False):
         record = resident_record_domain.find_resident(resident_id)
-        if not record or record.get("deleted_at"):
+        if not record:
             raise KeyError("resident not found")
         if not resident_access.can_manage(record, actor_id):
             raise manage_refusal(record)
@@ -687,7 +685,7 @@ def remove_resident_reference_workspace(
         raise ValueError("解除 Workspace 绑定需要 workspace_id 或 path")
     with resident_record_domain.state_lock(resident_id, transactional=False):
         record = resident_record_domain.find_resident(resident_id)
-        if not record or record.get("deleted_at"):
+        if not record:
             raise KeyError("resident not found")
         if not resident_access.can_manage(record, actor_id):
             raise manage_refusal(record)
@@ -742,7 +740,7 @@ def _get_resident_workspace_roots(resident_id: str, actor: str = "") -> dict:
     actor_id = canonical_actor_id(actor)
     with resident_lineage.access_snapshot_scope():
         record = resident_record_domain.find_resident(resident_id)
-        if not record or record.get("deleted_at"):
+        if not record:
             raise KeyError("resident not found")
         record_snapshot = copy.deepcopy(record)
 

@@ -12,8 +12,8 @@ import psycopg
 import pytest
 
 from management_common.portal.database import portal_database
-from management_portal.resources import business_tasks as tasks
-from management_portal.resources import business_tasks_runtime as runtime
+from management_common.tasks import business_tasks as tasks
+from management_common.tasks import runtime
 from management_common.tasks import store
 from management_common.tasks.kinds import KINDS, TaskKind
 from tests.support.feature_storage_installation_support import database_environment
@@ -98,7 +98,7 @@ def test_expired_scanner_and_attempt_cannot_complete_reclaimed_job(database_envi
         store.renew(c, [original], 60)
         replacement, = claim(c, "second")
     with db.transaction() as c:
-        store.release_scanner(c, "first")
+        store.release_scanner(c, "first", owner_service="Web")
         assert not store.elect(c, "first", 30, owner_service="Web")
         store.finish(c, original)
         assert not claim(c, "first")
@@ -155,7 +155,7 @@ def test_web_lifespan_runs_retries_and_records_expiry(database_environment, monk
         with db.transaction() as c:
             # Simulate passage of the deadline while the only run slot stays busy.
             c.execute("UPDATE tasks SET deadline_at=now(), lease_until=now() WHERE task_id='blocked'")
-        until(lambda: read_job(db, "blocked")["last_error"] == "RuntimeError")
+        until(lambda: read_job(db, "blocked")["last_error"].endswith("RuntimeError: domain not ready"))
         with db.transaction() as c:
             c.execute("UPDATE tasks SET next_attempt_at=now() WHERE task_id='blocked'")
         until(lambda: read_job(db, "blocked")["state"] == "failed")
@@ -163,7 +163,7 @@ def test_web_lifespan_runs_retries_and_records_expiry(database_environment, monk
         release.set()
         with db.transaction() as c:
             enqueue(c, "poll")
-        until(lambda: read_job(db, "poll")["last_error"] == "OSError")
+        until(lambda: read_job(db, "poll")["last_error"].endswith("OSError: fixture-sensitive-detail"))
         with db.transaction() as c:
             c.execute("UPDATE tasks SET next_attempt_at=now() WHERE task_id='poll'")
         until(lambda: read_job(db, "poll")["state"] == "succeeded")
@@ -324,8 +324,8 @@ def test_cancel_callback_waits_for_action_and_retries_until_stopped(database_env
 
     monkeypatch.setattr(runtime, "_HANDLERS", {})
     tasks.register("fixture", run, lambda *_: None, on_cancel=cancel)
-    scanner = runtime.Scanner(runtime._HANDLERS)
-    other = runtime.Scanner(runtime._HANDLERS)
+    scanner = runtime.Scanner(runtime._HANDLERS, owner_service="Web")
+    other = runtime.Scanner(runtime._HANDLERS, owner_service="Web")
     with db.transaction() as c:
         enqueue(c, "native")
     assert scanner.advance("fixture", "native")
@@ -343,7 +343,7 @@ def test_cancel_callback_waits_for_action_and_retries_until_stopped(database_env
     finally:
         release.set()
         scanner.workers[0][1].join(4)
-    for expected in ("OSError", "", None):
+    for expected in ("OSError: private diagnostic", "", None):
         with db.transaction() as c:
             c.execute("UPDATE tasks SET next_attempt_at=now() WHERE task_id='native'")
         other._scan()
@@ -354,7 +354,10 @@ def test_cancel_callback_waits_for_action_and_retries_until_stopped(database_env
             assert row["state"] == "cancelled" and row["ended_at"]
         else:
             assert row["state"] == "queued" and row["ended_at"] is None
-            assert row["last_error"] == expected
+            if expected:
+                assert row["last_error"].startswith("Traceback") and row["last_error"].endswith(expected)
+            else:
+                assert row["last_error"] == ""
             assert row["next_attempt_at"] > row["updated_at"]
     assert not other.advance("fixture", "native")
     assert calls == ["run", "cancel", "cancel", "cancel"]

@@ -48,7 +48,7 @@ def catalog(source=None):
             by_id[owner['selection_feature']]['projection_builtin'] = builtin
     if source is not None:
         rows = source.definition_rows([SYSTEM])
-        nodes = {r['node_id']: r for r in rows.get(('society','lineage_nodes'), []) if not r.get('deleted_at')}
+        nodes = {r['node_id']: r for r in rows.get(('society','lineage_nodes'), [])}
         components = {r['node_id']: r for r in rows.get(('society','lineage_components'), []) if r['node_id'] in nodes}
         membership = rows.get(('society','function_block_elements'), [])
         groups = [(r['function_block_id'], r['title'], {e['element_id'] for e in membership if e['function_block_id'] == r['function_block_id']})
@@ -81,12 +81,6 @@ def catalog(source=None):
 def normalize_snapshot(snapshot):
     """Save a single map for new configs/runs; never mutate historical records."""
     value = deepcopy(snapshot)
-    # Historical run snapshots are immutable. Resolve only settings still offered
-    # by this installation when deriving a new package from a saved selection.
-    for field in ('feature_states', 'optional_features'):
-        if isinstance(value.get(field), dict):
-            for retired in ('harness_recording', 'resident_semantic_search', 'wall_scheduling'):
-                value[field].pop(retired, None)
     if 'resource_lineage_options' in value:
         from .lineage_options import normalize_preferences
         value['resource_lineage_options'] = normalize_preferences(value['resource_lineage_options'])

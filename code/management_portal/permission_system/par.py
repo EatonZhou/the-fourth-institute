@@ -1,4 +1,4 @@
-"""The permission system when it is on: the PAR engine running the active scheme's instance.
+"""The PAR engine running the active scheme's instance.
 
 ``PARPermissions`` answers the port's questions.  It keeps the compiled
 rules of the active scheme, an engine on that scheme's instance and the fact

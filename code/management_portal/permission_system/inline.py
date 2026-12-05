@@ -1,6 +1,6 @@
 """Changes other services make to the saved instances inside their own transactions.
 
-All of them run with the permission system on or off, on the rows of every
+These updates apply to the rows of every
 scheme's saved instance, in plain SQL on the permission schema; nothing
 here imports the PAR implementation.
 

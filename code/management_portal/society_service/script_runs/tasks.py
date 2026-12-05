@@ -1,5 +1,6 @@
 """Task projections for native script execution, completion delivery and retention."""
 
+from management_common.tasks.schema import task_table as table
 from management_common.tasks import store as task_store
 
 from datetime import datetime, timedelta, timezone
@@ -16,20 +17,11 @@ RECORD_DAYS = 60
 TERMINAL = {"succeeded", "cancelled", "lost", "timed_out", "failed"}
 
 
-def table():
-    return f'"{_database_schema("business_tasks")}".tasks'
-
-
 def require_current_attempt(connection, identifier):
     attempt = current_attempt()
     if not attempt or attempt["kind"] not in (RUN, DELIVERY, RETENTION) or attempt["task_id"] != identifier:
         return
-    live = connection.execute(
-        f"""SELECT 1 FROM {table()} WHERE kind=%s AND task_id=%s
-                     AND lease_owner=%s AND attempts=%s AND lease_until>clock_timestamp() FOR UPDATE""",
-        (attempt["kind"], identifier, attempt["lease_owner"], attempt["attempts"]),
-    ).fetchone()
-    if not live:
+    if not task_store.lock_attempt(connection, attempt):
         raise RuntimeError("Native script task lease expired")
 
 
@@ -84,7 +76,7 @@ def record_outcome(connection, record):
     connection.execute("SELECT pg_notify('tfi_changes', %s)",
                        (_database_schema("script_runs") + ":home_scheduled:" + subject,))
     reason = record.get("error_code") or (f"Script {step}" if state == "failed" else "")
-    task_store.record(connection, RUN, identifier, terminal=state, states=task_store.OPEN_STATES,
+    task_store.record(connection, RUN, identifier, terminal=state, match=task_store.Match(states=task_store.OPEN_STATES),
                       values={"progress": {"step": step}, "ended_at": finished, "last_error": reason})
     enqueue(
         connection,
@@ -104,12 +96,12 @@ def record_outcome(connection, record):
         actor=actor,
         deadline_at=finished + timedelta(days=RECORD_DAYS + 7),
     )
-    task_store.record(connection, RETENTION, identifier, attempts=0, touch=False,
+    task_store.record(connection, RETENTION, identifier, match=task_store.Match(attempts=0), touch=False,
                       values={"next_attempt_at": finished + timedelta(days=ARTIFACT_DAYS)})
     if record.get("notified"):
         delivered(connection, identifier, finished)
 
 
 def delivered(connection, identifier, finished=None):
-    task_store.record(connection, DELIVERY, identifier, terminal="succeeded", states=task_store.OPEN_STATES,
+    task_store.record(connection, DELIVERY, identifier, terminal="succeeded", match=task_store.Match(states=task_store.OPEN_STATES),
                       values={"ended_at": finished or task_store.NOW, "last_error": ""})

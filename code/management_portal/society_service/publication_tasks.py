@@ -1,20 +1,18 @@
 """Society-owned publication tasks admitted with their source transaction."""
 
+import logging
 import threading
 from uuid import uuid4
 
+from management_common.tasks.schema import task_table as table
 from management_common.tasks import store
 from management_common.tasks.attempts import TaskFailure, attempt_scope
-from management_portal.resources import business_tasks
+from management_common.tasks import business_tasks
 
 PROJECTION = "society.resident_projection"
 DELIVERY = "society.resident_delivery"
 RELEASE = "society.resident_execution_release"
 ACTIVE = store.ACTIVE
-
-
-def table():
-    return f"{store.schema()}.tasks"
 
 
 def after_commit(callback):
@@ -50,7 +48,8 @@ def run_inline(kind, task_id, handler):
         with attempt_scope(job):
             delay = handler(task_id, job["payload"])
     except Exception as exc:
-        reason = type(exc).__name__
+        reason = f"{type(exc).__name__}: {exc}"
+        logging.getLogger(__name__).exception("Society task %s failed: %s", task_id, reason)
         db.write(lambda c: store.finish(c, job, delay=2, error=reason))
         raise
     else:

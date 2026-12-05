@@ -79,11 +79,12 @@ class Cleanup:
 class Notification:
     table: str
     domain: str
-    key_column: str | None = None
+    key_column: str | tuple[str, ...] | None = None
     columns: tuple[str, ...] = ()
     revision_column: str | None = None
     maintained_by: str | None = None
     update_trigger: str | None = None
+    reset_columns: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -103,10 +104,7 @@ class StateDeclaration:
 def declarations(*services):
     from management_common.feature_contributions import state_declarations
     from management_common.tasks.kinds import KINDS
-    core = StateDeclaration("business_tasks", (
-        Table("business_tasks.tasks", "history", "clear"),
-        Table("business_tasks.scanner", "runtime", "clear"),
-    ))
+    from management_common.tasks.schema import STATE as core
     from management_common.state.changes import STATE as change_streams
     from management_common.state.reads import STATE as reading
     result = (core, change_streams, reading, *services, *state_declarations())
@@ -212,21 +210,38 @@ def install_notifications(conn, entries):
             body = notify + "'*');"
             events = [("INSERT OR UPDATE OR DELETE OR TRUNCATE", "STATEMENT", "")]
         else:
-            key = '"' + _identifier(rule.key_column) + '"'
+            keys = (rule.key_column,) if isinstance(rule.key_column, str) else rule.key_column
+            def key_value(row):
+                fields = [f'{row}."{_identifier(column)}"' for column in keys]
+                if len(fields) == 1:
+                    return fields[0] + "::text"
+                return "json_build_array(" + ", ".join(fields) + ")::text"
+
+            old_key, new_key = key_value("OLD"), key_value("NEW")
+            changed_key = " OR ".join(
+                f'OLD."{_identifier(column)}" IS DISTINCT FROM NEW."{column}"' for column in keys
+            )
+            if len(keys) > 1:
+                changed_key = "(" + changed_key + ")"
             revision = ('NEW."' + _identifier(rule.revision_column) + '"::text'
                         if rule.revision_column else "NULL")
-            columns = dict.fromkeys((rule.key_column, *rule.columns))
+            columns = dict.fromkeys((*keys, *rule.columns, *rule.reset_columns))
             if rule.revision_column:
                 columns[rule.revision_column] = None
             comparisons = [f'OLD."{_identifier(c)}" IS DISTINCT FROM NEW."{c}"' for c in columns]
             condition = "WHEN (" + " OR ".join(comparisons) + ")"
+            reset = ""
+            if rule.reset_columns:
+                changed = " OR ".join(f'OLD."{_identifier(c)}" IS DISTINCT FROM NEW."{c}"'
+                                      for c in rule.reset_columns)
+                reset = f"\n                IF TG_OP='UPDATE' AND ({changed}) THEN {notify}'*'); RETURN NULL; END IF;"
             body = f"""IF TG_OP='DELETE' THEN
-                  {notify}OLD.{key}::text); RETURN NULL;
+                  {notify}{old_key}); RETURN NULL;
+                END IF;{reset}
+                IF TG_OP='UPDATE' AND {changed_key} THEN
+                  {notify}{old_key});
                 END IF;
-                IF TG_OP='UPDATE' AND OLD.{key} IS DISTINCT FROM NEW.{key} THEN
-                  {notify}OLD.{key}::text);
-                END IF;
-                {notify}NEW.{key}::text,{revision});"""
+                {notify}{new_key},{revision});"""
             events = [("INSERT OR DELETE", "ROW", ""), ("UPDATE", "ROW", condition)]
         conn.execute(f"CREATE OR REPLACE FUNCTION {function}() RETURNS trigger LANGUAGE plpgsql "
                      f"AS $$ BEGIN {body} RETURN NULL; END $$")

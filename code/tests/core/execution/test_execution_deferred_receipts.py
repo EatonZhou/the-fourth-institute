@@ -6,7 +6,7 @@ from management_portal.execution import durable_tasks
 from management_portal.execution.contracts import ExecutionInputControl, ExecutionRequest, ExecutionResult, SessionOptions
 from management_portal.execution.session.manager import SessionManager
 from management_portal.features.registry import contributions
-from management_portal.resources import business_tasks_store
+from management_common.tasks import store as business_tasks_store
 from tests.support.execution_token_usage_test_support import WORKER_ID, _scheduler
 
 

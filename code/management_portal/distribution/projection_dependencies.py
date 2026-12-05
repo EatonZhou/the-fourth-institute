@@ -29,7 +29,7 @@ def json_root_files(source, roots):
             raise ValueError('Projection JSON root must be an exact Workspace JSON file')
         owner = match[1]
         rows = source.rows('workspace', 'workspaces', predicates={'workspace_id': {owner}})
-        if len(rows) != 1 or rows[0].get('deleted_at') or rows[0]['workspace_id'] != owner:
+        if len(rows) != 1 or rows[0]['workspace_id'] != owner:
             raise ValueError('Projection JSON root Workspace is unavailable')
         prefix = owner + '/file/'
         pending, observed = [root], {}
@@ -131,7 +131,7 @@ def resolve_files(source, dependencies):
             workspace_id, relative = address.split('/file/', 1)
             if workspace_id not in workspaces:
                 rows = source.rows('workspace', 'workspaces', predicates={'workspace_id': {workspace_id}})
-                if len(rows) != 1 or rows[0].get('deleted_at'):
+                if len(rows) != 1:
                     raise ValueError('Declared projection Workspace is unavailable: ' + workspace_id)
                 workspaces[workspace_id] = dict(rows[0])
             original = workspaces[workspace_id]['path']

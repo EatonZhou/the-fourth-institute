@@ -4,15 +4,15 @@ type: decision
 project: AI员工
 created_at: '2026-10-13'
 version:
-  number: 85
+  number: 86
   created_at: "2026-10-12T17:40:00Z"
   created_by:
     user: "ET"
     agent: "resident_0b07d8e39e01"
-  updated_at: "2026-12-03T03:12:03Z"
+  updated_at: "2026-12-05T13:47:45Z"
   updated_by:
     user: ""
-    agent: "resident_9365d24a95f2"
+    agent: "resident_6199a7a36480"
 importance: 9
 metaness: 2
 ai_generated: false
@@ -387,7 +387,6 @@ Mailbox 收起期间共享缓存仍接收列表事件并保留已加载 Resident
 - **Lineage 通知按当前收件人汇总。** Society 按收件人过滤通知并批量读取有通知的 Lineage；Portal 使用可见通知事实组装列表。通知的收件人按不区分大小写的标识去重，保留先出现的顺序与原有上限。通知汇总与等待回答的问题共享列表读取流程，各用独立读取入口，条目身份、访问检查与已读账本沿用现有契约。
 - **在 Home 读完帖子也就读了其中的 @。** 用户在 Home 把一个帖子读到最新版本时，Mailbox 中这个帖子的 @ 提及一并变为已读；只读到较早版本时保持未读。
 - **聊天室条目的未读就是聊天室自己的未读。** 在聊天室中阅读按展示位置推进已读；双击标为已读、“清除未读”把这位成员的已读位置移到最新消息；双击标为未读让最新一条消息重新未读。别人发言后条目变为未读，自己发言不会。卡片直接显示共享 Conversation Store 中的真实 `unread_count`，超过 99 显示 `99+`，悬停提示和无障碍标签保留准确条数；已读时不显示数字。新消息、重连和阅读回执沿用共享状态层更新计数，列表不自行累计。只有未读结果标记、没有消息条数的 Resident 或通知条目仍显示未读点，不把一个结果标记伪装成一条消息。入口红色总角标只计算需要提醒的未读条目数；聊天室使用服务端的 `attention_unread`。免打扰房间的普通未读数量为灰色并显示静音图标，有未读 @ 时另显示红色“@我 n”，点击进入房间定位消息。灰色未读仍可使用清除未读操作。
-2026-10-16 起阅读状态行取代按完成签名比较的已读标记。切换时新表直接带入原有 Resident 未读与置顶，一次性迁移按原规则带入仍然隐藏的“清除全部”、原先未读的通知和 Chatroom 成员状态。验收通过后，旧表 `conversation_receipts`、`conversation_viewers`、`chatrooms.viewers` 和迁移脚本一起删除，没有保留回退路径。
 
 每个进程首次使用阅读状态表时都会运行建表语句。`CREATE INDEX IF NOT EXISTS` 和 `ADD COLUMN IF NOT EXISTS` 即使无事可做也要锁表：锁要等写过这张表的事务结束，后到的读写又排在它后面。所以建表语句先查索引是否已经存在，新列直接写进 `CREATE TABLE`，表已存在时整段语句不锁表。
 

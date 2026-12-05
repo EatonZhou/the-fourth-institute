@@ -2,11 +2,10 @@
 
 Scheme, node and entry instructions are answered in ``schemes.py``.  What
 is left here needs decisions under the active scheme: a principal's
-effective permissions, a check, and temporary credentials; they answer the
-same with the permission system on or off.  With it on, the active scheme
+effective permissions, a check, and temporary credentials. The active scheme
 decides who may call them (its instruction map): seeing another principal's
 permissions is its requirement on ``principal_id``.  Only the issuer or the
-recipient revokes a credential, with the system on or off.
+recipient revokes a credential.
 
 Analysis beyond a single decision is an interface only for now: ``explain``
 and ``reach`` (decision_b820faf42218 §3.7).
@@ -24,8 +23,7 @@ from .schemes import text as _text
 class Management:
     """The instruction surface; ``permissions`` is the running ``PARPermissions``.
 
-    No handler here asks the engine about the caller, so it answers the same
-    with the permission system on or off.
+    Instruction admission has already checked the caller.
     """
 
     def __init__(self, permissions, *, derive_arguments=None) -> None:

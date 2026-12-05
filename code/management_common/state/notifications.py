@@ -384,11 +384,5 @@ def bind_read_worker(clock):
     _read_clock = clock
 
 
-def monitor_versions(dsn, name, read_versions):
-    listener = _listener(dsn)
-    with listener.lock:
-        listener.versions[name] = read_versions
-
-
 def subscribe(dsn, channel, *, connect_timeout=3):
     return _listener(dsn).subscribe(channel, connect_timeout)

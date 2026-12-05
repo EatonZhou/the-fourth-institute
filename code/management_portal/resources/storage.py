@@ -13,7 +13,7 @@ def install_resource_storage(*, install_permissions=True):
     from .registration import ResourceRegistrationStore
     from .resource_types import ResourceTypeStateStore
     from .content_changes import ContentChangeStore
-    from .business_tasks_store import install as install_business_tasks
+    from management_common.tasks.store import install as install_business_tasks
     from .creation import initialize_creation_schema
     from management_common.portal.database import portal_database
     from management_portal.hatg.store import create_schema as install_instruction_tables

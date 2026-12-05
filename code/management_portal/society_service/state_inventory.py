@@ -12,8 +12,15 @@ _RESOURCE_DERIVED = (
     DerivedRows("directory_lifecycle.resource_creations", "resource_id"),
 )
 
+from management_common.state.derived import Reference
+
+MEMBERSHIP_REFERENCES = (
+    Reference("society.family_membership_versions", "resident", "t.resident_id=d.resource_id"),
+)
+
 STATE = replace(
     base,
+    references=(*base.references, *MEMBERSHIP_REFERENCES),
     tables=(*base.tables,
         Table("society.application_targets", "business", "keep"),
         Table("society.families", "business", "keep"),

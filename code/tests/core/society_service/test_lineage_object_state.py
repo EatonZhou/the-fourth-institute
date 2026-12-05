@@ -137,7 +137,7 @@ def test_lineage_timer_lease_has_one_holder_until_it_expires_contracts(monkeypat
     from types import SimpleNamespace
     import threading
     import time
-    from management_portal.resources import business_tasks_runtime as runtime
+    from management_common.tasks import runtime
     scanner = SimpleNamespace(leader=True, stopping=threading.Event(), lease_expires_at=time.monotonic()+60)
     monkeypatch.setitem(runtime._SCANNERS, "SocietyService", scanner)
     assert runtime.holds_scanner_lease("SocietyService")
@@ -146,5 +146,5 @@ def test_lineage_timer_lease_has_one_holder_until_it_expires_contracts(monkeypat
 
 
 def test_a_timer_lease_taken_in_one_case_is_gone_in_the_next():
-    from management_portal.resources.business_tasks_runtime import holds_scanner_lease
+    from management_common.tasks.runtime import holds_scanner_lease
     assert not holds_scanner_lease("SocietyService")

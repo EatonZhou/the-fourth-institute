@@ -77,6 +77,9 @@ def _create_store(connection: Any) -> None:
                     ON executions(status, priority DESC, created_at ASC);
                 CREATE INDEX IF NOT EXISTS executions_actor_idx
                     ON executions(actor, created_at DESC);
+                CREATE INDEX executions_updated_idx ON executions(updated_at);
+                CREATE INDEX executions_unack_terminal_idx ON executions(updated_at)
+                    WHERE acknowledged_at IS NULL AND status IN ('completed','failed','cancelled');
                 CREATE INDEX IF NOT EXISTS executions_terminal_retention_idx
                     ON executions(status, updated_at);
                 CREATE TABLE IF NOT EXISTS execution_workers (

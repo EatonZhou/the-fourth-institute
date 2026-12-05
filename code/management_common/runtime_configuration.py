@@ -110,7 +110,7 @@ class RuntimeConfiguration:
     def postgres_pool_idle(self) -> float:
         if self.postgres_pool_max_idle_seconds is not None:
             return self.postgres_pool_max_idle_seconds
-        return 30.0 if self.society_read_worker else 1.0
+        return 60.0
 
     @property
     def manifest(self) -> InstanceManifest:

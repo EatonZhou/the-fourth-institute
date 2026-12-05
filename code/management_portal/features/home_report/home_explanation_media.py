@@ -33,7 +33,7 @@ from management_portal.features.home_report import home_explanation_review as re
 from management_portal.features.home_report.home_explanation_quality import quality as normalize_quality, policy, prepare_plan
 from management_portal.web.views.quality_review_transfer import selection
 
-from management_portal.resources import business_tasks
+from management_common.tasks import business_tasks
 from management_common.tasks import store as tasks
 
 TASK_KIND = 'home_report.explanation_media'

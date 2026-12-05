@@ -31,6 +31,6 @@ def publish(task_id, payload):
 
 
 def register_handlers():
-    from management_portal.resources.business_tasks import register
+    from management_common.tasks.business_tasks import register
 
     register(KIND, publish, lambda task_id, payload, reason: publish(task_id, payload))

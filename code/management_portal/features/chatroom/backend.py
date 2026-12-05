@@ -31,7 +31,7 @@ from management_common.actor_identity import canonical_actor_id, same_actor
 from management_common.message_identity import derived_message_identity
 from management_common.postgres.database import atomic_transaction
 
-from ...resources import business_tasks
+from management_common.tasks import business_tasks
 from ...hatg.contracts import InstructionError
 from .store import INBOX_KEY_PREFIX, SCHEMA, ChatroomState
 from management_common.state.reads import VersionConflict

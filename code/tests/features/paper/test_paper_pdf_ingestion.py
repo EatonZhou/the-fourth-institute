@@ -107,7 +107,7 @@ def test_copied_local_bytes_are_validated_before_publication(store, tmp_path):
 
 
 def test_registration_tasks_rollback_and_replay(store, monkeypatch):
-    from management_portal.resources import business_tasks_store, registry_store
+    from management_portal.resources import registry_store; from management_common.tasks import store as business_tasks_store
     from management_portal.features.paper import task_queue
     business_tasks_store.install()
     monkeypatch.setattr(paper_registration, 'get_paper_detail', lambda paper_id: {'id': paper_id})
@@ -136,7 +136,7 @@ def test_registration_tasks_rollback_and_replay(store, monkeypatch):
 
 def test_repeated_collection_admission_preserves_actor(store):
     from management_portal.features.paper import task_queue
-    from management_portal.resources import business_tasks_store
+    from management_common.tasks import store as business_tasks_store
 
     business_tasks_store.install()
     for _ in range(2):
@@ -144,25 +144,3 @@ def test_repeated_collection_admission_preserves_actor(store):
     with business_tasks_store.database().read() as conn:
         job = business_tasks_store.read_task(conn, "paper-collection", "collector-admitted")
     assert job["actor"] == "alice" and job["payload"] == {"actor": "alice"}
-
-
-def test_migrated_passive_jobs_wait_until_their_original_deadline(store):
-    from datetime import datetime, timezone
-    from management_portal.features.paper import task_queue
-    from management_portal.resources import business_tasks_runtime, business_tasks_store
-
-    business_tasks_store.install()
-    task_queue.register_handlers()
-    kinds = ("translation", "ccf", "summary", "assets", "registration-draft", "figure")
-    with business_tasks_store.database().transaction() as conn:
-        for kind in kinds:
-            task_queue.enqueue(kind, "old", {"legacy": True, "paper_id": "paper-old", "job_id": "old"}, connection=conn,
-                               created_at=datetime.now(timezone.utc).timestamp() - 3600)
-        jobs = business_tasks_store.claim(conn, "fixture", ["paper-" + k for k in kinds],
-                                          expired=False, limit=len(kinds), lease_seconds=30)
-        assert len(jobs) == len(kinds)
-        for job in jobs:
-            run = business_tasks_runtime._HANDLERS[job["kind"]][0]
-            delay = run(job["task_id"], job["payload"])
-            business_tasks_store.finish(conn, job, delay=delay)
-        assert conn.execute("SELECT count(*) FROM tasks WHERE next_attempt_at=deadline_at").fetchone()[0] == len(kinds)

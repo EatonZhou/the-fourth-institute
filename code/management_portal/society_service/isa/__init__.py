@@ -86,7 +86,7 @@ def recover_relay(inv: Invocation):
 def fork_result_visible(refs):
     from ..resident import catalog, record_domain
     record = record_domain.find_resident_for_admission(refs["resident_id"])
-    return bool(record and catalog.registration_ready(record) and not record.get("deleted_at"))
+    return bool(record and catalog.registration_ready(record))
 
 
 def binding() -> OwnerBinding:

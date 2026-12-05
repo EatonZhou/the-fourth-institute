@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-08-19'
 version:
-  number: 28
+  number: 29
   created_at: "2026-08-19"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-12-05T09:25:53Z"
+  updated_at: "2026-12-05T13:47:47Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -62,10 +62,10 @@ User 是稳定账户；Resident 是稳定运行节点。身份认证见 decision
 
 ## 谁能管理一个对象
 
-Portal 对象不保存所有者（owner）列表。Lineage、Resident、Workbench、语义搜索和论文收集任务的 owner 字段与表已于 2026-10-17 删除（`lineage.residents.owner_ids_json`、`workbenches.owners`、`semantic_search.jobs.owner_ids_json`、`paper.collector_jobs.owner_ids`）。谁能查看、修改或删除一个对象，只由权限系统回答：
+Portal 对象不保存所有者（owner）列表。谁能查看、修改或删除一个对象，只由权限系统回答：
 
 - 管理员保底与个人 AMA 例外见 decision_b820faf42218 §3.1。身份认证、个人秘密、固定工作流角色和数据完整性由领域核验。
-- 权限系统开启时，按当前模板和权限实例判定；模板读取的事实只有对象的自然归属（所属 Project、Lineage 等）、创建者、Family steward 和聊天室成员。
+- 按当前模板和权限实例判定；模板读取的事实只有对象的自然归属（所属 Project、Lineage 等）、创建者、Family steward 和聊天室成员。
 
 页面需要的操作权限以 `allows` 按指令名返回，领域入口通过权限端口询问对应指令及参数（decision_b820faf42218 §3.1）。历史上命名为 `_can_manage`、`_ensure_manager` 等的内部入口不能替代逐指令授权；它们保留的身份、私人归属或数据完整性检查按各自领域职责执行。
 
@@ -75,7 +75,3 @@ Portal 对象不保存所有者（owner）列表。Lineage、Resident、Workbenc
 - Chatroom 以 members、created_by、@/called 为事实，这些事实同时是模板中聊天室成员规则的输入。
 - Workspace 保留规范路径、稳定 ID、自有关系、Binding 和生命周期。
 - 个人 AMA 的所有者由 Society 核验。私域可达后，再按当前方案的 P/R 树判定。默认规则见 decision_600ae27b0538；管理员分类本身不覆盖个人空间。
-
-## 历史测试证据
-
-- `/opt/tfi/the-fourth-institute-dev/code/tests/cases/test_security_wave5.py`（由 `6f5fe1f24eaf941072451ed0f665d28b9c0f9b53` 退役）

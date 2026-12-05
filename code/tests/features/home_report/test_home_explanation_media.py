@@ -445,7 +445,7 @@ def test_http_review_endpoint_passes_authenticated_actor(monkeypatch):
 
 def test_expiry_before_explanation_worker_restart(setup, explanation_workers):
     from management_portal.features.home_report.home_explanation_media import fail_job, TASK_KIND
-    from management_portal.resources.business_tasks_store import database
+    from management_common.tasks.store import database
     service, ref, _ = setup
     media = Media(service, fake_render)
     # Enqueue through the normal domain method, with the isolated scanner stopped.

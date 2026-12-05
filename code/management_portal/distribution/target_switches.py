@@ -75,7 +75,7 @@ def plan(action, cursor, site, *, preserve=False):
     rows = {('society', table): cursor.execute(sql.SQL('SELECT * FROM society.{}')
                                              .format(sql.Identifier(table))).fetchall()
             for table in ('lineages', 'lineage_nodes', 'lineage_components')}
-    selected = [r['lineage_id'] for r in rows[('society', 'lineages')] if not r.get('deleted_at')]
+    selected = [r['lineage_id'] for r in rows[('society', 'lineages')]]
     mapping = installation_mapping(name, site_config=config, selected_lineage_ids=selected, definition_rows=rows)
     result = {'status': 'preserved_existing' if keep else 'applied', 'binding': mapping['binding'],
               'diagnostics': list(mapping['diagnostics']), 'states': [], 'site_fragment': None}

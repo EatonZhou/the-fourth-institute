@@ -145,7 +145,7 @@ def test_collector_contract_alias_still_requires_real_request_identity(monkeypat
 
 def test_collection_start_contract_keeps_real_identity_guard(monkeypatch):
     """启动规范合同的收集任务前核对原始认证身份，缺失时不启动也不写任务"""
-    from management_portal.resources import business_tasks
+    from management_common.tasks import business_tasks
 
     monkeypatch.setattr(business_tasks, "start", forbid_write)
     monkeypatch.setattr(paper_collection_jobs, "_set_paper_collection_job", forbid_write)

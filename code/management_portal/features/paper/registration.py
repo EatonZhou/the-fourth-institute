@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-from .task_queue import WAIT_FOR_EXPIRY
 from pathlib import Path
 import secrets
 
@@ -153,8 +152,6 @@ def create_paper_registration_draft(payload: dict, actor: str) -> dict:
 
 
 def run_draft(upload_id, payload):
-    if payload.get("legacy"):
-        return WAIT_FOR_EXPIRY
     from management_portal.runtime.shared_state import exclusive_file_lock
     directory = _paper_registration_draft_dir(upload_id)
     if not directory.is_dir():

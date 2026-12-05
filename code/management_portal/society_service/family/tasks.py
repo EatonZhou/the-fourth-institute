@@ -121,6 +121,100 @@ TASKS = {
 }
 
 
+# SHA-256 of released default guides, including the present version. Keep old
+# entries when updating TASKS so an installation can skip template versions.
+DEFAULT_GUIDE_DIGESTS = {
+    "info_forward": {
+        "e277d1f2e05541f0b95c0c0a01052af2d4d738a37174cca626d365dea1e80dc4",
+    },
+    "organization": {
+        "b861ff1aa6dcbdc50c858861121ad4f4cb8764a94c7131a98a458394c3ea13e1",
+        "eb8fabb11d9d3c87e4114911968f059ac2906e597f69919873a05ea43ba91505",
+    },
+    "queue": {
+        "47e283ab179a178fe20ce89a96b34fd267115fef4be44fedf63a02adc26102dc",
+        "88a061698c6738ea30965ac8fb31ff2cb5a16d5dc1a92be214a7e70c7bac011e",
+        "9a6e57751b5dc7245040db4e8eb5f4d7b9051b30c34d5b9a0017b0eeef503842",
+        "a5f5ea468d115f1bff1fafe897ecc805f4d54d2a2007b53d5a8f294e307aed70",
+    },
+    "recovery": {
+        "05cc7be73850370df7aa9f321832015fa167e8df6ed9f0fa3087bdd22cf0ceec",
+        "06a4697832c95c30fc8987a99834ebcdb345ca281c90f60eb3f2c17af2185131",
+        "52d1f3221a0f86b81b434ed8323817ebe1015617c20eff7a1fda24ad44ec7bcf",
+        "5d85e124c3f798a2a08a73b8d7fbd954c11476ca71c0a7fd125a23b9d78e1aed",
+        "62bd275c4b8a52b2a6c324c0fd647f1fdcee7c8fca1f8ea590e000c67b97ee73",
+        "7662f8bdf1dac4cabe75a54b88e32557020452d64f4293976eff1597ae57fc78",
+        "780c4859c4dc0e3d104ff965798455b79c0971d3a7c3f0085f9ab8be5e3627d7",
+    },
+    "recruit": {
+        "bfbe753a0ec9bf1e8b8978ef6c2b54c628f409f5ca709653ed5ac61d62e56eb0",
+        "3f49d5818569e7a46f95adac7190d661b1c1917e5c5f5d0a882ab61d59aa16b9",
+        "4c7100ce987752ab34d2e65e18ecd06f9944140391592d6d2cb4431aa6df44cb",
+        "7c99e59499a54761bd6cd712dcdd0f2ca81e7da246720f7d84146c401c9c4e54",
+    },
+    "review": {
+        "f36750a8e5db11b4079d64ee6acf19403cca8f45aacf175e188b19a4054244c0",
+    },
+    "route": {
+        "4ce2846afcca0e25969f40e06e3eb6bd490847bb18f415229e14aa9970c192ec",
+        "58c0072594866dad60c9f1a155448f02f0f45f6a45e54ea183add3831446817d",
+        "9e5d88129f61036be78cdb1e21e2ec0d5e2ca6df00360b7f82ef3661839f19a6",
+        "bd74fef7d0567c61490b5170774f62b515914b9c2eb44c067cbcec068e63c6d0",
+        "dd1ba1c04b13a0d5b6bdde9326646fe4b2afeabc509b004b1ba1921e9a8855fa",
+    },
+    "route_review": {
+        "3c0a1b7c3ab7afabd1f741a5a74ae3c5bcf9ff4ed175d69c189a8931510e54d7",
+        "42de3048ad614728156bf58ba5e6a0c8bfb18e6c7d5ac850513ceb70a3faf4d5",
+        "9ee60c39b6cde3e49c21a86e113b92b99f45885d8c27d1151480c1ad3f7428d6",
+        "a155073851de172042f045a9c94c0aed36bd08a5d9692b9caec674674a7f79e0",
+        "e9f47cfe6b203b5e4f6ca410c881488843af45d2be6f76be6367f97a329da6fb",
+    },
+    "summary": {
+        "37057e8d2f36a40facb4f04e4fef2ca3d09e7283cd6920f6f25214971736e672",
+        "58c5df9f860b7eaf83729502aca5efe9926c0b8205f230885de0635e5f82e5e3",
+        "8055e241411b6a1fa20a051f304cf2014442a4253dd1df12a529073b1b3c9b23",
+        "880b267e6d381ee43416e7d3fbde13c426ed9a2152cad4eaabf9b0d777c2acd5",
+        "d54a5ec92a8324b8f814025d970b999ae784636fcdf16f70ea4fab5430a21611",
+        "e78bfbfb5fabdbbd74e69f4bcda2b60d0f4a45014fba49e85f0e34a91b6d677f",
+    },
+}
+
+
+def refresh_guides(body, block):
+    """Update installed default text in its editable owner and identify custom guides."""
+    from . import roles
+
+    custom = {}
+    def update(task, record, field):
+        if task not in TASKS or field not in record:
+            return
+        guide = record[field]
+        current = TASKS[task][3]
+        if guide == current:
+            return
+        digest = hashlib.sha256(guide.encode()).hexdigest()
+        if digest in DEFAULT_GUIDE_DIGESTS.get(task, ()):
+            record[field] = current
+        else:
+            custom[task] = digest
+
+    for role in roles.role_blocks(body, block):
+        for duty in roles.duties(body, role):
+            spec = duty['duty']
+            update(spec['parameters'].get('family_task'), spec.get('memory', {}), 'prompt')
+    review = family_definition.find_review_duty(body, block)
+    if review:
+        update('review', review['duty'].get('parameters', {}).get('review_task', {}), 'guide')
+    ids = {e['id'] for e in task_elements(body, block)}
+    for wire in body['program']['wires']:
+        if wire['id'] in ids:
+            for profile in wire.get('config', {}).get('invoke_profiles', {}).values():
+                saved = profile.get('arguments', {}).get('family_tasks', {}).get('value', {})
+                for task, record in saved.items():
+                    update(task, record, 'guide')
+    return custom
+
+
 def saved_fields(saved: dict) -> dict:
     return {field: saved[field] for field in ("guide", "prompt") if field in saved}
 

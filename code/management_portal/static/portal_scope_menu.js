@@ -381,7 +381,6 @@ window.PortalScopeMenu ??= (() => {
           <div class="scopeMenuSave"><p class="scopeMenuStatus" role="status"></p><button class="portalButton is-compact is-danger" type="button" data-batch="delete">批量删除同一 A 节点的表项</button><button class="portalButton is-compact is-primary" type="submit" data-batch="grant">批量授予</button></div>
         </form></section>
       </div><datalist id="scopeMenuPrincipals"></datalist>`;
-      node.querySelector(".scopeMenuBatch").hidden = owner.permissionsOff;
       void fillPrincipals(owner, node.querySelector("datalist"));
       void fillANodes(node.querySelector("[data-batch-form] select[name=a]"));
       void paintMemberAvatars(owner, node);
@@ -527,10 +526,7 @@ window.PortalScopeMenu ??= (() => {
         stopMemberStates(context);
         context?.avatarEditor?.destroy();
         context = null;
-        // With the permission system off the Package tab and batch grants have nothing to show.
-        const permissionsOff = await window.PortalIdentity.permissionSystemOff().catch(() => false);
-        context = {kind: next.kind, id: next.id, record: next.record, busy: false, members: null, journal: null, permissionsOff};
-        tabButton("package").hidden = permissionsOff;
+        context = {kind: next.kind, id: next.id, record: next.record, busy: false, members: null, journal: null};
         tabButton("journal").hidden = next.kind === "project";
         context.avatar = avatarModule().then(() => window.PortalAvatarEditor.read(next.kind, next.id, {fresh: true})).catch(() => null);
         $id("scopeMenuPortrait").replaceChildren();

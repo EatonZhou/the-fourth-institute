@@ -11,6 +11,16 @@ from management_common.domain_database import DomainDatabase
 from management_common.database.time import instant, iso_time, epoch_seconds
 from management_common.relational_rows import read_rows, sync_rows
 
+TOKEN_FIELDS = {
+    "token_lookup": "TEXT NOT NULL", "token_hash": "TEXT",
+    "enabled": "BOOLEAN", "managed_by": "TEXT", "caller_id": "TEXT",
+    "required_scope": "TEXT", "expires_at": "TIMESTAMPTZ", "lease_path": "TEXT",
+}
+TOKEN_DDL = "CREATE TABLE IF NOT EXISTS agent_tokens (agent_id TEXT PRIMARY KEY," + ",".join(
+    name + " " + kind for name, kind in TOKEN_FIELDS.items()
+) + "); CREATE INDEX IF NOT EXISTS agent_tokens_lookup ON agent_tokens(token_lookup);"
+
+
 # table -> (identity columns, value columns and their SQL types)
 TABLES = {
     'user_accounts': (('username',), {'display_name':'TEXT NOT NULL','email':'TEXT NOT NULL','status':'TEXT NOT NULL','session_version':'BIGINT NOT NULL','created_at':'TIMESTAMPTZ NOT NULL','updated_at':'TIMESTAMPTZ NOT NULL','updated_by':'TEXT NOT NULL','category':"TEXT NOT NULL DEFAULT 'member'"}),
@@ -56,8 +66,6 @@ KINDS = {
 
 @lru_cache(maxsize=8)
 def _database(dsn, namespace):
-    from management_portal.identity.agent_token_auth import TOKEN_DDL
-
     return DomainDatabase('portal_identity', 'accounts', DDL + TOKEN_DDL)
 
 

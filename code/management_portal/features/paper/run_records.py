@@ -34,11 +34,11 @@ def records(paper, kind="", identity="", *, newest_first=True, latest_assets=Fal
             if key in facts:
                 job[key] = facts[key]
         kind = row["kind"].removeprefix("paper-")
-        if kind == "summary" and "run_data" not in facts and not facts.get("legacy"):
+        if kind == "summary" and "run_data" not in facts:
             from .summary_input import new_input
 
             job["summary_input"] = new_input()
-        if kind == "assets" and facts.get("attempt"):
+        if kind == "assets" and "attempt" in facts:
             job["attempt_id"] = job.get("attempt_id") or facts.get("attempt_id") or row["task_id"]
         state = row["state"]
         status = {"succeeded": "done", "failed": "error", "expiring": "running"}.get(
@@ -60,7 +60,6 @@ def records(paper, kind="", identity="", *, newest_first=True, latest_assets=Fal
             "step": progress.get("step", status),
             "finished_at": epoch_seconds(row["ended_at"]) if row["ended_at"] else None,
             "error": row["last_error"],
-            "durable_task": not facts.get("legacy"),
         }
 
 
@@ -76,7 +75,6 @@ RUN_FIELDS = {
     "queued_at",
     "updated_at",
     "finished_at",
-    "durable_task",
     "attempt",
     "created_at_ns",
     "retry_of",
@@ -107,7 +105,9 @@ def save(paper, job):
             ):
                 raise ValueError("Paper run identity reused")
         else:
-            facts = {"paper_id": paper, "job_id": job_id, "legacy": True}
+            facts = {"paper_id": paper, "job_id": job_id, "actor": job.get("actor", "")}
+            if kind == "assets":
+                facts.update(attempt=0, created_at_ns=int(job.get("queued_at", 0) * 1e9), reauthorize=True)
             for key in ("created_at_ns", "attempt", "retry_of"):
                 if key in job:
                     facts[key] = job[key]

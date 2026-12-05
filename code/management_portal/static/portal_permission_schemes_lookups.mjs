@@ -5,7 +5,7 @@ export default (() => {
 
 
   // What the permission scheme page reads off its state: whether the draft
-  // has unsaved changes, whether the permission system is on, which
+  // has unsaved changes, which
   // instructions the caller may run, the vocabulary's instructions and A
   // elements, the unclassified elements and who passes them, labels, and the
   // notice above the editor.
@@ -22,7 +22,6 @@ export default (() => {
     } = dependencies;
 
     const dirty = () => Boolean(state.draft) && JSON.stringify(state.draft) !== state.base;
-    // With the permission system off the schemes stay editable; the active one is the scheme used when it is turned on.
     // Each button asks for the one instruction it runs (GetPermissionSystem.allows).
     const may = name => state.system?.allows?.[name] === true;
     const activeLabel = () => t("启用中");

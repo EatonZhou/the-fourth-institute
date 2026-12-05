@@ -33,7 +33,7 @@ def facade_for_arrival_call(lineage, component_id, instruction, arguments, event
             or message_id != payload.get("message_id")):
         return ""
     facade = resident_record_domain.find_resident(facade_id)
-    if (not is_facade(facade) or facade.get("deleted_at")
+    if (not is_facade(facade)
             or facade.get("lineage_id") != lineage_id
             or facade["family"]["family_id"] != block["id"]):
         return ""

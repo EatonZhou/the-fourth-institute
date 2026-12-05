@@ -20,14 +20,14 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import urlencode
 
-from ...resources import business_tasks; from ...society_service.resident import handoff as resident_handoff
+from management_common.tasks import business_tasks; from ...society_service.resident import handoff as resident_handoff
 from ...society_service.errors import SocietyServiceBusy, SocietyServiceUnavailable
 from ...permission_system.access.portal_access_control import get_portal_access_store
 from ...runtime.shared_state import atomic_replace_text, exclusive_file_lock
 from .workflows import PROJECT_ACTIONS
 from ...resources.project_deletion_effects import exclusive as project_lifecycle_lock
 from management_common.state import reads as reading_state
-from .store import WallState
+from .store import WallState, project_lock
 from . import cleanup_tasks
 from .documents import KINDS, POINT_FORMAT_HINT, RESOURCE_ID, Source, apply_importance, digest, importance, index_sources, inside, parse_points, source_diagnostics, index_file, frontmatter, point_markdown, public_point, read_source, read_resource_source_with_version, replace_point, write_source, metadata_comment, source_version, document_markdown, remove_index_reference, update_frontmatter, has_point_annotations
 from management_common.knowledge.metadata import validate_metaness
@@ -189,7 +189,7 @@ def _cache_point(key: str, point: dict[str, Any], actor: str) -> None:
 
 def unregister(payload: dict[str, Any], actor: str) -> dict[str, Any]:
     key = str(payload.get('project') or '')
-    with exclusive_file_lock(WALL_LOCK_ROOT / f'project-{digest(key)}.lock'):
+    with project_lock(key):
         return _unregister(payload, actor)
 
 
@@ -864,7 +864,7 @@ def _codex_account(value: Any) -> str:
 
 
 def discuss(key: str, block_id: str, actor: str, *, backend_route_id: str = "") -> dict[str, Any]:
-    with exclusive_file_lock(WALL_LOCK_ROOT / f'project-{digest(key)}.lock'):
+    with project_lock(key):
         return _discuss(key, block_id, actor, backend_route_id=backend_route_id)
 
 
@@ -891,7 +891,7 @@ def _patch_job(job_id: str, **changes: Any) -> dict[str, Any]:
 
 def action(payload: dict[str, Any], actor: str) -> dict[str, Any]:
     key = str(payload.get('project') or 'portal')
-    with exclusive_file_lock(WALL_LOCK_ROOT / f'project-{digest(key)}.lock'):
+    with project_lock(key):
         return _action(payload, actor)
 
 
@@ -1053,7 +1053,7 @@ def _unrecognized_outputs(record: dict[str, Any], job: dict[str, Any]) -> list[s
 
 
 def _finish(record: dict[str, Any], job: dict[str, Any], result: dict[str, Any]) -> None:
-    with exclusive_file_lock(WALL_LOCK_ROOT / f"project-{digest(record['id'])}.lock"):
+    with project_lock(record['id']):
         from .job_tasks import lock_attempt
 
         with _state_store().transaction() as connection:
@@ -1287,13 +1287,13 @@ def _expire_job(job_id, payload, reason):
     job = store.read_job(job_id)
     if not job or job["status"] not in ACTIVE:
         return
-    with exclusive_file_lock(WALL_LOCK_ROOT / f"project-{digest(job['project'])}.lock"):
+    with project_lock(job['project']):
         _patch_job(job_id, status="cancelled" if job.get("cancel_requested") else "failed", error=str(reason))
 
 
 def _run_cleanup(task_id, payload):
     key = payload["project"]
-    with exclusive_file_lock(WALL_LOCK_ROOT / f"project-{digest(key)}.lock"):
+    with project_lock(key):
         with _state_store().transaction() as conn:
             if task_id not in cleanup_tasks.active(conn, key):
                 return
@@ -1396,7 +1396,7 @@ def release_test_project(key: str, actor: str, *, timeout: float = 30, verify=No
             if verify is None:
                 unregister({'project': key}, actor)
             else:
-                with exclusive_file_lock(WALL_LOCK_ROOT / f'project-{digest(key)}.lock'):
+                with project_lock(key):
                     if verify():
                         _unregister({'project': key}, actor)
             break
@@ -1438,7 +1438,7 @@ def release_test_fixtures(root: Path, manifest: dict[str, Any], actor: str, *, t
                     action({'project': key, 'block': block_id, 'action': 'reject'}, actor)
                 except KeyError:
                     # It may already be removed by the UI; finish its cleanup.
-                    with exclusive_file_lock(WALL_LOCK_ROOT / f'project-{digest(key)}.lock'):
+                    with project_lock(key):
                         _drain_resident_cleanup(key, actor)
             removed_items.append(item)
         except Exception as exc:

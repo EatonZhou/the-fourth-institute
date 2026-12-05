@@ -13,7 +13,7 @@ LOGGER = logging.getLogger(__name__)
 
 
 def _par_permissions():
-    """The PAR implementation that keeps the instances, with the permission system on or off."""
+    """The PAR implementation that keeps the instances."""
     from management_portal import permission_system
     from management_portal.permission_system.par import PARPermissions
 

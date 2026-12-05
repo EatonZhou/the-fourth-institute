@@ -278,7 +278,8 @@ class _ProjectCreation(Creation):
                 raise RuntimeError('Previous Project directory cleanup is pending')
             from management_common.state import deletions
             marker = deletions.get(connection, "project", self.resource_id)
-            deletions.reuse(connection, "project", self.resource_id)
+            from management_portal.resources.deleted_identity_boundary import reuse
+            reuse(connection, "project", self.resource_id)
             self._retire_previous(connection, marker["cause"])
 
 
@@ -502,7 +503,7 @@ def install_mutation_provider(service: "ResourceService") -> None:
         try:
             _project_record(resource_id)
         except KeyError:
-            return {"resource_id": str(resource_id), "status": "deleted"}
+            return {"resource_id": str(resource_id), "deleted": True}
         raise ValueError("Project 只能用 DeleteProject 删除")
 
     service.register_mutation_provider(

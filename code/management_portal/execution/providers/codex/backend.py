@@ -959,6 +959,7 @@ class CodexBackend:
             raise ValueError("Codex native goals require a persistent thread")
         route, client, thread_id, system_context_bound_to_thread = self._resolve_client(invocation, context)
         session = CodexSession(
+            backend=self,
             invocation=invocation, context=context, route=route, client=client, thread_id=thread_id,
             system_context_bound_to_thread=system_context_bound_to_thread,
             context_window_tokens=lambda: self.observe_context_window(invocation=invocation).tokens,

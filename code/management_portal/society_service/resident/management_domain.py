@@ -280,8 +280,6 @@ def adopt_generated_resident_title(
         record = resident_record_domain.find_resident(resident_id)
         if not record:
             raise KeyError("resident not found")
-        if str(record.get("deleted_at") or "").strip():
-            raise KeyError("resident not found")
         if not derived_resident_title_is_generated(record):
             return False
         _set_resident_title_locked(

@@ -4,6 +4,10 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from pathlib import Path
 
+from management_common.state import deletions
+from management_common.tasks import store
+from management_common.tasks.schema import task_table
+from management_common.postgres.database import row_values
 from management_common.directory import dependencies as deps
 from management_common.directory.paths import cleanup_location, cleanup_path, DirectoryComparison, validate_removal
 from management_common.directory.cleanup_store import DirectoryCleanupStore
@@ -44,8 +48,7 @@ def retire_identity_directory(identity, root, *, connection, actor, deleted_at):
     deps.require_ready(connection)
     s = deps.schema()
     location = cleanup_location(root)
-    from management_common.state import deletions
-    previous = deletions.directory_plan(connection, identity)
+    previous = directory_plan(connection, identity)
     if previous:
         if previous['root'] != location:
             raise ValueError('Retired identity directory changed')
@@ -99,7 +102,7 @@ def retire_identity_directory(identity, root, *, connection, actor, deleted_at):
         'workspace_ids': workspace_ids, 'workspace_paths': workspace_paths,
         'preserved_paths': sorted(preserved), 'cleanup_roots': [str(path) for path in sorted(roots)],
         'cleanup_ids': cleanup_ids}
-    deletions.freeze_directory(connection, identity, location, plan)
+    freeze_directory(connection, identity, location, plan)
     return plan
 
 
@@ -207,3 +210,52 @@ def migrate_dependencies(connection, *, identities=None, identity_source=None, c
             'preserved_locations_added': added, 'completed_tasks_modified': 0,
             'entries': connection.execute(
         f'SELECT count(*) FROM {s}.directory_dependencies').fetchone()[0]}
+
+
+def directory_plan(conn, identity):
+    jobs = task_table()
+    row = conn.execute(
+        f"""SELECT payload->'directories'->%s AS retirement FROM {jobs}
+        WHERE task_id IN (SELECT cause FROM {deletions.table()} WHERE resource_id=%s) AND (payload->'directories') ? %s
+          AND kind=ANY(%s)""",
+        (
+            identity,
+            identity,
+            identity,
+            ["deletion-cleanup." + s for s in deletions.SERVICES.values()],
+        ),
+    ).fetchone()
+    return (
+        None
+        if row is None
+        else row_values(row)[0]
+    )
+
+
+def freeze_directory(conn, identity, root, plan):
+    """Enlist the paths and their protections only while the delete transaction owns the task."""
+    jobs = task_table()
+    frozen = {"root": root, "plan": plan}
+    row = _directory_task(conn, identity, jobs)
+    changed = 0
+    if row is not None:
+        kind, task_id, directories = row
+        if identity not in directories:
+            changed = store.record(conn, kind, task_id, match=store.Match(admitted_here=True), touch=False,
+                                   merge={"payload": {"directories": {**directories, identity: frozen}}})
+    if changed != 1 and directory_plan(conn, identity) != frozen:
+        raise ValueError("Directory plan conflicts with the committed deletion")
+
+
+def _directory_task(conn, identity, jobs):
+    cursor = conn.execute(f"""SELECT j.kind,j.task_id,coalesce(j.payload->'directories','{{}}'::jsonb) AS directories
+        FROM {jobs} j JOIN {deletions.table()} d ON d.cause=j.task_id WHERE d.resource_id=%s AND j.kind=ANY(%s)
+        AND j.state='queued' AND j.attempts=0 AND j.xmin=pg_current_xact_id()::xid FOR UPDATE OF j""",
+        (identity, ["deletion-cleanup." + s for s in deletions.SERVICES.values()]))
+    rows = cursor.fetchall()
+    if len(rows) > 1:
+        raise ValueError("Multiple pending directory tasks for one deletion")
+    if not rows:
+        return None
+    row = rows[0]
+    return row_values(row)

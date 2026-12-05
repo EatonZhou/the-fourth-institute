@@ -73,7 +73,7 @@ _WORKER: ResidentContextWorker | None = None
 def start_worker() -> ResidentContextWorker:
     global _WORKER
     if _WORKER is None:
-        from management_portal.resources.business_tasks_runtime import local_scanner
+        from management_common.tasks.runtime import local_scanner
         _WORKER = ResidentContextWorker(local_scanner("SocietyService"))
         _WORKER.start()
     return _WORKER

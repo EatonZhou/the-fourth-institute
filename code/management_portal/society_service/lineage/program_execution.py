@@ -790,6 +790,13 @@ def _dispatch_program_packet_to_agent(
             if latest_wire != wire:
                 raise OperationError('Lineage route changed before message admission',
                                      code='instruction.conflict', http_status=409, commit_state='not_committed', retryable=False)
+            # A resumed sender must present the same live reservation at admission.
+            from ..state_store import get_lineage_data_store
+            with get_lineage_data_store().database.read_current() as connection:
+                receipt = connection.execute("""SELECT status FROM wire_delivery_receipts WHERE
+                    (lineage_id,wire_id,message_id)=(%s,%s,%s)""", (lineage_id, wire["id"], message_id)).fetchone()
+            if not receipt or receipt["status"] == "failed":
+                raise OperationError("Delivery reservation expired", commit_state="not_committed")
             yield
 
     packet = invocation.get('packet') or {}
@@ -873,6 +880,8 @@ def _deliver_packet_to_agent(
         lineage_id, source_wire_id, delivery_message_id,
         normalize_optional_limit((wire.get("config") or {}).get("max_messages")), context.caller,
     )
+    if receipt["status"] == "failed":
+        return {"status": "failed", "reason": receipt["failure_reason"], "target_id": target_id}
     if receipt["status"] == "limited":
         return {"status": "dropped", "reason": "message_limit_reached", "target_id": target_id}
     profile = _program_event_delivery_profile(event, {"config": wire.get("config") or {}})

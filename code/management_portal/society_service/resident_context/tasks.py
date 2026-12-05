@@ -2,15 +2,11 @@
 
 from secrets import token_hex
 
-from management_common.portal.database import _database_schema
+from management_common.tasks.schema import task_table as table
 from management_common.tasks import store as tasks
 
 SUMMARY = "resident-summary"
 ACTIVE = "('queued','running','expiring')"
-
-
-def table():
-    return f'"{_database_schema("business_tasks")}".tasks'
 
 
 def latest(connection, kind, resident, *, lock=False):
@@ -41,7 +37,7 @@ def project(row):
         **row["payload"],
         "status": step(row),
         "resident_id": row["subject"],
-        "claimed_by": row["lease_owner"],
+        "claimed_by": row["progress"].get("holder", row["lease_owner"]),
         "evidence_json": row["payload"].get("evidence", {}),
         "available_at": row["next_attempt_at"],
     }
@@ -92,7 +88,7 @@ def enqueue_summary(
 
 
 def cancel(connection, kind, residents, reason):
-    return tasks.record(connection, kind, subjects=residents, states=tasks.OPEN_STATES, terminal="cancelled",
+    return tasks.record(connection, kind, match=tasks.Match(subjects=residents, states=tasks.OPEN_STATES), terminal="cancelled",
                         cancelled_at=tasks.NOW, values={"last_error": reason})
 
 
@@ -115,8 +111,8 @@ def claim_ready(connection, holder, limit, lease_seconds, evidence_budget):
         if claimed and size + row["evidence_chars"] > evidence_budget:
             break
         claim = "summary_claim_" + token_hex(12)
-        lease = tasks.claim_handoff(connection, SUMMARY, row["task_id"], holder, lease_seconds,
-                                    {"step": "claimed", "claim_id": claim})
+        lease = tasks.acquire_lease(connection, SUMMARY, row["task_id"], claim, lease_seconds,
+                                    {"step": "claimed", "claim_id": claim, "holder": holder})
         if lease is None:
             continue
         size += row["evidence_chars"]
@@ -147,14 +143,14 @@ def held_claim(connection, claim, holder, *, lock=False):
     ).fetchone()
     if not row:
         raise KeyError("没有这个摘要认领，或认领已过期被收回")
-    if row["lease_owner"] != holder:
+    if row["progress"]["holder"] != holder:
         raise PermissionError("这个摘要认领属于另一个 Resident")
     return project(row)
 
 
 def renew_claim(connection, claim, holder, seconds):
     row = held_claim(connection, claim, holder, lock=True)
-    renewed = tasks.renew_handoff(connection, row, seconds)
+    renewed = tasks.renew_lease(connection, row, seconds, uncancelled=True, touch=True)
     if not renewed:
         raise KeyError("摘要认领已过期")
     return {
@@ -180,6 +176,13 @@ def transition(
     payload = {"failed_source": failed_source}
     if evidence is not None:
         payload["evidence"] = evidence
-    return bool(tasks.settle_handoff(connection, job, state=state, progress={"step": step_name},
-                                     result=result or {}, payload_patch=payload, error=error, next_at=next_at,
-                                     drop_keys=() if state in ("succeeded", "failed") else ("evidence",)))
+    retry = state == "queued"
+    return bool(tasks.record(
+        connection, job["kind"], job["task_id"],
+        match=tasks.Match(attempt=job, states=("running",), unexpired=True, uncancelled=True),
+        terminal=None if retry else state, requeue=retry,
+        values={"progress": {"step": step_name}, "result_ref": result or {},
+                "last_error": error, "next_attempt_at": next_at or tasks.DEADLINE},
+        merge={"payload": payload},
+        remove={"payload": [("evidence",)]} if state not in ("succeeded", "failed") else None,
+    ))

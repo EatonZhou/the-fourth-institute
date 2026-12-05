@@ -50,7 +50,7 @@ def ensure(facade, actor):
         rid = receipt.get('resident_id')
         if rid:
             record = resident_record_domain.find_resident(rid)
-            if not record or record.get('deleted_at') or record['lineage_id'] != lineage_id:
+            if not record or record['lineage_id'] != lineage_id:
                 raise ValueError('手机助手已移出或删除，请在个人 Family 中处理')
         else:
             from management_portal import permission_system

@@ -29,11 +29,12 @@ class ResidentExecutions:
     def __init__(self, database: Any) -> None:
         self.database = database
 
-    def resident_execution_records(self, resident_ids):
+    def resident_execution_records(self, resident_ids, *, content=True):
         requested = list(dict.fromkeys(resident_ids))
         with self.database.read_transaction() as connection:
-            values = resident_execution_storage.read(connection, requested) if requested else {}
-            return _with_queues(connection, {rid: values.get(rid,(0,{}))[1] for rid in requested})
+            values = resident_execution_storage.read(connection, requested, content=content, ordering=not content) if requested else {}
+            states = {rid: values.get(rid,(0,{}))[1] for rid in requested}
+            return _with_queues(connection, states) if content else states
 
     def resident_execution_record_with_revision(self, resident_id):
         with self.database.read_transaction() as connection:
@@ -300,13 +301,17 @@ class ResidentExecutions:
     def acknowledge_resident_execution(self,resident_id,execution_id):
         def write(connection):
             connection.execute('SELECT resident_id FROM residents WHERE resident_id=%s FOR UPDATE', (resident_id,))
-            revision,value = resident_execution_storage.read(connection,[resident_id]).get(resident_id,(0,{}))
+            revision,value = resident_execution_storage.read(connection,[resident_id],content=False).get(resident_id,(0,{}))
             if value.get('execution_id') != execution_id:
                 return
             value['execution_acknowledged'] = True
             if resident_execution_storage.pending(value):
                 revision = int(connection.execute("SELECT nextval('resident_execution_revision')").fetchone()[0])
-                resident_execution_storage.put(connection,resident_id,revision,value)
+                connection.execute("""UPDATE resident_execution_work SET revision=%s,
+                    progress_json=progress_json || '{"execution_acknowledged":true}'::jsonb
+                    WHERE resident_id=%s""", (revision, resident_id))
+                from ..workflow.scheduled_changes import notify_resident
+                notify_resident(connection, resident_id)
             else:
                 self._release_execution(connection, resident_id,value)
                 connection.execute('DELETE FROM resident_execution_work WHERE resident_id=%s',(resident_id,))
@@ -315,7 +320,7 @@ class ResidentExecutions:
     def delete_resident_execution_record(self, resident_id):
         def write(connection):
             connection.execute('SELECT resident_id FROM residents WHERE resident_id=%s FOR UPDATE', (resident_id,))
-            _revision,value = resident_execution_storage.read(connection,[resident_id]).get(resident_id,(0,{}))
+            _revision,value = resident_execution_storage.read(connection,[resident_id],content=False).get(resident_id,(0,{}))
             if value.get('execution_id'):
                 self._release_execution(connection, resident_id,value)
             connection.execute('DELETE FROM resident_execution_work WHERE resident_id=%s',(resident_id,))

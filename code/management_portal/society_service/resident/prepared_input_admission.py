@@ -87,7 +87,7 @@ def approval_for(resident_id: str, message: Mapping[str, Any] | None, *, validat
                 raise ValueError("原问题的提问成员已不可用，请重新加载问题")
             route += (member,)
             current = resident_record_domain.find_resident_for_admission(member)
-            if not current or current.get("deleted_at"):
+            if not current:
                 raise ValueError("原问题的提问成员已不可用，请重新加载问题")
         if route[-1] != writer:
             raise ValueError("原问题的提问成员已不可用，请重新加载问题")

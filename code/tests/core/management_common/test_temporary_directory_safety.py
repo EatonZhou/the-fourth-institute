@@ -188,10 +188,7 @@ def test_unknown_owner_after_lease_loss_retains_allocation(tmp_path, unknown):
 @pytest.mark.parametrize('unavailable', ['boot_missing', 'stat_hidden', 'stat_denied', 'namespace_denied'])
 def test_process_observation_missing_access_is_not_death(monkeypatch, unavailable):
     from management_common.process import observation as observation
-    from management_portal.resources import business_tasks
     owner = observation.process_identity()
-    assert business_tasks.process_identity is observation.process_identity
-    assert business_tasks.process_is_alive is observation.process_is_alive
     read = Path.read_text
     def unavailable_read(path, *args, **kwargs):
         if unavailable == 'boot_missing' and str(path).endswith('/boot_id'):

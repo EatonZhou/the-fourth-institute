@@ -23,7 +23,12 @@ _SOCIETY_DAY = _hours("SocietyService", 24)
 _SOCIETY_WEEK = _hours("SocietyService", 168)
 _RESIDENT_LIFECYCLE = TaskKind("SocietyService", timedelta(days=7), order_by=("stream",))
 _EXECUTION_HOUR = _hours("ExecutionService", 1)
-SERVICES = ("Web", "SocietyService", "ResourceService", "ExecutionService")
+SERVICES = {
+    "Web": "web",
+    "SocietyService": "society",
+    "ResourceService": "resource",
+    "ExecutionService": "execution",
+}
 
 KINDS = {
     "society.registration_compensation": _RESIDENT_LIFECYCLE,
@@ -66,19 +71,15 @@ KINDS = {
     "society.resident_delivery": TaskKind("SocietyService", timedelta(days=7),
                                          order_by=("stream",), merge_by=("subject", "publication")),
     "society.resident_execution_release": _SOCIETY_WEEK,
-    "directory-cleanup.execution": _hours("ExecutionService", 168),
-    "directory-cleanup.society": _SOCIETY_WEEK,
-    "directory-cleanup.resource": _hours("ResourceService", 168),
-    "directory-cleanup.web": _hours("Web", 168),
-    "deletion-cleanup.web": _hours("Web", 168),
-    "deletion-cleanup.society": _SOCIETY_WEEK,
-    "deletion-cleanup.resource": _hours("ResourceService", 168),
-    "deletion-cleanup.execution": _hours("ExecutionService", 168),
     "wall.resident_cleanup": _hours("Web", 168),
     "wall-job": _WEB_DAY,
     "workbench.generation": _WEB_DAY,
     "workbench.projection_release": _hours("Web", 168),
 }
+for _service, _suffix in SERVICES.items():
+    for _kind in ("directory-cleanup", "deletion-cleanup"):
+        KINDS[f"{_kind}.{_suffix}"] = _hours(_service, 168)
+
 for _job in ("translation", "collection", "ccf", "summary", "assets", "registration-draft",
              "figure", "deep-read", "exp", "review"):
     KINDS["paper-" + _job] = _hours("Web", 18)

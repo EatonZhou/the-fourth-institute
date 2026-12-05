@@ -68,7 +68,7 @@ def searches(inv):
         project = args["project"]
         backend.project(project, actor)
         records = [row for row in jobs.surface("wall").store.load()
-                   if row.get("surface") == "wall" and row.get("project") == project and not row.get("deleted")]
+                   if row.get("surface") == "wall" and row.get("project") == project]
         records.sort(key=lambda row: int(row.get("updated_at") or row.get("created_at") or 0), reverse=True)
         visible = []
         for row in records:

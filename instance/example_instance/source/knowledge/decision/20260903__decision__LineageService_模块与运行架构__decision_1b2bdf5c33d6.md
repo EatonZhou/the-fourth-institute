@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 49
+  number: 50
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-11-30T06:32:01Z"
+  updated_at: "2026-12-05T13:47:46Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -117,7 +117,7 @@ SocietyService 是 Portal 的四个服务进程之一，负责 Resident 与 Line
 
 ### 领域已提交、投影待确认
 
-SocietyService 修改 Lineage 或 Resident 后，还要把结果同步到 ResourceService 的资源索引，让搜索和资源页面看到新名称、新成员或删除状态。这一步称为投影，共有三种：Lineage 的资源身份、Resident 注册后的资源条目、Resident 删除后的资源删除标记。
+SocietyService 修改 Lineage 或 Resident 后，还要把结果同步到 ResourceService 的资源索引，让搜索和资源页面看到新名称、新成员或删除状态。这一步称为投影，共有三种：Lineage 的资源身份、Resident 注册后的资源条目、Resident 删除后的索引清理。
 
 - **投影失败不撤销已经提交的修改。** 指令返回 `status=failed`、错误码 `instruction.projection_pending`、`commit_state=committed`，`details.projection_failures` 列出每个未完成的投影，`details.domain_committed=true`。调用者不能据此判断修改没有发生。
 - **带幂等键的调用可以用同一调用重试来补齐投影。** 这时错误中 `retryable=true`；重试时服务找到原执行记录，重新检查调用者权限，只重新发布未完成的投影，不重复执行原修改，也不重发变化通知。补齐成功后返回原执行记录中的结果。没有幂等键的调用不能由调用者同键重试；拥有服务的后台维护仍可按原执行记录补齐投影，不重执行业务（decision_898b8911a2ff）。
@@ -241,7 +241,7 @@ SocietyService 按数据一致性边界保护提交；锁种类、取锁顺序�
 
 ### 删除 Lineage
 
-提交删除意图后，服务先把 Lineage 在资源索引中标记为已删除，再执行可能较慢的 Provider 会话释放，让搜索和引用尽快停止显示已经无法打开的 Lineage。资源标记与目录清理分步进行，目录解绑与归档在会话释放之后。每一步都记录在生命周期操作中，中断后从原步骤继续，重复执行结果相同。资源已标记为删除、定义尚未移除时中断的，再次执行 `DeleteLineage` 照常由权限系统判定（默认模板要求对该 Lineage 有 admin，decision_b820faf42218）并完成删除；从未在资源服务登记过的 Lineage 仍报找不到。
+提交删除意图后，服务在删除事务中写删除记录、移除 Lineage 主行并登记索引清理，再执行可能较慢的 Provider 会话释放，让搜索和引用尽快停止显示已经无法打开的 Lineage。资源标记与目录清理分步进行，目录解绑与归档在会话释放之后。每一步都记录在生命周期操作中，中断后从原步骤继续，重复执行结果相同。资源已标记为删除、定义尚未移除时中断的，再次执行 `DeleteLineage` 照常由权限系统判定（默认模板要求对该 Lineage 有 admin，decision_b820faf42218）并完成删除；从未在资源服务登记过的 Lineage 仍报找不到。
 
 ### 进程重启
 

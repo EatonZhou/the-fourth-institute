@@ -58,7 +58,7 @@ def input_history_page(repository: Any, record: Mapping[str, Any], actor: str,
         if not source or source in seen:
             return None
         visible = resident_access.visible_resident_records([source], actor, 'portal')
-        source_record = next((item for item in visible if item.get('resident_id') == source and not item.get('deleted_at')), None)
+        source_record = next((item for item in visible if item.get('resident_id') == source), None)
         if source_record is None:
             return None
         boundary = repository.agent_data.input_history_predecessor(str(current['resident_id']))

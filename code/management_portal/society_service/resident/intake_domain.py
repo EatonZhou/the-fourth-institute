@@ -514,8 +514,6 @@ def preflight_resident_input(resident_id: str, actor: str, envelope: Mapping[str
         envelope, business_ref, "", None,
     )
     record = _deliverable_record(request)
-    if record.get("deleted_at"):
-        raise ValueError("该 Resident 已删除，不能接收消息")
     _require_supported_input(request, resident_execution_provider.provider_for(record).capabilities)
     _ensure_backend_accepts_context_refs(record, request.context_refs)
     candidate = request.with_business_ref(request.user_message(resident_id))
@@ -662,8 +660,6 @@ def _admit_input(request: ResidentInput) -> dict[str, Any]:
     resident_id, message_id = request.resident_id, request.message_id
     with resident_intake_admission.scope(resident_id, message_id), resident_record_domain.state_lock(resident_id, transactional=False):
         record = _deliverable_record(request)
-        if record.get("deleted_at"):
-            raise ValueError("该 Resident 已删除，不能接收消息")
         request = _with_question_answer(request, record)
         if (not request.relay.sender
                 and resident_prepared_input_admission.releasing_approval(message_id) is None

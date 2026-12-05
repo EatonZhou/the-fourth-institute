@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-10-07'
 version:
-  number: 42
+  number: 43
   created_at: "2026-10-07T03:07:05Z"
   created_by:
     user: "weihao"
     agent: "resident_dfadf5a85ef9"
-  updated_at: "2026-12-05T09:26:06Z"
+  updated_at: "2026-12-05T13:47:53Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -38,7 +38,7 @@ links:
 
 Lineage 中有一类工作只需要按明确规则执行，不需要模型判断：整理文件、清理日志、抓取外部数据、生成统计报告。`RunScript` 指令以 Portal 服务所属的操作系统账号在主机上异步运行一份 Python、JavaScript 或 Bash 脚本文件，脚本结束时产生 `script.finished` Event。Effect 脚本仍然只调用 HATG ISA 指令（decision_4adcc1ff2f2c），运行程序就是调用 `RunScript`；Resident、页面和命令行也可以直接调用它。
 
-整项不需要模型判断的定时维护用 Lineage 表达：`time.reached` 事件源 → Effect（调用 `RunScript`）→ 需要时用 `script.finished` 接下一步。Portal System 的后台功能配置、备份计划与已有自动流程归 decision_5ff0cb51ed84；本篇定义脚本执行契约，不另维护部署计划。
+整项不需要模型判断的定时维护用 Lineage 表达：`time.reached` 事件源 → Effect（调用 `RunScript`）→ 需要时用 `script.finished` 接下一步。Portal System 的后台功能配置与自动流程归 decision_5ff0cb51ed84；本篇定义脚本执行契约，不另维护部署计划。
 
 需要判断的工作仍由 Resident 的模型完成，不用预写脚本替代 Resident 的判断。运行器不向脚本注入模型账号凭证；这不构成凭证隔离，脚本的主机文件与服务访问能力见“运行环境”。
 
@@ -161,7 +161,7 @@ Dev 与 Release 共用同一份运行记录；SocietyService 按任务分别认�
 
 Effect 脚本中的常量按当前指令声明使用 JSON 类型赋值，例如 `RunScript` 的 `timeout_seconds:=3600`；`=` 表达文本，布尔参数同样按其声明使用 `:=true` 或 `:=false`。保存时检查常量类型和范围，在源行给出 `effect.invalid_argument`；语法和编译规则见 decision_4adcc1ff2f2c。
 
-Lineage 的维护脚本放在 `<Lineage Folder>/scripts/<工作名>/`，附 `README.md`；运行状态写在同目录的 `state/`。系统脚本（发布、运行时安装、Colab 会话、Article 恢复）的源码放在代码目录的 `scripts/<操作>.py`，经站点配置绑定的固定 Portal 运维 Lineage 由 `RunScript` 运行，见 decision_5ff0cb51ed84 的“系统脚本”一节；Google Drive 备份脚本按同一源码位置约定由备份 Function Block 启动，见 decision_b06ae321a668。Portal System 与系统演化的功能归属、开关、备份和失败处理统一见 decision_5ff0cb51ed84。具体触发时间、所属 Lineage 和 Effect 参数从当前图定义读取；本篇不复制会随配置变化的计划表，也不另列已删除的内部指令入口。
+Lineage 的维护脚本放在 `<Lineage Folder>/scripts/<工作名>/`，附 `README.md`；运行状态写在同目录的 `state/`。系统脚本（发布、运行时安装、Colab 会话、Article 恢复）的源码放在代码目录的 `scripts/<操作>.py`，经站点配置绑定的固定 Portal 运维 Lineage 由 `RunScript` 运行，见 decision_5ff0cb51ed84 的“系统脚本”一节；实例维护者调度数据库转储和文件备份，Portal 展示本地与云端成功时间，见 decision_b06ae321a668。Portal System 与系统演化的功能归属、开关和失败处理统一见 decision_5ff0cb51ed84。具体触发时间、所属 Lineage 和 Effect 参数从当前图定义读取；本篇不复制会随配置变化的计划表，也不另列已删除的内部指令入口。
 
 ## 协调与存储开销
 

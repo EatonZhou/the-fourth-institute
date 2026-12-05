@@ -10,7 +10,6 @@ from management_common.distribution.features import included_features
 from management_common.portal.database import portal_database
 from management_common.resource.identity import get_resource_type_registry
 from .errors import ResourceOperationError
-from .resource_type_storage import LAYOUT, lock_type
 
 
 class ResourceTypeError(ResourceOperationError):
@@ -46,6 +45,7 @@ def _shipped_units(providers: tuple[tuple[str, str], ...], included: tuple[str, 
 class ResourceTypeStateStore:
     def __init__(self):
         self.database = portal_database(schema='resource_registry', transaction_owner='resource_types')
+        self.table = f'"{self.database.schema}".resource_type_state'
         self._ready = False
         self._lock = threading.Lock()
 
@@ -55,29 +55,32 @@ class ResourceTypeStateStore:
         with self._lock:
             if self._ready:
                 return
-            LAYOUT.install(self.database)
+            with self.database.install_schema() as connection:
+                connection.execute(f"""CREATE TABLE IF NOT EXISTS {self.table} (
+                    type text PRIMARY KEY, enabled boolean NOT NULL, version integer NOT NULL,
+                    updated_at timestamptz NOT NULL, updated_by text NOT NULL)""")
             self._ready = True
 
     def rows(self) -> dict[str, dict[str, Any]]:
-        with LAYOUT.connection(self.database) as (connection, table):
-            return {row['type']: dict(row) for row in connection.execute(f'SELECT * FROM {table}').fetchall()}
+        with self.database.read() as connection:
+            return {row['type']: dict(row) for row in connection.execute(f'SELECT * FROM {self.table}').fetchall()}
 
     def update(self, kind: str, enabled: bool, expected_version: int | None, actor: str) -> dict:
-        with LAYOUT.connection(self.database) as (connection, table):
-            lock_type(connection,kind)
-            row = connection.execute(f'SELECT version FROM {table} WHERE type = %s', (kind,)).fetchone()
+        with self.database.transaction() as connection:
+            connection.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,0))",
+                               (self.table + ":" + kind,))
+            row = connection.execute(f'SELECT version FROM {self.table} WHERE type = %s', (kind,)).fetchone()
             current = int(row['version']) if row else 0
             if expected_version is not None and current != expected_version:
                 raise ResourceTypeError(
                     'instruction.version_conflict', f'{kind}: expected version {expected_version}, current {current}',
                     details={'object_id': kind, 'expected_version': expected_version, 'current_version': current},
                 )
-            row = connection.execute(f'''INSERT INTO {table}(type, enabled, version, updated_at, updated_by)
+            row = connection.execute(f'''INSERT INTO {self.table}(type, enabled, version, updated_at, updated_by)
                 VALUES (%s, %s, %s, CURRENT_TIMESTAMP, %s) ON CONFLICT(type) DO UPDATE SET
                 enabled=excluded.enabled, version=excluded.version,
                 updated_at=excluded.updated_at, updated_by=excluded.updated_by RETURNING *''',
                 (kind, enabled, current + 1, actor)).fetchone()
-            connection.commit()
             return dict(row)
 
 
