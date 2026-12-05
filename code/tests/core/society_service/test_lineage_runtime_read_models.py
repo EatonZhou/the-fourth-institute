@@ -32,10 +32,19 @@ def test_terminal_round_replaces_an_orphaned_running_input_without_overriding_re
     store = repository.state_store
     message_id = 'message-preparation-failed'
     repository.set_input_state(RESIDENT, message_id, 'running', updated_at='2026-10-10T00:00:00Z')
-    store.put_resident_execution_record(RESIDENT, {
-        'execution_id': 'job-preparation', 'actor': 'CASE-A', 'user_message_id': message_id,
-        'outcome': outcome, 'finished_at': '2026-10-10T00:00:01Z', 'error': 'preparation failed',
-    })
+    # Interrupt foreground delivery after the archive and its task have committed.
+    with monkeypatch.context() as patch:
+        deferred = []
+        def stop_delivery(kind, task_id, handler):
+            assert kind == pub.tasks.DELIVERY
+            deferred.append(task_id)
+            return False
+        patch.setattr(pub.tasks, 'run_inline', stop_delivery)
+        store.put_resident_execution_record(RESIDENT, {
+            'execution_id': 'job-preparation', 'actor': 'CASE-A', 'user_message_id': message_id,
+            'outcome': outcome, 'finished_at': '2026-10-10T00:00:01Z', 'error': 'preparation failed',
+        })
+    assert deferred == [row['task_id'] for row in pub.active(pub.tasks.DELIVERY, RESIDENT)]
     assert repository.input_state(RESIDENT, message_id)['state'] == 'running'
     assert RESIDENT in pub.pending_ids()
     with monkeypatch.context() as patch:
