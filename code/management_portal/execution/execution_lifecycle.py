@@ -130,14 +130,14 @@ def record_unstarted_handoff(connection: Any, *, agent_id: str, receipt: dict,
 
 
 def scheduler_transition(connection: Any, execution_id: str, event_type: str, at: str) -> None:
-    lock_agent_trace(connection, agent_id, prefix=prefix)
     if event_type not in TERMINAL_STATUSES | {'queued'}:
         return
     # Initialization is strict/versioned and cached by the domain owner.
     from .agent_data import data_executions as agent_data_executions
     from .agent_data.data_store import get_agent_data_store
     get_agent_data_store()
-    table = '"' + _database_schema("agent") + '".executions'
+    prefix = '"' + _database_schema("agent") + '".'
+    table = prefix + "executions"
     row = connection.execute(
         "SELECT request_json,status,created_at,result_json,error,request_digest,checkpoint_json FROM executions WHERE execution_id=%s",
         (execution_id,),
@@ -146,6 +146,7 @@ def scheduler_transition(connection: Any, execution_id: str, event_type: str, at
         raise KeyError(execution_id)
     request = located_record(row["request_json"])
     identity = (str(request["agent_id"]), str(request["actor"]), str(request["provider"]))
+    lock_agent_trace(connection, identity[0], prefix=prefix)
     connection.execute(
         f"INSERT INTO {table}(execution_id,agent_id,actor_ref,provider,provider_turn_id,created_at,"
         "started_at,finished_at,status,usage_json) VALUES(%s,%s,%s,%s,'',%s,NULL,NULL,'preparing','{}') "
