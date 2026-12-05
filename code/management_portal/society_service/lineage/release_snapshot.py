@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import psycopg
 
 from psycopg import sql
 
@@ -74,10 +75,19 @@ def install(connection, lineage_schema: str) -> None:
 def _install_view(connection, schema, table, select):
     # WITH makes the view non-updatable. NOT MATERIALIZED lets PostgreSQL
     # push the selected Lineage or object keys down into the owner indexes.
-    connection.execute(sql.SQL("""
+    view = sql.Identifier(schema, table)
+    definition = sql.SQL("""
         CREATE OR REPLACE VIEW {} WITH (security_invoker = true) AS
         WITH graph_source AS NOT MATERIALIZED ({}) SELECT * FROM graph_source
-    """).format(sql.Identifier(schema, table), select))
+    """).format(view, select)
+    try:
+        with getattr(connection, "raw", connection).transaction():
+            connection.execute(definition)
+    except psycopg.errors.InvalidTableDefinition:
+        # A renamed or removed owner column cannot be replaced in place. The
+        # view holds no rows of its own, so it is dropped and created again.
+        connection.execute(sql.SQL("DROP VIEW IF EXISTS {}").format(view))
+        connection.execute(definition)
 
 
 def read_structure_rows(connection, lineage_schema: str, table: str, predicates: dict) -> list[dict]:
