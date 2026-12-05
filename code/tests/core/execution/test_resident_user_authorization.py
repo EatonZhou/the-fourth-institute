@@ -253,7 +253,7 @@ def test_direct_resident_sender_grants_held_rights_and_rejects_deleted_or_unheld
 
     # A deleted Resident sender can no longer issue.
     with active.repository.state_store.database.transaction() as connection:
-        connection.execute("UPDATE residents SET deleted_at=now() WHERE resident_id=%s", (sender,))
+        assert connection.execute("DELETE FROM residents WHERE resident_id=%s", (sender,)).rowcount == 1
     with pytest.raises(PermissionError, match="active Resident sender"):
         conversation.request_permission(inv)
 

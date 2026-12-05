@@ -220,11 +220,16 @@ def request_permission(
                 "请使用带 credentials 的 portal-question 卡片请持有者确认"
             )
         row = connection.execute(
-            "SELECT * FROM resident_execution_work WHERE resident_id=%s FOR SHARE", (caller,),
+            "SELECT execution_id,input_message_id,event_cursor,progress_json,"
+            "preparation_json->'input_message' AS input_message,"
+            "preparation_json->'mailbox_members' AS mailbox_members "
+            "FROM resident_execution_work WHERE resident_id=%s FOR SHARE", (caller,),
         ).fetchone()
         if row is None:
             _refuse("a current business execution")
-        job = resident_execution_storage.unpack(row)
+        job = resident_execution_storage.unpack(row, content=False)
+        job["input_message"] = row["input_message"]
+        job["mailbox_members"] = row["mailbox_members"] or []
         bound = job.get("user_message_id")
         if not bound:
             _refuse("a business input lifetime anchor")

@@ -1,5 +1,7 @@
 """Durable deadlines for owner registration and directory creation journals."""
+from copy import deepcopy
 from datetime import datetime, timedelta, timezone
+import re
 
 from management_common.portal.database import portal_database
 
@@ -27,7 +29,19 @@ def archive_completed_creation(connection, document, *, deletion_cause=None, kee
     if deletion_cause:
         receipt["deletion_cause"] = deletion_cause
     if keep_document:
-        receipt["creation"] = document
+        archived = deepcopy(document)
+        for artifact in archived.get("artifacts", []):
+            writer = artifact.get("writer")
+            if writer is None:
+                continue
+            if (not isinstance(writer, dict) or set(writer) != {"token", "process", "ended"}
+                    or writer["ended"] is not True or not isinstance(writer["token"], str)
+                    or not re.fullmatch(r"[0-9a-f]{32}", writer["token"])):
+                raise ValueError("Creation writer has no verified end receipt")
+            # The live ownership token is a locally minted generation ID. Preserve
+            # its provenance under an explicit name in immutable task evidence.
+            writer["generation"] = writer.pop("token")
+        receipt["creation"] = archived
     changed = store.archive_result(
         connection, CREATION, key, subject=document["resource_id"], actor=document["actor"],
         result=receipt, evidence_keys=("creation", "deletion_cause"), created_at=document["created_at"],

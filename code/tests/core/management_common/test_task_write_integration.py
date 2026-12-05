@@ -25,6 +25,24 @@ def test_archive_preserves_both_generation_proofs(isolated_portal_case):
         assert lifecycle_tasks.retired_project_creation(conn, "Original", "delete") == document
         assert lifecycle_tasks.retired_project_creation(conn, "Original", "other") is None
 
+        writer = {"token": "d" * 32, "process": {"pid": 37}, "ended": True}
+        artifact = {"path": "project", "writer": writer}
+        created = {**document, "resource_id": "WithWriter", "operation_id": "with-writer",
+                   "artifacts": [artifact]}
+        archive(conn, created, deletion_cause="deleted")
+        archive(conn, created, deletion_cause="deleted")
+        retained = lifecycle_tasks.retired_project_creation(conn, "WithWriter", "deleted")
+        assert retained["artifacts"] == [{"path": "project", "writer": {
+            "generation": "d" * 32, "process": {"pid": 37}, "ended": True}}]
+        assert writer["token"] == "d" * 32
+        writer["ended"] = False
+        with pytest.raises(ValueError, match="verified end"):
+            archive(conn, created, deletion_cause="deleted")
+        writer["ended"] = True
+        artifact["access_token"] = "value"
+        with pytest.raises(ValueError, match="credentials"):
+            archive(conn, created, deletion_cause="deleted")
+
 
 def test_recovery_run_and_wake_share_progress(isolated_portal_case, monkeypatch):
     key = ("family", "resident", "message", "recovery")
