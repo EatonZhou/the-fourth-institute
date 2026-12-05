@@ -118,20 +118,19 @@ function tokens() {
   assert.equal(footer({ id: 't', role: 'assistant', token_usage: {} }).querySelector('.messageTokenNote'), null);
   assert.deepEqual([0, -1, 999, 1000, 'x'].map(chat.formatTokenCount), ['0', '0', '999', '1.0K', '0']);
 
-  const chain = footer({role: 'user', input_execution_usage: {
-    total: {total_tokens: 10}, executions: [{execution_id: 'first', usage: {total_tokens: 7}},
-      {execution_id: 'second', usage: {total_tokens: 3}}],
-  }}).querySelector('details');
-  assert.equal(chain.open, false);
-  assert.equal(words(chain.querySelector('summary')), '本次输入 · tokens 10');
-  assert.deepEqual([...chain.querySelectorAll('li')].map(words), ['first · tokens 7', 'second · tokens 3']);
+  for (const usage of [{}, {total_tokens: 10}]) {
+    const input = footer({role: 'user', input_delivery: 'accepted', token_usage: usage,
+      input_execution_usage: {total: usage, executions: [{execution_id: 'first', usage}]}});
+    assert.equal(words(input), '已接收');
+  }
+  assert.equal(footer({role: 'user', execution_annotations_status: 'unavailable'}).querySelector('.messageTokenNote'), null);
 
   const all = footer({
     id: 'a', role: 'user', local_delivery: { state: 'sending' }, attached_infos: [{ message_id: 'i' }], held_info: true,
     recipients: [{ kind: 'user', id: 'sample_admin' }], token_usage: { total_tokens: 5 },
   });
   assert.deepEqual([...all.children].map(node => node.className.split(' ').pop()),
-    ['messageDeliveryStatus', 'attachedInfos', 'heldInfo', 'outwardMessage', 'messageTokenNote'], 'the footers keep their order');
+    ['messageDeliveryStatus', 'attachedInfos', 'heldInfo', 'outwardMessage'], 'the footers keep their order');
 }
 
 function bodies() {

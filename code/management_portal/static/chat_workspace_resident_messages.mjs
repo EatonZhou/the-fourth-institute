@@ -394,6 +394,7 @@ export default (() => {
     }
 
     function residentTokenFooter(item) {
+      if (item.role !== "assistant") return "";
       if (item.execution_annotations_status === "unavailable") {
         return window.PortalI18n.html`<div class="messageTokenNote" role="status">用量与来源信息暂不可用</div>`;
       }
@@ -401,11 +402,6 @@ export default (() => {
         const parts = [["total_tokens", ""], ["input_tokens", "in "], ["output_tokens", "out "], ["reasoning_output_tokens", "reason "]]
           .filter(([key]) => Number(usage[key]) > 0).map(([key, label]) => `${label}${formatTokenCount(usage[key])}`);
         return parts.length ? `tokens ${parts.join(" · ")}` : "";
-      }
-      const chain = item.input_execution_usage;
-      if (chain?.executions?.length) {
-        const rows = chain.executions.map(entry => window.PortalI18n.html`<li><code>${escapeHtml(entry.execution_id)}</code> · ${escapeHtml(tokenCounts(entry.usage) || window.PortalI18n.t("暂无用量"))}</li>`).join("");
-        return window.PortalI18n.html`<details class="messageTokenNote" data-message-disclosure="input-execution-usage"><summary>本次输入 · ${escapeHtml(tokenCounts(chain.total) || window.PortalI18n.t("暂无用量"))}</summary><ol>${rows}</ol></details>`;
       }
       const counts = tokenCounts(item.token_usage);
       return counts ? window.PortalI18n.html`<div class="messageTokenNote">${escapeHtml(counts)}</div>` : "";
