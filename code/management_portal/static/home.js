@@ -151,7 +151,8 @@ function renderAgentStatus(data) {
       ${data?.accounts_refresh_error || data?.accounts_error ? window.PortalI18n.html`<div class="agent-status-error" role="alert" data-account-refresh-error>Agent status unavailable: ${esc(data.accounts_refresh_error || data.accounts_error)}</div>` : ""}
   `;
   componentHosts["system-resources"].innerHTML = window.PortalI18n.html`<div class="agent-status-resource-line">${gpuResourceHtml(gpu)}</div>${gpuDetailsHtml(gpu)}`;
-  componentHosts["storage-resources"].querySelector("[data-home-disks]").innerHTML = window.PortalI18n.html`<div class="agent-status-resource-line">${diskResourceHtml(disk)}</div>${diskDetailsHtml(disk)}`;
+  const diskSummary = disk?.resources?.length ? "" : window.PortalI18n.html`<div class="agent-status-resource-line">${diskResourceHtml(disk)}</div>`;
+  componentHosts["storage-resources"].querySelector("[data-home-disks]").innerHTML = diskSummary + diskDetailsHtml(disk);
   renderScheduledTriggeredStatus(componentHosts["scheduled-triggered"]);
   const nextRunboard = componentHosts["agent-accounts"].querySelector("[data-agent-status-runboard]");
   if (currentRunboard && nextRunboard && agentStatusRunboardHtml === runboardHtml) {
@@ -411,6 +412,13 @@ function connectSystemResources({ context, signal }) {
 }
 
 let driveStatusRefresh = null;
+function showDriveLogin(node, open) {
+  const login = node.querySelector("[data-drive-login]");
+  if (!login) return;
+  login.setAttribute("aria-expanded", String(open));
+  node.querySelector("#home-drive-login-panel").hidden = !open;
+}
+
 function connectStorageResources({ context, signal }) {
   context.currentUserReady.catch(() => {}).then(() => {
     if (signal.aborted) return;
@@ -423,14 +431,15 @@ function connectStorageResources({ context, signal }) {
       pauseWhenHidden: true,
       fetch: ({signal, force}) => window.PortalInstructionClient.execute("GetDeviceStatus", {kind: "drive_storage", refresh: !!force}, {signal}),
       apply: report => {
-        const expanded = node.querySelector("[data-drive-login]")?.open;
+        const expanded = node.querySelector("[data-drive-login]")?.getAttribute("aria-expanded") === "true";
         node.innerHTML = driveStorageHtml(report.devices?.[0]);
-        const login = node.querySelector("[data-drive-login]");
-        if (login && expanded) login.open = true;
+        if (expanded) showDriveLogin(node, true);
       },
       onError: () => { node.textContent = window.PortalI18n.t("云盘状态暂不可用"); },
     });
     node.addEventListener("click", event => {
+      const login = event.target.closest("[data-drive-login]");
+      if (login) showDriveLogin(node, login.getAttribute("aria-expanded") !== "true");
       const button = event.target.closest("[data-drive-recheck]");
       if (button) {
         button.disabled = true;

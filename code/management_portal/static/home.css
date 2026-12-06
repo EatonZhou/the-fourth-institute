@@ -1522,4 +1522,21 @@ details[open] > summary .statusDisclosureIcon { transform: rotate(180deg); }
   }
 }
 
-.drive-login-command { display: block; white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; }
+.home-drive-card { gap: 10px; margin-block-end: 8px; }
+.home-drive-header { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 14px; }
+.home-drive-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.home-drive-status::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--warning); }
+.home-drive-login { margin-inline-start: auto; }
+.home-drive-capacity { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0; gap: 8px; }
+.home-drive-capacity dt { color: var(--muted); font-size: 12px; }
+.home-drive-capacity dd { margin: 2px 0 0; font-size: 14px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.home-drive-transfers { border-block-start: 1px solid var(--border); padding-block-start: 7px; display: grid; gap: 6px; }
+.home-drive-instructions { padding: 10px; background: var(--panel); border: 1px solid var(--border); border-radius: 6px; font-size: 13px; }
+.home-drive-instructions p { margin: 0 0 8px; }
+.drive-login-command { display: block; margin-block-end: 8px; color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; }

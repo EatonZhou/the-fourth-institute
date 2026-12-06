@@ -199,15 +199,31 @@
         const detail = [progress, percent, speed].filter(Boolean).join(" · ");
         return window.PortalI18n.html`<div class="agent-status-gpu-row"><strong>${esc(item.name)}</strong><span>${esc(detail)}</span></div>`;
       }).join("") : "";
-      return window.PortalI18n.html`<div class="agent-status-gpu-card"><strong>Google Drive</strong>
-        <div>总量 ${esc(bytes(device.storage_total_bytes))} · 已用 ${esc(bytes(device.storage_used_bytes))} · 可用 ${esc(bytes(device.storage_free_bytes))}</div>
-        ${device.stale ? window.PortalI18n.html`<div class="agent-status-muted">连接待检查，容量暂未更新。</div>` : ""}
-        ${device.login_command ? window.PortalI18n.html`<details data-drive-login><summary>重新登录 Google Drive</summary>
-          <p>在连接 Portal 的电脑上打开终端，运行以下命令。需要主机管理员的 SSH 和 sudo 权限。</p>
+      const capacity = [
+        [window.PortalI18n.t("总量"), device.storage_total_bytes],
+        [window.PortalI18n.t("已用"), device.storage_used_bytes],
+        [window.PortalI18n.t("可用"), device.storage_free_bytes],
+      ];
+      const hasCapacity = capacity.some(([, value]) => Number.isFinite(value));
+      const warning = device.stale || device.status === "warning";
+      return window.PortalI18n.html`<section class="agent-status-gpu-card home-drive-card" aria-label="Google Drive">
+        <div class="home-drive-header">
+          <strong>Google Drive</strong>
+          ${warning ? window.PortalI18n.html`<span class="home-drive-status">连接待检查</span>` : ""}
+          ${device.login_command ? window.PortalI18n.html`<button type="button" class="portalButton is-compact home-drive-login" data-drive-login
+            aria-controls="home-drive-login-panel" aria-expanded="false">重新登录</button>` : ""}
+        </div>
+        ${device.login_command ? window.PortalI18n.html`<div id="home-drive-login-panel" class="home-drive-instructions" hidden>
+          <p>在本机终端运行以下命令，需要主机管理员的 SSH 和 sudo 权限。</p>
           <code class="drive-login-command">${esc(device.login_command)}</code>
-          <p>允许刷新已有授权，选择使用浏览器。在本机浏览器打开终端给出的一次性链接，用原云盘账号登录。终端结束后重新检查连接。</p>
-          <button type="button" class="btn" data-drive-recheck>重新检查连接</button></details>` : ""}
-        ${rows || esc(window.PortalI18n.t("暂无可展示的 rclone 传输统计"))}</div>`;
+          <p>允许刷新授权，选择浏览器登录，打开终端给出的一次性链接，用原云盘账号登录。完成后检查连接。</p>
+          <button type="button" class="portalButton is-compact" data-drive-recheck>重新检查连接</button></div>` : ""}
+        ${hasCapacity ? window.PortalI18n.html`<dl class="home-drive-capacity">${capacity.map(([label, value]) =>
+          window.PortalI18n.html`<div><dt>${esc(label)}</dt><dd>${esc(bytes(value))}</dd></div>`).join("")}</dl>
+          ${device.stale ? window.PortalI18n.html`<small class="agent-status-muted">容量为上次观测</small>` : ""}`
+          : window.PortalI18n.html`<span class="agent-status-muted">容量暂不可用</span>`}
+        <div class="home-drive-transfers">${rows || window.PortalI18n.html`<span class="agent-status-muted">暂无可展示的传输统计</span>`}</div>
+      </section>`;
     }
 
     function diskResourceHtml(disk) {
@@ -334,7 +350,7 @@
       <div class="agent-status-gpu-card">
         ${resourceRefreshWarningHtml(disk, "Disk")}
         <div class="agent-status-gpu-head">
-          <span>${esc(diskSummaryText(disk))}</span>
+          ${diskResourceHtml(disk)}
           <span class="agent-status-muted">${checked ? `Checked ${esc(checked)}` : window.PortalI18n.t("Click refreshes once")}</span>
         </div>
         <div class="agent-status-gpu-resource-list">${resources.map(diskSingleResourceHtml).join("")}</div>
