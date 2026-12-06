@@ -209,19 +209,17 @@ def test_lineage_page_delete_uses_resident_aggregate_delete(
             resident_catalog.get_catalog().get(resident_id)
         assert resident_workspace_domain.retry_deleted_resident(resident_id, "sample_admin")["deleted_at"] == historical["deleted_at"]
     assert lineage_reads.list_lineages("sample_admin")["lineages"] == []
-    assert resource_records[LINEAGE_ID]["status"] == "deleted"
+    assert lineage_aggregate.lineage_deletion_record(LINEAGE_ID)["deleted_by"] == "sample_admin"
     state_store = resident_catalog.get_catalog().state_store
     assert not state_store.resident_resource_projection_pending(ROOT_ID)
     assert not state_store.resident_resource_projection_pending(PEER_ID)
     # Workspace lifecycle lives in the Workspace store.
     from management_portal.resources.workspace.store import get_workspace_store
-    workspaces = get_workspace_store().descriptors(
-        ["workspace_111111111111", "workspace_222222222222"],
-    )
-    assert {workspace_id: item["status"] for workspace_id, item in workspaces.items()} == {
-        "workspace_111111111111": "deleted",
-        "workspace_222222222222": "deleted",
-    }
+    ids = ["workspace_111111111111", "workspace_222222222222"]
+    assert not get_workspace_store().rows(ids)
+    retired = get_workspace_store().rows(ids, include_deleted=True)
+    assert set(retired) == set(ids)
+    assert all(item["deleted_by"] == "sample_admin" and item["deleted_at"] for item in retired.values())
     assert {
         (domain, resource_id, scope)
         for domain, resource_id, scope, _payload in recorded_changes
@@ -329,7 +327,7 @@ def test_nonleader_resident_delete_removes_its_lineage_projection(
     # The Resident's folder is removed, not archived (decision_d19b9909a674).
     assert not (folder / "residents" / PEER_ID).exists()
     assert resource_records[LINEAGE_ID]["status"] == "active"
-    assert resource_records[PEER_ID]["status"] == "deleted"
+    assert resident_catalog.get_catalog().state_store.resident_deletion(PEER_ID) == historical
     assert not resident_catalog.get_catalog().state_store.resident_resource_projection_pending(
         PEER_ID
     )
@@ -379,8 +377,7 @@ def test_lineage_cleanup_failure_preserves_deleted_identity_and_retryable_files(
     _write_lineage(folder)
     _write_resident_facts([_resident_record(ROOT_ID, folder)])
     result = lineage_lifecycle.delete_lineage(LINEAGE_ID, "sample_admin")
-    operation_id, = resident_domain.ready_resident_lifecycle_operations()
-    assert resident_domain.resume_resident_lifecycle_operation(operation_id)
+    assert lineage_aggregate.lineage_deletion_record(LINEAGE_ID)["deleted_at"]
     from management_common.directory import cleanup_store as directory_cleanup_store
     cleanup = directory_cleanup_store.get_directory_cleanup_store()
     with monkeypatch.context() as failure:
@@ -390,7 +387,7 @@ def test_lineage_cleanup_failure_preserves_deleted_identity_and_retryable_files(
         assert attempts and all(item['status'] == 'retry' for item in attempts)
     assert folder.is_dir()
     assert resident_lineage.all() == []
-    assert resource_records[LINEAGE_ID]["status"] == "deleted"
+    assert lineage_aggregate.lineage_deletion_record(LINEAGE_ID)["deleted_by"] == "sample_admin"
     assert all('remove failed' in item['last_error'] for item in cleanup.status())
     cleanup.database.write(lambda connection: connection.execute(
         f"""UPDATE {cleanup.tasks} SET next_attempt_at=to_timestamp(0) WHERE task_id IN (SELECT cleanup_id FROM {cleanup.rows}) AND ended_at IS NULL""",
@@ -421,8 +418,7 @@ def test_lineage_cleanup_removes_results_an_agent_sealed_read_only(
     for path in (sealed / "result.json", sealed):
         path.chmod(0o555)
     lineage_lifecycle.delete_lineage(LINEAGE_ID, "sample_admin")
-    operation_id, = resident_domain.ready_resident_lifecycle_operations()
-    assert resident_domain.resume_resident_lifecycle_operation(operation_id)
+    assert lineage_aggregate.lineage_deletion_record(LINEAGE_ID)["deleted_at"]
     from management_common.directory.cleanup_store import get_directory_cleanup_store
     run_directory_tasks(get_directory_cleanup_store())
     assert not folder.exists()

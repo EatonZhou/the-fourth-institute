@@ -140,8 +140,9 @@ class TestWorkspaceDependency(unittest.TestCase):
         order = []
         connection = SimpleNamespace(
             in_transaction=True,
-            execute=lambda *_: order.append("target") or SimpleNamespace(
-                fetchall=lambda: [{"deleted_at": None}],
+            execute=lambda statement, *_: order.append("target" if "FOR SHARE" in statement else "guard") or SimpleNamespace(
+                fetchone=lambda: {"name": "deleted_identities"} if "to_regclass" in statement else None,
+                fetchall=lambda: [{"workspace_id": PARENT}],
             ),
         )
         workspaces = SimpleNamespace(
@@ -150,7 +151,7 @@ class TestWorkspaceDependency(unittest.TestCase):
         with patch.object(owner, "get_workspace_store", return_value=workspaces):
             with self.assertRaisesRegex(ValueError, "no longer active"):
                 deps.require_active_workspaces([PARENT, OTHER], connection=connection)
-        self.assertEqual(order, ["directory", "target"])
+        self.assertEqual(order, ["directory", "guard", "guard", "guard", "target"])
 
 
 @pytest.mark.parametrize("placement", ["child", "outside"])

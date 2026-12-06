@@ -38,6 +38,10 @@ class _IsolatedPortalAccess:
         return True
 
     @staticmethod
+    def is_deleted(_actor: object) -> bool:
+        return False
+
+    @staticmethod
     def is_configured(_actor: object) -> bool:
         return True
 

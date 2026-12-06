@@ -450,7 +450,7 @@ class LineageDefinitions:
                                   "WHERE n.lineage_id=%s LIMIT 1", (lineage_id,)).fetchone():
                 raise ValueError("Retire the member Residents before removing their Lineage")
             with deletion_scope(connection):
-                record_removal(connection, "lineage", lineage_id, actor=deleted_by, title=lineage["title"],
+                record_removal(connection, "lineage", lineage_id, actor=deleted_by, title=lineage["title"] or "",
                                parent_id=lineage["project_id"] or "", project_id=lineage["project_id"] or "", deleted_at=deleted_at)
                 delete_folder(connection, table="lineages", identity=lineage_id,
                               folder=lineage_folders([lineage_id], connection=connection)[lineage_id], actor=deleted_by)

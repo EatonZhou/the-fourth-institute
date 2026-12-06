@@ -198,6 +198,7 @@ def test_stale_graph_form_cannot_overwrite_layout_or_runtime(
         91.0,
         92.0,
     )
+    updated = lineage_reads.get_lineage(created["lineage_id"], ACTOR)
     assert _node(updated, FIRST)["last_execution"]["message_id"] == "input-live"
     assert _node(updated, FIRST)["last_execution"]["status"] == "queued"
 
@@ -300,6 +301,7 @@ def test_stale_graph_form_neither_erases_nor_resurrects_transient_absorption(
         },
         ACTOR,
     )
+    graph_with_absorption = lineage_aggregate.read_lineage(created["lineage_id"], actor=ACTOR, include_runtime=True)
     assert any(
         edge["id"] == "edge_absorption_runtime"
         for edge in graph_with_absorption["edges"]
@@ -331,6 +333,7 @@ def test_stale_graph_form_neither_erases_nor_resurrects_transient_absorption(
         },
         ACTOR,
     )
+    graph_after_completion = lineage_aggregate.read_lineage(created["lineage_id"], actor=ACTOR, include_runtime=True)
     assert not any(
         edge["type"] == "absorption"
         for edge in graph_after_completion["edges"]
@@ -407,16 +410,8 @@ def test_stale_graph_form_preserves_handoff_preparation(
         "workspace_id": "workspace_target",
         "path": "/tmp/ready",
     })
-    normalized_runtime = lineage_state._normalize_lineage_payload(
-        runtime,
-        graph,
-        ACTOR,
-    )
-    lineage_state._persist_lineage_runtime_state(
-        graph,
-        normalized_runtime,
-        "test handoff runtime",
-    )
+    from management_portal.society_service.lineage import handoffs
+    handoffs._save_handoff_lineage(graph, runtime, ACTOR, "test handoff runtime", runtime=True)
 
     stale_graph["title"] = "Graph edit during Handoff"
     updated = lineage_graph_edits.update_lineage(
@@ -427,6 +422,7 @@ def test_stale_graph_form_preserves_handoff_preparation(
         },
         ACTOR,
     )
+    updated = lineage_aggregate.read_lineage(created["lineage_id"], actor=ACTOR, include_runtime=True)
     saved_handoff = next(
         edge
         for edge in updated["edges"]

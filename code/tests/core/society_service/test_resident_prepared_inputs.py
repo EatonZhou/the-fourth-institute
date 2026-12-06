@@ -118,18 +118,19 @@ def test_used_legacy_id_cannot_become_prepared(parties):
 
 def test_first_commit_rechecks_global_identity_after_outside_preflight(parties, monkeypatch):
     resident_id, issuer = parties
+    other_id = resident_domain.register_resident(_new_session_payload("Other recipient"), "sample_admin")["resident_id"]
     original = resident_intake_domain._work_ahead
     monkeypatch.setattr(resident_intake_domain, "preflight_resident_input", lambda *args, **kwargs: None)
 
     def prepare_first(record):
-        assert prepared.prepare(OTHER, issuer, _message())["status"] == "prepared"
+        assert prepared.prepare(other_id, issuer, _message())["status"] == "prepared"
         return original(record)
 
     monkeypatch.setattr(resident_intake_domain, "_work_ahead", prepare_first)
     with prepared.release(resident_id, issuer, _message()), pytest.raises(MessageIdentityConflict):
         _deliver(resident_id, issuer, _message())
     assert resident_conversation_stream.get_repository().message(resident_id, MID) is None
-    assert resident_policy_facts.is_resident_input_open_for_issuer(OTHER, MID, issuer)
+    assert resident_policy_facts.is_resident_input_open_for_issuer(other_id, MID, issuer)
 
 
 def test_prepared_messages_reject_service_and_require_fixed_identity_and_real_work(parties):

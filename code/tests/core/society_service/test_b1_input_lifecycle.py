@@ -50,11 +50,14 @@ def test_catalog_deletion_archives_turn_and_queues_ack_atomically(tmp_path, monk
     catalog.remove([tombstone])
     with store.database.read() as c:
         assert not c.execute('SELECT 1 FROM resident_execution_work WHERE resident_id=%s', (rid,)).fetchone()
-        pending = c.execute(f'SELECT payload_json FROM {task_relation()} WHERE resident_id=%s', (rid,)).fetchone()
-    assert json_value(pending['payload_json'])['steps'] == [
-        {'kind': 'execution_ack', 'execution_id': 'execution-finished', 'actor': 'CASE-A'},
-        {'kind': 'workspace_document', 'resident_id': rid},
-    ]
+        from management_common.state import deletions
+        from management_common.tasks.store import read_task
+        from management_common.tasks.kinds import cleanup_kind
+        proof = deletions.get(c, "resident", rid)
+        task = read_task(c, cleanup_kind("SocietyService"), proof["cause"])
+        victim, = [obj for obj in task["payload"]["objects"] if obj["resource_id"] == rid]
+        assert victim["cleanup"]["execution_ack"] == {"execution_id": "execution-finished", "actor": "CASE-A"}
+        assert task["state"] == "queued"
     assert get_agent_data_store().execution('execution-finished')['status'] == 'failed'
     catalog.remove([tombstone])
     assert get_agent_data_store().execution('execution-finished')['status'] == 'failed'

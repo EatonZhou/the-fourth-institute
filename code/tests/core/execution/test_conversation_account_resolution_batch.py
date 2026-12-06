@@ -76,7 +76,7 @@ def test_one_request_shares_accounts_across_authorized_candidate_pages(catalog, 
     second = activity(page_size=2, page_token=first["next_page_token"])
     assert [r["resident_id"] for r in second["residents"]] == [ids[4]]
     assert not second["next_page_token"]
-    assert counts == {"builds": 2, "model_api_reads": 2}
+    assert counts == {"builds": 2, "model_api_reads": 1}
     assert activity(resident_ids=[ids[1], ids[3], ids[5]])["residents"] == []
     assert counts["builds"] == 2
     # Engagement is actor scoped as well as subject to Lineage visibility.

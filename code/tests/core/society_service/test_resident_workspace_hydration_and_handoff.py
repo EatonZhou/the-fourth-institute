@@ -132,9 +132,11 @@ def test_waiting_workspace_projection_returns_snapshot_session_to_pool(future_cr
         return project(*args)
 
     def read_identity():
-        with db.read() as connection:
+        with db.snapshot() as connection:
             return tuple(connection.execute(
-                'SELECT pg_backend_pid(), title FROM residents WHERE resident_id=%s', (rid,),
+                "SELECT title, (SELECT pid=pg_backend_pid() OR state='idle' "
+                "FROM pg_stat_activity WHERE pid=%s) AS released "
+                'FROM residents WHERE resident_id=%s', (pids[0], rid),
             ).fetchone())
 
     monkeypatch.setattr(workspace_registration, 'registered_paths', capture_pid)
@@ -144,8 +146,10 @@ def test_waiting_workspace_projection_returns_snapshot_session_to_pool(future_cr
             reading = workers.submit(store.resident_record, rid)
             try:
                 assert entered.wait(5)
-                pid, title = workers.submit(read_identity).result(timeout=3)
-                assert pids == [pid] and title == record['title']
+                title, released = workers.submit(read_identity).result(timeout=3)
+                # The physical pool is shared. Its scheduler can select the
+                # released backend (active here) or another idle backend.
+                assert title == record['title'] and released is True
                 assert not reading.done()
             finally:
                 release.set()

@@ -4,12 +4,12 @@ type: decision
 project: AI员工
 created_at: '2026-09-03'
 version:
-  number: 72
+  number: 73
   created_at: "2026-09-03"
   created_by:
     user: ""
     agent: ""
-  updated_at: "2026-12-05T19:21:39Z"
+  updated_at: "2026-12-06T07:25:35Z"
   updated_by:
     user: ""
     agent: "resident_6199a7a36480"
@@ -274,7 +274,7 @@ Review 解析器优先读取模型输出中的 JSON 代码块，再用 JSON 解�
 
 ### 短摘要：原输入恢复与显式重试
 
-登记后按 `paper:summary` 功能绑定生成 summary.md。`POST /paper/api/papers/summary/retry` 接收 paper_id 与失败的 job_id，校验当前调用者的 Paper contributor 权限，仅允许重试最新的失败摘要。原失败记录保持不变，新任务记录 retry_of 与当前调用者；同一原任务的重复或并发请求复用同一个重试任务。已有重试进入失败终态后，如需再次重试，应明确提交该重试任务的 job_id。成功后通过 Paper detail 的 summary 字段读取正文。此显式重试接口创建新尝试，不替代下述原输入观察，也不授权业务突破每篇单次模型请求等限制。
+登记后按 `paper:summary` 功能绑定生成 summary.md。跨项目调用时，Paper 核对已发布的摘要角色、固定提示、目标 Resident 和独立上下文连线。Effect 可沿用标准投递，也可把同一提示限定为仅文本、使用新上下文的投递。两种形式都校验原输入和回执。`POST /paper/api/papers/summary/retry` 接收 paper_id 与失败的 job_id，校验当前调用者的 Paper contributor 权限，仅允许重试最新的失败摘要。原失败记录保持不变，新任务记录 retry_of 与当前调用者；同一原任务的重复或并发请求复用同一个重试任务。已有重试进入失败终态后，如需再次重试，应明确提交该重试任务的 job_id。成功后通过 Paper detail 的 summary 字段读取正文。此显式重试接口创建新尝试，不替代下述原输入观察，也不授权业务突破每篇单次模型请求等限制。
 
 摘要 Job 的输入身份由唯一的 `paper_projection` 合同解释，Job owner 仅持久保存该合同的回执：
 

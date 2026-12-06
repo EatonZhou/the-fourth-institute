@@ -21,13 +21,13 @@ def test_relation_kinds_roundtrip_and_unchanged_work_is_not_rewritten(tmp_path):
     with store.database.transaction() as c:
         work.put(c,LINEAGE_ID,{},before)
         assert work.read(c,LINEAGE_ID)==before
-        version=c.execute("SELECT xmin FROM context_absorption_work WHERE edge_id='edge-two'").fetchone()[0]
+        version=c.execute("SELECT xmin FROM workspace_handoff_work WHERE edge_id='edge-two' AND kind='absorption'").fetchone()[0]
     with store.database.transaction() as c:
         after={**before,'edge-one':{'handoff':{'cursor':2},'absorption':{'status':'pending'}}}
         work.put(c,LINEAGE_ID,before,after)
     with store.database.read() as c:
         assert work.read(c,LINEAGE_ID)==after
-        assert c.execute("SELECT xmin FROM context_absorption_work WHERE edge_id='edge-two'").fetchone()[0]==version
+        assert c.execute("SELECT xmin FROM workspace_handoff_work WHERE edge_id='edge-two' AND kind='absorption'").fetchone()[0]==version
 
 
 def test_relation_cas_merges_different_edges_and_rejects_same_edge(tmp_path):

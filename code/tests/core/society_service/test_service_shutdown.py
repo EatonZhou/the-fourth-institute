@@ -363,7 +363,7 @@ def test_watch_instructions_wake_when_the_owner_stops(monkeypatch, name):
         lineage_access_projection=lambda *args: {}, _ensure_visible=lambda *args: None))
     monkeypatch.setattr(definition, "lineage_revision", lambda *args: observed(0))
     monkeypatch.setattr(runs, "_observe", lambda *args, **kwargs: observed({"path": {"status": "active", "cursor": 0}}))
-    monkeypatch.setattr(module, "STREAM_HEARTBEAT_SECONDS" if name == "conversation" else "STREAM_POLL_SECONDS", 120)
+    monkeypatch.setattr(module, "STREAM_HEARTBEAT_SECONDS", 120)
     invocation = SimpleNamespace(argument=lambda key: 0 if key == "after_cursor" else None, caller="alice")
     stopping = threading.Event()
     finished = threading.Event()

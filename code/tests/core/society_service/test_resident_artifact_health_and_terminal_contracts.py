@@ -122,10 +122,9 @@ def test_membership_rejects_deleted_foreign_and_nonleader(monkeypatch):
         lineage_state.authorize_lineage_resident_principal(LINEAGE, 'owner-name')
     with pytest.raises(PermissionError, match='Leader'):
         lineage_state.authorize_lineage_resident_principal(LINEAGE, 'resident_070707070707', require_leader=True)
-    member['deleted_at'] = 'fixture'
+    member.clear()  # The live catalog no longer contains this identity.
     with pytest.raises(PermissionError):
         lineage_state.authorize_lineage_resident_principal(LINEAGE, RESIDENT)
-    member.pop('deleted_at')
     member['lineage_id'] = 'lineage_070707070707'
     with pytest.raises(PermissionError):
         lineage_state.authorize_lineage_resident_principal(LINEAGE, RESIDENT)

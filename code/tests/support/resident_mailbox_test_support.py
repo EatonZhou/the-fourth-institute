@@ -7,13 +7,15 @@ from management_portal.society_service.resident import conversation_stream as re
 from tests.support.cross_owner_storage_test_support import ACTOR
 
 
-def _queue(team, count: int = 4, *, actors: list[str] | None = None) -> tuple[str, list[str]]:
+def _queue(team, count: int = 4, *, actors: list[str] | None = None, business_refs=None) -> tuple[str, list[str]]:
     resident_id = team.target["resident_id"]
     entries = []
     for index in range(count):
         message_id = "msg_" + uuid.uuid4().hex
         actor = (actors or [])[index] if actors else ACTOR
         user_item = resident_input_queue_domain.build_message("user", f"第 {index} 条：{message_id}", actor, message_id=message_id)
+        if business_refs and index in business_refs:
+            user_item["business_ref"] = business_refs[index]
         # The head runs, so it is in the trace; the others wait in the Mailbox.
         if index == 0:
             resident_lifecycle_domain.append_conversation_message(resident_id, user_item)

@@ -321,7 +321,7 @@ def test_resource_search_and_identity_reads_hide_a_personal_ama_like_its_domain(
                     store.get(resource_id, actor=actor)
     with isolated_portal_case():
         descriptors = CollaborationDescriptorStore()
-        descriptors.put({'schema': COLLABORATION_DESCRIPTOR_SCHEMA, 'resource_id': AMA, 'title': 'AMA', 'status': 'active',
+        descriptors.put({'schema': COLLABORATION_DESCRIPTOR_SCHEMA, 'resource_id': AMA, 'title': 'AMA',
                          'attributes': attributes[AMA]})
         service = ResourceService(index_provider=mock.Mock(), collaboration_store=descriptors,
                                   registration_store=ResourceRegistrationStore())

@@ -128,7 +128,7 @@ class _LineageStateGateway(_BoundHost):
         return lineage_aggregate.lineage_scope(lineage_id, operation=operation)
 
     def read_lineage(self, lineage_id: str, *, actor: str) -> dict[str, Any]:
-        return lineage_aggregate.read_lineage(lineage_id, actor=actor)
+        return lineage_aggregate.read_lineage(lineage_id, actor=actor, include_runtime=True)
 
     def read_lineage_state(self, lineage_id: str) -> dict[str, Any]:
         return lineage_aggregate.read_lineage_state(lineage_id)

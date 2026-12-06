@@ -41,9 +41,34 @@ class _ReplyLookup:
                    for owner, messages in by_owner.items() for identity in messages]
         parent_keys = [(owner, identity) for owner, identity in parents if identity]
         self.load_many(parent_keys)
+        self.archived = self.archived_replies(parent_keys)
         self.groups.update(resident_mailbox.members_of_many(parent_keys, stored_messages=self.messages))
         self.load_edges({source for message in self.messages.values() if message
                          if (source := parse_relay_mark(message.get('business_ref', ''))) is not None})
+
+    def archived_replies(self, parents):
+        # ResolveRelayedRequest persists the exact reviewer, review input and replies.
+        # A review mark alone cannot expose another Resident's answer.
+        keys = [key for key in dict.fromkeys(parents) if
+                str((self.messages.get(key) or {}).get("business_ref") or "").startswith(
+                    ("relay-review/", "family-review/", "duty/family-route_review"))]
+        if not keys:
+            return {}
+        with get_lineage_data_store().database.read() as connection:
+            rows = connection.execute("""
+                SELECT q.worker, q.review, e.resident_id, e.message_id,
+                       e.value->'archive'->'reply_message_ids' AS replies
+                FROM unnest(%s::text[], %s::text[]) q(worker, review)
+                JOIN family_relay_entries e ON e.section='links'
+                 AND e.value->>'resident_id'=q.worker AND e.value->>'message_id'=q.review
+                WHERE e.value ? 'archive'
+            """, tuple(map(list, zip(*keys)))).fetchall()
+        result = {}
+        for row in rows:
+            for reply in row["replies"] or ():
+                key = (row["resident_id"], row["worker"], row["review"], reply)
+                result.setdefault(key, []).append(row["message_id"])
+        return result
 
     def load_edges(self, sources):
         missing = [source for source in sources if source not in self.edges]
@@ -168,6 +193,7 @@ def _reply_by_source(facade, message_id, repository, lookup):
     facade_id = resident_lineage.resident_id(facade)
     matches = []
     owners = lookup.owners.get(message_id, [])
+    grouped_sources = set()
     for worker_id in owners:
         reply = lookup.message(worker_id, message_id)
         if not reply or (reply.get("role") != "agent" and not reply.get("conversation_context")):
@@ -175,12 +201,17 @@ def _reply_by_source(facade, message_id, repository, lookup):
         reply_to = lookup.request_for(worker_id, reply)
         if not reply_to:
             continue
+        if reply.get("role") == "agent" and reply.get("author_id") == worker_id:
+            for request_id in lookup.archived.get((facade_id, worker_id, reply_to, message_id), ()):
+                matches.append({"request_message_id": request_id, "member_id": worker_id,
+                                "worker_id": worker_id, "via": [], "reply": reply})
         members = lookup.members(worker_id, reply_to)
         roots = [(worker_id, reply_to)]
         if members:
             projection = resident_mailbox.InputProjection([(worker_id, mid) for mid in members], repository)
             roots.extend(key for key, parent in projection.reply_sources().items() if parent == (worker_id, reply_to))
-        for current in roots:
+        for root in roots:
+            current = root
             via = []
             seen = {current}
             for _ in range(MAX_RELAY_HOPS):
@@ -189,9 +220,23 @@ def _reply_by_source(facade, message_id, repository, lookup):
                     break
                 seen.add(source)
                 if source[0] == facade_id:
+                    if root != roots[0]:
+                        grouped_sources.add((source[1], worker_id, reply_to, tuple(reversed(via))))
                     matches.append({"request_message_id": source[1], "member_id": current[0],
                                     "worker_id": worker_id, "via": list(reversed(via)), "reply": reply})
                     break
                 via.append(source[0])
                 current = source
-    return matches[0] if matches and len({match["request_message_id"] for match in matches}) == 1 else None
+    if not matches:
+        return None
+    routes = {(m["worker_id"], m["member_id"], tuple(m["via"])) for m in matches}
+    if len(routes) != 1:
+        return None
+    ids = {m["request_message_id"] for m in matches}
+    if len(ids) == 1:
+        return matches[0]
+    # Distinct originals can legitimately share one reply to a Mailbox group.
+    # Each request must have been reached through an actual member of that group.
+    if ids == {entry[0] for entry in grouped_sources} and len({entry[1:] for entry in grouped_sources}) == 1:
+        return matches[0]
+    return None

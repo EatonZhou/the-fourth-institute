@@ -547,7 +547,9 @@ def test_ui_card_remains_visible_without_superseding_the_actual_reply(card_type)
     store.display_chat_message(agent, {**message("msg_card", ""), "role": "agent",
         "reply_to_message_id": "msg_request", "content_parts": [part]})
     assert store.chat_final_replies_many({agent: ["msg_request"]})[agent] == {"msg_request": ("msg_answer", "msg_answer")}
-    assert [m["message_id"] for m in store.chat_replies(agent, "msg_request")] == ["msg_answer"]
+    assert [m["message_id"] for m in store.chat_replies(agent, "msg_request")] == (
+        ["msg_answer", "msg_card"] if card_type == "resource_changes" else ["msg_answer"]
+    )
     assert {m["message_id"] for m in store.chat_message_headers([agent])} == {"msg_request", "msg_answer"}
     assert store.read_chat_messages(agent)[-1]["content_parts"] == [part]
     assert store.trace_length(agent) == 2
@@ -661,10 +663,12 @@ def test_reply_batches_keep_round_limits_and_do_not_add_queries_per_round(monkey
 
     monkeypatch.setattr(PostgresConnection, "execute", count)
     small = dict(list(windows.items())[:10])
-    store.chat_replies_many({agent: small}, limit=1)
-    small_count = len(queries)
-    queries.clear()
-    result = store.chat_replies_many({agent: windows}, limit=1)
+    with store.database.read_transaction():
+        queries.clear()
+        store.chat_replies_many({agent: small}, limit=1)
+        small_count = len(queries)
+        queries.clear()
+        result = store.chat_replies_many({agent: windows}, limit=1)
     # Within a batch, more rounds add returned rows, not database round trips.
     assert len(queries) == small_count
     assert small_count < 15

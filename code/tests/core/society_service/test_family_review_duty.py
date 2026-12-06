@@ -98,7 +98,9 @@ def test_review_lifecycle_preserves_shared_structure_and_never_resurrects(lineag
     assert not any(c['kind'] == 'effect' and 'MaintainFamilyReview' in c['config'].get('script', '') for c in graph(lineage)['program']['components'])
 
 
-def test_saved_review_template_rebinds_to_another_family(lineage, charters):
+def test_saved_review_template_rebinds_to_another_family(lineage, charters, monkeypatch):
+    from management_portal.society_service.templates import marketplace
+    monkeypatch.setattr(marketplace, "is_admin", lambda actor: False)
     families = [ok('Familize', {'lineage_id': lineage, 'resident_ids': [resident(lineage, name)]}) for name in ('First', 'Second')]
     for f in families:
         remove_builtin_review(lineage, f['steward_resident_id'])
@@ -136,7 +138,9 @@ def test_owned_review_effect_retains_scoped_facade_identity(team):
 
 
 @pytest.mark.parametrize("standalone", [False, True])
-def test_review_capture_preserves_effective_source_and_authority(lineage, charters, standalone):
+def test_review_capture_preserves_effective_source_and_authority(lineage, charters, standalone, monkeypatch):
+    from management_portal.society_service.templates import marketplace
+    monkeypatch.setattr(marketplace, "is_admin", lambda actor: False)
     first, second = [ok('Familize', {'lineage_id': lineage, 'resident_ids': [resident(lineage, name)]})
                      for name in ('Capture source', 'Capture destination')]
     ok('UpdateFamily', {'lineage_id': lineage, 'family_id': first['family_id'],

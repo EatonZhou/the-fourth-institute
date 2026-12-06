@@ -395,7 +395,7 @@ def test_monitor_definition_preserves_deletion_guard_and_read_rpc_contract(monke
     from management_portal.society_service.contracts import operation_contract
     from management_portal.society_service.errors import LineageConflictError
 
-    monkeypatch.setattr(lineage_aggregate, "lineage_deletion_intent", lambda lineage_id: {"phase": "deleting"})
+    monkeypatch.setattr(lineage_aggregate, "lineage_deletion_record", lambda lineage_id: {"lineage_id": lineage_id, "deleted_at": "2026-10-08T00:00:00Z"})
     with pytest.raises(LineageConflictError):
         lineage_reads.get_lineage_monitor_definition(LINEAGE, "viewer")
     # Monitors read definitions through the batch RPC, which checks each Lineage on its own.

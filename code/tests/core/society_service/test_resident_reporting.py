@@ -309,9 +309,9 @@ def test_seed_new_installation_has_the_same_reporting_column(resident_record):
     from management_portal.society_service.resident import catalog as resident_catalog
     from tests.fixtures.distribution_contract import sql_text
     sql = sql_text()
-    start = sql.index("CREATE TABLE society.resident_execution_configuration (")
+    start = sql.index("CREATE TABLE society.residents (")
     ddl = sql[start:sql.index(";", start)+1].replace(
-        "CREATE TABLE society.resident_execution_configuration", "CREATE TEMP TABLE reporting_seed_probe")
+        "CREATE TABLE society.residents", "CREATE TEMP TABLE reporting_seed_probe")
     with resident_catalog.get_catalog().state_store.database.transaction() as c:
         c.execute(ddl)
         assert c.execute("SELECT data_type FROM information_schema.columns "

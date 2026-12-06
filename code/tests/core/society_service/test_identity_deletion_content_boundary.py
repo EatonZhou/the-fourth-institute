@@ -51,15 +51,15 @@ def test_society_member_delete_preserves_project_manuscript(future_creation_stor
 def test_user_identity_delete_releases_private_artifacts_not_authored_content(tmp_path):
     access = PortalAccessStore()
     access.upsert_user('content_author', actor='sample_admin')
-    before_user = access.user('content_author')
+    assert access.is_active("content_author")
     private = tmp_path / 'private-runtime'
     private.mkdir()
     (private / 'cache').write_text('private')
     RetentionStore().declare(private, category='object_data', owner_id='content_author')
     path, before = manuscript(tmp_path / 'project-content' / ARTICLE, 'content_author')
     deleted = access.delete_user('content_author', actor='sample_admin')
-    assert deleted['status'] == 'deleted'
-    assert deleted['session_version'] > before_user['session_version']
+    assert deleted == {"username": "content_author", "deleted": True}
+    assert access.is_deleted("content_author")
     assert not access.is_active('content_author')
     run_directory_tasks(get_directory_cleanup_store())
     assert not private.exists()

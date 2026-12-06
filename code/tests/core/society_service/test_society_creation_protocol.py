@@ -243,9 +243,9 @@ def test_resident_recovers_published_files_after_transaction_failure(future_crea
         return resident_domain.register_resident(payload, 'sample_admin')
     attempts = []
     original = resident_record_domain.save_resident_record
-    def fail(record):
+    def fail(record, **kwargs):
         attempts.append(dict(record))
-        original(record)
+        original(record, **kwargs)
         raise RuntimeError('database commit interrupted')
     with lifecycle_scope(scope, actor='sample_admin'), creation_operation('resident-crash'):
         with monkeypatch.context() as patch:
@@ -282,7 +282,7 @@ def test_unfinished_creation_cannot_change_scope(future_creation_store, monkeypa
     second = store.open('two', actor='sample_admin', run_id='run-two', case_id='case')
     with lifecycle_scope(first, actor='sample_admin'), creation_operation('scope-owner'):
         with monkeypatch.context() as patch:
-            patch.setattr(resident_record_domain, 'save_resident_record', lambda *_: (_ for _ in ()).throw(RuntimeError('stop')))
+            patch.setattr(resident_record_domain, 'save_resident_record', lambda *_, **kwargs: (_ for _ in ()).throw(RuntimeError('stop')))
             with pytest.raises(RuntimeError, match='stop'):
                 resident_domain.register_resident(_new_session_payload('Scope'), 'sample_admin')
     with lifecycle_scope(second, actor='sample_admin'), creation_operation('scope-owner'):
@@ -345,7 +345,7 @@ def test_rpc_envelope_preserves_creation_identity_scope_and_real_signatures(futu
 def test_replaced_published_directory_is_never_adopted_or_cleaned(future_creation_store, monkeypatch):
     from management_portal.society_service.resident import lifecycle_steps_domain as resident_lifecycle_steps_domain
     attempted = []
-    def fail(record):
+    def fail(record, **kwargs):
         attempted.append(dict(record))
         raise RuntimeError('commit interrupted')
     payload = _new_session_payload('Replaced')
@@ -452,6 +452,11 @@ def test_fork_without_resource_journal_stops_once_writer_releases(future_creatio
         check_creation_deadline(intent.key, {})
     with store.database().read() as conn:
         current = store.read_task(conn, FORK_TASK, intent.key)
-        assert current["state"] == "failed" and "neither" in current["last_error"]
+        assert current["state"] == "queued" and "awaits directory preparation" in current["last_error"]
+    from management_portal.society_service.creation_intents import expire_creation_deadline
+    expire_creation_deadline(intent.key, {}, "deadline reached")
     intent.refresh()
-    assert current["last_error"] == intent.snapshot["expiry_review"]
+    assert "owner review required" in intent.snapshot["expiry_review"]
+    assert intent.snapshot["resident_id"] == rid
+    with pytest.raises(KeyError):
+        get_resource_creation(rid)

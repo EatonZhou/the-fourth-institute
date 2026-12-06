@@ -154,7 +154,7 @@ def test_check_never_queues_on_wrong_socket_protocol(control, check, monkeypatch
     monkeypatch.setattr(ClaudeCodeClient, "health", lambda client: seen.append(client.socket_path) or
                         {"backend": "kimi", "protocol_version": 1})
     ticks = iter([0, 31, 32, 33])
-    monkeypatch.setattr(setup.time, "monotonic", lambda: next(ticks))
+    monkeypatch.setattr(setup, "time", SimpleNamespace(monotonic=lambda: next(ticks), sleep=time.sleep))
     with pytest.raises(InstructionError) as error:
         setup.check(inv)
     assert error.value.details["reason"] == "account.service_not_ready"

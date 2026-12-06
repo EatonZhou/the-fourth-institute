@@ -319,7 +319,7 @@ def test_unknown_preparing_handoff_cannot_execute_or_edit(lineage_store, tmp_pat
         with pytest.raises(KeyboardInterrupt):
             lineage_handoffs.execute_handoff(lid, handoff['id'], 'sample_admin')
     with lineage_aggregate.lineage_scope(lid):
-        previous = lineage_aggregate.read_lineage(lid, actor='sample_admin')
+        previous = lineage_aggregate.read_lineage(lid, actor='sample_admin', include_runtime=True)
         current = json.loads(json.dumps(previous))
         edge = lineage_handoffs._handoff_edge(current, handoff['id'])
         for item in edge['items']:

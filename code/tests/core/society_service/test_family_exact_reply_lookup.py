@@ -167,11 +167,10 @@ def test_exact_identity_is_candidate_not_a_relay_entitlement(facade):
 
 @pytest.mark.parametrize('nested', [False, True])
 def test_legacy_lookup_limits_holders_to_selected_reply_inputs(facade, monkeypatch, nested):
-    """Legacy provenance retains ledger order without expanding old workers."""
+    """An unmarked historical input cannot establish a relay source or trigger a ledger scan."""
     _register_test_member(facade, 'worker')
     repo = resident_conversation_stream.get_repository()
     worker = MEMBER
-    via = []
     if nested:
         set_role(MEMBER, family_id='fbi_legacy_reply', actor='CASE-A')
         from tests.support.society_service_test_support import publish_registered_lineage_members
@@ -182,7 +181,6 @@ def test_legacy_lookup_limits_holders_to_selected_reply_inputs(facade, monkeypat
         set_test_members(MEMBER, [worker])
         inner = build_message('user', 'inner', 'CASE-A')
         repo.append_message(MEMBER, inner)
-        via = [MEMBER]
     request = build_message('user', 'legacy input without mark', 'CASE-A')
     repo.append_message(worker, request)
     reply = build_message('agent', 'legacy answer', worker)
@@ -213,11 +211,9 @@ def test_legacy_lookup_limits_holders_to_selected_reply_inputs(facade, monkeypat
 
     monkeypatch.setattr(facade_members, "read_many", count_rosters)
     found = family_facade.relayed_reply(facade, reply['message_id'])
-    assert found['request_message_id'] == 'original'
-    assert found['worker_id'] == worker
-    assert found['via'] == via
-    assert sum(ids.count(MEMBER) for ids in roster_reads) == 1
-    assert holders == [(MEMBER, inner['message_id'] if nested else request['message_id'])]
+    assert found is None
+    assert not holders
+    assert not any(MEMBER in ids for ids in roster_reads)
     with store.family_relays.transaction(facade['lineage_id'], facade['resident_id']) as ledger:
         ledger['links']['original']['message_id'] = 'reassigned'
     assert family_facade.relayed_reply(facade, reply['message_id']) is None

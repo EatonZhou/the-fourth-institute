@@ -15,20 +15,32 @@ from tests.support.resident_mailbox_test_support import _queue
 
 @pytest.fixture
 def grouped_family(team):
-    member_id, (head, first, second, other) = _queue(team)
+    return make_grouped_family(team)
+
+
+def make_grouped_family(team, nested=False):
     facade_id = team.source["resident_id"]
+    ids = ["msg_" + uuid.uuid4().hex for _ in range(2)]
+    outer = None
+    if nested:
+        outer = _outer(team, facade_id)
+    member_id, (head, first, second, other) = _queue(team, business_refs={
+        i: family_facade.relay_mark(facade_id, mid) for i, mid in enumerate(ids, 1)
+    })
     set_role(facade_id, family_id="fbi_85089d425601", actor=ACTOR)
     set_role(member_id, family_id="fbi_85089d425601", role="member", actor=ACTOR)
     set_test_members(facade_id, [member_id])
     facade = resident_record_domain.find_resident(facade_id)
     repository = resident_conversation_stream.get_repository()
     requests = []
-    for member_message in (first, second):
+    for index, member_message in enumerate((first, second)):
         message = {
-            "message_id": "msg_" + uuid.uuid4().hex, "role": "user", "author_id": ACTOR,
+            "message_id": ids[index], "role": "user", "author_id": ACTOR,
             "content_parts": [{"type": "text", "text": "Family request"}],
             "created_at": "2026-10-26T00:00:00Z",
         }
+        if outer:
+            message["business_ref"] = family_facade.relay_mark(outer[0], outer[1][index])
         repository.append_message(facade_id, message)
         repository.set_input_state(facade_id, message["message_id"], "queued")
         family_facade.complete_relay((facade_id, message["message_id"]), member_id, member_message)
@@ -38,10 +50,13 @@ def grouped_family(team):
     })
     assert merged.status == "committed"
     group_id = merged.result["group_message_id"]
-    return SimpleNamespace(
+    case = SimpleNamespace(
         team=team, facade=facade, facade_id=facade_id, member_id=member_id,
         originals=(first, second), head=head, group_id=group_id, requests=requests, repository=repository,
     )
+    if outer:
+        _nest(case, outer)
+    return case
 
 
 def _run_group(case):
@@ -82,18 +97,24 @@ def _messages(case):
     )
 
 
-def _nest(case):
-    inner_id = case.facade_id
-    outer = lineage_resident_nodes.create_lineage_resident(case.team.lineage_id, {
+def _outer(team, inner_id):
+    outer = lineage_resident_nodes.create_lineage_resident(team.lineage_id, {
         "title": "Outer facade", "backend": "codex", "mode": "new_session",
     }, ACTOR)["resident"]
     outer_id = outer["resident_id"]
     set_role(outer_id, family_id="fbi_85089d425602", actor=ACTOR)
     set_role(inner_id, family_id="fbi_85089d425602", role="member", actor=ACTOR)
     set_test_members(outer_id, [inner_id])
+    return outer_id, ["msg_" + uuid.uuid4().hex for _ in range(2)]
+
+
+def _nest(case, outer=None):
+    inner_id = case.facade_id
+    outer_id, ids = outer or _outer(case.team, inner_id)
     requests = []
-    for inner in case.requests:
-        message = {**deepcopy(inner), "message_id": "msg_" + uuid.uuid4().hex}
+    for mid, inner in zip(ids, case.requests):
+        message = {**deepcopy(inner), "message_id": mid}
+        message.pop("business_ref", None)
         case.repository.append_message(outer_id, message)
         case.repository.set_input_state(outer_id, message["message_id"], "queued")
         family_facade.complete_relay((outer_id, message["message_id"]), inner_id, inner["message_id"])

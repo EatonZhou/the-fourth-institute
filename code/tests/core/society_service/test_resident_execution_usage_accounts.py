@@ -251,7 +251,8 @@ def test_account_details_reads_current_states_without_reopening(resident_record,
     monkeypatch.setattr(execution_client, "health", lambda: {"scheduler": {"capacity_partitions": {"codex:zero": {"quota_reserve": quota}}}})
     resident_protocol.change_resident_state(resident_id, "CASE-A", state_domain="intake", transition="close")
     repository = resident_conversation_stream.get_repository()
-    resident_execution_work.write(resident_record, {"queue": [{"user_message_id": f"queued-{i}"} for i in range(5)]})
+    for i in range(5):
+        resident_intake_domain.persist_resident_input(resident_id, "CASE-A", f"queued input {i}")
     before = resident_record_domain.find_resident(resident_id)
     quota.update(status="available", remaining_percent=80)
 

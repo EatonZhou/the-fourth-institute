@@ -118,13 +118,20 @@ def project_records(records, bindings_by_resident, workspace_paths, lineage_fold
     for record in records:
         value = copy.deepcopy(dict(record))
         rid = value["resident_id"]
+        if value.get("deleted_at"):
+            for field in DERIVED_FIELDS:
+                value.pop(field, None)
+            value["workspace_bindings"] = []
+            result.append(value)
+            continue
         folder = lineage_folders.get(value["lineage_id"])
         own_id = value["owned_workspace_id"]
         value["owned_workspace"] = {"workspace_id": own_id, "path": workspace_paths[own_id]}
         value["workspace_bindings"] = [
             {**_normalize_binding(binding, canonicalize),
              "path": workspace_paths[binding["workspace_id"]]}
-            for binding in bindings_by_resident.get(rid, [])]
+            for binding in bindings_by_resident.get(rid, [])
+            if workspace_paths[binding["workspace_id"]]]
         if folder is not None:
             value["workspace_path"] = canonicalize(folder)
             from pathlib import Path

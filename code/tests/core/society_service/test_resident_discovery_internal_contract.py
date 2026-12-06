@@ -91,7 +91,9 @@ def test_resident_principal_requires_active_matching_lineage(
     class Catalog:
         @staticmethod
         def get(requested_id: str):
-            return record if requested_id == resident_id else None
+            if requested_id != resident_id or not record:
+                raise KeyError(requested_id)
+            return record
 
     monkeypatch.setattr(resident_access.resident_catalog, "get_catalog", lambda: Catalog())
     monkeypatch.setattr(
@@ -103,7 +105,7 @@ def test_resident_principal_requires_active_matching_lineage(
     assert lineage_state.authorize_lineage_resident_principal(lineage_id, resident_id) == resident_id
     with pytest.raises(PermissionError, match="不属于"):
         lineage_state.authorize_lineage_resident_principal("lineage_bbbbbbbbbbbb", resident_id)
-    record["deleted_at"] = "2026-09-28T00:00:00Z"
+    record.clear()  # Physical removal makes a live catalog lookup miss.
     with pytest.raises(PermissionError, match="不属于"):
         lineage_state.authorize_lineage_resident_principal(lineage_id, resident_id)
 

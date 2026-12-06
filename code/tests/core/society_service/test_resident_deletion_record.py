@@ -32,7 +32,8 @@ def _assert_deletion_ends_workspace_use(store, before, bindings_before, deletion
     """Owned Workspaces share the deletion event; references do not own extras."""
     owned_id = before["owned_workspace_id"]
     extra_ids = [binding["workspace_id"] for binding in bindings_before]
-    assert deletion["owned_workspace_id"] == owned_id
+    assert "owned_workspace_id" not in deletion
+    assert owned_id not in get_workspace_store().rows([owned_id])
     assert deletion["workspace_bindings"] == []
     assert "owned_workspace" not in deletion
     assert _persisted_bindings(store, deletion["resident_id"]) == []
@@ -68,8 +69,9 @@ def test_deletion_takes_conversation_lock_before_writing_rows(future_creation_st
                 yield
                 return
             if not depth:
-                connection = database._current_connection()
-                assert connection is None or not connection.in_transaction
+                # The transaction-scoped lock must precede removing the live identity.
+                with database.read() as connection:
+                    assert connection.execute("SELECT 1 FROM residents WHERE resident_id=%s", (child,)).fetchone()
                 acquired.append(resident_id)
             depth += 1
             try:
@@ -126,13 +128,9 @@ def test_deleting_a_resident_records_it_and_keeps_its_conversation(future_creati
     deletion = resident_catalog.get_catalog().get_historical(child)
     assert deletion is not None
     assert (deletion["lineage_id"], deletion["deleted_by"]) == (source["lineage_id"], "sample_admin")
-    assert deletion["title"] and deletion["created_by"] == "sample_admin" and deletion["deleted_at"]
-    assert deletion["resident_id"] == child
-    assert deletion.get("source_resident_id", "") == (source["resident_id"] if entry == "fork" else "")
-    assert deletion.get("fork_mode") == before.get("fork_mode")
-    assert "fork_method" not in deletion
-    for key in ("title", "created_at", "created_by", "backend", "source_resident_id"):
-        assert deletion.get(key) == before.get(key)
+    assert deletion["deleted_at"] and deletion["resident_id"] == child
+    assert deletion["title"] == before["title"]
+    assert "backend" not in deletion and "owned_workspace" not in deletion
     _assert_deletion_ends_workspace_use(store, before, bindings_before, deletion)
     assert "workspace_path" not in deletion
     assert "default_cwd" not in deletion
@@ -196,12 +194,11 @@ def test_store_deletion_retains_domain_facts_without_workspace_hydration(future_
         historical = store.resident_record(resident_id, include_deleted=True)
         assert store.resident_deletion(resident_id) == historical
         assert resident_catalog.get_catalog().get_historical(resident_id) == historical
-    for field in (
-        "execution_settings", "harness_config", "backend_route_id", "quota_reserve_override",
-        "last_turn_usage",
-        "registration_state", "principal_hierarchy",
-    ):
-        assert historical.get(field) == before.get(field)
+    assert historical["title"] == before["title"]
+    assert historical["lineage_id"] == before["lineage_id"]
+    assert historical["deleted_by"] == "sample_admin"
+    assert historical["deleted_at"] == "2026-10-08T00:00:00Z"
+    assert {"execution_settings", "quota_reserve_override", "registration_state"}.isdisjoint(historical)
     _assert_deletion_ends_workspace_use(store, before, bindings_before, historical)
     assert "workspace_path" not in historical
     assert "default_cwd" not in historical
@@ -266,7 +263,7 @@ def test_resident_deletion_event_time_reaches_owned_not_independent_workspaces(
     }])
     ids = [owner["owned_workspace_id"], external_id]
     assert not workspaces.rows(ids)
-    assert workspaces.rows([nested_id])[nested_id]['deleted_at'] is None
+    assert workspaces.rows([nested_id])[nested_id]['workspace_id'] == nested_id
     assert store.resident_deletion(owner["resident_id"])["deleted_at"] == deleted_at
     assert all((row["deleted_at"], row["deleted_by"]) == (deleted_at, "sample_admin")
                for row in workspaces.rows(ids, include_deleted=True).values())

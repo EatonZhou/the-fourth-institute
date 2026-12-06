@@ -107,7 +107,8 @@ def test_scope_writers_follow_typed_projects_and_read_back_through_cached_projec
         home=store.lineage_definition(canonical[rid]['lineage_id'])
         generated=hierarchy.classify_existing({'resident_id':rid},home,evidence={'scope_ids':[home['project_id']]})
         assert generated['scope_ids']==['New']
-    for rid in (USER,UNKNOWN,DELETED):
+    assert DELETED not in before and DELETED not in rows(store)
+    for rid in (USER,UNKNOWN):
         assert rows(store)[rid]==before[rid]  # includes xmin and updated_at
     assert canonical[USER]['principal_hierarchy']=={'level':'user','category':'personal_ama','scope_ids':['Old']}
     assert cached[USER]['principal_hierarchy']['scope_ids']==['Old']

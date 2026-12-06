@@ -63,12 +63,13 @@ def test_continue_preserves_the_actual_relayed_input_after_execution(family, mon
     queued = next(item for item in candidates if item.get("user_message_id") == member_message)
     original = copy.deepcopy(queued["input_message"])
     repository.validate_message_identity(member_id, original)
-    resident_execution_work.clear(record)
     request = ExecutionRequest.new(actor=queued["actor"], agent_id=member_id, provider="codex",
         service_type="agent_session", operation="turn", prompt="保留真实转交封装和原始正文",
         metadata={"user_message_id": member_message})
     job = copy.deepcopy(queued)
-    job.update(execution_id=request.execution_id, queue=[])
+    job.update(execution_id=request.execution_id, queue=[item for item in work.get("queue", [])
+                                                       if item["user_message_id"] != member_message])
+    resident_execution_work.write(record, job)
     store = get_agent_data_store()
     now = datetime.now(timezone.utc).isoformat()
     store.begin_execution(execution_id=job["execution_id"], agent_id=member_id,
@@ -91,6 +92,7 @@ def test_continue_preserves_the_actual_relayed_input_after_execution(family, mon
     store.finish_execution(job["execution_id"], status="failed", finished_at=now)
     repository.set_input_state(member_id, member_message, "failed", error={"message": "provider timeout"})
 
+    resident_execution_work.clear(record)
     command = _send(family, "continue")
 
     assert _view(family, command)["status"] == "queued", _view(family, command)

@@ -34,7 +34,7 @@ def current(connection, resident_id, *, active=False):
     where = f" AND state IN {tasks.ACTIVE}" if active else ""
     order = "ASC" if active else "DESC"
     return connection.execute(
-        f"SELECT task_id,state,payload,last_error FROM {tasks.table()} WHERE kind=%s AND subject=%s {where} "
+        f"SELECT task_id,state,payload,last_error,cancel_requested_at FROM {tasks.table()} WHERE kind=%s AND subject=%s {where} "
         f"ORDER BY created_at {order},task_id {order} LIMIT 1",
         (tasks.PROJECTION, resident_id),
     ).fetchone()
@@ -86,7 +86,7 @@ class ResidentProjectionOutbox:
     def resident_resource_projection_pending(self, resident_id):
         with self.database.read() as connection:
             row = current(connection, resident_id)
-            return bool(row and row["state"] not in {"succeeded", "cancelled"})
+            return bool(row and not row["cancel_requested_at"] and row["state"] not in {"succeeded", "cancelled"})
 
     def ensure_resident_registration_projection(self, resident_id):
         def repair(connection):

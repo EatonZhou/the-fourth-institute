@@ -199,6 +199,12 @@ def test_send_now_uses_next_turn_if_final_reply_closed_input(
 
 @pytest.fixture
 def queued_send_now(resident_record):
+    rid, mid, job = _send_now_job(resident_record)
+    resident_execution_work.write(resident_record, job)
+    return rid, mid, job
+
+
+def _send_now_job(resident_record):
     resident_id = str(resident_record["resident_id"])
     message_id = "msg_" + "c" * 32
     job = {
@@ -215,7 +221,6 @@ def queued_send_now(resident_record):
             },
         }],
      "submitted_at": "2026-10-14T00:00:00Z"}
-    resident_execution_work.write(resident_record, job)
     return resident_id, message_id, job
 
 
@@ -510,12 +515,12 @@ def test_send_now_recovers_intent_committed_before_append(
 @pytest.mark.parametrize("turn_state", ["finished", "held", "stopping"])
 @pytest.mark.parametrize("close_intake", [False, True])
 def test_send_now_without_receiving_turn_keeps_original_for_next_turn(
-    resident_record, queued_send_now, monkeypatch, turn_state, close_intake,
+    resident_record, monkeypatch, turn_state, close_intake,
 ):
     """门面状态检查后执行变化时，原消息排到下一轮且不绕过接单门控。"""
     import copy
 
-    resident_id, message_id, job = queued_send_now
+    resident_id, message_id, job = _send_now_job(resident_record)
     original = copy.deepcopy(job["queue"][0])
     job["user_message_id"] = "msg_" + "b" * 32
     job["input_message"] = {**original["input_message"], "message_id": job["user_message_id"]}
@@ -529,7 +534,8 @@ def test_send_now_without_receiving_turn_keeps_original_for_next_turn(
     if turn_state == "finished":
         resident_execution_domain._mark_completion_applied(job, "2026-10-26T00:00:00Z")
     elif turn_state == "held":
-        job.pop("submitted_at", None)
+        # Closing intake parks originals in their Mailbox until they can be admitted.
+        resident_execution_work.advance_waiting(job, job["queue"], "2026-10-26T00:00:00Z")
     else:
         job["stop_requested_at"] = "2026-10-26T00:00:00Z"
     resident_execution_work.write(resident_record, job)
@@ -537,7 +543,7 @@ def test_send_now_without_receiving_turn_keeps_original_for_next_turn(
     monkeypatch.setattr(execution_port, "service", lambda: service)
     monkeypatch.setattr(resident_input_queue_domain, "acknowledge_execution", lambda *_: True)
     if turn_state == "held":
-        assert resident_execution_work.is_execution_held(resident_execution_work.read(resident_record))
+        assert not resident_execution_work.read(resident_record).get("execution_id")
     elif turn_state == "finished":
         assert resident_execution_work.completion_applied(resident_execution_work.read(resident_record))
 
@@ -555,24 +561,28 @@ def test_send_now_without_receiving_turn_keeps_original_for_next_turn(
         assert current.get("intake_state") == ("closed" if close_intake or turn_state == "held" else "open")
     service.append_input.assert_not_called()
     if turn_state == "finished":
-        assert resident_execution_domain._finalize_applied_execution(resident_id, job["continuation_id"], current)
+        advanced = resident_execution_domain._finalize_applied_execution(resident_id, job["continuation_id"], current)
+        assert advanced is not close_intake
         next_job = resident_execution_work.read(resident_record)
-        assert next_job["user_message_id"] == message_id
-        assert resident_execution_work.is_execution_held(next_job) is close_intake
+        if close_intake:
+            assert not next_job.get("execution_id")
+            assert next_job["queue"][0]["user_message_id"] == message_id
+        else:
+            assert next_job["user_message_id"] == message_id
 
 
-def test_send_now_held_queue_head_is_not_lost_or_duplicated(resident_record, queued_send_now):
-    resident_id, message_id, job = queued_send_now
+def test_send_now_held_queue_head_is_not_lost_or_duplicated(resident_record):
+    resident_id, message_id, job = _send_now_job(resident_record)
     resident_protocol.change_resident_state(resident_id, "CASE-A", state_domain="intake", transition="close")
     job["intake_state"] = "closed"
-    resident_execution_work.promote_queue_item(job, job["queue"][0], [], "2026-10-26T00:00:00Z")
+    assert not resident_execution_work.advance_waiting(job, job["queue"], "2026-10-26T00:00:00Z")
     resident_execution_work.write(resident_record, job)
     for _ in range(2):
         receipt = resident_protocol.inject_queued_input_into_active_turn(resident_id, "CASE-A", message_id)
         assert receipt["delivery_status"] == "next_turn"
         assert receipt["injected"] is False
         current = resident_execution_work.read(resident_record)
-        assert resident_execution_work.is_intake_held(current)
+        assert current["intake_state"] == "closed" and not current.get("execution_id")
         assert [item["user_message_id"] for item in resident_execution_work.public_waiting_queue(current)] == [message_id]
         assert not resident_execution_work.send_now_inputs(current)
 
@@ -601,10 +611,14 @@ def test_send_now_after_execution_finished_falls_back_and_respects_intake(
     assert "active_turn_input" not in job["queue"][0]
     resident_execution_domain._mark_completion_applied(job, "2026-09-24T00:01:00Z")
     resident_execution_work.write(resident_record, job)
-    assert resident_execution_domain._finalize_applied_execution(resident_id, original["continuation_id"], job)
+    advanced = resident_execution_domain._finalize_applied_execution(resident_id, original["continuation_id"], job)
+    assert advanced is not close_intake
     next_job = resident_execution_work.read(resident_record)
-    assert next_job["user_message_id"] == message_id
-    assert resident_execution_work.is_execution_held(next_job) is close_intake
+    if close_intake:
+        assert not next_job.get("execution_id")
+        assert next_job["queue"][0]["user_message_id"] == message_id
+    else:
+        assert next_job["user_message_id"] == message_id
     assert bool(next_job.get("continuation_id")) is not close_intake
     assert not next_job.get("submitted_at")
 

@@ -10,7 +10,7 @@ import pytest
 from management_portal.society_service.runtime import shared_search_invocation as client
 from management_portal.runtime.service_invocation_contract import batch_manifest
 from management_portal.society_service import service_invocation_domain as domain
-from tests.support.shared_search_invocation_test_support import job, runtime
+from tests.support.shared_search_invocation_test_support import activate_search, job, runtime
 
 
 def prepare(selected=None, prompts=None):
@@ -92,7 +92,7 @@ def test_parent_control_cancels_inflight_and_fences_unsubmitted_batches(runtime,
     runtime.owner.submit_batch(job=job(), surface="knowledge", batch_id=first["batch_id"],
                               plan_fingerprint=plan["plan_fingerprint"], prompt="first")
     if control == "refresh":
-        prepare(job(generation=2), ["new"])
+        prepare(activate_search(job(generation=2)), ["new"])
     else:
         client.cancel_shared_search_invocation(job=job(), surface="knowledge", deleted=control == "delete")
     assert first["message_id"] in runtime.executions.cancelled
@@ -229,7 +229,7 @@ def test_refresh_fence_survives_late_completion_observation(runtime, monkeypatch
         snapshot = original_status(execution_id, **options)
         if not refreshed:
             refreshed = True
-            prepare(job(generation=2), ["next generation"])
+            prepare(activate_search(job(generation=2)), ["next generation"])
         return snapshot
 
     monkeypatch.setattr(runtime.executions, "status", status)

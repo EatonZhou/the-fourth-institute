@@ -77,8 +77,14 @@ def test_resident_reference_has_one_persisted_identity(tmp_path):
     from management_portal.resource_composition import initialize_installed_dependencies
     with store.database.transaction() as connection:
         initialize_installed_dependencies(connection)
-    store.remove_lineage(LINEAGE_ID, deleted_by="sample_admin")
+    with pytest.raises(ValueError, match="Retire the member Residents"):
+        store.remove_lineage(LINEAGE_ID, deleted_by="sample_admin")
     assert _node_count(store) == 2
+    store.remove_residents([{"resident_id": rid, "deleted_by": "sample_admin",
+                             "deleted_at": "2026-10-11T06:00:00Z"} for rid in (FIRST, SECOND)])
+    store.remove_lineage(LINEAGE_ID, deleted_by="sample_admin")
+    assert _node_count(store) == 0
+    assert all(store.resident_deletion(rid)["lineage_id"] == LINEAGE_ID for rid in (FIRST, SECOND))
 
 
 def _node_count(store):

@@ -197,19 +197,18 @@ def test_operation_is_not_terminal_until_outbox_completion_commits(teams, transf
     """所有步骤执行完但 outbox 完成尚未提交时，迁移操作处于 finalizing 而非终态"""
     entered, release = threading.Event(), threading.Event()
     operations = resident_record_domain.lifecycle_operations()
-    from management_common.postgres.database import PostgresConnection
+    from management_common.tasks import store as tasks
     operation_id = transfer.result["operations"][0]["operation_id"]
-    execute = PostgresConnection.execute
+    finish = tasks.finish
 
-    def pause_before_commit(connection, statement, *args, **kwargs):
-        result = execute(connection, statement, *args, **kwargs)
-        if (str(statement).startswith("DELETE FROM resident_lifecycle_operations ")
-                and args and args[0][0] == operation_id and result.rowcount):
+    def pause_before_commit(connection, job, **kwargs):
+        result = finish(connection, job, **kwargs)
+        if result and job["task_id"] == operation_id:
             entered.set()
             assert release.wait(5)
         return result
 
-    monkeypatch.setattr(PostgresConnection, "execute", pause_before_commit)
+    monkeypatch.setattr(tasks, "finish", pause_before_commit)
     with ThreadPoolExecutor(max_workers=1) as pool:
         worker = pool.submit(operations.run, transfer.result["operations"][0]["operation_id"], lambda *_: None)
         try:

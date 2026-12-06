@@ -40,7 +40,7 @@ def facts_case(monkeypatch):
         return True
     monkeypatch.setattr(login, 'provider_logged_in', probe)
     from management_portal import permission_system
-    monkeypatch.setattr(permission_system, 'allows', lambda *a, **kw: False)
+    monkeypatch.setattr(permission_system, 'allows_calls', lambda actor, action, targets: [False for _ in targets])
     monkeypatch.setattr(accounts, 'default_execution_accounts', lambda **kw: NS(adapters={}))
     entries = tuple(NS(account_id=name, provider='codex', kind='subscription_login', route_id=name,
                        billing_account_id='', capacity_key=name, max_concurrency=1)
@@ -138,7 +138,8 @@ def test_facts_keep_caller_authorization_and_refresh(facts_case, monkeypatch, re
         assert action == 'UpdateProviderAccount'
         assert target in [{'account_id': row['account_id']} for row in case.rows]
         return actor == 'manager'
-    monkeypatch.setattr(permission_system, 'allows', allows)
+    monkeypatch.setattr(permission_system, 'allows_calls',
+                        lambda actor, action, targets: [allows(actor, action, target) for target in targets])
     monkeypatch.setattr(account_hosting, 'account_home', lambda *a: '/synthetic/home')
     monkeypatch.setattr(account_hosting, 'codex_socket_path', lambda *a: '/synthetic/socket')
     for actor in ('manager', 'viewer'):

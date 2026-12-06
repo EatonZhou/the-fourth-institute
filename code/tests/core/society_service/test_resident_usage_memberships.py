@@ -79,11 +79,17 @@ def test_unavailable_domain_fails_usage_reads_and_other_resources_pass_through(c
         raise RuntimeError('Lineage data database does not match its schema')
         yield
     monkeypatch.setattr(canonical.state.database, 'snapshot', unavailable)
+    monkeypatch.setattr(canonical.state.database, 'read', unavailable)
     with pytest.raises(RuntimeError, match='does not match its schema'):
         canonical.state.resident_usage_memberships([R])
+    from management_portal.resources import deleted_identity_boundary
+    class UnavailableDatabase:
+        read_current = staticmethod(unavailable)
+    monkeypatch.setattr(deleted_identity_boundary, 'portal_database', lambda **kw: UnavailableDatabase())
     for kind, rid in (('resident', R), ('lineage', L)):
         with pytest.raises(RuntimeError, match='does not match its schema'):
             facts.project_resources([{'resource_type': kind, 'resource_id': rid}])
+    monkeypatch.undo()
     for kind, rid in (('file', 'unrelated'), ('repo', 'repo_aaaaaaaaaaaa')):
         item = {'resource_type': kind, 'resource_id': rid, 'attributes': {'retained': True}}
         assert facts.project_resources([item])[0] is item

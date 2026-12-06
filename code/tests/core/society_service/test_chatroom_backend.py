@@ -691,7 +691,8 @@ def test_a_members_read_state_lives_in_their_mailbox_row(lineage):
     from management_portal.society_service.conversation import read_state as reads
 
     def row(actor):
-        return reads.row(reads.load(actor), f"chatroom:{chatroom_id}")
+        key = f"chatroom:{chatroom_id}"
+        return reads.read_rows(actor, [key]).get(key, reads.store.empty_state())
 
     chatroom_id = chatroom_backend.create_chatroom(ALICE, [BOB, DAVE])["chatroom_id"]
     created = row(ALICE)
@@ -969,11 +970,11 @@ def test_search_residents_lists_visible_residents_and_whether_the_caller_can_sen
 
     def all_records():
         reads.append("all")
-        return [dict(item) for item in records]
+        return [dict(item) for item in records if item["resident_id"] != deleted]
 
     def selected_records(ids):
         reads.append(list(ids))
-        return [dict(item) for item in records if item["resident_id"] in ids]
+        return [dict(item) for item in records if item["resident_id"] in ids and item["resident_id"] != deleted]
 
     monkeypatch.setattr(resident_catalog, "get_catalog", lambda: SimpleNamespace(all=all_records, get_many=selected_records))
     monkeypatch.setattr(resident_access, "can_manage_resident", lambda item, actor, operation="manage": (
@@ -1117,13 +1118,15 @@ def test_room_relation_changes_batch_members_calls_and_deliveries(isolated_porta
     with state.transaction(room_id) as connection:
         counted = RelationWrites(connection)
         state.save(room_id, after, before, connection=counted)
-        assert len(counted.statements) == 6
+        # Called Residents are stored with the room. Members and deliveries
+        # each use one set-wise delete and one insert.
+        assert len(counted.statements) == 4
         counted.statements.clear()
         state.save(room_id, after, after, connection=counted)
         assert not counted.statements
     actual = state.get(room_id)
-    for field in ('members', 'called_residents'):
-        assert actual[field] == sorted(after[field])
+    assert actual['members'] == sorted(after['members'])
+    assert actual['called_residents'] == after['called_residents']
     assert actual['deliveries'] == after['deliveries']
 
 

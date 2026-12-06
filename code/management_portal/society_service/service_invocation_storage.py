@@ -1,5 +1,6 @@
 """Typed invocation identity and bounded batch execution data."""
 from copy import deepcopy
+import json
 from . import service_invocation_tasks as tasks
 from psycopg.types.json import Jsonb
 from management_portal.runtime.service_invocation_contract import PLAN_SCHEMA
@@ -50,15 +51,20 @@ def decode(connection, row):
     if row is None:
         return None
     status, cancel = tasks.read(connection, tuple(row[field] for field in KEY_FIELDS))
+    def stored_json(column):
+        value = row[column]
+        return json.loads(value) if isinstance(value, str) else value
+
+    batches = stored_json("batches_json")
     record = {"status": status, "cancel_requested": cancel, "schema": PLAN_SCHEMA, "created_by": row["actor"], "surface": row["surface"],
               "search_id": row["search_id"], "run_generation": row["generation"],
               **{key: row[key] for key in TEXT if row[key] is not None},
-              **{key: row[key + "_json"] for key in JSON if row[key + "_json"] is not None},
+              **{key: stored_json(key + "_json") for key in JSON if row[key + "_json"] is not None},
               "fenced": False,
-              "batch_count": len(row["batches_json"])}
+              "batch_count": len(batches)}
     inherited = {key: record[key] for key in SHARED if key in record}
     inherited.update(schema=PLAN_SCHEMA, batch_count=record["batch_count"], fenced=False)
-    record["batches"] = [{**deepcopy(inherited), **batch} for batch in row["batches_json"]]
+    record["batches"] = [{**deepcopy(inherited), **batch} for batch in batches]
     return record
 
 

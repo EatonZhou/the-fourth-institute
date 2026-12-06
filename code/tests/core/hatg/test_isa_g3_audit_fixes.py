@@ -36,7 +36,9 @@ def test_bootstrap_delivery_keeps_the_business_reference(delivery_resident):
         "business_ref": ref,
         "message": {"content_parts": [{"type": "text", "text": "Deep read"}]},
     }).raise_for_error()
-    job = resident_execution_work.read(delivery_resident)
+    work = resident_execution_work.read(delivery_resident)
+    assert not resident_execution_work.is_active(work)
+    job, = resident_execution_work.normalized_queue(work)
     assert job["business_ref"] == ref
     assert job["input_message"]["business_ref"] == ref
     assert job["user_message_id"] == delivered["message_id"]
@@ -165,9 +167,8 @@ def test_mark_post_unread_overrides_the_initial_read_baseline(monkeypatch):
     monkeypatch.setattr(notice_board_web_isa, "_board", lambda: backend)
     post_id = backend.create_post("alice", "Title", "body")["post"]["post_id"]
     # Existing read stores may have seeded this post as already read.
-    reads = backend._load_reads(backend._load_record())
-    reads["baseline_revisions"][post_id] = 1
-    backend._write_reads(reads)
+    with backend.posts.transaction() as connection:
+        connection.execute("UPDATE posts SET read_baseline=1 WHERE post_id=%s", (post_id,))
     assert backend.list_posts("bob")["unread_count"] == 0
     result = notice_board_web_isa.set_post_unread(call({"post_id": post_id}))
     assert backend.list_posts("bob")["posts"][0]["unread"] is True

@@ -74,7 +74,8 @@ def assert_separate_owners(owners, binding, body, request):
     assert "PROJECT_REGISTRY_ONLY_176" not in serialized
     assert request.execution_id not in json.dumps(definition_projection(aggregate), ensure_ascii=False)
     node = next(node for node in aggregate["nodes"] if node["id"] == owners.resident_id)
-    assert node["last_execution"]["execution_id"] == request.execution_id
+    # Submitting a stateless Resource read to Execution does not admit a Resident input.
+    assert node["status"] == "idle" and not node.get("last_execution")
     assert "workspace_bindings" not in serialized
     assert CONTENT.encode() in body
     assert owners.content_path.read_bytes() == body
@@ -155,8 +156,8 @@ def test_another_reader_uses_the_same_committed_storage_path(owners, record_prop
     reopened_catalog = reopen_resident_catalog(owners)
     assert reopened_catalog.get(owners.resident_id)["workspace_bindings"] == before_resident["workspace_bindings"]
     after_lineage = lineage_aggregate.read_lineage_state(owners.lineage_id)
-    assert after_lineage["nodes"][0]["status"] == "queued"
-    assert after_lineage["nodes"][0]["last_execution"]["execution_id"] == request.execution_id
+    assert after_lineage["nodes"][0]["status"] == "idle"
+    assert not after_lineage["nodes"][0].get("last_execution")
     assert definition_projection(after_lineage) == definition_projection(before_lineage)
     assert CONTENT in owners.content_path.read_text()
     assert_separate_owners(owners, binding, body, request)

@@ -70,7 +70,6 @@ def drain(resident_id):
 
 
 def recover():
-    delivery_work.recover()
     for rid in pending_ids():
         drain(rid)
 

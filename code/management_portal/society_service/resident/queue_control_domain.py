@@ -136,11 +136,12 @@ def _withdraw_group_member(record, job, message_id: str, now: str) -> dict:
 
     def commit():
         job["queue"] = queue[:position] + members + queue[position + 1:]
-        resident_input_queue_domain.withdraw_waiting_inputs(record, job, [message_id], now)
         repository.set_input_state(
             resident_id, group_id, "cancelled", updated_at=now,
             error={"code": resident_mailbox.SPLIT_REASON, "message": "撤回一条原消息，剩余成员按原顺序等待"},
         )
+        resident_input_queue_domain.withdraw_waiting_inputs(record, job, [message_id], now)
+
 
     resident_catalog.get_catalog().state_store.transaction(commit)
     return resident_input_queue_domain.resident_operation_result(

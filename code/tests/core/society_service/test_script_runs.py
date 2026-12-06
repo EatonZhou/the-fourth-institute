@@ -240,13 +240,16 @@ def test_script_events_filter_outcome_keep_run_and_identity(monkeypatch, caller,
     monkeypatch.setattr(recipients, 'get_portal_access_store', lambda: SimpleNamespace(
         user=lambda username: {'configured': username == 'lineage-admin', 'status': 'active'}))
     monkeypatch.setattr(failures.lineage_human_notifications,'create_notification',lambda *args,**kwargs:notices.append(kwargs))
+    store.admit(record)
     events.publish(record)
     assert {d[0][1] for d in dispatch}=={'any','bad'}
     assert all(d[0][2].payload['cause']['id']=='script_run_one' and d[0][3]==caller for d in dispatch)
     assert all(d[0][2].identity==record['identity'] for d in dispatch)
     assert all(d[0][2].payload['script_run_id']=='script_run_one' and d[0][2].payload['exit_code'] is None for d in dispatch)
     assert notices[0]['recipients']==['lineage-admin']
-    events.publish({**record,'script_run_id':'script_run_two'})
+    second = {**record, 'script_run_id':'script_run_two', 'finished_at': service.now()}
+    store.admit(second)
+    events.publish(second)
     assert len(notices) == 1
 
 

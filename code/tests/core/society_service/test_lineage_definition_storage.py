@@ -80,9 +80,13 @@ def test_missing_resident_reference_rolls_back_entire_graph(lineage):
     """图中引用不存在的 Resident 时整张图写入回滚"""
     from psycopg.errors import ForeignKeyViolation
     state = get_lineage_data_store()
+    endpoint = resident(lineage, 'Registered endpoint')
     before = state.lineage_definition(lineage)
     candidate = copy.deepcopy(before)
-    candidate['nodes'].append({'id': 'resident_ffffffffffff'})
+    # A nodes entry declares an identity. An edge may reference only a
+    # declared endpoint, even when the graph and its edges commit together.
+    candidate.setdefault('edges', []).append({'id': 'edge_ffffffffffff', 'kind': 'inheritance',
+                               'source': endpoint, 'target': 'resident_ffffffffffff'})
     with pytest.raises(ForeignKeyViolation):
         state.put_lineage_definition(lineage, candidate, {})
     assert state.lineage_definition(lineage) == before
@@ -132,11 +136,19 @@ def test_deleting_workspace_owner_deletes_nested_bindings_and_keeps_external_wor
     assert set(history) == {nested, unused, record['owned_workspace_id']}
     assert all(row['deleted_at'] and row['deleted_by'] == 'sample_admin' for row in history.values())
     assert state.remove_residents([tombstone]) == []
+    from management_common.state import deletions
+    from management_portal.society_service.resident.workspace_storage import cleanup_deleted_workspace_bindings
+    with state.database.read() as c:
+        deleted = deletions.get(c, "workspace", nested)
+    cleanup_deleted_workspace_bindings([deleted], deleted["cause"])
     with state.database.read() as c:
         assert {r['workspace_id'] for r in c.execute('SELECT workspace_id FROM resident_workspace_bindings WHERE resident_id=%s', (member,)).fetchall()} == original | {external}
         operations = c.execute(f'SELECT * FROM {task_relation()} WHERE resident_id=%s ORDER BY operation_id', (member,)).fetchall()
         assert len(operations) == 1
-        assert operations[0]['operation_id'] == 'workspace-document:' + member
+        operation = operations[0]['operation_id']
+        from management_common.tasks.store import read_task
+        receipt = read_task(c, "society.workspace_document", operation)
+        assert receipt['subject'] == member and receipt['state'] == 'queued'
         from management_common.json_columns import json_value
         assert json_value(operations[0]['payload_json']) == {
             'steps': [{'kind': 'workspace_document', 'resident_id': member}], 'next_step': 0,

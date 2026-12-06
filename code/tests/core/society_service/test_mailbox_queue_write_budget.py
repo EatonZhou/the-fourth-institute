@@ -51,7 +51,11 @@ def test_queue_sync_preserves_changes_grouping_and_rollback(resident_record):
     for entry in queue[:2]:
         member=grouped[entry['user_message_id']]
         assert (member['place'],member['group_id']) == ('group',group['user_message_id'])
-    sync(store,rid,queue);split=rows(store,rid)
+    with pytest.raises(ValueError, match="Unfinished Resident input"):
+        sync(store, rid, queue)
+    assert rows(store, rid) == grouped
+    store.database.write(lambda c: sync_mailbox_queue(c, rid, queue, admitted=[group["user_message_id"]]))
+    split = rows(store, rid)
     assert split[group['user_message_id']]['place'] == 'pending'
     assert all(split[x['user_message_id']]['place']=='queue' for x in queue)
     altered=deepcopy(queue);altered[0]['input_message']['content_parts'][0]['text']='must not overwrite original'

@@ -93,15 +93,11 @@ def test_conversation_attachment_denial_applies_to_uploader_and_resident(convers
                     )
 
 
-def test_attachment_drafts_and_integrity_remain_private(conversation_uploads, tmp_path, subtests, monkeypatch):
+def test_attachment_drafts_and_integrity_remain_private(conversation_uploads, tmp_path, subtests):
     """未绑定对话的附件草稿只有上传者可读，元数据身份不符、缺失或符号链接越界时拒绝读取
-
-    权限系统开启时未绑定对话的附件草稿只有上传者可读；权限系统关闭时已登录主体都可读取。不论开关，未登录读取、元数据身份不符、缺失或符号链接越界都被拒绝。
 
     :design: decision_b820faf42218
     """
-    from tests.support import permission_test_support
-
     uploads, _viewers = conversation_uploads
     root = workspace_domain.CHAT_ATTACHMENT_CACHE_ROOT
     draft = workspace_domain.save_workspace_attachment({
@@ -109,8 +105,7 @@ def test_attachment_drafts_and_integrity_remain_private(conversation_uploads, tm
     }, "CASE-A")
     path = Path(draft["path"])
     with subtests.test(contract="unbound draft"):
-        assert workspace_domain.resolve_workspace_link_file_path(str(path), actor="reader") == path
-        permission_test_support.enable(monkeypatch)
+        assert workspace_domain.resolve_workspace_link_file_path(str(path), actor="CASE-A") == path
         assert authorize_attachment_read(path, "CASE-A", root=root)["resident_id"] == ""
         for actor in ("reader", "resident_bbbbbbbbbbbb"):
             with pytest.raises(PermissionError, match="private"):

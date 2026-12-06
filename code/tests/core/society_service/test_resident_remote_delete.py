@@ -65,7 +65,7 @@ def test_deleted_notification_waits_for_owner_commit_and_state_unlock():
         assert calls[-1]=='commit';calls.append('deletion_notification');publish(target)
     with patch.object(owner.resident_catalog,'get_catalog',return_value=catalog),patch.object(resident_record_domain,'lifecycle_operations',return_value=lifecycle),patch.object(lineage_definition_scope,'check_before_membership_write'),patch.object(invariant_locks,'lock_held',return_value=False),patch.object(changes,'resident_deleted',side_effect=deleted),patch.object(changes,'lineage_changed'):
         with changes.collect_changes() as batch:result=owner._commit_resident_deletions([plan])
-        assert result[2]=={RID:7} and calls==['begin','commit','deletion_notification']
+        assert result==[plan["result"]] and calls==['begin','commit','deletion_notification']
         lifecycle.cancel_transfers_for_deletion.assert_called_once_with({RID})
         assert batch==[('resident',RID,'identity',{'kind':'deleted'})]
         catalog.remove.side_effect=RuntimeError('isolated transaction failure')

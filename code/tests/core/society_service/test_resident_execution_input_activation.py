@@ -721,9 +721,11 @@ def test_closing_intake_during_session_start_keeps_active_input_out_of_queue(inp
 
     # A new head must still obey the closed gate after the current turn ends.
     job = resident_execution_work.read(input_delivery)
-    resident_execution_work.promote_queue_item(job, job["queue"][0], [], resident_domain_common.now_iso())
-    resident_execution_work.write(input_delivery, job)
-    assert resident_execution_work.is_execution_held(resident_execution_work.read(input_delivery))
+    assert not resident_execution_work.advance_waiting(job, job["queue"], resident_domain_common.now_iso())
+    resident_execution_work.write(resident_record_domain.find_resident(resident_id), job)
+    waiting = resident_execution_work.read(input_delivery)
+    assert not waiting.get("execution_id")
+    assert [item["user_message_id"] for item in waiting["queue"]] == [second["message_id"]]
     assert second["message_id"] not in [message["message_id"] for message in repository.read_messages(resident_id)]
     assert repository.published_state(resident_id)["active_message_id"] == ""
 
@@ -861,15 +863,18 @@ def test_cancel_closed_intake_first_input_needs_no_execution(resident_record, ge
     ):
         delivery = backend.deliver_resident_message_content(resident_id, "CASE-A", "hold this message")
         following = backend.deliver_resident_message_content(resident_id, "CASE-A", "keep this message") if with_queue else None
-    assert resident_execution_work.is_execution_held(resident_execution_work.read(resident_record))
-    cancel = resident_protocol.cancel_resident_input if generic else resident_protocol.cancel_resident_execution
+    waiting = resident_execution_work.read(resident_record)
+    assert not waiting.get("execution_id")
+    assert waiting["queue"][0]["user_message_id"] == delivery["message_id"]
+    cancel = resident_protocol.cancel_resident_input if generic else resident_protocol.cancel_resident_queue_item
     with mock.patch.object(execution_port, "service", side_effect=AssertionError("No execution was admitted")):
         cancel(resident_id, "CASE-A", delivery["message_id"])
     assert resident_protocol.get_resident_input_state(resident_id, "CASE-A", delivery["message_id"])["state"] == "cancelled"
-    assert resident_execution_work.is_active(resident_execution_work.read(resident_record)) is with_queue
+    remaining = resident_execution_work.read(resident_record)
+    assert not resident_execution_work.is_active(remaining)
+    assert [item["user_message_id"] for item in remaining.get("queue", [])] == ([following["message_id"]] if following else [])
     if following:
         assert resident_protocol.get_resident_input_state(resident_id, "CASE-A", following["message_id"])["state"] == "queued"
-        assert resident_execution_work.read(resident_record)["user_message_id"] == following["message_id"]
     assert resident_protocol.get_resident_state(resident_id, "CASE-A")["state"]["intake_state"] == "closed"
 
 
@@ -923,12 +928,8 @@ def test_closed_resident_intake_holds_message_until_reopened(
     assert isinstance(state_view["cursor"], int)
     assert state_view["state"]["intake_state"] == "closed"
     assert state_view["controls"]["can_send"] is True
-    assert resident_execution_work.public_execution_state(held) == {
-        "status": "held",
-        "queue_reason": resident_state.INTAKE_CLOSED_QUEUE_REASON,
-    }
-    assert held["intake_state"] == "closed"
-    assert held.get("execution_id")
+    assert [item["user_message_id"] for item in held["queue"]] == [result["message_id"]]
+    assert not held.get("execution_id")
     assert not resident_execution_work.submitted_execution_id(held)
     assert resident_execution_work.continuation_needed(
         resident_record,
@@ -950,8 +951,8 @@ def test_closed_resident_intake_holds_message_until_reopened(
     assert response["changed"] is True
     assert "status" not in reopened
     assert "queue_reason" not in reopened
-    assert reopened["intake_state"] == "open"
-    assert resident_execution_work.continuation_needed(resident_record, reopened)
+    assert not reopened.get("execution_id")
+    assert [item["user_message_id"] for item in reopened["queue"]] == [result["message_id"]]
     # Opening changes the manual gate; the execution owner reserves the
     # request identity when it prepares the resumed work.
     current_record = resident_record_domain.find_resident("resident_aaaaaaaaaaaa")

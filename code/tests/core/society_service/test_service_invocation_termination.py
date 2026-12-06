@@ -117,6 +117,9 @@ def test_failure_reason_survives_later_controls_and_new_generation_is_isolated(r
 @pytest.mark.parametrize("deleted", [False, True])
 def test_cancel_before_prepare_and_delete_across_generations_remain_fenced(runtime, deleted):
     """准备前取消与删除封禁不影响其他主体和搜索"""
+    if deleted:
+        from management_portal.resources.semantic_search_store import KNOWLEDGE_SEARCHES
+        KNOWLEDGE_SEARCHES.remove(job(), "alice")
     result = runtime.owner.cancel_invocation(job=job(), surface="knowledge", deleted=deleted)
     assert result == {"receipt": None, "deleted": deleted, "fenced": True,
                       "fence_reason": "deleted" if deleted else "cancelled"}
@@ -124,11 +127,11 @@ def test_cancel_before_prepare_and_delete_across_generations_remain_fenced(runti
         prepare(runtime)
     if deleted:
         with pytest.raises(ServiceInvocationConflict):
-            prepare(runtime, activate_search(job(generation=2)))
+            prepare(runtime, job(generation=2))
     else:
         assert not prepare(runtime, activate_search(job(generation=2)))["fenced"]
     assert not prepare(runtime, job(actor="bob"))["fenced"]
-    assert not prepare(runtime, job(search_id="another"))["fenced"]
+    assert not prepare(runtime, activate_search(job(search_id="another")))["fenced"]
 
 
 def test_delete_fences_all_generations_even_when_requested_through_completed_history(runtime):

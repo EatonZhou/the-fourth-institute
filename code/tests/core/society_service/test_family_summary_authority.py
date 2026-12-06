@@ -102,7 +102,7 @@ def test_summary_capability_does_not_bypass_other_authorization(maintenance, cha
     elif change == "web":
         overrides["context"] = InstructionContext(caller=EXTERNAL, entry="web")
     elif change == "deleted":
-        m.record["deleted_at"] = "2026-11-02"
+        m.record.clear()  # The facade has been physically retired.
     elif change == "not-facade":
         m.record["family"]["role"] = "member"
     elif change == "moved-facade":

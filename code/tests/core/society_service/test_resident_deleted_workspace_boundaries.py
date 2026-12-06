@@ -48,14 +48,16 @@ def test_deleted_lookup_does_not_finalize_registration(monkeypatch):
             raise KeyError(rid)
         return record
     monkeypatch.setattr(resident_catalog, "get_catalog", lambda: SimpleNamespace(get=get))
-    monkeypatch.setattr(resident_lineage, "find", lambda rid: record)
+    # The live finder omits a physically deleted row. History is explicit.
+    monkeypatch.setattr(resident_lineage, "find", lambda rid: None)
     def unexpected(*args, **kwargs):
         raise AssertionError("Deleted identity lookup must not finalize registration")
-    assert resident_record_domain.find_resident(RID) is record
+    assert get(RID, include_deleted=True) is record
+    assert resident_record_domain.find_resident(RID) is None
     assert resident_record_domain.find_resident_canonical(RID) is None
     with pytest.raises(KeyError):
         resident_record_domain.resolve_resident_runtime_target(RID, "sample_admin", require_visible=True)
-    assert includes == [False]
+    assert includes == [True, False]
 
 
 def test_catalog_historical_lookup_explicitly_forwards_include_deleted(tmp_path):

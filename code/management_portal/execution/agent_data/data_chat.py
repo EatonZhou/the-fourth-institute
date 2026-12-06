@@ -368,7 +368,7 @@ class ChatReads:
         rebuild joins its transaction: the read's next statements see it.  A
         snapshot must open after it.
         """
-        requested = list(dict.fromkeys(str(item) for item in agent_ids if str(item)))
+        requested = sorted({str(item) for item in agent_ids if str(item)})
         if self.database._current_connection() is not None:
             return self._read_chat_traces(requested)
         schema = self.database.schema

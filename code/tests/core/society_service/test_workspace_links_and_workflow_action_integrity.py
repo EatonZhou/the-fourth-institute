@@ -101,7 +101,8 @@ def test_an_absolute_path_belongs_to_the_deepest_workspace_or_shared_folder_hold
             store.ensure('workspace_5ec000000002', str(case_path / 'outer'), connection=connection)
             store.ensure('workspace_5ec000000003', str(case_path / 'outer' / 'inner'), connection=connection)
             store.ensure('workspace_5ec000000004', str(case_path / 'outer' / 'inner' / 'gone'), connection=connection)
-            connection.execute(f"UPDATE {store.table} SET deleted_at = now() WHERE workspace_id = 'workspace_5ec000000004'")
+            store.mark_deleted("workspace_5ec000000004", deleted_at="2026-10-08T00:00:00Z",
+                               deleted_by="alice", connection=connection)
         get_lineage_data_store().database.write(seed)
         ama = case_path / 'personal' / 'lineage_5ec000000009'
         monkeypatch.setattr(lineage_access_policy, 'personal_folders', lambda: [(str(ama), 'lineage_5ec000000009', 'alice')])

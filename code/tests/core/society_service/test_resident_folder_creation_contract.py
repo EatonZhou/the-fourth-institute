@@ -322,7 +322,7 @@ def test_registration_failure_rolls_back_graph_and_identity(future_creation_stor
         lineage_ids.append(record["lineage_id"])
         return initialize(record, actor, **options)
 
-    def fail(record):
+    def fail(record, **kwargs):
         raise RuntimeError("identity commit failed")
 
     monkeypatch.setattr(lineage_lifecycle, "initialize_resident_lineage", capture)
@@ -361,7 +361,12 @@ def test_failed_registration_keeps_staging_evidence_and_existing_member(future_c
     keys = operations.ready()
     assert len(keys) == 1
     assert not operations.run(keys[0], resident_lifecycle_steps_domain.apply_resident_lifecycle_step)
-    assert operations.health()['pending'] == 1
+    # The cleanup owner retains unrecoverable staging evidence for review.
+    from tests.support.resident_lifecycle_operations_test_support import task_relation
+    with operations.store.database.read() as conn:
+        receipt = conn.execute(f"SELECT state,last_error FROM {task_relation()} WHERE operation_id=%s",
+                               (keys[0],)).fetchone()
+    assert receipt["state"] == "failed" and receipt["last_error"]
     assert created[0].exists()
     assert not list(created[0].parent.glob('.aborted-*'))
     assert (created[0] / "partial.txt").read_text(encoding="utf-8") == "partial preparation"
@@ -1601,8 +1606,7 @@ def test_deleted_resident_cleanup_failure_retries_without_resurrecting_identity(
     _delete_member(created_resident_id)
     assert resident_record_domain.find_resident(created_resident_id) is None
     operations = resident_record_domain.lifecycle_operations()
-    operation_id, = operations.ready()
-    assert resident_domain.resume_resident_lifecycle_operation(operation_id)
+    assert resident_catalog.get_catalog().state_store.resident_deletion(created_resident_id)["deleted_at"]
     from management_common.directory.cleanup_store import get_directory_cleanup_store
     queue = get_directory_cleanup_store()
     with monkeypatch.context() as failure:

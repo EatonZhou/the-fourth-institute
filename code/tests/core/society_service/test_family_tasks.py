@@ -190,9 +190,11 @@ def test_queue_task_preserves_actual_pressure_facts_without_bulk_context(configu
     db = get_lineage_data_store().database
     with db.transaction() as connection:
         maintenance_store.observe_queue(connection, member, items)
-        item = maintenance_store.claim(connection)
-    assert (item["kind"], item["family_id"], item["resident_id"], item["message_id"]) == (
-        "queue", block["id"], member, items[0]["message_id"])
+        from management_portal.society_service import background_tasks as jobs
+        from management_portal.society_service.publication_tasks import run_inline
+        key = (block["id"], member, items[0]["message_id"], "queue")
+        item = jobs.current(connection, jobs.DUTY, key)
+    assert item["payload"]["key"] == list(key)
     repo = resident_conversation_stream.get_repository()
     def snapshots(ids):
         return {rid: {"state": {"queued_count": len(items) if rid == member else 0,
@@ -201,7 +203,10 @@ def test_queue_task_preserves_actual_pressure_facts_without_bulk_context(configu
     monkeypatch.setattr(repo, "state_snapshots", snapshots)
     deliveries = []
     monkeypatch.setattr(maintenance, "deliver_resident_message", lambda **args: deliveries.append(args))
-    assert maintenance.process(db, item) == "closed"
+    assert run_inline(jobs.DUTY, item["task_id"], maintenance.run)
+    with db.read() as c:
+        settled = jobs.store.read_task(c, jobs.DUTY, item["task_id"])
+    assert settled["result_ref"]["status"] == "closed"
     delivery, = deliveries
     assert delivery["actor"] == family["facade"]
     assert delivery["identity"] == {"resident_id": family["steward"]}

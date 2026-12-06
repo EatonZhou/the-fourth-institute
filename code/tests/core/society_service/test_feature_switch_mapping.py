@@ -71,7 +71,10 @@ def test_definition_validation(change, readiness):
     if change == "missing_lineage": lineages.clear()
     elif change == "duplicate_lineage": lineages.append(deepcopy(lineages[0]))
     elif change == "missing_node": nodes.pop(0)
-    elif change == "deleted_node": nodes[0]["deleted_at"] = "deleted"
+    elif change == "deleted_node":
+        # Deletion removes the node and its definition from the live export.
+        retired = nodes.pop(0)
+        components[:] = [row for row in components if row["node_id"] != retired["node_id"]]
     elif change == "missing_definition": components.pop(0)
     elif change == "duplicate_node": nodes.append(deepcopy(nodes[0]))
     elif change == "duplicate_definition": components.append(deepcopy(components[0]))

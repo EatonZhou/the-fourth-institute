@@ -92,11 +92,12 @@ def test_clear_resident_queue_cancels_held_inputs_without_reopening_intake(resid
         mock.patch.object(resident_intake_domain, "resolve_context_refs", return_value={}),
         mock.patch.object(resident_prompt_domain, "build_resident_prompt", return_value="held prompt"),
     ):
-        backend.deliver_resident_message_content(resident_id, "CASE-A", "held first message")
-        backend.deliver_resident_message_content(resident_id, "CASE-A", "held following message")
+        first = backend.deliver_resident_message_content(resident_id, "CASE-A", "held first message")
+        second = backend.deliver_resident_message_content(resident_id, "CASE-A", "held following message")
     held = resident_execution_work.read(resident_record)
-    assert resident_execution_work.is_execution_held(held)
-    message_ids = [held["user_message_id"], *[item["user_message_id"] for item in held["queue"]]]
+    assert not held.get("execution_id")
+    message_ids = [item["user_message_id"] for item in held["queue"]]
+    assert message_ids == [first["message_id"], second["message_id"]]
     with mock.patch.object(execution_port, "service", side_effect=AssertionError("No execution was admitted")):
         result = resident_protocol.clear_resident_queue(resident_id, "CASE-A")
         repeated = resident_protocol.clear_resident_queue(resident_id, "CASE-A")

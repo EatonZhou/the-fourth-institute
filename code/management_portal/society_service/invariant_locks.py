@@ -361,22 +361,22 @@ def resident_conversation_lock(
 
 
 @contextmanager
-def resident_locks(resident_ids: Iterable[object], *, operation: str = "") -> Iterator[None]:
+def resident_locks(resident_ids: Iterable[object], *, operation: str = "", transactional=True) -> Iterator[None]:
     """Enter Resident participants of a graph transition in stable ID order."""
 
     with ExitStack() as stack:
         for resident_id in sorted({str(item).strip() for item in resident_ids}):
-            stack.enter_context(resident_lock(resident_id, operation=operation))
+            stack.enter_context(resident_lock(resident_id, operation=operation, transactional=transactional))
         yield
 
 
 @contextmanager
-def resident_deletion_locks(resident_ids: Iterable[object], *, operation: str) -> Iterator[None]:
+def resident_deletion_locks(resident_ids: Iterable[object], *, operation: str, transactional=True) -> Iterator[None]:
     """Take lifecycle and conversation locks before a deletion transaction locks rows."""
     participants = sorted({str(item).strip() for item in resident_ids})
-    with resident_locks(participants, operation=operation), ExitStack() as conversations:
+    with resident_locks(participants, operation=operation, transactional=transactional), ExitStack() as conversations:
         for resident_id in participants:
-            conversations.enter_context(resident_conversation_lock(resident_id, operation=operation))
+            conversations.enter_context(resident_conversation_lock(resident_id, operation=operation, transactional=transactional))
         yield
 
 

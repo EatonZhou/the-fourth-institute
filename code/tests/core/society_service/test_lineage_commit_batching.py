@@ -120,4 +120,5 @@ def test_concurrent_creation_merges_and_failed_delete_keeps_identity(future_crea
     assert {n["id"] for n in store.lineage_definition(lineage_id)["nodes"]} == {parent["resident_id"], children[1]}
     with store.database.read() as connection:
         retained = connection.execute("SELECT lineage_id FROM lineage_nodes WHERE node_id=%s", (children[0],)).fetchone()
-        assert retained["lineage_id"] == lineage_id, "historical membership is retained; it is not an active graph reference"
+        assert retained is None
+        assert store.resident_deletion(children[0])["lineage_id"] == lineage_id

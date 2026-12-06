@@ -961,6 +961,7 @@ def write(
 ) -> None:
     previous = read(record)
     if (not job.get("execution_id") and not job.get("operation") and job.get("queue")
+            and job.get("intake_state") != resident_state.INTAKE_CLOSED
             and record.get("intake_open") is not False):
         job["intake_state"] = resident_state.INTAKE_OPEN
         advance_waiting(job, normalized_queue(job), utc_now_iso())

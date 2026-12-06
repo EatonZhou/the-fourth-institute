@@ -118,13 +118,13 @@ def test_legacy_resident_release_view_preserves_dependents_without_exporting_exe
     db = store.database
     schema = release_snapshot._view_schema(db.schema)
     view = sql.Identifier(schema, "lineage_resident_nodes")
-    source = sql.Identifier(db.schema, "lineage_resident_nodes")
+    source = sql.Identifier(db.schema, "lineage_nodes")
     dependent = sql.Identifier(schema, "earlier_reader")
     with db.transaction() as conn:
-        assert "operator_executor_json" not in release_snapshot.STRUCTURE_COLUMNS["lineage_resident_nodes"]
+        assert "lineage_resident_nodes" not in release_snapshot.STRUCTURE_COLUMNS
         # Recreate the output shape present before ports replaced resident operators.
         conn.execute(sql.SQL("CREATE OR REPLACE VIEW {} WITH (security_invoker=true) AS "
-                             "SELECT node_id, origin_seed_id, '{{}}'::jsonb AS operator_executor_json FROM {}")
+                             "SELECT node_id, NULL::text AS origin_seed_id, '{{}}'::jsonb AS operator_executor_json FROM {}")
                      .format(view, source))
         conn.execute(sql.SQL("CREATE VIEW {} AS SELECT operator_executor_json FROM {}").format(dependent, view))
         assert conn.execute(sql.SQL("SELECT operator_executor_json AS value FROM {} WHERE node_id=%s")

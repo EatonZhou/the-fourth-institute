@@ -225,7 +225,7 @@ def test_a_deleted_users_personal_ama_goes_with_the_account(future_creation_stor
     theirs = principal_hierarchy_domain.ensure_personal_ama("neighbour", "neighbour")
     status = {"newcomer": "active", "neighbour": "active"}
     store = portal_access_control.get_portal_access_store()
-    monkeypatch.setattr(store, "user", lambda username: {"status": status.get(str(username), "active")})
+    monkeypatch.setattr(store, "is_deleted", lambda username: status.get(str(username)) == "deleted")
     with pytest.raises(PermissionError):
         graphs.delete_personal_ama("newcomer", "sample_admin")
     status["newcomer"] = "deleted"
@@ -259,7 +259,7 @@ def test_orphaned_running_ama_is_terminated_then_unregistered_with_durable_clean
     assert lineage_automation_identity.runtime_actor(graph) == mine["resident_id"]
     status = {"newcomer": "deleted", "neighbour": "active"}
     store = portal_access_control.get_portal_access_store()
-    monkeypatch.setattr(store, "user", lambda username: {"status": status.get(str(username), "active")})
+    monkeypatch.setattr(store, "is_deleted", lambda username: status.get(str(username)) == "deleted")
     monkeypatch.setattr(store, "is_active", lambda username: status.get(str(username), "active") == "active")
     record = resident_catalog.get_catalog().get(mine["resident_id"])
     root = Path(record["workspace_path"])

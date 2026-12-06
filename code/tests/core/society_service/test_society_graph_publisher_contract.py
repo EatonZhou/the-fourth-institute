@@ -65,10 +65,7 @@ def cold_registry_with_directory_guards():
     registry = get_registry_store()
     with state.database.read() as connection:
         assert directory_dependencies.installed(connection)
-    # Historical retained registry with its ownership conversion still pending.
-    # Keep all real tables and directory guards; never mock either lock owner.
-    with registry.database.transaction() as connection:
-        connection.execute("DELETE FROM registry_meta WHERE key=ANY(%s)",
-                           (['directory_ownership_v1', 'directory_ownership_locations_v2'],))
+    # Reopen an installed registry while the independent directory guards are active.
+    registry.install()
     reset_registry_store()
     assert not get_registry_store()._ready

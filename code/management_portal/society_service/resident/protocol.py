@@ -54,6 +54,8 @@ def _target(resident_id: str, actor: str) -> resident_domain_common.ResidentRunt
 def _send_problem(record: Mapping[str, Any], actor: str, *, allowed: bool | None = None) -> tuple[bool, str]:
     """Whether the actor may send the Resident messages, and what stops them now if anything."""
 
+    if record.get("deleted_at"):
+        return False, "Resident 已删除。"
     if allowed is None:
         allowed = resident_access.can_manage_resident(dict(record), actor)
     from management_portal.society_service.workflow import workflow_delivery_policy

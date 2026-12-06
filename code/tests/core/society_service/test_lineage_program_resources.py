@@ -45,8 +45,13 @@ def program_resources(tmp_path, monkeypatch):
         "resource_id": ROOT_ID, "resource_type": "lineage", "title": "Root",
         "attributes": {"status": "active"},
     }
+    def current(selected, **context):
+        if not record:
+            raise KeyError(selected)
+        return record
+
     index = SimpleNamespace(
-        get_resource=lambda selected, **context: record,
+        get_resource=current,
         supports_type=lambda selected: selected == "lineage",
     )
     service = ResourceService(index_provider=index)
@@ -104,8 +109,9 @@ def test_program_missing_and_deleted_targets(program_resources):
         with pytest.raises(KeyError):
             getattr(service, operation)(address, actor="test-actor")
     projection.reset_mock()
-    record["attributes"]["status"] = "deleted"
-    assert service.resolve(address, actor="test-actor")["exists"] is False
+    record.clear()
+    with pytest.raises(KeyError, match=ROOT_ID):
+        service.resolve(address, actor="test-actor")
     with pytest.raises(KeyError):
         service.read_content(address, actor="test-actor")
     projection.assert_not_called()

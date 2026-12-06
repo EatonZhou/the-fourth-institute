@@ -22,6 +22,8 @@ from management_portal.society_service.state_store import LineageDataStore
 from management_portal.execution.agent_data.data_store import AgentDataStore
 from management_portal.runtime.service_invocation_contract import batch_manifest
 
+from tests.support.shared_search_invocation_test_support import activate_search
+
 RID = 'resident_112233445566'
 LID = 'lineage_112233445566'
 
@@ -29,11 +31,13 @@ LID = 'lineage_112233445566'
 from management_portal.society_service.resident import execution_domain as resident_execution_domain
 
 def job(actor='alice', generation=1):
-    return dict(created_by=actor, surface='knowledge', search_id='search_112233445566', run_generation=generation)
+    return dict(created_by=actor, surface='knowledge', search_id={'alice': 'search_112233445566', 'bob': 'search_223344556677'}[actor], run_generation=generation)
 
 
 @pytest.fixture
 def runtime(tmp_path, monkeypatch):
+    activate_search(job())
+    activate_search(job('bob'))
     store = LineageDataStore()
     repo = ResidentConversationRepository(store, AgentDataStore())
     lineage = {"lineage_id": LID, "nodes": [], "edges": []}
@@ -199,6 +203,7 @@ def test_refresh_fences_late_previous_result(runtime, monkeypatch):
     original = client.resume_and_wait
     def late(**kwargs):
         result = original(**kwargs)
+        activate_search(job(generation=2))
         plans.prepare_batches(job=job(generation=2), surface='knowledge', batches=batch_manifest(job(generation=2), ['new query']))
         return result
     monkeypatch.setattr(client, 'resume_and_wait', late)

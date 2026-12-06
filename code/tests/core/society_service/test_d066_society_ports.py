@@ -131,7 +131,7 @@ def test_permission_workspace_projection_reads_only_an_existing_snapshot(monkeyp
     handler, bound = server._bind_domain_call("projection", method, [], {})
     assert operation.mode == "read" and operation.in_process
     assert server._invoke_domain(operation, handler, bound) == {MEMBER: "workspace_owned"}
-    assert len(statement) == 1 and "deleted_at IS NULL" in statement[0]
+    assert len(statement) == 1 and "FROM residents WHERE owned_workspace_id IS NOT NULL" in statement[0]
 
 
 def test_automatic_intake_cannot_override_a_pending_lifecycle_hold(monkeypatch):

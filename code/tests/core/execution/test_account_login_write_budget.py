@@ -27,7 +27,7 @@ def measured_store():
         connection.execute('CREATE TABLE login_write_updates(account_id TEXT NOT NULL)')
         connection.execute('''CREATE FUNCTION count_login_update() RETURNS trigger LANGUAGE plpgsql AS $$
             BEGIN INSERT INTO login_write_updates VALUES (NEW.account_id); RETURN NEW; END $$''')
-        connection.execute('''CREATE TRIGGER count_login_update AFTER UPDATE ON login_states
+        connection.execute('''CREATE TRIGGER count_login_update AFTER UPDATE OF state, observed_at ON login_states
             FOR EACH ROW EXECUTE FUNCTION count_login_update()''')
     try:
         yield store
@@ -145,10 +145,13 @@ def test_login_success_commits_when_fact_already_matches(measured_store, monkeyp
     session = store.begin('synthetic')
     assert store.transition(session, 'succeeded')
     assert store.get('synthetic')['state'] == 'succeeded'
-    assert fact(store) == (before, 0)
+    after, fact_updates = fact(store)
+    assert after["state"] == before["state"]
+    assert after["observed_at"] == before["observed_at"]
+    assert fact_updates == 0
 
 
-def test_passive_replays_keep_every_history_attempt(measured_store, record_property):
+def test_passive_replays_keep_every_history_attempt(measured_store, record_property, monkeypatch):
     from management_portal.execution.accounts.monitor import AccountMonitor
     from management_portal.execution.accounts.observation_store import AccountObservationStore
 
@@ -162,11 +165,17 @@ def test_passive_replays_keep_every_history_attempt(measured_store, record_prope
     accounts.runtime_catalog.return_value = {'models': []}
     monitor = AccountMonitor(accounts, Mock(), usage_store=Mock(), login_state_store=store,
                              observation_store=history)
+    append = Mock(wraps=history.append)
+    monkeypatch.setattr(history, "append", append)
     for _ in range(4):
         monitor.refresh_account(account, passive=True)
     with history.connection() as connection:
-        attempts = connection.execute('SELECT count(*) AS n FROM observations WHERE account_id=%s',
-                                      ('synthetic',)).fetchone()['n']
+        intervals = connection.execute("SELECT started_at, finished_at FROM observations WHERE account_id=%s",
+                                       ("synthetic",)).fetchall()
+    interval, = intervals
+    assert interval["started_at"] == datetime.fromtimestamp(append.call_args_list[0].kwargs["started_at"], timezone.utc)
+    assert interval["finished_at"] == datetime.fromtimestamp(append.call_args.kwargs["finished_at"], timezone.utc)
+    attempts = append.call_count
     current, updates = fact(store)
     assert current['state'] == 'logged_in'
     counts = {'fake_provider_calls': accounts.observe.call_count, 'history_attempts': attempts,

@@ -75,7 +75,7 @@ def test_live_authorization_refuses_before_submit(runtime, failure):
     elif failure == "resident_disabled":
         runtime.resident["status"] = "disabled"
     elif failure == "lineage_deleted":
-        runtime.descriptor["attributes"]["deleted_at"] = "deleted"
+        runtime.resources.get.side_effect = KeyError(runtime.descriptor["resource_id"])
     elif failure == "lineage_missing":
         runtime.descriptor["exists"] = False
     elif failure == "descriptor_identity":

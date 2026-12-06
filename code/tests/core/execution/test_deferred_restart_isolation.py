@@ -34,21 +34,26 @@ def test_another_persistent_binding_remains_rejected(execution):
     assert scheduler.snapshot(other.execution_id) == before
 
 
-def test_one_failed_handoff_does_not_starve_the_next_resident(resident, monkeypatch, caplog):
+def test_one_failed_handoff_does_not_starve_the_next_resident(resident, monkeypatch):
     store, repo, operations, original, native = resident
     advance = resident_deferred_restart.advance
     first = {'resident_id': 'resident_000000000000',
-             'session_restart': {'deferred': {'phase': 'waiting'}}}
+             'session_restart': {'deferred': {'phase': 'waiting', 'request_id': 'isolated'}}}
     def unavailable(record):
         if record['resident_id'] == first['resident_id']:
             raise ConnectionError('withdrawal receipt unavailable')
         return advance(record)
     monkeypatch.setattr(resident_deferred_restart, 'advance', unavailable)
-    resident_deferred_restart.reconcile([first, store.resident_record(RID)])
+    from management_portal.society_service.resident import record_domain
+    monkeypatch.setattr(record_domain, 'find_resident',
+                        lambda rid: first if rid == first['resident_id'] else store.resident_record(rid))
+    with pytest.raises(ConnectionError, match='withdrawal receipt unavailable'):
+        resident_deferred_restart.run('isolated:' + first['resident_id'],
+                                     {'resident_id': first['resident_id'], 'request_id': 'isolated'})
+    resident_deferred_restart.run(original['request_id'] + ':' + RID,
+                                 {'resident_id': RID, 'request_id': original['request_id']})
     current = store.resident_record(RID)['session_restart']
     assert current['restart_id'] == original['restart_id']
     assert current['status'] == 'completed' and current['configuration_only']
     assert not current.get('deferred') and not operations
-    assert first['session_restart']['deferred'] == {'phase': 'waiting'}
-    assert 'resident_000000000000' in caplog.text
-    assert 'withdrawal receipt unavailable' in caplog.text
+    assert first['session_restart']['deferred'] == {'phase': 'waiting', 'request_id': 'isolated'}

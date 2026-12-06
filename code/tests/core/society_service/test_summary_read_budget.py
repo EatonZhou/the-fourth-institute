@@ -71,7 +71,11 @@ def test_batch_query_budget(world, monkeypatch):
     monkeypatch.setattr(world.repo, 'input_statuses_by_id', counted_states)
     monkeypatch.setattr(world.repo.messages, 'stored_messages_many', counted_messages)
     samples = []
+    from management_common.state.notifications import GenerationCache
     for size in (1, 8, 32):
+        # Setup has already read individual traces. Compare cold batch
+        # lookups at each size so those single-key hits do not skew the budget.
+        monkeypatch.setattr(world.repo.agent_data.chat, "_trace_cache", GenerationCache())
         sql.clear(); states.clear(); messages.clear()
         start = perf_counter()
         result = world.read(world.ids[:size])

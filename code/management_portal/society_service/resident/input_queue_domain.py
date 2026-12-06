@@ -566,11 +566,10 @@ def inject_queued_input_into_active_turn(
         if resident_execution_work.is_mailbox_held(selected):
             from .mailbox import MailboxConflict
             raise MailboxConflict("这条消息已暂存，请先恢复再注入")
-        if not resident_execution_work.is_active(job):
-            return accepted_delivery(resident_id, message_id, injected=False, scheduled_next_turn=True, delivery_status="next_turn")
-        if not resident_execution_provider.provider_for(record).capabilities.supports_active_turn_input:
+        active = resident_execution_work.is_active(job)
+        if active and not resident_execution_provider.provider_for(record).capabilities.supports_active_turn_input:
             raise ValueError("该 Resident 的执行后端不能在运行中接收新消息；消息保留在队列中按顺序执行")
-        if held or resident_execution_work.completion_applied(job) or job.get("stop_requested_at"):
+        if not active or held or resident_execution_work.completion_applied(job) or job.get("stop_requested_at"):
             # A facade's state snapshot can precede completion or a manual
             # intake change. Keep the same input for normal queue admission;
             # never append to a stopping turn or bypass the intake gate.

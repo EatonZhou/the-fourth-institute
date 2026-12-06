@@ -400,6 +400,10 @@ def transfer(connection: Any, source: str, target: str, object_ids: list[str]) -
         from management_common.directory.dependencies import prepare_write
         prepare_write(connection)
     connection.execute('UPDATE function_blocks SET lineage_id=%s WHERE lineage_id=%s AND function_block_id=ANY(%s)', (target,source,object_ids))
+    # Move the Family before either graph is reconciled. Its removal from the
+    # source canvas is a transfer of the existing roster and duty ownership.
+    connection.execute("UPDATE families SET lineage_id=%s WHERE lineage_id=%s AND family_id=ANY(%s)",
+                       (target, source, object_ids))
     # move_resident_identities has already committed each Resident's new home
     # and directory projection inside this same membership transaction.
     residents = connection.execute("SELECT node_id,lineage_id FROM lineage_nodes WHERE node_id=ANY(%s) "

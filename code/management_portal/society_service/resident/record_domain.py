@@ -228,6 +228,8 @@ def resident_owned_workspace_path(
 def set_resident_owned_workspace_binding(record: dict[str, Any], *, resident_id: str = "") -> dict[str, Any]:
     """Prepare one owned Workspace and only explicit additional relationships."""
     from .workspace_storage import apply_binding_projection, canonical_path
+    if record.get("deleted_at"):
+        raise KeyError("resident not found")
     target_id = resident_id or resident_domain_common.record_resident_id(record)
     path = canonical_path(resident_owned_workspace_path(record, target_id))
     previous = record.get("owned_workspace") or {}
@@ -250,6 +252,8 @@ def require_resident_owned_workspace_binding(
 ) -> dict[str, Any]:
     """Return the canonical private Workspace Binding without changing it."""
 
+    if record.get("deleted_at"):
+        raise KeyError("resident not found")
     if not resident_catalog.default_cwd_path(record):
         raise ValueError(
             "Resident default Workspace Binding does not match current contract"

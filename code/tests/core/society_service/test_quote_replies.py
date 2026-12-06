@@ -382,6 +382,10 @@ def test_questions_a_member_asks_on_the_facade_are_answered_back_to_that_member(
     record = _find_resident(facade)
     repository = resident_conversation_stream.get_repository()
     # The member's turn on the request has ended with its questions; nothing else waits.
+    # This reply comes from an admitted turn. Preserve its immutable relay
+    # mark in the member's trace before releasing the execution slot.
+    repo = resident_conversation_stream.get_repository()
+    repo.commit_user_message(member, repo.stored_message(member, "msg_00000000000001c1"))
     run("CancelInput", {"resident_id": member, "message_id": "msg_00000000000001c1"}, actor="sample_admin").raise_for_error()
     _say(member, "msg_00000000000001d2", ASKS, reply_to_message_id="msg_00000000000001c1")
     shown = family_facade.projected_reply(record, "msg_00000000000001d2")
@@ -416,6 +420,10 @@ def test_a_members_questions_stay_open_on_the_facade_when_its_own_conversation_g
 
     :module: platform.core"""
     facade, member = family["facade"], family["member"]
+    # This reply comes from an admitted turn. Preserve its immutable relay
+    # mark in the member's trace before releasing the execution slot.
+    repo = resident_conversation_stream.get_repository()
+    repo.commit_user_message(member, repo.stored_message(member, "msg_00000000000001c1"))
     run("CancelInput", {"resident_id": member, "message_id": "msg_00000000000001c1"}, actor="sample_admin").raise_for_error()
     _say(member, "msg_00000000000001d3", ASKS, reply_to_message_id="msg_00000000000001c1")
     _say(member, "msg_00000000000001c9", "先别管了", role="user", author_id="sample_admin")

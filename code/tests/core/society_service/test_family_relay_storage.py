@@ -20,8 +20,8 @@ def test_purge_clears_owned_rows(input_delivery, scope):
     store.family_relays.register_continue(lineage, owner, "m")
     with store.database.transaction() as c:
         c.execute(
-            "INSERT INTO family_chat_inputs(facade_id,message_id) VALUES(%s,'m')",
-            (owner,),
+            "INSERT INTO family_chat_inputs(facade_id,message_id,solo_member_id) VALUES(%s,'m',%s)",
+            (owner, owner),
         )
         if scope == "lineage":
             relay_storage.purge_lineage(c, lineage)
@@ -41,20 +41,14 @@ def test_family_deletion_record_is_purged_only_after_its_publication(input_deliv
     rid = "family_123456789abc"
     with store.database.transaction() as c:
         c.execute(
-            """INSERT INTO families(family_id,lineage_id,title,goal,resource_id,created_at,updated_at,deleted_at)
-            VALUES('fbi_retired',%s,'gone','',%s,now(),now(),'2026-01-01T00:00:00Z')""",
-            (lineage, rid),
-        )
-        desc = {
-            "resource_id": rid,
-            "status": "deleted",
-            "deleted_at": "2025-01-01T00:00:00Z",
-        }
-        storage.confirm_deletions(c, [desc])
-        assert c.execute(
-            "SELECT 1 FROM families WHERE resource_id=%s", (rid,)
-        ).fetchone()
-        storage.confirm_deletions(c, [{**desc, "deleted_at": "2026-01-01T00:00:00Z"}])
-        assert not c.execute(
-            "SELECT 1 FROM families WHERE resource_id=%s", (rid,)
-        ).fetchone()
+            """INSERT INTO families(family_id,lineage_id,title,goal,resource_id,created_at,updated_at)
+               VALUES('fbi_retired',%s,'gone','',%s,now(),now())""", (lineage, rid))
+        from management_common.state import deletions
+        # The live row and its durable deletion evidence change in the same commit.
+        storage.store_program(c, lineage, {}, "2026-01-01T00:00:00Z", actor="CASE-A")
+        receipt = deletions.get(c, "family", rid)
+        assert receipt["parent_id"] == lineage and receipt["deleted_by"] == "CASE-A"
+        assert not c.execute("SELECT 1 FROM families WHERE resource_id=%s", (rid,)).fetchone()
+    with store.database.transaction() as c:
+        storage.store_program(c, lineage, {}, "2026-01-02T00:00:00Z", actor="CASE-B")
+        assert deletions.get(c, "family", rid) == receipt

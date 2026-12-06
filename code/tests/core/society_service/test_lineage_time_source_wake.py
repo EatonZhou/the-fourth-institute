@@ -186,7 +186,7 @@ def test_short_future_wake_uses_registered_deadline(monkeypatch, seconds) -> Non
     due = Clock.now(timezone.utc) + timedelta(seconds=seconds)
     lineage_id = "lineage_aaaaaaaaaaaa"
     coordinator = _coordinator(reconcile_all=lambda: {"wake_lineages": {lineage_id: due.isoformat()}})
-    monkeypatch.setattr(scheduling, "datetime", Clock)
+    monkeypatch.setattr(scheduling, "utc_now", lambda: Clock.now(timezone.utc))
     start = time.monotonic()
     coordinator._reconcile()
     scheduled = coordinator._lineage_wakes[lineage_id]

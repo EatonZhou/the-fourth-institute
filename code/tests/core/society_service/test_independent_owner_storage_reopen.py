@@ -34,8 +34,8 @@ def test_domain_owned_descriptor_and_execution_survive_reopen_without_aggregate_
     before = lineage_aggregate.read_lineage_state(created["lineage_id"])
     descriptors = CollaborationDescriptorStore()
     record = descriptors.put({"schema": "tfi.collaboration-descriptor", "resource_id": created["lineage_id"],
-                              "title": "external descriptor v1", "summary": "descriptor-only", "status": "active",
-                              "project_ids": [], "relations": [], "attributes": {}, "created_at": "", "updated_at": "", "deleted_at": ""})
+                              "title": "external descriptor v1", "summary": "descriptor-only",
+                              "project_ids": [], "relations": [], "attributes": {}, "created_at": "", "updated_at": ""})
     execution = AgentDataStore()
     execution.begin_execution(execution_id="round6-isolated-execution", agent_id="resident_666666666666",
                               actor_ref="fixture-owner", provider="codex", started_at="2026-09-12T00:00:00Z")

@@ -12,7 +12,7 @@ import pytest
 from management_portal.society_service import service_invocation_domain as domain
 from management_portal.society_service.service_invocation_store import ServiceInvocationStore
 from management_portal.runtime.service_invocation_contract import ServiceInvocationConflict, batch_manifest
-from tests.support.shared_search_invocation_test_support import job, runtime
+from tests.support.shared_search_invocation_test_support import activate_search, job, runtime
 
 
 def seeded_plan(runtime, states, selected=None):
@@ -176,7 +176,7 @@ def test_terminal_parent_rechecks_generation_and_fence_without_execution_reads(r
         if not changed:
             changed = True
             if control == "refresh":
-                seeded_plan(runtime, ["prepared"] * 3, job(generation=2))
+                seeded_plan(runtime, ["prepared"] * 3, activate_search(job(generation=2)))
             else:
                 self.cancel(selected, surface, deleted=control == "delete")
         return result

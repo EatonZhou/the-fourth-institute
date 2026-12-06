@@ -125,6 +125,10 @@ class ResidentRecords:
         return facts.project()
 
     @request_cached
+    def _forget_record(self, resident_id):
+        with self._record_cache_lock:
+            self._record_cache.pop(resident_id, None)
+
     def resident_record(self, resident_id: str, *, include_deleted: bool = False) -> dict[str, Any]:
         # A writer or a caller already pinned to a database snapshot must see only
         # that transaction. Deleted history is read from the permanent ledger.
@@ -406,11 +410,7 @@ class ResidentRecords:
                     connection, resident_id, residents_from_rows(connection, [row])[0],
                 )
             # An immediate registration read on this server can precede LISTEN delivery.
-            def invalidate_committed_record():
-                with self._record_cache_lock:
-                    self._record_cache.pop(resident_id, None)
-
-            self.database.after_commit(invalidate_committed_record)
+            self.database.after_commit(lambda: self._forget_record(resident_id))
             return record["registration_state"]
         return self.database.write(write)
 
@@ -458,6 +458,8 @@ class ResidentRecords:
             raise ValueError('Resident deletion requires identity and deleted_at')
 
         def write(connection: Any) -> list[str]:
+            from management_common.directory.cleanup_store import get_directory_cleanup_store
+            get_directory_cleanup_store().lock(connection)
             workspace_paths = []
             for record in sorted(values, key=lambda value: value['resident_id']):
                 rid = record['resident_id']
@@ -497,6 +499,7 @@ class ResidentRecords:
                     remove_graph_objects(connection, lid, [rid], actor=actor, at=record["deleted_at"], include_residents=True)
                     connection.execute("DELETE FROM resident_creation_operations WHERE operation_json->>'resident_id'=%s", (rid,))
                     connection.execute("DELETE FROM residents WHERE resident_id=%s", (rid,))
+                    self.database.after_commit(lambda rid=rid: self._forget_record(rid))
             return list(dict.fromkeys(workspace_paths))
         return self.database.write(write)
 

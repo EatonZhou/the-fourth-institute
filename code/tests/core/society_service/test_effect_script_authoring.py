@@ -57,7 +57,9 @@ def test_candidate_review_cancellation_and_runtime_boundary(lineage):
     assert 'script_draft' not in component(lineage,eid)['config']
 
 
-def test_template_confirm_publish_install_and_apply(lineage):
+def test_template_confirm_publish_install_and_apply(lineage, monkeypatch):
+    from management_portal.society_service.templates import marketplace
+    monkeypatch.setattr(marketplace, "is_admin", lambda actor: False)
     spec={'kind':'structure','title':'Reviewed duty','parameters':[],'body':{
         'roles':[{'key':'target','from':'target'}],
         'components':[{'key':'work','kind':'effect','config':{'script_draft':{

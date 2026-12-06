@@ -174,4 +174,5 @@ def test_stale_or_deleted_resource_ack_cannot_publish_registration_ready(registr
             store.resident_record(resident_id)
         historical = store.resident_record(resident_id, include_deleted=True)
         assert historical["deleted_at"]
-        assert historical["registration_state"] == "resource_pending"
+        assert "registration_state" not in historical
+        assert not store.resident_resource_projection_pending(resident_id)

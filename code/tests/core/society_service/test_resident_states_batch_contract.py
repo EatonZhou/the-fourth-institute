@@ -19,6 +19,13 @@ from management_portal.society_service.family import activity as family_activity
 from tests.support.database_test_support import guard_queries
 
 
+def roster_database(execute):
+    from management_common.portal.database import portal_database
+    db = portal_database(schema="society")
+    return SimpleNamespace(schema=db.schema, dsn=db.dsn, _current_connection=lambda: None,
+                           read=lambda: nullcontext(SimpleNamespace(execute=execute)))
+
+
 @pytest.mark.parametrize('allowed', [True, False])
 def test_state_batch_resolves_each_residents_backend_capabilities(monkeypatch, allowed):
     """批量状态按各 Resident 的后端解析可用操作
@@ -57,7 +64,11 @@ def test_state_batch_resolves_each_residents_backend_capabilities(monkeypatch, a
 def test_membership_projection_reads_generic_facades_and_expires_between_requests(monkeypatch):
     """状态读取按 Family 角色识别门面，下一次读取重新判断成员"""
     facade_id, member_id = 'resident_111111111111', 'resident_222222222222'
-    records = [{'facade_id': facade_id, 'member_id': member_id}]
+    records = [{'family_id': 'fbi_roster', 'facade_id': facade_id, 'member_id': member_id}]
+    from management_common.state.notifications import GenerationClock
+    clock = GenerationClock()
+    clock._healthy()
+    monkeypatch.setattr(family_facade, 'generations', lambda dsn: clock)
     calls = []
 
     def execute(statement, params):
@@ -66,7 +77,7 @@ def test_membership_projection_reads_generic_facades_and_expires_between_request
         return SimpleNamespace(fetchall=lambda: list(records))
 
     monkeypatch.setattr(family_facade, 'get_lineage_data_store', lambda: SimpleNamespace(
-        database=SimpleNamespace(read=lambda: nullcontext(SimpleNamespace(execute=execute))),
+        database=roster_database(execute),
     ))
     facade, member = {'resident_id': facade_id}, {'resident_id': member_id}
     ids = [facade_id, member_id]
@@ -77,10 +88,12 @@ def test_membership_projection_reads_generic_facades_and_expires_between_request
         assert family_facade.relay_target_ids(facade) == [member_id]
         assert calls == [ids]
     records[0]['member_id'] = None
+    clock._receive(f'{family_facade.get_lineage_data_store().database.schema}:family:fbi_roster')
     with family_facade.membership_projection(ids):
         assert family_facade.is_facade(facade)
         assert family_facade.relay_target_ids(facade) == []
     records.clear()
+    clock._receive(f'{family_facade.get_lineage_data_store().database.schema}:family:fbi_roster')
     with family_facade.membership_projection(ids):
         assert not family_facade.is_facade(facade)
     assert calls == [ids, ids, ids]
@@ -103,6 +116,8 @@ def test_state_batch_reuses_visible_records_for_family_and_controls(monkeypatch,
     records[staged] = {'resident_id': staged, 'lineage_id': 'lineage_111111111111', 'registration_state': 'resource_pending'}
     records[deleted] = {'resident_id': deleted, 'deleted_at': '2026-10-08T00:00:00Z'}
     reads, state_reads, access_reads, permission_reads = [], [], [], []
+    from management_common.state.notifications import GenerationCache
+    monkeypatch.setattr(family_facade, "_display_rosters", GenerationCache())
     membership_reads = []
 
     def read_memberships(statement, params):
@@ -111,7 +126,7 @@ def test_state_batch_reuses_visible_records_for_family_and_controls(monkeypatch,
         return SimpleNamespace(fetchall=lambda: [])
 
     monkeypatch.setattr(family_facade, 'get_lineage_data_store', lambda: SimpleNamespace(
-        database=SimpleNamespace(read=lambda: nullcontext(SimpleNamespace(execute=read_memberships))),
+        database=roster_database(read_memberships),
     ))
     monkeypatch.setattr(resident_access, 'actor_can_manage_residents',
                         lambda actor: permission_reads.append(actor) or True)
@@ -354,13 +369,13 @@ def test_nested_activity_batches_facade_checks_and_counts_shared_worker_once(mon
 
     def rosters(connection, ids):
         reads.append(set(ids))
-        return {rid: members[rid] for rid in ids if rid in members}
+        return {rid: (rid, members[rid]) for rid in ids if rid in members}
 
-    store = SimpleNamespace(database=SimpleNamespace(read=lambda: nullcontext(None)),
+    store = SimpleNamespace(database=roster_database(None),
                             resident_identity_records=lambda ids: [records[rid] for rid in ids])
     monkeypatch.setattr(family_activity, 'get_lineage_data_store', lambda: store)
     monkeypatch.setattr(family_facade, 'get_lineage_data_store', lambda: store)
-    monkeypatch.setattr(facade_members, 'read_many', rosters)
+    monkeypatch.setattr(facade_members, 'read_rosters', rosters)
     monkeypatch.setattr(facade_members, 'read', lambda *_: pytest.fail('per-member query'))
     monkeypatch.setattr(family_facade, 'activity_participants', lambda conn, ids: {fid: members[fid] for fid in ids})
     states = {root: {'state': {'work_state': 'idle'}}, inner: {'state': {'work_state': 'queued'}},

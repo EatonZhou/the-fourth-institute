@@ -1254,6 +1254,7 @@ def test_facade_viewers_hear_when_a_member_works_on_a_relayed_message(monkeypatc
     monkeypatch.setattr(family_facade, "projection_targets", lambda item: ["resident_ffffffffffff"] if item is event else [])
     relay = ResidentConversationEventRelay(object(), Publisher())
     relay._publish(event)
+    relay._publish_facade_projections(relay._callbacks.get_nowait())
 
     assert [subject for subject, _ in published] == [
         f"portal.resident.changed.{MEMBER}.conversation",
@@ -1267,6 +1268,7 @@ def test_facade_viewers_hear_when_a_member_works_on_a_relayed_message(monkeypatc
     monkeypatch.setattr(family_facade, "projection_targets", broken)
     published.clear()
     relay._publish(event)
+    relay._publish_facade_projections(relay._callbacks.get_nowait())
     assert len(published) == 1
 
 

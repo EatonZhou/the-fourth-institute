@@ -282,7 +282,7 @@ class ResidentLifecycleOperations:
                 phase=steps[i]["kind"] if i < len(steps) else "finalizing",
                 completed_steps=i,
                 total_steps=len(steps),
-                retry_at=epoch_seconds(row["next_attempt_at"]) or None,
+                retry_at=epoch_seconds(row["next_attempt_at"]) if error else None,
             )
         return result
 

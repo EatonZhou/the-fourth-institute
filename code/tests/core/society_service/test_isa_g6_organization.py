@@ -47,7 +47,9 @@ def test_project_deletion_prepares_all_lineages_before_unregistering(monkeypatch
     from management_common.directory.cleanup_store import get_directory_cleanup_store
     from management_portal.resources.registry_store import get_registry_store
     assert get_directory_cleanup_store().status(owner_id="Example") == []
-    assert get_registry_store().get('project_deletions', 'Example') is None
+    from management_common.state import deletions
+    with get_registry_store().database.read() as conn:
+        assert deletions.get(conn, "project", "Example") is None
     assert project_domain.project_registry.load()["projects"][0]["id"] == "Example"
 
 

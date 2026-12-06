@@ -132,6 +132,8 @@ def refresh_resident_workspace_document(record: dict[str, Any]) -> None:
 
 
 def ensure_resident_workspace(record: dict, *, folder: Path | None = None) -> None:
+    if record.get("deleted_at"):
+        raise KeyError("resident not found")
     resident_backend.validate_resident_session_identity(record)
     if folder is not None:
         # Creation supplies a private staging directory. Documents describe
@@ -413,7 +415,7 @@ def prepare_resident_lineage_deletion(resident_id: str, actor: str):
         operation="resident.delete",
     ):
         participants = [resident_domain_common.record_resident_id(item) for item in lineage_registry_records_locked(lineage_id)]
-        with invariant_locks.resident_deletion_locks(participants, operation="resident.delete"):
+        with invariant_locks.resident_deletion_locks(participants, operation="resident.delete", transactional=False):
             previous = retry_deleted_resident(resident_id, actor)
             if previous is not None:
                 yield lambda: previous

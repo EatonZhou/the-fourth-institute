@@ -5,7 +5,7 @@
 from tests.support import society_publication_test_support as pub
 
 from tests.support.team_workflow_test_support import team  # noqa: F401 - fixture dependencies
-from tests.support.family_mailbox_projection_test_support import _messages, _nest, _run_group, grouped_family
+from tests.support.family_mailbox_projection_test_support import _messages, _run_group, grouped_family, make_grouped_family
 from copy import deepcopy
 import uuid
 
@@ -45,10 +45,10 @@ def test_finalization_error_follows_active_member_into_facade(grouped_family, mo
 
 
 @pytest.mark.parametrize("nested", [False, True], ids=["direct", "nested"])
-def test_running_group_projects_relay_reply_progress_and_runtime(grouped_family, nested, monkeypatch):
+def test_running_group_projects_relay_reply_progress_and_runtime(team, nested):
     """真实合并输入运行后，原请求保留原成员 ID，并显示组的回复和执行进度。"""
-    case = grouped_family
-    inner_id = _nest(case) if nested else None
+    case = make_grouped_family(team, nested)
+    inner_id = team.source["resident_id"] if nested else None
     reply = _run_group(case)
     messages = _messages(case)
     request = next(item for item in messages if item["message_id"] == case.requests[0]["message_id"])
@@ -81,32 +81,6 @@ def test_running_group_projects_relay_reply_progress_and_runtime(grouped_family,
     assert looked_up["author_id"] == case.facade_id
     assert looked_up["reply_to_message_id"] in {item["message_id"] for item in case.requests}
 
-    # complete_relay is called below intake in this storage fixture. Supply
-    # intake's immutable forward marks at the metadata boundary. Group
-    # membership and reverse-link validation still read the real PG owners.
-    links = family_facade.relay_links(case.facade)
-    marks = []
-    for request, original_id in zip(case.requests, case.originals):
-        request_id = request["message_id"]
-        if inner_id:
-            inner_message = links[request_id]["message_id"]
-            marks.append((inner_id, inner_message, family_facade.relay_mark(case.facade_id, request_id)))
-            source = (inner_id, inner_message)
-        else:
-            source = (case.facade_id, request_id)
-        marks.append((case.member_id, original_id, family_facade.relay_mark(*source)))
-    metadata = {(resident_id, message_id): business_ref for resident_id, message_id, business_ref in marks}
-    repository_type = type(case.repository)
-    original_business_ref = repository_type.message_business_ref
-
-    def business_ref(self, resident_id, message_id):
-        if (resident_id, message_id) in metadata:
-            return metadata[(resident_id, message_id)]
-        return original_business_ref(self, resident_id, message_id)
-
-    monkeypatch.setattr(repository_type, "message_business_ref", business_ref)
-    for resident_id, message_id in metadata:
-        family_facade._UNMARKED.pop((resident_id, message_id), None)
     targets = family_facade.projection_targets({
         "resident_id": case.member_id,
         "event_type": resident_conversation_records.MESSAGE_APPENDED,

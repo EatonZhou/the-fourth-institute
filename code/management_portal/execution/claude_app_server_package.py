@@ -55,6 +55,7 @@ MODULES = {
     "management_common/postgres": (
         "advisory_sessions",
         "commit_observation",
+        "connections",
         "database",
     ),
     "management_common/process": (
@@ -66,6 +67,10 @@ MODULES = {
     ),
     "management_common/service": (
         "components",
+    ),
+    "management_common/state": (
+        "notifications",
+        "registry",
     ),
     "management_common/site": (
         "config",

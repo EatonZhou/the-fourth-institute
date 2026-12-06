@@ -67,10 +67,12 @@ def test_assignment_callback_failure_never_delivers(
                      PermissionError("preparation denied") if preparation_failure == "forbidden" else
                      InstructionError("instruction.in_progress", "preparation executing", http_status=409))
         assignment.ensure.side_effect = [transient, assignment.identity]
-        def wait(_delay):
+        def wait(cursor, **kwargs):
             nonlocal stopped
             stopped = preparation_failure == "cancelled"
-        monkeypatch.setattr(resident_handoff.time, "sleep", wait)
+            return [object()], cursor + 1
+        monkeypatch.setattr(resident_handoff, "get_notification_hub",
+                            lambda: SimpleNamespace(sequence=0, wait=wait))
 
     expected_error = (PermissionError if preparation_failure == "forbidden" else
                       InterruptedError if preparation_failure == "cancelled" else error_type)

@@ -16,6 +16,15 @@ from management_portal.society_service.family import facade as family_facade, ro
 from tests.support.isa_test_support import ACTOR
 
 
+def freeze_request(facade, message):
+    from management_portal.society_service.family import chat_storage
+    from management_portal.society_service.state_store import get_lineage_data_store
+
+    get_lineage_data_store().database.write(lambda conn: chat_storage.capture(
+        conn, facade["resident_id"], message["author_id"], message["message_id"]))
+    return message
+
+
 def test_preferences_are_personal_and_controls_are_independent(family_chat):
     from management_portal.society_service.family import chat_preferences as p
     f, m = family_chat
@@ -107,7 +116,7 @@ def test_direct_route_and_relay_validation_respect_solo_and_mute(family_chat, mo
     f, m = family_chat
     monkeypatch.setattr(routing_policy, 'quoted_member', lambda *a: '')
     p.change(f['resident_id'], ACTOR, m, 'solo', True)
-    msg = {'message_id': 'msg_direct', 'author_id': ACTOR}
+    msg = freeze_request(f, {'message_id': 'msg_direct', 'author_id': ACTOR})
     assert family_facade.direct_member(f, msg) == m
     p.validate_target(f, msg, m)
     with pytest.raises(ValueError, match='Solo/Mute'):
@@ -115,10 +124,10 @@ def test_direct_route_and_relay_validation_respect_solo_and_mute(family_chat, mo
     # Later Mute cannot change this input's frozen destination, nor override Solo.
     p.change(f['resident_id'], ACTOR, m, 'mute', True)
     p.validate_target(f, msg, m)
-    p.validate_target(f, {**msg, 'message_id':'msg_new_solo'}, m)
+    p.validate_target(f, freeze_request(f, {**msg, 'message_id':'msg_new_solo'}), m)
     p.change(f['resident_id'], ACTOR, m, 'solo', False)
     with pytest.raises(ValueError, match='Solo/Mute'):
-        p.validate_target(f, {**msg, 'message_id':'msg_new'}, m)
+        p.validate_target(f, freeze_request(f, {**msg, 'message_id':'msg_new'}), m)
 
 def test_real_admission_freezes_routing_and_projection_uses_viewer(family_chat):
     from management_portal.society_service.family import chat_preferences as p; from management_portal.society_service.resident import domain as resident_domain, conversation_stream as resident_conversation_stream, protocol as resident_protocol
@@ -157,12 +166,12 @@ def test_mute_allows_explicit_quote_but_blocks_automatic_continuation(family_cha
     p.change(f['resident_id'], ACTOR, m, 'mute', True)
     monkeypatch.setattr(routing_policy, 'quoted_member', lambda *_: '')
     monkeypatch.setattr(routing_policy, 'continued_member', lambda *_: m)
-    msg = {'message_id':'msg_auto', 'author_id':ACTOR}
+    msg = freeze_request(f, {'message_id':'msg_auto', 'author_id':ACTOR})
     assert family_facade.direct_member(f, msg) == ''
     with pytest.raises(ValueError, match='Mute'):
         p.validate_target(f, msg, m)
     monkeypatch.setattr(routing_policy, 'quoted_member', lambda *_: m)
-    explicit = {**msg, 'message_id':'msg_explicit'}
+    explicit = freeze_request(f, {**msg, 'message_id':'msg_explicit'})
     assert family_facade.direct_member(f, explicit) == m
     p.validate_target(f, explicit, m)
 

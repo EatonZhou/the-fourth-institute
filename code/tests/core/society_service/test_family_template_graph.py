@@ -13,7 +13,9 @@ from tests.support.isa_test_support import ok
 from tests.support.family_familize_test_support import lineage, charters, future_creation_store, resident, graph  # noqa: F401
 
 
-def test_family_recipe_graph_saves_installs_and_survives_reconciliation(lineage, charters):
+def test_family_recipe_graph_saves_installs_and_survives_reconciliation(lineage, charters, monkeypatch):
+    from management_portal.society_service.templates import marketplace
+    monkeypatch.setattr(marketplace, "is_admin", lambda actor: False)
     source = next(t for t in ok('ListTemplates')['templates'] if t.get('builtin_key') == 'family')
     assert 'graph' not in source['editor']  # The shelf does not load every full graph.
     before = graph(lineage)

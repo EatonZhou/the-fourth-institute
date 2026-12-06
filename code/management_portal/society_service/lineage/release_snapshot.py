@@ -66,6 +66,21 @@ def install(connection, lineage_schema: str) -> None:
             sql.Identifier(lineage_schema, sources.get(view, view)),
         )
         _install_view(connection, schema, view, select)
+    # Existing SQL consumers can depend on the old view's named columns.
+    # Keep those column types when replacing its retired source and executor.
+    legacy = sql.Identifier(schema, "lineage_resident_nodes")
+    existing = connection.execute("SELECT to_regclass(%s) AS view", (legacy.as_string(),)).fetchone()
+    if existing["view"]:
+        columns = connection.execute(
+            "SELECT attname FROM pg_attribute WHERE attrelid=%s::regclass AND attnum>0 AND NOT attisdropped ORDER BY attnum",
+            (legacy.as_string(),),
+        ).fetchall()
+        names = [row["attname"] for row in columns]
+        if names in (["node_id", "origin_seed_id"], ["node_id", "origin_seed_id", "operator_executor_json"]):
+            executor = sql.SQL(", NULL::jsonb AS operator_executor_json") if len(names) == 3 else sql.SQL("")
+            _install_view(connection, schema, "lineage_resident_nodes",
+                          sql.SQL("SELECT node_id, NULL::text AS origin_seed_id{} FROM {} WHERE node_type='resident'")
+                          .format(executor, sql.Identifier(lineage_schema, "lineage_nodes")))
     _install_view(connection, schema, "resident_creation_operations", sql.SQL("""
         SELECT lineage_id, creation_key, jsonb_build_object('resident_id', operation_json->>'resident_id') AS operation_json
         FROM {} WHERE starts_with(creation_key, 'personal-phone-assistant:')

@@ -17,12 +17,12 @@ def test_listing_excludes_retained_reference_to_deleted_identity(future_creation
     project, child = family('Project'), family('Child')
     make_project_graph(project['lineage_id'])
     store = resident_catalog.get_catalog().state_store
-    # An interrupted/older projection may retain the reference, while deletion
-    # truth lives only on residents. Keep that history to exercise both readers.
+    # Physical deletion retires references while preserving the identity receipt.
     store.remove_residents([{'resident_id': child['resident_id'],
                             'deleted_at': '2026-11-05T00:00:00Z', 'deleted_by': 'sample_admin'}])
     with store.database.read() as db:
-        assert db.execute('SELECT 1 FROM lineage_node_references WHERE lineage_id=%s AND node_id=%s',
+        assert store.resident_deletion(child['resident_id'])
+        assert not db.execute('SELECT 1 FROM lineage_node_references WHERE lineage_id=%s AND node_id=%s',
                           (project['lineage_id'], child['resident_id'])).fetchone()
     ids = [project['lineage_id'], child['lineage_id']]
     summaries = store.lineage_listing_graph_summaries(ids)

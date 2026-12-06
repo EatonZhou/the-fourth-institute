@@ -765,6 +765,10 @@ def test_similar_failed_message_accepts_a_new_retry_job_generation(
     resident_record: dict[str, object],
 ) -> None:
     """失败后收到相同内容时创建新执行并清除旧轮状态"""
+    from management_portal.execution.contracts import ExecutionRequest
+    prepared = ExecutionRequest(execution_id="execution-" + "b" * 24, agent_id=resident_record["resident_id"], actor="CASE-A",
+                                provider="codex", service_type="agent_session", operation="turn",
+                                prompt="opaque").to_payload()
     failed = {
 
         "user_message_id": "message_failed_previous_generation",
@@ -776,15 +780,14 @@ def test_similar_failed_message_accepts_a_new_retry_job_generation(
         "error": "previous attempt failed",
         "finished_at": "2026-07-29T12:00:00Z",
         "updated_at": "2026-07-29T12:00:00Z",
-        "execution_id": "execution-previous-attempt",
-        'execution_id': "execution-previous-attempt",
-        "execution_request": {"execution_id": "execution-previous-attempt"},
+        "execution_id": "execution-" + "b" * 24,
+        "execution_request": prepared,
         "failure_message_id": "runtime-error-job_failed_previous_generation",
         "failure_message_persisted_at": "2026-07-29T12:00:00Z",
         "continuation_id": "resident-continuation:previous-attempt",
         "continuation_started_at": "2026-07-29T11:59:00Z",
         "completion_applied_at": "2026-07-29T12:00:00Z",
-        "completion_applied_execution_id": "execution-previous-attempt",
+        "completion_applied_execution_id": "execution-" + "b" * 24,
         "queue": [],
      "submitted_at": "2026-10-14T00:00:00Z"}
     resident_execution_work.write(resident_record, failed)
@@ -820,7 +823,7 @@ def test_similar_failed_message_accepts_a_new_retry_job_generation(
     assert stored['execution_id'] == message_id
     assert stored["execution_id"] == message_id
     assert not stored.get("submitted_at")
-    assert stored['execution_id'] != "execution-previous-attempt"
+    assert stored['execution_id'] != "execution-" + "b" * 24
     assert stored.get("execution_request", {}).get("execution_id") != (
         "execution-previous-attempt"
     )

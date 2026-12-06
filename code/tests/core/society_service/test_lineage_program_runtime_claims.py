@@ -915,14 +915,19 @@ def test_reservation_uses_its_assigned_instruction(lineage_id):
                   (lineage_id,))
         c.execute("INSERT INTO lineage_edges(edge_id,lineage_id,edge_type,source_node_id,target_node_id) "
                   "VALUES(%s,%s,'route','source','source')", (wire, lineage_id))
-    first = delivery_budget.reserve(lineage_id, wire, mid, None)
-    assert delivery_budget.reserve(lineage_id, wire, mid, None)["instruction_id"] == first["instruction_id"]
+    own, foreign = "inst_lin_0123456789abcdef0123", "inst_lin_0123456789abcdef0124"
+    route = f"route:{lineage_id}:{wire}"
     with db.transaction() as c:
         statement = """INSERT INTO instruction_executions(instruction_id,instruction,scope_kind,scope_id,
-            caller,entry,request_key,fingerprint,status,created_at,updated_at,references_json,error_json)
-            VALUES(%s,'DeliverMessage','caller',%s,%s,'lineage',%s,'fp','failed',now(),now(),'{}',
+            caller,entry,request_key,recovery_key,fingerprint,status,created_at,updated_at,references_json,error_json)
+            VALUES(%s,'DeliverMessage','caller',%s,%s,'lineage',%s,%s,'fp','failed',now(),now(),'{}',
             '{"commit_state":"not_committed"}')"""
-        c.execute(statement, ("inst_lin_0123456789abcdef0123", "other", "other", "lineage-delivery:" + mid))
-        assert delivery_budget.reservation_outcome(c, lineage_id, wire, mid) == "held"
-        c.execute(statement, (first["instruction_id"], "sender", "sender", "lineage-delivery:" + mid))
-        assert delivery_budget.reservation_outcome(c, lineage_id, wire, mid) == "release"
+        for identity, actor, key in ((own, "sender", route), (foreign, "other", route + "_other")):
+            c.execute(statement, (identity, actor, actor, "lineage-delivery:" + mid, key))
+        delivery_budget.admit(c, lineage_id, wire, 1)
+    assert delivery_budget.views(lineage_id, {wire: {"max_messages": 1}})[wire]["remaining_messages"] == 0
+    delivery_budget.forget(lineage_id, {wire})
+    with db.read() as c:
+        rows = c.execute("SELECT instruction_id,recovery_key FROM instruction_executions WHERE instruction_id=ANY(%s)",
+                         ([own, foreign],)).fetchall()
+    assert {row["instruction_id"]: row["recovery_key"] for row in rows} == {own: "", foreign: route + "_other"}

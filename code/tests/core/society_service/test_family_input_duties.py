@@ -1,6 +1,5 @@
 """Isolated PostgreSQL evidence for Family event registration, migration and deadlines."""
 
-import json
 import os
 
 import psycopg
@@ -11,15 +10,18 @@ from psycopg.types.json import Jsonb
 
 from management_portal.society_service.family import maintenance_store as store
 from management_portal.society_service.templates.family_duty_sources import emit
+from management_portal.society_service import background_tasks as jobs
+from management_portal.society_service.publication_tasks import run_inline
 
 
 @pytest.fixture
 def db():
+    jobs.store.install()
     with psycopg.connect(os.environ["PORTAL_POSTGRES_TEST_DSN"], row_factory=dict_row) as c:
         c.execute("CREATE SCHEMA duty_test")
         c.execute("SET LOCAL search_path=duty_test")
         c.execute(
-            "CREATE TABLE families(family_id text PRIMARY KEY,lineage_id text,deleted_at timestamptz,personal_ama_id text,review_interval_seconds int)"
+            "CREATE TABLE families(family_id text PRIMARY KEY,lineage_id text,deleted_at timestamptz,personal_ama_id text,review_interval_seconds int,policy_review_seconds int,policy_enabled text[])"
         )
         c.execute(
             "CREATE TABLE family_residents(family_id text,resident_id text,role text,PRIMARY KEY(family_id,resident_id))"
@@ -39,7 +41,11 @@ def db():
 
 
 def count(c, kind):
-    return c.execute("SELECT count(*) AS n FROM family_input_duties WHERE kind=%s", (kind,)).fetchone()["n"]
+    return c.execute(
+        f"SELECT count(*) AS n FROM {jobs.table()} WHERE kind=%s AND subject=%s "
+        f"AND payload->'key'->>3=%s AND state IN {jobs.ACTIVE}",
+        (jobs.DUTY, "fbi_0", kind),
+    ).fetchone()["n"]
 
 
 def test_indexed_point_check_and_terminal_removal(db):
@@ -49,59 +55,36 @@ def test_indexed_point_check_and_terminal_removal(db):
         store.observe(db, "resident_0", str(n), "queued")
     store.observe(db, "resident_0", "507", "queued")
     assert count(db, "recovery") == 1000
-    db.execute("ANALYZE family_input_duties")
-    explain = db.execute(
-        "EXPLAIN (ANALYZE,BUFFERS,FORMAT JSON) SELECT attempts FROM family_input_duties WHERE " + store.KEY,
-        ("fbi_0", "resident_0", "507", "recovery"),
-    ).fetchone()["QUERY PLAN"][0]["Plan"]
-    assert explain["Actual Rows"] == 1 and "Index" in explain["Node Type"]
-    print(
-        json.dumps(
-            {
-                k: v
-                for k, v in explain.items()
-                if k
-                in {
-                    "Actual Rows",
-                    "Index Name",
-                    "Node Type",
-                    "Shared Hit Blocks",
-                    "Shared Read Blocks",
-                    "Index Cond",
-                }
-            }
-        )
-    )
-    update = db.execute(
-        "EXPLAIN (ANALYZE,BUFFERS,FORMAT JSON) UPDATE family_input_duties "
-        "SET due_at=now() WHERE " + store.KEY,
-        ("fbi_0", "resident_0", "507", "recovery"),
-    ).fetchone()["QUERY PLAN"][0]["Plan"]
-    child = update["Plans"][0]
-    assert child["Actual Rows"] == 1 and child["Index Name"] == "family_input_duties_pkey"
-    print(
-        json.dumps(
-            {
-                "operation": "point_update",
-                "rows": child["Actual Rows"],
-                "index": child["Index Name"],
-                "shared_hits": update["Shared Hit Blocks"],
-            }
-        )
-    )
+    key = ("fbi_0", "resident_0", "507", "recovery")
+    task_id = jobs.current(db, jobs.DUTY, key)["task_id"]
+    db.execute(f"ANALYZE {jobs.table()}")
+    for statement in ("SELECT attempts FROM", "UPDATE"):
+        operation = (f"SELECT attempts FROM {jobs.table()}" if statement.startswith("SELECT")
+                     else f"UPDATE {jobs.table()} SET next_attempt_at=now()")
+        plan = db.execute("EXPLAIN (ANALYZE,BUFFERS,FORMAT JSON) " + operation +
+                          " WHERE kind=%s AND task_id=%s", (jobs.DUTY, task_id)).fetchone()["QUERY PLAN"][0]["Plan"]
+        scan = plan["Plans"][0] if "Plans" in plan else plan
+        assert scan["Actual Rows"] == 1 and "Index" in scan["Node Type"]
+        assert "task_id" in scan["Index Cond"]
+
+    def claim(identifier, *, expired=False):
+        return jobs.store.claim_one(db, "duty-test", jobs.DUTY, identifier,
+                                    owner_service="SocietyService", lease_seconds=90, expired=expired)
+
     store.observe(db, "resident_0", "507", "failed")
-    item = store.claim(db)
-    assert item["message_id"] == "507"
-    store.finish(db, item, "requested")
-    assert store.claim(db) is None
+    attempt = claim(task_id)
+    assert attempt["payload"]["key"] == list(key)
+    assert jobs.store.finish(db, attempt, delay=300)
+    assert claim(task_id) is None
     store.observe(db, "resident_0", "507", "completed")
     assert count(db, "recovery") == 999 and count(db, "review") == 1
     store.observe(db, "resident_0", "508", "cancelled")
     assert count(db, "recovery") == 998
-    db.execute("UPDATE family_input_duties SET expires_at=now()")
-    store.expire(db)
-    assert store.claim(db) is None and count(db, "review") == 0
-
+    review = jobs.current(db, jobs.DUTY, (*key[:3], "review"))
+    db.execute(f"UPDATE {jobs.table()} SET deadline_at=now(), next_attempt_at=now() "
+               "WHERE kind=%s AND task_id=%s", (jobs.DUTY, review["task_id"]))
+    assert jobs.store.finish(db, claim(review["task_id"], expired=True))
+    assert claim(review["task_id"]) is None and count(db, "review") == 0
 
 
 def test_template_size_is_constant():
@@ -137,6 +120,15 @@ from tests.support.family_tasks_test_support import (
 )
 
 
+def advance_duty(database, fid, rid, mid, kind="recovery"):
+    from management_portal.society_service.family.maintenance import run
+
+    with database.read() as c:
+        row = jobs.current(c, jobs.DUTY, (fid, rid, mid, kind))
+    assert row is not None
+    assert run_inline(jobs.DUTY, row["task_id"], run)
+
+
 def test_receipt_events_escalate_and_stop(configured_family, monkeypatch):
     from management_portal.society_service.family import maintenance
     from management_portal.society_service.resident.conversation_stream import get_repository
@@ -165,19 +157,15 @@ def test_receipt_events_escalate_and_stop(configured_family, monkeypatch):
     monkeypatch.setattr(maintenance, "send", deliver)
     monkeypatch.setattr(maintenance, "create_notification", lambda lid, **kw: alerts.append(kw))
     for attempt in range(1, 4):
-        maintenance.drain()
+        advance_duty(database, block["id"], rid, mid)
         assert len(sent) == attempt and not alerts
         assert "${" not in sent[-1]["content_parts"][0]["text"]
         repo.set_input_state(family["steward"], sent[-1]["message_id"], "completed")
-    maintenance.drain()
+    advance_duty(database, block["id"], rid, mid)
     assert len(alerts) == 1 and mid in alerts[0]["message"]
     with database.read() as c:
-        assert not c.execute(
-            "SELECT 1 FROM family_input_duties WHERE resident_id=%s AND message_id=%s", (rid, mid)
-        ).fetchone()
-        assert not c.execute(
-            "SELECT 1 FROM family_recovery_notices WHERE family_id=%s", (block["id"],)
-        ).fetchone()
+        assert not jobs.current(c, jobs.DUTY, (block["id"], rid, mid, "recovery"))
+        assert not jobs.current(c, jobs.NOTICE, (block["id"],))
 
 
 def test_reviewed_failure_requires_reply_after_original_failure():
@@ -219,11 +207,12 @@ def test_review_coalesces_completed_work_and_keeps_other_intervals(configured_fa
     monkeypatch.setattr(repo, "message_business_ref", lambda *args: "")
     monkeypatch.setattr(maintenance.held_infos, "is_info", lambda *args: False)
 
-    def expedite(c):
-        c.execute("DELETE FROM family_input_duties WHERE kind<>'review'")
-        c.execute("UPDATE family_input_duties SET due_at=now()")
-
-    database.write(expedite)
+    reviews = [(block["id"], rid, f"msg_{n + 801:032x}", "review")
+               for n, rid in enumerate(family["members"])]
+    with database.transaction() as c:
+        ids = [jobs.current(c, jobs.DUTY, key)["task_id"] for key in reviews]
+        for key in reviews:
+            store.wake(c, key)
     accepted = []
 
     def receive(family, target, ref, message, policy="enqueue_and_trigger"):
@@ -232,14 +221,21 @@ def test_review_coalesces_completed_work_and_keeps_other_intervals(configured_fa
         repo.set_input_state(target, message["message_id"], "queued")
 
     monkeypatch.setattr(maintenance, "send", receive)
-    maintenance.drain()
+    for task_id in ids:
+        run_inline(jobs.DUTY, task_id, maintenance.run)
+    with database.read() as c:
+        notice, = c.execute(
+            f"SELECT task_id FROM {jobs.table()} WHERE kind=%s AND subject=%s "
+            "AND payload->'key'->>3='review_notice' AND state='queued'",
+            (jobs.DUTY, block["id"]),
+        ).fetchall()
+    assert run_inline(jobs.DUTY, notice["task_id"], maintenance.run)
     assert len(accepted) == 1
     with database.read() as c:
-        rows = c.execute(
-            "SELECT status,due_at,expires_at FROM family_input_duties WHERE kind='review'"
-        ).fetchall()
+        rows = [jobs.store.read_task(c, jobs.DUTY, task_id) for task_id in ids]
     assert len(rows) == 2
-    assert all(row["status"] == "reviewed" and row["due_at"] is None and row["expires_at"] for row in rows)
+    assert all(row["state"] == "succeeded" and row["result_ref"]["status"] == "reviewed"
+               and row["deadline_at"] for row in rows)
 
 
 def test_missing_receipt_and_intake_closes_after_admission(configured_family, monkeypatch):
@@ -266,14 +262,15 @@ def test_missing_receipt_and_intake_closes_after_admission(configured_family, mo
 
     def expedite():
         database.write(
-            lambda c: c.execute("UPDATE family_input_duties SET due_at=now() WHERE message_id=%s", (mid,))
+            lambda c: store.wake(c, (block["id"], rid, mid, "recovery"))
         )
-        maintenance.drain()
+        advance_duty(database, block["id"], rid, mid)
 
+    advance_duty(database, block["id"], rid, "missing")
     expedite()
     assert not sent
     with database.read() as c:
-        assert not c.execute("SELECT 1 FROM family_input_duties WHERE message_id='missing'").fetchone()
+        assert not jobs.current(c, jobs.DUTY, (block["id"], rid, "missing", "recovery"))
     intake[rid] = "closed"
     expedite()
     assert not sent  # The persisted gate has already opened.
@@ -284,7 +281,7 @@ def test_missing_receipt_and_intake_closes_after_admission(configured_family, mo
     assert len(sent) == 1
     repo.set_input_state(rid, mid, "cancelled")
     with database.read() as c:
-        assert not c.execute("SELECT 1 FROM family_input_duties WHERE message_id=%s", (mid,)).fetchone()
+        assert not jobs.current(c, jobs.DUTY, (block["id"], rid, mid, "recovery"))
 
 
 def test_recovery_uses_family_delivery_and_survives_lost_ack(configured_family, monkeypatch):
@@ -305,31 +302,41 @@ def test_recovery_uses_family_delivery_and_survives_lost_ack(configured_family, 
         repo, "state_snapshots", lambda ids: {k: {"state": {"intake_state": "open"}} for k in ids}
     )
     repo.set_input_state(rid, mid, "failed")
-    item = database.write(store.claim)
-    assert maintenance.process(database, item) == "requested"
+    key = (block["id"], rid, mid, "recovery")
     with database.read() as c:
-        notice = c.execute(
-            "SELECT notice_id FROM family_recovery_notices WHERE family_id=%s", (block["id"],)
-        ).fetchone()
+        task = jobs.current(c, jobs.DUTY, key)
+    from management_common.tasks.attempts import attempt_scope
+    def claim(c, owner):
+        return jobs.store.claim_one(c, owner, jobs.DUTY, task["task_id"],
+                                    owner_service="SocietyService", lease_seconds=90)
+
+    first = database.write(lambda c: claim(c, "lost-worker"))
+    # Lose the worker after delivery, before the fenced settlement runs.
+    with monkeypatch.context() as m, attempt_scope(first):
+        real_send = maintenance.send
+        def send_then_crash(*args):
+            real_send(*args)
+            raise ConnectionError("worker lost after admission")
+        m.setattr(maintenance, "send", send_then_crash)
+        with pytest.raises(ConnectionError, match="lost after admission"):
+            maintenance.run(first["task_id"], first["payload"])
+    with database.read() as c:
+        notice = jobs.current(c, jobs.NOTICE, (block["id"],))["payload"]
     target = family["steward"]
     assert repo.message(target, notice["notice_id"])["author_id"] == family["facade"]
     assert repo.message_business_ref(target, notice["notice_id"]) == "duty/family-recovery"
     assert repo.input_state(target, notice["notice_id"])["state"] == "queued"
-    # The worker disappeared between durable mailbox admission and acknowledgement.
-    database.write(
-        lambda c: c.execute("UPDATE family_input_duties SET due_at=now() WHERE message_id=%s", (mid,))
-    )
-    retry = database.write(store.claim)
-    assert retry["lease"] != item["lease"]
-    assert maintenance.process(database, retry) == "waiting"
-    database.write(lambda c: store.finish(c, item, "closed"))
+    with database.transaction() as c:
+        c.execute(f"UPDATE {jobs.table()} SET lease_until=now() WHERE kind=%s AND task_id=%s",
+                  (jobs.DUTY, task["task_id"]))
+        retry = claim(c, "next-worker")
+        assert retry["attempts"] > first["attempts"]
+        assert not jobs.store.finish(c, first)
+    with attempt_scope(retry):
+        monkeypatch.setattr(maintenance, "send", lambda *_: pytest.fail("duplicate recovery notice"))
+        assert maintenance.run(retry["task_id"], retry["payload"]) > 0
     with database.read() as c:
-        assert (
-            c.execute("SELECT lease FROM family_input_duties WHERE message_id=%s", (mid,)).fetchone()[
-                "lease"
-            ]
-            == retry["lease"]
-        )
+        assert jobs.current(c, jobs.DUTY, key)["state"] == "queued"
 
 
 
@@ -359,7 +366,7 @@ def test_completed_recovery_disposition(configured_family, monkeypatch, disposit
     alerts = []
     monkeypatch.setattr(maintenance, "send", send)
     monkeypatch.setattr(maintenance, "create_notification", lambda lid, **kw: alerts.append(kw))
-    maintenance.drain()
+    advance_duty(db, block["id"], rid, mid)
     notice_id, = notice_ids
     steward = family["steward"]
     text = "需要人工处理"
@@ -370,41 +377,43 @@ def test_completed_recovery_disposition(configured_family, monkeypatch, disposit
                           reply_to_message_id=notice_id)
     repo.append_message(steward, reply)
     repo.set_input_state(steward, notice_id, "completed")
-    maintenance.drain()
+    advance_duty(db, block["id"], rid, mid)
     assert len(alerts) == int(disposition not in {"legacy", "verified"})
     assert repo.input_state(rid, mid)["state"] == ("completed" if disposition == "verified" else "failed")
     with db.read() as c:
-        assert not c.execute("SELECT 1 FROM family_input_duties WHERE message_id=%s AND kind='recovery'", (mid,)).fetchone()
+        assert not jobs.current(c, jobs.DUTY, (block["id"], rid, mid, "recovery"))
 
 
 def test_resumed_source_releases_finished_review_slot_only(db):
-    store.enqueue(db, "fbi_0", "resident_0", "source", "recovery")
-    db.execute("""INSERT INTO family_recovery_notices VALUES
-        ('fbi_0','resident_0','source','review','steward',2,now()+interval '1 day','')""")
+    key = ("fbi_0", "resident_0", "source", "recovery")
+    store.enqueue(db, *key)
+    store.reserve(db, *key[:3], "review", "steward", 2, "")
     db.execute("""INSERT INTO conversation_input_states VALUES
         ('resident_0','source','queued'),('steward','review','running')""")
 
-    def claim():
-        db.execute("UPDATE family_input_duties SET due_at=now()")
-        return store.claim(db)
-
     def reserved():
-        return db.execute("SELECT 1 FROM family_recovery_notices").fetchone()
+        return jobs.current(db, jobs.NOTICE, key[:1])
 
-    store.finish(db, claim(), "progressing")
+    store.release_slot(db, key, progressing=True)
     assert reserved()
-    previous = claim()
-    current = claim()
+    task = jobs.current(db, jobs.DUTY, key)
+    def claim(owner):
+        return jobs.store.claim_one(db, owner, jobs.DUTY, task["task_id"],
+                                    owner_service="SocietyService", lease_seconds=90)
+    previous = claim("previous")
+    db.execute(f"UPDATE {jobs.table()} SET lease_until=now() WHERE kind=%s AND task_id=%s",
+               (jobs.DUTY, task["task_id"]))
+    current = claim("current")
     db.execute("UPDATE conversation_input_states SET state='completed' WHERE message_id='review'")
-    store.finish(db, previous, "progressing")
+    assert not jobs.store.finish(db, previous)
     assert reserved()
     db.execute("UPDATE conversation_input_states SET state='failed' WHERE message_id='source'")
-    store.finish(db, current, "progressing")
+    store.release_slot(db, key, progressing=True)
     assert reserved()
     db.execute("UPDATE conversation_input_states SET state='queued' WHERE message_id='source'")
-    store.finish(db, claim(), "progressing")
+    store.release_slot(db, key, progressing=True)
     assert not reserved()
-    assert claim()["attempts"] == 2
+    assert current["attempts"] == 2
 
 
 @pytest.mark.parametrize(("author", "ref", "needs_update", "current_id", "delivery", "retired", "sent"), [
@@ -448,22 +457,18 @@ def test_steward_inputs_do_not_wait_behind_unrelated_recovery(configured_family,
     steward = family["steward"]
     rid = family["members"][0]
     db = get_lineage_data_store().database
-    db.write(lambda c: c.execute("""INSERT INTO family_recovery_notices
-        (family_id,resident_id,message_id,notice_id,steward,attempt,expires_at)
-        VALUES (%s,%s,'source','review',%s,2,now()+interval '1 day')""", (block["id"], rid, steward)))
+    db.write(lambda c: store.reserve(c, block["id"], rid, "source", "review", steward, 2, ""))
     repo = get_repository()
     mid = "msg_" + "a" * 32
     repo.set_input_state(steward, mid, "failed")
-    item = db.write(store.claim)
     monkeypatch.setattr(repo, "state_snapshots", lambda ids: {k: {"state": {"intake_state": "open"}} for k in ids})
     alerts = []
     monkeypatch.setattr(maintenance, "create_notification", lambda lid, **kw: alerts.append(kw))
-    assert maintenance.process(db, item) == "closed"
-    db.write(lambda c: store.finish(c, item, "closed"))
+    advance_duty(db, block["id"], steward, mid)
     assert mid in alerts[0]["message"]
     assert repo.input_state(steward, mid)["state"] == "failed"
     with db.read() as c:
-        assert c.execute("SELECT notice_id FROM family_recovery_notices WHERE family_id=%s", (block["id"],)).fetchone()["notice_id"] == "review"
+        assert jobs.current(c, jobs.NOTICE, (block["id"],))["payload"]["notice_id"] == "review"
 
 
 def test_late_delivery_confirmation_cannot_close_reopened_input(configured_family):
@@ -516,21 +521,21 @@ def test_queue_notice_content_survives_retry_and_recreated_duty(configured_famil
     monkeypatch.setattr(repo, "message_business_ref", lambda *_: "duty/family-queue" if admitted else "")
     monkeypatch.setattr(maintenance, "task_text", lambda family, trigger, facts: str(facts["queue_length"]))
     seen = []
-    monkeypatch.setattr(maintenance, "send", lambda family, target, ref, notice: seen.append(notice))
-
-    def claim():
-        store_key = (block["id"], rid, "stable-queue-head", "queue")
-        db.write(lambda c: store.enqueue(c, *store_key))
-        return db.write(lambda c: c.execute(
-            f"UPDATE family_input_duties SET lease='test' WHERE {store.KEY} RETURNING *", store_key
-        ).fetchone())
-
-    assert maintenance.process(db, claim()) == "closed"
+    from management_portal.hatg.contracts import InstructionError
+    def send(family, target, ref, notice):
+        seen.append(notice)
+        if len(seen) == 1:
+            raise InstructionError("instruction.unknown", "ack lost", retryable=True)
+    monkeypatch.setattr(maintenance, "send", send)
+    key = (block["id"], rid, "stable-queue-head", "queue")
+    db.write(lambda c: store.enqueue(c, *key))
+    advance_duty(db, *key)
     count = 6
-    assert maintenance.process(db, claim()) == "closed"
+    db.write(lambda c: store.wake(c, key))
+    advance_duty(db, *key)
     assert seen[0] == seen[1]
     assert seen[0]["content_parts"][0]["text"] == "5"
     admitted = True
-    db.write(lambda c: c.execute("DELETE FROM family_input_duties WHERE message_id='stable-queue-head'"))
-    assert maintenance.process(db, claim()) == "closed"
+    assert db.write(lambda c: store.enqueue(c, *key))
+    advance_duty(db, *key)
     assert len(seen) == 2

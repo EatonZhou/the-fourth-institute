@@ -14,14 +14,6 @@ GONE = "resident_aaaaaaaaaaaa"
 LIVE = "resident_bbbbbbbbbbbb"
 
 
-def catalog(monkeypatch, records):
-    def get(resident_id, *, include_deleted=False):
-        if resident_id not in records:
-            raise KeyError(resident_id)
-        return records[resident_id]
-    monkeypatch.setattr(resident_catalog, "get_catalog", lambda: SimpleNamespace(get=get))
-
-
 def event(actor):
     return {"id": "event", "type": "manual.triggered", "payload": {}, "occurred_at": "2026-10-17T00:00:00Z",
             "identity": OperationIdentity.for_actor(actor).to_dict()}
@@ -29,8 +21,10 @@ def event(actor):
 
 def test_an_event_of_a_deleted_resident_needs_an_explicit_reissue(monkeypatch):
     """已删除 Resident 发起的待恢复 Event 判为永久失败，在世或未登记的身份照常恢复"""
-    catalog(monkeypatch, {GONE: {"resident_id": GONE, "deleted_at": "2026-09-29T01:03:30Z"},
-                          LIVE: {"resident_id": LIVE, "deleted_at": ""}})
+    from management_common.state import deletions
+    from management_portal.society_service.state_store import get_lineage_data_store
+    get_lineage_data_store().database.write(lambda conn: deletions.record(
+        conn, "resident", GONE, cause="retire", deleted_by="test"))
     assert "deleted Resident" in lineage_recovery_policy.permanent_error(event(GONE))
     assert lineage_recovery_policy.permanent_error(event(LIVE)) == ""
     assert lineage_recovery_policy.permanent_error(event("resident_cccccccccccc")) == ""

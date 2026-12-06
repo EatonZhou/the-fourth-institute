@@ -21,7 +21,7 @@ def resolve_input_execution(*, actor: str, resident_id: str, message_id: str) ->
     # Diagnostics is deliberately not requested here, so this cannot recurse.
     state = resident_protocol.get_resident_input_state(resident_id, actor, message_id)
     record = resident_record_domain.find_resident_for_admission(resident_id)
-    if not record:
+    if not record or record.get("deleted_at"):
         # A deleted Resident's sender-fate receipt is not a runtime audit grant.
         return {"available": False, "reason": "resident_unavailable"}
 
@@ -32,7 +32,7 @@ def resolve_input_execution(*, actor: str, resident_id: str, message_id: str) ->
             # A relay cannot override an isolated input's explicit caller scope.
             resident_input_scope.permits(holder_id, actor, holder_message)
             holder = resident_record_domain.find_resident_for_admission(holder_id)
-            if not holder:
+            if not holder or holder.get("deleted_at"):
                 return {"available": False, "reason": "resident_unavailable"}
             # Resolve again after following the current, persisted relay. This
             # does not rely on an earlier facade snapshot during reassignment.

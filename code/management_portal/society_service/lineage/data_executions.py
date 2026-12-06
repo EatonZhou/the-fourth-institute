@@ -17,6 +17,12 @@ from .data_columns import now_iso_millis
 
 def _with_queues(connection: Any, states: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
     queues = lineage_data_mailbox.mailbox_queues(connection, list(states)) if states else {}
+    # A closed intake may have a Mailbox before it has any execution row.
+    parked = [rid for rid in queues if not states[rid]]
+    if parked:
+        for row in connection.execute("SELECT resident_id,intake_open FROM residents WHERE resident_id=ANY(%s)",
+                                      (parked,)):
+            states[row["resident_id"]]["intake_state"] = "open" if row["intake_open"] else "closed"
     for resident_id, state in states.items():
         if state or resident_id in queues:
             state["queue"] = queues.get(resident_id, [])
@@ -211,8 +217,8 @@ class ResidentExecutions:
                   and (not same_execution or not previous.get("completion_applied_at"))):
                 status = "cancelled" if payload.get("execution_terminal_status") == "cancelled" else "completed"
                 terminal_outbox.enqueue_terminal(connection, resident_id, payload, status, payload["completion_applied_at"])
+            from ..resident.execution_work import input_items
             if previous.get('execution_id') and not same_execution:
-                from ..resident.execution_work import input_items
                 previous_input = previous.get("user_message_id")
                 input_retained = any(item.get("user_message_id") == previous_input
                                      for item in input_items({**payload, "queue": queue}))
@@ -224,8 +230,7 @@ class ResidentExecutions:
                 if payload.get('execution_id'):
                     self._release_execution(connection, resident_id, payload)
                 connection.execute('DELETE FROM resident_execution_work WHERE resident_id=%s',(resident_id,))
-            admitted = {payload.get("user_message_id"), *(item.get("user_message_id")
-                         for item in [*(payload.get("mailbox_members") or []), *(payload.get("send_now_inputs") or [])])}
+            admitted = {item.get("user_message_id") for item in input_items(payload)}
             lineage_data_mailbox.sync_mailbox_queue(connection, resident_id, queue, admitted=admitted)
             if payload.get("execution_id") and not same_execution and resident_execution_storage.pending(payload):
                 from .. import background_tasks as tasks

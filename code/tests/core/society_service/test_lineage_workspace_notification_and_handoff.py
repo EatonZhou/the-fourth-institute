@@ -180,7 +180,9 @@ def test_event_attachment_invocation_reaches_canonical_message_with_closed_intak
     assert lowered["arguments"]["activation_policy"] == "enqueue_and_trigger"
     delivered = deliver(lowered)
     assert delivered.status == "committed", delivered.to_payload()
-    job = resident_execution_work.read(resident_record_domain.find_resident(target_id))
+    work = resident_execution_work.read(resident_record_domain.find_resident(target_id))
+    assert not resident_execution_work.is_active(work)
+    job, = resident_execution_work.normalized_queue(work)
     assert job["input_message"]["content_parts"] == lowered["arguments"]["message"]["content_parts"]
     assert job["input_message"]["author_id"] == ACTOR
     assert job["input_media"] == []
@@ -490,7 +492,9 @@ def test_attachment_positive_control_uses_canonical_owner_with_closed_intake(iso
     assert lowered["arguments"]["message"]["content_parts"] == [{"type": "text", "text": "Fixed contract\n\nOne invocation"}, part]
     result = deliver(lowered)
     assert result.status == "committed", result.to_payload()
-    job = resident_execution_work.read(resident_record_domain.find_resident(target_id))
+    work = resident_execution_work.read(resident_record_domain.find_resident(target_id))
+    assert not resident_execution_work.is_active(work)
+    job, = resident_execution_work.normalized_queue(work)
     assert job["input_message"]["content_parts"] == lowered["arguments"]["message"]["content_parts"]
     assert job["input_message"]["author_id"] == ACTOR
     assert job["activation_policy"] == "enqueue_and_trigger"

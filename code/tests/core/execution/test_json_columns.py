@@ -228,14 +228,11 @@ def test_resident_context_documents_read_and_write_native_json():
 
     store.enqueue(RESIDENT, mode="full", reason="again")
     [job] = map(work.project,claim_tasks(store,work.SUMMARY,5))
-    store.fail_job(job, "failed", retry_at="2026-10-16T00:00:00Z")
+    store.fail_job(job, "failed", retry_at="2099-10-16T00:00:00Z")
     assert store.summary_job(RESIDENT)["evidence_json"] == {}
 
-    assert store.hold_worker_lease("one", ttl_seconds=60) is True
-    assert store.hold_worker_lease("two", ttl_seconds=60) is False
-    assert store.worker_lease()["holder"] == "one"
-    store.release_worker_lease("one")
-    assert store.worker_lease() == {}
+    # The shared task owns the lease. The failed attempt cannot be claimed before retry_at.
+    assert claim_tasks(store, work.SUMMARY, 5) == []
 
     with store.read() as connection:
         types = {
@@ -577,15 +574,28 @@ def test_execution_runtime_reads_and_writes_both_column_types(legacy, monkeypatc
 
 @COLUMN_TYPES
 def test_a_deleted_search_stays_deleted_on_both_column_types(legacy):
-    """已删除的检索在整数与布尔标志列上都保持删除并拒绝再次预留"""
+    """Deleting the search fences its stored plan and subsequent generations."""
+    from management_portal.resources.semantic_search_store import KNOWLEDGE_SEARCHES
+    from tests.support.shared_search_invocation_test_support import activate_search
+
+    current = activate_search(job(search_id="search_0123456789ab"))
     database = schema("flag_search")
     store = ServiceInvocationStore(database)
     store.install()
-    if legacy:
-        database.write(lambda connection: as_integer_flags(connection, "service_search_heads", ("deleted",)))
-    assert store.cancel(job(), "knowledge", deleted=True)["fence_reason"] == "deleted"
-    with pytest.raises(ServiceInvocationConflict, match="stale or deleted"):
-        store.reserve(job(generation=2), "knowledge", {"plan_fingerprint": "plan"})
-    with database.read() as connection:
-        assert column_types(connection, "service_search_heads", ("deleted",)) == {
-            "deleted": "bigint" if legacy else "boolean"}
+    columns = ("binding_json", "batches_json")
+    with database.transaction() as c:
+        if legacy:
+            as_json_text(c, "service_invocations", columns)
+        assert column_types(c, "service_invocations", columns) == {
+            name: "text" if legacy else "jsonb" for name in columns}
+    plan = {**current, "status": "prepared", "plan_fingerprint": "plan", "binding": {"role": "search"},
+            "batches": [{"batch_id": "one", "status": "prepared"}]}
+    assert store.reserve(current, "knowledge", plan)["is_current_generation"]
+    KNOWLEDGE_SEARCHES.remove(current, current["created_by"])
+    receipt = store.cancel(current, "knowledge", deleted=True)["receipt"]
+    reopened = ServiceInvocationStore(database)
+    assert reopened.get(current, "knowledge") == receipt
+    assert receipt["fence_reason"] == "deleted" and receipt["binding"] == plan["binding"]
+    assert receipt["batches"][0]["fenced"] and receipt["batches"][0]["batch_id"] == "one"
+    with pytest.raises(ServiceInvocationConflict, match="fenced before preparation"):
+        reopened.reserve({**current, "run_generation": 2}, "knowledge", plan)

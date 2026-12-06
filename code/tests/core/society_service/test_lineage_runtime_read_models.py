@@ -92,16 +92,20 @@ def test_control_reads_exclude_contents_and_follow_external_writes(tmp_path):
     """
     repository = _repository(tmp_path)
     store = repository.state_store
-    job = { 'execution_id': 'execution', 'actor': 'CASE-A',
+    from management_portal.execution.contracts import ExecutionRequest
+    prepared = ExecutionRequest(execution_id='execution-' + 'a' * 24, agent_id=RESIDENT, actor="CASE-A",
+                                provider="codex", service_type="agent_session", operation="turn",
+                                prompt="opaque").to_payload()
+    job = { 'execution_id': prepared['execution_id'], 'actor': 'CASE-A',
            'message': 'large' * 800_000, 'actual_sent_prompt': 'large' * 800_000,
-           'execution_request': {'prompt': 'opaque'},
+           'execution_request': prepared,
            'queue': [{'user_message_id': 'queued', 'message': 'large' * 100_000}], "submitted_at": "2026-10-14T00:00:00Z"}
     store.put_resident_execution_record(RESIDENT, job)
     with store.database.read() as connection:
         assert connection.execute('SELECT length(progress_json::text) FROM resident_execution_work').fetchone()[0] < 300
     control = store.resident_execution_control(RESIDENT)
     assert {key:control['state'][key] for key in ('execution_id','actor','queue','submitted_at')} == {
-         'execution_id': 'execution', 'actor': 'CASE-A', 'queue': [{'user_message_id': 'queued'}], "submitted_at": "2026-10-14T00:00:00Z"}
+         'execution_id': prepared['execution_id'], 'actor': 'CASE-A', 'queue': [{'user_message_id': 'queued'}], "submitted_at": "2026-10-14T00:00:00Z"}
     assert not set(control['state']) & {'message','actual_sent_prompt','execution_request'}
     assert all(store.resident_execution_record(RESIDENT)[key] == value for key,value in job.items())
     assert store.resident_execution_revision(RESIDENT) == control['revision']

@@ -256,8 +256,8 @@ def _retry_resident_deletions(lineage_id, resident_ids, actor, authorize, *, dry
             authorize(_lineage_change_requirements(lineage_id, [], resident_ids, {}))
         try:
             lineage = lineage_aggregate.read_lineage(lineage_id, actor=actor)
-        except KeyError:
-            if dry_run:
+        except (KeyError, lineage_aggregate.LineageConflictError):
+            if dry_run or not lineage_aggregate.lineage_deletion_record(lineage_id):
                 raise
             lineage = {}
         revision = int(lineage.get("revision") or 0)
@@ -464,7 +464,7 @@ def update_lineage(
     completion_baselines: list[dict[str, Any]] = []
     with lineage_aggregate.lineage_scope(lineage_id):
         if previous is None:
-            previous = lineage_aggregate.read_lineage(lineage_id, actor=actor)
+            previous = lineage_aggregate.read_lineage(lineage_id, actor=actor, include_runtime=True)
             lineage_aggregate.ensure_manager(previous, actor)
         raw_body = (
             payload.get("lineage")

@@ -338,7 +338,7 @@ def test_module_operations_share_a_batch_but_recover_independently(registered_to
     arguments = {"arguments": {"user_id": "reader"}, "expected_version": 2, "idempotency_key": "example"}
     result.harness_tools[1].handler(arguments)
     assert calls == [("tools.execute", {"call": {**arguments, "tool": PORTAL, "operation": "GetPulse"},
-                                        "execution_id": before.request.execution_id}, "resident_test")]
+                                        "execution_id": before.request.execution_id, "resource_lifecycle_id": ""}, "resident_test")]
     snapshot = context.plans[0]
     assert set(snapshot["tool_dependencies"][PORTAL]) == {"GetPulse", "PublishPulseItem"}
     catalog = resident_tools.instruction_catalog(scope="tool").copy()

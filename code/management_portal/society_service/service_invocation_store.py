@@ -217,11 +217,13 @@ class ServiceInvocationStore:
             record = self._read(connection, key)
             reason = self._set_fence_reason(connection, key, record, "deleted" if deleted else "cancelled")
             if deleted:
-                rows = connection.execute('SELECT generation FROM service_invocations WHERE actor=%s AND surface=%s AND search_id=%s', key[:3]).fetchall()
+                rows = connection.execute('SELECT generation FROM service_invocations WHERE actor=%s AND surface=%s AND search_id=%s AND generation<>%s', key).fetchall()
                 for row in rows:
                     target_key = (*key[:3], row["generation"])
                     target = self._read(connection, target_key)
                     self._set_fence_reason(connection, target_key, target, "deleted")
+            if record:
+                record = self._read(connection, key)
             return {"receipt": self._project(connection, key, record) if record else None,
                     "fenced": True, "fence_reason": reason}
 

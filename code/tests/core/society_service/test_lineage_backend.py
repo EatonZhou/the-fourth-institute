@@ -254,7 +254,7 @@ def test_owner_reconcile_skips_a_lineage_deleted_after_catalog_read(
     lineage_id = created["lineage_id"]
 
     def delete_during_reconcile(_lineage_id: str, _actor: str) -> dict:
-        lineage_aggregate.lineage_catalog_store().remove(lineage_id, deleted_by="sample_admin")
+        lineage_lifecycle.delete_lineage(lineage_id, "sample_admin")
         raise KeyError("Lineage not found")
 
     monkeypatch.setattr(
@@ -543,18 +543,6 @@ def test_empty_lineage_delete_commits_identity_when_cleanup_fails(
         {"title": "Cleanup failure", "nodes": [], "edges": []},
         "sample_admin",
     )
-    synced: list[dict] = []
-    original_sync = lineage_state._sync_lineage_resource_identity
-
-    def capture_sync(lineage: dict) -> None:
-        synced.append(dict(lineage))
-        original_sync(lineage)
-
-    monkeypatch.setattr(
-        lineage_state,
-        "_sync_lineage_resource_identity",
-        capture_sync,
-    )
     monkeypatch.setattr(
         directory_cleanup_store,
         "remove_path",
@@ -566,9 +554,9 @@ def test_empty_lineage_delete_commits_identity_when_cleanup_fails(
     assert all(item['status'] == 'retry' for item in run_directory_tasks(queue))
 
     assert lineage_state._lineage_dir(created["lineage_id"]).is_dir()
-    assert len(synced) == 1
-    assert synced[0]["deleted_at"]
-    assert not lineage_aggregate.lineage_deletion_intent(created['lineage_id'])
+    deletion = lineage_aggregate.lineage_deletion_record(created["lineage_id"])
+    assert deletion["deleted_at"] and deletion["deleted_by"] == "sample_admin"
+    assert queue.status(owner_id=created["lineage_id"])
     assert lineage_reads.list_lineages('sample_admin')['lineages'] == []
 
 
@@ -1389,7 +1377,7 @@ def test_seed_promotion_creates_an_idle_resident_without_starting_work(
     assert forks == [("resident_0123456789ab", {"defer_backend_start": True})]
     child = promoted["resident"]
     assert child["id"] == "resident_100000000007"
-    assert child["origin_seed_id"] == "seed_idea_promote_01"
+    assert promoted["seed"]["id"] == "seed_idea_promote_01"
     assert child["status"] == "idle"
     inheritance = next(
         edge for edge in promoted["lineage"]["edges"]

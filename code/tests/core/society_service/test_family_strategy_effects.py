@@ -130,13 +130,17 @@ def test_normal_startup_never_runs_explicit_migration(monkeypatch):
     monkeypatch.setattr(server.DrainingStreamServer, "serve_forever", lambda *_: calls.append("serve"))
     monkeypatch.setattr(server, "_start_resident_context_worker", lambda: None)
     from management_common.tasks import runtime as business_tasks_runtime
-    monkeypatch.setattr(business_tasks_runtime, "service_lifespan", calls.append)
+    def start_scanner(owner, *, leadership_changed):
+        assert leadership_changed == service.coordinator.notify_scanner_election
+        calls.append(owner)
+    monkeypatch.setattr(business_tasks_runtime, "service_lifespan", start_scanner)
     service = object.__new__(server.SocietyServiceServer)
     service.projections_enabled = True
     from management_portal.society_service.lineage import effect_script_journal
     monkeypatch.setattr(effect_script_journal, "recover_orphaned_activations", lambda: calls.append("recover"))
     for name in ("instruction_maintenance", "resident_conversation_event_relay", "coordinator"):
         setattr(service, name, SimpleNamespace(start=lambda name=name: calls.append(name)))
+    service.coordinator.notify_scanner_election = lambda *_: None
     for _ in range(3):
         service.serve_forever()
     assert calls.count("restore") == 3

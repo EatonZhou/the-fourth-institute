@@ -34,11 +34,7 @@ class Clock:
 def observed(monkeypatch, tmp_path):
     clock = Clock()
     monkeypatch.setattr(usage_read_model, "collection_time", clock.read)
-    class DateTime(datetime):
-        @classmethod
-        def now(cls, tz=None):
-            return NOW.astimezone(tz) if tz else NOW.replace(tzinfo=None)
-    monkeypatch.setattr(isa, "datetime", DateTime)
+    monkeypatch.setattr(isa, "utc_now", lambda: NOW)
     monkeypatch.setattr(isa, "_local_zone", lambda: timezone.utc)
     observation = SimpleNamespace(now=NOW)
     roots = {R1: {"resident_id": R1, "title": "Same title", "lineage_id": L1, "lineage_title": "Team"},

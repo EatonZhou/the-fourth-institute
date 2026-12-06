@@ -300,16 +300,20 @@ def test_daily_review_only_calls_model_after_new_activity(personal, monkeypatch,
     repo = get_repository()
     database = get_lineage_data_store().database
     graph = lineage_reads.get_lineage(assistant["lineage_id"], "newcomer")
-    family = next(b["family"] for b in graph["function_blocks"] if b.get("family"))
+    block = next(b for b in graph["function_blocks"] if b.get("family"))
+    family = block["family"]
+    from management_portal.society_service import background_tasks as jobs
+    from management_portal.society_service.family import maintenance_store
+    from management_portal.society_service.publication_tasks import run_inline
+    import json
+    key = (block["id"], rid, mid, "review")
     if active:
         repo.commit_user_message(rid, {"message_id": mid, "role": "user", "author_id": "newcomer",
                                        "content_parts": [{"type": "text", "text": "本轮活动"}]})
         repo.set_input_state(rid, mid, "queued")
         repo.set_input_state(rid, mid, "completed")
     # Advance the review deadline only. Other duties retain their receipts.
-    database.write(lambda c: c.execute("""
-        UPDATE family_input_duties SET due_at=CASE WHEN kind='review' THEN now()
-            ELSE now()+interval '1 day' END WHERE due_at IS NOT NULL AND resident_id=%s AND message_id=%s""", (rid, mid)))
+    database.write(lambda c: maintenance_store.wake(c, key))
     notices = []
 
     def deliver(context, target, ref, message, policy="enqueue_and_trigger"):
@@ -322,16 +326,29 @@ def test_daily_review_only_calls_model_after_new_activity(personal, monkeypatch,
     monkeypatch.setattr(maintenance, "send", deliver)
     monkeypatch.setattr(repo, "state_snapshots", lambda ids: {
         key: {"state": {"work_state": "idle", "intake_state": "open"}} for key in ids})
+    def run_review():
+        with database.read() as c:
+            activity = jobs.current(c, jobs.DUTY, key)
+        if activity:
+            assert run_inline(jobs.DUTY, activity["task_id"], maintenance.run)
+        with database.read() as c:
+            scheduled = c.execute(
+                f"SELECT task_id FROM {jobs.table()} WHERE kind=%s AND subject=%s "
+                "AND payload->'key'->>3='review_notice' AND state='queued'",
+                (jobs.DUTY, block["id"]),
+            ).fetchall()
+        for task in scheduled:
+            assert run_inline(jobs.DUTY, task["task_id"], maintenance.run)
     if reviewed:
-        maintenance.drain()
+        run_review()
         assert len(notices) == 1
         notices.clear()
-    maintenance.drain()
+    run_review()
     assert len(notices) == (1 if expected == "requested" else 0)
     with database.read() as c:
-        activity = c.execute("SELECT status FROM family_input_duties WHERE resident_id=%s AND message_id=%s AND kind='review'",
-                             (rid, mid)).fetchone()
-    assert (activity["status"] if activity else None) == ("reviewed" if active else None)
+        activity = c.execute(f"SELECT result_ref FROM {jobs.table()} WHERE kind=%s AND subject=%s "
+                             "AND payload->'key'=%s", (jobs.DUTY, block["id"], json.dumps(key))).fetchall()
+    assert [row["result_ref"]["status"] for row in activity] == (["reviewed"] if active else [])
 
 
 def test_retry_after_partial_role_creation_reuses_roles(future_creation_store, charters, monkeypatch):

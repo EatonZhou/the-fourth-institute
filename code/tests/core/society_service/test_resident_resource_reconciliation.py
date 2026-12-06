@@ -33,7 +33,11 @@ def test_projection_claims_handle_empty_and_targeted_polls(tmp_path):
     first, second = _resident(), _resident("resident_333333333333")
     assert pub.claim_projection(store) == []
     assert pub.claim_projection(store, resident_id=first["resident_id"]) == []
+    from tests.support.lineage_catalog_test_support import _record
+    lid = first["lineage_id"]
+    store.put_lineage_definition(lid, {"lineage_id": lid, "nodes": [], "edges": []}, {})
     for record in (first, second):
+        store.put_resident_record(record["resident_id"], {**_record(record["resident_id"], lineage_id=lid), **record})
         store.enqueue_resident_resource_projection(record["resident_id"], record)
     targeted = pub.claim_projection(store, resident_id=f" {second['resident_id']} ")
     assert [item["subject"] for item in targeted] == [second["resident_id"]]

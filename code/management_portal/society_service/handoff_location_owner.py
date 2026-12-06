@@ -46,7 +46,7 @@ def relocate_copy(lineage_id, handoff_id, item_id, actor, *, workspace_id,
     """Move an existing created copy, preserving identity and all usage bindings."""
     from .directory_relocation import relocate_nested, move_idle_directory
     with _handoff_lease(lineage_id, handoff_id), lineage_aggregate.lineage_scope(lineage_id):
-        current = lineage_aggregate.read_lineage(lineage_id, actor=actor)
+        current = lineage_aggregate.read_lineage(lineage_id, actor=actor, include_runtime=True)
         lineage_aggregate.ensure_manager(current, actor)
         handoff = _handoff_edge(current, handoff_id)
         if handoff.get('status') == 'preparing':

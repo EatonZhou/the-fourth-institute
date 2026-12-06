@@ -70,7 +70,7 @@ Google Chat 兼容接口不支持原生 SDK 自动发出的 prompt_cache_key 时
 
 ## 受限纯文本请求
 
-`execution_constraints` 要求 `text_only` 严格为 `true`、`context` 为 `fresh`，可选的 `version` 为描述标签。受限请求只能进入无状态、无附件的独立 Session。最终 NativeOptions 强制 tools=[] 和 manual；Portal 不提供工具目录。Kimi 2.4.1 的 snapshot.agent_config 仅投影 model，不能用缺失的 tools/permission_mode 字段判断限制是否收敛，也不能把 manual 或空 profile 当作无工具证明。
+`execution_constraints` 要求 `text_only` 严格为 `true`、`context` 为 `fresh`，可选的 `version` 为描述标签。受限请求只接受文本。它可使用无状态 Session，也可使用仅绑定当前 Resident 与这条输入的独立 Session。后者只供同一输入恢复，必须没有继承会话或 Fork 上下文。最终 NativeOptions 强制 tools=[] 和 manual；Portal 不提供工具目录。Kimi 2.4.1 的 snapshot.agent_config 仅投影 model，不能用缺失的 tools/permission_mode 字段判断限制是否收敛，也不能把 manual 或空 profile 当作无工具证明。
 
 运行中的原生服务须通过 tools 接口明确声明 `portal_deny_all_version=1`。客户端提交前核验能力，在同一 prompt 提交中设置 deny_all_tools=true；原生服务在入队前持久安装不可放宽的通配 deny-all 策略，覆盖现有与后来注册的 builtin、MCP 和其他工具。回执必须包含与实际 session_id、prompt_id 完全相符的 `portal_tool_policy`，policy=deny_all、effective_tools=[]、source=kimi.native.prompt。Provider 适配器仅传播客户端核验过的原生回执，不自行补造 session_tools 成功凭据。
 

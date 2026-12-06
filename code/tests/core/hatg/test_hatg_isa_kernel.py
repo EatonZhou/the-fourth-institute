@@ -591,6 +591,12 @@ def test_import_failure_before_domain_entry_can_retry_but_late_failure_is_unknow
         assert failure.error["commit_state"] == "not_committed"
         assert failure.error["retryable"]
     assert kernel.execute(call, CONTEXT).status == "committed"
-    fake.failures.append(ImportError("after owner entry"))
+    from management_common.postgres.commit_observation import external_effect_possible
+
+    def fail_after_dispatch(invocation):
+        external_effect_possible()
+        raise ImportError("after external dispatch")
+
+    monkeypatch.setitem(kernel.binding.handlers, "UpdateProviderAccount", fail_after_dispatch)
     failure = kernel.execute(scheduler_call(idempotency_key="late"), CONTEXT)
     assert failure.error["commit_state"] == "unknown"

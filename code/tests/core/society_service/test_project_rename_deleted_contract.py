@@ -142,7 +142,8 @@ def test_rename_preserves_deletion_project_facts_and_never_hydrates_history(iden
     after = workspaces.rows(original_workspaces, include_deleted=True)
     historical_workspace = "workspace_222222222222"
     assert after[historical_workspace] == original_workspaces[historical_workspace]
-    assert after[historical_workspace]["status"] == "deleted"
+    assert after[historical_workspace]["deleted_at"]
+    assert not workspaces.rows([historical_workspace])
     with store.database.read() as connection:
         assert deletions.get(connection, "workspace", "workspace_222222222222")["deleted_by"] == "sample_admin"
     for wid in (WORKSPACE, OWNED):

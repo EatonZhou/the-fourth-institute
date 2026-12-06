@@ -185,14 +185,18 @@ def test_definition_lock_allows_independent_delivery_and_mailbox_progress(databa
     :design-point:"""
     store = get_lineage_data_store()
 
+    from tests.support.lineage_catalog_test_support import _record
+    member_id = "resident_123456789abc"
+    store.put_resident_record(member_id, _record(member_id, lineage_id=LINEAGE))
+
     def advance():
         with work.transaction(database, LINEAGE) as state:
             state["event_sources"] = {"source": {"cursor": "accepted"}}
-        with store.resident_mailbox_progress.transaction(LINEAGE, "resident_test") as state:
+        with store.resident_mailbox_progress.transaction(LINEAGE, member_id) as state:
             state["cursor"] = "accepted"
 
     with ThreadPoolExecutor(max_workers=1) as pool:
         with database.transaction():
             store.lock_lineage_definition(LINEAGE)
             pool.submit(advance).result(timeout=3)
-    assert store.resident_mailbox_progress.get(LINEAGE, "resident_test")["cursor"] == "accepted"
+    assert store.resident_mailbox_progress.get(LINEAGE, member_id)["cursor"] == "accepted"

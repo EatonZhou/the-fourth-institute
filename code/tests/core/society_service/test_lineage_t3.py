@@ -82,14 +82,12 @@ def test_disposition_ends_unknown_activation_and_releases_only_its_occurrence(ad
 def test_activation_guard_releases_before_session_disconnect(monkeypatch):
     """The next owner can enter as soon as the previous guarded operation has finished."""
     database = get_lineage_data_store().database
-    connect = disposition.psycopg.connect
+    import psycopg
     lineage_id, key = "lineage_a6ae685f2ec0", "effect:handoff"
-    with connect(database.dsn, autocommit=True) as first, connect(database.dsn, autocommit=True) as next_owner:
-        # Keep both PostgreSQL sessions alive to separate guard exit from backend teardown.
-        sessions = iter((first, next_owner, next_owner))
-        monkeypatch.setattr(disposition, "psycopg", SimpleNamespace(
-            connect=lambda *args, **kwargs: nullcontext(next(sessions)),
-        ))
+    with psycopg.connect(database.dsn, autocommit=True) as first, psycopg.connect(database.dsn, autocommit=True) as second:
+        sessions = iter((first, second, second))
+        pool = SimpleNamespace(connection=lambda *args, **kwargs: nullcontext(next(sessions)))
+        monkeypatch.setattr(database, "_advisory_sessions", pool)
         with disposition.activation_guard(lineage_id, key) as acquired:
             assert acquired
             with disposition.activation_guard(lineage_id, key) as concurrent:

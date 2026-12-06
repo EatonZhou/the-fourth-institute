@@ -53,11 +53,13 @@ def test_legacy_pending_visible_and_restored_with_original_identity(compacted_ch
     record = fail_initialization(compacted_child, monkeypatch)
     mid = 'msg_' + 'b1' * 16
     resident_intake_domain.persist_resident_input(record['resident_id'], 'sample_admin', 'original translation', message_id=mid)
-    saved = resident_execution_work.read(record)
-    saved['queue'] = []
-    resident_execution_work.write(record, saved)  # the historical demotion, not a new input
     store = resident_catalog.get_catalog().state_store
-    store.delete_resident_execution_record(record['resident_id'])
+    # Recreate the pre-migration disk state. Current writers reject a demotion
+    # that would detach an unfinished input from its queue.
+    with store.database.transaction() as c:
+        c.execute("UPDATE resident_mailbox SET place='pending' WHERE resident_id=%s AND message_id=%s",
+                  (record["resident_id"], mid))
+        c.execute("DELETE FROM resident_execution_work WHERE resident_id=%s", (record["resident_id"],))
     assert store.mailbox_entry(record['resident_id'], mid)['place'] == 'pending'
     mailbox = resident_protocol.get_resident_mailbox(record['resident_id'], 'sample_admin')
     assert mid in str(mailbox)
@@ -262,8 +264,8 @@ def test_closed_intake_is_preserved_while_initialization_completes(compacted_chi
     current = execute(record)
     assert current['context_compaction_state'] == 'completed', current.get('last_error')
     job = resident_execution_work.read(current)
-    assert resident_execution_work.is_execution_held(job)
-    assert job['user_message_id'] == mid
+    assert current['intake_open'] is False and not job.get('execution_id')
+    assert [item['user_message_id'] for item in job['queue']] == [mid]
     assert not job.get('submitted_at')
     assert [i['operation'] for i in calls] == ['create', 'compact']
 
@@ -285,8 +287,8 @@ def test_retry_and_input_during_candidate_io_keep_one_attempt_and_all_inputs(com
     current = execute(record)
     job = resident_execution_work.read(current)
     assert current['context_compaction_state'] == 'completed', current.get('last_error')
-    assert [job['user_message_id'], *[i['user_message_id'] for i in job['queue']]] == mids
-    assert resident_execution_work.is_execution_held(job)
+    assert [i['user_message_id'] for i in job['queue']] == mids
+    assert current['intake_open'] is False and not job.get('execution_id')
     assert [i['operation'] for i in calls] == ['create', 'compact']
     assert all(i['metadata']['fork_context_input']['segments'][0]['provider_turn_id']
                for i in calls if i['operation'] == 'compact')
