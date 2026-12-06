@@ -41,6 +41,19 @@ def test_service_and_telepus_reuse_session_without_leaking_schema_or_row_contrac
         owner.close()
 
 
+def test_shared_pool_replans_unqualified_query_for_each_schema():
+    dsn = make_conninfo(portal_database_url(), application_name="test_schema_result_type")
+    with pooled_connection(dsn) as raw, raw.transaction(force_rollback=True):
+        for schema, datatype in (("lease_a", "integer"), ("lease_b", "text")):
+            raw.execute(f"CREATE SCHEMA {schema}")
+            raw.execute(f"CREATE TABLE {schema}.executions (id {datatype})")
+        for schema, oid in (("lease_a", 23), ("lease_b", 25)):
+            raw.execute(f"SET LOCAL search_path TO {schema}")
+            for _ in range(7):
+                result = raw.execute("SELECT * FROM executions")
+                assert result.description[0].type_code == oid
+
+
 def test_timed_out_handshake_releases_socket_with_gc_disabled():
     # Accept TCP but never answer libpq's startup packet. Keep the exception.
     with socket.socket() as server:

@@ -11,6 +11,7 @@ from types import SimpleNamespace
 import pytest
 from tests.support.rpc_test_support import socket_rpc_authenticator
 
+from management_common.operation.errors import OperationError
 from management_portal.execution.contracts import ExecutionRequest, SessionOptions
 from management_portal.execution.scheduler.service import Scheduler
 from management_portal.execution.service import ExecutionServiceServer
@@ -29,7 +30,7 @@ def request():
         session=SessionOptions(mode="stateless", backend_route_id="one"))
 
 
-@pytest.mark.parametrize("error_type", [ExecutionServiceUnavailable, ExecutionResponseUnknown])
+@pytest.mark.parametrize("error_type", [ExecutionServiceUnavailable, ExecutionResponseUnknown, OperationError])
 def test_claim_transport_failure_keeps_running_worker_alive(error_type):
     """认领请求遇到服务不可用或回复未知时 worker 保留运行中的执行并在下次恢复"""
     from unittest.mock import Mock

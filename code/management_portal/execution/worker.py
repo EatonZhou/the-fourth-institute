@@ -1,4 +1,5 @@
 from __future__ import annotations
+from management_common.operation.errors import OperationError
 from management_common.clock import utc_now
 from management_common.runtime_configuration import configuration
 
@@ -797,10 +798,11 @@ class ExecutionWorkerDaemon:
     def _fill_slots_resilient(self) -> bool:
         try:
             worked = self._fill_slots()
-        except (ExecutionServiceUnavailable, ExecutionResponseUnknown) as exc:
-            # A service replacement may lose a claim reply. Keep existing
-            # executions and their heartbeat owners alive; an unobserved claim
-            # expires through the Scheduler's lease recovery.
+        except OperationError as exc:
+            if exc.http_status < 500:
+                raise
+            # Failure to claim more work must not take down the daemon or
+            # the heartbeat threads for executions it already owns.
             self._service_error = str(exc)[:1000]
             return False
         self._service_error = ""

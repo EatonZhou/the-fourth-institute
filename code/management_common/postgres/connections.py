@@ -24,6 +24,9 @@ class PhysicalConnection(psycopg.Connection):
 
     @classmethod
     def connect(cls, *args, **kwargs):
+        # A pooled session serves several schemas. Identical SQL can return
+        # different row types after search_path changes between checkouts.
+        kwargs.setdefault("prepare_threshold", None)
         try:
             return super().connect(*args, **kwargs)
         except BaseException as error:
