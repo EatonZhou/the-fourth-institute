@@ -16,7 +16,7 @@ from management_portal.execution.providers.failures import failure_code, is_egre
 from . import backend as resident_backend, conversation_stream as resident_conversation_stream, execution_work as resident_execution_work, input_checkpoints as resident_input_checkpoints
 from ..domain_ports import resident_domain_port
 
-RECHECK_SECONDS = 600
+RECHECK_SECONDS = 60
 
 
 def prepare_provider_runtime_update(*, provider: str, update_id: str) -> dict[str, int]:

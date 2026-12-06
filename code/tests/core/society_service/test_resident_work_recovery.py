@@ -112,18 +112,29 @@ def test_update_recovers_interrupted_input_even_after_a_successor_starts(team, m
 
 
 def test_network_outage_waits_without_spending_recovery_attempts(team, monkeypatch):
-    """网络不可达时等待且不消耗恢复次数，十分钟内不再探测
+    """网络不可达时等待且不消耗恢复次数，一分钟后再次探测
 
     :design: decision_44cf587c1721, decision_c47a13e8b962
     :design-point:
     """
+    from types import SimpleNamespace
+    from management_portal.society_service.resident import recovery_tasks
+
     resident_id, message_id = _failed(team, monkeypatch)
+    now = 1000
+    monkeypatch.setattr(recovery, "time", SimpleNamespace(time=lambda: now))
     monkeypatch.setattr(provider_egress, "provider_network_state", lambda *_: "unreachable")
-    assert run_input_recovery(resident_id, message_id) == 0
+    assert recovery_tasks.run("", {"key": [resident_id, message_id]}) == 60
     entry = recovery.recovery_entry(_record(resident_id), message_id)
-    assert entry.get("attempts", 0) == 0 and entry["checked_at"] > 0
-    monkeypatch.setattr(provider_egress, "provider_network_state", lambda *_: pytest.fail("must wait ten minutes"))
+    assert entry.get("attempts", 0) == 0 and entry["checked_at"] == now
+
+    now += 59
+    monkeypatch.setattr(provider_egress, "provider_network_state", lambda *_: pytest.fail("early network probe"))
     assert run_input_recovery(resident_id, message_id) == 0
+
+    now += 1
+    monkeypatch.setattr(provider_egress, "provider_network_state", lambda *_: "allowed")
+    assert run_input_recovery(resident_id, message_id) == 1
 
 
 @pytest.mark.parametrize("boundary", ["closed", "cancelled", "disabled", "active"])
