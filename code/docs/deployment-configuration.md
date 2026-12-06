@@ -41,7 +41,7 @@ Portal 移动 Workspace 时处理其 Python 环境中的旧路径。管理员在
 
 Workspace 的 HDD 登记表保存盘 ID 和盘内相对位置。磁盘上的软链使用从链接父目录到解析目标的相对路径。实例搬盘后用 `scripts/update_hdd_link.py <Workspace>/HDD/<入口> hdd_data:<盘内相对路径>` 按登记重新生成链接。Preview 为登录用户提供两块盘顶层 README.md 和 RESOURCE_REGISTER.md 的只读文本预览；其他内容沿用原有资源授权。
 
-使用宿主机托管的 Google Drive 桌面 OAuth 时，在实例清单的 `dependencies.drive_login_config` 登记生产 rclone 配置的位置，在站点设置的 `deployment.google_cloud_devices.drive_login_ssh_host` 登记管理员可达的 SSH 地址（可含用户名）。此接入使用配置同目录的 `access-token.lock` 与刷新程序互斥。首页仅向该设备的人类管理员显示重新登录步骤。SSH 回调只监听回环地址，宿主机按操作者已有的 sudo 权限执行。
+使用宿主机托管的 Google Drive 桌面 OAuth 时，在实例清单的 `dependencies.drive_login_config` 登记生产 rclone 配置的位置。此接入使用配置同目录的 `access-token.lock` 与刷新程序互斥。首页仅向该设备的人类管理员显示重新登录步骤。管理员复制命令后在宿主机终端以已有的 sudo 权限执行。
 
 ## 附加服务注册
 

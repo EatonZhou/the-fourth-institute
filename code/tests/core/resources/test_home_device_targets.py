@@ -106,7 +106,7 @@ def test_home_drive_login_uses_live_permission_and_status(monkeypatch, tmp_path,
     config_path = tmp_path / "live login.conf"
     monkeypatch.setattr(manifest, "load", lambda: SimpleNamespace(
         document={"dependencies": {"drive_login_config": str(config_path)}}, resolve=Path))
-    monkeypatch.setattr(drive, "settings", lambda: {"drive_device_id": "drive", "drive_login_ssh_host": "ops@storage"})
+    monkeypatch.setattr(drive, "settings", lambda: {"drive_device_id": "drive"})
     monkeypatch.setattr(ResourceAccessPolicy, "readable_ids", lambda self, ids, actor: set(ids))
     monkeypatch.setattr(permission_system, "allows_roles", lambda caller, roles: admin and roles == [("@admin", "drive")])
     monkeypatch.setattr(drive, "active_drive_transfers", lambda: None)
@@ -120,9 +120,10 @@ def test_home_drive_login_uses_live_permission_and_status(monkeypatch, tmp_path,
     device, = web_isa.get_device_status(request)["devices"]
     assert ("login_command" in device) == show_login
     if show_login:
-        ssh = shlex.split(device["login_command"])
-        assert ssh[-2] == "ops@storage" and "127.0.0.1:53682:127.0.0.1:53682" in ssh
-        assert shlex.split(ssh[-1])[-5:] == ["--config", str(config_path), "config", "reconnect", "colab_drive:"]
+        assert shlex.split(device["login_command"]) == [
+            "sudo", "-H", "/usr/bin/flock", "-w", "120", str(config_path.with_name("access-token.lock")),
+            "/usr/bin/rclone", "--config", str(config_path), "config", "reconnect", "colab_drive:",
+        ]
 
 
 def test_disk_triage_reports_registered_hdd_link_into_workspace_below_size_threshold(tmp_path, monkeypatch):

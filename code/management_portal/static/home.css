@@ -1539,4 +1539,5 @@ details[open] > summary .statusDisclosureIcon { transform: rotate(180deg); }
 .home-drive-transfers { border-block-start: 1px solid var(--border); padding-block-start: 7px; display: grid; gap: 6px; }
 .home-drive-instructions { padding: 10px; background: var(--panel); border: 1px solid var(--border); border-radius: 6px; font-size: 13px; }
 .home-drive-instructions p { margin: 0 0 8px; }
-.drive-login-command { display: block; margin-block-end: 8px; color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; }
+.home-drive-metrics { display: grid; gap: 8px; min-width: 0; }
+.drive-login-command { display: block; box-sizing: border-box; width: 100%; margin-block-end: 8px; font: 13px monospace; color: var(--text); background: var(--panel); resize: vertical; user-select: text; }

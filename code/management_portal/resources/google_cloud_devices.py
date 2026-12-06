@@ -138,22 +138,17 @@ def read_status(config: dict, kind: str) -> dict:
         if type(data.get(key)) is int and data[key] >= 0
     }
 
-def drive_login_command(config: dict) -> str | None:
-    """Desktop OAuth returns to the operator's browser through an SSH loopback tunnel."""
+def drive_login_command() -> str | None:
+    """Operator command for refreshing the configured login on the Drive host."""
     from management_common.instance.manifest import load
 
-    host = config.get("drive_login_ssh_host", "")
-    if not isinstance(host, str) or not re.fullmatch(r"(?:[A-Za-z0-9_][A-Za-z0-9_.-]*@)?[A-Za-z0-9][A-Za-z0-9.-]*", host):
-        return None
     instance = load()
     reference = instance.document["dependencies"].get("drive_login_config")
     if not reference:
         return None
     login = instance.resolve(reference)
-    remote = shlex.join(["sudo", "-H", "/usr/bin/flock", "-w", "120", str(login.with_name("access-token.lock")),
+    return shlex.join(["sudo", "-H", "/usr/bin/flock", "-w", "120", str(login.with_name("access-token.lock")),
                          "/usr/bin/rclone", "--config", str(login), "config", "reconnect", "colab_drive:"])
-    return shlex.join(["ssh", "-t", "-o", "ExitOnForwardFailure=yes", "-L",
-                       "127.0.0.1:53682:127.0.0.1:53682", host, remote])
 
 
 def active_drive_transfers():

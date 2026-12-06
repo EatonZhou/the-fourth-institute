@@ -38,7 +38,7 @@ const pulse = await loadFeatureModule("pulse", {optional: true});
 const loadPortalPulseOnce = pulse?.createPulse({esc, formatPortalTime, homeApi}).loadPortalPulseOnce || (() => {});
 
 const {
-  driveStorageHtml, gpuResourceHtml, gpuDetailsHtml, diskResourceHtml, diskDetailsHtml, renderLocalDiskWarning,
+  driveMetricsHtml, driveStorageHtml, gpuResourceHtml, gpuDetailsHtml, diskResourceHtml, diskDetailsHtml, renderLocalDiskWarning,
 } = window.PortalHomeSystemResources.createSystemResources({
   esc, formatDateTime,
 });
@@ -431,13 +431,23 @@ function connectStorageResources({ context, signal }) {
       pauseWhenHidden: true,
       fetch: ({signal, force}) => window.PortalInstructionClient.execute("GetDeviceStatus", {kind: "drive_storage", refresh: !!force}, {signal}),
       apply: report => {
-        const expanded = node.querySelector("[data-drive-login]")?.getAttribute("aria-expanded") === "true";
-        node.innerHTML = driveStorageHtml(report.devices?.[0]);
-        if (expanded) showDriveLogin(node, true);
+        const device = report.devices?.[0];
+        const field = node.querySelector(".drive-login-command");
+        if (field && field.value === device?.login_command) {
+          node.querySelector(".home-drive-metrics").innerHTML = driveMetricsHtml(device);
+        } else {
+          node.innerHTML = driveStorageHtml(device);
+        }
       },
       onError: () => { node.textContent = window.PortalI18n.t("云盘状态暂不可用"); },
     });
-    node.addEventListener("click", event => {
+    node.addEventListener("click", async event => {
+      if (event.target.closest("[data-drive-copy]")) {
+        if (await window.PortalUI.copyText(node.querySelector(".drive-login-command").value)) {
+          window.PortalUI.toast(window.PortalI18n.t("登录命令已复制"));
+        }
+        return;
+      }
       const login = event.target.closest("[data-drive-login]");
       if (login) showDriveLogin(node, login.getAttribute("aria-expanded") !== "true");
       const button = event.target.closest("[data-drive-recheck]");

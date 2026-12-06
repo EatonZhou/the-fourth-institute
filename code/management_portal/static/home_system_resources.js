@@ -186,8 +186,7 @@
       node.hidden = !warnings.length;
     }
 
-    function driveStorageHtml(device) {
-      if (!device) return "";
+    function driveMetricsHtml(device) {
       const bytes = value => Number.isFinite(value) ? formatBytes(value) : "—";
       const transfers = device.transfers;
       const rows = Array.isArray(transfers) ? transfers.map(item => {
@@ -205,6 +204,15 @@
         [window.PortalI18n.t("可用"), device.storage_free_bytes],
       ];
       const hasCapacity = capacity.some(([, value]) => Number.isFinite(value));
+      return window.PortalI18n.html`${hasCapacity ? window.PortalI18n.html`<dl class="home-drive-capacity">${capacity.map(([label, value]) =>
+          window.PortalI18n.html`<div><dt>${esc(label)}</dt><dd>${esc(bytes(value))}</dd></div>`).join("")}</dl>
+          ${device.stale ? window.PortalI18n.html`<small class="agent-status-muted">容量为上次观测</small>` : ""}`
+          : window.PortalI18n.html`<span class="agent-status-muted">容量暂不可用</span>`}
+        <div class="home-drive-transfers">${rows || window.PortalI18n.html`<span class="agent-status-muted">暂无可展示的传输统计</span>`}</div>`;
+    }
+
+    function driveStorageHtml(device) {
+      if (!device) return "";
       const warning = device.stale || device.status === "warning";
       return window.PortalI18n.html`<section class="agent-status-gpu-card home-drive-card" aria-label="Google Drive">
         <div class="home-drive-header">
@@ -214,15 +222,12 @@
             aria-controls="home-drive-login-panel" aria-expanded="false">重新登录</button>` : ""}
         </div>
         ${device.login_command ? window.PortalI18n.html`<div id="home-drive-login-panel" class="home-drive-instructions" hidden>
-          <p>在本机终端运行以下命令，需要主机管理员的 SSH 和 sudo 权限。</p>
-          <code class="drive-login-command">${esc(device.login_command)}</code>
-          <p>允许刷新授权，选择浏览器登录，打开终端给出的一次性链接，用原云盘账号登录。完成后检查连接。</p>
+          <p>在云盘宿主机的终端运行以下命令（需要 sudo 权限）。</p>
+          <textarea readonly rows="3" class="drive-login-command" aria-label="云盘登录命令">${esc(device.login_command)}</textarea>
+          <button type="button" class="portalButton is-compact" data-drive-copy>复制命令</button>
+          <p>使用宿主机上的浏览器登录原云盘账号。如果浏览器在另一台电脑上，在 rclone 询问是否使用本地浏览器时选 n，按终端提示授权。</p>
           <button type="button" class="portalButton is-compact" data-drive-recheck>重新检查连接</button></div>` : ""}
-        ${hasCapacity ? window.PortalI18n.html`<dl class="home-drive-capacity">${capacity.map(([label, value]) =>
-          window.PortalI18n.html`<div><dt>${esc(label)}</dt><dd>${esc(bytes(value))}</dd></div>`).join("")}</dl>
-          ${device.stale ? window.PortalI18n.html`<small class="agent-status-muted">容量为上次观测</small>` : ""}`
-          : window.PortalI18n.html`<span class="agent-status-muted">容量暂不可用</span>`}
-        <div class="home-drive-transfers">${rows || window.PortalI18n.html`<span class="agent-status-muted">暂无可展示的传输统计</span>`}</div>
+        <div class="home-drive-metrics">${driveMetricsHtml(device)}</div>
       </section>`;
     }
 
@@ -360,7 +365,7 @@
     }
 
     return Object.freeze({
-      driveStorageHtml, gpuResourceHtml, gpuDetailsHtml, diskResourceHtml, diskDetailsHtml, renderLocalDiskWarning,
+      driveMetricsHtml, driveStorageHtml, gpuResourceHtml, gpuDetailsHtml, diskResourceHtml, diskDetailsHtml, renderLocalDiskWarning,
     });
   }
 
